@@ -390,7 +390,10 @@ finds Plex's shows and seasons through their episodes found.
   own order as Plex lists it), holding movies, shows and episodes (a
   season Plex holds stays behind, as collections here hold none). A
   title removed here as they're added is left out like any not found
-  here, and the rest are added; moving in again adds it once it's back. A
+  here, and the rest are added; moving in again adds it once it's back.
+  A title merged into its duplicate before the move comes to the
+  collections is the one its files went to; one merged as they're brought
+  is left out like one removed. A
   poster and a background chosen or uploaded on Plex (locked there) come
   too, as the collection's own poster and backdrop, shown unless an
   administrator chose another here since; moving in again brings them
@@ -411,7 +414,8 @@ finds Plex's shows and seasons through their episodes found.
   playlists, read as that person (a protected Home user's needs their
   PIN typed for the move; without it, the report says theirs weren't
   read). A title gone from here since it was found is left out, and the
-  rest are added. Music and photo playlists stay behind.
+  rest are added; one merged into its duplicate is treated as for a
+  collection. Music and photo playlists stay behind.
 - **Edits** (matches and edits on): fields Plex locks, because someone
   edited them, become the owner's, so refreshes don't undo them: titles,
   sort titles, original titles, summaries, taglines, release dates,
@@ -425,7 +429,10 @@ finds Plex's shows and seasons through their episodes found.
   50 to a call (`/library/metadata/1,2,3`). The same read supplies
   the artwork locks. The move keeps the chosen picture paths in memory
   until every library's ratings and labels are in place. If interrupted,
-  it reads the locks again for artwork still to bring.
+  it reads the locks again for artwork still to bring. A title merged into
+  its duplicate since it was found leaves its edits and pictures behind
+  where Plex has the duplicate too, as the duplicate's own come; its
+  labels are added.
 - **Labels** (always): go on works (a show's on the show), only ever
   added, so label rules carry on. A tool's `Overlay` label stays behind.
   A work holds at most 50 and keeps those it has: where more would come,
@@ -542,8 +549,8 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   rules; how long each step took. A step stopped partway through a
   library goes on from that library's start, finding what it made
   there as made, so nothing is counted twice: a collection or playlist
-  is noted as being made before it is, so one halted as it was made is
-  found by its title and finished, not taken for one found again.
+  is made whole, with the note that the move made it, in one change. A
+  move halted at any moment leaves none of it or all.
 - The move runs as Upkeep jobs in the server's queue
   ([overview.md](overview.md#work-and-the-scheduler)); the first scans of
   the libraries it makes are New, as files just arrived
@@ -594,7 +601,8 @@ anything away:
   reordered or removed, and a row it was taken off stays as it is. A
   smart one here keeps its rule and gets no titles, even when this
   version can't read the rule (it's from a newer one). One an earlier
-  move made and that was removed here since stays removed.
+  move made and that was removed here since stays removed, as does one
+  removed while a move brings it.
 - An edit, a picture or a marker brought before and changed here since
   stays as it was changed; one taken back here since isn't brought again.
   An edit or picture Plex locked that no move brought yet (an earlier move
@@ -697,12 +705,10 @@ that thing behind, saying so, and the move goes on. A library's list
 Plex won't give, or a collection it won't give whole (brought as listed,
 without its picture), is said in the care's problems (`collections_unread`,
 `edits_unread`, `labels_unread`, `artwork_unread`, `markers_unread`);
-a collection whose titles it won't give isn't made, and one already
-here is left as it is, both saying so (`plex_unreadable`). A smart one
-whose rule translates is made from its rule all the same, unchecked
-against Plex's list. One the move was making when it halted is finished
-without them: its order and sort title, holding the titles it had (saying
-so) or, a smart one, its rule; a later move adds the titles it lacks.
+a collection or playlist whose titles it won't give isn't made, and one
+already here gets none, both saying so (`plex_unreadable`). A smart one
+whose rule translates is made from its rule all the same, a collection
+unchecked against Plex's list, and one already here needs no titles.
 
 ## Limits
 

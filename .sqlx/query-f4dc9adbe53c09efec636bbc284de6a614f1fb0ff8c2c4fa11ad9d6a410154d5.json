@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT DISTINCT work_id AS \"w!: Uuid\" FROM library_works\n               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1))",
+  "query": "SELECT work_id AS \"w!: Uuid\" FROM playlist_entries WHERE playlist_id = ?1",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Blob",
         "origin": {
           "Table": {
-            "table": "library_works",
+            "table": "playlist_entries",
             "name": "work_id"
           }
         }
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "a415acdbc8474f6a057b2f0230e7094b3547a6af0626538bbc10f69a2a551033"
+  "hash": "f4dc9adbe53c09efec636bbc284de6a614f1fb0ff8c2c4fa11ad9d6a410154d5"
 }

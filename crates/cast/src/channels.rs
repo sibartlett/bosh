@@ -635,7 +635,7 @@ impl Casting {
         started.map_err(|failure| {
             tracing::warn!("a channel cast didn't start: {failure:?}");
             match failure {
-                Failure::NeedsPairing => CastError::PairingNeeded,
+                Failure::NeedsPairing => CastError::pairing_needed(device),
                 Failure::Refused(_) | Failure::NotStarted(_) | Failure::Lost => {
                     CastError::Failed("casting.failed.didntPlay")
                 }

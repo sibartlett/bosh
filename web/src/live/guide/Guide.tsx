@@ -47,6 +47,7 @@ import {
   layout,
   rowAt,
   rowTop,
+  type Day,
   type Filter,
   type GuideRow,
   type Layout,
@@ -152,7 +153,7 @@ export function Guide(props: {
   onRun: (channel: ChannelView, programs: ProgramView[]) => void;
   /** How many channels there are and how far the guide reaches: after the last row on phones. */
   foot: string;
-  window: { from: number; to: number };
+  window: Day;
   today: boolean;
   /** How far down the guide has scrolled, for a view returned to. */
   onProgram: (channel: ChannelView, program: ProgramView) => void;
@@ -468,10 +469,39 @@ export function Guide(props: {
     six.setHours(18, 0, 0, 0);
     return xOf(six.getTime());
   };
+  const placed = useRef(props.window);
   useLayoutEffect(() => {
+    const { moved } = props.window;
+    const kept = moved && placed.current !== props.window;
+    placed.current = props.window;
     const scroll = scroller.current;
-    if (scroll) scroll.scrollLeft = openingLeft();
+    if (!scroll) return;
+    if (kept) keepHour(scroll, moved);
+    else scroll.scrollLeft = openingLeft();
   }, [props.window.from, ppm]);
+  /**
+   * The device's time zone moved this day's midnight: today stays at the same time, with what was on, and another day,
+   * or today where it hasn't got that time, at the same hour of the day. Focus goes with it.
+   */
+  const keepHour = (scroll: HTMLElement, was: NonNullable<Day["moved"]>) => {
+    const { from, to } = props.window;
+    const left = was.from + (scroll.scrollLeft / ppm) * MINUTE;
+    // Today opens up to an hour before now: a midnight between the two is where it starts.
+    const same = was.offset === 0 && left > from - 60 * MINUTE && left < to;
+    const by = same ? 0 : from - was.from;
+    const edge = Math.max(left + by, from);
+    scroll.scrollLeft = xOf(edge);
+    const last = held.current;
+    if (!last) return;
+    // A program out of view behind the left edge gives way to the one at it.
+    const keep = (at: Active["at"]) => (typeof at !== "number" || (same && at >= from) ? at : Math.max(at + by, edge));
+    held.current = { ...last, at: keep(active?.row === last.row ? active.at : last.at) };
+    const focus = document.activeElement ?? document.body;
+    if (props.covered || (focus !== document.body && !rowsBox.current?.contains(focus))) return;
+    // The day's rows load again: focus waits for its own, which stays where it is on the screen.
+    waiting.current = { row: last.row, from: focus, back: true };
+    setActive({ row: last.row, at: held.current.at });
+  };
   // The rows marked themselves as they were drawn; the opening place above
   // may be further across than that.
   useLayoutEffect(markRows, [ppm, props.window.from]);

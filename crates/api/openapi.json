@@ -5847,7 +5847,7 @@
             }
           },
           "409": {
-            "description": "`pairing_needed`: the AirPlay device wants a PIN",
+            "description": "`pairing_needed`: the AirPlay device wants a PIN; `details.device` names it",
             "content": {
               "application/json": {
                 "schema": {
@@ -5959,7 +5959,7 @@
             }
           },
           "409": {
-            "description": "`no_connection_free`: `details.connections` says what holds each, and `details.channel` what was asked for; or `pairing_needed`",
+            "description": "`no_connection_free`: `details.connections` says what holds each, and `details.channel` what was asked for; or `pairing_needed`: `details.device` names the device",
             "content": {
               "application/json": {
                 "schema": {
@@ -6071,7 +6071,7 @@
             }
           },
           "409": {
-            "description": "`no_connection_free`: the device stays on its channel",
+            "description": "`no_connection_free`: the device stays on its channel; or `pairing_needed`: `details.device` names the device",
             "content": {
               "application/json": {
                 "schema": {
@@ -14902,7 +14902,7 @@
           {
             "name": "region",
             "in": "query",
-            "description": "A region, as groups' names give it: `UK`.",
+            "description": "A region, as groups' names give it: `UK`. A country's groups are\nfound however they write it (`GB` finds `UK`'s too).",
             "required": false,
             "schema": {
               "type": "string"
@@ -34386,7 +34386,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "As its groups' names give it. A country they write more than one way\n(`CA` and `CAN`) is one region, by the shortest."
           }
         }
       },
@@ -41100,7 +41101,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The accounts that can't sign in, as they're linked only through a\nprovider that isn't used now (the environment set, or sets, another)\nand have no password or passkey, by name. Their links are kept."
+            "description": "The accounts that can't sign in, as the provider they're linked\nthrough isn't used now (the environment set, or sets, another), by\nname: they have no other way in, as in `only_way_in_for`. Their\nlinks are kept."
           }
         }
       },
@@ -44919,7 +44920,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "As a collection's."
           },
           "title": {
             "type": "string"
@@ -46225,7 +46227,8 @@
           "new_accounts",
           "sign_out_there",
           "linked",
-          "without_password"
+          "without_password",
+          "only_way_in_for"
         ],
         "properties": {
           "address": {
@@ -46272,6 +46275,13 @@
           "new_accounts": {
             "$ref": "#/components/schemas/NewAccountsView"
           },
+          "only_way_in_for": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of them it's the only way in for, by name: without it, they\ncan't sign in. One with a passkey that works, or a Tailscale link\nwhile Tailscale signs people in, isn't among them."
+          },
           "redirect": {
             "type": "string",
             "description": "The redirect address, to copy to the provider; empty as `address`."
@@ -46306,7 +46316,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The accounts linked through it with no password, by name: they sign\nin only through it."
+            "description": "The accounts linked through it with no password, by name."
           }
         }
       },

@@ -33,7 +33,6 @@ import {
 } from "../ui";
 import {
   adminGroupsQuery,
-  byRegion,
   filterBody,
   guidesQuery,
   isLarge,
@@ -52,7 +51,7 @@ import {
   type Provider,
 } from "./data";
 import { ChannelLogo, Chevron, kindIcon, LiveTabs, Pill, Sent, useTyped } from "./parts";
-import { RegionTag, regionName, regionedName } from "./region";
+import { byRegion, RegionTag, regionName, regionedName, sameRegion } from "./region";
 import { NoProvider } from "./Providers";
 
 type State = Filter["state"];
@@ -178,10 +177,12 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
   const stateCount = (s: State) =>
     counts ? (s === "" ? counts.all : s === "no_guide" ? counts.no_guide : counts[s]) : undefined;
   // A region's groups; No region's are the groups without one.
-  const regionKey = filter.region === NO_REGION ? "" : filter.region;
-  const regionGroups = filter.region ? (groups.data?.items ?? []).filter((g) => (g.region ?? "") === regionKey) : [];
-  const groupChoices = large ? regionGroups : (groups.data?.items ?? []);
-  const regions = byRegion(groups.data?.items ?? []).filter((r) => r.region);
+  const everyRegion = byRegion(groups.data?.items ?? []);
+  const regions = everyRegion.filter((r) => r.region);
+  const region = everyRegion.find((r) =>
+    filter.region === NO_REGION ? !r.region : sameRegion(r.region, filter.region),
+  );
+  const groupChoices = large ? (region?.groups ?? []) : (groups.data?.items ?? []);
   const tooMany = pickedCount > MERGE_AT_MOST;
   const error = bulk.error ?? apart.error;
   if (providers.length === 0) {
@@ -215,7 +216,11 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
         {large && (
           <Field label={t("channels.filter.region")} required={false}>
             {(control) => (
-              <select {...control} value={filter.region} onChange={(e) => set({ region: e.target.value, group: "" })}>
+              <select
+                {...control}
+                value={region?.region || filter.region}
+                onChange={(e) => set({ region: e.target.value, group: "" })}
+              >
                 <option value="">{t("channels.filter.everyRegion")}</option>
                 {regions.map((r) => (
                   <option key={r.region} value={r.region}>

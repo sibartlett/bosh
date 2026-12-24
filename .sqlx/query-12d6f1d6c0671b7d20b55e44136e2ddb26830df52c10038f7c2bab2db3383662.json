@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT library_id AS \"library!: Uuid\" FROM collections\n               WHERE id = ?1 AND kind = 'manual' AND updated = ?2\n                 AND (kept_by IS NULL OR kept_by = zeroblob(16))",
+  "describe": {
+    "columns": [
+      {
+        "name": "library!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "12d6f1d6c0671b7d20b55e44136e2ddb26830df52c10038f7c2bab2db3383662"
+}

@@ -30,7 +30,6 @@ import {
 } from "../ui";
 import {
   adminGroupsQuery,
-  byRegion,
   LISTED_AT_MOST,
   liveKey,
   providersQuery,
@@ -38,7 +37,7 @@ import {
   type GroupEdit,
   type Provider,
 } from "./data";
-import { finds, regionNames } from "./region";
+import { byRegion, finds, regionNames } from "./region";
 import { Chevron, Grip, LiveTabs, MoveButtons, Pill, RegionTag, Sent, useReorder, useTyped } from "./parts";
 import { NoProvider } from "./Providers";
 

@@ -400,15 +400,23 @@ function personNow(person: PersonProgress): string {
 
 // When it ends -----------------------------------------------------------
 
+/** The collections and playlists Plex wouldn't give the titles of. */
+const unreadLists = (care: Pick<RunProgress["care"], "collections" | "playlists">) =>
+  [...care.collections, ...care.playlists].filter((c) => c.problem === "plex_unreadable");
+
+/** Whether Plex's collection or playlist came as a list, or not at all, beside those CareProblems names. */
+export const cameOtherwise = (c: Pick<RunProgress["care"]["playlists"][number], "how" | "problem">) =>
+  c.how === "as_listed" || (c.how === "not_made" && c.problem !== "plex_unreadable");
+
 /** Problems shared by progress, the finished move and its report. */
-export function CareProblems({ care }: { care: Pick<RunProgress["care"], "problems" | "collections"> }) {
+export function CareProblems({ care }: { care: Pick<RunProgress["care"], "problems" | "collections" | "playlists"> }) {
   const { t } = useTranslation("movingIn");
-  const unread = care.collections.filter((c) => c.problem === "plex_unreadable");
+  const unread = unreadLists(care);
   if (!unread.length && !care.problems?.length) return null;
   return (
     <ul className="flex max-w-[52rem] flex-col gap-3">
       {unread.map((c) => (
-        <SumItem key={c.plex_key} icon="stack" caution>
+        <SumItem key={"plex_user" in c ? `${c.plex_user} ${c.plex_key}` : c.plex_key} icon="stack" caution>
           {t("report.cols.unreadable", { title: c.title })}
         </SumItem>
       ))}
@@ -429,11 +437,7 @@ function problemsOf(progress: RunProgress) {
       (p.state === "incomplete" || p.why || (p.not_kept ?? []).some(needsALook) || p.pin === "not_typed"),
   );
   const libraries = progress.libraries.filter((l) => l.problem);
-  const asListed = care.collections.filter(
-    (c) => c.how === "as_listed" || (c.how === "not_made" && c.problem !== "plex_unreadable"),
-  );
-  const playlistsAsListed = care.playlists.filter((c) => c.how === "as_listed" || c.how === "not_made");
-  const asListedCount = asListed.length + playlistsAsListed.length;
+  const asListedCount = [...care.collections, ...care.playlists].filter(cameOtherwise).length;
   const rules = care.recording_rules.filter((r) => !r.made && r.why !== "removed_here");
   // Said by the report whatever was chosen, so Done doesn't say everything came.
   const labelsLost = care.edits.not_kept?.labels ?? 0;
@@ -448,7 +452,7 @@ function problemsOf(progress: RunProgress) {
     waitingLive,
     labelsLost,
     picturesUnread,
-    care: care.collections.some((c) => c.problem === "plex_unreadable") || Boolean(care.problems?.length),
+    care: unreadLists(care).length > 0 || Boolean(care.problems?.length),
     other:
       libraries.length + asListedCount + rules.length + labelsLost + picturesUnread > 0 ||
       progress.titles.not_found > 0,

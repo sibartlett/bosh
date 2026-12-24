@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT updated = ?2 AND kept_by IS NULL AND home_position IS NULL AND library_position IS NULL\n                      AND NOT EXISTS (SELECT 1 FROM collections WHERE replace(rule, '-', '') LIKE ?3)\n                      AND NOT EXISTS (SELECT 1 FROM playlists WHERE replace(rule, '-', '') LIKE ?3) AS \"as_made!: bool\"\n               FROM collections WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "as_made!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1d73b6b5ca7ba1b9f6bd00109a12b0a2dcdc270ccc2ca4945dc1c8a518bc2983"
+}
