@@ -39510,7 +39510,7 @@
             "items": {
               "$ref": "#/components/schemas/StatsBucketView"
             },
-            "description": "For work that waits for quiet hours (seek previews' backlog): the\nlast 7 nights, noon to noon, the oldest first, counting only the\nbacklog's runs, and an item several of them named once. Null for\nother kinds."
+            "description": "For a backlog (seek previews'): the last 7 nights, noon to noon, the\noldest first, counting only the backlog's runs, asked to run now or\nnot, and an item several of them named once. Null for other kinds."
           },
           "per_item_ms": {
             "type": [

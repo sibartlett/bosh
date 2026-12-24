@@ -70,6 +70,14 @@ async fn server() -> Server {
         dir.path().join("cache/connections"),
     );
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let previews = playback::Previews::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        playback::Transcoders::new(),
+        dir.path().join("generated"),
+    );
     let playback = playback::Playback::new(
         context.clone(),
         db.clone(),
@@ -96,6 +104,7 @@ async fn server() -> Server {
     };
     let jobs = jobs::Jobs::builder(context.clone(), db.clone())
         .handler(Arc::new(Work))
+        .handler(previews)
         .schedule(check)
         .schedule(daily)
         .cpu(jobs::CpuPool::new(1))
@@ -240,19 +249,30 @@ async fn runs_come_a_page_at_a_time_filtered_by_kind_and_failures() {
 /// A run of seek previews' backlog, kept as if its job had made it: when it
 /// ended, and the items it named, `true` for one it couldn't do.
 async fn backlog_run(s: &Server, id: u128, ended: i64, items: &[(u128, bool)]) {
+    previews_run(s, id, Class::Idle, &BACKLOG.to_string(), ended, items).await;
+}
+
+/// The location whose previews are made, and its backlog's job.
+const BACKLOG: Uuid = Uuid::from_u128(9);
+
+/// As [`backlog_run`], at `class`, of the job for `subject`: a location's
+/// backlog, or a title opened's, `{location}/{file}`.
+async fn previews_run(s: &Server, id: u128, class: Class, subject: &str, ended: i64, items: &[(u128, bool)]) {
     let of = |failed: bool| i64::try_from(items.iter().filter(|i| i.1 == failed).count()).unwrap();
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
         "INSERT INTO job_runs (id, job_id, kind, subject, class, started, ended, outcome, done, failed, skipped)
-         VALUES (?1, ?2, ?3, '', ?4, ?5, ?5, 'finished', ?6, ?7, 0)",
+         VALUES (?1, ?2, ?3, ?8, ?4, ?5, ?5, 'finished', ?6, ?7, 0)",
     )
     .bind(Uuid::from_u128(id))
-    .bind(Uuid::from_u128(9))
+    // One job for the backlog, and one for each title opened, as the queue has them.
+    .bind(if subject.contains('/') { Uuid::from_u128(id) } else { BACKLOG })
     .bind(playback::previews::PREVIEWS)
-    .bind(Class::Idle.number())
+    .bind(class.number())
     .bind(ended)
     .bind(of(false))
     .bind(of(true))
+    .bind(subject)
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -415,4 +435,38 @@ async fn failures_only_reads_past_runs_whose_failures_were_made_since() {
     // And as many are counted as are listed.
     let (_, stats) = call(&s, "/api/v1/jobs/stats", Some(&sam)).await;
     assert_eq!(stats["items"][0]["failed_runs"], 2, "{stats}");
+}
+
+/// A backlog asked to run now is still the backlog: the failures counted
+/// and what each night made say what the list does.
+#[tokio::test]
+async fn a_backlog_asked_to_run_now_counts_as_its_list_does() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    let (done, failed) = (false, true);
+    let hour = 3_600_000;
+    let backlog = BACKLOG.to_string();
+    // In quiet hours, then asked to run now, twice: 2 is made again, and 4 can't be, twice.
+    previews_run(&s, 1, Class::Idle, &backlog, s.now() - 5 * hour, &[(1, done), (2, done)]).await;
+    previews_run(&s, 2, Class::Waiting, &backlog, s.now() - 4 * hour, &[(2, done), (3, done), (4, failed)]).await;
+    previews_run(&s, 3, Class::Waiting, &backlog, s.now() - 3 * hour, &[(4, failed), (5, done)]).await;
+    // A title someone opened isn't the backlog's.
+    let opened = format!("{backlog}/{}", Uuid::from_u128(6));
+    previews_run(&s, 4, Class::Waiting, &opened, s.now() - 2 * hour, &[(6, done)]).await;
+
+    let (_, page) = call(&s, "/api/v1/jobs/runs?failures=true", Some(&sam)).await;
+    assert_eq!(page["items"].as_array().unwrap().len(), 1, "{page}");
+    let (_, stats) = call(&s, "/api/v1/jobs/stats", Some(&sam)).await;
+    let previews = &stats["items"][0];
+    assert_eq!(previews["failed_runs"], 1, "as many are counted as are listed: {previews}");
+
+    let (_, page) = call(&s, "/api/v1/jobs/runs", Some(&sam)).await;
+    let runs = page["items"].as_array().unwrap();
+    let listed = |of: &str, again: &str| -> u64 {
+        let runs = runs.iter().filter(|r| r["job"] == backlog.as_str());
+        runs.map(|r| r[of].as_u64().unwrap() - r[again].as_u64().unwrap_or(0)).sum()
+    };
+    let night = &previews["nights"][6];
+    assert_eq!((listed("done", "done_again"), listed("failed", "failed_again")), (4, 1), "{page}");
+    assert_eq!((night["done"].as_u64(), night["failed"].as_u64()), (Some(4), Some(1)), "{night}");
 }

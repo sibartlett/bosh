@@ -2546,9 +2546,10 @@ confirmed web-client session:
   server's time zone, the runs and failed runs, items done, failed and
   skipped, `busy_ms`, `per_item_ms`, `checks` (those that found
   nothing), a bucket a day, and `nights` (the last 7, noon to noon) for
-  work that waits for quiet hours, a run still going counted in its
-  night, and a file that several of a night's runs named counted once, as
-  the last had it.
+  a backlog (seek previews'), its runs asked to run now among them, a run
+  still going counted in its night, and a file that several of a night's
+  runs named counted once, as the last had it. The failed runs are those
+  `failures=true` lists, and one still going once a file of it failed.
 - `GET /api/v1/jobs/busy`: the last 24 hours by half hour
   (`half_hours`, on the server's clock, `time_zone`): `busy_minutes`, the
   minutes background work ran, and `playing_minutes`, the minutes

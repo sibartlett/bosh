@@ -1143,7 +1143,8 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   once for a title someone opened is a run too, in the Waiting class.
   Tasks' numbers for a kind are its items a day, the time an item takes
   on average, its failures, and for the backlog what each of the last 7
-  nights made (noon to noon, counting only the backlog's Idle runs). The
+  nights made (noon to noon, counting only the backlog's runs, those
+  asked to run now too, as Past runs lists them). The
   hourly look for a backlog is a check: it's kept only as a time, and the
   kind's next time is quiet hours' start.
 - **What Activity → Tasks shows** for each kind (Settings keeps the
