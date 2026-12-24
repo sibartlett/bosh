@@ -795,30 +795,39 @@ impl Catalog {
         if change.sort.as_deref().is_some_and(|s| !COLLECTION_SORTS.contains(&s)) {
             return Err(invalid("sort", "catalog.collections.noSuchSort"));
         }
-        let Some(before) = self.collection(id).await? else { return Ok(None) };
-        // What a smart one found, for one made manual: as the profile
-        // making it so sees it (its own data, for a rule about the person
-        // looking), and refused if it's more than a collection holds.
-        let kept = match (&before.rule, &change.rule) {
-            (Some(rule), Some(None)) => {
-                let at_most = u32::try_from(CHANGED_AT_MOST).unwrap_or(u32::MAX);
-                let scope = RuleScope::Library(before.library);
-                // Kept in the order it was shown in.
-                let order = sort_order(&before.sort);
-                let (by, access) = change.by.unwrap_or_default();
-                let found = self.evaluate_rule_in(&access, by, rule, scope, order, 0, at_most).await?;
-                if found.total > i64::from(at_most) {
-                    return Err(invalid("rule", "catalog.collections.tooManyToKeep"));
+        let (by, access) = change.by.unwrap_or_default();
+        let Some(mut before) = self.collection(id).await? else { return Ok(None) };
+        let (mut tx, kept) = loop {
+            // What a smart one found, for one made manual: as the profile
+            // making it so sees it (its own data, for a rule about the
+            // person looking), and refused if it's more than a collection
+            // holds.
+            let kept = match (&before.rule, &change.rule) {
+                (Some(rule), Some(None)) => {
+                    let at_most = u32::try_from(CHANGED_AT_MOST).unwrap_or(u32::MAX);
+                    let scope = RuleScope::Library(before.library);
+                    // Kept in the order it was shown in.
+                    let order = sort_order(&before.sort);
+                    let found = self.evaluate_rule_in(&access, by, rule, scope, order, 0, at_most).await?;
+                    if found.total > i64::from(at_most) {
+                        return Err(invalid("rule", "catalog.collections.tooManyToKeep"));
+                    }
+                    found.items.into_iter().map(|w| w.id).collect()
                 }
-                found.items.into_iter().map(|w| w.id).collect()
+                _ => Vec::new(),
+            };
+            let tx = self.db.write().await?;
+            // As it is now, with the write held: what's compared is what's
+            // written over. What it found is found again should its rule or
+            // order have changed meanwhile.
+            let Some(now) = self.collection(id).await? else { return Ok(None) };
+            let same = now.rule == before.rule && now.sort == before.sort;
+            before = now;
+            if same || !matches!(change.rule, Some(None)) {
+                break (tx, kept);
             }
-            _ => Vec::new(),
         };
         let now = self.context.now_ms();
-        let mut tx = self.db.write().await?;
-        // As it is now, with the write held: what's compared is what's
-        // written over.
-        let Some(before) = self.collection(id).await? else { return Ok(None) };
         // What a row shows changes: its title, its works or their order.
         let shown = title.as_ref().is_some_and(|t| *t != before.title)
             || change.sort.as_ref().is_some_and(|s| *s != before.sort)
@@ -879,7 +888,9 @@ impl Catalog {
                 sqlx::query!("DELETE FROM collection_works WHERE collection_id = ?1", id).execute(&mut *tx).await?;
             }
             Some(None) if before.kind == CollectionKind::Smart => {
-                sqlx::query!("UPDATE collections SET kind = 'manual', rule = NULL, sort = 'custom' WHERE id = ?1", id)
+                // In the order they were found, unless another is asked for.
+                let sort = change.sort.as_deref().unwrap_or("custom");
+                sqlx::query!("UPDATE collections SET kind = 'manual', rule = NULL, sort = ?2 WHERE id = ?1", id, sort)
                     .execute(&mut *tx)
                     .await?;
                 add_works(&mut tx, id, before.library, &kept).await?;

@@ -770,6 +770,48 @@ async fn collections_listed_together_are_shown_as_each_would_be_alone() {
     assert_eq!(emptied[3], 0, "its limits hide everything, so nothing's listed");
 }
 
+/// A smart collection made manual as its rule changes keeps what the rule
+/// it has then finds, not the one it had; and is sorted as asked.
+#[tokio::test]
+async fn a_smart_collection_made_manual_keeps_what_its_rule_finds_then() {
+    let (f, [inception, heat, up, _]) = movies().await;
+    let genre = |op: &str| {
+        json!({ "version": 1, "kind": "movie",
+                "match": { "all": [ { "field": "genre", "op": op, "values": ["Family"] } ] } })
+    };
+    let rule = Some(SmartRule::parse(&genre("is")).unwrap());
+    let made = f.catalog.add_collection(NewCollection { rule, ..manual("Family") }).await.unwrap();
+    let all = Access::everything();
+    let holds = async |collection: &Collection| {
+        f.catalog.collection_works(&all, PROFILE, collection, None, 0, 10).await.unwrap().0
+    };
+    assert_eq!(holds(&made).await, [up]);
+    // Another change is giving it another rule: written, not yet committed.
+    let mut other = f.db.write().await.unwrap();
+    sqlx::query("UPDATE collections SET rule = ?2 WHERE id = ?1")
+        .bind(made.id)
+        .bind(genre("is_not").to_string())
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    let by_hand = CollectionChange {
+        rule: Some(None),
+        sort: Some("title".into()),
+        by: Some((PROFILE, all.clone())),
+        ..CollectionChange::default()
+    };
+    let (kept, ()) = tokio::join!(f.catalog.change_collection(made.id, by_hand), async {
+        // By now the change has read all it reads before it writes.
+        for _ in 0..10 {
+            holds(&made).await;
+        }
+        other.commit().await.unwrap();
+    });
+    let kept = kept.unwrap().unwrap();
+    assert_eq!((kept.kind, kept.sort.as_str()), (CollectionKind::Manual, "title"));
+    assert_eq!(holds(&kept).await, [heat, inception]);
+}
+
 /// Finding which of the collections that hold nothing are still shown costs
 /// about the same for many as for one: the library isn't read again for
 /// each.
