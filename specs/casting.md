@@ -364,8 +364,11 @@ Jellyfin's apps cast by themselves, without the server's devices:
 - Discovery doesn't cross a Docker bridge network, and a device can't
   reach the server's address on one: Docker's host network makes casting
   work there. Settings → Network, setup's Playback step and the cast menu
-  say so when the server sees it runs in Docker without the host network
-  ([deploy/docker](../deploy/docker/README.md#casting)).
+  say so when the server sees it runs in Docker or Podman, cut off from
+  the home network ([ops.md](ops.md#places-for-addresses) says how it
+  tells). They don't on the host's network, nor for a container with an
+  address of its own on the home network (macvlan, or ipvlan in L2 mode),
+  which devices reach ([deploy/docker](../deploy/docker/README.md#casting)).
 - The addresses a device gets are keyed, expiring
   ([api.md](api.md#media-addresses)), on the server's local address, never
   carrying a token.

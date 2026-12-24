@@ -4435,6 +4435,7 @@ dependencies = [
  "jobs",
  "maxminddb",
  "places",
+ "rustix",
  "serde",
  "sqlx",
  "tempfile",

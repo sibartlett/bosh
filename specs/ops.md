@@ -1135,9 +1135,34 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     (macvlan), as is one made by hand in another size. A container that
     sees its host's bridges (`docker0`, `br-…`) is on the host's network,
     whatever its addresses, so a home that is itself a 192.168 /20 is
-    known there. On macvlan, a home that is a 192.168 /20 can't be told
-    from a network Docker made, nor can pools an owner moves elsewhere or
-    Swarm's overlays be known.
+    known there. By its address alone, a home that is a 192.168 /20 can't
+    be told on macvlan from a network Docker made, nor can pools an owner
+    moves elsewhere or Swarm's overlays be known.
+  - Whether the server is cut off from the home's devices is a narrower
+    question, asked for [casting's notice](casting.md#network), Radarr's
+    and Sonarr's webhook address ([automation.md](automation.md)) and the
+    address shown for [this network](remote.md#one-address). It's cut off when its addresses are a bridge
+    network's, as above, and none of its interfaces with an IPv4 address
+    is on the home network itself. Linux's list of links (netlink, which
+    needs no permission in a container) names each one's kind:
+
+    | On the home network | By its address |
+    |---|---|
+    | A network card (no kind, and a device in `/sys/class/net`); a LAN's bridge, bond, team, VLAN or Open vSwitch port: the host's own | `veth`: a container's end of a bridge |
+    | `macvlan`; `ipvlan` in L2 mode | `ipvlan` in L3 or L3S mode, a network behind the host that takes no multicasts; `tun`, rootless Podman's |
+    | | Any other kind, and a list that can't be read: most containers are on a bridge |
+
+    So a container with an address of its own on a home network that is a
+    192.168 /20, or a /16 in 172.17 to 172.31, isn't cut off, nor is Podman
+    on the host's network with none of its bridges up. Two cases read
+    wrong: a host that is itself a container (LXC) has a `veth` for its
+    card, so on its network, with such a home and no bridge in sight, the
+    server is said to be cut off; and a container run as a virtual machine
+    of its own (Kata) has a card on Docker's bridge, so it's said not to be.
+  - What counts as home never goes by the links: one misread would make
+    home of a bridge's gateway, which connections from outside may come
+    from. A container on macvlan in such a home keeps the bridge's rules
+    there.
   - Activity's session card says home or away by the place when it's the
     home's or a country, and as playback counts it otherwise (a private
     network or no place). Playback's home is the same rule widened to

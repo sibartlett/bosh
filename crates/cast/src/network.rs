@@ -102,15 +102,16 @@ pub fn local(ip: IpAddr, loopback: bool) -> bool {
     }
 }
 
-/// Whether the server runs in Docker (or Podman) without the host's
-/// network, where mDNS doesn't reach the home network: as places tells it
+/// Whether the server runs in Docker (or Podman) on a bridge network, where
+/// mDNS doesn't reach the home network: as places tells it
 /// (ops.md#places-for-addresses), in a container with every address of its
 /// own in a network Docker or Podman makes (Docker's default pools, a /16
 /// of 172.17.0.0/16 to 172.31.0.0/16 or a /20 of 192.168.0.0/16, and
-/// Podman's 10.88.0.0/16 and 10.89.0.0/16), and none of the host's bridges
-/// in sight.
+/// Podman's 10.88.0.0/16 and 10.89.0.0/16), none of the host's bridges in
+/// sight, and no link of its own on the home network (the host's own card,
+/// macvlan, ipvlan), whose addresses may be the same.
 pub fn docker_bridge() -> bool {
-    places::Home::of_this_computer().bridged
+    places::Home::of_this_computer().cut_off
 }
 
 /// This computer's IPv4 addresses, but loopback.

@@ -44,19 +44,20 @@ pub(crate) fn local_address(state: &AppState) -> Option<String> {
     let ip = match listening.ip() {
         ip if !ip.is_unspecified() && !ip.is_loopback() => ip,
         ip if ip.is_loopback() => return None,
-        _ => {
-            let home = crate::places::home(state);
-            if home.bridged {
-                return None;
-            }
-            home.own.iter().copied().find(|ip| {
-                ip.is_ipv4()
-                    && home.subnets.iter().any(|s| s.contains(*ip))
-                    && !home.bridges.iter().any(|b| b.contains(*ip))
-            })?
-        }
+        _ => own_address(&crate::places::home(state))?,
     };
     Some(format!("http://{}", SocketAddr::new(ip, listening.port())))
+}
+
+/// The server's own IPv4 address on the home network: none when it's cut
+/// off from it.
+fn own_address(home: &places::Home) -> Option<IpAddr> {
+    if home.cut_off {
+        return None;
+    }
+    home.own.iter().copied().find(|ip| {
+        ip.is_ipv4() && home.subnets.iter().any(|s| s.contains(*ip)) && !home.bridges.iter().any(|b| b.contains(*ip))
+    })
 }
 
 /// Bosh's address, with its scheme, once it's set.
@@ -736,6 +737,16 @@ pub(crate) fn on_lan(state: &AppState, ip: IpAddr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_address_on_this_network_is_told_where_the_server_is_on_it() {
+        let ip: IpAddr = "192.168.0.2".parse().unwrap();
+        let subnets = vec![places::Subnet { address: ip, prefix: 20 }];
+        // Its addresses read as a container's bridge network's: on macvlan, and then on a bridge.
+        let macvlan = places::Home { subnets, own: vec![ip], bridged: true, ..places::Home::default() };
+        assert_eq!(own_address(&macvlan), Some(ip));
+        assert_eq!(own_address(&places::Home { cut_off: true, ..macvlan }), None);
+    }
 
     #[test]
     fn a_jellyfin_apps_device_is_read_from_its_header() {
