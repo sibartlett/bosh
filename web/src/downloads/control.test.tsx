@@ -911,7 +911,7 @@ describe("a season's Download menu", () => {
     ]);
   });
 
-  test("pressed again in the menu opened anew, Try again asks for none twice", async () => {
+  test("Try again goes on with the menu shut, and its buttons wait for it in the menu opened again", async () => {
     let answer: (() => void) | undefined;
     const held = new Promise<void>((done) => (answer = done));
     const sent = signedIn([failed("x1", IPAD, "e1"), failed("x2", IPAD, "e2")], {
@@ -925,18 +925,28 @@ describe("a season's Download menu", () => {
     });
     const user = userEvent.setup();
     start("/works/s1/season-1");
-    const pressed = async () => {
-      await user.click(await screen.findByRole("button", { name: "Download season 1" }));
-      await user.click(await screen.findByRole("button", { name: /^Try again/ }));
-    };
-    await pressed();
+    const control = await screen.findByRole("button", { name: "Download season 1" });
+    await user.click(control);
+    await user.click(await screen.findByRole("button", { name: /^Try again/ }));
     await user.keyboard("{Escape}");
-    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await pressed();
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: /^Try again/ })).toBeNull());
+    await user.click(control);
+    const waiting = [/^Try again/, /^Clear Season 1/].map((name) => screen.getByRole("button", { name }));
+    expect(waiting.map((button) => button.hasAttribute("disabled"))).toEqual([true, true]);
+    await user.keyboard("{Escape}");
+    const elsewhere = screen.getAllByRole("link", { name: "Home" })[0]!;
+    elsewhere.focus();
     answer!();
     const routes = () => sent.map((s) => s.route);
     await vi.waitFor(() => expect(routes()).toContain("DELETE /api/v1/conversions/x2"));
     expect(routes().filter((r) => r.startsWith("POST"))).toHaveLength(2);
+    // Said once it's done; focus stays where the person went meanwhile.
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Season 1 asked for again."));
+    expect(document.activeElement).toBe(elsewhere);
+    await user.click(control);
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Try again/ }).hasAttribute("disabled")).toBe(false),
+    );
   });
 
   test("a device's failed ones clear with ×, and the season can be asked for there again", async () => {

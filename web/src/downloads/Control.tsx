@@ -3,7 +3,7 @@
 // row; its state in place, as its icon and a word or two. Choosing it opens
 // its menu: the size, who it's for, audio and subtitles, then Download; or,
 // once asked for, where it is and what can be done.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -243,6 +243,10 @@ function useTargets(devices: AccountDevice[] | undefined, skip: string[] = []) {
 function useControlMenu() {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = open;
+  }, [open]);
   const [choosing, setChoosing] = useState(false);
   // A device being renamed, or downloads being removed, from its row: the menu closes for the dialog.
   const [renaming, setRenaming] = useState<AccountDevice | null>(null);
@@ -287,10 +291,10 @@ function useControlMenu() {
       setChoosing(empty);
     },
     toAnother,
-    /** Closed from inside it: focus goes back to its button. */
+    /** Closed from inside it: focus goes back to its button, unless it was shut before what it did ended. */
     close: () => {
+      if (isOpen.current) trigger.current?.focus();
       shut();
-      trigger.current?.focus();
     },
   };
 }
@@ -1517,9 +1521,6 @@ function SeasonStatus(props: {
   );
 }
 
-/** The failed ones of a season being asked for again or cleared: the menu can be shut and opened again meanwhile. */
-const underWay = new Set<string>();
-
 /** The profile's failed downloads, and those the browser cleared, that new ones were just asked for in place of: they go, as Try again's do. */
 const clearReplaced = (failed: Download[]) => Promise.all(failed.map((d) => cancelDownload(d).catch(() => undefined)));
 
@@ -1541,7 +1542,7 @@ function SeasonEntry(props: {
 }) {
   const { t } = useTranslation("downloads");
   const { subject, share } = props;
-  const { problem, busy, act } = useAct(props.onClose);
+  const { problem, busy: acting, act } = useAct(props.onClose);
   const client = useQueryClient();
   const total = props.eps.length;
   // Nothing of it there nor coming: what failed is asked for again by itself, apart from the rest.
@@ -1588,21 +1589,20 @@ function SeasonEntry(props: {
   const eachFailed = async (what: (d: Download) => Promise<unknown>) => {
     const by = profileNow();
     const refused: unknown[] = [];
-    const mine = failed.filter((d) => !underWay.has(d.id));
-    mine.forEach((d) => underWay.add(d.id));
-    try {
-      for (const d of mine) {
-        if (movedOnFrom(by)) return noteIfMovedOn(by);
-        await what(d).catch((error: unknown) => refused.push(error));
-      }
-    } finally {
-      mine.forEach((d) => underWay.delete(d.id));
+    for (const d of failed) {
+      if (movedOnFrom(by)) return noteIfMovedOn(by);
+      await what(d).catch((error: unknown) => refused.push(error));
     }
     if (!refused.length) return;
     // Those that went through show.
     await client.invalidateQueries({ queryKey: ["downloads"] });
     throw refused[0];
   };
+  // They go on with the menu shut: opened again, its buttons wait for them.
+  const mutationKey = ["season-failed", share.device, subject.works[0]];
+  const each = useMutation({ mutationKey, networkMode: "always", mutationFn: eachFailed });
+  const underWay = useIsMutating({ mutationKey }) > 0;
+  const busy = acting || underWay;
   // One gone already, cleared in another tab, is cleared.
   const clear = (d: Download) =>
     cancelDownload(d).catch((error: unknown) => {
@@ -1655,11 +1655,11 @@ function SeasonEntry(props: {
               busy={busy}
               onAgain={() =>
                 void act(
-                  () => eachFailed((d) => askAgain(d, seen(d, props.here).kept)),
+                  () => each.mutateAsync((d) => askAgain(d, seen(d, props.here).kept)),
                   t("said.again", { title: subject.title }),
                 )
               }
-              onClear={() => void act(() => eachFailed(clear), t("said.cleared", { title: subject.title }))}
+              onClear={() => void act(() => each.mutateAsync(clear), t("said.cleared", { title: subject.title }))}
             />
           ) : (
             canRemove && (
