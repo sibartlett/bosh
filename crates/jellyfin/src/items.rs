@@ -16,7 +16,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Json, Router};
-use catalog::{CopyToPlay, EpisodesOf, Having, Library, PeopleData, PersonDetail, ShowCounts, WorkSummary, WorksSort};
+use catalog::{
+    CopyToPlay, EpisodesOf, Having, Library, PeopleData, PersonDetail, ShowCounts, SortKey, WorkSummary, WorksSort,
+};
 use serde::Serialize;
 use transcoder_api::{DynamicRange, MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
@@ -383,6 +385,17 @@ impl Item {
 
     pub(crate) fn media_type(&self) -> &'static str {
         self.media_type
+    }
+
+    /// Where a collection, a box set or a playlist is by `sort`: all of
+    /// them alike but by name and by when they were made.
+    pub(crate) fn sort_key(&self, sort: WorksSort) -> SortKey {
+        let key = match sort {
+            WorksSort::Name => self.sort_name.as_ref(),
+            WorksSort::Added => self.date_created.as_ref(),
+            _ => None,
+        };
+        key.map_or(SortKey::Null, |key| SortKey::Text(key.clone()))
     }
 
     /// The item's id, as apps are given it.
@@ -803,6 +816,18 @@ impl Listed {
         }
     }
 
+    /// A season's or an episode's place in its show, specials first, as the
+    /// catalog has it; none for a movie or a show.
+    fn place(&self) -> Option<i64> {
+        // More than a season has episodes, or a show seasons.
+        const MANY: i64 = 1_000_000;
+        match (&self.season, &self.episode) {
+            (Some(season), _) => Some(season.number * MANY),
+            (_, Some(episode)) => Some(episode.row.season_number * MANY + episode.row.number.unwrap_or(0)),
+            _ => None,
+        }
+    }
+
     /// When it aired or was released, `YYYY-MM-DD`, where its listing
     /// knows.
     fn date(&self) -> Option<&str> {
@@ -1118,8 +1143,8 @@ pub(crate) async fn named(jellyfin: &Jellyfin, caller: &Caller, ids: &[Uuid]) ->
 /// gathered from their shows and filtered here (`Filters`, `IsPlayed`,
 /// `IsResumable`, `IsMissing`, `SearchTerm`, `NameStartsWith`,
 /// `NameLessThan`, `NameStartsWithOrGreater`, `Years`, `IsMovie`,
-/// `IsSeries`, `ExcludeItemIds`), sorted by [`browse::sort_of`]'s sorts that
-/// apply to them, and paged by `StartIndex` and `Limit`; a filter the
+/// `IsSeries`, `ExcludeItemIds`), sorted by [`browse::sorts_of`]'s sorts,
+/// and paged by `StartIndex` and `Limit`; a filter the
 /// catalog's query alone answers (`Genres`, `PersonIds` and the like)
 /// keeps those named by `Ids` it keeps, and none of the others.
 async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Response> {
@@ -1159,12 +1184,20 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         let asked: Vec<&str> = ["tvchannel", "program"].into_iter().filter(|kind| said.contains(kind) != any).collect();
         // A flag asked false (`IsHd=false`) a channel meets.
         let filtered = WORKS_ONLY.iter().any(|name| q.get(name).is_some_and(|v| !v.eq_ignore_ascii_case("false")))
+            || !q.list("AudioLanguages").is_empty()
+            || !subtitle_languages(&q).is_empty()
             || q.flag("IsMissing") == Some(true)
             || !wants_media(&q, "Video");
         let rest: Vec<Uuid> = ids.iter().filter(|id| !works.iter().any(|w| w.id == **id)).copied().collect();
-        if !filtered && !asked.is_empty() && !rest.is_empty() {
+        let having = browse::having_of(&q).filter(|_| !filtered && !asked.is_empty() && !rest.is_empty());
+        if let Some(having) = having {
+            let except = crate::lists::ids_of(&q, "ExcludeItemIds");
             live = crate::live_tv::named(&jellyfin, &caller, &rest, Fields::of(&q).sources).await;
-            live.retain(|_, item| live_kind(item.kind()).is_some_and(|kind| asked.contains(&kind)));
+            live.retain(|id, item| {
+                live_kind(item.kind()).is_some_and(|kind| asked.contains(&kind))
+                    && !except.contains(id)
+                    && item.meets(&q, &having)
+            });
         }
     } else if let Some(parent) = q.get("ParentId") {
         let parent = parse(parent).ok_or(JfError::NotFound)?;
@@ -1279,8 +1312,6 @@ async fn gathered(
 ) -> JfResult<QueryResult<Listing>> {
     let kinds = kinds_of_media(q);
     let kinds = kinds.as_deref();
-    let catalog = &jellyfin.inner.catalog;
-    let access = &caller.limits.access;
     let (excluded, folders) = (excluded(q), of_folders(q));
     works.retain(|w| {
         let kind = w.kind.as_str();
@@ -1306,9 +1337,9 @@ async fn gathered(
     if let Some(series) = q.flag("IsSeries") {
         works.retain(|w| matches!(w.kind.as_str(), "show" | "season" | "episode") == series);
     }
-    let (sort, descending) = browse::sort_of(q);
+    let sorts = browse::sorts_of(q);
     // A shuffle leaves out what's excluded once it's shuffled and paged.
-    let shuffled = sort == WorksSort::Random && live.is_empty();
+    let shuffled = live.is_empty() && sorts.iter().any(|(sort, _)| *sort == WorksSort::Random);
     let except: HashSet<Uuid> = q.list("ExcludeItemIds").iter().filter_map(|id| parse(id)).collect();
     if !shuffled {
         works.retain(|w| !except.contains(&w.id));
@@ -1344,79 +1375,8 @@ async fn gathered(
         None => works.clear(),
     }
     let traits = Traits::of(q);
-    let kept_counts = traits.keep(jellyfin, caller, &mut works).await?;
-    // By name, or a season's and an episode's place, whatever else:
-    // libraries are walked one after another. Those named by `Ids` stay in
-    // the order asked unless a sort is.
-    if q.list("Ids").is_empty() || !q.list("SortBy").is_empty() {
-        works.sort_by(|a, b| a.sort_key.cmp(&b.sort_key).then(a.id.cmp(&b.id)));
-    }
-    let all_ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
-    let data = if matches!(sort, WorksSort::LastPlayed | WorksSort::TimesWatched | WorksSort::Watched) {
-        catalog.people_data(caller.token.profile, &all_ids).await?
-    } else {
-        HashMap::new()
-    };
-    match sort {
-        WorksSort::Year => works.sort_by_key(|w| w.year),
-        WorksSort::Released => {
-            let dates = catalog.work_facts(&all_ids).await?;
-            works.sort_by(|a, b| {
-                let date =
-                    |w: &Listed| w.date().map(str::to_owned).or_else(|| dates.get(&w.id).and_then(|f| f.date.clone()));
-                (date(a), a.year).cmp(&(date(b), b.year))
-            });
-        }
-        WorksSort::LastPlayed | WorksSort::TimesWatched => {
-            // As listings sort them: a show by the episodes the profile
-            // sees, when it last played by when its progress was saved
-            // too. The rest by their own rows, which the profile's data
-            // already holds: the catalog is asked for the shows alone.
-            let shows: Vec<Uuid> = works.iter().filter(|w| w.kind == "show").map(|w| w.id).collect();
-            let keys = catalog.sort_keys(access, caller.token.profile, &shows, (sort, false), None).await?;
-            let own = |w: &Listed| {
-                let d = data.get(&w.id);
-                if sort == WorksSort::LastPlayed {
-                    let played = d.and_then(|d| d.last_watched.max(d.resume.as_ref().map(|r| r.updated)));
-                    played.map_or(catalog::SortKey::Null, catalog::SortKey::Int)
-                } else {
-                    catalog::SortKey::Int(d.map_or(0, |d| d.times_watched))
-                }
-            };
-            works.sort_by_cached_key(|w| keys.get(&w.id).map_or_else(|| own(w), |k| k.key.clone()));
-        }
-        WorksSort::Watched => {
-            // As the Played badge has it: a show or a season by its episodes.
-            // `IsPlayed`'s counts, when it worked them out, cover these.
-            let counts = match kept_counts {
-                Some(counts) => counts,
-                None => show_counts_of(jellyfin, caller, &works).await?,
-            };
-            works.sort_by_key(|w| is_played(w, &data, &counts));
-        }
-        WorksSort::Added => {
-            let arrivals = catalog.arrivals(access, &all_ids, None).await?;
-            works.sort_by_key(|w| arrivals.get(&w.id).copied());
-        }
-        WorksSort::Runtime => {
-            let durations = catalog.durations(access, &all_ids).await?;
-            works.sort_by_key(|w| durations.get(&w.id).copied());
-        }
-        WorksSort::AudienceRating => {
-            let details = catalog.work_details(&all_ids).await?;
-            let rating = |w: &Listed| details.get(&w.id).and_then(|d| d.audience_rating);
-            works.sort_by(|a, b| rating(a).partial_cmp(&rating(b)).unwrap_or(std::cmp::Ordering::Equal));
-        }
-        // Either way, those alike stay by name.
-        WorksSort::Folders => works.sort_by_key(|w| is_folder(&w.kind) != descending),
-        WorksSort::Random => browse::shuffle(&mut works, browse::seed_for(jellyfin, caller, q), |w| w.id),
-        // A season's and an episode's place is their name's order; the
-        // rest have nothing to sort by here.
-        _ => {}
-    }
-    if descending && !matches!(sort, WorksSort::Random | WorksSort::Folders) {
-        works.reverse();
-    }
+    traits.keep(jellyfin, caller, &mut works).await?;
+    sort_gathered(jellyfin, caller, q, &sorts, &mut works).await?;
     if !live.is_empty() {
         // With works, those named are all built, then paged: they're few.
         let built = build(jellyfin, caller, works, Fields::of(q)).await?;
@@ -1430,7 +1390,7 @@ async fn gathered(
         let place = |id: &Uuid| ids.iter().position(|i| i == id);
         if q.list("SortBy").is_empty() {
             listed.sort_by_key(|(id, _)| place(id));
-            if q.get("SortOrder").is_some_and(|o| o.to_ascii_lowercase().starts_with("desc")) {
+            if browse::first_descends(q) {
                 listed.reverse();
             }
         } else {
@@ -1447,6 +1407,101 @@ async fn gathered(
     let items =
         build(jellyfin, caller, page, Fields::of(q)).await?.into_iter().map(|i| Listing::Work(Box::new(i))).collect();
     Ok(QueryResult::new(items, total, start))
+}
+
+/// `works`, as [`gathered`] has them, by each of `sorts` in turn, as the
+/// catalog sorts a library; those alike by name, or a season's and an
+/// episode's place. Without a sort, those named by `Ids` stay in the order
+/// asked.
+async fn sort_gathered(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    q: &Q,
+    sorts: &[(WorksSort, bool)],
+    works: &mut [Listed],
+) -> JfResult<()> {
+    if !q.list("Ids").is_empty() && q.list("SortBy").is_empty() {
+        if browse::first_descends(q) {
+            works.reverse();
+        }
+        return Ok(());
+    }
+    works.sort_by(|a, b| a.sort_key.cmp(&b.sort_key).then(a.id.cmp(&b.id)));
+    // None the catalog has: by name.
+    let by_name = [(WorksSort::Name, browse::first_descends(q))];
+    let sorts = if sorts.is_empty() { &by_name[..] } else { sorts };
+    if matches!(sorts, [(WorksSort::Name, false)]) {
+        return Ok(());
+    }
+    let mut keys = browse::Keys::with_capacity(sorts.len());
+    for sort in sorts {
+        if sort.0 == WorksSort::Random {
+            // The last: what's alike by those before it stays as shuffled.
+            browse::shuffle(works, browse::seed_for(jellyfin, caller, q), |w| w.id);
+        } else {
+            keys.push(keys_of(jellyfin, caller, works, *sort).await?);
+        }
+    }
+    works.sort_by(|a, b| browse::by_keys(sorts, &keys, a.id, b.id));
+    Ok(())
+}
+
+/// Where each of `works` is by `sort`: as the catalog has it, or for what
+/// it doesn't list (missing episodes, and a season with none here), by what
+/// is known of them.
+async fn keys_of(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    works: &[Listed],
+    sort: (WorksSort, bool),
+) -> JfResult<HashMap<Uuid, SortKey>> {
+    let number = |n: Option<i64>| n.map_or(SortKey::Null, SortKey::Int);
+    let each = |key: &dyn Fn(&Listed) -> SortKey| works.iter().map(|w| (w.id, key(w))).collect();
+    match sort.0 {
+        WorksSort::Name => return Ok(each(&|w| SortKey::Text(w.sort_key.clone()))),
+        WorksSort::Place => return Ok(each(&|w| number(w.place()))),
+        WorksSort::Year => return Ok(each(&|w| number(w.year))),
+        WorksSort::Folders => return Ok(each(&|w| SortKey::Int(is_folder(&w.kind).into()))),
+        _ => {}
+    }
+    let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
+    let mut keys = browse::keys_by(jellyfin, caller, &ids, sort).await?;
+    if sort.0 == WorksSort::Released {
+        // The date it's listed with: a season without its own has its
+        // episodes'.
+        keys.extend(works.iter().filter_map(|w| Some((w.id, SortKey::Text(w.date()?.to_owned())))));
+    }
+    let rest: Vec<&Listed> = works.iter().filter(|w| !keys.contains_key(&w.id)).collect();
+    if rest.is_empty() {
+        return Ok(keys);
+    }
+    let ids: Vec<Uuid> = rest.iter().map(|w| w.id).collect();
+    let catalog = &jellyfin.inner.catalog;
+    let watching = matches!(sort.0, WorksSort::TimesWatched | WorksSort::LastPlayed | WorksSort::Watched);
+    let data = if watching { catalog.people_data(caller.token.profile, &ids).await? } else { HashMap::new() };
+    let rated = sort.0 == WorksSort::AudienceRating;
+    let details = if rated { catalog.work_details(&ids).await? } else { HashMap::new() };
+    // These are its show's.
+    let shows: Vec<Uuid> = rest.iter().filter_map(|w| w.show()).collect();
+    let of_show = matches!(sort.0, WorksSort::AgeRating | WorksSort::Studio);
+    let shows = if of_show { browse::keys_by(jellyfin, caller, &shows, sort).await? } else { HashMap::new() };
+    for work in rest {
+        let own = data.get(&work.id);
+        let key = match sort.0 {
+            WorksSort::Released => work.year.map_or(SortKey::Null, |y| SortKey::Text(y.to_string())),
+            WorksSort::Runtime => number(work.episode.as_ref().and_then(|e| e.row.runtime)),
+            WorksSort::TimesWatched => SortKey::Int(own.map_or(0, |d| d.times_watched)),
+            WorksSort::LastPlayed => number(own.and_then(|d| d.last_watched.max(d.resume.as_ref().map(|r| r.updated)))),
+            WorksSort::Watched => SortKey::Int(own.is_some_and(|d| d.watched).into()),
+            WorksSort::AudienceRating => {
+                details.get(&work.id).and_then(|d| d.audience_rating).map_or(SortKey::Null, SortKey::real)
+            }
+            WorksSort::Listed => SortKey::Int(0),
+            _ => work.show().and_then(|show| shows.get(&show)).cloned().unwrap_or(SortKey::Null),
+        };
+        keys.insert(work.id, key);
+    }
+    Ok(keys)
 }
 
 /// An item `/Items` lists: a work, a view, or Live TV's channel or program.
@@ -1513,16 +1568,10 @@ impl Traits {
             || self.favorite_or_likes
     }
 
-    /// Keeps the works they keep, and gives the shows' counts when
-    /// `IsPlayed` needed them, for a sort to use again.
-    pub(crate) async fn keep(
-        self,
-        jellyfin: &Jellyfin,
-        caller: &Caller,
-        works: &mut Vec<Listed>,
-    ) -> JfResult<Option<HashMap<Uuid, ShowCounts>>> {
+    /// Keeps the works they keep.
+    pub(crate) async fn keep(self, jellyfin: &Jellyfin, caller: &Caller, works: &mut Vec<Listed>) -> JfResult<()> {
         if !self.any() {
-            return Ok(None);
+            return Ok(());
         }
         let catalog = &jellyfin.inner.catalog;
         let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
@@ -1546,12 +1595,11 @@ impl Traits {
             // As Continue Watching has it: not a work taken off it.
             works.retain(|w| data.get(&w.id).is_some_and(|d| d.resume.is_some() && !d.hidden));
         }
-        let Some(played) = self.played else {
-            return Ok(None);
-        };
-        let counts = show_counts_of(jellyfin, caller, works).await?;
-        works.retain(|w| is_played(w, &data, &counts) == played);
-        Ok(Some(counts))
+        if let Some(played) = self.played {
+            let counts = show_counts_of(jellyfin, caller, works).await?;
+            works.retain(|w| is_played(w, &data, &counts) == played);
+        }
+        Ok(())
     }
 }
 

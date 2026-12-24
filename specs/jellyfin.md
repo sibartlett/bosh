@@ -420,15 +420,15 @@ same limits as the server's own API: an episode is seen where its show is.
   `false`: as in Jellyfin 12, item types search a library where `Recursive`
   isn't given), a show
   (its seasons; with `Recursive`, its episodes) or a season (its
-  episodes); `IncludeItemTypes` `Series`, `Season`, `Episode`; sorted by
-  `SortName`, `PremiereDate`, `DateCreated`, `DatePlayed` or
-  `ProductionYear`; filtered by `IsPlayed` (a season is played when
+  episodes); `IncludeItemTypes` `Series`, `Season`, `Episode`;
+  [sorted](#browsing) as a library is; filtered by `IsPlayed` (a season is played when
   every episode here is; a show, every one here but its specials, as
   [catalog.md](catalog.md#next-up) counts, or its specials when they're
   all it has here) and `IsResumable` (movies and episodes, also with no item
   types; the shows and seasons partly watched that Jellyfin 12 lists too
   aren't). Items named by `Ids`
-  come in the order asked unless a sort is.
+  come in the order asked unless a sort is: then as a library sorts them,
+  with Live TV's channels and programs after, in the order asked.
 - **`/Shows/{id}/Seasons`**, with `IsMissing`, `IsSpecialSeason` and
   `AdjacentTo`; **`/Shows/{id}/Episodes`**, with `SeasonId` (Swiftfin
   sends the season's id in the path too), `Season`, `IsMissing`,
@@ -559,13 +559,16 @@ finds none.
 - **Filters**: `Genres`, `GenreIds`, `Studios`, `StudioIds`, `Tags`,
   `Years`, `OfficialRatings` (an episode's, else its show's),
   `AudioLanguages` and `SubtitleLanguages` (a track in a copy in a library
-  the profile sees; a show's, any episode's), `PersonIds` (credited in
+  the profile sees; a show's, any episode's; for `SubtitleLanguages`, also a
+  subtitle file beside it), `PersonIds` (credited in
   it), `NameStartsWith`, `NameLessThan`, `NameStartsWithOrGreater` (by
   sort title), `ExcludeItemIds`, `SearchTerm`, `IsMovie` and `IsSeries`, and
   `IsKids`, `IsNews` and `IsSports` set true (a genre that would make a
   guide's program of that kind: "Kids", "Animation", "News", "Sport").
   A double file's episode, one item, is found by its second's title and
-  people too.
+  people too. A subtitle language is found by any of its codes, two letters
+  or three (`fr`, `fre`, `fra`), and whatever its file's region: `por` finds
+  `pt-BR`, which itself finds only that.
   Names are joined by `|` or the parameter repeated, as Jellyfin takes
   them (a name may hold a comma): Jellyfin's web client joins them by
   `|`, and its Kotlin and Swift SDKs repeat the parameter. A genre asked for by name and by id (or
@@ -584,6 +587,12 @@ finds none.
   `SeriesStatus`, `ImageTypes`, `IsHd`, `Is4K` and `HasSubtitles` (a file's, or any of a
   show's or a season's episodes' that the profile sees; set false,
   `SubtitleLanguages` isn't read).
+- **A channel or a program named by `Ids`** is kept by what its item says:
+  `IsMovie`, `IsSeries`, `IsNews`, `IsKids` and `IsSports` by the guide's flags,
+  `HasParentalRating` by its rating, `ParentIndexNumber` by its season and
+  `ImageTypes` by its picture. A channel is none of these kinds and has no
+  rating or season. What only titles have (a genre, a watch state, a
+  language, a date) keeps neither.
 - **A filter never lists everything because it can't be met.**
   `HasTrailer`, `HasSpecialFeature`, `HasThemeSong`, `HasThemeVideo`, `Is3D`
   and `IsPlaceHolder` set true, `VideoTypes` without `VideoFile`,
@@ -609,12 +618,21 @@ finds none.
   `CommunityRating` (the audience rating), `CriticRating`, `Runtime`,
   `PlayCount`, `DatePlayed`, `IsPlayed`, `IsUnplayed`, `OfficialRating`
   (by the age it's for), `Studio`, `IsFolder`, `IsFavoriteOrLiked`,
-  `ParentIndexNumber`, `IndexNumber`, and `Random`. Another is by name. A
-  library sorts by the first of `SortBy`'s, then by name; a collection, a box
-  set or a playlist by each in turn.
-  Shows sorted by `PlayCount` or `DatePlayed` count only the episodes
-  the profile sees, as `IsPlayed` does, in a library, a box set or by
+  `ParentIndexNumber`, `IndexNumber`, and `Random`. Another is skipped.
+  `SortBy`'s sorts apply in turn, the first four and a shuffle, each in its own
+  `SortOrder` (else the first's), in a library, by `Ids`, and in a
+  collection, a box set or a playlist. What's alike by all of them comes by
+  name, ascending whichever way they go, as in Jellyfin; inside a
+  collection, a box set or a playlist, in the list's own order.
+  Shows and seasons sorted by `PlayCount`, `DatePlayed` or `IsPlayed` count
+  only the episodes the profile sees, in a library, a box set or by
   `Ids` alike; `DatePlayed` takes when progress was last saved too.
+  `ParentIndexNumber`, `IndexNumber` and `AiredEpisodeOrder` are one sort
+  here, a season's number then an episode's, in the direction of the first
+  asked. Specials come first, as Jellyfin has those without
+  `AirsBeforeSeasonNumber` and the like.
+  Jellyfin sorts a season by its own play count and date, which Bosh
+  doesn't keep.
   `Random` is a shuffle kept for the token and what it asks: a page past
   the first follows the same order, whatever else the app shuffles
   meanwhile, so paging doesn't repeat titles, nor does asking again with
@@ -1508,8 +1526,10 @@ As Pley does it:
   A list of collections or playlists themselves is narrowed by `SearchTerm`,
   the `NameStartsWith` filters, `ImageTypes` and `ExcludeItemIds`; a filter
   only a title can meet (`IsFavorite`, `Genres`, `IsPlayed=true`, an age
-  limit) finds none of them. They come in one order, whatever `SortBy`
-  asks. An episode whose file is gone keeps its place in
+  limit) finds none of them. With no `SortBy` (or `Default`) they come
+  collections first, then box sets, then playlists, each by name. Sorted,
+  the three are one list: by `SortName` or `DateCreated`, or shuffled; by
+  another sort they're all alike, so by name. An episode whose file is gone keeps its place in
   a list, whatever `IsMissing=false` says. A box set's or playlist's `Primary` picture is the one the web
   client shows: its chosen poster, else the cover the server composes
   ([catalog.md](catalog.md#a-collections-cover)); an empty one has no

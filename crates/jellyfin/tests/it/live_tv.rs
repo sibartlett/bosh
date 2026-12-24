@@ -552,6 +552,44 @@ async fn swiftfin_plays_a_program_on_its_channel() {
         assert_eq!(names(&s.items(SWIFTFIN, &token, &uri).await), ["BBC One"], "{uri}");
     }
 
+    // What a channel can't be isn't listed, a program as the guide has it.
+    for (asked, found) in [
+        ("isMovie=true", &[][..]),
+        ("isMovie=false", &["BBC One", "EastEnders"]),
+        ("isSports=true", &[]),
+        ("isNews=true", &[]),
+        ("isKids=true", &[]),
+        ("isSeries=true", &["EastEnders"]),
+        ("isSeries=false", &["BBC One"]),
+        ("hasParentalRating=true", &[]),
+        ("hasParentalRating=false", &["BBC One", "EastEnders"]),
+        ("maxOfficialRating=PG", &["BBC One", "EastEnders"]),
+        ("parentIndexNumber=1", &["EastEnders"]),
+        ("parentIndexNumber=2", &[]),
+        ("imageTypes=Primary", &["BBC One"]),
+        ("imageTypes=Backdrop", &[]),
+        ("audioLanguages=eng", &[]),
+        ("subtitleLanguages=eng", &[]),
+        ("hasThemeSong=true", &[]),
+        ("is3D=true", &[]),
+        ("artists=Queen", &[]),
+        ("isUnaired=true", &[]),
+        ("hasThemeSong=false&is3D=false&isKids=false&isMissing=false", &["BBC One", "EastEnders"]),
+    ] {
+        let uri = format!("/Items?ids={bbc},{program_id}&{asked}");
+        assert_eq!(names(&s.items(SWIFTFIN, &token, &uri).await), found, "{uri}");
+    }
+    let guide = s.items(SWIFTFIN, &token, "/LiveTv/Programs?hasAired=false").await;
+    for (flag, title) in [("isKids", "Bluey"), ("isSports", "Football Live"), ("isMovie", "Zulu")] {
+        let id = guide.iter().find(|p| p["Name"] == title).unwrap()["Id"].as_str().unwrap();
+        for (asked, found) in [("true", &[title][..]), ("false", &["BBC One"])] {
+            let uri = format!("/Items?ids={bbc},{id}&{flag}={asked}");
+            assert_eq!(names(&s.items(SWIFTFIN, &token, &uri).await), found, "{uri}");
+        }
+    }
+    let uri = format!("/Items?ids={bbc},{program_id}&excludeItemIds={bbc}");
+    assert_eq!(names(&s.items(SWIFTFIN, &token, &uri).await), ["EastEnders"]);
+
     // Opened, the channel has the media source it plays from
     // (`MediaPlaybackConfiguration.mediaSource(in:)`).
     let channel = s.get(SWIFTFIN, &token, &format!("/Items/{bbc}?userId={user}")).await;

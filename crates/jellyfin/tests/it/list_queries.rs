@@ -13,7 +13,7 @@ use uuid::Uuid;
 use crate::swiftfin::{Server, box_set_of, film, hex, hiding, json as body_of, limit, names, run, server, work};
 
 /// A film's sort key here is its title's; its year gives its date.
-async fn films(s: &Server, of: &[(u128, &str, i64)]) -> Vec<Uuid> {
+pub(crate) async fn films(s: &Server, of: &[(u128, &str, i64)]) -> Vec<Uuid> {
     let mut made = Vec::new();
     for (n, title, year) in of {
         made.push(film(s, *n, title, *year).await);
@@ -21,19 +21,19 @@ async fn films(s: &Server, of: &[(u128, &str, i64)]) -> Vec<Uuid> {
     made
 }
 
-fn ids(works: &[Uuid]) -> String {
+pub(crate) fn ids(works: &[Uuid]) -> String {
     works.iter().map(|w| hex(*w)).collect::<Vec<_>>().join(",")
 }
 
 /// A collection or a playlist made as apps make one: its id.
-async fn made(s: &Server, token: &str, uri: &str) -> String {
+pub(crate) async fn made(s: &Server, token: &str, uri: &str) -> String {
     let made = s.send(Method::POST, uri, None, Some(token)).await;
     assert_eq!(made.status(), StatusCode::OK, "{uri}");
     body_of(made).await["Id"].as_str().unwrap().to_owned()
 }
 
 /// Each call finds what it should, and says how many there are.
-async fn finds(s: &Server, token: &str, table: &[(String, &[&str])]) {
+pub(crate) async fn finds(s: &Server, token: &str, table: &[(String, &[&str])]) {
     for (uri, found) in table {
         let answer = s.get(token, uri).await;
         assert_eq!(&names(answer["Items"].as_array().unwrap()), found, "{uri}");

@@ -1,0 +1,362 @@
+//! The orders `/Items` lists in, as Jellyfin 12 sorts: each of `SortBy`'s
+//! sorts in turn, then by name, whether it lists a library, titles by
+//! `Ids`, or collections, box sets and playlists themselves; and subtitle
+//! files found by their language (specs/jellyfin.md#browsing).
+
+#![allow(clippy::unwrap_used)]
+
+use axum::http::Method;
+use uuid::Uuid;
+
+use crate::list_queries::{films, finds, ids, made};
+use crate::swiftfin::{box_set_of, film, hex, hiding, limit, names, run, season, server, work};
+
+#[tokio::test]
+async fn collections_box_sets_and_playlists_are_sorted_as_asked() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let films = films(&s, &[(90, "Alpha", 2001), (91, "Beta", 2002)]).await;
+    let holds = ids(&films);
+    for uri in ["/Collections?name=The%20Zoo", "/Collections?name=Attic", "/Playlists?name=Yard", "/Playlists?name=Bag"]
+    {
+        made(&s, &token, &format!("{uri}&ids={holds}")).await;
+    }
+    box_set_of(&s, 77, &films).await;
+    // When each was made: the box set first, then as they're named here.
+    for sql in [
+        "UPDATE collections SET created = 5000 WHERE title = 'The Zoo' AND ?1 IS NOT NULL",
+        "UPDATE collections SET created = 3000 WHERE title = 'Attic' AND ?1 IS NOT NULL",
+        "UPDATE playlists SET created = 4000 WHERE title = 'Yard' AND ?1 IS NOT NULL",
+        "UPDATE playlists SET created = 5000 WHERE title = 'Bag' AND ?1 IS NOT NULL",
+    ] {
+        run(&s.db, sql, s.library).await;
+    }
+    let of = |types: &str, asked: &str| format!("/Items?Recursive=true&IncludeItemTypes={types}&{asked}");
+    let both = |asked: &str| of("BoxSet,Playlist", asked);
+    let unasked = &["Attic", "The Zoo", "The Films", "Bag", "Yard"][..];
+    let by_name = &["Attic", "Bag", "The Films", "Yard", "The Zoo"][..];
+    let table: Vec<(String, &[&str])> = vec![
+        (both(""), unasked),
+        (both("SortBy=Default"), unasked),
+        // By name whatever they are, "The Zoo" under Z.
+        (both("SortBy=SortName"), by_name),
+        (both("SortBy=SortName&SortOrder=Descending"), &["The Zoo", "Yard", "The Films", "Bag", "Attic"]),
+        (both("SortBy=DateCreated"), &["The Films", "Attic", "Yard", "Bag", "The Zoo"]),
+        // Made together, by name, whichever way.
+        (both("SortBy=DateCreated&SortOrder=Descending"), &["Bag", "The Zoo", "Yard", "Attic", "The Films"]),
+        (both("SortBy=DateCreated,SortName&SortOrder=Descending"), &["The Zoo", "Bag", "Yard", "Attic", "The Films"]),
+        // None has a year: by name.
+        (both("SortBy=ProductionYear&SortOrder=Descending"), by_name),
+        // Nor is there such a sort.
+        (both("SortBy=VideoBitRate"), by_name),
+        (of("BoxSet", "SortBy=SortName&SortOrder=Descending"), &["The Zoo", "The Films", "Attic"]),
+        (of("Playlist", "SortBy=SortName"), &["Bag", "Yard"]),
+        (
+            format!("/Items?ParentId={}&IncludeItemTypes=BoxSet&SortBy=SortName&SortOrder=Descending", hex(s.library)),
+            &["The Zoo", "Attic"],
+        ),
+    ];
+    finds(&s, &token, &table).await;
+    let page = s.items(&token, &both("SortBy=SortName&StartIndex=1&Limit=2")).await;
+    assert_eq!(names(&page), ["Bag", "The Films"]);
+    // The views themselves too.
+    let views = s.items(&token, "/UserViews").await;
+    let view = |name: &str| views.iter().find(|v| v["Name"] == name).unwrap()["Id"].as_str().unwrap();
+    for (name, found) in [("Collections", &["The Zoo", "Attic"][..]), ("Playlists", &["Yard", "Bag"])] {
+        let uri = format!("/Items?ParentId={}&SortBy=SortName&SortOrder=Descending", view(name));
+        assert_eq!(names(&s.items(&token, &uri).await), found, "{name}");
+    }
+
+    // Shuffled, each is there once over the pages.
+    let mut shuffles = Vec::new();
+    for _ in 0..12 {
+        let mut all = Vec::new();
+        for start in [0, 2, 4] {
+            let page = s.get(&token, &both(&format!("SortBy=Random&Limit=2&StartIndex={start}"))).await;
+            assert_eq!(page["TotalRecordCount"], 5);
+            all.extend(names(page["Items"].as_array().unwrap()).into_iter().map(str::to_owned));
+        }
+        shuffles.push(all.clone());
+        all.sort();
+        assert_eq!(all, ["Attic", "Bag", "The Films", "The Zoo", "Yard"]);
+    }
+    assert!(shuffles.iter().any(|s| *s != shuffles[0]), "shuffled anew: {shuffles:?}");
+
+    // One the profile sees nothing of is in no order.
+    for film in films {
+        run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", film).await;
+    }
+    limit(&s, &user, hiding("Gore")).await;
+    finds(&s, &token, &[(both("SortBy=SortName"), &["Bag", "Yard"])]).await;
+}
+
+#[tokio::test]
+async fn a_library_is_sorted_by_each_sort_in_turn() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let films = films(&s, &[(90, "Delta", 2001), (91, "Beta", 2001), (92, "Gamma", 2002), (93, "Alpha", 2002)]).await;
+    for (film, sql) in [
+        (films[0], "UPDATE works SET audience_rating = 7.5 WHERE id = ?1"),
+        (films[1], "UPDATE works SET audience_rating = 6.5 WHERE id = ?1"),
+        (films[2], "UPDATE works SET audience_rating = 7.5 WHERE id = ?1"),
+    ] {
+        run(&s.db, sql, film).await;
+    }
+    for film in [films[1], films[3]] {
+        s.send(Method::POST, &format!("/UserFavoriteItems/{}", hex(film)), None, Some(&token)).await;
+    }
+    let of = |asked: &str| format!("/Items?Recursive=true&IncludeItemTypes=Movie&{asked}");
+    let table: Vec<(String, &[&str])> = vec![
+        (of("SortBy=ProductionYear,SortName&SortOrder=Descending"), &["Gamma", "Alpha", "Delta", "Beta"]),
+        (of("SortBy=ProductionYear,SortName&SortOrder=Descending,Ascending"), &["Alpha", "Gamma", "Beta", "Delta"]),
+        (of("SortBy=ProductionYear,CommunityRating"), &["Beta", "Delta", "Alpha", "Gamma"]),
+        (
+            of("SortBy=ProductionYear,CommunityRating&SortOrder=Ascending,Descending"),
+            &["Delta", "Beta", "Gamma", "Alpha"],
+        ),
+        (
+            of("SortBy=CommunityRating,ProductionYear,SortName&SortOrder=Descending"),
+            &["Gamma", "Delta", "Beta", "Alpha"],
+        ),
+        // One Bosh has nothing for is skipped, wherever it is.
+        (of("SortBy=VideoBitRate,ProductionYear&SortOrder=Descending"), &["Alpha", "Gamma", "Beta", "Delta"]),
+        (of("SortBy=Default,ProductionYear"), &["Beta", "Delta", "Alpha", "Gamma"]),
+        (of("SortBy=VideoBitRate&SortOrder=Descending"), &["Gamma", "Delta", "Beta", "Alpha"]),
+    ];
+    finds(&s, &token, &table).await;
+    // Each part shuffled: favorites are still first.
+    let found = s.items(&token, &of("SortBy=IsFavoriteOrLiked,Random&SortOrder=Descending")).await;
+    let liked: Vec<bool> = found.iter().map(|i| i["UserData"]["IsFavorite"].as_bool().unwrap()).collect();
+    assert_eq!(liked, [true, true, false, false]);
+}
+
+/// Whatever is asked, a library's pages follow on from each other, each
+/// title once, in the order a collection of the same films in name order
+/// is sorted: the two sort in different places.
+#[tokio::test]
+async fn a_librarys_pages_follow_on_whatever_the_sorts() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    // Many alike by each, two of them by name too.
+    let mut held = Vec::new();
+    for n in 0..20_u128 {
+        let title = format!("Film {:02}", (n * 7 % 20).max(1));
+        held.push((title.clone(), film(&s, 100 + n, &title, 2000 + i64::try_from(n % 3).unwrap()).await));
+    }
+    for (n, (_, film)) in held.iter().enumerate() {
+        if n % 4 != 0 {
+            let rated = [
+                "UPDATE works SET audience_rating = 6.5, min_age = 12 WHERE id = ?1",
+                "UPDATE works SET audience_rating = 8, min_age = 7 WHERE id = ?1",
+            ];
+            run(&s.db, rated[n / 2 % 2], *film).await;
+        }
+        if n % 5 == 0 {
+            s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(*film)), None, Some(&token)).await;
+        }
+    }
+    held.sort();
+    let films: Vec<Uuid> = held.into_iter().map(|(_, film)| film).collect();
+    let collection = made(&s, &token, &format!("/Collections?name=Films&ids={}", ids(&films))).await;
+    let sorts = ["SortName", "ProductionYear", "CommunityRating", "OfficialRating", "IsPlayed"];
+    let orders = ["Ascending", "Descending", "Ascending,Descending", "Descending,Ascending"];
+    let mut asked = vec!["SortBy=IsPlayed,ProductionYear,OfficialRating,SortName&SortOrder=Descending".to_owned()];
+    for (a, first) in sorts.iter().enumerate() {
+        for (b, second) in sorts.iter().enumerate().filter(|(b, _)| *b != a) {
+            asked.push(format!("SortBy={first},{second}&SortOrder={}", orders[(a + b) % orders.len()]));
+        }
+    }
+    let listed = async |uri: &str| -> Vec<String> {
+        s.items(&token, uri).await.iter().map(|i| i["Id"].as_str().unwrap().to_owned()).collect()
+    };
+    for asked in asked {
+        let whole = listed(&format!("/Items?ParentId={collection}&{asked}")).await;
+        assert_eq!(whole.len(), 20);
+        let mut pages = Vec::new();
+        for start in [0, 8, 16] {
+            let uri = format!("/Items?Recursive=true&IncludeItemTypes=Movie&{asked}&StartIndex={start}&Limit=8");
+            pages.extend(listed(&uri).await);
+        }
+        assert_eq!(pages, whole, "{asked}");
+        let named = listed(&format!("/Items?Ids={}&{asked}", ids(&films))).await;
+        assert_eq!(named, whole, "by Ids, {asked}");
+    }
+}
+
+#[tokio::test]
+async fn seasons_are_sorted_by_the_watching_of_their_episodes() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let (severance, bluey) = (work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await);
+    // Severance's special is watched, one of its first season's three
+    // begun; then all of Bluey's only season, twice.
+    let (half, xylophone) =
+        (work(&s.db, "episode", "Half Loop").await, work(&s.db, "episode", "Magic Xylophone").await);
+    s.play(&token, &user, work(&s.db, "episode", "Main Title").await, 1_490_000).await;
+    for _ in 0..2 {
+        s.play(&token, &user, xylophone, 1_490_000).await;
+    }
+    s.play(&token, &user, half, 330_000).await;
+    let collection = made(&s, &token, &format!("/Collections?name=Mixed&ids={}", ids(&[bluey, severance]))).await;
+    let seasons = [season(&s.db, severance, 1).await, season(&s.db, bluey, 1).await, season(&s.db, severance, 0).await];
+    let series = |items: &[serde_json::Value]| -> Vec<String> {
+        items.iter().map(|i| format!("{} {}", i["SeriesName"].as_str().unwrap(), i["IndexNumber"])).collect()
+    };
+    let sorted = async |sort: &str, order: &[&str]| {
+        for from in [
+            "Recursive=true&".to_owned(),
+            format!("ParentId={collection}&Recursive=true&"),
+            format!("Ids={}&", ids(&seasons)),
+        ] {
+            let uri = format!("/Items?{from}IncludeItemTypes=Season&{sort}");
+            assert_eq!(series(&s.items(&token, &uri).await), order, "{uri}");
+        }
+    };
+    sorted("SortBy=DatePlayed&SortOrder=Descending", &["Severance 1", "Bluey 1", "Severance 0"]).await;
+    sorted("SortBy=PlayCount&SortOrder=Descending", &["Bluey 1", "Severance 0", "Severance 1"]).await;
+    sorted("SortBy=IsPlayed,PlayCount", &["Severance 1", "Severance 0", "Bluey 1"]).await;
+
+    // Not by an episode the profile doesn't see.
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", half).await;
+    limit(&s, &user, hiding("Gore")).await;
+    sorted("SortBy=DatePlayed&SortOrder=Descending", &["Bluey 1", "Severance 0", "Severance 1"]).await;
+}
+
+#[tokio::test]
+async fn titles_asked_for_by_id_are_sorted_by_every_sort() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let films = films(&s, &[(90, "Alpha", 2001), (91, "Beta", 2001), (92, "Gamma", 2002)]).await;
+    for (film, sql) in [
+        (films[0], "UPDATE works SET critic_rating = 5.0, min_age = 18 WHERE id = ?1"),
+        (films[1], "UPDATE works SET critic_rating = 9.0, min_age = 7 WHERE id = ?1"),
+        (films[2], "UPDATE works SET critic_rating = 7.0, min_age = 12 WHERE id = ?1"),
+        (films[0], "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'studio', 'Netflix')"),
+        (films[1], "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'studio', 'Universal')"),
+        (films[2], "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'studio', 'A24')"),
+    ] {
+        run(&s.db, sql, film).await;
+    }
+    s.send(Method::POST, &format!("/UserFavoriteItems/{}", hex(films[2])), None, Some(&token)).await;
+    let of = |asked: &str| format!("/Items?Ids={}&{asked}", ids(&[films[1], films[0], films[2]]));
+    let table: Vec<(String, &[&str])> = vec![
+        (of(""), &["Beta", "Alpha", "Gamma"]),
+        (of("SortBy=CriticRating"), &["Alpha", "Gamma", "Beta"]),
+        (of("SortBy=CriticRating&SortOrder=Descending"), &["Beta", "Gamma", "Alpha"]),
+        (of("SortBy=OfficialRating"), &["Beta", "Gamma", "Alpha"]),
+        (of("SortBy=Studio"), &["Gamma", "Alpha", "Beta"]),
+        (of("SortBy=IsFavoriteOrLiked&SortOrder=Descending"), &["Gamma", "Alpha", "Beta"]),
+        (of("SortBy=ProductionYear,CriticRating&SortOrder=Descending"), &["Gamma", "Beta", "Alpha"]),
+        // None has a place in a show.
+        (of("SortBy=IndexNumber,CriticRating"), &["Alpha", "Gamma", "Beta"]),
+    ];
+    finds(&s, &token, &table).await;
+    // Shuffled, the pages after one shown leave none of the rest out, also
+    // of those the catalog keeps.
+    for film in &films {
+        run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'genre', 'Drama')", *film).await;
+    }
+    let mut shown: Vec<String> = Vec::new();
+    for start in 0..3 {
+        let uri =
+            of(&format!("Genres=Drama&SortBy=Random&Limit=1&StartIndex={start}&ExcludeItemIds={}", shown.join(",")));
+        let page = s.items(&token, &uri).await;
+        assert_eq!(page.len(), 1, "{uri}");
+        shown.push(page[0]["Id"].as_str().unwrap().to_owned());
+    }
+    shown.sort();
+    shown.dedup();
+    assert_eq!(shown.len(), 3);
+    // An episode that isn't here has a place among those that are, its age
+    // rating and studio its show's.
+    let show = work(&s.db, "show", "Severance").await;
+    run(&s.db, "UPDATE works SET min_age = 15 WHERE root_id = ?1", show).await;
+    run(&s.db, "DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'studio'", show).await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'studio', 'Endeavor')", show).await;
+    let (gone, half) = (work(&s.db, "episode", "The Grim Barbarity").await, work(&s.db, "episode", "Half Loop").await);
+    run(&s.db, "UPDATE works SET runtime = 5400000 WHERE id = ?1", gone).await;
+    let of = |asked: &str| format!("/Items?Ids={}&{asked}", ids(&[half, gone, films[0]]));
+    let table: Vec<(String, &[&str])> = vec![
+        (of("SortBy=PremiereDate&SortOrder=Descending"), &["The Grim Barbarity", "Half Loop", "Alpha"]),
+        (of("SortBy=PlayCount,PremiereDate"), &["Alpha", "Half Loop", "The Grim Barbarity"]),
+        (of("SortBy=OfficialRating,PremiereDate"), &["Half Loop", "The Grim Barbarity", "Alpha"]),
+        (of("SortBy=Runtime&SortOrder=Descending"), &["The Grim Barbarity", "Half Loop", "Alpha"]),
+        (of("SortBy=Studio,PremiereDate"), &["Half Loop", "The Grim Barbarity", "Alpha"]),
+        (
+            of("SortBy=IsPlayed,DateCreated,PremiereDate&SortOrder=Descending").replace(&hex(films[0]), ""),
+            &["Half Loop", "The Grim Barbarity"],
+        ),
+    ];
+    finds(&s, &token, &table).await;
+    // Specials first by number, in the show, by id and in the library alike.
+    let special = work(&s.db, "episode", "Main Title").await;
+    let from = [
+        format!("ParentId={}&Recursive=true", hex(show)),
+        format!("Ids={}", ids(&[half, special])),
+        "Recursive=true".to_owned(),
+    ];
+    for from in from {
+        for sort in ["ParentIndexNumber,IndexNumber", "AiredEpisodeOrder"] {
+            let uri = format!("/Items?{from}&IncludeItemTypes=Episode&SortBy={sort}");
+            assert_eq!(names(&s.items(&token, &uri).await)[0], "Main Title", "{uri}");
+        }
+    }
+    // A season without a date has its first episode's, as its item says.
+    run(&s.db, "UPDATE works SET date = NULL, year = NULL WHERE root_id = ?1 AND kind = 'season'", show).await;
+    for (order, first) in [("Ascending", "Specials"), ("Descending", "Season 1")] {
+        let uri = format!("/Items?ParentId={}&SortBy=PremiereDate&SortOrder={order}", hex(show));
+        let seasons = s.items(&token, &uri).await;
+        let dates: Vec<&str> = seasons.iter().map(|i| i["PremiereDate"].as_str().unwrap()).collect();
+        assert_eq!(names(&seasons)[0], first, "{dates:?}");
+        assert_eq!(dates.is_sorted(), order == "Ascending", "{dates:?}");
+    }
+}
+
+#[tokio::test]
+async fn subtitle_files_are_found_by_their_language() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    // French is only in the file beside Severance's first episode, named
+    // `fr`; apps ask with the three letters a file's own tracks have.
+    run(&s.db, "DELETE FROM file_tracks WHERE kind = 'subtitle' AND language = 'fre' AND ?1 IS NOT NULL", first).await;
+    let of = |types: &str, asked: &str| format!("/Items?Recursive=true&IncludeItemTypes={types}&{asked}");
+    let table: Vec<(String, &[&str])> = vec![
+        (of("Series", "SubtitleLanguages=fre"), &["Severance"]),
+        (of("Episode", "SubtitleLanguages=fre"), &["Good News About Hell"]),
+        (of("Episode", "SubtitleLanguages=fra"), &["Good News About Hell"]),
+        (of("Episode", "SubtitleLanguages=fr"), &["Good News About Hell"]),
+        (of("Episode", "SubtitleLanguages=ger"), &[]),
+        (of("Episode", "AudioLanguages=fre"), &[]),
+    ];
+    finds(&s, &token, &table).await;
+    let filters = s.get(&token, "/Items/Filters2?IncludeItemTypes=Series").await;
+    assert_eq!(names(filters["SubtitleLanguages"].as_array().unwrap()), ["English", "French"]);
+    // By its language, whatever its region; one its name gives none for by none.
+    for (language, sql) in [
+        ("por", r#"UPDATE files SET sidecars = replace(sidecars, '"fr"', '"pt-BR"') WHERE ?1 IS NOT NULL"#),
+        ("", r#"UPDATE files SET sidecars = replace(sidecars, '"pt-BR"', 'null') WHERE ?1 IS NOT NULL"#),
+    ] {
+        run(&s.db, sql, first).await;
+        for (asked, is) in [("por", true), ("pt-BR", true), ("por-br", true), ("pt-PT", false), ("p", false)] {
+            let found = s.items(&token, &of("Episode", &format!("SubtitleLanguages={asked}"))).await;
+            assert_eq!(found.len(), usize::from(is && !language.is_empty()), "{asked}, {language}");
+        }
+        let filters = s.get(&token, "/Items/Filters2?IncludeItemTypes=Series").await;
+        let last = filters["SubtitleLanguages"].as_array().unwrap().last().unwrap()["Value"].clone();
+        assert_eq!(last, if language.is_empty() { "eng" } else { language });
+    }
+    run(
+        &s.db,
+        r#"UPDATE files SET sidecars = replace(sidecars, '"language":null', '"language":"fr"') WHERE ?1 IS NOT NULL"#,
+        first,
+    )
+    .await;
+
+    // Not by one beside an episode the profile doesn't see.
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", first).await;
+    limit(&s, &user, hiding("Gore")).await;
+    finds(&s, &token, &[(of("Series", "SubtitleLanguages=fre"), &[])]).await;
+    let filters = s.get(&token, "/Items/Filters2?IncludeItemTypes=Series").await;
+    assert_eq!(filters["SubtitleLanguages"].as_array().unwrap().len(), 1);
+}

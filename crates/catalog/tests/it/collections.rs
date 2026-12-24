@@ -777,6 +777,15 @@ async fn collections_listed_together_are_shown_as_each_would_be_alone() {
         let shown: Vec<(Uuid, i64, Vec<Uuid>)> =
             shown.into_iter().map(|(collection, look)| (collection.id, look.count, look.first)).collect();
         assert_eq!(shown, expected, "as {access:?}");
+        // Whether any is, wherever it comes.
+        let any = async |of: &[Collection]| f.catalog.any_collection_shown(access, PROFILE, of).await.unwrap();
+        assert_eq!(any(&made).await, !shown.is_empty(), "as {access:?}");
+        let is = |c: &Collection| shown.iter().any(|(id, ..)| *id == c.id);
+        let hidden: Vec<Collection> = made.iter().filter(|c| !is(c)).cloned().collect();
+        assert!(!any(&hidden).await, "as {access:?}");
+        if let Some(last) = made.iter().find(|c| is(c)) {
+            assert!(any(&[&hidden[..], std::slice::from_ref(last)].concat()).await, "as {access:?}");
+        }
         emptied.push(shown.iter().filter(|(_, count, _)| *count == 0).count());
         let admin = f.catalog.collections_shown(access, PROFILE, made.clone(), true).await.unwrap();
         assert_eq!(admin.len(), made.len(), "administrators see every one");

@@ -730,7 +730,8 @@ async fn swiftfin_browses_a_show_to_its_episodes_and_plays_one() {
     let uri = format!("/Items?parentId={}", hex(severance));
     assert_eq!(names(&s.items(&token, &uri).await), ["Specials", "Season 1"], "a show's children are its seasons");
     let uri = format!("/Items?parentId={}&sortBy=PremiereDate&sortOrder=Descending", hex(season_1));
-    assert_eq!(names(&s.items(&token, &uri).await), ["In Perpetuity", "Half Loop", "Good News About Hell"]);
+    // Two of one day in their own order, whichever way.
+    assert_eq!(names(&s.items(&token, &uri).await), ["In Perpetuity", "Good News About Hell", "Half Loop"]);
     let uri = format!("/Items?parentId={}&recursive=true&includeItemTypes=Episode&sortBy=SortName", hex(s.library));
     let everything = s.items(&token, &uri).await;
     assert_eq!(
