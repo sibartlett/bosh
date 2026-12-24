@@ -4,6 +4,7 @@
 // for, and the server refuses it once the session is on another. api.ts
 // names them as they're sent; here's what they're named, and who asks who
 // is signed in once one is refused.
+import type { paths } from "./schema";
 
 /** Sent with a request: the profile it's for. */
 export const PROFILE = "X-Bosh-Profile";
@@ -19,6 +20,10 @@ export const SWITCHED = "profile_switched";
 let takenUp: string | null = null;
 /** Moves on each time one is taken up, the same one again too. */
 let round = 0;
+/** Whether the page has the profile it has from a switch in another tab, and nothing it dropped was said yet. */
+let unsaid = false;
+/** The profile a switch made here is going to, while it's asked for. */
+let goingTo: string | null = null;
 
 export function profileTakenUp(): string | null {
   return takenUp;
@@ -29,20 +34,109 @@ export function takingUp(): number {
   return round;
 }
 
-export function takeUp(profile: string) {
+/** The page has `profile` now; `inAnotherTab`: found switched to it in another tab. */
+export function takeUp(profile: string, inAnotherTab = false) {
   takenUp = profile;
   round += 1;
+  unsaid = inAnotherTab;
+  goneHere(profile);
+  // Chosen here, or signed in: whoever did has nothing of theirs dropped.
+  if (!inAnotherTab) showDropped(false);
+}
+
+/**
+ * A switch to `profile` is asked for here, until it's `goneHere`: heard of
+ * first from another request, it's still not another tab's.
+ */
+export function goingHere(profile: string) {
+  goingTo = profile;
+}
+
+/** The switch here to `profile` was answered, or it's here. */
+export function goneHere(profile: string) {
+  if (goingTo === profile) goingTo = null;
+}
+
+/** Whether `profile`, found signed in, was switched to in another tab. */
+export function switchedInAnotherTab(profile: string): boolean {
+  return goingTo !== profile;
 }
 
 /** For tests: a page just loaded, which has taken up no profile yet. */
 export function forgetTakenUp() {
   takenUp = null;
   round += 1;
+  unsaid = false;
+  goingTo = null;
+  saves.clear();
+  showDropped(false);
 }
 
 /** Whether `profile`, whose request it was, isn't the page's any more. */
-export function movedOnFrom(profile: string): boolean {
-  return takenUp !== null && takenUp !== profile;
+export function movedOnFrom(profile: string | null | undefined): boolean {
+  return !!profile && takenUp !== null && takenUp !== profile;
+}
+
+let droppedShown = false;
+const watchers = new Set<() => void>();
+
+function showDropped(on: boolean) {
+  if (droppedShown === on) return;
+  droppedShown = on;
+  watchers.forEach((changed) => changed());
+}
+
+/**
+ * A change the person made for the profile the page had was dropped, as
+ * another tab switched profile: said once (shell/Dropped.tsx), to whoever
+ * is there now, and nothing more of it. Not where the profile now was
+ * switched to here, unless `before` that another tab had switched too.
+ */
+export function noteDropped(before = false) {
+  if (!unsaid && !before) return;
+  unsaid = false;
+  showDropped(true);
+}
+
+/** Some of what `profile` was changing wasn't sent, as the page has another now: said as `noteDropped` does. */
+export function noteIfMovedOn(profile: string | null | undefined) {
+  if (movedOnFrom(profile)) noteDropped();
+}
+
+/** Read: another page was gone to since. */
+export function droppedRead() {
+  showDropped(false);
+}
+
+/** Whether a dropped change is to be said, and hearing of it (for useSyncExternalStore). */
+export const isDropped = () => droppedShown;
+export function onDropped(changed: () => void): () => void {
+  watchers.add(changed);
+  return () => void watchers.delete(changed);
+}
+
+/** Changes of several requests on their way, which a switch of profile here waits for. */
+const saves = new Set<Promise<unknown>>();
+
+/**
+ * A change of several requests: a switch of profile made here waits for it,
+ * so none of it is left unsent, and isn't made if it fails.
+ */
+export function savedBeforeSwitching<T>(save: Promise<T>): Promise<T> {
+  saves.add(save);
+  const done = () => void saves.delete(save);
+  save.then(done, done);
+  return save;
+}
+
+/** Those on their way are done; fails as the first that failed did. */
+export async function settleSaves(): Promise<void> {
+  await Promise.all(saves);
+}
+
+/** Waited for no more: one that never ends doesn't hold up every switch. */
+export function forgetSaves() {
+  saves.clear();
 }
 
 /** Whose the request being begun is, while `begunFor` begins it; null, the page's. */
@@ -87,6 +181,51 @@ export function forNow<A extends unknown[], R>(begin: (...args: A) => R): (...ar
 function namesNone(path: string): boolean {
   if (path === "/api/v1/me" || path === "/api/v1/server" || path.startsWith("/api/v1/streams/")) return true;
   return path.startsWith("/api/v1/auth/") && path !== "/api/v1/auth/confirm";
+}
+
+/**
+ * What the page sends by itself, though it isn't a read: what plays and is
+ * watched, this device's word on itself and its downloads, its push
+ * subscription (downloads/push.ts says what became of that), and what only
+ * asks. Dropped as the profile was switched, none of it is a change lost.
+ */
+const UNASKED: [method: string, path: keyof paths][] = [
+  ["POST", "/api/v1/play"],
+  ["POST", "/api/v1/play/ahead"],
+  ["POST", "/api/v1/playback/{id}/report"],
+  ["POST", "/api/v1/live/channels/{id}/watch"],
+  ["DELETE", "/api/v1/live/sessions/{id}"],
+  ["POST", "/api/v1/live/sessions/{id}/report"],
+  ["POST", "/api/v1/live/sessions/{id}/smaller"],
+  // What the device says it is; a person names it (PATCH) or removes it.
+  ["PUT", "/api/v1/devices/{id}"],
+  ["PUT", "/api/v1/devices/{id}/downloads/{download}"],
+  ["POST", "/api/v1/devices/{id}/played"],
+  ["POST", "/api/v1/notifications/push"],
+  ["DELETE", "/api/v1/notifications/push"],
+  ["POST", "/api/v1/notifications/read"],
+  ["POST", "/api/v1/network/address/offer"],
+  ["POST", "/api/v1/network/address/home-check"],
+  ["POST", "/api/v1/network/address/home-check/{nonce}"],
+  ["POST", "/api/v1/network/address/away-check/told"],
+  ["POST", "/api/v1/rules/count"],
+  ["POST", "/api/v1/quick-connect/lookup"],
+  ["POST", "/api/v1/account/passkeys/challenge"],
+  // Made as setting two-step up shows them.
+  ["POST", "/api/v1/account/two-step/app"],
+  ["POST", "/api/v1/account/two-step/recovery-codes/due"],
+  ["POST", "/api/v1/auth/confirm"],
+];
+
+/** Whether `request` changes something the person asked to have changed. */
+export function asksAChange({ method, url }: Request): boolean {
+  if (method === "GET" || method === "HEAD") return false;
+  const at = new URL(url).pathname.split("/");
+  const matches = (path: string) => {
+    const parts = path.split("/");
+    return parts.length === at.length && parts.every((part, n) => part === at[n] || part.startsWith("{"));
+  };
+  return !UNASKED.some(([by, path]) => by === method && matches(path));
 }
 
 /** Names on `request` the profile it's for, unless it does already; the name, or null for none. */

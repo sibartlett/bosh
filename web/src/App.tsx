@@ -5,9 +5,9 @@ import { keepEmailLink, verifyPath } from "./account/emailLink";
 // the shell (DESIGN.md#the-shell) around Home, the libraries, a work's
 // page and search; the player covers the whole window.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext, useParams } from "react-router";
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { codeFrom, rememberCode } from "./account/quickConnectLink";
 import { pages, useFetchAhead } from "./ahead";
 import { usesServerTransport, type Me } from "./api";
@@ -16,7 +16,7 @@ import { HomePage } from "./home";
 import { currentLanguage, i18n, shownLanguage, useLanguage, withWords, type Language } from "./i18n";
 import { AwayCheckPage } from "./address/AwayCheckPage";
 import { DownloadedRoute } from "./downloads/DownloadedRoute";
-import { LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
+import { isPlayer, LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
 import { BoxSetPage, EditBoxSetPage } from "./boxSets/BoxSets";
 import { CollectionPage } from "./collections/CollectionPage";
@@ -98,6 +98,23 @@ function useAnswersFollowLanguage() {
   }, [client]);
 }
 
+/**
+ * Another profile has the page, switched to in another tab: the player
+ * closed (`nowWatching`), and its page with nothing playing is blank, or
+ * would start what the last one watched as this one. Home instead, in its
+ * place, before the page is drawn.
+ */
+function usePlayerLeftOnSwitch(profile: string | undefined, pathname: string) {
+  const navigate = useNavigate();
+  const was = useRef(profile);
+  useLayoutEffect(() => {
+    if (!profile || profile === was.current) return;
+    const switched = was.current !== undefined;
+    was.current = profile;
+    if (switched && isPlayer(pathname)) void navigate("/", { replace: true });
+  }, [profile, pathname, navigate]);
+}
+
 /** The pages before a profile is chosen, or with no one signed in: no event stream there. */
 const noStream = /^\/(sign-in|setup|invite|profiles|away-check)(\/|$)/;
 
@@ -111,6 +128,7 @@ function SharedEvents({ children }: { children: ReactNode }) {
   // Only read here: the pages ask who's signed in.
   const me = useQuery({ ...meQuery, enabled: false });
   const { pathname } = useLocation();
+  usePlayerLeftOnSwitch(me.data?.profile.id, pathname);
   // Not while a password an administrator set waits to be changed, or two-step sign-in to be set up
   // where it's required: the server refuses the rest until then.
   const waits = me.data?.account.password_change_needed === true || me.data?.account.two_step_setup_needed === true;
@@ -165,7 +183,7 @@ function Pages() {
       {/* A download kept here, played: Play while Bosh can't be reached or away from home, or its ▾. */}
       <Route
         path="/play/:work/downloaded"
-        element={<SignedIn>{(me) => <DownloadedRoute profile={me.profile.id} />}</SignedIn>}
+        element={<SignedIn>{(me) => <DownloadedRoute key={me.profile.id} profile={me.profile.id} />}</SignedIn>}
       />
       <Route path="/live/watch/:channel" element={<SignedIn>{() => <LiveRoute />}</SignedIn>} />
       {/* One shell for every page in it, kept as pages change. */}

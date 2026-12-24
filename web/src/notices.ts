@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useState } from "react";
 import { meQuery } from "./signin/session";
 import { api, call, type Me } from "./api";
+import { noteIfMovedOn } from "./askedAs";
 import { pushAnswer, pushBlocked, usePushHere } from "./downloads/push";
 import type { components } from "./schema";
 
@@ -66,7 +67,7 @@ export function usePreferences(enabled = true) {
     // Offline too it fails, and is put back: a change waiting for the network goes with the page.
     networkMode: "always",
     mutationFn: async (edit: (prefs: Preferences) => Preferences) => {
-      const before = await choices.queryFn();
+      const before = await choices.queryFn().finally(() => noteIfMovedOn(profile));
       // The next profile's, if it was switched meanwhile.
       if (!profile || profile !== current()) return null;
       said.set(client, { owner: profile, prefs: before });
@@ -98,7 +99,7 @@ export function usePreferences(enabled = true) {
   });
   function change(kind: string, channel: keyof components["schemas"]["Channels"], on: boolean, saved?: () => void) {
     // A browser permission prompt can outlast the page or the profile.
-    if (!profile || profile !== current()) return;
+    if (!profile || profile !== current()) return noteIfMovedOn(profile);
     // A promise of its own: a callback given to `mutate` is dropped by the next change.
     save
       .mutateAsync((prefs) => {

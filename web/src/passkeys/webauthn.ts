@@ -3,7 +3,7 @@
 // and the browser's answer turned back into JSON for the server. Binary
 // fields go both ways as base64url.
 
-import { movedOnFrom, profileNow } from "../askedAs";
+import { movedOnFrom, noteIfMovedOn, profileNow } from "../askedAs";
 
 type Json = Record<string, unknown>;
 
@@ -55,13 +55,15 @@ export async function autofillOffered(): Promise<boolean> {
 /**
  * What the browser's own window gives, for the profile that opened it: with
  * another on the page by then (switched in another tab), as if it was
- * closed, so nothing's sent with it as the next profile's.
+ * closed, so nothing's sent with it as the next profile's. `saves`: what it
+ * gives was to be saved, so that it wasn't is said.
  */
-async function stillTheirs<T>(ask: () => Promise<T>): Promise<T> {
+async function stillTheirs<T>(ask: () => Promise<T>, saves = false): Promise<T> {
   const profile = profileNow();
   const given = await ask();
-  if (profile && movedOnFrom(profile)) throw new DOMException("", "AbortError");
-  return given;
+  if (!movedOnFrom(profile)) return given;
+  if (saves) noteIfMovedOn(profile);
+  throw new DOMException("", "AbortError");
 }
 
 /**
@@ -77,7 +79,10 @@ export async function makePasskey(options: unknown): Promise<Json> {
     user: { ...user, id: bytes(String(user.id)) },
     excludeCredentials: credentials(key.excludeCredentials),
   } as unknown as PublicKeyCredentialCreationOptions;
-  const made = (await stillTheirs(() => navigator.credentials.create({ publicKey }))) as PublicKeyCredential | null;
+  const made = (await stillTheirs(
+    () => navigator.credentials.create({ publicKey }),
+    true,
+  )) as PublicKeyCredential | null;
   if (!made) throw new DOMException("", "NotAllowedError");
   const response = made.response as AuthenticatorAttestationResponse;
   return {

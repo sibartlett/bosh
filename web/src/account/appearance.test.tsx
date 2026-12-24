@@ -6,6 +6,8 @@ import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Me } from "../api";
+import { forgetTakenUp, isDropped, takeUp } from "../askedAs";
 import { forgetLook, savingFor } from "../shell/look";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
@@ -389,6 +391,22 @@ test("a theme still settling as the profile is switched is never sent, to either
   await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(sent.filter((s) => s.route.startsWith("PATCH /api/v1/profiles/"))).toEqual([]);
   expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" });
+});
+
+test("a theme still settling as another tab switches profile is said not to be saved", async () => {
+  household("simon", { simon: bosh, kids: bosh });
+  const user = userEvent.setup();
+  const { client } = start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  within(within(section).getByRole("group", { name: "Theme" }))
+    .getByRole("radio", { name: /^Bosh/ })
+    .focus();
+  await user.keyboard("{ArrowRight}");
+  takeUp(KIDS, true);
+  client.setQueryData<Me>(["me"], (me) => me && { ...me, profile: { ...me.profile, id: KIDS } });
+  cleanup();
+  expect(isDropped()).toBe(true);
+  forgetTakenUp();
 });
 
 test("a choice the server refuses draws the page as it was", async () => {

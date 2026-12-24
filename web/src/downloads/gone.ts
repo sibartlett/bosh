@@ -1,7 +1,8 @@
 // What was removed on Downloads' Other devices, Undo still offered
-// (specs/web.md#offline-downloads): carried out on leaving Downloads, or
-// before a switch of profile here, each as the profile that removed it.
-import type { QueryClient } from "@tanstack/react-query";
+// (specs/web.md#offline-downloads): carried out on leaving Downloads, each as
+// the profile that removed it. A switch of profile made here carries out
+// that profile's with it (signin/session.ts); one made in another tab drops
+// them, as they can't be sent as that profile any more.
 import { useSyncExternalStore } from "react";
 import { fetchApi } from "../api";
 import { begunFor, profileNow } from "../askedAs";
@@ -17,9 +18,6 @@ const watch = (changed: () => void) => {
   watchers.add(changed);
   return () => void watchers.delete(changed);
 };
-
-/** How long a switch of profile waits for the server to hear of them. */
-const WITHIN_MS = 3000;
 
 /**
  * Carries out what was removed, Undo no longer offered, each as the profile
@@ -41,16 +39,16 @@ export function carryOut(leaving: boolean): Promise<unknown> | null {
   return Promise.all(told);
 }
 
-/**
- * Choosing another profile carries out what was removed, as leaving
- * Downloads does, and first: the next profile can't. Waited for a moment,
- * then what's listed asked for again, should the switch be refused.
- */
-export async function carryOutFirst(client: QueryClient): Promise<void> {
-  const told = carryOut(false);
-  if (!told) return;
-  await Promise.race([told, new Promise((done) => setTimeout(done, WITHIN_MS))]);
-  void client.invalidateQueries({ queryKey: ["downloads"] });
+/** What `profile` removed, for its switch to another to carry out. */
+export function goneOf(profile: string | null): string[] {
+  return [...goneNow].flatMap(([id, by]) => (by === profile ? [id] : []));
+}
+
+/** Another profile has the page: nothing is removed any more, nor Undo offered. Whether anything was. */
+export function forgetGone(): boolean {
+  if (!goneNow.size) return false;
+  setGoneNow(new Map());
+  return true;
 }
 
 /** What's removed by download id, and how one is removed or, on Undo, put back. */

@@ -142,7 +142,8 @@ const FILM = "/play/:work";
 const CHANNEL = "/live/watch/:channel";
 /** A download kept here, played (downloads/DownloadedRoute.tsx). */
 const DOWNLOADED = "/play/:work/downloaded";
-const isPlayer = (pathname: string) =>
+/** Whether an address is a player's: over the whole window, out of the shell. */
+export const isPlayer = (pathname: string) =>
   !!(matchPath(FILM, pathname) ?? matchPath(CHANNEL, pathname) ?? matchPath(DOWNLOADED, pathname));
 
 /**

@@ -40,6 +40,9 @@ function setRefusal(why: PushRefusal | null) {
   watchers.forEach((changed) => changed());
 }
 
+/** Another profile has the page: why the last one was refused isn't for it. */
+export const forgetRefusal = () => setRefusal(null);
+
 export function pushAnswer(): PushAnswer {
   try {
     const kept = localStorage.getItem(KEY);

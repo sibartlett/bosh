@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { api, workQuery, type Me, type WorkInfo } from "../api";
+import { noteIfMovedOn } from "../askedAs";
 import { duration } from "../format";
 import { newUuid } from "../profile";
 import { homeQuery } from "../home";
@@ -125,6 +126,7 @@ export function AppearancePart({ profile }: { profile: Profile }) {
     const waiting = settling.current;
     if (!waiting) return;
     if (stillMine()) return settle();
+    noteIfMovedOn(profile.id);
     settling.current = null;
     clearTimeout(waiting.timer);
     waiting.release();

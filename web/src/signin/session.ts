@@ -2,8 +2,22 @@
 // behind them share.
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, call, Failure, type Me } from "../api";
-import { profileTakenUp, takeUp, takingUp } from "../askedAs";
-import { carryOutFirst } from "../downloads/gone";
+import {
+  forgetSaves,
+  goingHere,
+  goneHere,
+  noteDropped,
+  PROFILE,
+  profileTakenUp,
+  settleSaves,
+  switchedInAnotherTab,
+  SWITCHED,
+  takeUp,
+  takingUp,
+} from "../askedAs";
+import { forgetGone, goneOf } from "../downloads/gone";
+import { forgetRefusal } from "../downloads/push";
+import { t } from "../i18n";
 import { settleWatching } from "../live/watch";
 import { deviceId } from "../profile";
 import { closeLive, closePlayer, lastPosition } from "../player/store";
@@ -21,6 +35,9 @@ export const meQuery = {
   retry: false,
 };
 
+/** The profile a switch made here was to, never answered: it may have been made all the same. */
+let unanswered: string | null = null;
+
 /**
  * Who's signed in now, taken up before anything shows them: the first a
  * page hears of, or, switched to in another tab, as a switch here would
@@ -30,11 +47,17 @@ export const meQuery = {
 export async function askWho(client: QueryClient): Promise<Me> {
   for (;;) {
     const round = takingUp();
+    const maybe = unanswered;
     const me = await call(api.GET("/api/v1/me"));
     const taken = profileTakenUp();
     if (round !== takingUp() && taken !== me.profile.id) continue;
     if (taken === null) takeUp(me.profile.id);
-    else if (taken !== me.profile.id) nowWatching(client, me);
+    else if (taken !== me.profile.id) nowWatching(client, me, switchedInAnotherTab(me.profile.id));
+    // It wasn't made: that profile found later is another tab's switch.
+    if (maybe && maybe === unanswered) {
+      unanswered = null;
+      goneHere(maybe);
+    }
     return me;
   }
 }
@@ -124,39 +147,101 @@ export function usedHere(profile: string) {
  * where it asks for one (accounts.md#switching-profile). What the player
  * plays stops, its place kept for the profile that watched; everything
  * asked as the old profile is forgotten, so nothing it saw shows as the
- * new one.
+ * new one. What the page is saving is saved first; the switch isn't made
+ * if that fails, and says why.
  */
 export function useSwitchProfile(done?: (me: Me) => void) {
   const client = useQueryClient();
   return useMutation({
     onMutate: takingUp,
     mutationFn: async ({ profile, pin }: { profile: string; pin?: string }) => {
-      // The server stops this device's channel once switched, as the
-      // profile that watched it; refused (a wrong PIN), it plays on.
-      // What was removed on Downloads goes first, as the one who removed it.
-      await Promise.all([settleWatching(), carryOutFirst(client)]);
-      return call(
-        api.POST("/api/v1/auth/switch", {
-          body: { profile, pin: pin || null, playback: lastPosition(), device: deviceId() },
-        }),
-      );
+      await Promise.all([settleWatching(), saved()]);
+      unanswered = null;
+      goingHere(profile);
+      return switchTo(profile, pin);
     },
-    onSuccess: (me, _, round) => {
+    onSuccess: ({ me, dropped }, _, round) => {
       usedHere(me.profile.id);
       // Taken up already where another request was refused before this was answered.
       if (round === takingUp() || profileTakenUp() !== me.profile.id) nowWatching(client, me);
+      if (dropped) noteDropped(true);
       done?.(me);
     },
+    onSettled: (_, error, { profile }) => {
+      if (error instanceof Failure && error.status === 0) unanswered = profile;
+      else goneHere(profile);
+    },
   });
+}
+
+/** How long a switch waits for the page to finish saving. */
+const SAVED_WITHIN_MS = 10_000;
+
+/** What the page is saving is saved; else it says why it isn't, as itself rather than a refusal of the switch. */
+async function saved() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, refuse) => {
+    timer = setTimeout(() => {
+      forgetSaves();
+      refuse(new Error(t("server.unreachable")));
+    }, SAVED_WITHIN_MS);
+  });
+  try {
+    await Promise.race([settleSaves(), late]);
+  } catch (error) {
+    throw new Error((error as Error).message);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The switch. The server stops this device's channel once switched, as the
+ * profile that watched it, and removes what that one removed on Downloads,
+ * Undo still offered; refused (a wrong PIN), the channel plays on and Undo
+ * stays. `dropped`: another tab switched first, so they weren't removed.
+ */
+async function switchTo(profile: string, pin: string | undefined): Promise<{ me: Me; dropped: boolean }> {
+  const from = profileTakenUp();
+  const removed = goneOf(from);
+  const ask = async (removing: string[]): Promise<Me> => {
+    const answer = api.POST("/api/v1/auth/switch", {
+      body: {
+        profile,
+        pin: pin || null,
+        playback: lastPosition(),
+        device: deviceId(),
+        ...(removing.length ? { removed: removing } : {}),
+      },
+      // Whose removals they are, so they're never carried out as another's.
+      ...(from && removing.length ? { headers: { [PROFILE]: from } } : {}),
+    });
+    // Made, though the page heard of it from another request first.
+    const made = await answer.then(
+      ({ data }) => data,
+      () => undefined,
+    );
+    return made ?? call(answer);
+  };
+  try {
+    return { me: await ask(removed), dropped: false };
+  } catch (error) {
+    if (!removed.length || !(error instanceof Failure && error.code === SWITCHED)) throw error;
+    // They can't be removed as the one who removed them any more.
+    return { me: await ask([]), dropped: true };
+  }
 }
 
 /**
  * Someone else is watching now: another profile, or another account. What
  * plays stops, and everything asked as the one before is forgotten, so
- * nothing it saw shows to the one now.
+ * nothing it saw shows to the one now. `inAnotherTab`: the switch was made
+ * there, so what was removed on Downloads, Undo still offered, is dropped.
  */
-export function nowWatching(client: QueryClient, me: Me) {
-  takeUp(me.profile.id);
+export function nowWatching(client: QueryClient, me: Me, inAnotherTab = false) {
+  takeUp(me.profile.id, inAnotherTab);
+  if (forgetGone()) noteDropped();
+  forgetRefusal();
   closePlayer();
   closeLive();
   forgetCastStops();

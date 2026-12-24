@@ -600,8 +600,12 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
 - **Removing**: one row's ×, a season or all, from the page or a
   control's menu. Online it goes from here, is canceled on the server
   and reported removed; offline its files go at once, after asking, and
-  the server is told at the next check-in. Another device's download is
-  removed when that device next checks in.
+  the server is told at the next check-in. Where the server can't be
+  reached or fails as it's told, the removal is kept on the device, as the
+  profile's that made it, and told again every 30 seconds while Bosh is
+  open there and at that profile's next check-in, also after a reload,
+  until the server has it or knows no such download. Another device's
+  download is removed when that device next checks in.
 - **Signing out** sends what was played offline, while the session
   lasts, then removes the account's downloads from the browser, and the
   app opened offline shows none.
@@ -1322,7 +1326,11 @@ they ask **Leave without saving?** before they're left
   editor's own way back. Staying keeps the changes and gives focus back.
 - Switching profile asks once, before a PIN, with the user menu still open
   under the question. What one profile typed is never there for the next.
-  A switch made in another tab can't ask, and drops it.
+  A switch made in another tab can't ask: it drops it, and
+  [says so](#two-tabs-one-session).
+- A switch made here as the editor is saving waits for all of it, a new
+  picture too, and isn't made if the save fails, or hasn't ended in 10
+  seconds: the switcher and the editor say why.
 
 ### Back with a dialog open
 
@@ -2899,21 +2907,34 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
     edits, the next episode, a profile's settings, Home's Undo, a backup
     being uploaded. The rest of a change made of several requests isn't
     sent either, though the browser asked the person something meanwhile (a
-    passkey, whether to allow notifications). What the page showed ahead of
-    the answer isn't put back over the next profile's.
+    passkey, whether to allow notifications: they stay as they were). What
+    the page showed ahead of the answer isn't put back over the next
+    profile's.
+  - **It's said**, at the top of the page, once however many drop
+    together: "Bosh switched to another profile in another tab, so this
+    wasn't saved." (`web/src/shell/Dropped.tsx`). It's the page's notice
+    for a problem, heard by a screen reader, and names neither the
+    profiles nor the change. It goes with the next page opened. Said too
+    of what wasn't sent yet: the collection editor's changes, a dialog's,
+    a removal with Undo still offered, the rest of a collection's save.
+    Not said of what's read, or of what the page sends by itself (where a
+    film got to, a device's check-in).
   - Where the session turns out to be on the page's own profile after all
     (switched there and back), what was read is asked for again, three
     times at most, and a change is refused.
 - **A page starts afresh** for the new profile: what it said to the one
-  before, or offered to undo, goes with them.
+  before, or offered to undo, goes with them. So does what a
+  device answered the last one's command: the cast menu closes. The
+  player closes too, and gives way to Home.
 - **Switched here**, downloads removed on Other devices with Undo still
-  offered are removed first, as leaving Downloads does, also where the
-  switch is then refused (a wrong PIN). Switched in another tab, they
-  aren't removed.
+  offered are removed by the switch itself, as the profile before
+  (`removed`, [accounts.md](accounts.md#switching-profile)). A switch
+  that's refused (a wrong PIN) removes none, and Undo stays. Switched in
+  another tab, they aren't removed, and that's said.
 - **Played offline** stays with the profile that watched it: refused, it's
   kept here and sent at that profile's next check-in
-  ([Offline downloads](#offline-downloads)). A download removed here is
-  told at the next check-in too.
+  ([Offline downloads](#offline-downloads)). So is a download removed
+  here that the server hasn't heard of.
 - **Named by none**: who's signed in and the server's own address
   (`/me`, `/server`), which is how a page hears of the switch; signing in
   and out, setting up and switching; and what the browser fetches by

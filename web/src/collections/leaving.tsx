@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { guardBack } from "../shell/dialogHistory";
 import { AskFirst } from "../ui";
-import { followLink, linkLeaving } from "../ui/backOut";
+import { followLink, linkLeaving, useDroppedOnSwitch } from "../ui/backOut";
 
 /** How long a Back that was agreed to may take to leave. */
 const LEAVING_MS = 3000;
@@ -39,10 +39,12 @@ export function leaveThen(leave: () => void, stay?: () => void) {
 /**
  * While `unsaved`, leaving asks first. Gives the question to draw, when
  * one is asked; its Leave goes where the link went, or for a Back with
- * nothing behind the page, to `wayBack`.
+ * nothing behind the page, to `wayBack`. A switch of profile in another tab
+ * can't ask: that they weren't saved is said after.
  */
 export function useLeaving(unsaved: boolean, said: string, wayBack: string) {
   const { t } = useTranslation("collections");
+  useDroppedOnSwitch(unsaved);
   const { pathname, search } = useLocation();
   const here = pathname + search;
   const navigate = useNavigate();

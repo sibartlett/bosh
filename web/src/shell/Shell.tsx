@@ -36,6 +36,7 @@ import {
 } from "../ui";
 import { lineupInterval, stopLookingForLineup } from "./liveEntry";
 import { playingQuery } from "./playing";
+import { Dropped } from "./Dropped";
 import { useScrollPlace } from "./scrollPlace";
 import { CheckConnection, GoOffline } from "../offline/reach";
 import { useServerReach } from "./serverReach";
@@ -279,6 +280,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
             tabIndex={-1}
             className={`mx-auto w-full flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28 ${browsing ? "" : "max-w-[1480px]"}`}
           >
+            <Dropped />
             {children}
           </main>
         </div>
