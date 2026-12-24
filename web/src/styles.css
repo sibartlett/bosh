@@ -328,6 +328,22 @@ select hr {
   }
 }
 
+/* All five of a phone's destinations on the narrowest (DESIGN.md#the-shell,
+   "Bottom bar"): the labels a step smaller and the items edge to edge, so
+   "Downloads" is whole beside Live TV at 320px. The Libraries sheet, open in
+   the bar, isn't one of the five. */
+@media (max-width: 374px) {
+  .tabbar:has(> :is(a, button):nth-child(5)) {
+    gap: 2px;
+    padding-inline: 2px;
+    & > :is(a, button) {
+      padding-inline: 0;
+      font-size: 11px;
+      letter-spacing: -0.01em;
+    }
+  }
+}
+
 /* A link or a button in a line of text, 44px to a finger (DESIGN.md#buttons).
    The line stays as it is: a link's padding is outside its line, wrapped or
    not, and a button's target is drawn over the lines around it. */
