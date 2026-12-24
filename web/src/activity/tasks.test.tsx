@@ -296,6 +296,17 @@ test("moving in from Plex says its step, step N of M, with a bar and Open", asyn
   expect(within(move).queryByRole("button", { name: /past runs/ })).toBeNull();
 });
 
+test("a library of one video says so once its preview is made", async () => {
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [previews({ state: "done", waiting: null, files: 1, done: 1, to_go: 0 })] },
+    }),
+  });
+  start("/activity/tasks");
+  expect(within(await card("Seek previews")).getByText("The one video has them.")).toBeTruthy();
+});
+
 test("a run waiting to try again is scheduled, previews turned off are set aside, a lost Plex sign-in needs attention", async () => {
   signedIn({
     "GET /api/v1/jobs/kinds": () => ({

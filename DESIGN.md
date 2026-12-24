@@ -4618,7 +4618,7 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   - *Up to date*: a `primary` check, for kinds that work through what
     arrives (seek previews, scans, reading files, identifying, artwork).
     For seek previews once all are made, "All 7,162 videos have them."
-    and no bar.
+    (with one, "The one video has them.") and no bar.
   - *Next at a time*: a `primary` clock, with the day when it isn't
     plain: "Next tonight, 3:00 AM", "Next tomorrow, 6:00 AM", "Next on
     Dec 3", or "Next at 6:00 AM" when that's later today. It's for kinds

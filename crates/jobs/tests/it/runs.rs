@@ -508,6 +508,8 @@ async fn the_databases_statistics_are_gathered_and_a_run_that_finds_none_to_gath
     assert_eq!(run.outcome, Outcome::Finished);
     assert!(run.done > 0, "{run:?}");
     assert!(run.summary.as_deref().is_some_and(|s| s.starts_with("Updated the statistics of ")), "{run:?}");
+    // How many, and no names: they're the log's.
+    assert!(run.summary.as_deref().is_some_and(|s| s.ends_with(" tables") && !s.contains(':')), "{run:?}");
     let measured: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_stat1").fetch_one(s.db.read()).await.unwrap();
     assert!(measured > 0);
 
