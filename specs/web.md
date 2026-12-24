@@ -1515,7 +1515,10 @@ reports what it sees and does what the server answers.
   ([playback.md](playback.md#subtitles)), or burned in when the server
   must; timing moved from the menu. While the controls show, text stays
   above them however many cues show at once
-  ([DESIGN.md](../DESIGN.md#the-players-controls)). From phase 1e the menu's "Find
+  ([DESIGN.md](../DESIGN.md#the-players-controls)). Cues the file gives
+  the same start and end all show, the first lowest, up to 50. One it
+  repeats shows once, and the shapes an ASS script draws with aren't
+  shown as text. From phase 1e the menu's "Find
   subtitles…" searches the subtitle providers and plays the one chosen
   ([playback.md](playback.md#subtitles)).
 - **Quality**: the server's menu ([playback.md](playback.md#quality)),

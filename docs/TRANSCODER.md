@@ -96,7 +96,7 @@ or `~/.cache/bosh-transcoder` on Linux.
 | `live/<id>/` | a live channel's segments | a sliding window; emptied at start |
 | `conversions/` | converted files | unused 7 days, then past 64 GB |
 | `keyframes/` | keyframe indexes | unused 90 days, then past 256 MB |
-| `subtitles/` | converted and extracted subtitles, picture tracks and burned-in text tracks as `.mks`, fonts attached to files | unused 60 days, then past 512 MB |
+| `subtitles/` | converted and extracted subtitles, picture tracks and burned-in text tracks as `.mks`, those only FFmpeg can read as `.ass`, fonts attached to files | unused 60 days, then past 512 MB |
 | `trickplay/` | seek-preview sheets | unused 1 day, then past 1 GB |
 | `libplacebo/` | libplacebo's compiled shaders | unused 30 days, then past 128 MB |
 | `capabilities.json` | the cached encoder and filter detection | see [Encoders](#encoders) |
@@ -308,6 +308,7 @@ transcoder does at once, and files on the others go on:
 | Key frame scans | 1 |
 | Reading ahead | 1 |
 | FFmpeg over a whole file for its subtitles | 1, and 2 that someone waits for |
+| FFmpeg over a whole file for a track to burn in, once its job is given up | 1 |
 | FFmpeg's quick runs (thumbnails, cover art, subtitle files) | half of `--probe-concurrency`, rounded up (4), and as many that someone waits for |
 | Seek-preview sets | half of `--max-previews`, rounded up (3), and both of two; 1 on macOS |
 | Fingerprints and the key frames of credits, together | 1 |
@@ -2005,9 +2006,23 @@ that went away, say), the frame is grabbed as it is.
     cloud's drive or an address may take longer over than the file. A whole
     read that an error cuts short is used only where the Cues give nothing.
   - Where the Cues can't give it ([FFmpeg fallback](#ffmpeg-fallback)),
-    FFmpeg reads the whole file at once. That ends with the job's request, so
-    the job fails where it takes more than the minute: a big file on a slow
-    share.
+    FFmpeg reads the whole file at once. Where that takes more than the minute
+    (a big file on a slow share), the job fails, and works when it is asked for
+    again later.
+  - FFmpeg's read goes on when its job is given up, into an `.ass` in
+    `subtitles/`. A job that asks again joins it, and later ones use the file.
+    With no job waiting, it is [background work](#background-work-and-playback)
+    and ends early where:
+    - another already goes on so for a file on its drive, or two do on others:
+      a job that asks for the track again starts it from the beginning;
+    - the file changed or is gone, or a job had the track through the Cues
+      meanwhile (looked at when the job is given up, then every minute).
+  - With or without a job, it ends when the transcoder stops, and after 20
+    minutes or the time to read the file at 10 MB/s, whichever is longer (two
+    hours for an address).
+  - Only a read that came to the end of a file that is still the same is kept.
+    One a read error cut short serves the jobs that wait for it alone, and a
+    failure isn't remembered: the next job starts another.
 - NVIDIA's GPU and the Mac's lay text on frames they decoded, where their
   start-up tests passed (`cuda_subtitles`, `vt_subtitles`). On NVIDIA's,
   pley-ffmpeg's `subtitles_cuda` renders with libass and uploads only the
@@ -2380,6 +2395,12 @@ each block is a seek, and a seek preview's FFmpeg reading a remux beside them
 makes every one of them wait, while the rest of a big file's track can take
 minutes, which the runs needn't wait out. Probes and reading ahead wait for
 playback starts only.
+
+FFmpeg reading a whole file for a text track to burn in
+([Subtitle burn-in](#subtitle-burn-in)) holds the others the same way while a
+job waits for it, 90 s at most. Once no job does, it is suspended as they are
+(on Windows and Linux; elsewhere it reads on), and goes on at once when a job
+asks again.
 
 Background runs and conversions start at below-normal process priority
 (`nice` 10 on Linux), a job's FFmpeg at normal priority. `/v1/status` counts

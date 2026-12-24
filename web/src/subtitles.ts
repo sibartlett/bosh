@@ -70,12 +70,16 @@ export interface Cue {
   text: string;
 }
 
-/** A text track's cues as added, by when they show. */
-export type Shown<C> = Map<string, { text: string; cue: C }>;
+/** The most cues shown at a time, the first of them: more fill the picture, and a file can have thousands at once, which hold up the browser. */
+export const AT_ONCE = 50;
+
+/** A text track's cues as added, by when they show: those that show at exactly the same time in the file's order. */
+export type Shown<C> = Map<string, { text: string; cue: C }[]>;
 
 /**
  * Adds `cues` read again to `track`: those already there left as they are,
- * one whose text changed put in place of the one before.
+ * and at a time where some changed or went, all from the first that did
+ * put in again.
  */
 export function addCues<C>(
   track: { addCue(cue: C): void; removeCue(cue: C): void },
@@ -83,14 +87,26 @@ export function addCues<C>(
   cues: Cue[],
   make: (cue: Cue) => C,
 ) {
+  const read = new Map<string, Cue[]>();
   for (const cue of cues) {
     const key = `${cue.start} ${cue.end}`;
-    const before = shown.get(key);
-    if (before?.text === cue.text) continue;
-    if (before) track.removeCue(before.cue);
-    const made = make(cue);
-    shown.set(key, { text: cue.text, cue: made });
-    track.addCue(made);
+    const together = read.get(key);
+    if (!together) read.set(key, [cue]);
+    else if (together.length < AT_ONCE) together.push(cue);
+  }
+  for (const [key, now] of read) {
+    const before = shown.get(key) ?? [];
+    let same = 0;
+    while (same < now.length && now[same]!.text === before[same]?.text) same++;
+    if (same === now.length && same === before.length) continue;
+    // The browser stacks them in the order they're added: from the first that changed, all are added again.
+    for (const { cue } of before.splice(same)) track.removeCue(cue);
+    for (const cue of now.slice(same)) {
+      const made = make(cue);
+      before.push({ text: cue.text, cue: made });
+      track.addCue(made);
+    }
+    shown.set(key, before);
   }
 }
 
@@ -102,9 +118,18 @@ function seconds(time: string): number | null {
   return Number(hours ?? 0) * 3600 + Number(minutes) * 60 + Number(secs) + Number(ms) / 1000;
 }
 
-/** The cues of a WebVTT file, as the transcoder writes them; blocks that aren't cues (the header, notes, styles) left out. */
+/** What an ASS script draws a sign's shape with ("m 0 0 l 100 0 100 100"), which the transcoder leaves in as text. */
+const DRAWING = /^[mn] ?-?[\d.]+ -?[\d.][\d .mnlbspc-]*$/;
+
+/**
+ * The cues of a WebVTT file, as the transcoder writes them. Left out:
+ * blocks that aren't cues (the header, notes, styles) or have no words,
+ * and what an ASS script draws a line or a sign with beside its text, at
+ * the same time: its shapes, and its copies in other styles.
+ */
 export function parseCues(vtt: string): Cue[] {
   const cues: Cue[] = [];
+  const said = new Set<string>();
   for (const block of vtt
     .replace(/\r\n?/g, "\n")
     .trim()
@@ -117,6 +142,13 @@ export function parseCues(vtt: string): Cue[] {
     const end = seconds(rest.trim().split(/\s+/)[0] ?? "");
     const text = lines.slice(at + 1).join("\n");
     if (start === null || end === null || end < start || !text) continue;
+    const plain = text
+      .replace(/<[^<>]*>/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const key = `${start} ${end} ${plain}`;
+    if (!plain || DRAWING.test(plain) || said.has(key)) continue;
+    said.add(key);
     cues.push({ start, end, text });
   }
   return cues;

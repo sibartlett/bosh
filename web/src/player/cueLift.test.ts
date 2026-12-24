@@ -3,12 +3,19 @@ import { CUES_CHANGED, keepCuesClear, liftCue, placesCues, type Liftable } from 
 
 const cue = (line: Liftable["line"] = "auto"): Liftable => ({ line, snapToLines: true });
 
-/** A video `height` px tall at the window's top, and controls whose top is `top` px down. */
-function stage(height: number, top: number) {
+/**
+ * A video `height` px tall in its frame at the window's top, and controls
+ * whose top is `top` px down. With `zoom`, as a TV's older browser says it:
+ * all but the video, which isn't zoomed, in px that much larger.
+ */
+function stage(height: number, top: number, zoom = 1) {
   const video = document.createElement("video");
   video.getBoundingClientRect = () => ({ top: 0, bottom: height, height }) as DOMRect;
+  const frame = document.createElement("div");
+  frame.getBoundingClientRect = () => ({ top: 0, bottom: height / zoom, height: height / zoom }) as DOMRect;
+  frame.append(video);
   const controls = document.createElement("div");
-  controls.getBoundingClientRect = () => ({ top }) as DOMRect;
+  controls.getBoundingClientRect = () => ({ top: top / zoom }) as DOMRect;
   return { video, controls };
 }
 
@@ -49,7 +56,6 @@ describe("subtitles clear of the controls (#97)", () => {
 
   it("stacks cues that show at once above the controls, each by its own height, the first lowest", () => {
     const { video, controls } = stage(1000, 880);
-    document.createElement("div").append(video);
     const heights: Record<string, number> = { one: 40, two: 80, three: 40 };
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       return { height: heights[this.textContent ?? ""] ?? 0 } as DOMRect;
@@ -90,7 +96,6 @@ describe("subtitles clear of the controls (#97)", () => {
 
   it("doesn't climb the picture as each cue runs into the next", () => {
     const { video, controls } = stage(1000, 880);
-    document.createElement("div").append(video);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ height: 40 } as DOMRect);
     const cues = Array.from({ length: 30 }, (_, n) => ({ ...cue(), startTime: n * 2, endTime: n * 2 + 2.1 }));
     const track = Object.assign(new EventTarget(), { cues, activeCues: [], mode: "showing" });
@@ -124,6 +129,13 @@ describe("subtitles clear of the controls (#97)", () => {
     expect(video.style.getPropertyValue("--p-cue-lift")).toBe("");
     keepCuesClear(video, controls, false, false);
     expect(video.style.getPropertyValue("--p-cue-lift")).toBe("0px");
+  });
+
+  it("moves it as far on a TV, whose older browser measures the zoomed controls in larger px than the video", () => {
+    const { video, controls } = stage(1080, 945, 1.5);
+    const undo = keepCuesClear(video, controls, true, false);
+    expect(parseFloat(video.style.getPropertyValue("--p-cue-lift"))).toBeCloseTo(147);
+    undo();
   });
 
   it("places the cues showing or about to, not a film's every one, and the rest as it gets to them", () => {
