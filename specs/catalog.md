@@ -1087,10 +1087,12 @@ listed, so its works follow the library:
   between. Days are the server's time zone's, as Coming soon counts them:
   "today" and a date's day begin at its midnight. A language is found by any
   of its codes, whichever a file's tracks have (`fr`, `fre`, `fra`), and in
-  every region (`pt-BR` and `pt_BR` are Portuguese), as Jellyfin apps'
-  filters find a track's ([jellyfin.md](jellyfin.md#browsing)); "is not"
-  leaves the same titles out. A rule names no region, and looks at the tracks
-  in the files, not at subtitle files beside them.
+  every region (`pt-BR` and `pt_BR` are Portuguese), and a group of languages
+  by each of its own ("is Norwegian" finds Bokmål, `nob`, and Nynorsk, `nno`),
+  as Jellyfin apps' filters find a track's
+  ([jellyfin.md](jellyfin.md#browsing)); "is not" leaves the same titles out. A
+  rule names no region. Subtitle languages count the subtitle files beside a
+  video as well as the tracks in it.
 - **The viewer's own data**: unwatched, in progress, watched, times
   watched, last watched, rated, in My List. These are evaluated for the
   profile looking, so one collection shows each person their own; a
