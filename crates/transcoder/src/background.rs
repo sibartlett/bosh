@@ -300,7 +300,7 @@ impl Background {
         };
         let (status, (), stderr) =
             tokio::join!(self.supervise(&mut child, timeout), lines, read_end(stderr, LOG_AT_MOST));
-        Ok((status?, String::from_utf8_lossy(&stderr).trim().to_owned()))
+        Ok((status?, String::from_utf8_lossy(&stderr?).trim().to_owned()))
     }
 
     /// Wait for a background process to end, pausing it while a playback
@@ -445,15 +445,15 @@ async fn read_all(mut pipe: impl AsyncRead + Unpin) -> Vec<u8> {
 }
 
 /// The last of a pipe, `limit` bytes of it at least: a damaged file may have
-/// FFmpeg say so for hours.
-pub(crate) async fn read_end(mut pipe: impl AsyncRead + Unpin, limit: usize) -> Vec<u8> {
+/// FFmpeg say so for hours. An error where it can't be read to its end.
+pub(crate) async fn read_end(mut pipe: impl AsyncRead + Unpin, limit: usize) -> std::io::Result<Vec<u8>> {
     let mut out = Vec::new();
-    while matches!(pipe.read_buf(&mut out).await, Ok(1..)) {
+    while pipe.read_buf(&mut out).await? > 0 {
         if out.len() > 2 * limit {
             out.drain(..out.len() - limit);
         }
     }
-    out
+    Ok(out)
 }
 
 /// All of a pipe, or `None` when it gives more than `limit` bytes: the rest
@@ -509,10 +509,23 @@ mod tests {
 
     #[tokio::test]
     async fn a_long_log_keeps_its_end() {
-        assert_eq!(read_end(&b"said"[..], 4).await, b"said");
+        assert_eq!(read_end(&b"said"[..], 4).await.unwrap(), b"said");
         let log = [vec![b'.'; 1 << 20], b"the end".to_vec()].concat();
-        let kept = read_end(&log[..], 1 << 10).await;
+        let kept = read_end(&log[..], 1 << 10).await.unwrap();
         assert!((1 << 10..=2 << 10).contains(&kept.len()) && kept.ends_with(b"the end"), "{}", kept.len());
+
+        // One that can't be read to its end isn't taken for a whole one.
+        struct Broken;
+        impl AsyncRead for Broken {
+            fn poll_read(
+                self: std::pin::Pin<&mut Self>,
+                _: &mut std::task::Context<'_>,
+                _: &mut tokio::io::ReadBuf<'_>,
+            ) -> std::task::Poll<std::io::Result<()>> {
+                std::task::Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
+            }
+        }
+        assert!(read_end(b"said".chain(Broken), 1 << 10).await.is_err());
     }
 
     #[tokio::test]

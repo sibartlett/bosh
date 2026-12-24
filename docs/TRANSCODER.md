@@ -510,7 +510,9 @@ its palette, DVB) next to an HLS stream.
 A file FFmpeg fails on answers `ffmpeg_failed`, or `internal` if it can't be
 read now ([Media](#media)). A track that took a pass over the whole file
 answers with its failure for 30 minutes rather than start another, or for a
-minute if the file couldn't be read.
+minute if the file couldn't be read. One that a read error
+[cut short](#ffmpeg-fallback) answers with what was read of it, and
+`X-Bosh-Complete: 1` once no more is to be had for now.
 
 - Times are the original's from the start of the file (its start time taken
   off, as the HLS streams do), so the track lines up with playback.
@@ -551,7 +553,8 @@ minute if the file couldn't be read.
   starting, reading the whole file as one of the
   [passes over whole files](#ffmpeg-fallback).
 - With `partial`, it answers with
-  what has been copied so far, and `X-Bosh-Complete: 0` until it is whole:
+  what has been copied so far, and `X-Bosh-Complete: 0` until it is whole
+  (or [cut short](#ffmpeg-fallback), with no more to be had for now):
   the blocks around the player as soon as they are written, else what
   FFmpeg has written within about 2 s, up to its last whole cluster. Every
   answer is a file players read (the track's header at least). A read
@@ -2252,7 +2255,10 @@ block by block: one disk seek per subtitle instead of reading the whole file.
 - Bounded: at most 64 MiB kept, no block over 1 MiB or inflating past 10 MB,
   at most 10,000 ASS styles, a minute in all.
 - The output is byte for byte what FFmpeg's `-c:s webvtt` makes of the same
-  track. An ignored test checks it against FFmpeg on real files:
+  track, but for what an ASS script draws: from a `\p1` (or a scale above it) to a
+  `\p0`, the text is a shape's coordinates. It is left out, and so is an event
+  that says nothing beside it. An ignored test checks it against FFmpeg on real
+  files whose scripts draw nothing:
 
   ```
   BOSH_TEST_MKV=<file> cargo test -p bosh-transcoder cues_match_ffmpeg -- --ignored --nocapture
@@ -2284,12 +2290,25 @@ FFmpeg's passes:
   for them.
 - When a pass fails, one more reads the asked track alone, unless it ran out
   of time. A track whose pass failed answers with that error for 30 minutes.
+- An ASS track comes out as a script, whose tags say what is drawn, and the
+  transcoder makes the WebVTT of it. A script's times are in hundredths of a
+  second, and end at 10 hours: FFmpeg makes the WebVTT itself for a longer film
+  (or subtitle file), or one whose length isn't known, shapes included.
+- Where a read error cuts a pass short, FFmpeg exits as if all were well, and only
+  its log says so. What it read of text, picture and burned-in tracks isn't kept,
+  nor is it when the log can't be read to its end. Players are served it for want
+  of better, and the file is read again for the next request a minute later. Once two
+  passes in a row are cut short, as a damaged spot does each time, the next is half an
+  hour after the last at the soonest, and players are told not to ask on for the rest.
+  Players have the most that any of them read. The pass's other tracks count as cut
+  short too, but one whose Cues weren't tried is still read through them first.
 
 #### Subtitle files
 
 - Charset detected from the first megabyte: UTF-8, UTF-16 with BOM, or
   Windows-1252 as a fallback.
 - A file over 64 MB is refused (`400`) before it is read.
+- One whose read is cut short is served as far as it was read, and not cached.
 
 ## Audio fingerprints
 

@@ -7,6 +7,10 @@
 //! FFmpeg would have made them, quirks included, so it never matters which
 //! way a file's subtitles were extracted.
 //!
+//! But for what an ASS script draws (`{\p1}m 0 0 l 100 0…{\p0}`): FFmpeg writes
+//! a shape's coordinates out as words, and here they are left out. So where
+//! FFmpeg reads a script, it hands it on as one ([`script_to_webvtt`]).
+//!
 //! FFmpeg decodes each subtitle to an ASS event (the SubRip decoder turns
 //! HTML-like markup into ASS override codes, the WebVTT decoder its tags),
 //! and its WebVTT encoder writes the event's text back out, keeping only
@@ -16,6 +20,8 @@
 //! WebVTT muxer.
 
 use std::collections::HashMap;
+
+use crate::probe::parse_clock_ms;
 
 /// The most styles an ASS header may define here: real scripts define tens,
 /// a few hundred at most. FFmpeg converts a track whose header has more.
@@ -60,7 +66,7 @@ pub fn to_webvtt(
         // is neither bold, italic nor underlined.
         _ => Styles::default(),
     };
-    let mut encoder = Encoder { styles, stack: Vec::new() };
+    let mut encoder = Encoder { styles, stack: Vec::new(), draws: codec == TextCodec::Ass };
     let mut out = String::from("WEBVTT\n");
     for event in events {
         go_on(out.capacity())?;
@@ -69,7 +75,7 @@ pub fn to_webvtt(
         if !valid_utf8(&dialog) {
             continue;
         }
-        let text = encoder.encode(&dialog);
+        let Some(text) = encoder.encode(&dialog) else { continue };
         out.push('\n');
         push_time(&mut out, event.start_ms);
         out.push_str(" --> ");
@@ -80,6 +86,89 @@ pub fn to_webvtt(
     }
     go_on(out.capacity())?;
     Ok(out)
+}
+
+/// An ASS script as FFmpeg writes one (`-c:s ass -f ass`), as WebVTT. One still
+/// being written gives the cues it has so far, without the line that isn't whole.
+/// `None` past `most` bytes, as its codes can come to many times their length in
+/// tags; an event past [`MAX_SCRIPT_EVENT`] is left out.
+pub fn script_to_webvtt(script: &str, most: usize) -> Option<String> {
+    let (mut header, mut events) = (String::new(), Vec::<Option<Event>>::new());
+    let written = script.rfind('\n').map_or("", |end| &script[..=end]);
+    let last = written.rfind("\nDialogue: ").map_or(0, |at| at + 1);
+    let (mut at, mut after_blank) = (0, false);
+    for line in written.split_inclusive('\n') {
+        let said = line.trim_end_matches(['\r', '\n']);
+        if let Some(event) = said.strip_prefix("Dialogue: ") {
+            events.push(script_event(event));
+        } else if events.is_empty() {
+            header.push_str(line);
+        } else if at > last
+            && (said.starts_with('[') && after_blank || SCRIPT_LINES.iter().any(|it| said.starts_with(it)))
+        {
+            break;
+        } else if let Some(Some(event)) = events.last_mut()
+            && !said.is_empty()
+        {
+            // The text of an event may have line breaks.
+            event.data.push(b'\n');
+            event.data.extend_from_slice(said.as_bytes());
+        }
+        after_blank = said.is_empty();
+        at += line.len();
+    }
+    let events: Vec<Event> =
+        events.into_iter().flatten().filter(|event| event.data.len() <= MAX_SCRIPT_EVENT).collect();
+    let too_long = std::cell::Cell::new(false);
+    let convert = |header: &str| {
+        let go_on = |len| {
+            too_long.set(len > most);
+            if too_long.get() { Err("too long".to_owned()) } else { Ok(()) }
+        };
+        to_webvtt(TextCodec::Ass, header.as_bytes(), &events, go_on)
+    };
+    match convert(&header) {
+        Ok(text) => Some(text),
+        // With more styles than are read here: its words, in none.
+        Err(_) if !too_long.get() => convert("").ok(),
+        Err(_) => None,
+    }
+}
+
+/// The longest event of a script that is read, as of a block read through the
+/// Cues.
+const MAX_SCRIPT_EVENT: usize = 1 << 20;
+
+/// How the lines of a script begin that aren't an event's text: its other
+/// sections, and what else was among its events. FFmpeg writes them after the
+/// last one.
+const SCRIPT_LINES: [&str; 14] = [
+    "[Script Info]",
+    "[V4",
+    "[Events]",
+    "[Fonts]",
+    "[Graphics]",
+    "[Aegisub ",
+    ";",
+    "!:",
+    "Format:",
+    "Comment:",
+    "Picture:",
+    "Sound:",
+    "Movie:",
+    "Command:",
+];
+
+/// `Layer,Start,End,` and the rest of an event, as a Matroska block has it. One
+/// from before the film is there from its start, if it lasts till then.
+fn script_event(line: &str) -> Option<Event> {
+    let mut fields = line.splitn(4, ',');
+    let (layer, start, end, rest) = (fields.next()?, fields.next()?, fields.next()?, fields.next()?);
+    // FFmpeg has the sign on the seconds: `0:00:-1.50`.
+    let start_ms = if start.contains('-') { 0 } else { parse_clock_ms(start)? };
+    let end_ms = parse_clock_ms(end).filter(|_| !end.contains('-'))?;
+    let duration_ms = (end_ms - start_ms).max(0);
+    Some(Event { start_ms, duration_ms, data: format!("0,{layer},{rest}").into_bytes() })
 }
 
 /// `MM:SS.mmm`, with hours in front only when there are some, as FFmpeg's
@@ -692,18 +781,20 @@ fn parse_entry<'a>(mut buf: &'a [u8], order: &[Option<usize>], fields: &[&str]) 
 struct Encoder {
     styles: Styles,
     stack: Vec<u8>,
+    /// Whether `\p` codes draw: an ASS script's do.
+    draws: bool,
 }
 
 const STACK_SIZE: usize = 64;
 
 impl Encoder {
-    /// The text of one ASS event as WebVTT.
-    fn encode(&mut self, dialog: &[u8]) -> Vec<u8> {
+    /// The text of one ASS event as WebVTT; `None` where it draws, and says
+    /// nothing beside.
+    fn encode(&mut self, dialog: &[u8]) -> Option<Vec<u8>> {
         let (style, text) = split_dialog(dialog);
         let mut out = Vec::new();
         self.apply_style(&mut out, style);
-        self.override_codes(&mut out, text);
-        out
+        if self.override_codes(&mut out, text) { beside_shapes(&out) } else { Some(out) }
     }
 
     fn push(&mut self, tag: u8) {
@@ -739,13 +830,17 @@ impl Encoder {
 
     /// FFmpeg's `ff_ass_split_override_codes` with the WebVTT encoder's
     /// callbacks: text as it is, `\N` and `\n` as line breaks, `\b`, `\i`
-    /// and `\u` as tags, `\r` back to a style; every other code is dropped.
-    fn override_codes(&mut self, out: &mut Vec<u8>, text: &[u8]) {
+    /// and `\u` as tags, `\r` back to a style; every other code is dropped. And
+    /// so is what is drawn, from a `\p1` to a `\p0`: whether anything is.
+    fn override_codes(&mut self, out: &mut Vec<u8>, text: &[u8]) -> bool {
         let at = |i: usize| text.get(i).copied().unwrap_or(0);
+        let (mut drawing, mut drew) = (false, false);
         let mut i = 0;
         while i < text.len() {
             if text[i] == b'\\' && matches!(at(i + 1), b'n' | b'N') {
-                out.push(b'\n');
+                if !drawing {
+                    out.push(b'\n');
+                }
                 i += 2;
             } else if text[i] == b'{' && at(i + 1) == b'\\' {
                 i += 1;
@@ -770,23 +865,65 @@ impl Encoder {
                         self.apply_style(out, name);
                         3 + name.len()
                     } else {
-                        span_until(&text[(i + 1).min(text.len())..], b"\\}") + 2
+                        let code = &text[(i + 1).min(text.len())..];
+                        let code = &code[..span_until(code, b"\\}")];
+                        if self.draws
+                            && let Some(draws) = drawing_code(code)
+                        {
+                            drawing = draws;
+                            drew |= draws;
+                        }
+                        code.len() + 2
                     };
                     i += len - 1;
                 }
                 if at(i) != b'}' {
                     // Unreadable codes: FFmpeg gives up on the rest of the
                     // event, tags left open.
-                    return;
+                    return drew;
                 }
                 i += 1;
             } else {
-                out.push(text[i]);
+                if !drawing {
+                    out.push(text[i]);
+                }
                 i += 1;
             }
         }
         self.close(out, None);
+        drew
     }
+}
+
+/// Whether what follows an ASS code is drawn, where the code (without its
+/// backslash) says so: `p1`, or any scale above it, up to a `p0` or a bare `p`.
+fn drawing_code(code: &[u8]) -> Option<bool> {
+    let scale = code.strip_prefix(b"p")?;
+    // Not `\pos` or `\pbo`.
+    let bare = !scale.first().is_some_and(u8::is_ascii_alphabetic);
+    bare.then(|| scan_int(scale.strip_prefix(b"(").unwrap_or(scale)).is_some_and(|scale| scale > 0))
+}
+
+/// The WebVTT `text` left of an event beside what it draws: its lines without a
+/// word go, as a blank one would end the cue, their tags kept. `None` where none
+/// has one.
+fn beside_shapes(text: &[u8]) -> Option<Vec<u8>> {
+    let without = |line: &str, codes: &[&str]| codes.iter().fold(line.to_owned(), |line, code| line.replace(code, ""));
+    let says = |line: &str| !without(line, &["<b>", "<i>", "<u>", "</b>", "</i>", "</u>", "\\h"]).trim().is_empty();
+    let (mut kept, mut any) = (String::new(), false);
+    for line in String::from_utf8_lossy(text).split('\n') {
+        let line = line.trim();
+        if says(line) {
+            if any {
+                kept.push('\n');
+            }
+            any = true;
+            kept.push_str(line);
+        } else {
+            kept.push_str(without(line, &["\\h"]).trim());
+        }
+    }
+    any.then(|| kept.into_bytes())
 }
 
 /// The style named by a `\r` code (`\r}` or `\rName}`, up to 127 bytes),
@@ -986,7 +1123,6 @@ mod tests {
                 (7_500, 8_000, "6,0,Italics,,0,0,0,,Styled italic", "<i>Styled italic</i>"),
                 (8_500, 9_000, "7,0,Italics,,0,0,0,,Styled {\\i0}not italic", "<i>Styled </i>not italic"),
                 (9_500, 10_000, "8,0,Default,,0,0,0,,{\\i1}a{\\r}b", "<i>a</i>b"),
-                (10_500, 11_000, "9,0,Default,,0,0,0,,{\\p1}m 0 0 l 100 0 100 100{\\p0}", "m 0 0 l 100 0 100 100"),
                 (11_500, 12_000, "10,0,Default,,0,0,0,,hard\\hspace", "hard\\hspace"),
                 (12_500, 13_000, "11,0,Default,,0,0,0,,   leading spaces", "leading spaces"),
                 (13_500, 14_000, "12,0,Default,,0,0,0,,", ""),
@@ -1050,6 +1186,82 @@ mod tests {
                 (9_500, 10_000, "8,0,Default,,0,0,0,,after ten", "after ten</i>"),
             ],
         );
+    }
+
+    /// What a script draws (`{\p1}` to `{\p0}`) is no text: it is left out of a
+    /// line, and a line without a word beside it goes.
+    #[test]
+    fn shapes_are_left_out_and_the_words_beside_them_kept() {
+        let line = |text: &str| format!("0,0,Default,,0,0,0,,{text}");
+        let shape = "m 0 0 l 100 0 100 100";
+        let kept = [
+            (format!("{{\\p1}}{shape}{{\\p0}}Words after"), "Words after"),
+            (format!("Before{{\\p1}}{shape}"), "Before"),
+            (format!("One {{\\p1}}{shape}{{\\p0}}two{{\\p4}}{shape}{{\\p}} three"), "One two three"),
+            // A blank line would end the cue.
+            (format!("{{\\p1}}{shape}{{\\p0}}\\NOn a line"), "On a line"),
+            (format!("Up\\N{{\\p1}}{shape}{{\\p0}}\\NDown"), "Up\nDown"),
+            (format!("{{\\i1}}{{\\p1}}{shape}{{\\p0}}\\Nslanted{{\\i0}}\\N"), "<i>slanted</i>"),
+            (format!("{{\\i1\\p1}}{shape}{{\\i0\\p0}}upright"), "<i></i>upright"),
+            (format!("Words{{\\p1}}{shape}{{\\p0}}\\N\\h"), "Words"),
+            // Another style, a break and other tags don't end it, nor do they start one.
+            (format!("{{\\p1}}{shape}{{\\r\\pos(1,2)\\pbo3}}\\N{shape}{{\\p0}}end"), "end"),
+            (format!("{{\\pos(1,2)\\pbo3}}{shape}"), shape),
+            (format!("{{\\p0}}{shape}"), shape),
+            // Nothing but a shape. Each line starts with none.
+            (format!("{{\\p1}}{shape}{{\\p0}}"), ""),
+            (format!("{{\\an8\\p1}}{shape}{{\\p0}} \\N\\h"), ""),
+            (format!("{{\\i1\\p2}}{shape}"), ""),
+            (shape.to_owned(), shape),
+        ];
+        let input: Vec<String> = kept.iter().map(|(text, _)| line(text)).collect();
+        let cues: Vec<(i64, i64, &str)> = input.iter().zip(0..).map(|(text, at)| (at, at + 1, text.as_str())).collect();
+        let words: Vec<(i64, i64, &str)> = kept
+            .iter()
+            .zip(0..)
+            .filter(|((_, out), _)| !out.is_empty())
+            .map(|((_, out), at)| (at, at + 1, *out))
+            .collect();
+        assert_eq!(convert(TextCodec::Ass, HEADER, &cues), ffmpeg_file(&words));
+        // Other formats draw nothing.
+        for codec in [TextCodec::Subrip, TextCodec::Text, TextCodec::Webvtt] {
+            assert_eq!(convert(codec, "", &[(0, 1, shape)]), ffmpeg_file(&[(0, 1, shape)]));
+        }
+        // Not even with a script's codes, which SubRip may have.
+        let coded = format!("{{\\an8}}{{\\p1}}{shape}");
+        assert_eq!(convert(TextCodec::Subrip, "", &[(0, 1, &coded)]), ffmpeg_file(&[(0, 1, shape)]));
+    }
+
+    /// Events of a script as FFmpeg writes them: with line breaks in their text,
+    /// from before the film, and the script's other sections after them.
+    #[test]
+    fn a_script_has_its_events_as_ffmpeg_writes_them() {
+        let script = "[Events]\nDialogue: 0,0:00:-3.00,0:00:02.00,Default,,0,0,0,,There already\r\n\
+                      Dialogue: 0,0:00:-3.00,0:00:-2.00,Default,,0,0,0,,Gone\nand its rest\n\
+                      Dialogue: 0,0:00:03.00,0:00:04.05,Default,,0,0,0,,One line\n[door slams]\nand another\r\n\
+                      Comment: as said\n\
+                      Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Last\n[a sigh]\n\
+                      Comment: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,Unsaid\n; a note\n\
+                      Picture: 0,0:00:07.00,0:00:08.00,Default,,0,0,0,,x.bmp\n[Fonts]\nfontname: a.ttf\n\n[Other]\nx\n";
+        let words = [
+            (0, 2_000, "There already"),
+            (3_000, 4_050, "One line\n[door slams]\nand another\nComment: as said"),
+            (5_000, 6_000, "Last\n[a sigh]"),
+        ];
+        assert_eq!(script_to_webvtt(script, 1 << 20).unwrap(), ffmpeg_file(&words));
+    }
+
+    /// A script whose codes would make far more WebVTT than it is long is given
+    /// up, and an event too long for one is left out.
+    #[test]
+    fn a_script_makes_so_much_webvtt_at_most() {
+        let head = "[V4+ Styles]\nFormat: Name, Bold, Italic, Underline\nStyle: Default,-1,-1,-1\n\n[Events]\n";
+        let event = |text: &str| format!("Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{text}\n");
+        let long = event(&"x".repeat(MAX_SCRIPT_EVENT));
+        let said = script_to_webvtt(&format!("{head}{long}{}", event("Said")), 1 << 20).unwrap();
+        assert_eq!(said, ffmpeg_file(&[(1_000, 2_000, "<b><i><u>Said</u></i></b>")]));
+        let codes = event(&format!("{{{}}}Said", r"\r".repeat(1 << 10)));
+        assert!(script_to_webvtt(&format!("{head}{}", codes.repeat(100)), 1 << 20).is_none());
     }
 
     #[test]
