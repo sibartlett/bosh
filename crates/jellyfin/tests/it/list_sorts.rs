@@ -404,8 +404,13 @@ async fn tracks_are_found_by_any_code_of_their_language() {
             (
                 "yue-Hant",
                 "yue",
-                [("yue", true), ("yue-Hant", true), ("YUE", true), ("yue-Hans", false), ("zho", false)],
+                [("yue", true), ("yue-Hant", true), ("YUE", true), ("yue-Hans", false), ("cmn", false)],
             ),
+            // By the group's code too, which one of the group's doesn't find.
+            ("cmn-Hans", "cmn", [("zho", true), ("chi", true), ("zh-Hans", true), ("cmn", true), ("zh-Hant", false)]),
+            ("nb", "nob", [("nor", true), ("no", true), ("nob", true), ("nno", false), ("dan", false)]),
+            ("nno", "nno", [("nor", true), ("NO", true), ("nn", true), ("nb", false), ("swe", false)]),
+            ("nor", "nor", [("nor", true), ("no", true), ("nob", false), ("nn", false), ("nb-NO", false)]),
         ] {
             tag_track(&s, first, kind, tag).await;
             for (code, is) in asked {
@@ -418,7 +423,9 @@ async fn tracks_are_found_by_any_code_of_their_language() {
             let filters = s.get(&token, "/Items/Filters2?IncludeItemTypes=Series").await;
             let values: Vec<&str> =
                 filters[parameter].as_array().unwrap().iter().map(|l| l["Value"].as_str().unwrap()).collect();
-            assert_eq!(values, ["eng", listed], "{kind}: {tag}");
+            // By their names: only Chinese comes before English here.
+            let all = if listed == "cmn" { ["cmn", "eng"] } else { ["eng", listed] };
+            assert_eq!(values, all, "{kind}: {tag}");
         }
     }
 

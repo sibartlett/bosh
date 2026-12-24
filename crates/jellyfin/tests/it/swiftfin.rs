@@ -1364,6 +1364,8 @@ async fn swiftfin_filters_sorts_and_searches_a_library() {
     // More like it: Bluey shares a genre.
     let similar = s.items(&token, &format!("/Items/{}/Similar?limit=12&userId={user}", hex(severance))).await;
     assert_eq!(names(&similar), ["Bluey"]);
+    let none = s.get(&token, &format!("/Items/{}/Similar?limit=0", hex(severance))).await;
+    assert_eq!((&none["Items"], &none["TotalRecordCount"]), (&json!([]), &json!(0)), "as many as are listed");
     // Extras and trailers: the catalog has none.
     for path in ["SpecialFeatures", "LocalTrailers"] {
         let none = s.get(&token, &format!("/Users/{user}/Items/{}/{path}", hex(severance))).await;

@@ -435,6 +435,24 @@ describe("a passkey's name that's missing or refused takes focus, read with what
     await settled(client);
     expect(field().getAttribute("aria-invalid")).toBeNull();
     expect(screen.queryByText("That can't be used.")).toBeNull();
+    // Nor is one typed since it was sent, and focus stays with it.
+    await press(save);
+    await it.sent();
+    await type("Name", " at work");
+    const typed = screen.getByLabelText<HTMLInputElement>("Name").value;
+    await it.answer(refusal);
+    await settled(client);
+    expect(field().getAttribute("aria-invalid")).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe(typed);
+    // Why it wasn't saved is still said, until it's changed again.
+    expect(screen.getByText("That can't be used.")).toBeTruthy();
+    await type("Name", "!");
+    expect(screen.queryByText("That can't be used.")).toBeNull();
+    // Sent as it is now, it's the one refused.
+    await press(save);
+    await it.answer(refusal);
+    await settled(client);
+    expect(describedAs()).toMatch(/That can't be used\./);
   }
 
   test("adding one", async () => {

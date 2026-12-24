@@ -10,7 +10,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetDoorShown } from "../signin/Door";
 import { forgetShellShown } from "../shell/Shell";
 import { ratings } from "../limits/testing";
-import { at, DROPPED, serve, settled, start, twoTabs, type Handler, type Route } from "../testing";
+import { heard } from "../forms/testing";
+import { at, DROPPED, nextFrame, serve, settled, start, twoTabs, type Handler, type Route } from "../testing";
 import { browser, forgetArrival } from "./data";
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
@@ -1192,8 +1193,14 @@ test.each([
   await userEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
   await waitFor(() => expect(sentTo(sent, PUT)).toHaveLength(2));
   expect(sentTo(sent, PUT)[1]?.body).toMatchObject({ issuer: "https://id.example.com/", unlink: true });
+  const words = heard();
   await answer(saved);
-  expect(await screen.findByText(said)).toBeTruthy();
+  expect(await screen.findByText(said, { selector: "strong" })).toBeTruthy();
+  // Said there too, once: the form's own live region went with it.
+  await waitFor(() => expect(words).toEqual([said]));
+  await nextFrame();
+  expect(words).toHaveLength(1);
+  expect(at.state).toBeNull();
 });
 
 test("leaving while it checks stops it, and Settings is read again", async () => {

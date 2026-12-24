@@ -2,6 +2,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import * as api from "../api";
+import { deviceId } from "../profile";
 import { forgetShellShown } from "../shell/Shell";
 import { at, serve, start, type Handler } from "../testing";
 
@@ -112,7 +113,7 @@ test("where this browser can't keep downloads, the page is the other devices': t
   expect(screen.getByText("Riley")).toBeTruthy();
 });
 
-test("retry sends a failed download back to the same permitted device", async () => {
+test("retry asks the server again for a failed download, from this device", async () => {
   const sent = signedIn(alexMe, {
     "GET /api/v1/conversions": () => ({
       status: 200,
@@ -121,8 +122,7 @@ test("retry sends a failed download back to the same permitted device", async ()
         others: [{ profile: RILEY, profile_name: "Riley", download: download("x5", IPAD, "Other", "failed") }],
       },
     }),
-    "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
-    "DELETE /api/v1/conversions/x4": () => ({ status: 204 }),
+    "POST /api/v1/conversions/x4/again": () => ({ status: 201, body: { downloads: [] } }),
   });
   start("/downloads");
   await userEvent.click(await screen.findByLabelText("Everyone"));
@@ -130,10 +130,7 @@ test("retry sends a failed download back to the same permitted device", async ()
   expect(retries).toHaveLength(1);
   await userEvent.click(retries[0]!);
   await vi.waitFor(() =>
-    expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({
-      device: IPAD,
-      size: "720p",
-    }),
+    expect(sent.find((s) => s.route === "POST /api/v1/conversions/x4/again")?.body).toEqual({ from: deviceId() }),
   );
 });
 

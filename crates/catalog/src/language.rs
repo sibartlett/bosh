@@ -60,7 +60,9 @@ pub const BRAZILIAN: [&str; 2] = ["pob", "pb"];
 
 /// Every code of each language asked for, as files' tracks and subtitle
 /// files' names may have it, in lower case, each with the region asked
-/// (`pt-BR` is `por-br` too); one that isn't known, as it is. A query that
+/// (`pt-BR` is `por-br` too); one that isn't known, as it is. A group's
+/// code asks for each of its languages too (`no` for Bokmål and Nynorsk);
+/// one of the group's asks for that one alone. A query that
 /// looks a track's tag up among them finds the language however it's
 /// tagged; one that looks up the tag's language alone too finds one asked
 /// for without a region in every region ([`crate::WorksQuery`]).
@@ -68,9 +70,9 @@ pub fn every_code(asked: &[String]) -> Vec<String> {
     asked.iter().flat_map(|code| codes_of(code)).collect()
 }
 
-/// Every code of the language `code` is one of, in lower case, each with
-/// `code`'s region (`pt-BR` is `por-br` too); `code` alone where it isn't
-/// known.
+/// Every code of the language `code` is one of, and of those of the group
+/// it names, in lower case, each with `code`'s region (`pt-BR` is `por-br`
+/// too); `code` alone where it isn't known.
 fn codes_of(code: &str) -> Vec<String> {
     let mut code = hyphened(code);
     if BRAZILIAN.contains(&&*code) {
@@ -79,6 +81,9 @@ fn codes_of(code: &str) -> Vec<String> {
     let (base, region) = code.split_at(code.find('-').unwrap_or(code.len()));
     let codes = codes(base);
     let mut every: Vec<String> = codes.iter().map(|c| format!("{c}{region}")).collect();
+    for (language, _) in GROUPED.iter().filter(|(_, group)| codes.contains(group)) {
+        every.extend(codes_of(&format!("{language}{region}")));
+    }
     if codes.is_empty() {
         every.push(code);
     } else if codes.contains(&"por") && matches!(region, "" | "-br") {
@@ -661,6 +666,55 @@ mod tests {
             for code in [two, bibliographic, terminology] {
                 assert!(codes(two).contains(code) && codes(code) == codes(two), "{code} is one language's");
             }
+        }
+    }
+
+    /// How a query looks a track's language up among [`every_code`]'s, and a
+    /// subtitle file's beside a video, both as
+    /// [`crate::sql_copies::unnumbered`] has them.
+    const LOOKUPS: [&str; 2] = [
+        "lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?R)) \
+         OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1)) \
+         IN (SELECT value FROM json_each(?R))",
+        "json_extract(b.value, '$.kind') = 'subtitle' \
+         AND (lower(json_extract(b.value, '$.language')) IN (SELECT value FROM json_each(?R)) \
+         OR lower(substr(json_extract(b.value, '$.language'), 1, \
+         instr(json_extract(b.value, '$.language') || '-', '-') - 1)) IN (SELECT value FROM json_each(?R)))",
+    ];
+
+    #[test]
+    fn every_query_looks_languages_up_alike() {
+        // Smart rules and listings' filters find the same titles.
+        let starts = ["lower(replace(ft.language,", "lower(json_extract(b.value, '$.language')) IN"];
+        for ((lookup, start), at_least) in LOOKUPS.into_iter().zip(starts).zip([5, 3]) {
+            let mut looked = 0;
+            for (name, source) in crate::sql_copies::sources().into_iter().filter(|(name, _)| name != "language.rs") {
+                let source = crate::sql_copies::unnumbered(&source);
+                let found = source.matches(start).count();
+                assert_eq!(source.matches(lookup).count(), found, "a query in {name} looks a language up differently");
+                looked += found;
+            }
+            assert!(looked >= at_least, "{looked} found: {lookup}");
+        }
+    }
+
+    #[test]
+    fn a_groups_code_asks_for_its_languages_and_theirs_for_themselves() {
+        for (asked, all) in [
+            ("no", &["no", "nor", "nb", "nob", "nn", "nno"][..]),
+            ("NOR-no", &["no-no", "nor-no", "nb-no", "nob-no", "nn-no", "nno-no"]),
+            ("nob", &["nb", "nob"]),
+            ("nn", &["nn", "nno"]),
+            ("zho", &["zh", "chi", "zho", "cmn", "yue", "wuu", "hak", "nan"]),
+            ("cmn", &["cmn"]),
+            ("fr", &["fr", "fre", "fra"]),
+            ("pt", &["pt", "por", "pob", "pb"]),
+        ] {
+            assert_eq!(every_code(&[asked.to_owned()]), all, "{asked}");
+        }
+        for (language, group) in GROUPED {
+            let of_group = every_code(&[(*group).to_owned()]);
+            assert!(every_code(&[(*language).to_owned()]).iter().all(|c| of_group.contains(c)), "{language}");
         }
     }
 

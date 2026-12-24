@@ -3,7 +3,7 @@
 // to a save can be held back and let go at the exact point.
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, vi } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 import { forgetLabelsOpened } from "../limits/Labels";
 import { limitsServer } from "../limits/testing";
 import { forgetChoices } from "../movingIn/data";
@@ -107,6 +107,20 @@ export function held() {
     },
     answered: () => answered,
   };
+}
+
+/** What the page's live region says: only words put in one already there are heard. */
+export function heard() {
+  const said: string[] = [];
+  const watch = new MutationObserver((changes) => {
+    for (const { target } of changes) {
+      const region = (target instanceof Element ? target : target.parentElement)?.closest("[aria-live=polite].sr-only");
+      if (region?.textContent) said.push(region.textContent);
+    }
+  });
+  watch.observe(document.body, { childList: true, characterData: true, subtree: true });
+  onTestFinished(() => watch.disconnect());
+  return said;
 }
 
 export const focused = () => document.activeElement;

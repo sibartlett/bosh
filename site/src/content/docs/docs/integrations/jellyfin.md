@@ -103,6 +103,12 @@ show to your account. In Bosh, that changes the same settings under
 offers a choice Bosh doesn’t have, such as **Any language**, your settings
 stay as they were.
 
+### Search
+
+Searching in an app can find your collections, box sets, playlists and
+Live TV channels as well as movies and shows. Each app chooses which of
+these it shows in its results.
+
 ## Check playback progress
 
 Use the same Bosh profile in your browser and the app. Choosing a

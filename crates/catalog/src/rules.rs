@@ -1444,7 +1444,6 @@ impl<'a> Evaluation<'a> {
                        WHERE w.kind = ?1 AND EXISTS (
                            SELECT 1 FROM works e JOIN visible_copies c ON c.work_id = e.id JOIN copy_parts p ON p.copy_id = c.id
                            JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-                           JOIN file_tracks ft ON ft.file_id = f.id
                            WHERE (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode'))
                              AND (?4 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?4)))
                              AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
@@ -1458,10 +1457,18 @@ impl<'a> Evaluation<'a> {
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                              -- As `WorksQuery`'s filters: `pt` finds `pt-BR` (or `pt_BR`).
-                             AND ft.kind = ?2
-                             AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?3))
-                                  OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
-                                      IN (SELECT value FROM json_each(?3))))"#,
+                             AND (EXISTS (SELECT 1 FROM file_tracks ft WHERE ft.file_id = f.id AND ft.kind = ?2
+                                          AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?3))
+                                               OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
+                                                   IN (SELECT value FROM json_each(?3))))
+                                  -- Or a subtitle file beside it, by the same.
+                                  OR (?2 = 'subtitle' AND EXISTS (
+                                          SELECT 1 FROM json_each(f.sidecars) b
+                                          WHERE json_extract(b.value, '$.kind') = 'subtitle'
+                                            AND (lower(json_extract(b.value, '$.language')) IN (SELECT value FROM json_each(?3))
+                                                 OR lower(substr(json_extract(b.value, '$.language'), 1,
+                                                        instr(json_extract(b.value, '$.language') || '-', '-') - 1))
+                                                     IN (SELECT value FROM json_each(?3)))))))"#,
                     kind,
                     track,
                     values,

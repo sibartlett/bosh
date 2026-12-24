@@ -5,8 +5,9 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { api, call, Failure } from "../api";
-import { asError, Button, cx, Field, Notice, Problem, useErrorFocus } from "../ui";
+import { api, call } from "../api";
+import { fieldError } from "../settings/common";
+import { asError, Button, cx, Field, Notice, Problem, useErrorFocus, useSent } from "../ui";
 import { guessName } from "./AccountSection";
 import { canceled, makePasskey } from "./webauthn";
 
@@ -19,6 +20,7 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
   const { t } = useTranslation(["signin", "account"]);
   const [name, setName] = useState(guessName);
   const [problem, setProblem] = useState<string | undefined>();
+  const sent = useSent({ name });
   const add = useMutation({
     mutationFn: async (named: string) => {
       const options = await call(api.POST("/api/v1/account/passkeys/options", { body: {} }));
@@ -26,11 +28,11 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
       return call(api.POST("/api/v1/account/passkeys", { body: { credential, name: named } }));
     },
     onSuccess: (answer) => props.onSet(answer.recovery_codes ?? []),
-    onError: (error) => {
-      if (error instanceof Failure && error.fields.name) setProblem(error.fields.name);
-    },
   });
-  const failed = add.error && !(add.error instanceof Failure && add.error.fields.name) ? add.error : null;
+  const refused = fieldError(add.error, "name");
+  // A name changed since it was sent isn't the one refused: why is said, and the field isn't marked.
+  const marked = sent.changed("name") ? undefined : refused;
+  const failed = marked ? null : add.error;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (add.isPending) return;
@@ -39,6 +41,7 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
       return toError();
     }
     setProblem(undefined);
+    sent.send();
     add.mutate(name.trim());
   };
   const [form, toError] = useErrorFocus(add);
@@ -51,10 +54,11 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
         maxLength={50}
         hint={t("account:passkeys.nameHint")}
         value={name}
-        error={problem}
+        error={problem ?? marked}
         onChange={(event) => {
           setName(event.target.value);
           setProblem(undefined);
+          if (refused) add.reset();
         }}
       />
       {failed &&

@@ -215,6 +215,9 @@ async fn a_rule_on_a_language_finds_every_way_files_tag_it() {
         ("fre", &["fra", "fre", "fr", "fr_CA"]),
         // One not known here is itself, with a region too.
         ("tlh", &["tlh", "tlh-Latn"]),
+        // A group's code finds each of its languages, in any region.
+        ("nor", &["nor", "no", "nob", "nb", "nb-NO", "nno", "nn"]),
+        ("zho", &["chi", "zh-Hant", "cmn", "cmn_Hans", "yue"]),
     ] {
         for (field, kind) in [("audio_language", "audio"), ("subtitle_language", "subtitle")] {
             for tagged in tags {
@@ -229,9 +232,68 @@ async fn a_rule_on_a_language_finds_every_way_files_tag_it() {
         tag("audio", tagged).await;
         assert!(f.found(&limited(), "movie", rule("audio_language", "is", "por")).await.is_empty(), "{tagged:?}");
     }
+    // One of a group's finds itself alone, not another nor the group's.
+    for (code, tagged, found) in [
+        ("nob", "nb", &[RONIN][..]),
+        ("nob", "nor", &[]),
+        ("nob", "nno", &[]),
+        ("cmn", "cmn-Hans", &[RONIN]),
+        ("cmn", "zho", &[]),
+    ] {
+        tag("audio", tagged).await;
+        let rule = rule("audio_language", "is", code);
+        assert_eq!(f.found(&limited(), "movie", rule).await, found, "{code}, {tagged}");
+    }
     // A show by its episodes'.
     f.sql("UPDATE file_tracks SET language = 'pt-BR' WHERE file_id = x'0000000000000000000000000000012f'").await;
     assert_eq!(f.found(&limited(), "show", rule("audio_language", "is", "por")).await, [SHOW]);
+}
+
+/// Subtitle files beside a video count as its own tracks do, as Jellyfin's
+/// apps' filters have it.
+#[tokio::test]
+async fn a_rule_on_a_subtitle_language_finds_the_files_beside_a_video() {
+    let f = fixture().await;
+    let beside = async |file: u128, language: Value| {
+        let sidecars = json!([
+            { "kind": "nfo", "path": "a.nfo", "language": "deu" },
+            { "kind": "subtitle", "path": "a.srt", "language": language },
+        ]);
+        let mut tx = f.db.write().await.unwrap();
+        sqlx::query("UPDATE files SET sidecars = '[]'").execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE files SET sidecars = ?2 WHERE id = ?1")
+            .bind(Uuid::from_u128(file))
+            .bind(sidecars.to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let found = async |kind: &str, field: &str, op: &str, code: &str| {
+        f.found(&limited(), kind, json!({ "field": field, "op": op, "values": [code] })).await
+    };
+    let subtitles = "subtitle_language";
+    for (language, code) in [("fr", "fra"), ("fr-CA", "fre"), ("pt-BR", "por"), ("nb", "nor"), ("tlh", "tlh")] {
+        // Ronin's.
+        beside(302, json!(language)).await;
+        assert_eq!(found("movie", subtitles, "is", code).await, [RONIN], "{language}, {code}");
+        assert_eq!(found("movie", subtitles, "is_not", code).await, [HEAT], "{language}, {code}");
+        // They're no audio, and what else is beside it is no subtitles.
+        assert!(found("movie", "audio_language", "is", code).await.is_empty(), "{language}, {code}");
+        assert!(found("movie", subtitles, "is", "deu").await.is_empty());
+        // An episode's, and its show's by it.
+        beside(303, json!(language)).await;
+        assert_eq!(found("episode", subtitles, "is", code).await, [EPISODE], "{language}, {code}");
+        assert_eq!(found("show", subtitles, "is", code).await, [SHOW], "{language}, {code}");
+        assert!(found("show", subtitles, "is_not", code).await.is_empty(), "{language}, {code}");
+    }
+    // One whose name gives no language, and one beside a copy that isn't seen.
+    beside(302, Value::Null).await;
+    assert_eq!(found("movie", subtitles, "is_not", "fra").await, [HEAT, RONIN]);
+    beside(301, json!("fr")).await;
+    assert!(found("movie", subtitles, "is", "fra").await.is_empty());
+    let everything = json!({ "field": subtitles, "op": "is", "values": ["fra"] });
+    assert_eq!(f.found(&Access::everything(), "movie", everything).await, [HEAT]);
 }
 
 #[tokio::test]

@@ -20,6 +20,7 @@ import {
   type Answer,
 } from "./testing";
 import { choicesFor } from "../movingIn/data";
+import { minutes, move, run } from "../movingIn/testing";
 import { at, settled, start, type Route } from "../testing";
 
 beforeEach(openForms);
@@ -32,6 +33,8 @@ const tuner = { id: "t1", integration: "hdhomerun", name: "Den tuner", tuner: tr
 const bbc = { id: "ch1", name: "BBC One", number: "1.1", group: null, guide: null, guide_channel: null, set: [] };
 const ntfy = { service: "ntfy", revision: 1, connected: false, configured: true, paused: false, audience: "off" };
 const plexSignedIn = { signed_in: true, account: "sam@plex" };
+
+const stopped = move({ state: "stopped", signed_in: true, run: run({ ended: minutes(40) }) });
 
 const plexToken = async () => {
   await type("Plex server address", "192.168.1.20:32400");
@@ -190,6 +193,40 @@ const saves: {
     },
     answer: { status: 200, body: plexServer },
     after: "/settings/moving-in/plan/libraries",
+  },
+  {
+    form: "start the move",
+    path: "/settings/moving-in/plan/check",
+    fill: async () => {},
+    send: "Move in now",
+    route: "POST /api/v1/moving-in/plex/start",
+    has: {
+      "GET /api/v1/moving-in/plex/sign-in": ok({ ...plexSignedIn, server: plexServer }),
+      "GET /api/v1/moving-in/plex/plan": ok({
+        ready: true,
+        checks: {},
+        plan: { server: plexServer, found: {}, friends: 0, libraries: [], people: [] },
+      }),
+    },
+    answer: { status: 202, body: { run: "r1" } },
+    list: "GET /api/v1/moving-in/plex",
+    untyped: true,
+    after: "/settings/moving-in",
+  },
+  {
+    form: "pick the move up",
+    path: "/settings/moving-in/again",
+    fill: async () => {},
+    send: "Pick up",
+    route: "POST /api/v1/moving-in/plex/start",
+    has: {
+      "GET /api/v1/moving-in/plex/sign-in": ok({ ...plexSignedIn, server: plexServer }),
+      "GET /api/v1/moving-in/plex": ok(stopped),
+    },
+    answer: { status: 202, body: { run: "r1" } },
+    list: "GET /api/v1/moving-in/plex",
+    untyped: true,
+    after: "/settings/moving-in",
   },
 ];
 

@@ -597,8 +597,11 @@ finds none.
   subtitle file is tagged with: `por` finds `pt-BR`, which itself finds only
   that (and `pob` and `pb`, as downloaders tag Brazil's). A track's region joined
   by an underscore (`pt_BR`) is the same as by a hyphen. Languages beyond
-  those in `/Localization/Cultures` are found the same way, but one with no
-  two-letter code (`yue`) only by the code its tracks have.
+  those in `/Localization/Cultures` are found the same way. A code for a group
+  of languages finds each of them too: `no` finds Bokmål (`nob`) and Nynorsk
+  (`nno`), and `zh` finds Mandarin (`cmn`) and Cantonese (`yue`). One of the
+  group's own codes finds that language alone, not tracks tagged with the
+  group's.
   Names are joined by `|` or the parameter repeated, as Jellyfin takes
   them (a name may hold a comma): Jellyfin's web client joins them by
   `|`, and its Kotlin and Swift SDKs repeat the parameter. A genre asked for by name and by id (or
@@ -730,7 +733,8 @@ finds none.
   ([catalog.md](catalog.md#more-like-this)), with a film's box set
   first: then TMDB's recommendations and similar titles that are here,
   then what they share (a collection, a director or creator, the first
-  five of the cast, genres, years near).
+  five of the cast, genres, years near). `Limit=0` gives none, and a total
+  of none, as in Jellyfin.
 - **Search** by `IncludeItemTypes`, as Swiftfin searches each type: movies,
   shows, episodes, and (for profiles that watch Live TV) channels and programs;
   `BoxSet` finds collections and box sets, and `Playlist` the profile's
@@ -739,12 +743,26 @@ finds none.
   looks through the first 20,000 found by those, in the order asked for. With no
   `SearchTerm`, every channel or program is listed, as Roku's channel grid and
   guide and Jellyfin web's favorite channels ask, at most 2,000 to an answer.
-  A search for channels together with other types finds both, as Roku's app
-  asks (with movies, shows, episodes, music and lists) and jellyfin-web (with
-  those, photos and books): the titles as they'd be found alone, then the
-  channels, paged and counted as one list. Apps sort what's found into rows by
-  type. Collections, box sets and playlists are found only when nothing else is
-  asked for with them. Otherwise Live TV is listed only by its own type: with no `SearchTerm`,
+- **A search for several types at once**, titles with `BoxSet`, `Playlist` or
+  `TvChannel`, finds each of them, as Roku's app asks (movies, shows, episodes
+  and music) and jellyfin-web (those, photos and books). It's paged and counted
+  as one list, which apps sort into rows by type.
+  - Each hundred places hold 70 titles, then 10 collections and box sets, 10
+    playlists and 10 channels. Places one type can't fill go to the others in
+    the same order. Roku's app reads only the first hundred, so each type has
+    room however many titles are found. The order is the same whatever `Limit`
+    asks, so pages neither repeat nor skip one. Jellyfin divides nothing: its
+    nearest matches come first, whatever their type.
+  - Each type is found, filtered and sorted as in a search for it alone. In a
+    library (`ParentId`) that's its titles and collections, with no box sets or
+    playlists.
+  - Shuffled, all of them follow one shuffle. On a page past the first,
+    something in `ExcludeItemIds` that the app hasn't shown keeps its place:
+    it's left out, the page is that much shorter, and the total still counts
+    it.
+  - When the collections, box sets, playlists or channels can't be read, the
+    server logs a warning and answers with the rest.
+- **Live TV with other types** is otherwise left out: with no `SearchTerm`,
   `IncludeItemTypes=Movie,TvChannel` finds the movies alone, programs come with
   no other type, and a request with no types finds no Live TV, though Jellyfin
   has them in each. `Limit=0` gives none and the total.

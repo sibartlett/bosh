@@ -8,7 +8,20 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
 import { fieldError } from "../settings/common";
-import { asError, Badge, Button, cx, Field, Icon, Notice, Problem, Skeleton, Spinner, useErrorFocus } from "../ui";
+import {
+  asError,
+  Badge,
+  Button,
+  cx,
+  Field,
+  Icon,
+  Notice,
+  Problem,
+  Skeleton,
+  Spinner,
+  useErrorFocus,
+  useSent,
+} from "../ui";
 import {
   choicesFor,
   codeOf,
@@ -51,7 +64,7 @@ export function PlexWaiting(props: {
   onSignedIn: (state: SignInState) => void;
   onCancel: () => void;
   tokenLink: ReactNode;
-  /** Signing in again to go on: the choices made stay as they are. */
+  /** Signing in for a move there already is: the choices made for another stay as they are. */
   keepChoices?: boolean;
   className?: string;
 }) {
@@ -59,6 +72,7 @@ export function PlexWaiting(props: {
   const sign = useQuery({ ...signInQuery, refetchInterval: signInEvery });
   const [asking, setAsking] = useState<unknown>(null);
   const [reopened, setReopened] = useState(false);
+  const client = useQueryClient();
   const done = useRef(false);
   // Only an answer since this began counts: a sign-in before holds until
   // Plex allows the new one (`waiting`), and the cache may still have it.
@@ -68,9 +82,12 @@ export function PlexWaiting(props: {
     if (sign.data?.signed_in && !sign.data.waiting && sign.dataUpdatedAt > since && !done.current) {
       done.current = true;
       if (sign.data.server && !keepChoices) choicesFor(sign.data.server.id);
+      // Of the sign-in before: this one may not have that server.
+      void client.resetQueries({ queryKey: planQuery.queryKey });
+      void client.resetQueries({ queryKey: serversQuery.queryKey });
       onSignedIn(sign.data);
     }
-  }, [sign.data, sign.dataUpdatedAt, since, onSignedIn, keepChoices]);
+  }, [sign.data, sign.dataUpdatedAt, since, onSignedIn, keepChoices, client]);
   const reopen = async () => {
     setAsking(null);
     if (signInPage) {
@@ -123,7 +140,7 @@ export function TokenForm(props: {
   /** Signed in, with the form still open: where to go on to. */
   onSignedIn: (state: SignInState) => void;
   cancel: ReactNode;
-  /** Signing in again to go on: the choices made stay as they are. */
+  /** Signing in for a move there already is: the choices made for another stay as they are. */
   keepChoices?: boolean;
   submit?: string;
 }) {
@@ -138,6 +155,8 @@ export function TokenForm(props: {
     onSuccess: (state) => {
       if (!("signed_in" in state)) return;
       client.setQueryData(signInQuery.queryKey, state);
+      // Of the sign-in before: this account's may be others.
+      void client.resetQueries({ queryKey: serversQuery.queryKey });
       if (!state.server) return;
       // They choose the server too: it's looked through anew, and its choices start over, though the form was left.
       if (!props.keepChoices) choicesFor(state.server.id);
@@ -206,8 +225,10 @@ export function TokenForm(props: {
 /** The account's Plex servers: its own choosable, shared ones not. */
 export function ServerChoice(props: {
   account?: string | null;
-  /** Chosen, with the form still open: where to go on to. */
+  /** Chosen, with the form still open and no other picked since: where to go on to. */
   onChosen: () => void;
+  /** Another is picked: they're still choosing. */
+  onPick?: () => void;
   cancel: ReactNode;
   anotherAccount: () => void;
 }) {
@@ -216,10 +237,13 @@ export function ServerChoice(props: {
   const servers = useQuery(serversQuery);
   const owned = servers.data?.filter((s) => s.owned) ?? [];
   const [picked, setPicked] = useState<string | null>(null);
-  const [address, setAddress] = useState("");
+  // Typed for one that can't be reached: each its own, as nothing else sent says which it is.
+  const [addresses, setAddresses] = useState<Record<string, string>>({});
   const [missing, setMissing] = useState(false);
   const chosenId = picked ?? owned[0]?.id ?? null;
   const chosen = owned.find((s) => s.id === chosenId);
+  const address = (chosen && addresses[chosen.id]) ?? "";
+  const sent = useSent({ server: chosenId ?? "" });
   const choose = useMutation({
     mutationFn: (id: string | null) =>
       call(
@@ -239,6 +263,7 @@ export function ServerChoice(props: {
   const pick = (id: string) => {
     setPicked(id);
     setMissing(false);
+    props.onPick?.();
     if (choose.isError) choose.reset();
   };
   const [form, toError] = useErrorFocus(choose);
@@ -273,7 +298,15 @@ export function ServerChoice(props: {
     const empty = !!chosen && !chosen.reachable && !address.trim();
     setMissing(empty);
     if (empty) return toError();
-    choose.mutate(chosenId, { onSuccess: props.onChosen });
+    // Theirs now, whichever is first by the time it's answered.
+    setPicked(chosenId);
+    sent.send();
+    choose.mutate(chosenId, {
+      // Another picked while it connected: they go on with that one, once they continue with it.
+      onSuccess: () => {
+        if (!sent.changed("server")) props.onChosen();
+      },
+    });
   };
   const code = codeOf(refused);
   const addressRefused = fieldError(refused, "address");
@@ -333,7 +366,7 @@ export function ServerChoice(props: {
         <Field
           label={t("server.addressOf", { name: chosen.name })}
           value={address}
-          onChange={(event) => setAddress(event.target.value)}
+          onChange={(event) => setAddresses({ ...addresses, [chosen.id]: event.target.value })}
           className="[&_input]:font-mono"
           placeholder="10.0.4.12:32400"
           autoComplete="off"

@@ -4,10 +4,10 @@
 // the network, or by its address. Test says what it found. A large lineup
 // (live.md#a-large-lineup) adds a second step, choosing what to bring in.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
-import { api, call } from "../api";
+import { api, call, Failure } from "../api";
 import { count } from "../format";
 import { lookForLineup } from "../shell/liveEntry";
 import { AreaHead, asError, fieldError } from "../settings/common";
@@ -41,6 +41,10 @@ import { kindIcon, Steps } from "./parts";
 
 type Source = "address" | "file";
 
+/** Why a tuner didn't open, where it's its address that's wrong: nothing, or something else, is there. */
+const OF_ADDRESS = ["live.address_not_web", "name_not_found", "cant_connect", "hdhomerun.not_a_tuner"];
+const ofAddress = (error: unknown) => error instanceof Failure && !!error.reason && OF_ADDRESS.includes(error.reason);
+
 export function AddProvider() {
   const { t } = useTranslation("live");
   const params = useParams();
@@ -51,8 +55,8 @@ export function AddProvider() {
   const [source, setSource] = useState<Source>("address");
   const [limit, setLimit] = useState(1);
   const [tuner, setTuner] = useState<string | null>(null);
-  // The address's part, opened (true) or folded (false) by hand: until then it's open only where none is found.
-  const [manual, setManual] = useState<boolean | null>(null);
+  // The address's part: opened or folded by hand, or shown by the page, where none is found or it's asked for.
+  const [part, setPart] = useState<"opened" | "folded" | "shown" | null>(null);
   const [missing, setMissing] = useState<string[]>([]);
   const connections = useQuery(connectionsQuery);
   const found = useQuery({ ...discoverQuery, enabled: kind === "hdhomerun" });
@@ -66,16 +70,17 @@ export function AddProvider() {
   const chosenTuner =
     tuners.find((x) => x.device_id === tuner && !added.has(x.device_id)) ??
     (tuner === null ? (tuners.find((x) => !added.has(x.device_id)) ?? null) : null);
-  const picked = kind === "hdhomerun" && !manual ? chosenTuner : null;
+  const picked = kind === "hdhomerun" && part !== "opened" ? chosenTuner : null;
   // Added or tested with no tuner to choose: its address is asked for, unless one is found since.
   const asked = missing.includes("address");
-  const unfolded = asked || (manual ?? (found.data !== undefined && tuners.length === 0));
+  const noneFound = found.data !== undefined && tuners.length === 0;
+  const unfolded = asked || part === "opened" || part === "shown" || (part === null && noneFound);
   const set = (name: string, value: string) => {
     setFields({ ...fields, [name]: value });
     setMissing(missing.filter((m) => m !== name));
     test.reset();
     // What it was refused for is being put right.
-    if (fieldError(add.error, name)) add.reset();
+    if (fieldError(add.error, name) || (name === "address" && ofAddress(add.error))) add.reset();
   };
   const settings = (): Record<string, string> | null => {
     const v = (name: string) => (fields[name] ?? "").trim();
@@ -95,6 +100,12 @@ export function AddProvider() {
         if (picked) return { address: picked.address, device_id: picked.device_id };
         return need(["address"]) ? { address: v("address") } : null;
     }
+  };
+  const pickedNow = useRef(picked);
+  pickedNow.current = picked;
+  // An address that's refused is shown, though it was folded away since it was typed, unless a tuner is chosen by then.
+  const showRefused = (error: Error, sent: Record<string, string>) => {
+    if (ofAddress(error) && !sent.device_id && !pickedNow.current) setPart("opened");
   };
   const test = useMutation({
     mutationFn: (body: Record<string, string>) =>
@@ -126,6 +137,8 @@ export function AddProvider() {
     },
   });
   const [form, toError] = useErrorFocus(add);
+  // Each has its own: one may be sent while the other is asking.
+  const [tests] = useErrorFocus(test);
   const incomplete = () => {
     // What a test refused marks its field too.
     if (test.error) test.reset();
@@ -136,8 +149,10 @@ export function AddProvider() {
     const body = settings();
     if (!body) return incomplete();
     if (add.isPending) return;
+    if (test.isError) test.reset();
     add.mutate(body, {
       // Not once the page has been left, or another kind chosen.
+      onError: showRefused,
       onSuccess: ({ provider: p }) => {
         if (p.choosing || isLarge(p.channels, p.groups)) {
           navigate(`/settings/live-tv/providers/${p.id}/choose`, { state: { added: true } });
@@ -150,7 +165,8 @@ export function AddProvider() {
   const runTest = () => {
     const body = settings();
     if (!body) return incomplete();
-    test.mutate(body);
+    if (add.isError) add.reset();
+    test.mutate(body, { onError: showRefused });
   };
   const kindChange = (next: Kind) => {
     setFields({});
@@ -161,6 +177,14 @@ export function AddProvider() {
   };
   const missingWords = (name: string) =>
     missing.includes(name) && !picked ? t("add.needed") : fieldError(add.error ?? test.error, name);
+  // A tuner's address as it was sent is the one refused: marked, and described by why, said below.
+  const last = add.isError ? add : test;
+  const refusedAddress =
+    !picked &&
+    ofAddress(last.error) &&
+    !last.variables?.device_id &&
+    last.variables?.address === (fields.address ?? "").trim();
+  const whyId = useId();
   const big = large && !add.isPending;
   return (
     <div className="flex flex-col gap-section">
@@ -171,7 +195,15 @@ export function AddProvider() {
         line={t("add.line", { channels: count(LARGE.channels), groups: count(LARGE.groups) })}
       />
       {large && <Steps steps={[t("add.steps.connect"), t("add.steps.choose")]} at={0} />}
-      <form ref={form} onSubmit={submit} noValidate className="flex max-w-[44rem] flex-col gap-6">
+      <form
+        ref={(shown) => {
+          form.current = shown;
+          tests.current = shown;
+        }}
+        onSubmit={submit}
+        noValidate
+        className="flex max-w-[44rem] flex-col gap-6"
+      >
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-semibold text-ink-soft">{t("add.kind")}</legend>
           <div className="grid gap-3 sm:grid-cols-3">
@@ -333,9 +365,10 @@ export function AddProvider() {
                           checked={!already && picked?.device_id === x.device_id}
                           onChange={() => {
                             setTuner(x.device_id);
-                            setManual(null);
+                            setPart(null);
                             setMissing([]);
                             test.reset();
+                            if (ofAddress(add.error)) add.reset();
                           }}
                           className="mt-1 size-4 accent-primary"
                         />
@@ -361,11 +394,15 @@ export function AddProvider() {
               open={unfolded}
               onToggle={(e) => {
                 const { open } = e.currentTarget as HTMLDetailsElement;
-                // Opened by asking: a tuner found is still the one chosen, until an address is typed.
-                // Folded by a tuner picked: not by hand, so it opens again if none is found.
-                if (open ? asked : !unfolded) return;
+                if (open === unfolded) {
+                  // The page's own doing: left as it is, and a tuner found is still the one chosen, until an address is typed.
+                  if (open && part === null) setPart("shown");
+                  return;
+                }
                 setMissing([]);
-                setManual(open);
+                setPart(open ? "opened" : "folded");
+                // By hand, with no tuner to go back to: one found later isn't chosen for them.
+                if (!chosenTuner) setTuner("");
               }}
               className="flex flex-col gap-3"
             >
@@ -376,12 +413,14 @@ export function AddProvider() {
                 label={t("providers.form.hdhomerun.address")}
                 value={fields.address ?? ""}
                 onChange={(e) => {
-                  setManual(true);
+                  setPart("opened");
                   set("address", e.target.value);
                 }}
                 placeholder={t("add.tunerPlaceholder")}
                 hint={t("add.tunerHint")}
                 error={missingWords("address")}
+                invalid={refusedAddress}
+                describedBy={refusedAddress ? whyId : undefined}
                 spellCheck={false}
                 autoCapitalize="none"
                 autoComplete="off"
@@ -390,7 +429,7 @@ export function AddProvider() {
             </details>
           </>
         )}
-        <div aria-live="polite">
+        <div aria-live="polite" id={add.isError ? undefined : whyId}>
           {test.isPending && (
             <p className="flex items-center gap-2 text-base text-ink-soft">
               <Spinner />
@@ -404,7 +443,11 @@ export function AddProvider() {
           )}
           {test.error != null && <Notice tone="problem" title={asError(test.error).message} live={false} />}
         </div>
-        {add.error != null && !fieldError(add.error, "name") && <Problem error={asError(add.error)} />}
+        {add.error != null && !fieldError(add.error, "name") && (
+          <div id={whyId}>
+            <Problem error={asError(add.error)} />
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <Button kind="secondary" icon="check" busy={test.isPending && t("providers.testing")} onClick={runTest}>
             {t("providers.test")}

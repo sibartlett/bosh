@@ -159,6 +159,22 @@ impl Q {
         *self.1.get_or_init(drawn)
     }
 
+    /// What this asks, but for `limit` from `start`, shuffled by the same
+    /// seed.
+    pub(crate) fn paged(&self, start: usize, limit: usize) -> Self {
+        let mut paged = self.without(&["StartIndex", "Limit"]);
+        paged.0.push(("StartIndex".to_owned(), start.to_string()));
+        paged.0.push(("Limit".to_owned(), limit.to_string()));
+        paged
+    }
+
+    /// What this asks but for the parameters of these names, shuffled by the
+    /// same seed.
+    pub(crate) fn without(&self, names: &[&str]) -> Self {
+        let named = |name: &str| names.iter().any(|n| name.eq_ignore_ascii_case(n));
+        Self(self.0.iter().filter(|(name, _)| !named(name)).cloned().collect(), self.1.clone())
+    }
+
     pub(crate) fn get(&self, name: &str) -> Option<&str> {
         self.0.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
     }

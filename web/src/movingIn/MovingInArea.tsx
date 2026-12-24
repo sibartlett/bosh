@@ -12,7 +12,7 @@ import type { Me } from "../api";
 import { AreaHead, asError, useFlash } from "../settings/common";
 import { Button, buttonClass, cx, Icon, Notice, Problem, Skeleton } from "../ui";
 import { Again } from "./Again";
-import { area, moveQuery, runningEvery, signInQuery, underWay, type SignInState } from "./data";
+import { area, choicesKeptFor, moveQuery, runningEvery, signInQuery, underWay, type SignInState } from "./data";
 import { PlanPage } from "./Plan";
 import { ReportDialog } from "./Report";
 import { Done, Progress } from "./Run";
@@ -20,6 +20,9 @@ import { PlexWaiting, ServerChoice, startPlexSignIn, TokenForm } from "./SignIn"
 
 /** What a sign-in is for: choosing (the default), choices kept through a restart, moving in again, or a move waiting after one. */
 export type After = "plan" | "keep" | "again" | "resume";
+
+/** Whether a sign-in is for a move there already is, which has its own server: the choices aren't what it's about. */
+const forMove = (after: After) => after === "again" || after === "resume";
 
 export function MovingInArea({ me }: { me: Me }) {
   return (
@@ -92,7 +95,9 @@ function useAfterSignIn() {
   return (state: SignInState, after: After) => {
     if (after === "resume") return navigate(area, { replace: true, state: { flash: t("signIn.resumed") } });
     if (after === "again") return navigate(`${area}/again`, { replace: true });
-    if (after === "keep") return navigate(`${area}/plan/check`, { replace: true, state: { flash: t("signIn.kept") } });
+    // Signed in to another server, its own choices start over, as when another is chosen.
+    if (after === "keep" && choicesKeptFor(state.server?.id))
+      return navigate(`${area}/plan/check`, { replace: true, state: { flash: t("signIn.kept") } });
     return navigate(state.server ? `${area}/plan/libraries` : `${area}/server`, { replace: true });
   };
 }
@@ -214,7 +219,7 @@ function Connect() {
       <AreaHead area="moving-in" title={t("signIn.title")} back={useBack()} />
       <PlexWaiting
         onSignedIn={(state) => onward(state, after)}
-        keepChoices={after !== "plan"}
+        keepChoices={forMove(after)}
         onCancel={() => navigate(area)}
         tokenLink={
           <Trans
@@ -247,7 +252,7 @@ function TokenPage() {
       <AreaHead area="moving-in" title={t("token.title")} back={useBack()} line={t("token.lede")} />
       <TokenForm
         onSignedIn={(state) => onward(state, after)}
-        keepChoices={after !== "plan"}
+        keepChoices={forMove(after)}
         cancel={
           <Link className={buttonClass("quiet")} to={area}>
             {t("cancel")}

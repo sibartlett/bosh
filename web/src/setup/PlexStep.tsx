@@ -73,6 +73,8 @@ export function PlexStep(props: StepProps) {
         <ServerChoice
           account={state.account}
           onChosen={props.next}
+          // One picked before is answered: it stays the choice, not what's found on that one.
+          onPick={() => setMode("server")}
           anotherAccount={() => signIn.mutate()}
           cancel={null}
         />

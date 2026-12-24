@@ -446,7 +446,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   left; one on the device goes at its next check-in, and the row says
   so); offline, none of it, as it's the server's. A failed download offers
   **Try again** for the current profile when it can still send to that
-  device. It keeps the destination and quality.
+  device. Wherever it's offered, the server asks for the same again
+  (`POST /api/v1/conversions/{id}/again`): the destination, quality,
+  audio and subtitles first asked for, whatever this device kept.
 - **Removing a device** (built, DL4b and DL4d): Remove on each of Other devices'
   headings, for a profile that manages, asked first, forgets it
   (`DELETE /api/v1/devices/{id}`): its downloads end, every profile's
@@ -505,6 +507,13 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   picked is sent: left alone, the server chooses for each episode; Off
   sends none (`subtitles: []`), also where it shows because the server
   couldn't be asked.
+- **Audio picked at Original** that would come with burned-in subtitles
+  leaves Original for the size suggested, and stays picked: where a
+  size's copy doesn't have the language, the download is asked for from
+  the original's copy (`copy`), at any size. For several episodes at
+  once, whose copies the server chooses, the size is instead the one
+  suggested where its copy has the language, else the largest whose copy
+  does, going by the first episode; with none, the audio is the usual.
 - **A season's menu** lists every device with some of it, one where every
   download failed too ("2 failed"): Try again asks for each again, one by
   one, as the Downloads page's does, and × clears them. One the server
@@ -2251,6 +2260,13 @@ typed when moving in. When the server refuses one, focus stays with someone
 who has gone on to something else meanwhile, and a failure of no field
 moves nothing.
 
+An answer is about what was sent. In Radarr's and Sonarr's forms, and a
+passkey's name, what is typed while Bosh asks stays as it is: the answer
+doesn't clear it or mark it, though why it was refused is still said, and
+Radarr or Sonarr is still to be tested. A Plex server picked while another
+is connected stays picked, and **Continue** connects it; an address typed
+for one is never sent for another.
+
 When Radarr or Sonarr doesn't open, the reason the server gives says which
 field to mark: the API key it refused, or an address where nothing, or
 something else, answered. The words stay under Test and describe the
@@ -2259,16 +2275,23 @@ neither, marks none.
 
 Add or Test pressed while Bosh still looks for tuners opens **Not listed?
 Enter its address** and asks for it. A tuner found after that is chosen,
-unless that part was opened by hand or an address has been typed.
+even by a later search, unless a tuner was picked, that part was opened or
+folded by hand, or an address has been typed. When the address typed there
+is what doesn't open, by Add or by Test, the part opens, the address is
+marked and it takes focus, unless a tuner was chosen instead meanwhile.
 
 Leaving the mail server's form, Schedules Direct's sign-in or matching, a
 large source's channels, or adding a library, a Live TV source or a
 notification service while it saves (Cancel, Back or another page)
 doesn't undo the save: what was saved is listed, and nobody is brought
 back or told, except that setup says which library it added. The same goes
-for signing in with Plex and choosing the server to move in: the server
-chosen is kept, for the page to carry on from, and a plan already open
-becomes that server's.
+for signing in with Plex, choosing the server to move in, starting the move
+and moving in again: the server chosen is kept, for the page to carry on
+from, a plan already open becomes that server's, and the move starts.
+
+Signing in with Plex again keeps the choices made for a move only for the
+server they were made for. Signed in to another, its own start over at
+Libraries.
 
 A confirmed administrator starts ntfy or Discord from **Connections**.
 In **Connections → Mail server**, an administrator can test and save

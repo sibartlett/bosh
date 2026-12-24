@@ -10,7 +10,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate } from "react-router";
 import { api, BACKGROUND, call, Failure } from "../api";
 import { andList } from "../format";
-import { AreaHead, useSay } from "../settings/common";
+import { AreaHead } from "../settings/common";
 import {
   Button,
   buttonClass,
@@ -35,6 +35,7 @@ import {
   signInQuery,
   underWay,
   type PersonProgress,
+  type PlanAnswer,
   type PlanLibrary,
   type RunInfo,
 } from "./data";
@@ -119,7 +120,6 @@ function AgainSignedIn({
   const back = useBack();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const say = useSay();
   const [pins, setPins] = useState<Record<string, string>>({});
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const [shape, setShape] = useState<string | null>(null);
@@ -135,6 +135,8 @@ function AgainSignedIn({
       ),
     onSuccess: () => void client.invalidateQueries({ queryKey: planQuery.queryKey }),
   });
+  // Another server's, looked through before this one was chosen again, isn't offered: its libraries aren't this one's.
+  const lookedThrough = (of: PlanAnswer) => (of.ready && of.plan?.server.id === run.server_id ? of.plan : undefined);
   const ready = pickUp || serverChosen === run.server_id || choose.isSuccess;
   useEffect(() => {
     if (!pickUp && serverChosen !== run.server_id && choose.isIdle) choose.mutate({ byItself: true });
@@ -142,11 +144,12 @@ function AgainSignedIn({
   const plan = useQuery({
     ...planQuery,
     enabled: !pickUp && ready,
-    refetchInterval: (query) => (query.state.data && !query.state.data.ready ? lookingEvery : false),
+    refetchInterval: (query) => (query.state.data && !lookedThrough(query.state.data) ? lookingEvery : false),
   });
+  const looked = plan.data && lookedThrough(plan.data);
   const brought = new Set(run.progress.libraries.map((l) => l.section));
   const fresh: PlanLibrary[] =
-    plan.data?.plan?.libraries.filter((l) => !brought.has(l.section) && l.status !== "stays_behind") ?? [];
+    looked?.libraries.filter((l) => !brought.has(l.section) && l.status !== "stays_behind") ?? [];
   const asked = askedForPins(run, pickUp);
   const start = useMutation({
     mutationFn: () =>
@@ -165,11 +168,7 @@ function AgainSignedIn({
           },
         }),
       ),
-    onSuccess: () => {
-      say(pickUp ? t("again.pickedUpSaid") : t("again.startedSaid"));
-      void client.invalidateQueries({ queryKey: moveQuery.queryKey });
-      navigate(area, { replace: true });
-    },
+    onSuccess: () => void client.invalidateQueries({ queryKey: moveQuery.queryKey }),
   });
   const about = aboutOf(start.error);
   const fieldOf = (plexUser: string) =>
@@ -195,7 +194,14 @@ function AgainSignedIn({
     const bad = Object.entries(pins).find(([, pin]) => pin && !/^\d{4}$/.test(pin));
     setShape(bad?.[0] ?? null);
     if (bad) return toError();
-    start.mutate();
+    start.mutate(undefined, {
+      // Not once the page has been left.
+      onSuccess: () =>
+        navigate(area, {
+          replace: true,
+          state: { said: pickUp ? t("again.pickedUpSaid") : t("again.startedSaid") },
+        }),
+    });
   };
   const [pinFields, toError] = useErrorFocus<HTMLElement>(start);
   return (
@@ -219,7 +225,7 @@ function AgainSignedIn({
             />
           ) : plan.error ? (
             <Problem error={plan.error} retry={() => void plan.refetch()} />
-          ) : !plan.data?.ready ? (
+          ) : !looked ? (
             <p className="flex items-center gap-3 text-base text-ink-soft" role="status">
               <Spinner />
               {t("again.looking", { name: run.server_name })}

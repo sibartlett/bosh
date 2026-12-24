@@ -133,3 +133,28 @@ test("one removed here that the server hasn't heard of isn't listed as coming", 
   await screen.findByRole("link", { name: /Heat/ });
   expect(screen.queryByText("Ronin")).toBeNull();
 });
+
+test("a failed one's Try again can't be pressed twice: the second would ask for one that's gone", async () => {
+  const failed = { id: "x4", work: "w4", copy: "c4", title: "Ronin", device: deviceId(), size: "720p" };
+  let answer = (): void => undefined;
+  const answered = new Promise<void>((done) => (answer = done));
+  const again = vi.fn(async () => {
+    await answered;
+    return { status: 201, body: { downloads: [] } };
+  });
+  await rowPlays(true, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      body: { downloads: [{ ...failed, state: "failed", removing: false }], others: [] },
+    }),
+    "POST /api/v1/conversions/x4/again": again,
+  });
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  await userEvent.dblClick(retry);
+  expect(retry.getAttribute("aria-disabled")).toBe("true");
+  // Focus stays on it, should it be refused.
+  expect(document.activeElement).toBe(retry);
+  answer();
+  await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBe("false"));
+  expect(again).toHaveBeenCalledTimes(1);
+});
