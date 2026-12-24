@@ -531,7 +531,9 @@ pub(crate) async fn item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfRe
 /// (`ParentId`), or for `IncludeItemTypes` of `BoxSet` and `Playlist`
 /// alone: `None` for anything else.
 pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<Option<Response>> {
-    let asked: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
+    let mut asked: Vec<String> = q.list("IncludeItemTypes").iter().map(|t| t.to_ascii_lowercase()).collect();
+    // Swiftfin asks for these beside collections; none is ever found so.
+    asked.retain(|t| t != "userview");
     let parent = q.get("ParentId").and_then(parse);
     let only_lists = !asked.is_empty() && asked.iter().all(|t| t == "boxset" || t == "playlist");
     // A library's Collections tab asks with the library as `ParentId`.
@@ -615,7 +617,8 @@ async fn playlist_items_of(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec
 /// The page asked for of `items`, collections, box sets and playlists, in
 /// their order, of those `MediaTypes` keeps (a playlist is `Video`, a
 /// collection or a box set `Unknown`) and those found by name
-/// (`SearchTerm`, and where it starts) or not left out by id.
+/// (`SearchTerm`, and where it starts), with a picture asked for
+/// (`ImageTypes`) or not left out by id.
 fn lists_kept(mut items: Vec<Item>, q: &Q) -> Json<QueryResult<Item>> {
     items.retain(|i| wants_media(q, i.media_type()));
     if let Some(term) = search_term(q) {
@@ -623,6 +626,8 @@ fn lists_kept(mut items: Vec<Item>, q: &Q) -> Json<QueryResult<Item>> {
     }
     let except: HashSet<Uuid> = ids_of(q, "ExcludeItemIds").into_iter().collect();
     items.retain(|i| parse(i.hex_id()).is_none_or(|id| !except.contains(&id)));
+    let pictures = browse::having_of(q).map(|having| having.pictures).unwrap_or_default();
+    items.retain(|i| pictures.is_empty() || i.has_picture(&pictures));
     // By their sort names, as titles are.
     let bounds = NameBounds::of(q);
     items.retain(|i| bounds.keep(&catalog::sort_title(i.name())));

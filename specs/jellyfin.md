@@ -579,21 +579,24 @@ finds none.
   title with none stays, unless `HasParentalRating=true` asks for only rated
   ones, where Jellyfin keeps it anyway), `HasParentalRating`,
   `MinCommunityRating`, `MinCriticRating` (out of 100), `MinPremiereDate`,
-  `MaxPremiereDate`, `IsUnaired`, `ParentIndexNumber`, `SeriesStatus`,
-  `ImageTypes`, `IsHd`, `Is4K` and `HasSubtitles` (a file's, or any of a
+  `MaxPremiereDate` (by the day written), `IsUnaired` (a title with no date
+  is neither), `ParentIndexNumber` (episodes, also with no item types),
+  `SeriesStatus`, `ImageTypes`, `IsHd`, `Is4K` and `HasSubtitles` (a file's, or any of a
   show's or a season's episodes' that the profile sees).
 - **A filter never lists everything because it can't be met.**
-  `HasTrailer`, `HasSpecialFeature`, `HasThemeSong`, `HasThemeVideo` and
-  `Is3D` set true, `VideoTypes` without `VideoFile`, `ArtistIds`,
-  `AlbumArtistIds`, `ContributingArtistIds` and `AlbumIds` find nothing, as
-  the catalog has none of these, and so does `Tags` for a profile that
-  doesn't see labels. A limit that can't be read (`MaxOfficialRating` with a
-  rating nobody knows) is the strictest one. Empty values, and flags set to
+  `HasTrailer`, `HasSpecialFeature`, `HasThemeSong`, `HasThemeVideo`, `Is3D`
+  and `IsPlaceHolder` set true, `VideoTypes` without `VideoFile`,
+  `ArtistIds`, `AlbumArtistIds`, `ContributingArtistIds`, `AlbumIds`,
+  `Artists` and `Albums` find nothing, as the catalog has none of these, and
+  so does `Tags` for a profile that doesn't see labels, and a number or a
+  date that can't be read. An age rating nobody knows as a limit is the
+  strictest one. Empty values, and flags set to
   what every title here is (`IsPlaceHolder=false`, `HasTrailer=false`,
   `ExcludeLocationTypes=Virtual`), change nothing. These filters are still
   ignored: `LocationTypes`, `Person`, `PersonTypes`, `HasOverview`,
-  `HasImdbId`, `HasTmdbId`, `HasTvdbId`, `IsLocked`, `MinWidth`, `MaxWidth`,
-  `MinHeight` and `MaxHeight`.
+  `HasImdbId`, `HasTmdbId`, `HasTvdbId`, `HasOfficialRating`, `IndexNumber`,
+  `MinDateLastSaved`, `MinDateLastSavedForUser`, `IsLocked`, `MinWidth`,
+  `MaxWidth`, `MinHeight` and `MaxHeight`.
 - **Tags are labels**, for the profiles that see them (administrators,
   main profiles, and profiles not members: as the web client shows them).
 - **Genre and studio ids** are keyed hashes of their names, so the same
@@ -1502,8 +1505,10 @@ As Pley does it:
   shuffle gives every entry a place, also two of one title.
   `/Playlists/{id}/Items` takes no types, sorts or filters, as in Jellyfin.
   A list of collections or playlists themselves is narrowed by `SearchTerm`,
-  the `NameStartsWith` filters and `ExcludeItemIds`; a filter only a title can
-  meet (`IsFavorite`, `Genres`, `IsPlayed=true`) finds none of them. A box set's or playlist's `Primary` picture is the one the web
+  the `NameStartsWith` filters, `ImageTypes` and `ExcludeItemIds`; a filter
+  only a title can meet (`IsFavorite`, `Genres`, `IsPlayed=true`, an age
+  limit) finds none of them. An episode whose file is gone keeps its place in
+  a list, whatever `IsMissing=false` says. A box set's or playlist's `Primary` picture is the one the web
   client shows: its chosen poster, else the cover the server composes
   ([catalog.md](catalog.md#a-collections-cover)); an empty one has no
   `Primary` image tag, as on Jellyfin's own server, and the app draws its

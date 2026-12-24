@@ -93,10 +93,12 @@ const LISTING: &[&str] = &[
     "IsSports",
 ];
 /// Flags that, set true, ask for what no title here has: the catalog has
-/// no trailers, extras or theme music, and doesn't say what's in 3D.
-const NONE_HAVE: &[&str] = &["HasTrailer", "HasSpecialFeature", "HasThemeSong", "HasThemeVideo", "Is3D"];
+/// no trailers, extras, theme music or placeholders, and doesn't say what's
+/// in 3D.
+const NONE_HAVE: &[&str] =
+    &["HasTrailer", "HasSpecialFeature", "HasThemeSong", "HasThemeVideo", "Is3D", "IsPlaceHolder"];
 /// Whose works are asked for: there's no music yet.
-const OF_MUSIC: &[&str] = &["ArtistIds", "AlbumArtistIds", "ContributingArtistIds", "AlbumIds"];
+const OF_MUSIC: &[&str] = &["ArtistIds", "AlbumArtistIds", "ContributingArtistIds", "AlbumIds", "Artists", "Albums"];
 
 pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
@@ -272,8 +274,8 @@ fn sorts_of(q: &Q) -> Vec<(WorksSort, bool)> {
 
 /// What `q` asks that works found are looked at for ([`Having`]), as
 /// Jellyfin 12's `BaseItemRepository.TranslateQuery` reads it; `None` when
-/// it's something no title here has, so that nothing is listed rather than
-/// everything.
+/// it's something no title here has, or a number or a date that can't be
+/// read, so that nothing is listed rather than everything.
 pub(crate) fn having_of(q: &Q) -> Option<Having> {
     let on = |name: &str| q.flag(name) == Some(true);
     if NONE_HAVE.iter().any(|name| on(name)) || OF_MUSIC.iter().any(|name| !q.list(name).is_empty()) {
@@ -302,7 +304,7 @@ pub(crate) fn having_of(q: &Q) -> Option<Having> {
     }
     let pictures = named("ImageTypes", items::picture_kind)?;
     let sizes = [("IsHd", false, PictureSize::Sd), ("IsHd", true, PictureSize::Hd), ("Is4K", true, PictureSize::Uhd)];
-    let number = |name: &str| q.get(name).and_then(|v| v.trim().parse::<f64>().ok()).filter(|n| n.is_finite());
+    let number = |name: &str| asked(q, name, |v| v.parse::<f64>().ok().filter(|n| n.is_finite()));
     let (age_at_most, age_at_least) = (age_of(q, "MaxOfficialRating", 0), age_of(q, "MinOfficialRating", u8::MAX));
     Some(Having {
         age_at_most,
@@ -310,18 +312,27 @@ pub(crate) fn having_of(q: &Q) -> Option<Having> {
         // Set true, an unrated title goes, also from under a limit: Jellyfin
         // keeps it there, where the app asked for only rated ones.
         rated: q.flag("HasParentalRating").filter(|rated| *rated || (age_at_most.is_none() && age_at_least.is_none())),
-        audience_from: number("MinCommunityRating"),
+        audience_from: number("MinCommunityRating")?,
         // Jellyfin's go to 100.
-        critics_from: number("MinCriticRating").map(|n| n / 10.0),
-        released_from: day_of(q, "MinPremiereDate"),
-        released_by: day_of(q, "MaxPremiereDate"),
+        critics_from: number("MinCriticRating")?.map(|n| n / 10.0),
+        released_from: asked(q, "MinPremiereDate", day_of)?,
+        released_by: asked(q, "MaxPremiereDate", day_of)?,
         to_come: q.flag("IsUnaired"),
-        season: q.number("ParentIndexNumber"),
+        season: asked(q, "ParentIndexNumber", |v| v.parse().ok())?,
         statuses,
         pictures,
         sizes: sizes.into_iter().filter(|(name, on, _)| q.flag(name) == Some(*on)).map(|(.., size)| size).collect(),
         subtitles: q.flag("HasSubtitles"),
     })
+}
+
+/// What `name` asks for, as `read` reads it: `Some(None)` without it, and
+/// `None` when it can't be read.
+fn asked<T>(q: &Q, name: &str, read: impl Fn(&str) -> Option<T>) -> Option<Option<T>> {
+    match q.get(name).map(str::trim).filter(|v| !v.is_empty()) {
+        Some(value) => read(value).map(Some),
+        None => Some(None),
+    }
 }
 
 /// The age an age rating asked for as a limit is for, as apps send it: a
@@ -331,13 +342,17 @@ pub(crate) fn having_of(q: &Q) -> Option<Having> {
 /// limit.
 fn age_of(q: &Q, name: &str, unread: u8) -> Option<u8> {
     let rating = q.get(name).filter(|r| !catalog::ratings::is_unrated(r))?;
+    // An age past any rating's is no limit, not one that can't be read.
+    if let Ok(age) = rating.trim().parse::<u32>() {
+        return Some(u8::try_from(age).unwrap_or(u8::MAX));
+    }
     let read = |kind: &str| catalog::ratings::age_of(rating, None, "US", kind);
     Some(read("movie").or_else(|| read("show")).unwrap_or(unread))
 }
 
-/// The day of a date and time asked for, `YYYY-MM-DD`.
-fn day_of(q: &Q, name: &str) -> Option<String> {
-    let day = q.get(name)?.get(..10)?;
+/// The day of a date and time, as it's written: `YYYY-MM-DD`.
+fn day_of(date: &str) -> Option<String> {
+    let day = date.get(..10)?;
     context::time::day_number(day).map(|_| day.to_owned())
 }
 
@@ -352,6 +367,7 @@ pub(crate) fn asks_held(q: &Q) -> bool {
 
 /// Whether `q` asks for what titles alone have, and no collection, box set
 /// or playlist: that something is so (`IsPlayed=true`), not that it isn't.
+/// These have pictures (`ImageTypes`) too.
 pub(crate) fn asks_of_titles(q: &Q) -> bool {
     let traits = items::Traits::of(q);
     let on = |name: &&str| q.flag(name) == Some(true);
@@ -368,6 +384,7 @@ pub(crate) fn asks_of_titles(q: &Q) -> bool {
                 rated: is(having.rated),
                 to_come: is(having.to_come),
                 subtitles: is(having.subtitles),
+                pictures: Vec::new(),
                 ..having
             };
             having != Having::default()
@@ -399,7 +416,7 @@ fn kept_kinds(q: &Q, kinds: Vec<&'static str>) -> Vec<&'static str> {
             None => true,
         })
         .filter(|k| match q.flag("IsSeries") {
-            Some(series) => matches!(*k, "show" | "episode") == series,
+            Some(series) => matches!(*k, "show" | "season" | "episode") == series,
             None => true,
         })
         .collect()
@@ -576,7 +593,8 @@ async fn works_query(
         years,
         ratings: q.names("OfficialRatings"),
         audio_languages: lower("AudioLanguages"),
-        subtitle_languages: lower("SubtitleLanguages"),
+        // None are in a language where there are to be none at all.
+        subtitle_languages: if q.flag("HasSubtitles") == Some(false) { Vec::new() } else { lower("SubtitleLanguages") },
         name_starts_with: names.starts_with,
         name_before: names.before,
         name_from: names.from,
@@ -729,8 +747,12 @@ pub(crate) async fn held(
         }
     }
     if random {
-        // Each entry has its own place, also of a work held twice.
-        let place = |(work, entry): &Held| entry.map_or(*work, |e| Uuid::from_u128(e.as_u128() ^ work.as_u128()));
+        // Each entry has its own place, also of a work held twice. A smart
+        // playlist's entries have their works' ids.
+        let place = |(work, entry): &Held| match entry {
+            Some(entry) if entry != work => Uuid::from_u128(entry.as_u128() ^ work.as_u128()),
+            _ => *work,
+        };
         shuffle(&mut held, seed_for(jellyfin, caller, q), place);
     }
     held.sort_by(|(a, _), (b, _)| {

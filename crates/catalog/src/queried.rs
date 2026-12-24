@@ -55,7 +55,7 @@ pub enum WorksSort {
     RatingAge,
     /// Its first studio by name.
     Studio,
-    /// Shows after movies and episodes, ascending, as Jellyfin's `IsFolder`
+    /// Shows and seasons after movies and episodes, ascending, as Jellyfin's `IsFolder`
     /// has them (folders last).
     Folders,
     /// In the profile's My List.
@@ -473,7 +473,7 @@ watch AS MATERIALIZED (
                        WHEN 'rating_age' THEN COALESCE(w.min_age, CASE WHEN ?20 = 1 THEN -1 ELSE 1000 END)
                        WHEN 'studio' THEN (SELECT MIN(t.value) FROM work_tags t WHERE t.work_id IN (w.id, w.root_id)
                                            AND t.kind = 'studio')
-                       WHEN 'folders' THEN w.kind = 'show'
+                       WHEN 'folders' THEN w.kind IN ('show', 'season')
                        WHEN 'listed' THEN IFNULL((SELECT st.listed IS NOT NULL FROM work_states st
                                                   WHERE st.profile_id = +?18 AND st.work_id = w.id), 0)
                        WHEN 'place' THEN CASE WHEN w.kind = 'season' THEN w."index" * 1000000

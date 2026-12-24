@@ -127,6 +127,11 @@ async fn what_a_list_holds_is_sorted_and_filtered_and_keeps_its_order_unasked() 
                 &["Season 1", "Season 1", "Specials"],
             ),
             (of(&collection, "Recursive=true&IncludeItemTypes=Season&IsPlayed=true"), &[]),
+            (of(&collection, "Recursive=true&IncludeItemTypes=Season&IsSeries=false"), &[]),
+            (
+                of(&collection, "Recursive=true&IncludeItemTypes=Season,Movie&SortBy=IsFolder,SortName"),
+                &["Alpha", "Zulu", "Season 1", "Season 1", "Specials"],
+            ),
             // Its own route takes neither, as Jellyfin's doesn't.
             (
                 format!("/Playlists/{playlist}/Items?SortBy=SortName&Filters=IsFavorite"),
@@ -213,6 +218,16 @@ async fn a_shuffled_list_pages_through_every_entry_once() {
     assert_ne!(entries, own, "shuffled");
     let first = shuffled(&collection, "Id", 24).await;
     assert_ne!(first, shuffled(&collection, "Id", 24).await, "shuffled anew from its first page");
+    // A smart playlist's entries have no ids of their own.
+    let rule = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "year", "op": "is", "values": [2000] } ] } });
+    let rule = catalog::SmartRule::parse(&rule).unwrap();
+    let profile = Uuid::parse_str(&user).unwrap();
+    let everything = catalog::Access::everything();
+    let smart = s.catalog.add_playlist(&everything, profile, "Smart", Some(&rule), &[]).await.unwrap();
+    let smart = hex(smart.id);
+    let first = shuffled(&smart, "Id", 24).await;
+    assert_ne!(first, shuffled(&smart, "Id", 24).await, "shuffled anew");
     // Favorites first, each part shuffled.
     for film in &set[..4] {
         s.send(Method::POST, &format!("/UserFavoriteItems/{}", hex(*film)), None, Some(&token)).await;
@@ -329,6 +344,9 @@ async fn a_filter_apps_send_is_applied_or_finds_nothing_never_everything() {
         (titles("MaxOfficialRating=PG-13"), &["Bluey", "Film"]),
         (titles("MaxOfficialRating=13&HasParentalRating=true"), &["Bluey"]),
         (titles("MaxOfficialRating=TV-MA"), all),
+        // A number is an age, however high.
+        (titles("MaxOfficialRating=99"), all),
+        (titles("MaxOfficialRating=1000"), all),
         (titles("MaxOfficialRating=NR"), all),
         // One that can't be read is the strictest, not none.
         (titles("MaxOfficialRating=nonsense"), &["Bluey", "Film"]),
@@ -348,10 +366,12 @@ async fn a_filter_apps_send_is_applied_or_finds_nothing_never_everything() {
         (episodes("Is4K=true"), &["Good News About Hell"]),
         (titles("HasSubtitles=true"), &["Severance"]),
         (titles("HasSubtitles=false"), &["Bluey", "Film"]),
+        (titles("HasSubtitles=false&SubtitleLanguages=fre"), &["Bluey", "Film"]),
         (titles("SeriesStatus=Continuing"), &["Severance"]),
         (titles("SeriesStatus=Continuing,Ended&Genres=Animation"), &["Bluey"]),
         (titles("SeriesStatus=Unreleased"), &[]),
         (episodes("ParentIndexNumber=0"), &["Main Title"]),
+        (format!("/Items?ParentId={}&Recursive=true&ParentIndexNumber=0", hex(s.library)), &["Main Title"]),
         (
             format!("/Items?ParentId={}&Recursive=true&IncludeItemTypes=Episode&ParentIndexNumber=0", hex(severance)),
             &["Main Title"],
@@ -362,7 +382,13 @@ async fn a_filter_apps_send_is_applied_or_finds_nothing_never_everything() {
         (titles("MinCriticRating=65"), &["Film"]),
         (titles("MinCriticRating=66"), &[]),
         (titles("MinPremiereDate=2001-06-01T00:00:00Z&MaxPremiereDate=2018-10-01"), &["Bluey", "Film"]),
+        // What can't be read limits nothing it could be: none are listed.
+        (titles("MinCommunityRating=7,5"), &[]),
+        (titles("MinPremiereDate=2001"), &[]),
+        (episodes("ParentIndexNumber=one"), &[]),
         // What no title here has.
+        (titles("IsPlaceHolder=true"), &[]),
+        (titles("Artists=Queen"), &[]),
         (titles("HasTrailer=true"), &[]),
         (titles("HasSpecialFeature=true"), &[]),
         (titles("HasThemeSong=true"), &[]),
@@ -380,7 +406,12 @@ async fn a_filter_apps_send_is_applied_or_finds_nothing_never_everything() {
         (sets("Genres=Drama"), &[]),
         (sets("IsPlayed=true"), &[]),
         (sets("IsPlayed=false&IsMissing=false&SortBy=SortName"), &["Mixed"]),
+        // They have pictures, as a library's card in Streamyfin asks.
+        (sets("ImageTypes=Backdrop&SortBy=Random&Limit=1"), &["Mixed"]),
+        (sets("ImageTypes=Logo"), &[]),
         (sets("NameStartsWith=m"), &["Mixed"]),
+        // Swiftfin's search for collections.
+        ("/Items?Recursive=true&IncludeItemTypes=BoxSet,UserView&SearchTerm=mix".into(), &["Mixed"]),
         (sets("NameStartsWithOrGreater=n"), &[]),
         (sets("NameLessThan=m"), &[]),
     ];

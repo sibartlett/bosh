@@ -382,6 +382,15 @@ impl Folder<'_> {
 }
 
 impl Item {
+    /// Whether it has a picture of one of the catalog's `kinds`.
+    pub(crate) fn has_picture(&self, kinds: &[String]) -> bool {
+        kinds.iter().any(|kind| match kind.as_str() {
+            "poster" => self.image_tags.contains_key("Primary"),
+            "backdrop" => !self.backdrop_image_tags.is_empty(),
+            _ => false,
+        })
+    }
+
     pub(crate) fn name(&self) -> &str {
         &self.name
     }
@@ -912,10 +921,11 @@ pub(crate) fn listed_kinds(q: &Q, whole: &[&'static str]) -> Vec<&'static str> {
 }
 
 /// Whether a filter keeps what a show's episodes can be and a show can't,
-/// so that both are looked through: `Filters=IsNotFolder`, and begun but
-/// not finished (`IsResumable`).
+/// so that both are looked through: `Filters=IsNotFolder`, begun but not
+/// finished (`IsResumable`), and of a season by its number
+/// (`ParentIndexNumber`).
 pub(crate) fn asks_episodes(q: &Q) -> bool {
-    of_folders(q) == Some(false) || Traits::of(q).resumable
+    of_folders(q) == Some(false) || Traits::of(q).resumable || q.get("ParentIndexNumber").is_some()
 }
 
 /// Whether `Filters` asks for what holds other items (`IsFolder`), or for

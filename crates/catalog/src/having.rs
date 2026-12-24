@@ -36,7 +36,7 @@ pub struct Having {
     /// (`YYYY-MM-DD`): never one with no date.
     pub released_from: Option<String>,
     pub released_by: Option<String>,
-    /// Whether its day is still to come: one with no date isn't said to.
+    /// Whether its day is still to come: one with no date is neither.
     pub to_come: Option<bool>,
     /// An episode of the season of this number.
     pub season: Option<i64>,
@@ -117,7 +117,7 @@ impl Catalog {
                  AND (?8 IS NULL OR w.critic_rating >= ?8)
                  AND (?9 IS NULL OR w.date >= ?9)
                  AND (?10 IS NULL OR w.date <= ?10)
-                 AND (?11 IS NULL OR IFNULL(w.date > ?12, 0) = ?11)
+                 AND (?11 IS NULL OR (w.date > ?12) = ?11)
                  AND (?13 IS NULL OR (w.kind = 'episode'
                                       AND (SELECT s."index" FROM works s WHERE s.id = w.parent_id) = ?13))
                  AND (?14 IS NULL OR (w.kind = 'show' AND w.status IN (SELECT value FROM json_each(?14))))
