@@ -1276,11 +1276,10 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
  * comes before a device opened since.
  */
 function twinsInOrder(devices: AccountDevice[]): AccountDevice[] {
-  const twins = new Map<string, AccountDevice[]>();
-  const key = (d: AccountDevice) => `${d.name}\n${ago(d.seen)}`;
-  for (const d of devices) twins.set(key(d), [...(twins.get(key(d)) ?? []), d]);
-  for (const same of twins.values()) same.sort((a, b) => (a.id < b.id ? -1 : 1));
-  return devices.map((d) => twins.get(key(d))!.shift()!);
+  return devices.map((d) => {
+    const same = devices.filter((o) => o.name === d.name && ago(o.seen) === ago(d.seen));
+    return [...same].sort((a, b) => (a.id < b.id ? -1 : 1))[same.indexOf(d)]!;
+  });
 }
 
 /** A heading's text with its count, the count kept on the line of the text's last word. */

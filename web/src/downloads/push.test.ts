@@ -144,7 +144,7 @@ describe("nudges, from the page", () => {
     let known = false;
     const sent = serve({
       [`GET ${route}`]: () => ({ status: 200, body: { public_key: key, subscribed: false } }),
-      [`POST ${route}`]: () => (known ? { status: 204 } : { status: 404, body: { reason: "not_found", message: "" } }),
+      [`POST ${route}`]: () => (known ? { status: 204 } : { status: 404, body: { code: "not_found", message: "" } }),
       [device]: () => ((known = true), { status: 200, body: {} }),
     });
     await keepSubscribed(false);
@@ -189,7 +189,7 @@ describe("nudges, from the page", () => {
     const sent = serve({
       [`GET ${route}`]: () => ({ status: 200, body: { public_key: key, subscribed: false } }),
       [`POST ${route}`]: () =>
-        ++posts === 1 ? { status: 404, body: { reason: "not_found", message: "" } } : { status: 204 },
+        ++posts === 1 ? { status: 404, body: { code: "not_found", message: "" } } : { status: 204 },
       [`PUT /api/v1/devices/${deviceId()}`]: () => ({ status: 200, body: {} }),
     });
     expect(await allowPush()).toBe("on");
@@ -210,7 +210,7 @@ describe("nudges, from the page", () => {
       [`POST ${route}`]: (body) =>
         (body as { downloads?: boolean }).downloads === false
           ? { status: 204 }
-          : { status: 404, body: { reason: "not_found", message: "" } },
+          : { status: 404, body: { code: "not_found", message: "" } },
       [`PUT /api/v1/devices/${deviceId()}`]: () => ({ status: 200, body: {} }),
     });
     expect(await allowPush()).toBe("on");
@@ -222,7 +222,7 @@ describe("nudges, from the page", () => {
     browser();
     serve({
       [`GET ${route}`]: () => ({ status: 200, body: { public_key: key, subscribed: false } }),
-      [`POST ${route}`]: () => ({ status: 404, body: { reason: "not_found", message: "" } }),
+      [`POST ${route}`]: () => ({ status: 404, body: { code: "not_found", message: "" } }),
       [`PUT /api/v1/devices/${deviceId()}`]: () => ({ status: 200, body: {} }),
     });
     expect(await allowPush()).toBe("refused");
@@ -235,7 +235,7 @@ describe("nudges, from the page", () => {
     localStorage.setItem("bosh.downloads.push", "on");
     serve({
       [`GET ${route}`]: () => ({ status: 200, body: { public_key: key, subscribed: false } }),
-      [`POST ${route}`]: () => ({ status: 404, body: { reason: "not_found", message: "" } }),
+      [`POST ${route}`]: () => ({ status: 404, body: { code: "not_found", message: "" } }),
       [`PUT /api/v1/devices/${deviceId()}`]: () => ({ status: 200, body: {} }),
     });
     await keepSubscribed();

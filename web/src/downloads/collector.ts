@@ -8,7 +8,7 @@
 // browser has it (background.ts).
 import { useEffect, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
-import { api, BACKGROUND, call, Failure, notBoshs, type Me } from "../api";
+import { api, BACKGROUND, call, Failure, type Me } from "../api";
 import { begunFor, profileNow } from "../askedAs";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
@@ -769,11 +769,11 @@ async function tellRemoved(profile: string, k: Kept): Promise<void> {
   try {
     // Kept to be told again, so it isn't a change lost should the session have switched.
     const headers = { [BACKGROUND]: "1" };
-    const { response, error } = await begunFor(profile, () =>
+    const { response } = await begunFor(profile, () =>
       api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: k.id } }, headers }),
     );
     if (response.ok) await report(profile, k.id, "removed");
-    else if (response.status !== 404 || notBoshs(response, error)) return;
+    else if (response.status !== 404) return;
     else if (k.profile !== profile) return void notTheirs.add(k.id);
     await forget(k.id);
   } catch {

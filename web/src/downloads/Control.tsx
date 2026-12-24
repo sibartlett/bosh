@@ -28,6 +28,7 @@ import {
   likeMade,
   longName,
   plainName,
+  rungKbps,
   screenHere,
   seen,
   shortName,
@@ -738,15 +739,14 @@ function Chooser(props: {
   const mainName = useMainName();
   const anyDevice = useQuery({ ...devicesQuery, enabled: false }).data?.any_device;
   // Each size the server makes it at, with the copy it takes for it: which can differ from one size to another.
-  const sizes = detail.data?.downloads ?? [];
   const copies = detail.data?.copies ?? [];
-  const sizeOf = (size: Size) => sizes.find((x) => x.size === size);
   // None of them can be downloaded: the sizes of the first there, and the server says why once it's asked.
   const first = copies.find((c) => c.available) ?? null;
-  const copyFor = (size: Size) => copies.find((c) => c.id === sizeOf(size)?.copy) ?? first;
-  const rungs = sizes.length
-    ? sizes.map((x) => x.size).filter((size) => size !== "original")
-    : sizesFor(first?.width, first?.height);
+  const sizes: { size: Size; copy?: string; kbps: number }[] = detail.data?.downloads.length
+    ? detail.data.downloads
+    : sizesFor(first?.width, first?.height).map((size) => ({ size, copy: first?.id, kbps: rungKbps(size) }));
+  const copyFor = (size: Size) => copies.find((c) => c.id === sizes.find((x) => x.size === size)?.copy) ?? null;
+  const rungs = sizes.flatMap(({ size }) => (size === "original" ? [] : [size]));
   const [smooth, setSmooth] = useState<Set<Rung> | null>(null);
   useEffect(() => {
     if (keeps && typeof navigator.mediaCapabilities?.decodingInfo === "function") void smoothHere().then(setSmooth);
@@ -767,10 +767,10 @@ function Chooser(props: {
   const subsOn = (copy: CopyInfo | null) =>
     pickedSubs ? spokenAs(pickedSubs, copy?.download_subtitles ?? []) : pickedSubs;
   // The copy's own video first, where it can be copied as it is: never suggested.
-  const originalCopy = sizeOf("original") ? copyFor("original") : null;
+  const originalCopy = copyFor("original");
   const original = originalCopy !== null && !burnsIn(originalCopy, subsOn(originalCopy));
-  const offered: Size[] = original ? ["original", ...rungs] : rungs;
-  const chosen = pickedSize && offered.includes(pickedSize) ? pickedSize : suggested;
+  const offered = original ? sizes : sizes.filter(({ size }) => size !== "original");
+  const chosen = pickedSize && offered.some(({ size }) => size === pickedSize) ? pickedSize : suggested;
   // The tracks are those of the copy the size chosen is made of.
   const best = copyFor(chosen);
   const audio = pickedAudio && spokenAs(pickedAudio, best?.audio_tracks ?? []);
@@ -779,15 +779,11 @@ function Chooser(props: {
   const audios = [
     ...new Map((best?.audio_tracks ?? []).filter((a) => a.language).map((a) => [a.language!, a])).values(),
   ];
-  const texts = [
-    ...new Map(
-      (best?.subtitle_tracks ?? []).filter((s) => s.language && !s.external).map((s) => [s.language!, s]),
-    ).values(),
-  ];
   const usualAudio = best?.audio_tracks.find((a) => a.id === best.audio)?.language ?? audios[0]?.language ?? "";
   const usualTrack = best?.subtitle_tracks.find((s) => s.id === best.subtitles);
   // One beside the file doesn't come with a download.
-  const usualSubs = (!usualTrack?.external && usualTrack?.language) || "";
+  const usualSubs =
+    (!usualTrack?.external && spokenAs(usualTrack?.language ?? "", best?.download_subtitles ?? [])) || "";
   const [problem, setProblem] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
@@ -801,12 +797,6 @@ function Chooser(props: {
     ? null
     : whyNotHere({ why: access.why, devices: props.devices, anyDevice, none: !targets.length, main: mainName });
   const count = subject.works.length;
-  const bytesFor = (size: Size) => {
-    const kbps = sizeOf(size)?.kbps;
-    return kbps !== undefined || size === "original"
-      ? bytesAt(kbps ?? 0, subject.durationMs)
-      : estimate(size, subject.durationMs);
-  };
 
   const submit = async () => {
     setBusy(true);
@@ -967,7 +957,7 @@ function Chooser(props: {
             {t("size")}
             {subject.kind === "season" && <span> · {t("episodes", { count })}</span>}
           </legend>
-          {offered.map((size) => (
+          {offered.map(({ size, kbps }) => (
             <label key={size} className="dl-opt">
               <input
                 type="radio"
@@ -983,7 +973,9 @@ function Chooser(props: {
                 {sizeWords(size, resolution(copyFor(size)?.width, copyFor(size)?.height))}
                 {size === suggested && <span className="dl-suggest">{t("suggested")}</span>}
               </span>
-              <span className="dl-opt-size">{subject.durationMs > 0 ? bytesWords(bytesFor(size)) : ""}</span>
+              <span className="dl-opt-size">
+                {subject.durationMs > 0 ? bytesWords(bytesAt(kbps, subject.durationMs)) : ""}
+              </span>
             </label>
           ))}
         </fieldset>
@@ -1044,7 +1036,10 @@ function Chooser(props: {
             subs ?? usualSubs,
             [
               { value: "", label: t("off") },
-              ...texts.map((s) => ({ value: s.language!, label: trackName(s.language, s.title) })),
+              ...(best?.download_subtitles ?? []).map((s) => ({
+                value: s.language,
+                label: trackName(s.language, null),
+              })),
             ],
             setSubs,
           )}
@@ -1470,11 +1465,9 @@ function SeasonEntry(props: {
   const { subject, share } = props;
   const { problem, busy, act } = useAct(props.onClose);
   const total = props.eps.length;
-  const here = share.downloads
-    .map((d) => seen(d, props.here))
-    .filter((s) => s.shown === "on_device" && s.mine && s.kept?.state === "on_device");
+  const here = share.downloads.flatMap((d) => seen(d, props.here).kept ?? []).filter((k) => k.state === "on_device");
   const bytes = share.mine
-    ? here.reduce((sum, s) => sum + (s.kept?.bytes ?? 0), 0)
+    ? here.reduce((sum, k) => sum + k.bytes, 0)
     : share.downloads.reduce((sum, d) => sum + (d.state === "on_device" ? (d.bytes ?? 0) : 0), 0);
   // An original season, some of whose episodes fell back to the ladder, keeps asking for the original.
   const size = share.downloads.some((d) => d.size === "original") ? "original" : (share.downloads[0]?.size ?? "720p");
@@ -1545,7 +1538,7 @@ function SeasonEntry(props: {
               title={t("row.remove")}
               label={t("season.remove", { number: subject.season })}
               busy={busy}
-              onClick={() => props.onRemove(here.map((s) => s.kept!))}
+              onClick={() => props.onRemove(here)}
             />
           )
         }

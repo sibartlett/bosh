@@ -87,11 +87,14 @@ const videoKbps: Record<Rung, number> = { "1080p": 8000, "720p": 4000, "540p": 2
 /** Its sound's, stereo AAC (transcoder-api's `AudioCodec::default_kbps`): where the server hasn't said a size's (`downloads`). */
 const audioKbps = 192;
 
+/** A ladder size's bitrate, picture and sound, in kbit/s. */
+export const rungKbps = (size: Rung): number => videoKbps[size] + audioKbps;
+
 /** The bytes of a file at `kbps`, picture and sound, of a length. */
 export const bytesAt = (kbps: number, durationMs: number): number => (kbps * durationMs) / 8;
 
 /** A ladder size's file, estimated from its bitrate and the length, in bytes. */
-export const estimate = (size: Rung, durationMs: number): number => bytesAt(videoKbps[size] + audioKbps, durationMs);
+export const estimate = (size: Rung, durationMs: number): number => bytesAt(rungKbps(size), durationMs);
 
 /** The bytes `ms` more would take, at as many a millisecond as `bytes` made of `madeMs`; null where none is made. */
 export const likeMade = (bytes: number, madeMs: number, ms: number): number | null =>

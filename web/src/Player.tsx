@@ -887,8 +887,6 @@ export function PlayerPage(props: {
   const autoplay = useAutoplay();
   const showing = queue.data?.now?.kind === "episode" ? (queue.data.now.show ?? null) : null;
   const coming = nextUp ? { entry: nextUp.entry, fromSource: nextUp.from_source } : upcoming(queue.data);
-  // Which downloads are kept here is read as the player opens: at its address, no page behind it has.
-  useEffect(() => void (me && keptBy(me)), [me?.profile.id]);
   const away = useAway();
   const inReach = useReachable();
   // The entry autoplay is asking Bosh about before it plays: any other play, or leaving, drops the ask.

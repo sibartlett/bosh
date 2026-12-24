@@ -9,7 +9,7 @@
 use catalog::{CopyToPlay, PartToPlay};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 
-use crate::downloads::{Convertible, subtitles_in};
+use crate::downloads::Convertible;
 use crate::sessions::SubtitleTrack;
 use crate::subtitles::{self, Wanted};
 
@@ -53,6 +53,23 @@ pub struct DownloadSubtitles {
     pub language: String,
     /// Whether they're pictures, burned in, rather than text beside it.
     pub burned: bool,
+}
+
+/// The languages of the subtitles in the file, each once however its tracks
+/// code it, as the first of them does. Pictures only where it has no text,
+/// which comes first ([`crate::downloads::subtitles_in`]).
+pub(crate) fn download_subtitles(media: &MediaInfo) -> Vec<DownloadSubtitles> {
+    let mut found: Vec<(String, DownloadSubtitles)> = Vec::new();
+    for track in subtitles::tracks(media).filter(|s| !s.external) {
+        let Some(spoken) = subtitles::language(track) else { continue };
+        let pictures = !subtitles::is_text(track);
+        if let Some((_, there)) = found.iter_mut().find(|(language, _)| *language == spoken) {
+            there.burned &= pictures;
+        } else if let Some(language) = SubtitleTrack::of(track).language {
+            found.push((spoken, DownloadSubtitles { language, burned: pictures }));
+        }
+    }
+    found.into_iter().map(|(_, subtitles)| subtitles).collect()
 }
 
 /// An audio track of a copy.
@@ -146,13 +163,6 @@ pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String], ori
     let video = media.video();
     let (audio_plays, shown) = defaults(&media, wanted, audio_languages);
     let shown = shown.map(|c| c.track);
-    let mut download_subtitles: Vec<DownloadSubtitles> = Vec::new();
-    for language in subtitles::tracks(&media).filter(|s| !s.external).filter_map(|s| s.language.as_deref()) {
-        if !download_subtitles.iter().any(|d| d.language == language) {
-            let burned = subtitles_in(&media, language).is_some_and(|s| !subtitles::is_text(s));
-            download_subtitles.push(DownloadSubtitles { language: language.to_owned(), burned });
-        }
-    }
     let download = Convertible::of(copy, &media);
     Offer {
         width: video.and_then(|v| v.width).or(part.width),
@@ -166,7 +176,7 @@ pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String], ori
         original_kbps: download.as_ref().and_then(|d| d.original_kbps),
         download,
         download_burns: shown.is_some_and(|s| !s.external && !subtitles::is_text(s)),
-        download_subtitles,
+        download_subtitles: download_subtitles(&media),
     }
 }
 
@@ -308,8 +318,10 @@ mod tests {
     fn a_copy_of_several_files_offers_the_firsts_tracks() {
         let one = offer(&copy(Some(&media()), Vec::new(), 1), &Wanted::Unchosen, &[], None);
         let parts = offer(&copy(Some(&media()), Vec::new(), 2), &Wanted::Unchosen, &[], None);
-        assert_eq!(parts, one);
         assert!(!parts.audio.is_empty());
+        // But no download: that's made of one file.
+        assert!(one.download.is_some() && parts.download.is_none());
+        assert_eq!(Offer { download: one.download, ..parts }, one);
     }
 
     #[test]
