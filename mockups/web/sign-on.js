@@ -271,15 +271,18 @@
     const url = URL.parse(address);
     return /^https?:$/.test(url?.protocol) && !url.username && !url.password && !/[?#]/.test(address);
   };
+  const printable = (text) => text !== "" && !/\p{Cc}/u.test(text);
   // What the server refuses, in the order it checks: the field its error is on, and what it says.
   // The mock: an issuer with "old" in it answers as another; with "unreachable", doesn't answer.
+  // Those two say it in the mock's own words.
   function refusal({ name, address, issuer, client, secret }, newIssuer) {
-    if (!name || [...name].length > 64 || /\p{Cc}/u.test(name))
+    if (!printable(name) || [...name].length > 64)
       return ["so-name", "A name needs 1 to 64 characters, none of them unprintable."];
     if (!plainAddress(address))
       return ["so-address", "Enter this server's address as people open it, starting with http:// or https://."];
-    if (!plainAddress(issuer)) return ["so-issuer", "The issuer can't be used. Check it and try again."];
-    if (!client) return ["so-client", "The client id can't be used. Check it and try again."];
+    if (!printable(issuer) || !plainAddress(issuer))
+      return ["so-issuer", "The issuer can't be used. Check it and try again."];
+    if (!printable(client)) return ["so-client", "The client id can't be used. Check it and try again."];
     if (/old/.test(issuer))
       return [
         "so-issuer",
@@ -320,7 +323,7 @@
         </fieldset>
         <fieldset class="so-step"><legend>From ${fresh ? "your provider" : esc(SO.name)}</legend>
           <div class="field"><label for="so-issuer">Issuer address</label><input id="so-issuer" class="mono" value="${val("issuer", SO.issuer)}" autocomplete="off" spellcheck="false" autocapitalize="none"${described("so-issuer")}>
-            <p class="hint" id="so-issuer-hint">${fresh ? "HTTPS, or HTTP on your own network." : `HTTPS, or HTTP on your own network. Another issuer is another provider: changing it unlinks the ${count(linked, "account")} linked now${nopw.length ? `, and ${names(nopw)} ${nopw.length === 1 ? "has" : "have"} no password to sign in with` : ""}.`}</p>${error("so-issuer")}</div>
+            <p class="hint" id="so-issuer-hint">${fresh || !linked ? "HTTPS, or HTTP on your own network." : `HTTPS, or HTTP on your own network. Another issuer is another provider: changing it unlinks the ${count(linked, "account")} linked now${nopw.length ? `, and ${names(nopw)} ${nopw.length === 1 ? "has" : "have"} no password to sign in with` : ""}.`}</p>${error("so-issuer")}</div>
           <div class="field"><label for="so-client">Client id</label><input id="so-client" class="mono" value="${val("client", SO.client)}" autocomplete="off" spellcheck="false" autocapitalize="none"${described("so-client", false)}>${error("so-client")}</div>
           <div class="field"><label for="so-secret">${fresh ? "Client secret" : "New client secret"}${fresh ? "" : ' <span class="optional">(optional)</span>'}</label><div class="control"><input id="so-secret" type="password" class="mono has-toggle" value="${val("secret", "")}" autocomplete="off" spellcheck="false" autocapitalize="none"${described("so-secret", !fresh)}><button type="button" class="reveal" aria-pressed="false" aria-controls="so-secret">Show</button></div>${fresh ? "" : '<p class="hint" id="so-secret-hint">Empty keeps the saved one, which Bosh never shows.</p>'}${error("so-secret")}</div>
         </fieldset>
@@ -587,17 +590,18 @@
       btn = f.querySelector(".btn.primary");
     if (btn.getAttribute("aria-disabled") === "true") return;
     const v = (id) => f.querySelector(id).value.trim();
-    SO.draft = {
+    const typed = () => ({
       address: v("#so-address"),
       issuer: v("#so-issuer"),
       client: v("#so-client"),
       secret: v("#so-secret"),
       name: v("#so-name"),
-    };
-    const draft = SO.draft,
+    });
+    const draft = (SO.draft = typed()),
       fresh = SO.provider === "none",
       issuer = draft.issuer;
     const changed = !fresh && issuer.replace(/\/$/, "") !== SO.issuer.replace(/\/$/, "");
+    const unlinks = changed && linkedCount("sso") > 0;
     const check = () => {
       btn.setAttribute("aria-disabled", "true");
       btn.innerHTML = `${svg("busy", "spin")}Checking…`;
@@ -607,21 +611,25 @@
       // Left while it checked.
       if (!f.isConnected) return;
       SO.form = refusal(draft, changed);
-      if (SO.form) return rerender(`#${SO.form[0]}`);
+      if (SO.form) {
+        // With what was typed while it checked.
+        SO.draft = typed();
+        return rerender(`#${SO.form[0]}`);
+      }
       if (changed) Object.values(SO.links).forEach((l) => (l.sso = ""));
-      const { name, address, client } = draft;
-      Object.assign(SO, { name, address, issuer, client });
+      const { name, client } = draft;
+      Object.assign(SO, { name, address: draft.address.replace(/\/+$/, ""), issuer, client });
       SO.draft = null;
       SO.provider = "working";
       SO.checked = "2026-11-24T20:00";
       SO.flash = fresh
         ? `Saved. ${esc(SO.name)} answered, and its button is on the sign-in page. Try a sign-in to check the client id and secret.`
-        : changed
+        : unlinks
           ? "Saved. Everyone linked before links again from their Account."
           : "Saved.";
       location.hash = "#settings/users/sign-in";
     };
-    if (!changed || !linkedCount("sso")) return check();
+    if (!unlinks) return check();
     const nopw = noPasswordAccounts();
     A.askFirst({
       title: "Change the issuer?",
