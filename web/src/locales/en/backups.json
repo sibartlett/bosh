@@ -9,7 +9,6 @@
     "checking": "Adding uploads and checking it opens…",
     "progress": "Backing up",
     "done": "Backed up and checked.",
-    "doneSaid": "Backed up and checked.",
     "failedSaid": "The backup failed. {{why}}"
   },
   "failed": {

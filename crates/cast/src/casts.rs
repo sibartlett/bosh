@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use playback::{
-    Asked, Delivery, Method, PlayError, PlayRequest, PlayState, Played, Report, StreamAnswer, SubtitlesAsked, Who,
+    Asked, Delivery, Method, PlayError, PlayRequest, PlayState, Played, QueueError, Report, StreamAnswer,
+    SubtitlesAsked, Who,
 };
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -386,16 +387,55 @@ impl Casting {
             cast_id,
         };
         tokio::spawn(following.follow(player, events, receiver, ours, stop));
-        if !cast.then.is_empty() {
-            // Within the caster's limits, as anything it queues.
-            let changer = playback::Changer::Own { device: device.name.clone() };
-            if let Err(err) = self.inner.playback.queue_then(played.session, &changer, &cast.then).await {
-                tracing::debug!("titles after the one cast aren't queued: {err}");
-            }
+        if !cast.then.is_empty()
+            && let Err(err) = self.follow(played.session, &device, &cast.then).await
+        {
+            tracing::debug!("titles after the one cast aren't queued: {err}");
         }
         // Said once it has its queue, to be shown with it.
         menu::changed(&self.state(), &key);
         Ok(Started { session: played.session, device, method: played.method, subtitles_left_out: left_out })
+    }
+
+    /// Puts `then` after the title `session` plays on `device`: within its
+    /// caster's limits, as anything it queues.
+    async fn follow(&self, session: Uuid, device: &Found, then: &[Uuid]) -> Result<(), QueueError> {
+        let changer = playback::Changer::Own { device: device.name.clone() };
+        self.inner.playback.queue_then(session, &changer, then).await
+    }
+
+    /// Whether the title `cast` starts a list with plays on its device
+    /// already, for the same profile: it plays on from where it is, paused
+    /// or not, and only what follows it changes (playback.md#the-queue), as
+    /// the web client's player has it. A place, a copy or tracks chosen, and
+    /// something else starting there, which takes the device next, want a
+    /// cast of its own.
+    pub(crate) async fn plays_on(&self, caster: Caster, cast: &Cast) -> Result<bool, CastError> {
+        // Shuffle's start, 0, is where its first title begins, not a place chosen.
+        let chosen = cast.start_ms.is_some_and(|at| at > 0)
+            || cast.copy.is_some()
+            || cast.audio.is_some()
+            || cast.subtitles != SubtitlesAsked::Unasked
+            || cast.queue_from.is_some();
+        if cast.then.is_empty() || chosen {
+            return Ok(false);
+        }
+        let playing = self.title_on(&cast.device, caster.profile).and_then(|session| {
+            let state = self.state();
+            let live = state.sessions.get(&session).filter(|live| live.work == cast.work)?;
+            (!state.pending.contains_key(&cast.device)).then(|| (session, live.device.clone(), live.commands.clone()))
+        });
+        let Some((session, device, commands)) = playing else { return Ok(false) };
+        match self.follow(session, &device, &cast.then).await {
+            Ok(()) => {}
+            // It ended meanwhile.
+            Err(QueueError::NotFound | QueueError::Gone) => return Ok(false),
+            Err(err) => return Err(queue_error(err)),
+        }
+        // Asked whatever it last said, as it may have been paused since.
+        // Every place free again, it was read: not left as the cast ended,
+        // which is then cast again.
+        Ok(commands.send(Control::Play).await.is_ok() && commands.reserve_many(commands.max_capacity()).await.is_ok())
     }
 
     /// The household's profiles that may see `work`: the caster, who was
@@ -414,14 +454,12 @@ impl Casting {
     }
 
     /// The session `profile` casts to the device now, a title not a channel.
-    fn title_on(&self, device: &Found, profile: Uuid) -> Option<Uuid> {
+    fn title_on(&self, device: &str, profile: Uuid) -> Option<Uuid> {
         let state = self.state();
         state
             .sessions
             .iter()
-            .find(|(_, live)| {
-                live.device.key() == device.key() && live.caster.profile == profile && live.channel.is_none()
-            })
+            .find(|(_, live)| live.device.key() == device && live.caster.profile == profile && live.channel.is_none())
             .map(|(session, _)| *session)
     }
 
@@ -458,7 +496,7 @@ impl Casting {
         let refused = identity.as_ref().is_some_and(|i| self.state().refused.contains(i));
         let first = if refused { basic } else { model };
         // Before the first try, which may end it to make room.
-        let carries = self.title_on(device, caster.profile);
+        let carries = self.title_on(&device.key(), caster.profile);
         let attempt = Attempt { casting: self, caster, cast, device, title, base, ours, started, launched, carries };
         match attempt.play(first).await {
             Err(Tried::Refused) if first != basic => {
@@ -899,6 +937,17 @@ fn file_type(name: &str) -> &'static str {
     }
 }
 
+fn queue_error(err: QueueError) -> CastError {
+    match err {
+        QueueError::TooMany => CastError::TooMany(Duration::from_secs(1)),
+        QueueError::LimitsUnreadable(_) => CastError::Failed("casting.failed.limitsUnreadable"),
+        err => {
+            tracing::warn!("a list can't follow the title a device plays: {err}");
+            CastError::Failed("casting.failed.catalogUnreadable")
+        }
+    }
+}
+
 fn play_error(err: PlayError) -> CastError {
     match err {
         PlayError::NotFound | PlayError::Gone => CastError::NotFound,
@@ -1015,6 +1064,8 @@ impl Following {
                 }
             }
         };
+        // What's sent from here on is refused, and so known not to be done.
+        commands.close();
         let position = match ended {
             Some(Ended::Finished) => duration_ms.unwrap_or(last),
             _ => last,

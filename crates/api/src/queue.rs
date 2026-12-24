@@ -3,6 +3,8 @@
 //! thinned by an administrator who sees the session in Activity. The queue is `playback`'s; these routes
 //! decide who's asking and translate.
 
+use std::collections::HashSet;
+
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
@@ -28,7 +30,8 @@ pub(crate) struct QueueAnswer {
     kind: QueueKindName,
     /// What plays now.
     now: Option<EntryAnswer>,
-    /// Up next: the titles added by hand, in the order they play.
+    /// Up next: the titles added by hand, and those of a list shuffled or in
+    /// another order than its own, in the order they play.
     next: Vec<EntryAnswer>,
     /// What the session was started from, and its next three.
     source: Option<SourceAnswer>,
@@ -85,6 +88,11 @@ pub(crate) struct EntryAnswer {
     /// Who added it, and from which device.
     #[serde(skip_serializing_if = "Option::is_none")]
     added_by: Option<AddedByAnswer>,
+    /// Put in to follow a list's first title (shuffled, or in another order
+    /// than its own), not added by hand: the next such list takes its place.
+    /// Left out when it wasn't.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    from_list: bool,
 }
 
 #[derive(Serialize, ToSchema, Debug, Clone)]
@@ -141,6 +149,7 @@ pub(crate) fn entry_answer(entry: &playback::Entry) -> EntryAnswer {
         episode: entry.episode,
         duration_ms: entry.duration_ms,
         added_by: entry.added_by.as_ref().map(|a| AddedByAnswer { profile: a.profile, device: a.device.clone() }),
+        from_list: entry.from_list,
     }
 }
 
@@ -367,9 +376,15 @@ pub(crate) struct AddBody {
     /// next); `last` at its end (Add to queue). `then` puts them at its end
     /// as what follows the title playing (the rest of a list shuffled, or in
     /// another order than its own): in place of the list the session was
-    /// played from, and with what can't be queued left out, a collection or
-    /// a playlist among them.
+    /// played from and of what an earlier `then` put in, after what was added
+    /// by hand, and with what can't be queued left out, a collection or a
+    /// playlist among them.
     at: AtName,
+    /// The places in `works`, from 0, of those that were `from_list` before
+    /// they were taken out: an undo puts them back as they were. `then`
+    /// marks its own.
+    #[serde(default)]
+    from_list: HashSet<usize>,
 }
 
 #[derive(Deserialize, ToSchema, Clone, Copy)]
@@ -422,8 +437,8 @@ pub(crate) async fn add(
     }
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
     let result = match body.at {
-        AtName::Next => playback.queue_add(session, &changer, &body.works, At::Next).await,
-        AtName::Last => playback.queue_add(session, &changer, &body.works, At::Last).await,
+        AtName::Next => playback.queue_put_back(session, &changer, &body.works, At::Next, &body.from_list).await,
+        AtName::Last => playback.queue_put_back(session, &changer, &body.works, At::Last, &body.from_list).await,
         AtName::Then => match playback.queue_then(session, &changer, &body.works).await {
             Ok(()) => playback.queue(session).await,
             Err(err) => Err(err),

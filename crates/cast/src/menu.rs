@@ -326,7 +326,8 @@ impl Casting {
         playing.or(starting).is_some_and(|shown_to| !shown_to.contains(&profile))
     }
 
-    /// Casts `cast` from a remote: answers once it plays or fails, or once
+    /// Casts `cast` from a remote, or has the title playing there play on
+    /// ([`Casting::plays_on`]): answers once it plays or fails, or once
     /// [`TAKEN_WITHIN`] has passed with it starting. A failure no one was
     /// told of (taken, or the remote gone) shows on the device.
     async fn play_on(&self, caster: Caster, cast: Cast) -> Result<(), TargetError> {
@@ -343,7 +344,11 @@ impl Casting {
         let teller = Arc::new(std::sync::Mutex::new(Some(tell)));
         let (casting, slot, at) = (self.clone(), teller.clone(), key.clone());
         tokio::spawn(async move {
-            let cast = casting.cast(caster, cast).await;
+            let cast = match casting.plays_on(caster, &cast).await {
+                Ok(true) => Ok(()),
+                Ok(false) => casting.cast(caster, cast).await.map(|_| ()),
+                Err(err) => Err(err),
+            };
             let tell = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
             let unheard = match tell {
                 Some(tell) => tell.send(cast).err(),
@@ -366,8 +371,7 @@ impl Casting {
             }
         };
         match answer {
-            Ok(Ok(_)) => Ok(()),
-            Ok(Err(err)) => Err(target_error(err)),
+            Ok(played) => played.map_err(target_error),
             Err(_) => Err(TargetError::Said(Refusal::Failed, said(&CastError::Failed("casting.failed.stopped")))),
         }
     }

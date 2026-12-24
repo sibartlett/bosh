@@ -1541,9 +1541,9 @@ reports what it sees and does what the server answers.
 - **The queue** (built with phase 1b2; [playback.md](playback.md#the-queue)):
   a Queue button in the control bar, with Up next's count on it, opens a
   panel beside the picture: what plays now; **Up next**, the titles added
-  by hand, each with its still, title and who added it from another
-  device, Play now, a drag handle with Move up and Move down beside it,
-  and Remove (with Undo); **Clear** and **Shuffle** at Up next's head;
+  by hand and those of a list shuffled, each with its still, title and who
+  added it from another device, Play now, a drag handle with Move up and
+  Move down beside it, and Remove (with Undo); **Clear** and **Shuffle** at Up next's head;
   then **Next in Slow Horses** (or the playlist's or collection's name),
   the source's next three, which play in order and can't be moved; and at
   its foot the profile's **Autoplay** switch. Empty, it says nothing's

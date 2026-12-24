@@ -22,9 +22,13 @@ export function queueInfo({ session, version, next }: DemoQueue): Schema["QueueI
   return { session, version, count: next.length, first: next[0] ?? null };
 }
 
-/** Puts the rest of a list in Up next, in place of the list played from, and leaves out what can't be queued. */
+/**
+ * Puts the rest of a list last in Up next, in place of the list played from and of what the list before put in, and
+ * leaves out what can't be queued.
+ */
 export function follow(queue: DemoQueue, works: string[], makeEntry: (work: string) => Schema["EntryAnswer"] | null) {
-  queue.next = [...queue.next, ...works.flatMap((work) => makeEntry(work) ?? [])];
+  const added = works.flatMap((work) => makeEntry(work) ?? []).map((entry) => ({ ...entry, from_list: true }));
+  queue.next = [...queue.next.filter((entry) => !entry.from_list), ...added];
   queue.source = null;
 }
 
@@ -43,7 +47,12 @@ export function changeQueue(
       return bad();
     if (body.at === "then") follow(queue, body.works, makeEntry);
     else {
-      const added = body.works.flatMap((work) => makeEntry(work) ?? []);
+      // Put back by Undo, a list's are the list's again.
+      const lists = Array.isArray(body.from_list) ? body.from_list : [];
+      const added = body.works.flatMap((work, place) => {
+        const entry = makeEntry(work);
+        return entry ? { ...entry, ...(lists.includes(place) && { from_list: true }) } : [];
+      });
       queue.next.splice(body.at === "next" ? 0 : queue.next.length, 0, ...added);
     }
   } else if (method === "DELETE" && !id) {

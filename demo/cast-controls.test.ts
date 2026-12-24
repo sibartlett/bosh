@@ -55,18 +55,29 @@ test("a device plays a whole list, in its order or another, and keeps what's lef
   const den = "Den TV";
   const list = await send("/playlists", "POST", { title: "Friday", works: ["sintel", "spring", "charge", "wing-it"] });
   const from = { kind: "playlist" as const, id: list.id, at: 0 };
-  await play(den, "sintel", { from });
+  await play(den, "sintel", { from, start_ms: 30_000 });
+  const { session } = target(den).queue!;
   expect(await queue(den)).toEqual({ now: "sintel", next: [], list: ["spring", "charge", "wing-it"] });
 
-  // Shuffled, starting with the title it plays: the shuffled titles take the list's place. One it can't play, and a
-  // show, which is its next episode.
+  // Shuffled, starting with the title it plays: that plays on, and the shuffled titles take the list's place. One it
+  // can't play is left out, and a show is its next episode.
   await play(den, "sintel", { start_ms: 0, then: ["wing-it", "gone", "short-takes", "charge"] });
   const episode = (await send("/shows/short-takes", "GET")).next.id;
   expect(await queue(den)).toEqual({ now: "sintel", next: ["wing-it", episode, "charge"], list: [] });
   expect(target(den).queue!.first!.work).toBe("wing-it");
 
+  // Shuffled again, starting with that title, paused part way: it plays on from there, and the new order takes the
+  // first one's place, after what was added by hand.
+  await send(`/playback/${session}/queue`, "POST", { works: ["spring"], at: "last" });
+  await command(den, { type: "pause" });
+  await play(den, "sintel", { start_ms: 0, then: ["charge", "wing-it"] });
+  expect(target(den)).toMatchObject({ state: { playing: "playing", position_ms: 30_000 }, queue: { session } });
+  expect(await queue(den)).toEqual({ now: "sintel", next: ["spring", "charge", "wing-it"], list: [] });
+  await play(den, "sintel", { start_ms: 0, then: ["wing-it", "short-takes", "charge"] });
+  const [byHand] = (await send(`/playback/${session}/queue`, "GET")).next;
+  await send(`/playback/${session}/queue/${byHand.id}`, "DELETE");
+
   // Changed from the cast menu, it says so.
-  const session = target(den).queue!.session;
   const { next } = await send(`/playback/${session}/queue`, "GET");
   await send(`/playback/${session}/queue/${next[1].id}`, "DELETE");
   expect(await queue(den)).toEqual({ now: "sintel", next: ["wing-it", "charge"], list: [] });

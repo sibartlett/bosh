@@ -74,9 +74,10 @@ struct Setup {
     work: Uuid,
 }
 
-/// A movie, scanned and probed (an hour of HEVC and AAC, with English
-/// subtitles as text), playback with a fake transcoder, and casting
-/// listening as `listening` says, casting turned on.
+/// A movie, scanned and probed (an hour of HEVC and AAC, or of H.264, which
+/// every device plays, for a `file` ending `.mp4`, with English subtitles as
+/// text), playback with a fake transcoder, and casting listening as
+/// `listening` says, casting turned on.
 async fn setup_with(file: &str, listening: Listening, setup_port: u16) -> Setup {
     setup_within(file, listening, setup_port, crate::CAST_WITHIN).await
 }
@@ -1165,6 +1166,95 @@ async fn titles_sent_to_follow_a_cast_go_in_its_up_next() {
         let queue = s.playback.queue(session).await.unwrap();
         assert_eq!(queue.next.iter().map(|e| e.work).collect::<Vec<_>>(), vec![s.work; follow]);
     }
+}
+
+/// A list whose first title the device plays already, for the same profile,
+/// plays it on from where it is: the list's titles take the old one's place,
+/// and those a list before it put in (#482).
+#[tokio::test]
+async fn a_list_that_starts_with_the_title_a_device_plays_plays_it_on() {
+    // Played as it is: converted, it would take the only conversion a small
+    // computer has, which another profile's cast can't make room in.
+    let s = setup_with("Heat (1995).mp4", here(), 9).await;
+    let (address, mut sent, say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    let id = crate::menu::target_id(&tv.key());
+    let list = s
+        .catalog
+        .add_playlist(&catalog::Access::everything(), SAM.profile, "Mine", None, &[s.work, s.work])
+        .await
+        .unwrap();
+    let play = |from, then, start_ms| targets::Command::Play {
+        work: s.work,
+        start_ms: Some(start_ms),
+        title: None,
+        copy: None,
+        audio: None,
+        subtitles: None,
+        queue_from: None,
+        from,
+        then,
+    };
+    let from = targets::PlayedFrom { kind: targets::FromKind::Playlist, id: list.id, at: Some(0) };
+    s.targets.send(&who(SAM), id, play(Some(from), Vec::new(), 0)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let session = s.casting.sessions(SAM.account)[0].session;
+    let sam = playback::Changer::Own { device: "Laptop".into() };
+    let by_hand = s.playback.queue_add(session, &sam, &[s.work], playback::At::Last).await.unwrap().next[0].id;
+    say.send(status(&json!(0), "PAUSED", 600.0)).unwrap();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while s.casting.sessions(SAM.account)[0].position_ms != 600_000 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    for follow in [2, 1] {
+        s.clock.advance(Duration::from_secs(1));
+        s.targets.send(&who(SAM), id, play(None, vec![s.work; follow], 0)).await.unwrap();
+        // The next thing it's sent but asking where it is: neither loaded nor moved.
+        let (_, told) = loop {
+            let told = tokio::time::timeout(Duration::from_secs(15), sent.recv()).await.unwrap().unwrap();
+            if told.1["type"] != "GET_STATUS" {
+                break told;
+            }
+        };
+        assert_eq!(told["type"], "PLAY", "paused, it plays");
+        let playing = s.casting.sessions(SAM.account);
+        assert_eq!((playing[0].session, playing[0].position_ms), (session, 600_000));
+        let queue = s.playback.queue(session).await.unwrap();
+        assert!(queue.source.is_none(), "the playlist doesn't come back after");
+        assert_eq!((queue.next.len(), queue.next[0].id), (1 + follow, by_hand));
+        assert_eq!(queue.next.iter().map(|e| e.from_list).filter(|l| *l).count(), follow);
+    }
+
+    // The cast ends with the command to play on unread: it's cast again.
+    let (commands, unread) = tokio::sync::mpsc::channel(16);
+    s.casting.state().sessions.get_mut(&session).unwrap().commands = commands;
+    tokio::spawn(async move {
+        while unread.is_empty() {
+            tokio::task::yield_now().await;
+        }
+    });
+    s.targets.send(&who(SAM), id, play(None, vec![s.work], 0)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let session = s.casting.sessions(SAM.account)[0].session;
+
+    // Another profile's play of it, and a place chosen, are casts of their own.
+    s.targets.send(&who(SAM), id, play(None, vec![s.work], 60_000)).await.unwrap();
+    let (_, load) = next(&mut sent, "LOAD").await;
+    assert_eq!(load["currentTime"], 60.0);
+    let placed = s.casting.sessions(SAM.account)[0].session;
+    assert_ne!(placed, session);
+    let limits = limits::ProfileLimits::new(s.casting.inner.context.clone(), s.db.clone());
+    limits.set(KID.profile, limits::Limits::default()).await.unwrap();
+    s.targets.send(&who(KID), id, play(None, vec![s.work], 0)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let playing = s.casting.sessions(SAM.account);
+    assert_eq!((playing.len(), playing[0].profile), (1, KID.profile));
 }
 
 /// The basic one takes the queue, once the device refuses the first try.

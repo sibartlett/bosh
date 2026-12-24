@@ -316,6 +316,30 @@ test("Shuffle and Clear say what they did, and Undo puts the order and the title
   });
 });
 
+test("Undo puts a list's titles back as the list's, and one added by hand too as both", async () => {
+  const listed = (entry: Entry, id = entry.id) => ({ ...entry, id, from_list: true });
+  const server = queueServer([listed(thing), alien, listed(missiles), listed(alien, "e4")]);
+  const { sent } = await view(server);
+  const user = userEvent.setup();
+  const added = () => sent.filter((s) => s.route === "POST /api/v1/playback/s1/queue").map((s) => s.body);
+  await user.click(screen.getByRole("button", { name: "Remove The Thing from the queue" }));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  await vi.waitFor(() => expect(added()).toEqual([{ works: ["w2"], at: "last", from_list: [0] }]));
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
+
+  server.entries = [listed(thing), alien, listed(missiles), listed(alien, "e4")];
+  cleanup();
+  const again = await view(server);
+  await user.click(screen.getByRole("button", { name: "Clear" }));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  await vi.waitFor(() =>
+    expect(again.sent.at(-1)).toMatchObject({
+      route: "POST /api/v1/playback/s1/queue",
+      body: { works: ["w2", "w3", "w4", "w3"], at: "last", from_list: [0, 2, 3] },
+    }),
+  );
+});
+
 test("a row gone on another device says the queue changed, and shows it as it is", async () => {
   const server = queueServer();
   const { sent } = await view(server);

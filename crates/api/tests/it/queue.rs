@@ -867,9 +867,50 @@ async fn titles_to_follow_a_play_take_its_lists_place() {
     assert_eq!(next(&queue), [fargo, brazil]);
     assert_eq!(queue["source"], json!(null), "{queue}");
     for _ in 0..5 {
-        follow(&[brazil; 100]).await;
+        assert_eq!(s.add(&session, &[fargo; 90], "last").await.status(), StatusCode::OK);
     }
-    assert_eq!(next(&s.queue(&session).await).len(), 500);
+    assert_eq!(next(&follow(&[brazil; 100]).await).len(), 500);
+}
+
+/// A second list shuffled takes the place of what the first put in, wherever
+/// it was moved, and keeps what was added by hand, in its order and first. So
+/// it does after a reload, on another player it moved to, and once a title of
+/// the first was taken out and put back (#482, decision 155).
+#[tokio::test]
+async fn a_second_list_shuffled_takes_the_first_ones_place() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, ronin] = s.films[..] else { unreachable!() };
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    let marks = |queue: &Value| {
+        let next = queue["next"].as_array().unwrap();
+        next.iter().map(|e| e.get("from_list").cloned()).collect::<Vec<_>>()
+    };
+    let (by_list, by_hand) = (Some(json!(true)), None::<Value>);
+    s.add(&session, &[heat], "last").await;
+    s.add(&session, &[brazil, fargo], "then").await;
+    let queue = json(s.add(&session, &[ronin], "last").await).await;
+    assert_eq!(next(&queue), [heat, brazil, fargo, ronin]);
+    assert_eq!(marks(&queue), [by_hand.clone(), by_list.clone(), by_list.clone(), by_hand.clone()]);
+
+    // One of the list's moved first, and the other taken out and put back.
+    let (brazils, fargos) = (entry(&queue, 1), entry(&queue, 2));
+    let at = format!("/api/v1/playback/{session}/queue");
+    s.send(Method::POST, &format!("{at}/{brazils}/move"), Some(json!({ "after": null }))).await;
+    s.send(Method::DELETE, &format!("{at}/{fargos}"), None).await;
+    s.clock.advance(Duration::from_secs(1));
+    let back = json!({ "works": [fargo], "at": "last", "from_list": [0] });
+    let queue = json(s.send(Method::POST, &at, Some(back)).await).await;
+    assert_eq!(next(&queue), [brazil, heat, ronin, fargo]);
+    assert_eq!(marks(&queue), [by_list.clone(), by_hand.clone(), by_hand.clone(), by_list.clone()]);
+
+    // Reloaded, then replaced by a stream of another quality.
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    let session = s.play(alien, json!({ "replaces": session })).await["session"].as_str().unwrap().to_owned();
+    let queue = json(s.add(&session, &[fargo, brazil], "then").await).await;
+    assert_eq!(next(&queue), [heat, ronin, fargo, brazil], "each once");
+    // The list's, taken out, leaves nothing of it.
+    let queue = json(s.add(&session, &[], "then").await).await;
+    assert_eq!(next(&queue), [heat, ronin]);
 }
 
 /// A browser that shuffles a list sends what follows with `then`: the title

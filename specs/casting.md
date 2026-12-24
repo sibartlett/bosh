@@ -135,6 +135,10 @@ home video, track, album, artist, playlist, show or season), or a channel:
 - The answer comes once the device plays (up to 3 minutes; a cast not
   playing by then is stopped and answers `cast_failed`), with the session's
   id. The web client shows progress meanwhile.
+- A list shuffled, or in another order than its own, whose first title the
+  device plays already for the same profile isn't a new cast: the title
+  plays on, and only what follows it changes
+  ([playback.md](playback.md#the-queue)).
 - A new cast to a device ends the one before once the new one plays; one
   that fails leaves the old playing, its Up next as it was. The same title
   cast again to the device playing it, by the same profile, is the same play

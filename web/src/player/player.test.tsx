@@ -9,7 +9,18 @@ import { MemoryRouter } from "react-router";
 import { App } from "../App";
 import { answers, decodeFailure, segmentsOf, type Loaded } from "../Player";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { at, events, inOtherWords, me, remoteSockets, serve, start, textTracks, type Handler } from "../testing";
+import {
+  at,
+  events,
+  inOtherWords,
+  me,
+  remoteSockets,
+  serve,
+  start,
+  textTracks,
+  type Handler,
+  type Route,
+} from "../testing";
 import { declarations } from "../sourceChecks";
 import { STOPPED_EVENT } from "../shell/events";
 import { commandFor } from "./keys";
@@ -127,7 +138,7 @@ const heat = {
 };
 
 /** A signed-in owner's server with `routes`. */
-function signedIn(routes: Record<string, Handler>, who: unknown = me) {
+function signedIn(routes: Record<string, Route>, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -3268,6 +3279,61 @@ test("a list started while the title playing changes stream follows the stream t
       expect.objectContaining({ route: "POST /api/v1/playback/s2/queue", body: { works: ["w2"], at: "then" } }),
     ]),
   );
+  expect(plays(sent)).toHaveLength(2);
+});
+
+// An administrator is refused with 403, whether or not there's such a session.
+test.each([
+  ["before the new stream takes over", 404],
+  ["just as it does", 404],
+  ["once it has", 404],
+  ["once it has", 403],
+])("a list sent just as the stream changes is taken by the new one: refused %s, with %i", async (refused, status) => {
+  let n = 0;
+  let refuse = () => {};
+  const gone = new Promise<void>((done) => (refuse = done));
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => {
+      n += 1;
+      return { status: 200, body: { ...direct, session: `s${n}` } };
+    },
+    // On its way as the new stream is asked for, which has the queue by the time it's there.
+    "POST /api/v1/playback/s1/queue": async () => {
+      await gone;
+      return { status, body: { code: status === 404 ? "not_found" : "forbidden", message: "Refused there." } };
+    },
+    "POST /api/v1/playback/s2/queue": () => ({ status: 200, body: {} }),
+  });
+  const added = () => sent.filter((s) => /^POST .*\/queue$/.test(s.route));
+  const user = userEvent.setup();
+  start("/play/w1");
+  await streaming();
+  await act(async () => openPlayer("w1", { title: "Heat", start_ms: 0, then: ["w2"] }));
+  await vi.waitFor(() => expect(added()).toHaveLength(1));
+  await pickQuality(user, /^4 Mbps 720p/);
+  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
+  if (refused === "once it has") await takeOver();
+  await act(async () => {
+    // Ready, but drawn only once this is over, with the refusal read.
+    if (refused === "just as it does") {
+      const beside = [...document.querySelectorAll("video")].find((v) => v.getAttribute("aria-hidden") === "true")!;
+      beside.dispatchEvent(new Event("canplay"));
+    }
+    refuse();
+    await new Promise((read) => setTimeout(read));
+  });
+  if (refused === "before the new stream takes over") {
+    expect(added(), "it waits for the new stream").toHaveLength(1);
+    await takeOver();
+  }
+  await vi.waitFor(() =>
+    expect(added().map((s) => [s.route, s.body])).toEqual([
+      ["POST /api/v1/playback/s1/queue", { works: ["w2"], at: "then" }],
+      ["POST /api/v1/playback/s2/queue", { works: ["w2"], at: "then" }],
+    ]),
+  );
+  expect(screen.queryByText("Refused there.")).toBeNull();
   expect(plays(sent)).toHaveLength(2);
 });
 
