@@ -5,6 +5,7 @@
 import { focusable, shown } from "../ui/focusable";
 import { controlDirection } from "./controls";
 import { across, outward, type Handler } from "./direction";
+import { enter } from "./enter";
 import { scrollStep } from "./scroll";
 import { segmentInput } from "./segments";
 
@@ -163,6 +164,7 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
   };
   let target = (returned || to.reduce((best, box) => (score(box) < score(best) ? box : best))).el;
   if (!returned && !target.closest("nav, [role=radiogroup], fieldset")?.contains(from)) target = currentOf(target);
+  target = enter({ from, found: target, key, among: to.map((box) => box.el) }) ?? target;
   cameFrom.set(target, { key, el: from });
   return target;
 };

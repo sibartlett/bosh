@@ -185,6 +185,12 @@
     outline-offset: -3px;
   }
 
+  /* A menu's rows keep their height: the menu scrolls (ui/Menu.tsx). A part
+     that scrolls by itself says it may shrink. */
+  :is([data-menu], [data-menu] .contents) > * {
+    flex-shrink: 0;
+  }
+
   /* Under "reduce motion" nothing moves; changes happen at once. */
   @media (prefers-reduced-motion: reduce) {
     *,

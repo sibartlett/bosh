@@ -54,7 +54,15 @@ html:is(.tv, [data-pad-focus])
 }
 /* An inset ring stays inside adjacent rows, including the selected row, and inside a list that scrolls. */
 html:is(.tv, [data-pad-focus])
-  :is(.rail a, .section-links a, nav.tabs a, .ring-inside, [data-tv="panel"] :is(a, button, [aria-current])):focus {
+  :is(
+    .rail a,
+    .section-links a,
+    nav.tabs a,
+    .ring-inside,
+    .lv-cell,
+    .lv-chan-link,
+    [data-tv="panel"] :is(a, button, [aria-current])
+  ):focus {
   outline-offset: -4px;
 }
 html:is(.tv, [data-pad-focus]) .player:not(.mini) :is(.p-button, .p-bar):focus,
@@ -87,17 +95,19 @@ html:is(.tv, [data-pad-focus]) .face:focus .face-photo {
 html:is(.tv, [data-pad-focus]) .face:focus strong {
   color: var(--color-primary-strong);
 }
-/* While a controller moves focus, the card under the resting pointer isn't
-   marked as well. Moving the pointer brings that back. */
-html[data-pad-focus] :is(a, button):hover:not(:focus) :is(strong, .lv-chan-text span),
-html[data-pad-focus] :is(.ep-open, .hist-title):hover:not(:focus),
-html[data-pad-focus] .cast-list li:hover .credit-link:not(:focus) {
+/* While the arrows or a controller move focus, the card under the resting
+   pointer isn't marked as well. Moving the pointer brings that back. */
+html:is([data-pad-focus], [data-arrow-focus]) :is(a, button):hover:not(:focus) :is(strong, .lv-chan-text span),
+html:is([data-pad-focus], [data-arrow-focus]) :is(.ep-open, .hist-title):hover:not(:focus),
+html:is([data-pad-focus], [data-arrow-focus]) .cast-list li:hover .credit-link:not(:focus) {
   text-decoration: none;
 }
-html[data-pad-focus] :is(.entry:hover:not(:focus) .cover, .episode-still:hover:not(:focus)) img {
+html:is([data-pad-focus], [data-arrow-focus])
+  :is(.entry:hover:not(:focus) .cover, .episode-still:hover:not(:focus))
+  img {
   transform: none;
 }
-html[data-pad-focus] :is(.episode-still, .dl-main):hover:not(:focus) .play-mark {
+html:is([data-pad-focus], [data-arrow-focus]) :is(.episode-still, .dl-main):hover:not(:focus) .play-mark {
   opacity: 0;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -231,7 +241,9 @@ html.tv .film-banner .back.on-art {
   scroll-margin-block-start: 76px;
 }
 
-/* The remote steps through the titles themselves. */
+/* A remote has no / key. */
+html.tv [data-tv="bar"] kbd,
+/* It steps through the titles themselves. */
 html.tv .shelf-controls,
 html.tv .feature-controls button {
   display: none;

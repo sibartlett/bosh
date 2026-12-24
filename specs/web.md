@@ -2660,7 +2660,9 @@ confirmed web-client session:
   A page with the list opens on its area's link, not in its first field;
   one that scrolls itself to a section (Appearance) opens on what shows
   there, following the page's scroll until the first key, click, wheel
-  or touch, for 10 s at most.
+  or touch, for 10 s at most. Logs opens on its link too, its newest line
+  in view. Down into the lines lands on the newest while they're
+  followed, and moving up through them stops that.
   A card whose controls sit at different heights is marked as one row
   (`data-nav-row`); a part with columns of its own (a profile's limits)
   keeps the distance rules (`data-nav-rows="off"`).
@@ -2679,8 +2681,8 @@ confirmed web-client session:
   Take away), focus moves to the control nearest it, with a keyboard too.
   A menu opened by its trigger (How it plays, More) is brought into sight
   whole, below the top bar and clear of search, no taller than the room
-  there; its choices scroll within it, and moving focus among them
-  doesn't scroll the page. It moves clear of the server bar if that comes
+  there; its choices keep their height and scroll within it, and moving
+  focus among them doesn't scroll the page. It moves clear of the server bar if that comes
   down while it's open. A page that ends above the menu's end is longer
   until the menu closes.
   Dismissing a program returns focus to the guide cell that opened it.
@@ -2716,8 +2718,9 @@ confirmed web-client session:
   left to right, so Left from a channel is what leads out of it.
 - **A focus ring** is whole wherever its control is: inside the rows of a
   list that scrolls, and along the edge of the guide for a program that
-  runs past it. While a controller moves focus, the title under a pointer
-  left resting isn't underlined.
+  runs past it, on a desktop too. While the arrows or a controller move
+  focus, the title under a pointer left resting isn't underlined, until the
+  pointer moves or Tab is pressed.
 - **Shelves** suspend scroll snapping while focused in every layout.
   Horizontal directions reveal the selected card immediately. When a
   shelf changes width, keep the focused card in view. An unavailable card

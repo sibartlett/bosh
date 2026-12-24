@@ -96,6 +96,7 @@
       pointerY = e.clientY;
     } else desktopStop = null;
     if (e?.type !== "pointermove") arrowField = null;
+    document.documentElement.classList.remove("arrows");
     if (!desktopArrows && !padMode) return;
     if (e && padMode) {
       padMode = false;
@@ -564,7 +565,8 @@
     el.focus({ preventScroll: true });
     rememberField(previous);
     el.scrollIntoView({
-      block: vertical(key) ? "center" : "nearest",
+      // Logs' lines scroll in an area that fits the screen.
+      block: vertical(key) && !el.closest(".lg-scroll") ? "center" : "nearest",
       inline: "nearest",
       behavior: reduce() || (!vertical(key) && el.closest(".poster-row")) ? "instant" : "smooth",
     });
@@ -834,6 +836,16 @@
     }
     moveFrom(e, here, pad, desktop);
   });
+  // Arrows that moved focus mark it alone, not the card under a resting pointer too (tv.css).
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Tab") document.documentElement.classList.remove("arrows");
+    else if (arrows.includes(e.key) && e.defaultPrevented) document.documentElement.classList.add("arrows");
+  });
+  // Down into Logs' lines while they're followed: the newest, not the one level with the bar.
+  function intoLines(from, found, key) {
+    const lines = key === "ArrowDown" && found?.closest(".lg-pane:not(.is-behind) .lg-scroll");
+    return lines && !lines.contains(from) ? [...lines.querySelectorAll(".lg-row")].at(-1) || found : found;
+  }
   function moveFrom(e, here, pad, desktop) {
     // Selecting text with Shift, the arrow is the field's even at its end.
     if (!pad && e.shiftKey && here?.matches("input, textarea") && here.selectionStart !== null) return;
@@ -858,7 +870,7 @@
       return;
     }
     const read = reads(from, e.key);
-    const next = read ? null : nearest(from, e.key);
+    const next = read ? null : intoLines(from, nearest(from, e.key), e.key);
     // Nothing that way: what's left of the page to read, for arrows already in use.
     if (!next && !read && !(on || padMode || desktopArrows) && !(inward(e.key) && from.closest(".movie-shelf, .grid")))
       return;
@@ -913,6 +925,11 @@
       };
       reveal();
       document.fonts.ready.then(reveal);
+    }
+    // A long list's last areas start below the screen: scrolled up, with room for the ring.
+    if (first.closest(".settings-nav")) {
+      const below = Math.ceil(first.getBoundingClientRect().bottom + 12 - innerHeight);
+      if (below > 0) scrollBy({ top: below, behavior: "instant" });
     }
     return true;
   }

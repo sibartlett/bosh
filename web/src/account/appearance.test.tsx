@@ -207,6 +207,37 @@ test("Appearance shows each theme and font set in itself, beside a film page in 
   expect(drawn()).toEqual({ palette: "tide", fonts: undefined, size: undefined });
 });
 
+test.each([
+  ["Dr. Smith meets Mr. J. Doe of the U.S. Army. Then more.", "Dr. Smith meets Mr. J. Doe of the U.S. Army."],
+  ["Batman vs. Superman, e.g. St. Elmo vs. Rome. Then more.", "Batman vs. Superman, e.g. St. Elmo vs. Rome."],
+  ["Set in L.A. in 1990. Next.", "Set in L.A. in 1990."],
+  ["“Who goes there?” Nobody.", "“Who goes there?”"],
+  ["彼は走る。そして止まる。", "彼は走る。"],
+  ["Set in c. 1900 in Paris, a man waits. Then more.", "Set in c. 1900 in Paris, a man waits."],
+  ["On Sept. 11, Lt. Cmdr. Data is lost. Then more.", "On Sept. 11, Lt. Cmdr. Data is lost."],
+  ["Er sagt: „Komm mit.“ Dann geht er.", "Er sagt: „Komm mit.“"],
+  ["ბიჭი მიდის სახლში. შემდეგ ბრუნდება.", "ბიჭი მიდის სახლში."],
+  ["A love story\n\nTwo people meet. Then more.", "A love story"],
+  ["An agent joins the FBI. He hunts a killer.", "An agent joins the FBI."],
+  ["Er wird am 3. Oktober im Mt. Hope geboren. Ende.", "Er wird am 3. Oktober im Mt. Hope geboren."],
+  ["« Qui va là ? » Personne ne répond.", "« Qui va là ? »"],
+  ["No stop at all", "No stop at all"],
+])("the preview's first line of %s", async (summary, line) => {
+  household(
+    "simon",
+    { simon: bosh, kids: bosh },
+    {
+      "GET /api/v1/home": () => ({
+        status: 200,
+        body: { rows: [{ kind: "continue_watching", items: [{ ...heat, summary }] }] },
+      }),
+    },
+  );
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  await waitFor(() => expect(section.querySelector(".look-prev-text")?.textContent).toBe(line));
+});
+
 test("choosing saves at once, redraws the page in it, and Account links to Appearance", async () => {
   const sent = household("simon", { simon: bosh, kids: bosh });
   const user = userEvent.setup();

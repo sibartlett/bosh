@@ -5627,8 +5627,9 @@ there, following.
   message under them; the Transcoder tab's "Not connected" shrinks to its
   `caution` dot (still read out).
 - **TV**: the filters in one row and no lede, so the lines get the
-  height; wider columns for the larger text. Focus starts in the lines,
-  on the newest, with the focus ring on it. The remote moves through
+  height; wider columns for the larger text. Focus starts on Logs' link in
+  the list, as on every other settings page, with the newest line in view
+  and followed. The remote moves through
   lines with Up and Down, one at a time, the area scrolling with focus;
   moving up off the newest line stops following, as scrolling does.
   **Jump to newest** is reached with Right from any line (a line has

@@ -505,7 +505,7 @@ function CastQueue(props: { target: Target; onBack: () => void; onDone: () => vo
   const paused = target.state.playing === "paused";
   return (
     <div
-      className="q-paper flex min-h-0 flex-col"
+      className="q-paper flex min-h-0 shrink flex-col"
       aria-labelledby="cq-title"
       onKeyDown={(event: KeyboardEvent) => {
         if (event.key !== "Escape") return;

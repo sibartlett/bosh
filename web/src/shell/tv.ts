@@ -327,8 +327,10 @@ function move(el: HTMLElement, key: string) {
   const box = el.getBoundingClientRect();
   const bar = topOfPage();
   const hidden = !!el.closest("main") && (box.top < bar || box.bottom > window.innerHeight);
+  // Logs' lines scroll in an area that fits the screen: the page needn't move to center one.
+  const fits = el.closest("[data-tv-arrows]");
   el.scrollIntoView?.({
-    block: vertical || (hidden && !shelfRow(el)) ? "center" : "nearest",
+    block: !fits && (vertical || (hidden && !shelfRow(el))) ? "center" : "nearest",
     inline: "nearest",
     behavior: skipAnimation ? "instant" : "smooth",
   });
@@ -582,7 +584,11 @@ function focusFirst(key?: string) {
 const backKeys = new Set(["GoBack", "BrowserBack"]);
 const arrows = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
+/** What had focus as the key was pressed, before any control heard it. */
+let focusBefore: Element | null = null;
+
 function onKey(e: KeyboardEvent) {
+  focusBefore = document.activeElement;
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const pad = fromPad.has(e);
   // Listening for a controller alone (the layout left off): its keys only.
@@ -635,13 +641,18 @@ function onKey(e: KeyboardEvent) {
   }
   if (!arrows.has(e.key) || (!pad && selecting(here, e))) return;
   moveByArrow(e, here, pad);
+  arrowsMoved();
 }
 
 function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   const overlay = scope() !== document;
   // The browser has the key. In a text box it may have nowhere to go with it.
   const native = () => {
-    if (!e.isComposing) leaveWhenStuck(here, e.key, () => moveByArrow(e, here, pad));
+    if (!e.isComposing)
+      leaveWhenStuck(here, e.key, () => {
+        moveByArrow(e, here, pad);
+        arrowsMoved();
+      });
   };
   if (here) {
     const input = {
@@ -719,6 +730,16 @@ function desktopPage() {
   return !matches(PHONE) && document.querySelector("main[data-browse]");
 }
 
+/** Whether a keyboard's or a remote's arrows moved focus last, for the styles: a card under a resting pointer isn't marked too (tv.css). */
+function arrowFocus(on: boolean) {
+  document.documentElement.toggleAttribute("data-arrow-focus", on);
+}
+
+/** After an arrow: marked if focus went anywhere, not for a slider's value or the end of a row. */
+function arrowsMoved() {
+  if (document.activeElement !== focusBefore) arrowFocus(true);
+}
+
 let pointerX: number | undefined;
 let pointerY: number | undefined;
 
@@ -732,6 +753,7 @@ function leaveArrows(e?: PointerEvent) {
     pointerX = e.clientX;
     pointerY = e.clientY;
   }
+  arrowFocus(false);
   // Tab starts from a click, as the browser's would; the next arrow still starts from the stop.
   if (!e) desktopStop = null;
   else if (e.type === "pointerdown") clicked = true;
@@ -799,6 +821,8 @@ function desktopKey(e: KeyboardEvent) {
     )
       stop.focus({ preventScroll: true });
   }
+  // A control with arrows of its own (the guide, Logs' lines) moved focus itself.
+  if (arrows.has(e.key)) arrowsMoved();
   if (
     !arrows.has(e.key) ||
     e.defaultPrevented ||
@@ -828,6 +852,7 @@ function desktopKey(e: KeyboardEvent) {
     desktopArrows = true;
     e.preventDefault();
     resumeArrows(e.key);
+    arrowsMoved();
     rememberField(here);
     return;
   }
@@ -837,6 +862,7 @@ function desktopKey(e: KeyboardEvent) {
   if (!exit && !heading && !here?.matches("a[href], button, summary, [aria-current]")) return;
   moveByArrow(e, here, false);
   if (e.defaultPrevented) desktopArrows = true;
+  arrowsMoved();
 }
 
 let started = false;

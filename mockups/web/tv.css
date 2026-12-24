@@ -30,7 +30,16 @@ html:is(.tv, .pad) :where(a, button, input, select, textarea, summary, [tabindex
   outline-offset: 4px;
 }
 /* An inset ring stays inside adjacent rows, including the selected row, and inside a list that scrolls. */
-html:is(.tv, .pad) :is(.rail a, .section-links a, .lf-dir, .lg-row, .flyout :is(a, button, [aria-current])):focus {
+html:is(.tv, .pad)
+  :is(
+    .rail a,
+    .section-links a,
+    .lf-dir,
+    .lg-row,
+    .lv-cell,
+    .lv-chan-link,
+    .flyout :is(a, button, [aria-current])
+  ):focus {
   outline-offset: -4px;
 }
 html:is(.tv, .pad) .player:not(.mini) :is(.p-button, .p-bar):focus,
@@ -52,12 +61,12 @@ html:is(.tv, .pad) .resume-card:focus :is(img, .missing-art) {
 html:is(.tv, .pad) .entry:focus strong {
   color: var(--color-primary-strong);
 }
-/* While a controller moves focus, the card under the resting pointer isn't
-   marked as well. Moving the pointer brings that back. */
-html.pad :is(a, button):hover:not(:focus) strong {
+/* While the arrows or a controller move focus, the card under the resting
+   pointer isn't marked as well. Moving the pointer brings that back. */
+html:is(.pad, .arrows) :is(a, button):hover:not(:focus) strong {
   text-decoration: none;
 }
-html.pad .entry:hover:not(:focus) .cover img {
+html:is(.pad, .arrows) .entry:hover:not(:focus) .cover img {
   transform: none;
 }
 @media (prefers-reduced-motion: no-preference) {
