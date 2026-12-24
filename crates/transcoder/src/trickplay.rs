@@ -498,13 +498,13 @@ impl Trickplay {
         ApiError::Internal(unread)
     }
 
-    /// Refuses the file `key` for a while after a read error
+    /// Refuses the file `key` (at `path`) for a while after a read error
     /// ([`READ_ERRORS_APART`]).
-    fn readable(&self, key: &str) -> ApiResult<()> {
+    fn readable(&self, path: &Path, key: &str) -> ApiResult<()> {
         match self.read_errors.lock().get(key) {
-            Some(errors) if errors.at.elapsed() < READ_ERRORS_APART => Err(ApiError::Internal(anyhow::anyhow!(
-                "the file couldn't be read a few minutes ago: it is read again later"
-            ))),
+            Some(errors) if errors.at.elapsed() < READ_ERRORS_APART => Err(ApiError::Internal(
+                Unread::because(path, &"it failed a few minutes ago, and is read again later").into(),
+            )),
             _ => Ok(()),
         }
     }
@@ -518,7 +518,7 @@ impl Trickplay {
             _ => return Err(ApiError::NotFound(format!("file not found: {}", req.path))),
         };
         let (key, size) = (&file.key, file.len);
-        self.readable(key)?;
+        self.readable(path, key)?;
         let media = match self.prober.probe_found(&file, Waits::Background).await {
             Ok(media) => media,
             Err(err) if err.is::<Unread>() => return Err(self.unread(key, err)),
@@ -547,7 +547,7 @@ impl Trickplay {
         }
         let _slot = self.limiter.take(&file.drive).await.map_err(|e| ApiError::Internal(e.into()))?;
         // The run this one waited for may have met a read error.
-        self.readable(key)?;
+        self.readable(path, key)?;
 
         let caps = &self.ff.caps;
         let codec = video.decode_key();
@@ -1768,8 +1768,10 @@ mod tests {
         std::fs::write(dir.path().join("readable"), b"").unwrap();
         makes(dir.path(), 2..5);
         // Not read again at once, however often it is asked for.
+        // The answer is the first one's meanwhile: it is the file that can't be
+        // read, not the transcoder that fails.
         for _ in 0..3 {
-            assert!(matches!(trickplay.generate(&req).await, Err(ApiError::Internal(_))));
+            assert_eq!(trickplay.generate(&req).await.unwrap_err().code(), "unread");
             assert_eq!(left(&trickplay), ["0.jpg", "1.jpg", "2.jpg"]);
         }
         later().await;
@@ -1811,7 +1813,7 @@ mod tests {
             std::fs::remove_file(&drops).unwrap();
             std::fs::rename(&away, &movie).unwrap();
             assert_eq!(file_key(&movie).unwrap(), key);
-            assert!(matches!(trickplay.generate(&req).await, Err(ApiError::Internal(_))), "{failing}");
+            assert_eq!(trickplay.generate(&req).await.unwrap_err().code(), "unread", "{failing}");
             assert!(trickplay.prober.probe(&movie).await.is_err(), "{failing}");
             // No set was cut short: none is kept for it sooner.
             assert_eq!(trickplay.read_errors.lock()[&key].count, 0);

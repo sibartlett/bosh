@@ -462,7 +462,7 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
     the only one. `count` stays the whole file's, more than `sheets` hold: a
     time with no sheet has no thumbnail, rather than the last one's. With no
     sheet at all, the answer stays `unread`.
-  - For 10 minutes, a file that couldn't be read answers `internal` without
+  - For 10 minutes, a file that couldn't be read answers `unread` without
     being read again, however often it is asked for. It is probed again for
     the next try, as its length may be wrong too.
   - The tries are counted for each file until a set of it is kept, and
