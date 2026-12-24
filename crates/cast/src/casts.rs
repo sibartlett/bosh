@@ -29,7 +29,7 @@ use crate::devices::{Found, Protocol};
 use crate::googlecast::player::Launched;
 use crate::player::{Connected, Ended, Event, Failure, Media, Player, State as Playing, Subtitle};
 use crate::profiles::{self, Model};
-use crate::{CastError, Caster, Casting, KNOWN_AT_MOST, menu, store};
+use crate::{CastError, Caster, Casting, KNOWN_AT_MOST, State, menu, store};
 use playback::subtitled::{self, Named};
 
 /// How long a cast may take to start, all its tries together: past it, it
@@ -232,8 +232,6 @@ enum Tried {
     Lost,
     /// A newer cast to the device took its place.
     Superseded,
-    /// Casting was turned off.
-    Off,
     /// It wants pairing (again).
     Pairing,
     /// No session started.
@@ -291,16 +289,7 @@ impl Casting {
         if theirs().next().is_none() {
             return false;
         }
-        // What plays first, so it's stopped before its change is over, not
-        // told that its change failed.
-        for live in state.sessions.values() {
-            if live.device.key() == key && live.caster.profile == profile {
-                live.stop.cancel();
-            }
-        }
-        for asked in theirs() {
-            asked.given_up.cancel();
-        }
+        give_up(&state, key, profile, |_, _| true);
         true
     }
 
@@ -308,17 +297,7 @@ impl Casting {
     /// another now: the channel the profile had asked for there before the
     /// move, numbered `moved`, stops, or is given up.
     pub(crate) fn moved_away(&self, key: &str, profile: Uuid, moved: u64) {
-        let state = self.state();
-        for live in state.sessions.values().filter(|live| live.channel.is_some() && live.asked < moved) {
-            if live.device.key() == key && live.caster.profile == profile {
-                live.stop.cancel();
-            }
-        }
-        for (_, asked) in state.asked_for.iter().filter(|(id, asked)| asked.channel && **id < moved) {
-            if asked.key == key && asked.profile == profile {
-                asked.given_up.cancel();
-            }
-        }
+        give_up(&self.state(), key, profile, |asked, channel| channel && asked < moved);
     }
 
     /// Whether a newer cast than `cast_id` is starting on the device, but
@@ -344,48 +323,39 @@ impl Casting {
         let left_open = player.stop_stream().await.map(|session| Launched::Loaded(session.to_owned()));
         player.leave();
         let Some(launched) = left_open else { return };
-        let (casting, address) = (self.clone(), device.address);
+        let (casting, device) = (self.clone(), device.clone());
         tokio::spawn(async move {
             let mut settle = tokio::time::interval(SETTLE_EVERY);
-            while casting.newer_starting(&key, cast_id) {
+            // Also one stopped already: it leaves the player to this.
+            while casting.state().pending.contains_key(&key) {
                 settle.tick().await;
             }
+            casting.close_left_open(&device, launched, cast_id, true);
+        });
+    }
+
+    /// Closes Google's player, however long it takes to open, where the cast
+    /// `cast_id`, which didn't play, left it open on `device`, unless a cast
+    /// plays there or a newer one comes. One that was `given_up` closes it
+    /// though an older cast played there, whose place its stream may have
+    /// taken; and also where it had only asked for the player, which opens
+    /// to stay empty.
+    pub(crate) fn close_left_open(&self, device: &Found, launched: Launched, cast_id: u64, given_up: bool) {
+        let loaded = matches!(launched, Launched::Loaded(_));
+        if !loaded && !given_up {
+            return;
+        }
+        let (casting, key, address) = (self.clone(), device.key(), device.address);
+        tokio::spawn(async move {
             let free = || {
                 let state = casting.state();
-                !state.playing.get(&key).is_some_and(|(id, _)| *id != cast_id) && !state.pending.contains_key(&key)
+                let plays = state.playing.get(&key).is_some_and(|(id, _)| !(given_up && loaded) || *id > cast_id);
+                !plays && !state.pending.contains_key(&key)
             };
             if free() {
                 crate::googlecast::player::close(address, &launched, free).await;
             }
         });
-    }
-
-    /// Closes Google's player where the cast `cast_id`, which didn't play,
-    /// left it open on `device`, unless a cast plays there or a newer one
-    /// comes. One that was `given_up` closes it though an older cast played
-    /// there, whose place its stream may have taken; and also where it had
-    /// only asked for the player, which opens to stay empty.
-    pub(crate) async fn close_left_open(
-        &self,
-        device: &Found,
-        launched: &Mutex<Launched>,
-        cast_id: u64,
-        given_up: bool,
-    ) {
-        let launched = launched.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let loaded = matches!(launched, Launched::Loaded(_));
-        if !loaded && !given_up {
-            return;
-        }
-        let key = device.key();
-        let free = || {
-            let state = self.state();
-            let plays = state.playing.get(&key).is_some_and(|(id, _)| !(given_up && loaded) || *id > cast_id);
-            !plays && !state.pending.contains_key(&key)
-        };
-        if free() {
-            crate::googlecast::player::close(device.address, &launched, free).await;
-        }
     }
 
     async fn cast_here(&self, caster: Caster, cast: Cast, asked: &Noted) -> Result<Started, CastError> {
@@ -459,7 +429,8 @@ impl Casting {
         let (commands, receiver) = mpsc::channel(COMMANDS_AT_MOST);
         let stop = CancellationToken::new();
         let mut stopping = None;
-        let (tried, off, given_up) = {
+        let (off, given_up);
+        let tried = {
             let mut state = self.state();
             if state.pending.get(&key).is_some_and(|(id, _)| *id == cast_id) {
                 state.pending.remove(&key);
@@ -467,13 +438,13 @@ impl Casting {
             if state.starting.get(&key).is_some_and(|(id, _)| *id == cast_id) {
                 state.starting.remove(&key);
             }
-            let off = state.casting != Some(true) || state.turned_off != turned_off;
-            let given_up = off || asked.given_up.is_cancelled();
+            off = state.casting != Some(true) || state.turned_off != turned_off;
+            given_up = off || asked.given_up.is_cancelled();
             match tried {
                 Ok(loaded) if given_up => {
                     stopping = Some(loaded.player);
                     menu::changed(&state, &key);
-                    (Err(if off { Tried::Off } else { Tried::Superseded }), off, true)
+                    Err(Tried::Superseded)
                 }
                 Ok(loaded) => {
                     // It plays: Stop is its follower's from here.
@@ -505,11 +476,11 @@ impl Casting {
                             channel: None,
                         },
                     );
-                    (Ok(loaded), false, false)
+                    Ok(loaded)
                 }
                 Err(tried) => {
                     menu::changed(&state, &key);
-                    (Err(tried), off, given_up)
+                    Err(tried)
                 }
             }
         };
@@ -524,7 +495,8 @@ impl Casting {
             }
         }
         if given_up || matches!(tried, Err(Tried::Refused | Tried::Failed)) {
-            self.close_left_open(&device, &launched, cast_id, given_up).await;
+            let launched = launched.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            self.close_left_open(&device, launched, cast_id, given_up);
         }
         let Loaded { player, events, played, left_out } = match tried {
             Ok(loaded) => loaded,
@@ -535,7 +507,7 @@ impl Casting {
             }
             Err(Tried::Pairing) => return Err(CastError::pairing_needed(&device)),
             Err(Tried::Error(err)) => return Err(err),
-            Err(Tried::Refused | Tried::Failed | Tried::Lost | Tried::Off) => {
+            Err(Tried::Refused | Tried::Failed | Tried::Lost) => {
                 return Err(CastError::Failed("casting.failed.didntPlay"));
             }
         };
@@ -815,8 +787,8 @@ impl Casting {
     /// Ends the cast playing on the device of `key`, a film's session or a
     /// channel's viewer, where that makes room for a new one that reached
     /// `limit`: its session is among those of the caster's `holding` it, or
-    /// is another profile's that converts there ([`Self::frees`]), as a cast
-    /// takes the device over from whoever cast to it. Whether it did.
+    /// is another profile's that converts there, as a cast takes the device
+    /// over from whoever cast to it. Whether it did.
     pub(crate) async fn make_room(&self, key: &str, limit: Limit, holding: &[Uuid]) -> bool {
         let old = {
             let state = self.state();
@@ -826,7 +798,9 @@ impl Casting {
         };
         let Some((session, profile, position_ms, channel, stop)) = old else { return false };
         let tuning = self.inner.tuning.get();
-        if !(holding.contains(&session) || self.frees(limit, session)) || channel && tuning.is_none() {
+        if !(holding.contains(&session) || self.inner.playback.frees_a_conversion(session, limit))
+            || channel && tuning.is_none()
+        {
             return false;
         }
         // The device stops what it played: should the new cast not play, no
@@ -844,25 +818,23 @@ impl Casting {
         }
         true
     }
+}
 
-    /// Whether ending the playback `session` leaves the server room for
-    /// another conversion, where a cast reached `limit`, one of the
-    /// server's: nothing is ended that wouldn't let the cast play.
-    fn frees(&self, limit: Limit, session: Uuid) -> bool {
-        if !matches!(limit, Limit::Conversions | Limit::VideoConversions) {
-            return false;
+/// Gives up what `profile` has on the device of `key`, playing or still
+/// asked for: the casts that `which` takes, by their number as they were
+/// asked for and whether they're a channel's.
+fn give_up(state: &State, key: &str, profile: Uuid, which: impl Fn(u64, bool) -> bool) {
+    // What plays first, so it's stopped before its change is over, not told
+    // that its change failed.
+    for live in state.sessions.values() {
+        if live.device.key() == key && live.caster.profile == profile && which(live.asked, live.channel.is_some()) {
+            live.stop.cancel();
         }
-        let Some((streams, videos)) = self.inner.playback.conversion_limits() else { return false };
-        let live = self.inner.playback.live();
-        let ends = |converts: fn(Method) -> bool| live.iter().any(|p| p.id == session && converts(p.method));
-        let others =
-            |converts: fn(Method) -> bool| live.iter().filter(|p| p.id != session && converts(p.method)).count();
-        // Past the streams' limit, whether the cast converts video isn't
-        // known: there's room for it either way.
-        ends(Method::is_stream)
-            && (limit == Limit::Conversions || ends(Method::converts_video))
-            && others(Method::is_stream) < streams
-            && others(Method::converts_video) < videos
+    }
+    for (id, asked) in &state.asked_for {
+        if asked.key == key && asked.profile == profile && which(*id, asked.channel) {
+            asked.given_up.cancel();
+        }
     }
 }
 

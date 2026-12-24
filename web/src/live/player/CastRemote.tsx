@@ -214,8 +214,8 @@ export default function CastRemote(props: {
   const ready = listed || waited;
   /** Watch here, pressed before then, goes on. */
   const onReady = useRef<(() => void) | null>(null);
-  // Counts the times it then stayed all the same: the remote does as it would have.
-  const [stayed, setStayed] = useState(0);
+  // It then stayed all the same: the remote does as it would have.
+  const [stayed, setStayed] = useState(false);
   useEffect(() => {
     if (!ready) return;
     // Watch here, pressed before then: nothing is cast unless it stays.
@@ -234,7 +234,7 @@ export default function CastRemote(props: {
     }
     let cancelled = false;
     // Watch here has just said why it stays, which is heard first.
-    const whySaid = stayed > 0 && phaseRef.current.kind === "listing";
+    const whySaid = stayed && phaseRef.current.kind === "listing";
     setPhase({ kind: "starting", name: label || null });
     const replaces = attempt.n === 0 ? (props.opened?.replaces ?? null) : null;
     const moving = attempt.n === 0 && !!(replaces || leaving.current.length);
@@ -427,12 +427,8 @@ export default function CastRemote(props: {
     setNotice(null);
     if (uncast) await new Promise<void>((resolve) => (onReady.current = resolve));
     // Those it leaves first: the remote is this device's, should one of them play on.
-    let left = false;
     const failed = await stopLeaving()
-      .then(() => {
-        left = true;
-        return uncast && playsOther(on) ? undefined : stopDevice();
-      })
+      .then(() => (uncast && playsOther(on) ? undefined : stopDevice()))
       .then(
         () => null,
         (error: Error) => error,
@@ -440,7 +436,7 @@ export default function CastRemote(props: {
     stopping.current = false;
     const waiting = unshown.current;
     unshown.current = null;
-    if (!failed || (left && (nothingToStop(failed) || waiting?.answer.kind === "stopped"))) {
+    if (!failed || (!leaving.current.length && (nothingToStop(failed) || waiting?.answer.kind === "stopped"))) {
       stopped.current = true;
       if (waiting) stopAgain(waiting.answer);
       if (mounted.current) next();
@@ -454,7 +450,7 @@ export default function CastRemote(props: {
       return;
     }
     waiting?.show();
-    if (uncast) setStayed((n) => n + 1);
+    if (uncast) setStayed(true);
     tellWhy(failed.message);
     // The panel that asked is over what's said: it closes, as once a device is chosen there.
     if (document.activeElement?.closest(".lv-castpanel")) giveBack([castButton.current], { preventScroll: true });

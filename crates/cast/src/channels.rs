@@ -12,10 +12,10 @@
 //! connection taken over, its channel off air, the device lost, an
 //! administrator's Stop) tells its caster why ([`ChannelStopped`]).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use live::Seeing;
@@ -329,7 +329,8 @@ impl Casting {
             .await
             .map_err(|err| ChannelError::Tune(TuneError::Live(err)))?
             .ok_or(CastError::NotFound)?;
-        let cast = ChannelCast { device: key.to_owned(), channel: next, take_over, replaces: None, moves_from: Vec::new() };
+        let cast =
+            ChannelCast { device: key.to_owned(), channel: next, take_over, replaces: None, moves_from: Vec::new() };
         self.cast_asked(who, cast, asked).await
     }
 
@@ -369,7 +370,7 @@ impl Casting {
         // ones this one takes the place of: the session it replaces and a
         // film cast to this device. Over the limit, the same channel cast
         // to another device counts as moving here: it stops once this plays.
-        let (same_channel, on_device): (HashSet<Uuid>, HashSet<Uuid>) = {
+        let (same_channel, on_device): (HashMap<Uuid, String>, HashSet<Uuid>) = {
             let state = self.state();
             let mine = state.sessions.iter().filter(|(_, live)| live.caster.profile == caster.profile);
             (
@@ -377,7 +378,7 @@ impl Casting {
                     .filter(|(_, live)| {
                         live.device.key() != key && live.channel.as_ref().is_some_and(|c| c.id == row.id)
                     })
-                    .map(|(s, _)| *s)
+                    .map(|(s, live)| (*s, live.device.key()))
                     .collect(),
                 mine.filter(|(_, live)| live.device.key() == key).map(|(s, _)| *s).collect(),
             )
@@ -393,16 +394,16 @@ impl Casting {
                 .iter()
                 .filter(|p| p.profile == caster.profile && !on_device.contains(&p.id))
                 .count();
-        let moving = live.iter().filter(|s| counted(s) && same_channel.contains(s)).count();
+        let moving = live.iter().filter(|s| counted(s) && same_channel.contains_key(s)).count();
         let moved_from = if streams < limit.streams {
             HashSet::new()
         } else if streams - moving < limit.streams {
-            // As many as it takes to be within the limit, no more.
-            same_channel
-                .into_iter()
-                .filter(|s| counted(s) && live.contains(s))
-                .take(streams + 1 - limit.streams)
-                .collect()
+            // As many as it takes to be within the limit, no more; first
+            // those on the devices it moves from, which stop all the same.
+            let mut same_channel: Vec<_> =
+                same_channel.into_iter().filter(|(s, _)| counted(s) && live.contains(s)).collect();
+            same_channel.sort_by_key(|(_, device)| !cast.moves_from.contains(device));
+            same_channel.into_iter().map(|(s, _)| s).take(streams + 1 - limit.streams).collect()
         } else {
             return Err(CastError::Failed("casting.failed.streamsInUse").into());
         };
@@ -528,6 +529,7 @@ impl Casting {
         let (commands, receiver) = mpsc::channel(COMMANDS_AT_MOST);
         let stop = CancellationToken::new();
         let mut stopping = None;
+        let given_up;
         let loaded = {
             let mut state = self.state();
             if state.pending.get(&key).is_some_and(|(id, _)| *id == cast_id) {
@@ -544,6 +546,7 @@ impl Casting {
             } else {
                 asked.given_up.is_cancelled().then_some(CastError::Stopped)
             };
+            given_up = ended.is_some();
             let loaded = match (loaded, ended) {
                 (Ok((player, _)), Some(why)) => {
                     stopping = Some(player);
@@ -591,7 +594,8 @@ impl Casting {
             Ok(loaded) => loaded,
             Err(err) => {
                 let _ = tuning.leave(caster.profile, session, true);
-                self.close_left_open(&device, &launched, cast_id, asked.given_up.is_cancelled()).await;
+                let launched = launched.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                self.close_left_open(&device, launched, cast_id, given_up);
                 return Err(match err {
                     Some(err) => err.into(),
                     None => CastError::Superseded.into(),
@@ -601,9 +605,6 @@ impl Casting {
         // What this takes the place of goes, now that it plays.
         if let Some(old) = replaces {
             tuning.replaced(caster.profile, old);
-        }
-        for from in cast.moves_from.iter().filter(|from| **from != key) {
-            self.moved_away(from, caster.profile, asked.id);
         }
         if !moved_from.is_empty() {
             // Its caster is told it moved, as a connection taken over by
@@ -622,6 +623,9 @@ impl Casting {
                     state.moved.insert(*session, moved.clone());
                 }
             }
+        }
+        for from in cast.moves_from.iter().filter(|from| **from != key) {
+            self.moved_away(from, caster.profile, asked.id);
         }
         tracing::info!("a channel is cast to a device ({:?})", device.protocol);
         let following = ChannelFollowing {

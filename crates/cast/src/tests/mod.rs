@@ -229,6 +229,12 @@ impl Setup {
         limits.set(SAM.profile, limited).await.unwrap();
     }
 
+    /// Has the server convert `videos` videos at once, whatever the computer.
+    async fn video_conversions_at_most(&self, videos: u32) {
+        let settings = playback::Settings { video_conversions: Some(videos), ..playback::Settings::default() };
+        self.playback.set_settings(settings).await.unwrap();
+    }
+
     async fn resume_point(&self) -> Option<i64> {
         self.catalog.progress(SAM.profile, self.work, "").await.unwrap().map(|p| p.position)
     }
@@ -466,8 +472,7 @@ async fn a_second_try_after_the_first_made_room_is_the_same_play_too() {
 /// converting `videos` videos at once: one play in History, carried on.
 async fn cast_again_is_the_same_play(videos: u32) {
     let s = setup().await;
-    let settings = playback::Settings { video_conversions: Some(videos), ..playback::Settings::default() };
-    s.playback.set_settings(settings).await.unwrap();
+    s.video_conversions_at_most(videos).await;
     casts_again_are_the_same_play(s, "Chromecast", 0).await;
 }
 
@@ -1549,8 +1554,8 @@ fn play(work: Uuid) -> Command {
 }
 
 /// The device menu's command, from `caster`.
-async fn sends(s: &Setup, device: &Found, caster: Caster, command: Command) -> Result<(), TargetError> {
-    let casting = Arc::downgrade(&s.casting.inner);
+async fn sends(casting: &Casting, device: &Found, caster: Caster, command: Command) -> Result<(), TargetError> {
+    let casting = Arc::downgrade(&casting.inner);
     let target = crate::menu::CastTarget { casting, key: device.key(), found: device.clone() };
     target.send(command, who(caster)).await
 }
@@ -1575,16 +1580,16 @@ async fn stop_while_the_device_starts_a_film_gives_the_cast_up_and_closes_its_pl
     knobs.silent.store(true, Ordering::SeqCst);
     let (got, ()) = tokio::join!(s.casting.cast(SAM, s.cast(&tv)), async {
         next(&mut sent, "LOAD").await;
-        sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+        sends(&s.casting, &tv, SAM, Command::Stop).await.unwrap();
         // Pressed again before it has gone: the same.
-        sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+        sends(&s.casting, &tv, SAM, Command::Stop).await.unwrap();
     });
     assert!(matches!(got, Err(CastError::Stopped)), "{got:?}");
     closed(&mut sent).await;
     nothing_left(&s).await;
     assert_eq!(s.resume_point().await, Some(2_520_000));
     // Nothing is left to stop, and the device casts again.
-    let refused = sends(&s, &tv, SAM, Command::Stop).await;
+    let refused = sends(&s.casting, &tv, SAM, Command::Stop).await;
     assert!(matches!(refused, Err(TargetError::Said(Refusal::NotNow, _))), "{refused:?}");
     knobs.silent.store(false, Ordering::SeqCst);
     s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
@@ -1600,7 +1605,7 @@ async fn stop_before_a_film_reaches_its_device_gives_it_up_and_the_device_never_
     s.sees(vec![tv.clone()]);
     let (got, _asked) = tokio::join!(s.casting.cast(SAM, s.cast(&tv)), async {
         let asked = setup_api.accept().await.unwrap();
-        sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+        sends(&s.casting, &tv, SAM, Command::Stop).await.unwrap();
         asked
     });
     assert!(matches!(got, Err(CastError::Stopped)), "{got:?}");
@@ -1618,7 +1623,7 @@ async fn stop_gives_up_a_film_starting_on_an_airplay_device() {
     let gives_up = async {
         tokio::join!(s.casting.cast(SAM, s.cast(&tv)), async {
             let connected = device.accept().await.unwrap();
-            sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+            sends(&s.casting, &tv, SAM, Command::Stop).await.unwrap();
             connected
         })
     };
@@ -1636,10 +1641,10 @@ async fn a_film_sent_by_a_remote_that_left_and_then_stopped_is_no_problem_of_the
     s.sees(vec![tv.clone()]);
     knobs.silent.store(true, Ordering::SeqCst);
     tokio::select! {
-        _ = sends(&s, &tv, SAM, play(s.work)) => panic!("the device never answers"),
+        _ = sends(&s.casting, &tv, SAM, play(s.work)) => panic!("the device never answers"),
         _ = next(&mut sent, "LOAD") => {}
     }
-    sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+    sends(&s.casting, &tv, SAM, Command::Stop).await.unwrap();
     closed(&mut sent).await;
     nothing_left(&s).await;
     assert_eq!(s.casting.target_state(&tv.key(), Some(SAM.profile)).problem, None);
@@ -1656,7 +1661,7 @@ async fn stop_never_gives_up_a_film_another_profile_is_starting() {
         _ = s.casting.cast(FRIEND, s.cast(&tv)) => panic!("the device never answers"),
         () = async {
             next(&mut sent, "LOAD").await;
-            let refused = sends(&s, &tv, SAM, Command::Stop).await;
+            let refused = sends(&s.casting, &tv, SAM, Command::Stop).await;
             assert!(matches!(refused, Err(TargetError::Said(Refusal::NotNow, _))), "{refused:?}");
         } => {}
     }
@@ -1679,9 +1684,9 @@ async fn stop_of_a_film_starting_leaves_what_another_profile_plays_on_the_device
     s.clock.advance(crate::ASK_SETUP_AGAIN);
     let (got, _asked) = tokio::join!(s.casting.cast(SAM, s.cast(&tv)), async {
         let asked = setup_api.accept().await.unwrap();
-        sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+        sends(&s.casting, &tv, SAM, Command::Stop).await.unwrap();
         // Pressed again before it has gone: not a Stop of theirs.
-        sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+        sends(&s.casting, &tv, SAM, Command::Stop).await.unwrap();
         asked
     });
     assert!(matches!(got, Err(CastError::Stopped)), "{got:?}");
@@ -1704,7 +1709,7 @@ async fn stopping_a_film_leaves_the_player_to_another_profiles_cast_loading_ther
         _ = s.casting.cast(FRIEND, s.cast(&tv)) => panic!("the device never answers"),
         () = async {
             next(&mut sent, "LOAD").await;
-            sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+            sends(&s.casting, &tv, SAM, Command::Stop).await.unwrap();
             s.casts_become(0).await;
         } => {}
     }
@@ -1721,25 +1726,22 @@ async fn a_film_stopped_while_another_cast_starts_there_stops_at_once_and_its_pl
     s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
     next(&mut sent, "LOAD").await;
     // Another's, which hasn't reached the device: a channel being tuned.
-    s.casting.state().pending.insert(tv.key(), (u64::MAX, CancellationToken::new()));
-    sends(&s, &tv, SAM, Command::Stop).await.unwrap();
+    let starting = CancellationToken::new();
+    s.casting.state().pending.insert(tv.key(), (u64::MAX, starting.clone()));
+    sends(&s.casting, &tv, SAM, Command::Stop).await.unwrap();
     assert_eq!(next(&mut sent, "STOP").await.0, "web-5", "the stream stops, not the player");
     s.casts_become(0).await;
+    // Stopped as well, before it reached the player.
+    starting.cancel();
     never_closed(&mut sent);
     s.casting.state().pending.clear();
     closed(&mut sent).await;
 }
 
-/// A server that converts one video at a time, as on a small computer.
-async fn one_conversion(s: &Setup) {
-    let settings = playback::Settings { video_conversions: Some(1), ..playback::Settings::default() };
-    s.playback.set_settings(settings).await.unwrap();
-}
-
 #[tokio::test]
 async fn another_profiles_cast_takes_the_device_over_though_the_one_there_holds_the_only_conversion() {
     let s = setup().await;
-    one_conversion(&s).await;
+    s.video_conversions_at_most(1).await;
     let (address, mut sent, _say, _) = fake_device().await;
     let tv = cast_device(address, "Chromecast");
     s.sees(vec![tv.clone()]);
@@ -1758,7 +1760,7 @@ async fn another_profiles_cast_takes_the_device_over_though_the_one_there_holds_
 #[tokio::test]
 async fn a_cast_takes_no_conversion_from_what_plays_anywhere_else() {
     let s = setup().await;
-    one_conversion(&s).await;
+    s.video_conversions_at_most(1).await;
     let (address, mut sent, _say, _) = fake_device().await;
     let tv = cast_device(address, "Chromecast");
     let (address, mut other_sent, _say, other_knobs) = fake_device().await;
@@ -1785,7 +1787,7 @@ async fn a_cast_takes_no_conversion_from_what_plays_anywhere_else() {
 #[tokio::test]
 async fn a_cast_that_made_room_and_then_doesnt_play_leaves_nothing_playing() {
     let s = setup().await;
-    one_conversion(&s).await;
+    s.video_conversions_at_most(1).await;
     let (address, mut sent, _say, knobs) = fake_device().await;
     let tv = cast_device(address, "Chromecast");
     s.sees(vec![tv.clone()]);
