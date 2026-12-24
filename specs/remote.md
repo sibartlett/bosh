@@ -262,9 +262,11 @@ says.
   check from away comes before both, while [its result is
   kept](#through-a-proxy-bosh-doesnt-trust): Settings and the check name
   the same one.
-- **Docker's gateway**: when the server runs in a container and the address
-  suggested is its own default gateway, read from the kernel's routing
-  tables, the suggestion says so (`gateway`). Docker can pass on other
+- **Docker's gateway**: when the server runs in a container's bridge
+  network and the address suggested is its own default gateway, read from
+  the kernel's routing tables, or Docker Desktop's 192.168.65.1, the
+  suggestion says so (`gateway`). On the host's or the home's network, the
+  default gateway is the home's router, where a proxy may run. Docker can pass on other
   connections from that address as well as the proxy's, so Settings has no
   button to trust it, and links to
   [the guide](https://bosh.media/docs/managing-your-server/away-from-home/#trust-the-proxy).
@@ -476,7 +478,8 @@ home from one away, so the check doesn't run and can't pass.
   phone that does.
 - **A pass kept from before** this was built doesn't say how its phone
   arrived. While an unnamed proxy is noticed, it's shown as proving
-  nothing, and trusting that proxy drops it for good.
+  nothing, and trusting any proxy noticed since (the last eight are kept)
+  drops it for good.
 - **Outside taken for home** is a different failure: that request carries
   no forwarded header and comes from an address at home, such as Docker
   Desktop's. There's no proxy to trust, so its fix is where the proxy runs.
@@ -547,7 +550,8 @@ the home's, came the long way.
   tell either: the check says so, neither passed nor failed, and the result
   ends as [the phone's](#through-a-trusted-proxy-that-sends-no-address)
   does. Settings opened through that proxy may still run it, though the
-  browser may be away, so no address is learned from it as the home's.
+  browser may be away, so no address is learned from it as the home's, and
+  one that can't open the name hasn't failed.
   A browser away from home is told to run it from
   home; one that can't open the name at home fails with the same fixes as
   the long way.

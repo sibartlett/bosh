@@ -169,7 +169,8 @@ For any proxy, verify that it replaces incoming `X-Forwarded-For` headers
 and that the suggested address belongs to it. Never trust a whole network.
 
 If Bosh runs in Docker and the proxy runs on the host, Bosh may suggest
-Docker’s gateway instead, often `172.17.0.1` or `172.18.0.1`. Other
+Docker’s gateway instead, often `172.17.0.1` or `172.18.0.1`, or
+`192.168.65.1` with Docker Desktop. Other
 connections can arrive from that address too, so Bosh doesn’t offer to
 trust it. Add it yourself only if Bosh’s port is published on `127.0.0.1`
 alone and you trust the other software on the host.

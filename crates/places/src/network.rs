@@ -65,9 +65,10 @@ pub struct Home {
     /// and virtual machines (`docker0`, `br-…`, `virbr0`), which hold no
     /// one's home, so naming a proxy there isn't refused as the home's.
     pub bridges: Vec<Subnet>,
-    /// In a container, its default gateways. Connections from other
-    /// computers and the host's own software can come from there too, as
-    /// a published port's do, so a proxy seen at one isn't told from them.
+    /// In a container's bridge network, where a published port's
+    /// connections can come from: its default gateways, and Docker
+    /// Desktop's. Other computers' and the host's own software's come from
+    /// there too, so a proxy seen at one isn't told from them.
     pub gateways: Vec<IpAddr>,
 }
 
@@ -99,9 +100,7 @@ impl Home {
             None
         };
         let mut home = Self::of(&interfaces, &on_link_routes(), container);
-        if container.is_some() {
-            home.gateways = default_gateways();
-        }
+        home.gateways = passed_on_from(home.bridged, container, default_gateways);
         home
     }
 
@@ -156,6 +155,10 @@ struct Seen {
     tunnel: bool,
 }
 
+/// Where Docker Desktop's published ports pass connections on from, unless
+/// its network was changed in its settings.
+const DOCKER_DESKTOP: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 65, 1));
+
 /// What the server runs in, when it's a container.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Container {
@@ -202,6 +205,20 @@ fn on_link_routes() -> Vec<OnLink> {
     } else {
         Vec::new()
     }
+}
+
+/// Where a published port's connections come from, in a `container`'s
+/// bridge network, whose `defaults` are its default gateways. Elsewhere, on
+/// the host's own network say, a default gateway is the home's router.
+fn passed_on_from(bridged: bool, container: Option<Container>, defaults: impl Fn() -> Vec<IpAddr>) -> Vec<IpAddr> {
+    if !bridged {
+        return Vec::new();
+    }
+    let mut from = defaults();
+    if container == Some(Container::Docker) {
+        from.push(DOCKER_DESKTOP);
+    }
+    from
 }
 
 /// This computer's default gateways: Linux's, from its routing tables; none
@@ -591,6 +608,16 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
         assert_eq!(on("2001:db8:1::10"), Some(128), "the server's own, which no address is narrower than");
         assert_eq!(on("fe80::"), Some(64), "kept, though no address takes it");
         assert_eq!(on_link_v6("garbage\n\n"), Vec::new());
+    }
+
+    #[test]
+    fn a_published_ports_connections_come_from_the_gateways_of_a_bridge_network_alone() {
+        let defaults = || vec!["172.17.0.1".parse().unwrap()];
+        let from = |bridged, container| passed_on_from(bridged, container, defaults);
+        assert_eq!(from(true, Some(Container::Docker)), [defaults(), vec![DOCKER_DESKTOP]].concat());
+        assert_eq!(from(true, Some(Container::Podman)), defaults());
+        // On the host's network or the home's, it's the router, where a proxy may run.
+        assert!(from(false, Some(Container::Docker)).is_empty() && from(false, None).is_empty());
     }
 
     #[test]

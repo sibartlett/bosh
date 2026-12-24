@@ -150,9 +150,10 @@ keep live updates and remote control working.
    trusting nginx.
 2. As the owner, open **Settings → Network → Reverse proxies** at
    the HTTPS address. [Verify the proxy](/docs/managing-your-server/away-from-home/#trust-the-proxy)
-   before choosing **Trust 127.0.0.1**. If Docker’s gateway appears,
-   trust it only if Bosh is published on loopback alone and you trust
-   the software on the host.
+   before choosing **Trust 127.0.0.1**. If Docker’s gateway appears, it
+   has no Trust button. Enter it under **Add an address or network** only
+   if Bosh is published on loopback alone and you trust the software on
+   the host.
 3. Check that Bosh shows your device’s address through nginx.
    [Set Bosh’s address](/docs/managing-your-server/away-from-home/#set-boshs-address)
    using **A reverse proxy with a domain**. Enter the name without
