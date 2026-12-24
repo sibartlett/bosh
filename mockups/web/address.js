@@ -42,6 +42,7 @@
     ["away-proxy-internet", "From away: the proxy is on the internet"],
     ["away-proxy-admin", "From away: a proxy to trust, for another administrator"],
     ["away-proxy-file", "From away: a proxy to trust, the list set in bosh.toml"],
+    ["away-proxy-silent", "From away: a trusted proxy didn’t say where the phone is"],
     ["home-running", "From home: checking"],
     ["home-long", "From home: the long way, through the internet"],
     ["home-proxy", "From home: through a proxy Bosh doesn’t trust"],
@@ -91,10 +92,11 @@
         ? "lan"
         : "proxy";
   const set = !["home", "choose-proxy", "choose-tailscale"].includes(scene);
-  // The scenes with a proxy Bosh doesn't trust: its address, and what Reverse proxies then shows.
+  // The scenes with a proxy in the way: its address, and what Reverse proxies then shows. direct: this
+  // browser is on the home network, not behind the proxy.
   const PROXY = {
     "away-proxy-first": { seen: "127.0.0.1" },
-    "away-proxy-other": { seen: "192.168.1.2" },
+    "away-proxy-other": { seen: "192.168.1.2", direct: true },
     "away-proxy": { seen: "127.0.0.1" },
     "away-proxy-trusted": { seen: "127.0.0.1", list: [["127.0.0.1", "just now"]] },
     "away-proxy-old": { seen: "127.0.0.1" },
@@ -102,6 +104,7 @@
     "away-proxy-internet": { seen: "203.0.113.80" },
     "away-proxy-admin": { seen: "127.0.0.1", as: "admin" },
     "away-proxy-file": { seen: "127.0.0.1", as: "file" },
+    "away-proxy-silent": { seen: "127.0.0.1", list: [["127.0.0.1", "just now"]], direct: true },
     "home-proxy": { seen: "127.0.0.1" },
     "environment-proxy": { seen: "127.0.0.1", as: "env" },
     "lan-proxy": { seen: "127.0.0.1" },
@@ -113,13 +116,15 @@
     name: set ? NAMES[wayOf] : "",
     saved: false,
     // The check from away: none, waiting (the code shown), running, noshow, pass, or fail with a reason.
-    // proxy: the phone came through one Bosh doesn't trust; old: a pass from before Bosh told those apart.
+    // proxy: the phone came through one Bosh doesn't trust; old: a pass from before Bosh told those apart;
+    // silent: it came through a trusted proxy that didn't say where from.
     away: scene.startsWith("away-")
       ? ({
           "away-proxy-first": "none",
           "away-proxy-other": "none",
           "away-proxy-trusted": "waiting",
           "away-proxy-old": "old",
+          "away-proxy-silent": "silent",
         }[scene] ?? (scene.startsWith("away-proxy") ? "proxy" : scene.slice(5)))
       : [
             "pass",
@@ -152,7 +157,7 @@
     // Only the owner sets or changes the address, unless the server's environment sets it; other administrators
     // read it and run the checks.
     owner: !["admin", "away-proxy-admin"].includes(scene) && !scene.startsWith("environment"),
-    // The proxy the phone came through, when Bosh doesn't trust it.
+    // The proxy the phone came through, when Bosh doesn't trust it or it didn't say where the phone is.
     proxy: scene === "away-proxy-other" ? "" : (PROXY[scene]?.seen ?? ""),
     // The mockup's phone comes another way than the proxy Bosh noticed.
     direct: scene === "away-proxy-other",
@@ -162,17 +167,15 @@
     trusted: scene === "away-proxy-trusted" ? "127.0.0.1" : "",
   };
   if (PROXY[scene]) {
-    const { seen, list = [], as = "list" } = PROXY[scene];
+    const { seen, list = [], as = "list", direct = false } = PROXY[scene];
     // One on the internet is never suggested: anyone there can send the headers.
     const nearby = !window.boshProxies.onInternet(seen);
     window.boshProxies.follow({
       scene: as,
       list: list.map((e) => [...e]),
-      seen: nearby ? seen : "",
+      seen: nearby && AD.away !== "silent" ? seen : "",
       you:
-        nearby && scene !== "away-proxy-other"
-          ? { peer: "127.0.0.1", forwarded: "192.168.1.20" }
-          : { peer: "192.168.1.20", forwarded: "" },
+        nearby && !direct ? { peer: "127.0.0.1", forwarded: "192.168.1.20" } : { peer: "192.168.1.20", forwarded: "" },
     });
   }
   // The proxy to trust, until it's on the list, wherever it was added: the one the phone came
@@ -181,6 +184,8 @@
   // A result that only said to trust a proxy is over for good once it's trusted.
   function awayNow() {
     if (AD.away === "proxy" ? window.boshProxies.listed(AD.proxy) : AD.away === "old" && !untrusted()) AD.away = "none";
+    // Off the list, one that sends no forwarded header can't be told from a device, so isn't asked about.
+    if (AD.away === "silent" && !window.boshProxies.listed(AD.proxy)) AD.away = "none";
     return AD.away;
   }
   function homeNow() {
@@ -398,10 +403,18 @@
       <div class="row-actions"><button type="button" class="btn secondary" data-ad-away>${came ? "Check again" : "Check from a phone"}</button></div>`;
   }
 
+  // The phone came through a proxy on the list that gave no address for it: nothing to trust, so no notice.
+  const silentBody = () =>
+    `${steps([["warn", "Your proxy didn’t say where the phone is", `Through ${mono(AD.proxy)} (${window.boshProxies.place(AD.proxy)})`]], "What Bosh found")}
+      <p class="ad-status">Set it to send ${mono("X-Forwarded-For")}, then check again.</p>
+      <p class="ad-when">A phone tried ${WHEN.replace("Today", "today")}.</p>
+      <div class="row-actions"><button type="button" class="btn secondary" data-ad-away>Check again</button></div>`;
+
   function awayBody() {
     const r = awayNow(),
       n = mono(AD.name);
     if (asksAway()) return proxyBody();
+    if (r === "silent") return silentBody();
     // A Tailscale address is checked from a phone on Tailscale; the others from a phone on mobile data alone.
     const phone =
       AD.way === "tailscale" ? "a phone on mobile data, with Tailscale on" : "a phone on mobile data, with Wi-Fi off";
@@ -454,6 +467,7 @@
         none: asksAway() ? '<span class="pill late">Not checked</span>' : "",
         proxy: '<span class="pill late">Not checked</span>',
         old: '<span class="pill late">Not checked</span>',
+        silent: '<span class="pill late">Not checked</span>',
         waiting: `<span class="pill">${svg("busy", "spin")}Checking</span>`,
         running: `<span class="pill">${svg("busy", "spin")}Checking</span>`,
         noshow: `<span class="pill">${svg("busy", "spin")}Checking</span>`,
@@ -730,7 +744,7 @@
   const awayIs = () =>
     !awayApplies() || ["pass", "slow"].includes(awayNow())
       ? "passed"
-      : ["none", "waiting", "running", "noshow", "wifi", "elsewhere", "proxy", "old"].includes(awayNow())
+      : ["none", "waiting", "running", "noshow", "wifi", "elsewhere", "proxy", "old", "silent"].includes(awayNow())
         ? "pending"
         : "failed";
   const homeIs = () =>
@@ -1077,6 +1091,7 @@
     <a href="#settings/network">Settings → Network, its summary</a>
     <a href="away-check.html">The phone’s check page</a>
     <a href="away-check.html?scene=proxy">… through a proxy Bosh doesn’t trust</a>
+    <a href="away-check.html?scene=proxy-silent">… through a trusted proxy that didn’t say where it is</a>
     <a href="#settings/network" data-mock-prompt="invite">“Watch away from home too?”: the first invitation outside</a>
     <a href="#settings/network" data-mock-prompt="quick">… the first Jellyfin app by Quick Connect</a>
     <a href="#settings/network" data-mock-prompt="phone">… the first sign-in from a phone at home</a>

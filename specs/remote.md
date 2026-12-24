@@ -7,7 +7,8 @@ both checks, the phone's check page, and both addresses where Bosh hands
 its address out (SEC5, [DESIGN.md](../DESIGN.md#boshs-address)). SEC5b adds the owner prompts,
 daily DNS check, Address health and administrator alerts. Designed, not
 built: what the check from away says [through a proxy Bosh doesn't
-trust](#through-a-proxy-bosh-doesnt-trust) (SEC5d). Still planned:
+trust](#through-a-proxy-bosh-doesnt-trust), and [through a trusted one
+that sends no address](#through-a-trusted-proxy-that-sends-no-address) (SEC5d). Still planned:
 the away relay and the home's public addresses from iroh.
 Meets REACH-1 to REACH-5 in the [overview](overview.md#reaching-the-server-reach).
 
@@ -366,7 +367,9 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   proxy nobody named every phone counts as away
   ([Named proxies](#named-proxies)), so there a phone at home can pass:
   trust the proxy before checking, until
-  [the check says so itself](#through-a-proxy-bosh-doesnt-trust). A check
+  [the check says so itself](#through-a-proxy-bosh-doesnt-trust). The same
+  goes for [a named proxy that sends no
+  address](#through-a-trusted-proxy-that-sends-no-address). A check
   opened at another name for the server (an old one, say) isn't started:
   the page is sent to Bosh's address, so a pass is always of that
   address (a host that's an IP address isn't a name: a proxy that
@@ -470,6 +473,33 @@ home from one away, so the check doesn't run and can't pass.
   Desktop's. There's no proxy to trust, so its fix is where the proxy runs.
 
 DESIGN.md has [the states and their words](../DESIGN.md#checking-through-a-proxy-bosh-doesnt-trust).
+
+#### Through a trusted proxy that sends no address
+
+Designed, not built (SEC5d). A named proxy that gives no address for the
+phone leaves it at `100::` ([Named proxies](#named-proxies)), which counts
+as away everywhere. That's the safe answer for what an outsider may do, but
+it proves nothing here: a phone at home gets it too. So when the phone that
+opens the check is at `100::`, the check doesn't run and can't pass.
+
+- **The phone's attempt** is treated as one through a proxy Bosh doesn't
+  trust: the id and the code aren't used up, nothing is downloaded, and the
+  phone is told only to go back to Settings, then to turn Wi-Fi off and
+  check again. It isn't given the proxy's address.
+- **The result is kept**, with the address of the proxy that connected, as
+  its own outcome: neither passed nor failed, so it never counts toward
+  `away_unreachable`. It ends with the next check's result, once that
+  proxy is off the list, or after a day. Off the list, a proxy that sends
+  some other forwarded header is noticed and asked about as [one Bosh
+  doesn't trust](#through-a-proxy-bosh-doesnt-trust). One that sends none
+  can't be told from a device at its address, so it's not asked about.
+- **The fix is the proxy's**: Settings says to set it to send
+  `X-Forwarded-For`, then check again. Nothing changes in who's trusted, so
+  it's the same for every administrator and wherever the list is set.
+- **Everything else at `100::`** stays as it is: such a request still
+  counts as away for sign-in, quality and Jellyfin apps.
+
+DESIGN.md has [its words](../DESIGN.md#a-trusted-proxy-that-doesnt-say-where-the-phone-is).
 
 ### From home
 
