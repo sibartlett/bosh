@@ -29,6 +29,7 @@ import {
   qualityRank,
   ratingChoice,
   ratingFor,
+  ratingWithin,
   ratingsQuery,
   startingCountry,
   STREAMS_AT_MOST,
@@ -807,7 +808,8 @@ function Held(props: { age: number | null; limit: AgeLimit; name: string; system
     more = t("age.heldRating", { rating: limit.rating });
   } else if (age !== null) {
     const country = startingCountry(props.systems, null, server);
-    const rating = ratingFor(
+    // None where the country's youngest is past it: the age says it alone, as What … sees does.
+    const rating = ratingWithin(
       props.systems.find((s) => s.country === country),
       age,
     );

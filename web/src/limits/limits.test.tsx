@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { stopTv, turnOnTv } from "../shell/tv";
 import { events, serve, start, type Handler } from "../testing";
-import { ageOf, birthdayAge, countryInWords, nextBirthday, ratingFor } from "./data";
+import { AGE_AT_MOST, ageOf, birthdayAge, countryInWords, nextBirthday, ratingFor, ratingWithin } from "./data";
 import { forgetLabelsOpened, labelsLine } from "./Labels";
 import { forgetSeesOpened } from "./SeesPanel";
 import { limitsServer, ratings } from "./testing";
@@ -118,6 +118,82 @@ test("an age limit comes down to an age, however it's set", () => {
     ],
   };
   expect(ratingFor(gb, 20)).toBe("18");
+});
+
+/** Every country's ratings a limit can be picked as, each with its age (crates/catalog/src/ratings.rs). */
+const everyCountry = Object.entries({
+  AR: "ATP 0, +13 13, +16 16, +18 18, C 18",
+  AT: "0 0, 6 6, 10 10, 12 12, 14 14, 16 16, 18 18",
+  AU: "G 0, PG 8, M 15, MA15+ 15, R18+ 18, X18+ 18",
+  BE: "AL 0, KT 0, EA 0, 6 6, 9 9, 12 12, 14 14, 16 16, KNT 16, ENA 16, 18 18",
+  BR: "L 0, AL 0, 10 10, 12 12, 14 14, 16 16, 18 18",
+  CA: "G 0, PG 10, 13+ 13, 14A 14, 16+ 16, 18A 18, R 18, A 18, 18+ 18",
+  CH: "0 0, 6 6, 8 8, 10 10, 12 12, 14 14, 16 16, 18 18",
+  DE: "0 0, FSK 0 0, 6 6, FSK 6 6, 12 12, FSK 12 12, 16 16, FSK 16 16, 18 18, FSK 18 18",
+  DK: "A 0, 7 7, 11 11, 15 15",
+  ES: "A 0, APTA 0, TP 0, Ai 0, 7 7, 12 12, 16 16, 18 18, X 18",
+  FI: "S 0, T 0, K-7 7, K-12 12, K-16 16, K-18 18",
+  FR: "U 0, TP 0, 10 10, 12 12, 16 16, 18 18",
+  GB: "U 0, PG 8, 12A 12, 12 12, 15 15, 18 18, R18 18",
+  HK: "I 0, IIA 8, IIB 15, III 18",
+  IE: "G 0, PG 8, 12A 12, 15A 15, 16 16, 18 18",
+  IN: "U 0, U/A 7+ 7, UA 12, U/A 13+ 13, U/A 16+ 16, A 18, S 18",
+  IT: "T 0, 6+ 6, VM14 14, 14+ 14, VM18 18, 18+ 18",
+  JP: "G 0, PG12 12, R15+ 15, R18+ 18",
+  KR: "ALL 0, 12 12, 15 15, 18 18",
+  MX: "AA 0, A 0, B 12, B-15 15, C 18, D 18",
+  NL: "AL 0, 6 6, 9 9, 12 12, 14 14, 16 16, 18 18",
+  NO: "A 0, 6 6, 9 9, 12 12, 15 15, 18 18",
+  NZ: "G 0, PG 8, R13 13, RP13 13, R15 15, M 16, R16 16, RP16 16, R18 18, RP18 18, R 18",
+  PL: "AL 0, 7 7, 12 12, 15 15, 16 16, 18 18",
+  PT: "M/3 3, M/4 4, M/6 6, M/12 12, M/14 14, M/16 16, M/18 18",
+  RU: "0+ 0, 6+ 6, 12+ 12, 16+ 16, 18+ 18",
+  SE: "Btl 0, 7 7, 11 11, 15 15",
+  US: "G 0, PG 10, PG-13 13, R 17, NC-17 18",
+  ZA: "A 0, 7-9PG 7, PG 10, 10-12PG 10, 13 13, 16 16, 18 18, X18 18",
+}).map(([country, listed]) => ({
+  country,
+  ratings: listed.split(", ").map((each) => {
+    const [, rating = "", age] = /^(.+) (\d+)$/.exec(each) ?? [];
+    return { rating, age: Number(age) };
+  }),
+}));
+
+test("no country's rating said for an age is past it", () => {
+  for (const system of everyCountry) {
+    const youngest = system.ratings[0]!;
+    for (let age = 0; age <= AGE_AT_MOST; age++) {
+      const said = ratingWithin(system, age);
+      const its = system.ratings.find((r) => r.rating === said)?.age;
+      const at = `${system.country} at ${age}: ${said}`;
+      if (age < youngest.age) expect(said, at).toBeNull();
+      // The highest there is within it, the oldest rating's from its age on.
+      else expect(its, at).toBe(Math.max(...system.ratings.map((r) => r.age).filter((a) => a <= age)));
+      // One to pick there always is.
+      expect(ratingFor(system, age), at).toBe(said ?? youngest.rating);
+    }
+  }
+});
+
+test("an age's readout names no rating where a country's youngest is past it (#491)", async () => {
+  const held = async (country: string, age: number) => {
+    signedIn(
+      {
+        ...limitsServer(KIDS, { age: { how: "age", age } }).routes,
+        "GET /api/v1/limits/ratings": () => ({ status: 200, body: { items: everyCountry } }),
+      },
+      { ...owner, server: { country } },
+    );
+    start(kidsPage);
+    const said = (await screen.findByText(`Kids is held to age ${age}.`)).parentElement?.textContent;
+    cleanup();
+    return said?.trim();
+  };
+  expect(await held("PT", 0)).toBe("Kids is held to age 0.");
+  expect(await held("PT", 2)).toBe("Kids is held to age 2.");
+  expect(await held("PT", 3)).toBe("Kids is held to age 3. About M/3 in Portugal.");
+  expect(await held("PT", 21)).toBe("Kids is held to age 21. About M/18 in Portugal.");
+  expect(await held("GB", 0)).toBe("Kids is held to age 0. About U in the UK.");
 });
 
 test("a birthday's age goes up as its month begins in the server's time zone, as the server says it (#223)", async () => {
@@ -390,7 +466,7 @@ test("What Kids sees: the count, the limits in two groups leading to where each 
   await userEvent.type(within(still).getByRole("searchbox", { name: "Check a title" }), "Tenet");
   await userEvent.click(await within(still).findByRole("button", { name: /Tenet/ }));
   expect(await within(still).findByText("Hidden from Kids")).toBeTruthy();
-  expect(within(still).getByText("It's rated 12A (12 and over), above Kids's 9.")).toBeTruthy();
+  expect(within(still).getByText("It's rated 12A (12 and over), above Kids' 9.")).toBeTruthy();
 });
 
 test("a child's profile never asks for labels, limits or what anyone sees", async () => {
@@ -418,7 +494,7 @@ test("What … sees shows the age line as the server words it, dates and all (#2
   vi.useRealTimers();
   const server = limitsServer(KIDS, { age: { how: "birthday", month: 4, year: 2017 } });
   const said =
-    "Works rated for age 9 and under (PG in the UK). Goes up with Kids's birthday: 10 on April 1, 2027, and the limit ends at 21.";
+    "Works rated for age 9 and under (PG in the UK). Goes up with Kids' birthday: 10 on April 1, 2027, and the limit ends at 21.";
   signedIn({
     ...server.routes,
     [`GET /api/v1/profiles/${KIDS}/sees`]: () => ({
