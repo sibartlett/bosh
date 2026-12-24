@@ -99,7 +99,8 @@ pub(crate) struct AwayCheckView {
     /// Where `proxy` is.
     proxy_place: Option<ProxyPlace>,
     /// A pass from before Bosh asked where a phone is, while there's a
-    /// proxy it may have come through (`untrusted`): it proves nothing.
+    /// proxy it may have come through (`untrusted`), or once a trusted one
+    /// gave no address (`doubted`): it proves nothing.
     in_doubt: bool,
 }
 
@@ -194,7 +195,7 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
         away: found.away.map(|report| AwayCheckView {
             enough_for: report.mbps.map(away::enough_for),
             proxy_place: report.through().map(|ip| place_of(ip, &home_networks(&crate::places::home(state)))),
-            in_doubt: report.unplaced_pass() && untrusted.is_some(),
+            in_doubt: report.unplaced_pass() && (report.doubted || untrusted.is_some()),
             report,
         }),
         // The devices that came the long way since, too, not only those at the check.
@@ -656,7 +657,16 @@ pub(crate) fn host_asked(client: &Client, headers: &HeaderMap) -> Option<String>
 /// Notes a device that reached Bosh's address from one of the home's
 /// public addresses: it came the long way (remote.md#from-home). A
 /// Jellyfin app by the device it names, a browser as History names it.
-pub(crate) async fn note_long_way(State(state): State<AppState>, request: Request, next: Next) -> Response {
+/// And sets an earlier pass from away aside once a trusted proxy there
+/// gives no address (remote.md#through-a-trusted-proxy-that-sends-no-address).
+pub(crate) async fn note_arrivals(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    if let Some(away) = state.away.get()
+        && let Some(client) = request.extensions().get::<Client>().filter(|client| client.gave_none().is_some())
+        && host_asked(client, request.headers()).is_some_and(|host| away.address().is(&host))
+        && let Err(err) = away.doubt_old_pass().await
+    {
+        tracing::warn!("an earlier check from away can't be set aside: {err}");
+    }
     if let Some(away) = state.away.get()
         // The check from home's own request is its report, not a device's.
         && request.uri().path() != "/.well-known/away-check"

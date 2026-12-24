@@ -764,11 +764,11 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
         >
           <SilentDo />
         </Hidden>
-      ) : report && !cantTell(report.outcome) ? (
+      ) : report && !cantTell(report.outcome) && !report.in_doubt ? (
         <AwayReport view={view} report={report} starting={start.isPending} onStart={(force) => start.mutate(force)} />
       ) : (
         <>
-          <p className="text-base text-ink-soft">{t("address.notChecked")}</p>
+          {report?.in_doubt ? lastPassed : <p className="text-base text-ink-soft">{t("address.notChecked")}</p>}
           <div>
             <Button
               kind="primary"

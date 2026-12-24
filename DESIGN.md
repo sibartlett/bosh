@@ -5841,7 +5841,7 @@ home. Designed in SEC5. `address.js` and `address.css`, with
 `environment-proxy`; and for [a proxy Bosh doesn't trust](#checking-through-a-proxy-bosh-doesnt-trust),
 `away-proxy-first`, `away-proxy-other`, `away-proxy`, `away-proxy-trusted`,
 `away-proxy-old`, `away-proxy-another`, `away-proxy-internet`, `away-proxy-docker`,
-`away-proxy-admin`, `away-proxy-file`; and `away-proxy-silent` for
+`away-proxy-admin`, `away-proxy-file`; `away-proxy-silent` and `away-silent-old` for
 [a trusted proxy that doesn't say where the phone is](#a-trusted-proxy-that-doesnt-say-where-the-phone-is)).
 
 **On this network**: the server's own address at home
@@ -6135,6 +6135,11 @@ trusted already. The code isn't used up. It's the same for every
 administrator, and wherever the list is set. It ends as
 [remote.md](specs/remote.md#through-a-trusted-proxy-that-sends-no-address)
 says.
+
+**An earlier pass** (`away-silent-old`) from before Bosh told these apart
+is set aside once such a proxy is seen: "Last passed Dec 12 at 9:14 AM, but
+that phone may have been at home.", the pill **Not checked**, and **Check
+from a phone**. Nothing is asked until a phone comes.
 
 **The check from home** (`home-silent`) says the same about this browser:
 "Your proxy didn't say where this browser is", with the same pill, fix and

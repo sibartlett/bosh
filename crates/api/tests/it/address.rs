@@ -824,3 +824,34 @@ async fn a_hidden_browser_that_comes_from_the_internet_teaches_no_home_address()
     let (_, told) = server.phone("203.0.113.7", "bosh.example.com", &id).await;
     assert_eq!(told["result"], "check", "{told}");
 }
+
+#[tokio::test]
+async fn an_earlier_pass_is_set_aside_once_a_trusted_proxy_says_nothing_of_who_comes() {
+    let loopback = Some(("127.0.0.1", proxies::SetBy::File));
+    let server = server_as(None, Some(old_pass()), loopback).await;
+    let doubt = async || server.view("owner", "192.168.1.20").await["away"]["in_doubt"].clone();
+    let visit = async |host: &str, forwarded: Option<&str>| {
+        let mut headers = vec![("host", host)];
+        headers.extend(forwarded.map(|to| ("x-forwarded-for", to)));
+        server.send_with("", "127.0.0.1", Method::GET, "/api/v1/auth/setup", None, &headers).await;
+    };
+    // One that says who comes leaves it, as does this computer asking for itself.
+    visit("bosh.example.com", Some("198.51.100.9")).await;
+    visit("127.0.0.1:2674", None).await;
+    assert_eq!(doubt().await, false);
+    visit("bosh.example.com", None).await;
+    assert_eq!(doubt().await, true);
+    // For good, whatever the proxy sends since, until the next result.
+    server.clock.advance(std::time::Duration::from_secs(24 * 3600));
+    visit("bosh.example.com", Some("198.51.100.9")).await;
+    assert_eq!(doubt().await, true);
+    let (id, _) = server.open().await;
+    server.phone_through("127.0.0.1", Some("198.51.100.9"), &id).await;
+    let report = json!({ "round_trip_ms": 84, "mbps": 41.0, "signed": true, "listed": 0 });
+    let uri = format!("/api/v1/away-check/{id}/report");
+    let from = [("host", "bosh.example.com"), ("x-forwarded-for", "198.51.100.9")];
+    assert_eq!(server.send_with("", "127.0.0.1", Method::POST, &uri, Some(report), &from).await.0, StatusCode::OK);
+    visit("bosh.example.com", None).await;
+    let view = server.view("owner", "192.168.1.20").await;
+    assert_eq!((&view["away"]["outcome"], &view["away"]["in_doubt"]), (&json!("passed"), &json!(false)));
+}

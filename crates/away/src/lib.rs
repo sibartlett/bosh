@@ -681,6 +681,23 @@ impl Away {
         Ok(())
     }
 
+    /// A request at Bosh's address came through a trusted proxy that gave
+    /// no address for it: a pass from before Bosh asked where its phone was
+    /// is set aside, until the next check's result.
+    pub async fn doubt_old_pass(&self) -> Result<(), StoreError> {
+        let doubtful = |away: &AwayReport| away.unplaced_pass() && !away.doubted;
+        let stands = self.0.kept.read().unwrap_or_else(PoisonError::into_inner).away.as_ref().is_some_and(doubtful);
+        if stands {
+            self.change(|kept| {
+                if let Some(away) = kept.away.as_mut().filter(|away| doubtful(away)) {
+                    away.doubted = true;
+                }
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
     /// The proxy Bosh doesn't trust that the last phone came through.
     pub fn untrusted(&self) -> Option<IpAddr> {
         let kept = self.0.kept.read().unwrap_or_else(PoisonError::into_inner);

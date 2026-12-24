@@ -86,6 +86,11 @@ pub struct AwayReport {
     /// it asked (false) may be of a phone at home, behind a proxy.
     #[serde(default)]
     pub placed: bool,
+    /// On a pass from before, that a trusted proxy has since been seen at
+    /// Bosh's address giving no address for who it passes on: the phone
+    /// may have come through it.
+    #[serde(default)]
+    pub doubted: bool,
 }
 
 impl AwayReport {
@@ -103,6 +108,7 @@ impl AwayReport {
             leads_to: Vec::new(),
             proxy: None,
             placed: true,
+            doubted: false,
         }
     }
 

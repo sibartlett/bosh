@@ -926,7 +926,7 @@ impl Api {
         let recognize = axum::middleware::from_fn_with_state(self.state.clone(), tailscale::recognize_home);
         let router = router.layer(recognize);
         // And who reaches Bosh's address the long way (remote.md#from-home).
-        let router = router.layer(axum::middleware::from_fn_with_state(self.state.clone(), address::note_long_way));
+        let router = router.layer(axum::middleware::from_fn_with_state(self.state.clone(), address::note_arrivals));
         // Outside that: who each request is from, as every route reads it.
         let proxies = self.state.proxies.get().cloned().unwrap_or_default();
         proxies::layer(router, proxies)

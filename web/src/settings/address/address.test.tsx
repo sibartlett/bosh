@@ -358,6 +358,17 @@ test("a pass from before Bosh could tell is in doubt, and one that stands isn't 
   expect(away.queryByText(/Bosh doesn’t trust/)).toBeNull();
 });
 
+test("a pass in doubt for a trusted proxy that says nothing has no proxy to ask about, only a new check", async () => {
+  const passed = { outcome: "passed", by: "phone", at: NOW, name: proxy.name, mbps: 41, in_doubt: true };
+  signedIn(() => ({ status: 200, body: { ...proxy, away: passed } }));
+  start("/settings/network/address");
+  const away = await awaySection();
+  expect(away.getByText(/^Last passed today.*, but that phone may have been at home\.$/)).toBeTruthy();
+  expect(away.getByText("Not checked")).toBeTruthy();
+  expect(away.getByRole("button", { name: "Check from a phone" })).toBeTruthy();
+  expect(away.queryByText("What was checked")).toBeNull();
+});
+
 test("one proxy that hides both checks is asked about once, and trusting it checks from home again", async () => {
   let view: object = {
     ...hidden,

@@ -31876,7 +31876,7 @@
               },
               "in_doubt": {
                 "type": "boolean",
-                "description": "A pass from before Bosh asked where a phone is, while there's a\nproxy it may have come through (`untrusted`): it proves nothing."
+                "description": "A pass from before Bosh asked where a phone is, while there's a\nproxy it may have come through (`untrusted`), or once a trusted one\ngave no address (`doubted`): it proves nothing."
               },
               "proxy_place": {
                 "oneOf": [
@@ -31937,6 +31937,10 @@
           },
           "by": {
             "$ref": "#/components/schemas/FoundBy"
+          },
+          "doubted": {
+            "type": "boolean",
+            "description": "On a pass from before, that a trusted proxy has since been seen at\nBosh's address giving no address for who it passes on: the phone\nmay have come through it."
           },
           "leads_to": {
             "type": "array",

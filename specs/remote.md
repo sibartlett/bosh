@@ -502,6 +502,10 @@ opens the check is at `100::`, the check doesn't run and can't pass.
   some other forwarded header is noticed and asked about as [one Bosh
   doesn't trust](#through-a-proxy-bosh-doesnt-trust). One that sends none
   can't be told from a device at its address, so it's not asked about.
+- **A pass kept from before** Bosh asked where its phone was may have come
+  through such a proxy. The first request at Bosh's address that a named
+  proxy gives no address for sets that pass aside: it's shown as proving
+  nothing, until the next check's result.
 - **The fix is the proxy's**: Settings says to set it to send
   `X-Forwarded-For`, then check again. Nothing changes in who's trusted, so
   it's the same for every administrator and wherever the list is set.
