@@ -22,13 +22,19 @@ export function useDismiss(open: boolean, inside: RefObject<HTMLElement | null>[
     if (!open) return;
     const me = {};
     opened.push(me);
+    // In a dialog opened over the menu (a question something in it asked): the dialog's own.
+    const above = (target: EventTarget | null) => {
+      const dialog = target instanceof Element ? target.closest("dialog[open]") : null;
+      return dialog !== null && !refs.current.some((ref) => dialog.contains(ref.current));
+    };
     const key = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || opened.at(-1) !== me) return;
+      if (event.key !== "Escape" || event.defaultPrevented || opened.at(-1) !== me || above(event.target)) return;
       event.preventDefault();
       latest.current(true);
     };
     const press = (event: PointerEvent) => {
       const target = event.target as Node | null;
+      if (above(target)) return;
       if (target && refs.current.some((ref) => ref.current?.contains(target))) return;
       latest.current(false);
       // The press only closes the menu: the click it makes does nothing.

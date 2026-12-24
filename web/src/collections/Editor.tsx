@@ -75,7 +75,8 @@ type Target = { kind: "collection"; library: string; id?: string } | { kind: "pl
 export function NewCollectionPage({ me }: { me: Me }) {
   const { id = "" } = useParams();
   if (!isAdmin(me)) return <NothingHere />;
-  return <Editor key={`new-${id}`} me={me} target={{ kind: "collection", library: id }} />;
+  // By profile too: what one typed isn't there for the next once switched.
+  return <Editor key={`${me.profile.id}-new-${id}`} me={me} target={{ kind: "collection", library: id }} />;
 }
 
 export function EditCollectionPage({ me }: { me: Me }) {
@@ -91,7 +92,7 @@ export function EditCollectionPage({ me }: { me: Me }) {
 }
 
 export function NewPlaylistPage({ me }: { me: Me }) {
-  return <Editor key="new-playlist" me={me} target={{ kind: "playlist" }} />;
+  return <Editor key={me.profile.id} me={me} target={{ kind: "playlist" }} />;
 }
 
 export function EditPlaylistPage({ me }: { me: Me }) {

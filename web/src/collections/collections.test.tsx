@@ -617,6 +617,81 @@ test("leaving the editor with changes asks first; Cancel and an untouched editor
   await waitFor(() => expect(at.current).toBe("/"));
 });
 
+test("switching profile from the editor with changes asks first, before a PIN, and starts the next profile's afresh", async () => {
+  let now = "p";
+  const who = [
+    { id: "p", name: "Sam" },
+    { id: "k", name: "Kids" },
+    { id: "r", name: "Robin" },
+  ];
+  const watching = () => ({ ...me, profile: { ...me.profile, ...who.find((w) => w.id === now) } });
+  const sent = signedIn({
+    "GET /api/v1/me": () => ({ status: 200, body: watching() }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/account/profiles": () => ({
+      status: 200,
+      body: who.map((w) => ({ ...w, main: w.id === "p", current: w.id === now, pin_needed: w.id === "r" })),
+    }),
+    "POST /api/v1/auth/switch": (body) => {
+      const { profile, pin } = body as { profile: string; pin: string | null };
+      if (profile === "r" && pin !== "1234") return { status: 403, body: { code: "pin_wrong", message: "Wrong." } };
+      now = profile;
+      return { status: 200, body: watching() };
+    },
+  });
+  const switches = () => sent.filter((s) => s.route === "POST /api/v1/auth/switch").length;
+  const user = userEvent.setup();
+  const { client } = start("/playlists/new");
+  const question = () => screen.queryByRole("dialog", { name: "Leave without saving?" });
+  const answer = async (name: string) => {
+    const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+    expect(within(dialog).getByText("The new playlist isn’t made yet.")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name }));
+    await waitFor(() => expect(question()).toBeNull());
+  };
+  const name = async () => (await screen.findByLabelText("Name")) as HTMLInputElement;
+  const inMenu = async (label: string) =>
+    within(await screen.findByRole("dialog", { name: "User menu" })).findByRole("button", { name: label });
+  await user.type(await name(), "Picks");
+  await user.click(screen.getByRole("button", { name: "User menu for Sam" }));
+
+  // Staying, by Cancel or Escape: the menu is as it was, with focus on the profile.
+  await user.click(await inMenu("Switch to Kids"));
+  await answer("Cancel");
+  await waitFor(async () => expect(document.activeElement).toBe(await inMenu("Switch to Kids")));
+  await user.click(await inMenu("Switch to Kids"));
+  const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+  // The key is the question's: the menu under it leaves it to the browser, which cancels.
+  expect(fireEvent.keyDown(document.activeElement!, { key: "Escape" })).toBe(true);
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  await waitFor(async () => expect(document.activeElement).toBe(await inMenu("Switch to Kids")));
+  expect(question()).toBeNull();
+  expect(switches()).toBe(0);
+  expect((await name()).value).toBe("Picks");
+
+  // A profile with a PIN: asked before the PIN, and once.
+  await user.click(await inMenu("Switch to Robin, asks for a PIN"));
+  expect(screen.queryByLabelText(/PIN/, { selector: "input" })).toBeNull();
+  await answer("Leave without saving");
+  const pin = await screen.findByLabelText(/PIN/, { selector: "input" });
+  await waitFor(() => expect(document.activeElement).toBe(pin));
+  expect((await name()).value).toBe("Picks");
+  await user.keyboard("1234{Enter}");
+  await screen.findByRole("button", { name: "User menu for Robin" });
+  expect(question()).toBeNull();
+  await settled(client);
+  // On the same page, with nothing of what Sam typed.
+  expect(at.current).toBe("/playlists/new");
+  expect((await name()).value).toBe("");
+
+  // Nothing changed: nothing to ask.
+  await user.click(screen.getByRole("button", { name: "User menu for Robin" }));
+  await user.click(await inMenu("Switch to Kids"));
+  await screen.findByRole("button", { name: "User menu for Kids" });
+  expect(question()).toBeNull();
+  expect(switches()).toBe(2);
+});
+
 test("a member's smart playlist has no Label field", async () => {
   signedIn(
     {
