@@ -2254,7 +2254,9 @@ block by block: one disk seek per subtitle instead of reading the whole file.
 - Bounded: at most 64 MiB kept, no block over 1 MiB or inflating past 10 MB,
   at most 10,000 ASS styles, a minute in all.
 - The output is byte for byte what FFmpeg's `-c:s webvtt` makes of the same
-  track. An ignored test checks it against FFmpeg on real files:
+  track, but for what an ASS script draws: from a `\p1` (or a scale above it) to a
+  `\p0`, the text is a shape's coordinates. It is left out, and so is an event
+  that says nothing beside it. An ignored test checks it against FFmpeg on real files:
 
   ```
   BOSH_TEST_MKV=<file> cargo test -p bosh-transcoder cues_match_ffmpeg -- --ignored --nocapture
@@ -2286,6 +2288,9 @@ FFmpeg's passes:
   for them.
 - When a pass fails, one more reads the asked track alone, unless it ran out
   of time. A track whose pass failed answers with that error for 30 minutes.
+- An ASS track comes out as a script, whose tags say what is drawn, and the
+  transcoder makes the WebVTT of it. A script's times are in hundredths of a
+  second.
 - Where a read error cuts a pass short, FFmpeg exits as if all were well, and only
   its log says so. What it read of text, picture and burned-in tracks isn't kept,
   nor is it when the log can't be read to its end. Players are served it for want

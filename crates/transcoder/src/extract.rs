@@ -896,10 +896,8 @@ impl Extractor {
         if let Some(charset) = guess_charset(&head) {
             cmd.args(["-sub_charenc", charset]);
         }
-        cmd.args(MEDIA_INPUT_OPTIONS)
-            .arg("-i")
-            .arg(input_arg(path))
-            .args(["-map", "0:s:0", "-c:s", "webvtt", "-f", "webvtt", "pipe:1"]);
+        cmd.args(MEDIA_INPUT_OPTIONS).arg("-i").arg(input_arg(path)).args(["-map", "0:s:0"]);
+        cmd.args(text_output(&ext)).arg("pipe:1");
         let run = async {
             let _turn = self.limiter.take(&file.drive, waits).await.map_err(closed)?;
             capture(cmd, Duration::from_secs(60), None, std::future::pending()).await
@@ -1247,19 +1245,26 @@ impl Extractor {
         let (path, key) = (&file.path, &file.key);
         let mut cmd = self.ff.command();
         cmd.args(["-loglevel", "error", "-y"]).args(input_options(path)).arg("-i").arg(input_arg(path));
-        let mut outputs = Vec::new();
+        let (mut outputs, mut scripts) = (Vec::new(), Vec::new());
         for stream in streams {
             let kept = self.subs_dir.join(format!("{key}_{}.vtt", stream.index));
             let part = self.subs_dir.join(format!("{key}_{}.vtt.part", stream.index));
             // Each cue is written as soon as it is read, for `subtitle_so_far`.
             cmd.args(["-map", &format!("0:{}", stream.index), "-flush_packets", "1"]);
-            cmd.args(["-c:s", "webvtt", "-f", "webvtt"]).arg(&part);
+            cmd.args(text_output(&stream.codec)).arg(&part);
+            if is_script(&stream.codec) {
+                scripts.push(part.clone());
+            }
             outputs.push((part, kept));
         }
         let pass = async {
             let turn = waiting.first(|waits| self.passes.take(&file.drive, waits));
             let _turn = turn.await.map_err(closed)?;
-            capture(cmd, self.whole_file_time(file), None, std::future::pending()).await
+            let ended = capture(cmd, self.whole_file_time(file), None, std::future::pending()).await?;
+            for script in scripts {
+                rewrite_as_vtt(script).await?;
+            }
+            Ok(ended)
         };
         let kept: Vec<PathBuf> = outputs.iter().map(|(_, kept)| kept.clone()).collect();
         let read = self.read_whole(file, waiting, outputs, pass).await?;
@@ -1862,9 +1867,33 @@ fn read_to_the_end(path: &Path, log: Option<&str>) -> bool {
     false
 }
 
-/// The WebVTT FFmpeg wrote, as far as it has.
+/// Whether text tracks (or subtitle files) of `codec` are ASS scripts.
+fn is_script(codec: &str) -> bool {
+    matches!(codec, "ass" | "ssa")
+}
+
+/// FFmpeg's options for a text track of `codec` that [`as_vtt`] reads: a script
+/// is kept as one, in the order of its times, as what it draws can't be told from
+/// its words in the WebVTT FFmpeg makes of it.
+fn text_output(codec: &str) -> &'static [&'static str] {
+    if is_script(codec) {
+        &["-c:s", "ass", "-ignore_readorder", "1", "-f", "ass"]
+    } else {
+        &["-c:s", "webvtt", "-f", "webvtt"]
+    }
+}
+
+/// The WebVTT of what FFmpeg writes with [`text_output`], as far as it has.
 fn as_vtt(written: Vec<u8>) -> String {
-    String::from_utf8(written).unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned())
+    let text = String::from_utf8(written).unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned());
+    if text.starts_with("WEBVTT") { text } else { webvtt::script_to_webvtt(&text) }
+}
+
+/// The script FFmpeg wrote to `part`, there as WebVTT.
+async fn rewrite_as_vtt(part: PathBuf) -> ApiResult<()> {
+    not_too_big(&part).await?;
+    let rewrite = move || std::fs::read(&part).and_then(|script| write_atomically(&part, as_vtt(script).as_bytes()));
+    Ok(tokio::task::spawn_blocking(rewrite).await.map_err(|err| ApiError::Internal(err.into()))??)
 }
 
 /// Where a picture track's copy starts: where the player is (ms of the
@@ -5412,6 +5441,53 @@ Hi
             assert_eq!(served, (format!("{HALF}{REST}"), true));
         }
         assert_eq!(ffmpeg_runs(dir.path()).len(), 1);
+    }
+
+    /// What an ASS script draws is left out whichever way it becomes WebVTT: a
+    /// file of its own, read through a film's Cues, or by FFmpeg with the film,
+    /// as far as it has come.
+    #[tokio::test]
+    async fn shapes_are_no_words_whichever_way_a_script_is_read() {
+        if !crate::testing::has_ffmpeg() {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let (script, film) = (dir.path().join("film.ass"), dir.path().join("film.mkv"));
+        let shape = r"{\an7\p1}m 0 0 l 100 0 100 100{\p0}";
+        let lines = [
+            // Out of order, as scripts are.
+            ("0:00:07.00,0:00:08.50,Slanted", "Last, said".to_owned()),
+            ("0:00:01.00,0:00:02.05,Default", format!("{shape}Beside it")),
+            ("0:00:03.00,0:00:04.00,Default", shape.to_owned()),
+            ("0:00:05.00,0:00:06.00,Default", format!(r"Over\N{shape}\N{{\i1}}under{{\i0}}")),
+        ]
+        .map(|(at, text)| format!("Dialogue: 0,{at},,0,0,0,,{text}\n"));
+        let head = "[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name, Fontname, Bold, Italic\n\
+                    Style: Default,Arial,0,0\nStyle: Slanted,Arial,0,-1\n\n[Events]\n\
+                    Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
+        std::fs::write(&script, format!("{head}{}", lines.concat())).unwrap();
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-loglevel", "error", "-i"])
+            .arg(&script)
+            .args(["-c:s", "ass"])
+            .arg(&film)
+            .status();
+        assert!(made.unwrap().success());
+        let words = "WEBVTT\n\n00:01.000 --> 00:02.050\nBeside it\n\n00:05.000 --> 00:06.000\nOver\n<i>under</i>\n\n\
+                     00:07.000 --> 00:08.500\n<i>Last, said</i>\n";
+
+        let (ff, prober, metrics, media) = tools(&film).await;
+        let extractor = Arc::new(Extractor::new(ff, prober, metrics, dir.path().join("subtitles"), 1));
+        assert_eq!(extractor.subtitle(&script.to_string_lossy(), None, Waits::Player).await.unwrap(), words);
+        let (file, waiting) = (Found::now(&film), Waiting::new(Waits::Player));
+        let cues = extractor.through_cues(&file, &media, 0, &waiting).await.unwrap();
+        assert_eq!(cues.as_deref(), Some(words));
+        std::fs::remove_file(extractor.subs_dir.join(format!("{}_0.vtt", file.key))).unwrap();
+        assert_eq!(extractor.through_ffmpeg(&file, &media, 0, &waiting).await.unwrap(), words);
+
+        // Without the line being written, which stops at its `\N`.
+        let begun = format!("{head}{}{}{}", lines[1], lines[0], &lines[3][..60]);
+        assert_eq!(whole_cues(&as_vtt(begun.into_bytes())), "WEBVTT\n\n00:01.000 --> 00:02.050\nBeside it\n\n");
     }
 
     /// Asked for as the transcoder stops, a track is refused rather than waited
