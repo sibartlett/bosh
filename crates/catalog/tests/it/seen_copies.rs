@@ -215,6 +215,9 @@ async fn a_rule_on_a_language_finds_every_way_files_tag_it() {
         ("fre", &["fra", "fre", "fr", "fr_CA"]),
         // One not known here is itself, with a region too.
         ("tlh", &["tlh", "tlh-Latn"]),
+        // A group's code finds each of its languages, in any region.
+        ("nor", &["nor", "no", "nob", "nb", "nb-NO", "nno", "nn"]),
+        ("zho", &["chi", "zh-Hant", "cmn", "cmn_Hans", "yue"]),
     ] {
         for (field, kind) in [("audio_language", "audio"), ("subtitle_language", "subtitle")] {
             for tagged in tags {
@@ -228,6 +231,18 @@ async fn a_rule_on_a_language_finds_every_way_files_tag_it() {
     for tagged in ["spa", "ptx", "pt.BR", "es-PT", "br", ""] {
         tag("audio", tagged).await;
         assert!(f.found(&limited(), "movie", rule("audio_language", "is", "por")).await.is_empty(), "{tagged:?}");
+    }
+    // One of a group's finds itself alone, not another nor the group's.
+    for (code, tagged, found) in [
+        ("nob", "nb", &[RONIN][..]),
+        ("nob", "nor", &[]),
+        ("nob", "nno", &[]),
+        ("cmn", "cmn-Hans", &[RONIN]),
+        ("cmn", "zho", &[]),
+    ] {
+        tag("audio", tagged).await;
+        let rule = rule("audio_language", "is", code);
+        assert_eq!(f.found(&limited(), "movie", rule).await, found, "{code}, {tagged}");
     }
     // A show by its episodes'.
     f.sql("UPDATE file_tracks SET language = 'pt-BR' WHERE file_id = x'0000000000000000000000000000012f'").await;

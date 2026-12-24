@@ -597,8 +597,11 @@ finds none.
   subtitle file is tagged with: `por` finds `pt-BR`, which itself finds only
   that (and `pob` and `pb`, as downloaders tag Brazil's). A track's region joined
   by an underscore (`pt_BR`) is the same as by a hyphen. Languages beyond
-  those in `/Localization/Cultures` are found the same way, but one with no
-  two-letter code (`yue`) only by the code its tracks have.
+  those in `/Localization/Cultures` are found the same way. A code for a group
+  of languages finds each of them too: `no` finds Bokmål (`nob`) and Nynorsk
+  (`nno`), and `zh` finds Mandarin (`cmn`) and Cantonese (`yue`). One of the
+  group's own codes finds that language alone, not tracks tagged with the
+  group's.
   Names are joined by `|` or the parameter repeated, as Jellyfin takes
   them (a name may hold a comma): Jellyfin's web client joins them by
   `|`, and its Kotlin and Swift SDKs repeat the parameter. A genre asked for by name and by id (or
