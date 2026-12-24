@@ -13,9 +13,14 @@ pub fn alike(name: &str) -> String {
     if name.contains(['İ', 'ı']) { name.replace(['İ', 'ı'], "i").to_lowercase() } else { name.to_lowercase() }
 }
 
+/// Whether `name` has `term` in it, whatever their capitals.
+pub fn has_in_it(name: &str, term: &str) -> bool {
+    alike(name).contains(&alike(term))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::alike;
+    use super::{alike, has_in_it};
 
     #[test]
     fn the_dotted_and_dotless_i_are_an_i() {
@@ -27,5 +32,6 @@ mod tests {
         assert_eq!(alike("ÉCOLE Straße"), "école straße");
         assert_eq!(alike("ΟΔΥΣΣΕΑΣ"), alike("οδυσσεας"));
         assert_eq!(alike(&alike("TÜRKİYE")), alike("TÜRKİYE"));
+        assert!(has_in_it("Yeni DİĞER", "diğ") && has_in_it("diğer", "DİĞ") && !has_in_it("Dig", "diğ"));
     }
 }

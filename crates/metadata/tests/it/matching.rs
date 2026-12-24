@@ -875,7 +875,7 @@ async fn a_box_sets_parts_and_pictures_are_read_once_its_film_is_matched() {
     let amelie = s.add("Amélie", Some(2001), &[]).await;
     let matched = s.run().await;
     assert_eq!(matched.box_sets, 1, "{matched:?}");
-    let sets = s.catalog.box_sets_seen(&catalog::Access::everything(), false, 1).await.unwrap();
+    let sets = s.catalog.box_sets_seen(&catalog::Access::everything(), false, 1, None).await.unwrap();
     assert_eq!(sets.len(), 1);
     let set = &sets[0];
     assert_eq!(set.set.name, "Amélie Collection", "as TMDB names it");

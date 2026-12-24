@@ -394,14 +394,26 @@ impl Catalog {
 
     /// Every box set a profile with `access` sees a film of, hidden ones
     /// only with `with_hidden`; with `at_least`, only those with that many
-    /// films it may see. By name.
+    /// films it may see; with `named`, only those with it in their names
+    /// ([`crate::has_in_it`]). By name.
     pub async fn box_sets_seen(
         &self,
         access: &Access,
         with_hidden: bool,
         at_least: usize,
+        named: Option<&str>,
     ) -> Result<Vec<BoxSetView>, CatalogError> {
-        let films = self.films(access, None, None, with_hidden).await?;
+        let sets: Option<Vec<Uuid>> = match named {
+            None => None,
+            Some(named) => {
+                let found = entries(self, None).await?.into_iter().filter(|s| crate::has_in_it(&s.name, named));
+                Some(found.map(|s| s.id).collect())
+            }
+        };
+        if sets.as_ref().is_some_and(Vec::is_empty) {
+            return Ok(Vec::new());
+        }
+        let films = self.films(access, sets.as_deref(), None, with_hidden).await?;
         let mut counts: HashMap<Uuid, usize> = HashMap::new();
         for film in &films {
             *counts.entry(film.set).or_default() += 1;
@@ -827,7 +839,7 @@ impl Catalog {
 
     /// The films of box sets a profile with `access` may see: of `sets`
     /// (all where `None`) with a film in `library` (any where `None`),
-    /// hidden sets only with `with_hidden`.
+    /// hidden sets only with `with_hidden`. By their sets' ids.
     async fn films(
         &self,
         access: &Access,
@@ -1018,10 +1030,12 @@ fn span(years: impl Iterator<Item = i32>) -> Option<(i32, i32)> {
 }
 
 /// Box set `set`'s parts in release order, each with its year: its
-/// `films` (as a profile may see them; other sets' are passed over), and
-/// its provider's `parts` the server doesn't have.
+/// `films` (as a profile may see them, by their sets as
+/// [`Catalog::films`] has them; other sets' are passed over), and its
+/// provider's `parts` the server doesn't have.
 fn ordered_with_dates(set: Uuid, parts: &[PartRow], films: &[Film]) -> Vec<(BoxSetPart, Option<i32>)> {
-    let mut here: Vec<&Film> = films.iter().filter(|f| f.set == set).collect();
+    let first = films.partition_point(|f| f.set < set);
+    let mut here: Vec<&Film> = films[first..].iter().take_while(|f| f.set == set).collect();
     // Each part by its place: no date last, then its date, then the
     // provider's position.
     type Place = (bool, String, i64);

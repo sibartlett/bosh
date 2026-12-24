@@ -963,7 +963,7 @@ async fn similar(
         check_user(&caller, user)?;
     }
     let id = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?.id;
-    let limit = q.number("Limit").and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).unwrap_or(LIKE);
+    let limit = q.number("Limit").and_then(|n| u32::try_from(n).ok()).unwrap_or(LIKE);
     let like = jellyfin.inner.catalog.works_like(&caller.limits.access, id, limit, catalog::BoxSetFilms::First).await?;
     let works: Vec<Listed> =
         like.into_iter().filter(|w| matches!(w.kind.as_str(), "movie" | "show")).map(listed).collect();
@@ -1079,16 +1079,6 @@ pub(crate) async fn genre_or_studio(jellyfin: &Jellyfin, caller: &Caller, id: Uu
     let named = tag_of(jellyfin, caller, id).await?;
     // The first of its spellings, as a list of every library has it.
     Ok(named.and_then(|(kind, names)| names.first().map(|name| items::name_item(jellyfin, kind, name))))
-}
-
-/// Whether `q` searches for channels together with other types, as Roku's
-/// app and jellyfin-web do (`IncludeItemTypes=Movie,TvChannel`).
-pub(crate) fn searches_channels_too(q: &Q) -> bool {
-    let types = q.list("IncludeItemTypes");
-    items::search_term(q).is_some()
-        && q.list("Ids").is_empty()
-        && types.len() > 1
-        && types.iter().any(|t| items::live_kind(t) == Some("tvchannel"))
 }
 
 /// `/Items`' list of Live TV: with `IncludeItemTypes` only `TvChannel` or

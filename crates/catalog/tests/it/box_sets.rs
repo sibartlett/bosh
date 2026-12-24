@@ -183,7 +183,7 @@ async fn a_set_seen_through_nothing_is_not_there() {
     f.sql("UPDATE works SET min_age = 6 WHERE id = ?1", first).await;
     assert!(f.catalog.box_set(&nothing, SET, false).await.unwrap().is_none());
     assert!(f.catalog.find_box_sets(&nothing, "collection", 10).await.unwrap().is_empty());
-    assert!(f.catalog.box_sets_seen(&nothing, false, 1).await.unwrap().is_empty());
+    assert!(f.catalog.box_sets_seen(&nothing, false, 1, None).await.unwrap().is_empty());
     assert!(f.catalog.list_items(&nothing, PROFILE, ListKind::BoxSet, SET).await.unwrap().is_none());
 }
 
