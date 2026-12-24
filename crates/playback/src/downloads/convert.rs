@@ -14,6 +14,7 @@
 //! starts again from the start when its turn comes back.
 
 use std::path::{Path, PathBuf};
+use std::sync::PoisonError;
 use std::time::Duration;
 
 use catalog::Access;
@@ -32,8 +33,9 @@ use super::{DOWNLOADS, Downloads, SUBTITLES_AT_MOST, Size, State, TRANSCODER_SLO
 use crate::sidecars;
 use crate::transcoder::{Transcoder, TranscoderError, Unlocated, WHOLE_SUBTITLES_TIMEOUT};
 
-/// How often a conversion is asked how far it has come.
-const LOOK_EVERY: Duration = Duration::from_secs(2);
+/// How often a conversion is asked how far it has come, unless a test says
+/// otherwise ([`Downloads::set_look_every`]).
+pub(super) const LOOK_EVERY: Duration = Duration::from_secs(2);
 /// Looks between two reads of whether its downloads still need it, and
 /// two writes of its progress: about every 6 seconds, as the queue is
 /// shown, rather than at every look.
@@ -256,8 +258,9 @@ impl Downloads {
         let mut unreachable = 0;
         let mut looks = 0u32;
         let mut source = Some(source);
+        let look_every = *self.inner.look_every.read().unwrap_or_else(PoisonError::into_inner);
         loop {
-            tokio::time::sleep(LOOK_EVERY).await;
+            tokio::time::sleep(look_every).await;
             looks = looks.wrapping_add(1);
             let queue_look = looks.is_multiple_of(QUEUE_EVERY);
             if queue_look && self.let_go_unneeded(file).await? {

@@ -47,6 +47,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
+use std::time::Duration;
 
 use catalog::{Access, CatalogError, CopyToPlay, PlayedTo, WorkToPlay};
 use context::Listeners;
@@ -622,6 +623,9 @@ struct Inner {
     /// How the disk `folder` is on is measured: by looking at it, unless
     /// replaced.
     disk: RwLock<DiskSpace>,
+    /// How often a conversion is asked how far it has come:
+    /// [`convert::LOOK_EVERY`], unless replaced.
+    look_every: RwLock<Duration>,
     changes: Listeners<Changed>,
     /// How many connections each device has open now, by its account and id.
     open: devices::OpenDevices,
@@ -653,6 +657,7 @@ impl Downloads {
                 folder,
                 jobs: OnceLock::new(),
                 disk: RwLock::new(Arc::new(crate::machine::free_and_total)),
+                look_every: RwLock::new(convert::LOOK_EVERY),
                 changes: Listeners::default(),
                 open: devices::OpenDevices::default(),
                 forgetting: tokio::sync::RwLock::default(),
@@ -671,6 +676,12 @@ impl Downloads {
     /// count on one having room.
     pub fn set_disk_space(&self, measure: DiskSpace) {
         *self.inner.disk.write().unwrap_or_else(PoisonError::into_inner) = measure;
+    }
+
+    /// Asks the conversions that begin from now on how far they've come this
+    /// often: for tests, which would wait 2 seconds for each.
+    pub fn set_look_every(&self, every: Duration) {
+        *self.inner.look_every.write().unwrap_or_else(PoisonError::into_inner) = every;
     }
 
     /// How the data folder's disk is measured now.
