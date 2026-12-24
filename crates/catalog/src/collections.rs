@@ -1730,14 +1730,15 @@ pub(crate) async fn add_works(
             .into_iter()
             .collect();
     let mut lacking: Vec<Uuid> = fit.iter().copied().filter(|w| !held.contains(w)).collect();
-    let no_room = (held.len() + lacking.len()).saturating_sub(COLLECTION_WORKS_AT_MOST).min(lacking.len());
+    let room = COLLECTION_WORKS_AT_MOST.saturating_sub(held.len());
+    let no_room = lacking.len().saturating_sub(room);
     if no_room > 0 && !leave_out {
         return Err(invalid("works", "catalog.collections.tooManyWorks"));
     }
     if fit.iter().any(|w| !there.contains(w)) {
         return Err(invalid("works", "catalog.collections.notInLibrary"));
     }
-    lacking.truncate(lacking.len() - no_room);
+    lacking.truncate(room);
     Ok(Added { added: insert_works(tx, id, &lacking).await?, left_out: works.len() - fit.len(), no_room })
 }
 

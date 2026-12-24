@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT IFNULL((SELECT id FROM works WHERE id = ?1), (SELECT work_id FROM copies WHERE id = ?2))\n           AS \"id?: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id?: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "9d638b1bf3e04e54cf559ea09d578df93b4168e5e4ebdacb14ad6d515e4bb0c3"
+}

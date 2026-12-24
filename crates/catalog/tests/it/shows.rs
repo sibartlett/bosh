@@ -184,29 +184,34 @@ async fn a_double_file_is_watched_once_its_file_is() {
 }
 
 /// What Plex knows of a title merged into another since it was found goes to
-/// that one, where what the person has already stays: it isn't watched
-/// more times, or earlier, nor resumed or rated otherwise.
+/// that one, after what Plex knows of that one itself; and what the person
+/// has there by then stays: it isn't watched more times, or earlier, nor
+/// rated otherwise, nor resumed from an older place.
 #[tokio::test]
 async fn what_plex_knows_of_a_merged_title_never_goes_over_what_is_here() {
     let (_dir, db, catalog) = setup().await;
     let mut tx = db.write().await.unwrap();
     let (kept, merged) = show(&mut tx, 1).await;
     // As a merge leaves them: the copy is the other's.
-    for sql in ["UPDATE copies SET work_id = ?1 WHERE work_id = ?2", "DELETE FROM works WHERE id = ?2 AND id <> ?1"] {
-        sqlx::query(sql).bind(kept).bind(merged).execute(&mut *tx).await.unwrap();
-    }
+    sqlx::query("UPDATE copies SET work_id = ?1 WHERE work_id = ?2")
+        .bind(kept)
+        .bind(merged)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM works WHERE id = ?1").bind(merged).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-    let plexs = |views, position, rating| catalog::Brought {
-        work: merged,
-        copy: Some(merged),
+    let plexs = |work, days_ago: i64, views, position, rating| catalog::Brought {
+        work,
+        copy: Some(work),
         views,
-        last_viewed: Some(NOW - 5000),
+        last_viewed: Some(NOW - days_ago * 86_400_000),
         position,
         rating: Some(rating),
     };
-    let bring = async |brought: catalog::Brought| {
+    let bring = async |brought: &[catalog::Brought]| {
         let mut tx = db.write().await.unwrap();
-        let (counts, changes) = catalog.bring(&mut tx, SAM, &[brought]).await.unwrap();
+        let (counts, changes) = catalog.bring(&mut tx, SAM, brought).await.unwrap();
         tx.commit().await.unwrap();
         catalog.tell_brought(changes);
         counts
@@ -222,18 +227,19 @@ async fn what_plex_knows_of_a_merged_title_never_goes_over_what_is_here() {
         .unwrap();
         (state, catalog.progress(SAM, kept, "").await.unwrap().map(|p| p.position))
     };
-    // Nothing here: it all comes, a place kept included.
-    let counts = bring(plexs(0, Some(90_000), 6)).await;
-    assert_eq!((counts.resume_points, counts.ratings), (1, 1));
-    assert_eq!(now().await, ((false, 0, None, Some(6)), Some(90_000)));
-    // Further on in Plex's: the place here stays, as when both are here and
-    // are merged. It's watched there, and not here.
-    bring(plexs(3, Some(120_000), 9)).await;
-    let watched = ((true, 3, Some(NOW - 5001), Some(6)), Some(90_000));
+    let counts = bring(&[plexs(merged, 30, 0, Some(90_000), 6), plexs(kept, 20, 0, None, 8)]).await;
+    assert_eq!((counts.resume_points, counts.ratings), (1, 2));
+    assert_eq!(now().await, ((false, 0, None, Some(8)), Some(90_000)), "its own rating, first");
+    // An older place further on, and one newer but not as far.
+    bring(&[plexs(merged, 40, 0, Some(120_000), 9)]).await;
+    bring(&[plexs(merged, 10, 0, Some(80_000), 9)]).await;
+    assert_eq!(now().await, ((false, 0, None, Some(8)), Some(90_000)));
+    // Watched on Plex and not here, then watched here.
+    bring(&[plexs(merged, 35, 3, None, 9)]).await;
+    let watched = ((true, 3, Some(NOW - 35 * 86_400_000), Some(8)), Some(90_000));
     assert_eq!(now().await, watched);
-    // Watched here by now: nothing of it changes.
-    let counts = bring(plexs(5, Some(150_000), 2)).await;
-    assert_eq!((counts.watched, counts.resume_points, counts.ratings), (1, 1, 1), "found here already, so counted");
+    let counts = bring(&[plexs(merged, 5, 5, None, 2)]).await;
+    assert_eq!((counts.watched, counts.ratings), (1, 1), "found here already, so counted");
     assert_eq!(now().await, watched);
 }
 

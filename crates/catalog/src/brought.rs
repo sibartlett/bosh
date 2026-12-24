@@ -2,8 +2,8 @@
 //! Plex title among the works, by one of its files or by a provider's id,
 //! and bringing each person's watch state, resume points and ratings onto
 //! the works found, without taking anything away (moving-in.md#moving-in-again):
-//! a work watched here stays watched, a resume point further on than
-//! Plex's stays, a rating given here stays. And each person's plays, as
+//! a work watched here stays watched, a resume point further on or newer
+//! than Plex's stays, a rating given here stays. And each person's plays, as
 //! History keeps them, each once however often the move is made.
 
 use uuid::Uuid;
@@ -91,12 +91,12 @@ async fn work_now(
     copy: Option<Uuid>,
 ) -> Result<Option<Uuid>, CatalogError> {
     Ok(sqlx::query_scalar!(
-        r#"SELECT id AS "id!: Uuid" FROM works
-           WHERE id = IFNULL((SELECT id FROM works WHERE id = ?1), (SELECT work_id FROM copies WHERE id = ?2))"#,
+        r#"SELECT IFNULL((SELECT id FROM works WHERE id = ?1), (SELECT work_id FROM copies WHERE id = ?2))
+           AS "id?: Uuid""#,
         work,
         copy
     )
-    .fetch_optional(&mut **tx)
+    .fetch_one(&mut **tx)
     .await?)
 }
 
@@ -180,10 +180,10 @@ impl Catalog {
 
     /// Brings `items`, one person's data from Plex, to `profile`, in one
     /// change: watched where Plex says (a work watched here stays as it
-    /// is), a resume point where there's none further on here, a rating
-    /// where there's none here. That of a work merged into another since it
-    /// was found goes to that one, where any resume point stays, as when
-    /// both had one as they were merged. Works gone meanwhile are left out.
+    /// is), a resume point where there's none further on or newer here, a
+    /// rating where there's none here. That of a work merged into another
+    /// since it was found goes to that one, after any of `items` found as
+    /// it, so its own comes first. Works gone meanwhile are left out.
     /// The caller records them as brought in the same transaction, then
     /// sends what changed ([`Catalog::tell_brought`]).
     pub async fn bring(
@@ -195,9 +195,14 @@ impl Catalog {
         let now = self.context.now_ms();
         let mut counts = BroughtCounts::default();
         let mut changes = Vec::new();
+        let mut now_as = Vec::with_capacity(items.len());
         for item in items {
-            let Some(work) = work_now(tx, item.work, item.copy).await? else { continue };
-            let merged = work != item.work;
+            if let Some(work) = work_now(tx, item.work, item.copy).await? {
+                now_as.push((work, item));
+            }
+        }
+        now_as.sort_by_key(|(work, item)| *work != item.work);
+        for (work, item) in now_as {
             let here = sqlx::query!(
                 r#"SELECT watched AS "watched!: bool", times_watched, last_watched, rating FROM work_states
                    WHERE profile_id = ?1 AND work_id = ?2"#,
@@ -253,18 +258,19 @@ impl Catalog {
                     .map_or((String::new(), None), |r| (r.edition, r.duration)),
                     None => (String::new(), None),
                 };
-                let further = sqlx::query_scalar!(
+                let updated = last_viewed.unwrap_or(now);
+                let stays = sqlx::query_scalar!(
                     r#"SELECT EXISTS (SELECT 1 FROM progress WHERE profile_id = ?1 AND work_id = ?2
-                         AND edition_key = ?3 AND (?5 OR position >= ?4)) AS "x!: bool""#,
+                         AND edition_key = ?3 AND (position >= ?4 OR updated > ?5)) AS "x!: bool""#,
                     profile,
                     work,
                     edition,
                     position,
-                    merged
+                    updated
                 )
                 .fetch_one(&mut **tx)
                 .await?;
-                if !further {
+                if !stays {
                     let s = match seq {
                         Some(s) => s,
                         None => {
@@ -273,7 +279,6 @@ impl Catalog {
                             s
                         }
                     };
-                    let updated = last_viewed.unwrap_or(now);
                     sqlx::query!(
                         "INSERT INTO progress (profile_id, work_id, edition_key, position, copy_id, duration,
                              rewatch, updated, seq)

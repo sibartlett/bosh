@@ -85,8 +85,9 @@ impl Catalog {
 
     /// Makes the collection `new`, whole: its titles, but for those gone
     /// from its library by now and those past the most it holds
-    /// ([`crate::COLLECTION_WORKS_AT_MOST`]), and what `care` gives it. The caller
-    /// records it in the same transaction, so there's never part of one.
+    /// ([`crate::COLLECTION_WORKS_AT_MOST`]), and what `care` gives it. The
+    /// caller records it in the same transaction, so there's never part of
+    /// one.
     pub async fn make_moved_collection(
         &self,
         tx: &mut Tx,
@@ -104,8 +105,14 @@ impl Catalog {
         set_sort_title(tx, id, care.sort_title.as_deref()).await?;
         Self::bring_collection_art(tx, id, care.poster.as_ref(), care.backdrop.as_ref()).await?;
         let at = updated(tx, id).await?.unwrap_or_default();
-        let Added { left_out, no_room, .. } = titles;
-        Ok(CollectionWritten { id, was: at, updated: at, left_out, no_room, row: None })
+        Ok(CollectionWritten {
+            id,
+            was: at,
+            updated: at,
+            left_out: titles.left_out,
+            no_room: titles.no_room,
+            row: None,
+        })
     }
 
     /// Gives collection `id`, here already, those of `works` it lacks, but

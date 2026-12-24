@@ -728,9 +728,7 @@ impl Store {
             .collect())
     }
 
-    /// States on titles found that aren't brought yet, a batch at a time:
-    /// each person's on titles merged into another since last, as what Plex
-    /// has for that other itself comes first.
+    /// States on titles found that aren't brought yet, a batch at a time.
     pub async fn to_bring(&self, run: Uuid, limit: i64) -> Result<Vec<ToBring>, db::DbError> {
         let rows = sqlx::query!(
             r#"SELECT s.rating_key, s.person, t.work_id AS "work!: Uuid", t.copy_id AS "copy: Uuid",
@@ -738,7 +736,7 @@ impl Store {
                FROM moving_in_states s JOIN moving_in_titles t
                  ON t.run_id = s.run_id AND t.rating_key = s.rating_key
                WHERE s.run_id = ?1 AND s.brought = 0 AND t.found = 'found' AND t.work_id IS NOT NULL
-               ORDER BY s.person, NOT EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id) LIMIT ?2"#,
+               ORDER BY s.person LIMIT ?2"#,
             run,
             limit
         )

@@ -2066,6 +2066,11 @@ async fn a_title_gone_as_a_collection_found_again_is_filled_is_left_out_alone() 
 const EPISODE_MERGED: &str = "UPDATE copies SET work_id = (SELECT id FROM works WHERE title = 'Arrival')
      WHERE work_id = (SELECT id FROM works WHERE kind = 'episode');
      DELETE FROM works WHERE kind = 'episode';";
+/// Up is merged into Arrival, as a merge does it while nobody's marks are on
+/// Up yet: its copies are Arrival's, and it's gone.
+const UP_MERGED: &str = "UPDATE copies SET work_id = (SELECT id FROM works WHERE title = 'Arrival')
+         WHERE work_id = (SELECT id FROM works WHERE title = 'Up');
+     DELETE FROM works WHERE title = 'Up';";
 /// The episode's files are gone, its record still kept.
 const EPISODE_REMOVED: &str = "DELETE FROM library_works WHERE kind = 'episode';";
 
@@ -2256,24 +2261,13 @@ async fn a_merged_titles_edits_dont_replace_its_duplicates() {
     fake.hold_path(Some("library/collections/501/thumb/1"));
     s.begin(&fake, without_sam()).await;
     s.asked_held(&fake).await;
-    s.execute(
-        "UPDATE copies SET work_id = (SELECT id FROM works WHERE title = 'Arrival')
-             WHERE work_id = (SELECT id FROM works WHERE title = 'Up');
-         DELETE FROM works WHERE title = 'Up';",
-    )
-    .await;
+    s.execute(UP_MERGED).await;
     fake.hold_path(None);
     s.care().await;
     let titles: Vec<String> =
         sqlx::query_scalar("SELECT title FROM works WHERE id = ?1").bind(arrival).fetch_all(s.db.read()).await.unwrap();
     assert_eq!(titles, ["Arrival (ours)"]);
 }
-
-/// Up is merged into Arrival, as a merge does it while nobody's marks are on
-/// Up yet: its copies are Arrival's, and it's gone.
-const UP_MERGED: &str = "UPDATE copies SET work_id = (SELECT id FROM works WHERE title = 'Arrival')
-         WHERE work_id = (SELECT id FROM works WHERE title = 'Up');
-     DELETE FROM works WHERE title = 'Up';";
 
 /// What each person watched of a title follows it into its duplicate,
 /// merged once the move found it: before anything's brought to it, or
