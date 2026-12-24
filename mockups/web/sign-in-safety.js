@@ -411,6 +411,8 @@
     if (p) A.openDialog(html, false);
     else A.redrawDialog(html);
     const D = A.dialogEl();
+    // A new one's named already, and there's nothing to go back to.
+    if (p) A.editing();
     const input = D.querySelector("#pk-name");
     input.focus();
     input.select();

@@ -11,6 +11,7 @@ import {
   Dialog,
   DialogCancel,
   DialogFoot,
+  DialogSave,
   EmptyState,
   Field,
   IconButton,
@@ -150,6 +151,55 @@ test("a number typed between steps goes to the nearest step", async () => {
   await userEvent.type(field, "7");
   await userEvent.tab();
   expect(changed).toHaveBeenCalledWith(5);
+});
+
+test("a number typed in a dialog that edits is a change at once, and Enter sends nothing while Save is off", async () => {
+  const sent = vi.fn();
+  const closed = vi.fn();
+  function Limit() {
+    const [n, setN] = useState(2);
+    return (
+      <Dialog open title="Limit" onClose={closed} editor={{ dirty: n !== 2 }}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            sent(n);
+          }}
+        >
+          <NumberStepper label="Connections" value={n} min={5} max={1000} onChange={setN} asTyped />
+          <DialogSave>Save</DialogSave>
+        </form>
+      </Dialog>
+    );
+  }
+  render(<Limit />);
+  const field = screen.getByLabelText<HTMLInputElement>("Connections");
+  const save = screen.getByRole("button", { name: "Save" });
+  const pressed = vi.fn((event: Event) => event.defaultPrevented);
+  save.addEventListener("click", pressed);
+  field.focus();
+  // Left as it was: held to the least allowed only once something's typed.
+  await userEvent.clear(field);
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(pressed).toHaveBeenCalledTimes(1));
+  expect(sent).not.toHaveBeenCalled();
+  // Emptied after a digit, it goes back to what it was, not to the digit.
+  await userEvent.clear(field);
+  await userEvent.type(field, "9{Backspace}");
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  await userEvent.tab();
+  expect(field.value).toBe("2");
+  // On the way to 15, "1" isn't put right under the person typing.
+  await userEvent.clear(field);
+  await userEvent.type(field, "15");
+  expect(field.value).toBe("15");
+  expect(save.getAttribute("aria-disabled")).toBe("false");
+  fireEvent(field.closest("dialog")!, new Event("cancel", { cancelable: true }));
+  expect(await screen.findByRole("dialog", { name: "Discard changes?" })).toBeTruthy();
+  expect(closed).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+  await userEvent.type(field, "{Enter}");
+  await waitFor(() => expect(sent).toHaveBeenCalledWith(15));
 });
 
 test("a notice is an alert only for a person's own error", () => {
@@ -679,4 +729,148 @@ test("a section a problem opened stays open once the problem clears", () => {
   expect(details.open).toBe(true);
   rerender(<Section problem={false} />);
   expect(details.open).toBe(true);
+});
+
+/** A name to save; "x" is refused by the form, and "y" by the server. */
+function Naming({ save }: { save: (name: string) => Promise<string | undefined> }) {
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  return (
+    <Dialog open onClose={() => undefined} title="Rename it" editor={{ saving }}>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          const name = String(new FormData(event.currentTarget).get("name"));
+          setError(name === "x" ? "Longer." : undefined);
+          if (name === "x") return;
+          setSaving(true);
+          void save(name).then((refused) => {
+            setSaving(false);
+            setError(refused);
+          });
+        }}
+      >
+        <Field label="Name" name="name" defaultValue="Den" error={error} />
+        <DialogFoot sticky>
+          <DialogCancel>Cancel</DialogCancel>
+          <DialogSave busy={saving && "Saving…"}>Save</DialogSave>
+        </DialogFoot>
+      </form>
+    </Dialog>
+  );
+}
+
+test("Save waits, still focusable, until something changes, and again once it's put back", async () => {
+  const save = vi.fn(() => Promise.resolve(undefined));
+  render(<Naming save={save} />);
+  const button = screen.getByRole("button", { name: "Save" });
+  const name = screen.getByLabelText("Name");
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(button.hasAttribute("disabled")).toBe(false);
+  await userEvent.click(button);
+  await userEvent.type(name, "{Enter}");
+  expect(save).not.toHaveBeenCalled();
+  await userEvent.type(name, "s");
+  expect(button.getAttribute("aria-disabled")).toBe("false");
+  await userEvent.type(name, "{Backspace}");
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  await userEvent.type(name, "s{Enter}");
+  expect(save).toHaveBeenCalledExactlyOnceWith("Dens");
+});
+
+test("while it saves, Save keeps focus and sends nothing more; refused, focus goes to the field in error", async () => {
+  let answer: (refused?: string) => void = () => undefined;
+  const save = vi.fn(() => new Promise<string | undefined>((done) => (answer = done)));
+  render(<Naming save={save} />);
+  const name = screen.getByLabelText("Name");
+  await userEvent.clear(name);
+  await userEvent.type(name, "x");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  // The form's own check.
+  await waitFor(() => expect(document.activeElement).toBe(name));
+  expect(save).not.toHaveBeenCalled();
+  await userEvent.type(name, "y");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  const busy = await screen.findByRole("button", { name: "Saving…" });
+  expect(document.activeElement).toBe(busy);
+  await userEvent.click(busy);
+  expect(save).toHaveBeenCalledTimes(1);
+  // The server's.
+  await act(async () => answer("Taken."));
+  expect(document.activeElement).toBe(name);
+});
+
+test("Escape on a dialog drawn in another closes only that one", async () => {
+  const outer = vi.fn();
+  const inner = vi.fn();
+  function Inner() {
+    const modal = useModal({ onClose: inner });
+    return <dialog {...modal} aria-label="Over it" />;
+  }
+  render(
+    <Dialog open onClose={outer} title="Edit it">
+      <Inner />
+    </Dialog>,
+  );
+  act(
+    () => void screen.getByRole("dialog", { name: "Over it" }).dispatchEvent(new Event("cancel", { cancelable: true })),
+  );
+  expect(inner).toHaveBeenCalledTimes(1);
+  expect(outer).not.toHaveBeenCalled();
+});
+
+test("a dialog opened again by nothing on the page gives focus to nothing, not to what opened it before", async () => {
+  const page = (open: boolean) => (
+    <>
+      <button type="button">Open</button>
+      <Dialog open={open} title="It" onClose={() => undefined} />
+    </>
+  );
+  const view = render(page(false));
+  const opener = screen.getByRole("button", { name: "Open" });
+  opener.focus();
+  view.rerender(page(true));
+  opener.blur();
+  view.rerender(page(false));
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+  opener.blur();
+  view.rerender(page(true));
+  view.rerender(page(false));
+  await act(async () => undefined);
+  expect(document.activeElement).toBe(document.body);
+});
+
+test("any modal gives focus back to what opened it, though a question over it closes with it", async () => {
+  function Modal({ child = false }: { child?: boolean }) {
+    const modal = useModal({ opened: (element) => element.querySelector("button")?.focus() });
+    return (
+      <dialog {...modal}>
+        <button type="button">In it</button>
+        {child && <Modal />}
+      </dialog>
+    );
+  }
+  const view = render(<button type="button">Open</button>);
+  const opener = screen.getByRole("button", { name: "Open" });
+  opener.focus();
+  const page = (open: boolean) => (
+    <>
+      <button type="button">Open</button>
+      {open && <Modal child />}
+      <input aria-label="Elsewhere" />
+    </>
+  );
+  view.rerender(page(false));
+  screen.getByRole("button", { name: "Open" }).focus();
+  view.rerender(page(true));
+  expect(document.activeElement?.textContent).toBe("In it");
+  view.rerender(page(false));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open" })));
+  // Focus the page puts somewhere itself as it closes stays there.
+  view.rerender(page(true));
+  view.rerender(page(false));
+  screen.getByLabelText("Elsewhere").focus();
+  await act(async () => undefined);
+  expect(document.activeElement).toBe(screen.getByLabelText("Elsewhere"));
 });

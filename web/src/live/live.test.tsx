@@ -610,8 +610,9 @@ test("an XMLTV guide is added by address, and the days kept ahead are saved", as
     within(await screen.findByRole("dialog", { name: "Add a guide" })).getByRole("button", { name: /XMLTV/ }),
   );
   const dialog = await screen.findByRole("dialog", { name: "Add an XMLTV guide" });
-  await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+  await userEvent.type(within(dialog).getByLabelText(/^Name/), "x{Enter}");
   expect(await within(dialog).findByText("Needed.")).toBeTruthy();
+  await userEvent.clear(within(dialog).getByLabelText(/^Name/));
   await userEvent.type(within(dialog).getByLabelText("Address"), "https://example.tv/guide.xml");
   await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
   await waitFor(() =>

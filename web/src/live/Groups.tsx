@@ -17,14 +17,16 @@ import {
   cx,
   Dialog,
   DialogCancel,
+  DialogFoot,
+  DialogSave,
   EmptyState,
   Field,
   Icon,
   Notice,
   Problem,
+  Segmented,
   Skeleton,
   Switch,
-  Segmented,
 } from "../ui";
 import {
   adminGroupsQuery,
@@ -401,12 +403,10 @@ function RenameGroup({ group, onClose }: { group: GroupEdit; onClose: () => void
           autoFocus
         />
         {change.error != null && <Problem error={asError(change.error)} />}
-        <div className="flex justify-end gap-3">
+        <DialogFoot sticky>
           <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
-          <Button type="submit" kind="primary" busy={change.isPending && t("saving")}>
-            {t("groups.rename")}
-          </Button>
-        </div>
+          <DialogSave busy={change.isPending && t("saving")}>{t("groups.rename")}</DialogSave>
+        </DialogFoot>
       </form>
     </Dialog>
   );

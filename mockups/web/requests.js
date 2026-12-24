@@ -1961,6 +1961,7 @@
       <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn primary" data-rq-tsave="${libId}">Save</button></div>`,
       false,
     );
+    A().editing?.();
     const pick = document.querySelector("#rq-t-conn");
     pick?.addEventListener("change", () => {
       const root = document.querySelector("#rq-t-root");

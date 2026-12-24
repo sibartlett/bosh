@@ -1,8 +1,9 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "./Button";
 import { controlClass } from "./Field";
 import { cx } from "./cx";
+import { pressSubmit } from "./pressSubmit";
 
 /** How many decimal places a number is written with, exponents too. */
 function decimals(n: number): number {
@@ -35,22 +36,47 @@ export function NumberStepper(props: {
   /** Changed when what was set didn't hold (its save failed): the field
    * shows `value` again, keeping focus where it is. */
   revision?: number;
+  /** `onChange` hears each number as it's typed, held to what's allowed, so a dialog knows of the change before the field is left. */
+  asTyped?: boolean;
 }) {
   const id = useId();
   const { t } = useTranslation("ui");
   const { min = 0, max = Number.MAX_SAFE_INTEGER, step = 1 } = props;
   const [typed, setTyped] = useState(String(props.value));
-  useEffect(() => setTyped(String(props.value)), [props.value, props.revision]);
+  /** What was typed has been told as this; the field keeps what's typed till it's left. */
+  const told = useRef<number | null>(null);
+  /** The value before any of it was typed, for a field emptied again. */
+  const before = useRef<number | null>(null);
+  useEffect(() => {
+    if (props.value === told.current) return;
+    before.current = null;
+    setTyped(String(props.value));
+  }, [props.value, props.revision]);
   const within = (n: number) => Math.min(max, Math.max(min, n));
   const set = (n: number) => {
     const next = within(n);
+    told.current = before.current = null;
     setTyped(String(next));
     if (next !== props.value) props.onChange(next);
   };
+  /** What `text` says, at the nearest step; null when it isn't a number. */
+  const read = (text: string) => {
+    const n = Number(text);
+    return text.trim() === "" || !Number.isFinite(n) ? null : nearestStep(n, min, step);
+  };
   const commit = () => {
-    const n = Number(typed);
-    if (typed.trim() === "" || !Number.isFinite(n)) setTyped(String(props.value));
-    else set(nearestStep(n, min, step));
+    const n = read(typed);
+    if (n !== null) return set(n);
+    told.current = before.current = null;
+    setTyped(String(props.value));
+  };
+  const type = (text: string) => {
+    setTyped(text);
+    if (!props.asTyped) return;
+    before.current ??= props.value;
+    const n = read(text);
+    told.current = n === null ? before.current : within(n);
+    if (told.current !== props.value) props.onChange(told.current);
   };
   return (
     <div className={cx("flex flex-col gap-1.5", props.className)}>
@@ -75,7 +101,7 @@ export function NumberStepper(props: {
           value={typed}
           disabled={props.disabled}
           aria-describedby={props.hint ? `${id}-hint` : undefined}
-          onChange={(e) => setTyped(e.target.value)}
+          onChange={(e) => type(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => {
             // Enter submits the form before the field is left: what's typed
@@ -84,7 +110,7 @@ export function NumberStepper(props: {
             e.preventDefault();
             const form = e.currentTarget.form;
             commit();
-            setTimeout(() => form.requestSubmit());
+            setTimeout(() => pressSubmit(form));
           }}
           className={cx(controlClass, "w-22 max-w-22 text-center tabular-nums")}
         />

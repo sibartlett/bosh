@@ -1,13 +1,37 @@
 // Backing out of a dialog that edits (DESIGN.md#saving-in-a-dialog):
-// Cancel, Escape, the close button, a TV remote's Back and a click outside
-// close it at once when nothing changed, and otherwise ask "Discard
-// changes?" first, in a small dialog over it with Keep editing focused.
-// While it saves it can't be closed. Closing the tab asks as the browser
-// does. One piece, for the shared Dialog and for the dialogs drawn apart
+// Cancel, Escape, the close button, Back (a TV remote's, and the browser's:
+// shell/dialogHistory.ts) and a click outside close it at once when nothing
+// changed, and otherwise ask "Discard changes?" first, in a small dialog
+// over it with Keep editing focused. A link in it asks the same way, then
+// goes where it goes. While it saves it can't be closed. Closing the tab
+// asks as the browser does. One piece, for the shared Dialog and for the dialogs drawn apart
 // from it (a recording rule's).
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { closeModal, lastOpened, showModal } from "./modal";
+import { closeModal, isOwn, lastOpened, showModal } from "./modal";
+
+/** A link being clicked again, once leaving by it has been asked about. */
+let passing: HTMLAnchorElement | null = null;
+
+/** The link that an ordinary click in `event` leaves this page by, if any; one that opens elsewhere doesn't leave it. */
+export function linkLeaving(event: MouseEvent): HTMLAnchorElement | null {
+  if (event.defaultPrevented || event.button !== 0) return null;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
+  const link = (event.target as Element | null)?.closest?.("a[href]");
+  if (!(link instanceof HTMLAnchorElement) || link === passing) return null;
+  if (link.hasAttribute("download") || (link.target && link.target !== "_self")) return null;
+  return new URL(link.href, location.href).origin === location.origin ? link : null;
+}
+
+/** Clicks `link` again, and goes as it would have. */
+export function followLink(link: HTMLAnchorElement) {
+  passing = link;
+  try {
+    link.click();
+  } finally {
+    passing = null;
+  }
+}
 
 export type BackOutOptions = {
   /** Something has changed since it opened. */
@@ -25,8 +49,8 @@ export type BackOutOptions = {
  */
 export function useBackOut(dialog: RefObject<HTMLDialogElement | null>, open: boolean, options: BackOutOptions) {
   const [asking, setAsking] = useState(false);
-  // Where focus was in the dialog, for Keep editing to put it back.
-  const was = useRef<HTMLElement | null>(null);
+  // The link that asked, for Discard to follow.
+  const leavingBy = useRef<HTMLAnchorElement | null>(null);
   // The latest options, for the listeners added once.
   const now = useRef(options);
   now.current = options;
@@ -36,11 +60,11 @@ export function useBackOut(dialog: RefObject<HTMLDialogElement | null>, open: bo
   const backOut = () => {
     const { dirty, saving, onClose } = now.current;
     if (saving || askingNow.current) return;
+    leavingBy.current = null;
     if (!dirty) {
       onClose();
       return;
     }
-    was.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setAsking(true);
   };
 
@@ -66,6 +90,25 @@ export function useBackOut(dialog: RefObject<HTMLDialogElement | null>, open: bo
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
+  }, [open]);
+
+  // A link in it, stopped before the router's own handler or the link's
+  // hears the click. While it saves, a link can't take it away either.
+  useEffect(() => {
+    const element = dialog.current;
+    if (!open || !element) return;
+    const onClick = (event: MouseEvent) => {
+      const { dirty, saving } = now.current;
+      if (!dirty && !saving) return;
+      const link = linkLeaving(event);
+      if (!link) return;
+      event.preventDefault();
+      event.stopPropagation();
+      backOut();
+      leavingBy.current = link;
+    };
+    element.addEventListener("click", onClick, true);
+    return () => element.removeEventListener("click", onClick, true);
   }, [open]);
 
   // Closing or reloading the tab asks as the browser does.
@@ -94,8 +137,9 @@ export function useBackOut(dialog: RefObject<HTMLDialogElement | null>, open: bo
     return event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom;
   };
   const handlers = {
-    // Escape the keydown didn't take, and a TV remote's Back (shell/tv.ts sends cancel).
-    onCancel: (event: { preventDefault: () => void }) => {
+    // Escape the keydown didn't take, and Back (navigation/menus.ts sends cancel).
+    onCancel: (event: React.SyntheticEvent) => {
+      if (!isOwn(event)) return;
       event.preventDefault();
       backOut();
     },
@@ -110,18 +154,11 @@ export function useBackOut(dialog: RefObject<HTMLDialogElement | null>, open: bo
     },
   };
 
-  const keep = () => {
-    setAsking(false);
-    const to = was.current;
-    was.current = null;
-    // After the question has closed, as the browser would.
-    requestAnimationFrame(() => {
-      if (to?.isConnected) to.focus();
-    });
-  };
+  // Focus goes back where it was as the question closes (modal.ts).
+  const keep = () => setAsking(false);
   const discard = () => {
     setAsking(false);
-    was.current = null;
+    if (leavingBy.current) followLink(leavingBy.current);
     now.current.onClose();
   };
   return { backOut, asking, keep, discard, handlers };

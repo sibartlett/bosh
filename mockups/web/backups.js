@@ -194,6 +194,7 @@
       false,
     );
     const D = A.dialogEl();
+    A.editing();
     D.querySelector("#pass-a").focus();
     D.querySelector("#pass-form").onsubmit = (ev) => {
       ev.preventDefault();

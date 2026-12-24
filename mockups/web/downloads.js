@@ -1432,6 +1432,7 @@
       `<h2 id="adm-dialog-title">Rename ${self ? "this device" : esc(longName(id))}</h2><form class="dl-rename" data-dl-rename-form="${id}" novalidate><div class="field"><label for="dl-rename-name">Name</label><input id="dl-rename-name" type="text" maxlength="40" autocomplete="off" value="${esc(longOf(id))}" placeholder="${esc(d.name)}"></div>${d.named ? `<p><button type="button" class="btn quiet small" data-dl-rename-default="${id}">Use its own name, ${esc(d.name)}</button></p>` : ""}<div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="submit" class="btn primary">Save</button></div></form>`,
       false,
     );
+    window.boshAdmin.editing();
     document.getElementById("dl-rename-name").select();
   }
   // Back to where Rename was: ⋯, the page's Rename, or the Download menu's button (the menu closed for the dialog).

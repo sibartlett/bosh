@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Dialog, DialogSave } from "../ui/Dialog";
 import { Menu } from "../ui/Menu";
 import { commandFor } from "../player/keys";
 import { REPEAT_AFTER_MS, REPEAT_MS, startGamepad, stopGamepad } from "./gamepad";
@@ -2423,4 +2424,33 @@ test("an unavailable card is a stop in its shelf", () => {
   screen.getByText("Here").focus();
   fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
   expect(focused()).toBe("1");
+});
+
+test("A in a dialog's field sends its form only once Save is on", () => {
+  const sent = vi.fn();
+  function Edit() {
+    const [name, setName] = useState("Robin");
+    return (
+      <Dialog open title="Edit" onClose={() => undefined} editor={{ dirty: name !== "Robin" }}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            sent(name);
+          }}
+        >
+          <input aria-label="Name" value={name} onChange={(event) => setName(event.target.value)} />
+          <DialogSave>Save</DialogSave>
+        </form>
+      </Dialog>
+    );
+  }
+  render(<Edit />);
+  const pad = makePad();
+  beginNavigation(pad);
+  act(() => screen.getByLabelText("Name").focus());
+  press(pad, "a");
+  expect(sent).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Sam" } });
+  press(pad, "a");
+  expect(sent.mock.calls).toEqual([["Sam"]]);
 });

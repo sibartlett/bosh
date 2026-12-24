@@ -8,24 +8,15 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { AskFirst } from "../ui";
-
-/** The link Leave clicks again, which goes as it would have. */
-let passing: HTMLAnchorElement | null = null;
+import { followLink, linkLeaving } from "../ui/backOut";
 
 /** The link an ordinary click in `event` leaves this page by, if it's one to stop. */
 function leavingBy(event: MouseEvent, here: string): HTMLAnchorElement | null {
-  if (event.defaultPrevented || event.button !== 0) return null;
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
-  const link = (event.target as Element | null)?.closest?.("a[href]");
-  if (!(link instanceof HTMLAnchorElement) || link === passing) return null;
-  if (link.dataset.discards !== undefined || link.hasAttribute("download")) return null;
-  if (link.target && link.target !== "_self") return null;
-  const to = new URL(link.href, location.href);
-  if (to.origin !== location.origin) return null;
-  const there = to.pathname + to.search;
+  const link = linkLeaving(event);
+  if (!link || link.dataset.discards !== undefined) return null;
   // A link to a place on this page isn't leaving it.
-  if (there === here) return null;
-  return link;
+  const to = new URL(link.href, location.href);
+  return to.pathname + to.search === here ? null : link;
 }
 
 /** The page asking before it's left, if one is: given what leaving does, and what staying does. */
@@ -59,14 +50,7 @@ export function useLeaving(unsaved: boolean, said: string) {
       event.preventDefault();
       event.stopPropagation();
       setAsked({
-        leave: () => {
-          passing = link;
-          try {
-            link.click();
-          } finally {
-            passing = null;
-          }
-        },
+        leave: () => followLink(link),
       });
     };
     // The latest way out asked for is the one Leave takes (the search

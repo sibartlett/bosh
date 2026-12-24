@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, settled, start, type Route } from "../testing";
@@ -868,4 +868,122 @@ test("a connection's page gives its webhook's address to copy, and makes a new o
   expect(sent.some((s) => s.route === "POST /api/v1/connections/c1/webhook")).toBe(true);
   await userEvent.click(screen.getByRole("button", { name: "Copy" }));
   expect(writeText).toHaveBeenLastCalledWith("http://192.168.1.5:2674/api/v1/automation/hooks/c1/new");
+});
+
+const radarr = (id: string, name: string) => ({
+  id,
+  integration: "radarr",
+  name,
+  roles: ["fulfiller"],
+  config: { address: "http://radarr.example.invalid", root_folder: "/movies" },
+  secrets_set: ["api_key"],
+  secret_endings: {},
+  health: { state: "online" },
+});
+
+test("choosing where a library's requests go sets the folder too, so another connection's own folder can be saved", async () => {
+  const sent = signedIn({
+    "GET /api/v1/connections": () => ({
+      status: 200,
+      body: { items: [radarr("c1", "Radarr"), radarr("c2", "Radarr 4K")] },
+    }),
+    "GET /api/v1/libraries/l1/import-target": () => ({
+      status: 200,
+      body: { import_target: { connection: "c1", root_folder: "/kept" } },
+    }),
+    "GET /api/v1/connections/c1/fulfiller": () => ({
+      status: 200,
+      body: { root_folders: [{ path: "/kept", accessible: true }], quality_profiles: [] },
+    }),
+    "GET /api/v1/connections/c2/fulfiller": () => ({ status: 200, body: { root_folders: [], quality_profiles: [] } }),
+    "PUT /api/v1/libraries/l1/import-target": () => ({ status: 200, body: { connection: "c1" } }),
+  });
+  start("/settings/automation");
+  await userEvent.click(await screen.findByRole("button", { name: /Movies/ }));
+  const dialog = await screen.findByRole("dialog");
+  const [connection, folder] = within(dialog).getAllByRole<HTMLSelectElement>("combobox");
+  await waitFor(() => expect(folder!.value).toBe("/kept"));
+  const save = within(dialog).getByRole("button", { name: "Save" });
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  await userEvent.selectOptions(connection!, "c2");
+  await userEvent.selectOptions(connection!, "c1");
+  // The same connection, now with its own folder.
+  expect(save.getAttribute("aria-disabled")).toBe("false");
+  await userEvent.click(save);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent.filter((s) => s.route.startsWith("PUT")).map((s) => s.body)).toEqual([{ connection: "c1" }]);
+});
+
+test("where requests go shows once it's known, and can be set to nowhere when it can't be had", async () => {
+  let answer: () => void = () => undefined;
+  let known = true;
+  const sent = signedIn({
+    "GET /api/v1/connections": () => ({ status: 200, body: { items: [radarr("c1", "Radarr")] } }),
+    "GET /api/v1/libraries/l1/import-target": async () => {
+      if (!known) return { status: 400, body: { error: { code: "bad", message: "It couldn't be read." } } };
+      await new Promise<void>((done) => (answer = done));
+      return { status: 200, body: { import_target: { connection: "c1", root_folder: null } } };
+    },
+    "GET /api/v1/connections/c1/fulfiller": () => ({ status: 200, body: { root_folders: [], quality_profiles: [] } }),
+    "DELETE /api/v1/libraries/l1/import-target": () => ({ status: 204, body: undefined }),
+  });
+  const save = () => screen.getByRole("button", { name: "Save" });
+  start("/settings/automation");
+  await userEvent.click(await screen.findByRole("button", { name: /Movies/ }));
+  await screen.findByRole("dialog");
+  expect(save().getAttribute("aria-disabled")).toBe("true");
+  answer();
+  await waitFor(() => expect(screen.getAllByRole<HTMLSelectElement>("combobox")[0]!.value).toBe("c1"));
+  expect(save().getAttribute("aria-disabled")).toBe("true");
+  await userEvent.selectOptions(screen.getAllByRole("combobox")[0]!, "");
+  expect(save().getAttribute("aria-disabled")).toBe("false");
+  cleanup();
+
+  known = false;
+  start("/settings/automation");
+  await userEvent.click(await screen.findByRole("button", { name: /Movies/ }));
+  await waitFor(() => expect(save().getAttribute("aria-disabled")).toBe("false"));
+  await userEvent.click(save());
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent.filter((s) => !s.route.startsWith("GET")).map((s) => s.route)).toEqual([
+    "DELETE /api/v1/libraries/l1/import-target",
+  ]);
+});
+
+test("a dialog of where requests go keeps its library as a scan adds to it, and a folder chosen its connection", async () => {
+  let works = 1;
+  let connection = "c1";
+  const folders = { root_folders: [{ path: "/films", accessible: true }], quality_profiles: [] };
+  const sent = signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works }] } }),
+    "GET /api/v1/connections": () => ({
+      status: 200,
+      body: { items: [radarr("c1", "Radarr"), radarr("c2", "Radarr 4K")] },
+    }),
+    "GET /api/v1/libraries/l1/import-target": () => ({
+      status: 200,
+      body: { import_target: { connection, root_folder: null } },
+    }),
+    "GET /api/v1/connections/c1/fulfiller": () => ({ status: 200, body: folders }),
+    "GET /api/v1/connections/c2/fulfiller": () => ({ status: 200, body: folders }),
+    "PUT /api/v1/libraries/l1/import-target": () => ({ status: 200, body: { connection: "c1" } }),
+  });
+  const { client } = start("/settings/automation");
+  await screen.findAllByText("/movies");
+  await userEvent.click(screen.getByRole("button", { name: /Movies/ }));
+  const [to, folder] = screen.getAllByRole<HTMLSelectElement>("combobox");
+  expect(to!.value).toBe("c1");
+  works = 2;
+  await act(() => client.refetchQueries({ queryKey: ["libraries"] }));
+  expect(to!.value).toBe("c1");
+  expect(screen.getByRole("button", { name: "Save" }).getAttribute("aria-disabled")).toBe("true");
+  await within(folder!).findByRole("option", { name: "/films" });
+  await userEvent.selectOptions(folder!, "/films");
+  connection = "c2";
+  await act(() => client.refetchQueries({ queryKey: ["settings", "import-target"] }));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent.filter((s) => s.route.startsWith("PUT")).map((s) => s.body)).toEqual([
+    { connection: "c1", root_folder: "/films" },
+  ]);
 });

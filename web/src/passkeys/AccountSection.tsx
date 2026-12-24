@@ -26,17 +26,19 @@ import {
 import { passkeyProblem, SecondStepPart, usePasskeyStep, type PasskeyAnswer } from "../twoStep/ProveStep";
 import { RecoveryCodes } from "../twoStep/RecoveryCodes";
 import {
+  asError,
   AskFirst,
   Button,
   Dialog,
   DialogCancel,
+  DialogFoot,
+  DialogSave,
   Field,
   Icon,
   Notice,
   Problem,
   Skeleton,
   Spinner,
-  asError,
 } from "../ui";
 import { ownPasskeysQuery, PASSKEYS_AT_MOST, usePasskeysWhere, working, type Passkey } from "./data";
 import { makePasskey } from "./webauthn";
@@ -460,7 +462,6 @@ function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (sai
       if (error instanceof Failure && error.fields.name) setProblem(error.fields.name);
     },
   });
-  const held = useHeldOpen(rename.isPending, props.onClose);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (rename.isPending) return;
@@ -470,10 +471,10 @@ function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (sai
   const other = rename.error && !(rename.error instanceof Failure && rename.error.fields.name) ? rename.error : null;
   return (
     <Dialog
-      key={held.key}
       open
-      onClose={held.onClose}
+      onClose={props.onClose}
       title={t("passkeys.renameTitle", { name: props.passkey.name })}
+      editor={{ saving: rename.isPending }}
       narrow
     >
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
@@ -493,12 +494,10 @@ function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (sai
           }}
         />
         {other && <Problem error={asError(other)} />}
-        <div className="flex flex-wrap justify-end gap-3">
+        <DialogFoot sticky>
           <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
-          <Button type="submit" kind="primary" busy={rename.isPending && t("passkeys.saving")}>
-            {t("passkeys.save")}
-          </Button>
-        </div>
+          <DialogSave busy={rename.isPending && t("passkeys.saving")}>{t("passkeys.save")}</DialogSave>
+        </DialogFoot>
       </form>
     </Dialog>
   );

@@ -821,6 +821,7 @@
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Set it, and sign them out</button></div></form>`,
         false,
       );
+      A.editing({ ready: true });
       A.dialogEl().querySelector("#reset-pw").select();
       A.dialogEl().querySelector("#reset-form").onsubmit = (ev) => {
         ev.preventDefault();
@@ -904,6 +905,7 @@
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Add, then set limits</button></div></form>`,
         false,
       );
+      A.editing();
       A.dialogEl().querySelector("#addp-name").focus();
       A.dialogEl().querySelector("#addp-form").onsubmit = (ev) => {
         ev.preventDefault();
@@ -934,6 +936,7 @@
         <div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button class="btn primary">Make the account</button></div></form>`,
         false,
       );
+      A.editing();
       A.dialogEl().querySelector("#mk-name").focus();
       A.dialogEl().querySelector("#mk-form").onsubmit = (ev) => {
         ev.preventDefault();

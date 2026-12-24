@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api, call, type WorkDetail, workQuery } from "./api";
 import { labelsQuery } from "./limits/labelData";
 import { hasLabel, LABEL_AT_MOST, LABELS_AT_MOST, sameLabel } from "./limits/labelNames";
-import { announce, Button, Dialog, DialogCancel, DialogFoot, Field, Problem } from "./ui";
+import { announce, Dialog, DialogCancel, DialogFoot, DialogSave, Field, Problem } from "./ui";
 
 type Props = { work: WorkDetail; labels: string[] };
 
@@ -134,9 +134,9 @@ function LabelDialog({ work, labels, close }: Props & { close: () => void }) {
         {save.error && <Problem error={save.error} />}
         <DialogFoot sticky>
           <DialogCancel>{t("cancel")}</DialogCancel>
-          <Button kind="primary" type="submit" aria-disabled={!canSave} busy={save.isPending && t("saving")}>
+          <DialogSave ready={changed && !error} busy={save.isPending && t("saving")}>
             {t("save")}
-          </Button>
+          </DialogSave>
         </DialogFoot>
       </form>
     </Dialog>
