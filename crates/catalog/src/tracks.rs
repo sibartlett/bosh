@@ -199,7 +199,8 @@ impl Catalog {
         })
     }
 
-    async fn read_tracks_wanted(&self, profile: Uuid) -> Result<TracksWanted, CatalogError> {
+    /// [`Self::tracks_wanted`], or why the settings can't be read.
+    pub async fn read_tracks_wanted(&self, profile: Uuid) -> Result<TracksWanted, CatalogError> {
         let row = sqlx::query!(
             r#"SELECT p.audio_language, p.subtitles, p.subtitle_language,
                       COALESCE(p.language, (SELECT language FROM catalog_defaults WHERE id = 1)) AS "own?: String"

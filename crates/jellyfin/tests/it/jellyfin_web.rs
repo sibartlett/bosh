@@ -328,6 +328,140 @@ async fn the_order_of_libraries_is_saved_and_what_the_profile_hides_is_kept() {
     assert_eq!(unsigned.status(), StatusCode::UNAUTHORIZED);
 }
 
+/// jellyfin-web's Playback and Subtitles pages (`playbackSettings.js`,
+/// `subtitlesettings.js`): the user read, what their form has set in its
+/// configuration, and the whole of it sent back.
+#[tokio::test]
+async fn languages_and_subtitles_set_in_an_app_are_the_profiles_own() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    let named = format!("/Users/{user}/Configuration");
+    let read = async || s.get(&token, &format!("/Users/{user}")).await["Configuration"].clone();
+    let shown = async || {
+        let read = read().await;
+        shapes::check("UserConfiguration", &read);
+        ["AudioLanguagePreference", "SubtitleLanguagePreference", "SubtitleMode"].map(|name| read[name].clone())
+    };
+    let kept = async || -> (Option<String>, Option<String>, String) {
+        sqlx::query_as("SELECT audio_language, subtitle_language, subtitles FROM profiles WHERE id = ?1")
+            .bind(profile)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap()
+    };
+    let save = async |changed: Value| {
+        let mut configuration = read().await;
+        configuration.as_object_mut().unwrap().extend(changed.as_object().unwrap().clone());
+        let answer = s.send(Method::POST, &named, Some(configuration), Some(&token)).await;
+        assert_eq!(answer.status(), StatusCode::NO_CONTENT, "{changed}");
+    };
+    let row = |audio: Option<&str>, subtitle: Option<&str>, subtitles: &str| {
+        (audio.map(str::to_owned), subtitle.map(str::to_owned), subtitles.to_owned())
+    };
+
+    // A new profile's are its own language, the server's English, and
+    // subtitles when the audio isn't in it. Its language is played, not
+    // the file's default track whatever its language.
+    assert_eq!(shown().await, ["eng", "eng", "Smart"]);
+    assert_eq!(read().await["PlayDefaultAudioTrack"], json!(false));
+    // Another setting saved, or none: they stay as they are.
+    for changed in
+        [json!({}), json!({ "EnableNextEpisodeAutoPlay": false }), json!({ "OrderedViews": [hex(s.library)] })]
+    {
+        save(changed).await;
+        assert_eq!(kept().await, row(None, None, "foreign"));
+    }
+
+    // The Playback page, then the Subtitles page, each twice.
+    for _ in 0..2 {
+        save(json!({ "AudioLanguagePreference": "fre", "PlayDefaultAudioTrack": false })).await;
+        assert_eq!(kept().await, row(Some("fr"), None, "foreign"));
+    }
+    for _ in 0..2 {
+        save(json!({ "SubtitleLanguagePreference": "ger", "SubtitleMode": "Always" })).await;
+        assert_eq!(kept().await, row(Some("fr"), Some("de"), "always"));
+    }
+    assert_eq!(shown().await, ["fre", "ger", "Always"]);
+    save(json!({ "AudioLanguagePreference": "OriginalLanguage", "SubtitleMode": "OnlyForced" })).await;
+    assert_eq!(kept().await, row(Some("original"), Some("de"), "off"));
+    assert_eq!(shown().await, ["OriginalLanguage", "ger", "OnlyForced"]);
+    save(json!({ "SubtitleMode": "Smart" })).await;
+    assert_eq!(kept().await, row(Some("original"), Some("de"), "foreign"));
+
+    // What Bosh has nothing like changes nothing, and is read back as it is.
+    for changed in [
+        json!({ "SubtitleMode": "Default" }),
+        json!({ "SubtitleMode": "None" }),
+        json!({ "SubtitleMode": "Sometimes" }),
+        json!({ "SubtitleMode": null }),
+        json!({ "AudioLanguagePreference": "", "SubtitleLanguagePreference": "" }),
+        json!({ "AudioLanguagePreference": null, "SubtitleLanguagePreference": null }),
+        json!({ "AudioLanguagePreference": "xx", "SubtitleLanguagePreference": "OriginalLanguage" }),
+        json!({ "AudioLanguagePreference": 3, "SubtitleLanguagePreference": ["eng"], "SubtitleMode": 4 }),
+    ] {
+        save(changed.clone()).await;
+        assert_eq!(kept().await, row(Some("original"), Some("de"), "foreign"), "{changed}");
+        assert_eq!(shown().await, ["OriginalLanguage", "ger", "Smart"], "{changed}");
+    }
+
+    // A language with a region, chosen in Bosh, is told without it, and
+    // isn't lost when it's sent back so.
+    let region = "UPDATE profiles SET audio_language = 'pt-BR', subtitle_language = 'zh-Hant', subtitles = 'always'
+                  WHERE id = ?1";
+    run(&s.db, region, profile).await;
+    assert_eq!(shown().await, ["por", "chi", "Always"]);
+    save(json!({ "SubtitleMode": "Smart" })).await;
+    assert_eq!(kept().await, row(Some("pt-BR"), Some("zh-Hant"), "foreign"));
+    // Nor is following its own language made a choice of that language.
+    run(&s.db, "UPDATE profiles SET audio_language = NULL, subtitle_language = NULL WHERE id = ?1", profile).await;
+    save(json!({ "AudioLanguagePreference": "eng", "SubtitleLanguagePreference": "eng" })).await;
+    assert_eq!(kept().await, row(None, None, "foreign"));
+
+    // An app that keeps what it read as it started, and sends it back with
+    // one setting of its own changed (as Streamyfin does), undoes nothing
+    // set in Bosh since.
+    let send = async |configuration: &Value| {
+        let answer = s.send(Method::POST, &named, Some(configuration.clone()), Some(&token)).await;
+        assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    };
+    let mut started = read().await;
+    let since =
+        "UPDATE profiles SET audio_language = 'ja', subtitle_language = 'pt-BR', subtitles = 'off' WHERE id = ?1";
+    run(&s.db, since, profile).await;
+    started["RememberAudioSelections"] = json!(false);
+    send(&started).await;
+    assert_eq!(kept().await, row(Some("ja"), Some("pt-BR"), "off"));
+    started["AudioLanguagePreference"] = json!("ger");
+    send(&started).await;
+    assert_eq!(kept().await, row(Some("de"), Some("pt-BR"), "off"));
+    // What it sent is what it has from then on: sent again it's no choice,
+    // and the first is one again.
+    run(&s.db, since, profile).await;
+    send(&started).await;
+    assert_eq!(kept().await, row(Some("ja"), Some("pt-BR"), "off"));
+    started["AudioLanguagePreference"] = json!("eng");
+    send(&started).await;
+    assert_eq!(kept().await, row(Some("en"), Some("pt-BR"), "off"));
+    run(&s.db, "UPDATE profiles SET audio_language = NULL, subtitle_language = NULL WHERE id = ?1", profile).await;
+    save(json!({ "SubtitleMode": "Smart" })).await;
+
+    // Only the profile's own, whatever its limits; and by the token alone.
+    limit(&s, &user, hiding("Gore")).await;
+    save(json!({ "SubtitleLanguagePreference": "spa" })).await;
+    assert_eq!(kept().await, row(None, Some("es"), "foreign"));
+    let sent =
+        json!({ "AudioLanguagePreference": "jpn", "SubtitleLanguagePreference": "jpn", "SubtitleMode": "Always" });
+    let other = hex(Uuid::from_u128(5));
+    for uri in [format!("/Users/{other}/Configuration"), format!("/Users/Configuration?userId={other}")] {
+        let answer = s.send(Method::POST, &uri, Some(sent.clone()), Some(&token)).await;
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{uri}");
+    }
+    let unsigned = s.send(Method::POST, "/Users/Configuration", Some(sent), None).await;
+    assert_eq!(unsigned.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(kept().await, row(None, Some("es"), "foreign"));
+}
+
 #[tokio::test]
 async fn it_finds_no_groups_and_no_fallback_font() {
     let s = server().await;

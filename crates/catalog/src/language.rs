@@ -55,6 +55,38 @@ pub fn codes(code: &str) -> Vec<&'static str> {
     codes
 }
 
+/// Downloaders' codes for Brazilian Portuguese, which name its region too.
+pub const BRAZILIAN: [&str; 2] = ["pob", "pb"];
+
+/// Every code of each language asked for, as files' tracks and subtitle
+/// files' names may have it, in lower case, each with the region asked
+/// (`pt-BR` is `por-br` too); one that isn't known, as it is. A query that
+/// looks a track's tag up among them finds the language however it's
+/// tagged; one that looks up the tag's language alone too finds one asked
+/// for without a region in every region ([`crate::WorksQuery`]).
+pub fn every_code(asked: &[String]) -> Vec<String> {
+    asked.iter().flat_map(|code| codes_of(code)).collect()
+}
+
+/// Every code of the language `code` is one of, in lower case, each with
+/// `code`'s region (`pt-BR` is `por-br` too); `code` alone where it isn't
+/// known.
+fn codes_of(code: &str) -> Vec<String> {
+    let mut code = hyphened(code);
+    if BRAZILIAN.contains(&&*code) {
+        "por-br".clone_into(&mut code);
+    }
+    let (base, region) = code.split_at(code.find('-').unwrap_or(code.len()));
+    let codes = codes(base);
+    let mut every: Vec<String> = codes.iter().map(|c| format!("{c}{region}")).collect();
+    if codes.is_empty() {
+        every.push(code);
+    } else if codes.contains(&"por") && matches!(region, "" | "-br") {
+        every.extend(BRAZILIAN.map(str::to_owned));
+    }
+    every
+}
+
 /// How close a track's language is to the one wanted, by RFC 4647 lookup:
 /// the wanted tag whole, then with a subtag dropped from its end at a time
 /// (`sr-Latn-RS`, then `sr-Latn`, then `sr`), the more subtags it keeps
@@ -204,7 +236,7 @@ fn tagged(code: &str) -> Option<(String, String)> {
         return None;
     }
     // Downloaders' Brazilian Portuguese, as `pt-BR` is.
-    if matches!(code, "pb" | "pob") {
+    if BRAZILIAN.contains(&code) {
         let region = if rest.is_empty() || rest == "br" || rest.starts_with("br-") {
             rest.to_owned()
         } else {

@@ -310,7 +310,7 @@ to pick. The server can list profiles there, Plex-style:
 
 `POST /Users/{id}/Configuration` and `POST /Users/Configuration` take the
 whole `UserConfiguration`, which jellyfin-web sends back for any change to
-its settings. One thing in it is saved:
+its settings. These are saved, as the profile's own:
 
 - **`OrderedViews`**: the order of the libraries, as the profile's own
   ([catalog.md](catalog.md#peoples-data)), so the web client has it too.
@@ -320,13 +320,37 @@ its settings. One thing in it is saved:
   the order there is, changes nothing. It's read back empty while the
   profile follows the shared order, so saving another setting doesn't make
   that order its own.
+- **`AudioLanguagePreference`**, **`SubtitleLanguagePreference`** and
+  **`SubtitleMode`**: the profile's Audio, Subtitle language and Subtitles
+  ([playback.md](playback.md#audio)), in the web client too, where they mean
+  the same:
 
-The rest is accepted and not kept: languages and subtitles are chosen in
-the web client. `MyMediaExcludes` is among it, and always reads empty.
+  | Jellyfin | Bosh |
+  | --- | --- |
+  | A language of `/Localization/Cultures`, by any of its codes | That language |
+  | Audio in `OriginalLanguage` | The original language |
+  | `Smart` | Subtitles when it isn't my language |
+  | `Always` | Subtitles always |
+  | `OnlyForced` | Subtitles off, which still shows forced ones |
+
+  They're read back as Bosh has them, a language by its bibliographic code
+  (`fre`) with no region, and "Your language" as the language it is. These
+  change nothing: no language ("Any language"), the modes `Default` (by the
+  file's flags) and `None` (not even forced ones), which Bosh doesn't have,
+  and any value sent back as the app last read or sent it. So saving another
+  setting keeps a language's region, doesn't turn "Your language" into a
+  choice of one, and doesn't undo what was changed in Bosh since the app read
+  them. What each app read is remembered until the server restarts; after
+  that, what it sends is compared with the settings as they are.
+
+The rest is accepted and not kept. `PlayDefaultAudioTrack`, the default track
+"regardless of language", always reads false, as Bosh looks for the profile's
+language first. `MyMediaExcludes` always reads empty.
 jellyfin-web's page has no box for a library in it, only for collections
 and the like, so it always sends every library as shown, and saving that
-would show the ones the profile hides. `POST /DisplayPreferences` is
-accepted and not kept too.
+would show the ones the profile hides. `POST /DisplayPreferences`, which has
+jellyfin-web's Home sections, is accepted and not kept too: Home's rows are
+Bosh's own.
 
 jellyfin-web reads `/System/Configuration/encoding` before it draws ASS
 subtitles. It's told there is no fallback font; every other part of the
@@ -395,6 +419,7 @@ server's configuration is `404`.
 | Home's Coming soon, then the calendar's coming episodes | `/Shows/Upcoming` ([Home's rows](#homes-rows)) |
 | Home's Because you watched | `/Movies/Recommendations` ([Home's rows](#homes-rows)) |
 | A profile's library order | `UserConfiguration.OrderedViews` (read, and saved when an app changes it), and the order `/UserViews` and `/Items` list the libraries in ([Settings apps save](#settings-apps-save)) |
+| A profile's audio and subtitle settings | `UserConfiguration`'s `AudioLanguagePreference`, `SubtitleLanguagePreference` and `SubtitleMode` ([Settings apps save](#settings-apps-save)) |
 | Credits | `People`, and `Person` items |
 | Intro and credits markers | `/MediaSegments/{id}`: `Intro`, `Outro` |
 | Ad breaks (under consideration) | `/MediaSegments/{id}`: `Commercial` |
@@ -714,9 +739,15 @@ finds none.
   looks through the first 20,000 found by those, in the order asked for. With no
   `SearchTerm`, every channel or program is listed, as Roku's channel grid and
   guide and Jellyfin web's favorite channels ask, at most 2,000 to an answer.
-  They're listed only by their own type: `IncludeItemTypes=Movie,TvChannel`
-  finds the movies alone, and a request with no types finds no Live TV, though
-  Jellyfin has them in both. `Limit=0` gives none and the total.
+  A search for channels together with other types finds both, as Roku's app
+  asks (with movies, shows, episodes, music and lists) and jellyfin-web (with
+  those, photos and books): the titles as they'd be found alone, then the
+  channels, paged and counted as one list. Apps sort what's found into rows by
+  type. Collections, box sets and playlists are found only when nothing else is
+  asked for with them. Otherwise Live TV is listed only by its own type: with no `SearchTerm`,
+  `IncludeItemTypes=Movie,TvChannel` finds the movies alone, programs come with
+  no other type, and a request with no types finds no Live TV, though Jellyfin
+  has them in each. `Limit=0` gives none and the total.
   `EnableTotalRecordCount=false` spares counting programs: the total is then
   those up to the page's last.
 - **Not yet**: extras and trailers (`SpecialFeatures`, `LocalTrailers`,
@@ -1108,7 +1139,11 @@ Jellyfin's Live TV API, over the server's one Live TV area
     large provider's groups that weren't chosen are hidden, and never
     sent.
   - It honors `StartIndex`, `Limit` and `TotalRecordCount`, and pages at
-    most 500 at a time. It also honors `IsFavorite`, and
+    most 500 at a time. `Limit=0` gives none and the total, as it does for
+    `/LiveTv/Programs`, `/LiveTv/Programs/Recommended` and finished
+    recordings. As in Jellyfin, a recommended list of what's on now
+    (`IsAiring=true`) takes it as none said, so gives its usual 20. It also
+    honors `IsFavorite`, and
     `EnableFavoriteSorting` (favorites first).
   - `IsSports`, `IsNews`, `IsKids` and `IsMovie` are read from the
     channel's group: its kind from the provider's name ("UK| Sport" is

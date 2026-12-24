@@ -190,6 +190,50 @@ async fn a_rule_reads_only_the_copies_a_profile_sees() {
     assert_eq!(f.found(&limited(), "movie", not).await, [HEAT, RONIN]);
 }
 
+/// However a file tags a language: by any of its codes, and with a region,
+/// as Jellyfin's apps' filters find it.
+#[tokio::test]
+async fn a_rule_on_a_language_finds_every_way_files_tag_it() {
+    let f = fixture().await;
+    // Ronin's one track in the library seen; Heat's is English.
+    let tag = async |kind: &str, tag: &str| {
+        let mut tx = f.db.write().await.unwrap();
+        sqlx::query("UPDATE file_tracks SET kind = ?2, language = ?3 WHERE file_id = ?1")
+            .bind(Uuid::from_u128(302))
+            .bind(kind)
+            .bind(tag)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    let rule = |field: &str, op: &str, code: &str| json!({ "field": field, "op": op, "values": [code] });
+    for (code, tags) in [
+        ("por", &["por", "pt", "pt-BR", "pt_BR", "PT-br", "por-BR", "pob"][..]),
+        // As the rule editor has it, and as Plex's rules come.
+        ("fra", &["fra", "fre", "fr", "fr-CA"]),
+        ("fre", &["fra", "fre", "fr", "fr_CA"]),
+        // One not known here is itself, with a region too.
+        ("tlh", &["tlh", "tlh-Latn"]),
+    ] {
+        for (field, kind) in [("audio_language", "audio"), ("subtitle_language", "subtitle")] {
+            for tagged in tags {
+                tag(kind, tagged).await;
+                assert_eq!(f.found(&limited(), "movie", rule(field, "is", code)).await, [RONIN], "{code}, {tagged}");
+                assert_eq!(f.found(&limited(), "movie", rule(field, "is_not", code)).await, [HEAT], "{code}, {tagged}");
+            }
+        }
+    }
+    // Another language, though its tag starts alike, or has it as a region.
+    for tagged in ["spa", "ptx", "pt.BR", "es-PT", "br", ""] {
+        tag("audio", tagged).await;
+        assert!(f.found(&limited(), "movie", rule("audio_language", "is", "por")).await.is_empty(), "{tagged:?}");
+    }
+    // A show by its episodes'.
+    f.sql("UPDATE file_tracks SET language = 'pt-BR' WHERE file_id = x'0000000000000000000000000000012f'").await;
+    assert_eq!(f.found(&limited(), "show", rule("audio_language", "is", "por")).await, [SHOW]);
+}
+
 #[tokio::test]
 async fn sorts_and_durations_are_of_the_copies_a_profile_sees() {
     let f = fixture().await;

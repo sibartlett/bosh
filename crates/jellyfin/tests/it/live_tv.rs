@@ -1545,6 +1545,140 @@ async fn no_channel_or_program_is_given_where_none_is_asked_for() {
     }
 }
 
+/// `/LiveTv`'s own lists, by query and by body.
+#[tokio::test]
+async fn live_tvs_own_lists_give_none_where_none_is_asked_for() {
+    let s = server().await;
+    let (token, _) = s.sign_in(WEB).await;
+    for (uri, total) in [
+        ("/LiveTv/Channels?limit=0", 4),
+        ("/LiveTv/Channels?limit=0&startIndex=2", 4),
+        ("/LiveTv/Channels?limit=0&isFavorite=true", 0),
+        ("/LiveTv/Programs?limit=0", 5),
+        ("/LiveTv/Programs?limit=0&hasAired=false&isMovie=true", 2),
+        ("/LiveTv/Programs?limit=0&isMovie=true&enableTotalRecordCount=false", 0),
+        ("/LiveTv/Programs/Recommended?limit=0&hasAired=false", 5),
+    ] {
+        let answer = s.get(WEB, &token, uri).await;
+        assert_eq!((&answer["Items"], &answer["TotalRecordCount"]), (&json!([]), &json!(total)), "{uri}");
+    }
+    let body = json!({ "Limit": 0, "HasAired": false });
+    let answer = json_of(s.send(WEB, Some(&token), Method::POST, "/LiveTv/Programs", Some(body)).await).await;
+    assert_eq!((&answer["Items"], &answer["TotalRecordCount"]), (&json!([]), &json!(5)));
+    // What's on now is the default page, as Jellyfin reads the 0 there.
+    let on_now = s.get(WEB, &token, "/LiveTv/Programs/Recommended?isAiring=true&limit=0").await;
+    assert_eq!(names(on_now["Items"].as_array().unwrap()), ["EastEnders", "Football Live", "Bluey"]);
+}
+
+/// Roku's app searches for channels with everything but people and programs
+/// (`source/api/Items.bs`), and jellyfin-web's with what it has no search of
+/// its own for (`useSearchItems.ts`).
+#[tokio::test]
+async fn a_search_for_titles_and_channels_finds_both() {
+    let s = server().await;
+    let movies = Uuid::from_u128(9000);
+    let mut tx = s.db.write().await.unwrap();
+    // A member: an administrator's limits cap nothing.
+    sqlx::query("UPDATE profiles SET role = 3").execute(&mut *tx).await.unwrap();
+    sqlx::query(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'Movies', 'movies', 1, 'en', 'US', 0, 0)",
+    )
+    .bind(movies)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for (n, title) in [(9001, "Anchorman"), (9002, "Network"), (9003, "Newsies")] {
+        for sql in [
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (?2, 'movie', ?2, 'en', ?3, ?3, 'provider', 0)",
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+             VALUES (?1, ?2, ?2, 'movie', 1, 1, 0)",
+        ] {
+            sqlx::query(sql).bind(movies).bind(Uuid::from_u128(n)).bind(title).execute(&mut *tx).await.unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    let (token, user) = s.sign_in(WEB).await;
+    let profile = Uuid::parse_str(&user).unwrap();
+
+    let roku = |term: &str| {
+        format!(
+            "/Items?userid={user}&searchTerm={term}&fields=RecursiveItemCount\
+             &IncludeItemTypes=LiveTvChannel,Movie,BoxSet,Series,Episode,Video,Audio,MusicAlbum,MusicArtist,Playlist\
+             &EnableTotalRecordCount=false&ImageTypeLimit=1&Recursive=true&limit=100"
+        )
+    };
+    let web = "/Items?recursive=true&searchTerm=n&isMissing=false&limit=800&includeItemTypes=Movie,Series,Episode,\
+               Playlist,MusicAlbum,Audio,TvChannel,PhotoAlbum,Photo,AudioBook,Book,BoxSet";
+    let films = &["Anchorman", "Network", "Newsies"][..];
+    let all = &["Anchorman", "Network", "Newsies", "BBC One", "News 24"][..];
+    let table = [
+        (roku("n"), all),
+        (web.to_owned(), all),
+        (roku("news"), &["Newsies", "News 24"]),
+        // By its number, and where there are only channels.
+        (roku("501"), &["News 24"]),
+        (roku("nothing"), &[]),
+        // Asked for what only titles have, or in a library: no channel.
+        (format!("{}&isMovie=true", roku("n")), films),
+        (format!("{}&parentId={}", roku("n"), movies.simple()), films),
+        // Nothing searched for, and searches that don't ask for channels.
+        ("/Items?recursive=true&includeItemTypes=Movie,TvChannel".to_owned(), films),
+        ("/Items?recursive=true&includeItemTypes=Movie,Series&searchTerm=n".to_owned(), films),
+        ("/Items?recursive=true&searchTerm=n&excludeItemTypes=Episode,TvChannel".to_owned(), films),
+    ];
+    s.finds(WEB, &token, &table).await;
+    let found = s.items(WEB, &token, &roku("news")).await;
+    assert_eq!(found.iter().map(|i| i["Type"].as_str().unwrap()).collect::<Vec<_>>(), ["Movie", "TvChannel"]);
+
+    // A page at a time, over both.
+    let both = "/Items?recursive=true&includeItemTypes=TvChannel,Movie&searchTerm=n";
+    for start in 0..=6 {
+        for limit in 0..=5 {
+            let answer = s.get(WEB, &token, &format!("{both}&startIndex={start}&limit={limit}")).await;
+            let page: Vec<&str> = all.iter().copied().skip(start).take(limit).collect();
+            assert_eq!(names(answer["Items"].as_array().unwrap()), page, "{start}, {limit}");
+            assert_eq!((&answer["TotalRecordCount"], &answer["StartIndex"]), (&json!(5), &json!(start)));
+        }
+    }
+
+    // Shuffled, both by one shuffle, which the next pages go on with.
+    for _ in 0..8 {
+        let mut shuffled = Vec::new();
+        for start in 0..5 {
+            shuffled.extend(s.items(WEB, &token, &format!("{both}&sortBy=Random&startIndex={start}&limit=1")).await);
+        }
+        let mut shuffled = names(&shuffled);
+        shuffled[..3].sort_unstable();
+        shuffled[3..].sort_unstable();
+        assert_eq!(shuffled, all);
+    }
+
+    // Channels as in their own search: a favorite, those the profile's
+    // groups let it see, those of the setting, and none without Live TV.
+    let seeing = Seeing { profile, groups: None };
+    let bbc = Uuid::parse_str(&s.channel("BBC One").await).unwrap();
+    s.live.set_favorite(&seeing, bbc, true).await.unwrap();
+    s.finds(WEB, &token, &[(format!("{both}&isFavorite=true"), &["BBC One"])]).await;
+    let news = limits::Limits { live_groups: Some(vec![s.group("News").await]), ..limits::Limits::default() };
+    s.limits.set(profile, news).await.unwrap();
+    s.finds(WEB, &token, &[(both.to_owned(), &["Anchorman", "Network", "Newsies", "News 24"])]).await;
+    let none = limits::Limits { live_tv: limits::LiveTv { watch: false, record: false }, ..limits::Limits::default() };
+    s.limits.set(profile, none).await.unwrap();
+    s.finds(WEB, &token, &[(both.to_owned(), films)]).await;
+    s.limits.set(profile, limits::Limits::default()).await.unwrap();
+    let chosen = SettingsChange { jellyfin_channels: Some(AppChannels::FavoritesAndPins), ..SettingsChange::default() };
+    s.live.set_settings(chosen).await.unwrap();
+    s.finds(WEB, &token, &[(both.to_owned(), &["Anchorman", "Network", "Newsies", "BBC One"])]).await;
+
+    // Live TV that can't be read doesn't lose the titles.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("ALTER TABLE live_favorites RENAME TO live_favorites_aside").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.finds(WEB, &token, &[(both.to_owned(), films)]).await;
+}
+
 /// A search looks at the guide of every channel the profile is listed, past
 /// the 500 a guide is read for, and of no other.
 #[tokio::test]

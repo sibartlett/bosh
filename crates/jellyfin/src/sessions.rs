@@ -1113,6 +1113,7 @@ impl Jellyfin {
     /// Forgets the app of the sign-in `token`, which ended: it's no
     /// target from now on.
     pub(crate) fn forget_app(&self, token: Uuid) {
+        self.tracks_told().remove(&token);
         let app = self.apps().by_token.remove(&token);
         if let Some(app) = &app {
             app.target.unlink();

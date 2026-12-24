@@ -19,7 +19,6 @@
 //! it's listed, so an app can ask for one again; one listed before a
 //! restart is listed again under the same id.
 
-use std::cell::LazyCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use axum::body::Body as HttpBody;
@@ -1145,8 +1144,9 @@ impl Asked<'_> {
         self.number("StartIndex").and_then(|n| u32::try_from(n).ok()).unwrap_or(0)
     }
 
+    /// The `Limit` asked for: `0` gives none and the total.
     pub(crate) fn limit(&self, at_most: u32) -> u32 {
-        self.number("Limit").and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).unwrap_or(at_most).min(at_most)
+        self.number("Limit").and_then(|n| u32::try_from(n).ok()).unwrap_or(at_most).min(at_most)
     }
 }
 
@@ -1235,8 +1235,6 @@ async fn channel_items(
 /// The sorts of a list of channels, as Jellyfin's `OrderMapper` reads each
 /// of a channel: those channels have something to sort by.
 fn channel_sorts(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> Vec<Sorted<ChannelSort>> {
-    // Once: each asking on a first page is a new shuffle.
-    let seed = LazyCell::new(|| browse::seed_for(jellyfin, caller, q));
     browse::sorts_by(q, |name| {
         let sort = match name.to_ascii_lowercase().as_str() {
             "sortname" | "airtime" => ChannelSort::Number,
@@ -1244,7 +1242,7 @@ fn channel_sorts(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> Vec<Sorted<Chan
             "dateplayed" => ChannelSort::Watched,
             "isfavoriteorliked" => ChannelSort::Favorite,
             "datecreated" => ChannelSort::Created,
-            "random" => ChannelSort::Random(*seed),
+            "random" => ChannelSort::Random(browse::seed_for(jellyfin, caller, q)),
             _ => return None,
         };
         Some((sort, false))
@@ -1315,13 +1313,14 @@ pub(crate) async fn list_programs(
 }
 
 /// Channels that have what's searched for in their name, or as their
-/// number, as [`list_programs`] lists programs.
+/// number, as [`list_programs`] lists programs: `limit` of them from
+/// `offset`.
 pub(crate) async fn list_channels(
     jellyfin: &Jellyfin,
     caller: &Caller,
     asks: &Asks<'_>,
+    (offset, limit): (u32, u32),
 ) -> JfResult<QueryResult<LiveItem>> {
-    let (offset, limit) = items::offset_and_limit(asks.q, items::LIMIT_AT_MOST);
     let start = usize::try_from(offset).unwrap_or(0);
     // They differ only in being favorites, their logos, their ids and their
     // names, which the lineup is read by: for the rest, one stands for all.
@@ -1588,12 +1587,12 @@ async fn recommended(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> 
         by_channel: airing == Some(true),
         uncounted: asked.flag("EnableTotalRecordCount") == Some(false),
         offset: asked.offset(),
-        limit: asked
-            .number("Limit")
-            .and_then(|n| u32::try_from(n).ok())
-            .filter(|n| *n > 0)
-            .unwrap_or(RECOMMENDED)
-            .min(live::APP_CHANNELS_AT_MOST),
+        // For what's on now, Jellyfin reads a 0 as no limit said.
+        limit: match asked.number("Limit").and_then(|n| u32::try_from(n).ok()) {
+            None => RECOMMENDED,
+            Some(0) if airing == Some(true) => RECOMMENDED,
+            Some(limit) => limit.min(live::APP_CHANNELS_AT_MOST),
+        },
         ..ProgramQuery::default()
     };
     answer_programs(&jellyfin, &caller, tuning, &seeing, &query).await.map(Json)

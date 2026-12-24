@@ -654,6 +654,9 @@ async fn a_finished_recording_is_listed_plays_like_any_item_and_is_deleted() {
     assert!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings?IsNews=true", "BaseItemDto").await.is_empty());
     assert_eq!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings?IsNews=false", "BaseItemDto").await.len(), 1);
     assert!(s.list(SWIFTFIN, &token, "/LiveTv/Recordings?IsKids=true", "BaseItemDto").await.is_empty());
+    // `Limit=0` asks how many there are.
+    let counted = s.get(SWIFTFIN, &token, "/LiveTv/Recordings?Limit=0").await;
+    assert_eq!((&counted["Items"], &counted["TotalRecordCount"]), (&json!([]), &json!(1)));
     // Its next pages read the list its first page made; a first page
     // lists again.
     let page = |start: usize| format!("/LiveTv/Recordings?IsNews=false&StartIndex={start}&Limit=1");

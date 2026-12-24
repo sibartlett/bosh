@@ -25,6 +25,7 @@ mod having;
 mod home_rows;
 mod kept_pictures;
 mod labels;
+pub mod language;
 mod libraries;
 mod library_order;
 mod listing;

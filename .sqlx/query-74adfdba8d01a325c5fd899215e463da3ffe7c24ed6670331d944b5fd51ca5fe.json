@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\" FROM works w\n                       WHERE w.kind = ?1 AND EXISTS (\n                           SELECT 1 FROM works e JOIN visible_copies c ON c.work_id = e.id JOIN copy_parts p ON p.copy_id = c.id\n                           JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n                           JOIN file_tracks ft ON ft.file_id = f.id\n                           WHERE (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode'))\n                             AND (?4 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?4)))\n                             AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.\n    EXISTS (SELECT 1 FROM works w WHERE w.id = e.id\n    AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))\n                             -- As `WorksQuery`'s filters: `pt` finds `pt-BR` (or `pt_BR`).\n                             AND ft.kind = ?2\n                             AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?3))\n                                  OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))\n                                      IN (SELECT value FROM json_each(?3))))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "74adfdba8d01a325c5fd899215e463da3ffe7c24ed6670331d944b5fd51ca5fe"
+}

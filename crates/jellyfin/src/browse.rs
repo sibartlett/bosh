@@ -29,7 +29,7 @@ use uuid::Uuid;
 
 use crate::client::Q;
 use crate::ids::{hex, parse};
-use crate::items::{self, Fields, Item, Listed, QueryResult, check_user, page_limit};
+use crate::items::{self, Fields, Item, Listed, Listing, QueryResult, check_user, page_limit};
 use crate::live_tv::{self, Asks};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
@@ -207,10 +207,10 @@ pub(crate) fn page_of<T>(
     (page, total)
 }
 
-/// The token's shuffle seed for a request: a new shuffle on a first page.
+/// The token's shuffle seed for a request: a new shuffle on a first page,
+/// the same for every list its answer holds.
 pub(crate) fn seed_for(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> u64 {
-    let asked = q.identity(LISTING);
-    jellyfin.seed(caller.token.id, asked, q.number("StartIndex").unwrap_or(0) <= 0)
+    q.seed(|| jellyfin.seed(caller.token.id, q.identity(LISTING), q.number("StartIndex").unwrap_or(0) <= 0))
 }
 
 /// The sort the catalog has for one of `SortBy`'s, and whether it runs the
@@ -619,8 +619,8 @@ async fn works_query(
         labels,
         years,
         ratings: q.names("OfficialRatings"),
-        audio_languages: crate::languages::every_code(&q.list("AudioLanguages")),
-        subtitle_languages: crate::languages::every_code(&items::subtitle_languages(q)),
+        audio_languages: catalog::language::every_code(&q.list("AudioLanguages")),
+        subtitle_languages: catalog::language::every_code(&items::subtitle_languages(q)),
         name_starts_with: names.starts_with,
         name_before: names.before,
         name_from: names.from,
@@ -677,11 +677,11 @@ pub(crate) async fn query(
     kinds: Vec<&'static str>,
     libraries: Option<Vec<Uuid>>,
     parent: Option<&Parent>,
-) -> JfResult<Json<QueryResult<Item>>> {
+) -> JfResult<QueryResult<Listing>> {
     let start = items::start_index(q);
     let query = works_query(jellyfin, caller, q, kinds, libraries, parent).await?;
     let Some((mut query, having)) = query.zip(having_of(q)) else {
-        return Ok(Json(QueryResult::new(Vec::new(), 0, start)));
+        return Ok(QueryResult::new(Vec::new(), 0, start));
     };
     let traits = items::Traits::of(q);
     // What the query found is looked at again here, whole, then paged.
@@ -707,7 +707,7 @@ pub(crate) async fn query(
     if !narrowed && !random {
         let total = usize::try_from(page.total).unwrap_or(0);
         let items = items::build(jellyfin, caller, page.items.into_iter().map(listed).collect(), fields).await?;
-        return Ok(Json(QueryResult::new(items, total, start)));
+        return Ok(QueryResult::new(items, total, start).map(Listing::work));
     }
     let shuffled_in = random && !sorts.is_empty();
     let first = if shuffled_in { page.items.iter().map(|w| (w.id, w.key.clone())).collect() } else { HashMap::new() };
@@ -725,7 +725,7 @@ pub(crate) async fn query(
     }
     let (page, total) = page_of(works, &except, start, page_limit(q), |w| w.id);
     let items = items::build(jellyfin, caller, page, fields).await?;
-    Ok(Json(QueryResult::new(items, total, start)))
+    Ok(QueryResult::new(items, total, start).map(Listing::work))
 }
 
 /// The keys of `works` by each of `sorts`, of which the catalog's query
@@ -1081,6 +1081,16 @@ pub(crate) async fn genre_or_studio(jellyfin: &Jellyfin, caller: &Caller, id: Uu
     Ok(named.and_then(|(kind, names)| names.first().map(|name| items::name_item(jellyfin, kind, name))))
 }
 
+/// Whether `q` searches for channels together with other types, as Roku's
+/// app and jellyfin-web do (`IncludeItemTypes=Movie,TvChannel`).
+pub(crate) fn searches_channels_too(q: &Q) -> bool {
+    let types = q.list("IncludeItemTypes");
+    items::search_term(q).is_some()
+        && q.list("Ids").is_empty()
+        && types.len() > 1
+        && types.iter().any(|t| items::live_kind(t) == Some("tvchannel"))
+}
+
 /// `/Items`' list of Live TV: with `IncludeItemTypes` only `TvChannel` or
 /// only `LiveTvProgram` (`Program`), the channels, or the programs on now
 /// or later, that its search and its filters keep ([`Asks`]), every one
@@ -1096,7 +1106,10 @@ pub(crate) async fn live_items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> J
     }
     let found = match Asks::of(jellyfin, q).await? {
         Some(asks) if kind == "program" => live_tv::list_programs(jellyfin, caller, &asks).await?,
-        Some(asks) => live_tv::list_channels(jellyfin, caller, &asks).await?,
+        Some(asks) => {
+            let page = items::offset_and_limit(q, items::LIMIT_AT_MOST);
+            live_tv::list_channels(jellyfin, caller, &asks, page).await?
+        }
         None => QueryResult::new(Vec::new(), 0, items::start_index(q)),
     };
     Ok(Some(Json(found).into_response()))
