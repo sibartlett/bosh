@@ -1149,10 +1149,8 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         return Ok(answer);
     }
     let mut found = found(&jellyfin, &caller, &q).await?;
-    if browse::searches_channels_too(&q)
-        && let Some(asks) = Asks::of(&jellyfin, &q).await?
-    {
-        found = with_channels(&jellyfin, &caller, &q, &asks, found).await;
+    if browse::searches_channels_too(&q) {
+        found = with_channels(&jellyfin, &caller, &q, found).await;
     }
     Ok(Json(found).into_response())
 }
@@ -1164,15 +1162,19 @@ async fn with_channels(
     jellyfin: &Jellyfin,
     caller: &Caller,
     q: &Q,
-    asks: &Asks<'_>,
     mut titles: QueryResult<Listing>,
 ) -> QueryResult<Listing> {
     let (before, start) = (titles.total_record_count, titles.start_index);
     // The page's part past the last of the titles.
     let past = |place: usize| u32::try_from(place.saturating_sub(before)).unwrap_or(u32::MAX);
     let (from, to) = (past(start), past(start.saturating_add(page_limit(q))));
-    match crate::live_tv::list_channels(jellyfin, caller, asks, (from, to - from)).await {
-        Ok(channels) => {
+    let channels = async {
+        let Some(asks) = Asks::of(jellyfin, q).await? else { return Ok(None) };
+        crate::live_tv::list_channels(jellyfin, caller, &asks, (from, to - from)).await.map(Some)
+    };
+    match channels.await {
+        Ok(None) => {}
+        Ok(Some(channels)) => {
             titles.items.extend(channels.items.into_iter().map(|c| Listing::Live(Box::new(c))));
             titles.total_record_count += channels.total_record_count;
         }

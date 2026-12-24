@@ -1142,7 +1142,8 @@ Jellyfin's Live TV API, over the server's one Live TV area
     most 500 at a time. `Limit=0` gives none and the total, as it does for
     `/LiveTv/Programs`, `/LiveTv/Programs/Recommended` and finished
     recordings. As in Jellyfin, a recommended list of what's on now
-    (`IsAiring=true`) takes it as no limit. It also honors `IsFavorite`, and
+    (`IsAiring=true`) takes it as none said, so gives its usual 20. It also
+    honors `IsFavorite`, and
     `EnableFavoriteSorting` (favorites first).
   - `IsSports`, `IsNews`, `IsKids` and `IsMovie` are read from the
     channel's group: its kind from the provider's name ("UK| Sport" is

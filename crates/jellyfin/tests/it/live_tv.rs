@@ -1565,7 +1565,7 @@ async fn live_tvs_own_lists_give_none_where_none_is_asked_for() {
     let body = json!({ "Limit": 0, "HasAired": false });
     let answer = json_of(s.send(WEB, Some(&token), Method::POST, "/LiveTv/Programs", Some(body)).await).await;
     assert_eq!((&answer["Items"], &answer["TotalRecordCount"]), (&json!([]), &json!(5)));
-    // What's on now is all of it, as Jellyfin reads the 0 there.
+    // What's on now is the default page, as Jellyfin reads the 0 there.
     let on_now = s.get(WEB, &token, "/LiveTv/Programs/Recommended?isAiring=true&limit=0").await;
     assert_eq!(names(on_now["Items"].as_array().unwrap()), ["EastEnders", "Football Live", "Bluey"]);
 }
