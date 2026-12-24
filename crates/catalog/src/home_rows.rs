@@ -60,9 +60,9 @@ impl Catalog {
     /// ([`BecauseYouWatched::works`]), without `leaving_out`: the works
     /// the web's Home already shows in its carousel of arrivals, which
     /// clients without one leave empty. None with nothing finished lately,
-    /// or nothing like it to show. Whether it has started a show
-    /// goes by the episodes in all it sees (`all`), whichever libraries
-    /// the row is of (`access`).
+    /// or nothing like it to show. Whether a title plays, and whether
+    /// it has started a show, goes by all it sees (`all`), whichever
+    /// libraries the row is of (`access`).
     pub async fn because_you_watched(
         &self,
         access: &Access,
@@ -112,12 +112,18 @@ impl Catalog {
         works.extend(like.into_iter().map(|w| w.id));
         let mut once = HashSet::from([work]);
         works.retain(|w| once.insert(*w));
-        let (summaries, watched) =
-            tokio::try_join!(self.work_summaries(access, &works), self.seen_by(all, profile, &works))?;
+        let (here, summaries, watched) = tokio::try_join!(
+            self.work_summaries(access, &works),
+            self.work_summaries(all, &works),
+            self.seen_by(all, profile, &works)
+        )?;
         // Seen, here and playing now (a copy it may play), not watched,
         // and not left out (the web Home's carousel, above it).
         works.retain(|w| {
-            summaries.get(w).is_some_and(|s| s.reachable > 0) && !watched.contains(w) && !leaving_out.contains(w)
+            here.get(w).is_some_and(|s| s.copies > 0)
+                && summaries.get(w).is_some_and(|s| s.reachable > 0)
+                && !watched.contains(w)
+                && !leaving_out.contains(w)
         });
         works.truncate(HOME_ROW_AT_MOST);
         if works.is_empty() {

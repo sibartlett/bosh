@@ -167,6 +167,10 @@ async fn because_you_watched_leaves_out_a_show_started_in_a_library_home_hides()
     let row = f.catalog.because_you_watched(&shown, &all, ALEX, &HashSet::new()).await.unwrap().unwrap();
     assert_eq!(row.work, finished);
     assert!(row.works.contains(&started), "not started");
+    // Its drive away in the library shown, it plays from the hidden one.
+    f.exec("UPDATE library_works SET reachable = 0 WHERE library_id = ?1", &[Id(&OTHER)]).await;
+    let row = f.catalog.because_you_watched(&shown, &all, ALEX, &HashSet::new()).await.unwrap();
+    assert!(row.is_some_and(|row| row.works.contains(&started)), "plays");
     f.watched(episodes[1], f.now_ms() - 90 * DAY_MS).await;
     let row = f.catalog.because_you_watched(&shown, &all, ALEX, &HashSet::new()).await.unwrap();
     assert!(!row.is_some_and(|row| row.works.contains(&started)), "started where Home hides it");

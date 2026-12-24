@@ -11,7 +11,7 @@ use api::{Api, Auth, Viewer};
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::response::Response;
-use catalog::{NewLibrary, NewLocation, PlayedTo, Probed};
+use catalog::{Access, FileFacts, Guess, NewLibrary, NewLocation, NewPart, PlayedTo, Probed};
 use context::{Context, ManualClock, SeededRandom};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -419,6 +419,65 @@ impl Server {
         }
         query.execute(&mut *tx).await.unwrap();
         tx.commit().await.unwrap();
+    }
+}
+
+/// A card says whether a title plays by every copy the profile sees
+/// (catalog.md#availability-and-wants), on Home and a library's home too:
+/// one with a drive away plays from another library, though Home hides it.
+#[tokio::test]
+async fn a_row_says_a_title_plays_when_it_does_from_another_library() {
+    let s = server().await;
+    let other = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "Movies 4K".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/Movies 4K".into() }],
+        })
+        .await
+        .unwrap();
+    s.exec("INSERT INTO work_ids (provider, kind, value, work_id) VALUES ('tmdb', 'movie', '949', ?1)", &[s.heat])
+        .await;
+    let file = FileFacts {
+        path: "Heat (1995).mkv".into(),
+        size: 9,
+        modified: None,
+        version: None,
+        fingerprint: Some(vec![9]),
+    };
+    let heat = Guess {
+        kind: "movie",
+        title: "Heat".into(),
+        year: Some(1995),
+        ids: vec![("tmdb", "949".into())],
+        edition: None,
+        episode: None,
+    };
+    s.catalog.add_copy(other.locations[0].id, vec![NewPart { file, position: 0 }], &heat).await.unwrap();
+    let away = s.catalog.library(s.library).await.unwrap().unwrap().locations[0].id;
+    s.catalog.set_reachable(away, false).await.unwrap();
+    s.catalog.set_hidden_libraries(SAM.profile, &Access::everything(), &[other.library.id]).await.unwrap();
+    s.catalog.set_listed(SAM.profile, s.heat, true).await.unwrap();
+
+    let library_home = format!("/api/v1/libraries/{}/home", s.library);
+    for (uri, kinds) in [
+        ("/api/v1/home", vec!["continue_watching", "my_list", "recently_added"]),
+        (library_home.as_str(), vec!["continue_watching", "collection"]),
+    ] {
+        let home = s.json(SAM, uri).await;
+        for kind in kinds {
+            let row = home["rows"].as_array().unwrap().iter().find(|row| row["kind"] == kind);
+            let items = row.unwrap_or_else(|| panic!("{kind} in {home}"))["items"].as_array().unwrap();
+            let heat = items.iter().find(|item| item["title"] == "Heat").unwrap();
+            assert_eq!((&heat["available"], &heat["copies"]), (&json!(true), &json!(2)), "{kind} in {uri}: {heat}");
+            // Ronin's only copy is away.
+            if let Some(ronin) = items.iter().find(|item| item["title"] == "Ronin") {
+                assert_eq!(ronin["available"], false, "{kind} in {uri}: {ronin}");
+            }
+        }
     }
 }
 

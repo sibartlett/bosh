@@ -272,7 +272,7 @@ async fn rows(
     // Each row reads on its own, so they're read together, then put in
     // Home's order.
     let (continuing, because, coming, listed, pinned) = tokio::try_join!(
-        continue_watching(state, language, profile, &access.here),
+        continue_watching(state, language, profile, access),
         async {
             let carousel: HashSet<Uuid> = carousel.await.into_iter().map(|a| a.work).collect();
             because_you_watched(state, language, profile, access, &carousel).await
@@ -289,14 +289,14 @@ async fn continue_watching(
     state: &AppState,
     language: Lang,
     profile: Uuid,
-    access: &Access,
+    access: &RowAccess,
 ) -> Result<Option<HomeRow>, CatalogError> {
-    let continuing = state.catalog.continue_watching(access, profile, CONTINUE_AT_MOST).await?;
+    let continuing = state.catalog.continue_watching(&access.here, profile, CONTINUE_AT_MOST).await?;
     let ids: Vec<Uuid> = continuing.iter().map(|c| c.work).collect();
-    let mut found = state.catalog.work_summaries(access, &ids).await?;
+    let mut found = state.catalog.work_summaries(&access.all, &ids).await?;
     let works = ids.iter().filter_map(|id| found.remove(id)).collect();
     let next: HashSet<Uuid> = continuing.iter().filter(|c| c.next).map(|c| c.work).collect();
-    let items = cards_with(state, profile, access, works, true, &next).await?;
+    let items = cards_with(state, profile, &access.all, works, true, &next).await?;
     Ok((!items.is_empty()).then(|| HomeRow {
         kind: RowKind::ContinueWatching,
         title: language.t("rows.continueWatching"),
@@ -580,7 +580,7 @@ async fn library_rows(
         if !matches!(library.kind.as_str(), "movies" | "shows" | "videos") {
             return Ok(None);
         }
-        let row = continue_watching(state, language, profile, &access.here).await?;
+        let row = continue_watching(state, language, profile, access).await?;
         Ok(row.map(|row| HomeRow { library: Some(library.id), ..row }))
     };
     let (continuing, pinned) =
