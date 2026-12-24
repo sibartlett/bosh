@@ -872,6 +872,36 @@ async fn titles_to_follow_a_play_take_its_lists_place() {
     assert_eq!(next(&s.queue(&session).await).len(), 500);
 }
 
+/// A browser that shuffles a list sends what follows with `then`: the title
+/// playing, first in the new order too, leaves its old list, and one that
+/// can't be queued (gone, or still to air) is left out alone.
+#[tokio::test]
+async fn a_browsers_shuffled_list_follows_what_plays() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, ronin] = s.films[..] else { unreachable!() };
+    let list = playlist(&s, &[alien, brazil, fargo, heat, ronin]).await;
+    let from = json!({ "from": { "kind": "playlist", "id": list, "at": 0 } });
+    let session = s.play(alien, from).await["session"].as_str().unwrap().to_owned();
+    s.add(&session, &[heat], "next").await;
+    // The title playing opened again, as a player does that starts afresh: the list is still its own.
+    let session = s.play(alien, json!({ "start_ms": 0 })).await["session"].as_str().unwrap().to_owned();
+    assert_eq!(s.queue(&session).await["source"]["title"], "Mine");
+
+    let followed = s.add(&session, &[ronin, Uuid::from_u128(77), brazil], "then").await;
+    assert_eq!(followed.status(), StatusCode::OK);
+    let queue = json(followed).await;
+    assert_eq!(next(&queue), [heat, ronin, brazil], "after what was added by hand");
+    assert_eq!(queue["source"], json!(null), "{queue}");
+    assert_eq!(queue["now"]["work"], alien.to_string());
+
+    // Nothing that follows: the old list goes all the same.
+    let from = json!({ "from": { "kind": "playlist", "id": list, "at": 0 } });
+    let session = s.play(alien, from).await["session"].as_str().unwrap().to_owned();
+    assert_eq!(json(s.add(&session, &[], "then").await).await["source"], json!(null));
+    // Too many at once, as any add.
+    assert_eq!(s.add(&session, &[brazil; 101], "then").await.status(), StatusCode::BAD_REQUEST);
+}
+
 #[tokio::test]
 async fn a_playlist_added_keeps_its_repeated_titles_and_starts_from_the_copy_played() {
     let s = server().await;

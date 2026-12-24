@@ -13,7 +13,7 @@ import { at, events, inOtherWords, me, remoteSockets, serve, start, textTracks, 
 import { declarations } from "../sourceChecks";
 import { STOPPED_EVENT } from "../shell/events";
 import { commandFor } from "./keys";
-import { closePlayer, notePlaying, openPlayer, usePlaying } from "./store";
+import { closePlayer, forgetSession, notePlaying, noteSession, openPlayer, usePlaying } from "./store";
 import {
   inIntro,
   markersFrom,
@@ -3178,6 +3178,76 @@ test("the same work opened again plays on, unless something else was chosen", ()
   expect(result.current?.key).not.toBe(key);
   act(() => closePlayer());
   expect(result.current).toBeNull();
+});
+
+test("a list that starts with the title playing plays it on, unless it ended or other tracks were chosen", () => {
+  const { result } = renderHook(() => usePlaying());
+  act(() => openPlayer("w1", { title: "Heat", start_ms: 0 }));
+  const key = result.current?.key;
+  const shuffled = { title: "Heat", start_ms: 0, then: ["w2"] };
+  noteSession("s1");
+  act(() => openPlayer("w1", shuffled));
+  expect(result.current).toMatchObject({ key, list: shuffled });
+  // The same opening again (an effect run twice) is the same list.
+  const listed = result.current;
+  act(() => openPlayer("w1", shuffled));
+  expect(result.current).toBe(listed);
+  // In another order than its own, with nothing after it: what followed goes all the same.
+  act(() => openPlayer("w1", { title: "Heat", resume: true, then: [] }));
+  expect(result.current).toMatchObject({ key, list: { then: [] } });
+  act(() => openPlayer("w1", { ...shuffled, audio: 2 }));
+  expect(result.current?.key).not.toBe(key);
+  const again = result.current?.key;
+  // Played to its end: it plays again.
+  forgetSession("s1");
+  act(() => openPlayer("w1", { ...shuffled }));
+  expect(result.current?.key).not.toBe(again);
+  act(() => closePlayer());
+});
+
+test("a list started with the title playing plays it if it's paused, and says why its rest couldn't follow", async () => {
+  const sent = signedIn({
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+    "POST /api/v1/playback/s1/queue": () => ({
+      status: 429,
+      body: { code: "too_many_requests", message: "Too many changes at once." },
+    }),
+  });
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  start("/play/w1");
+  await streaming();
+  play.mockClear();
+  act(() => openPlayer("w1", { title: "Heat", start_ms: 0, then: ["w2"] }));
+  expect(play.mock.contexts).toEqual([video()]);
+  expect(await screen.findByText("Too many changes at once.")).toBeTruthy();
+  expect(plays(sent)).toHaveLength(1);
+});
+
+test("a list started while the title playing changes stream follows the stream that takes over", async () => {
+  let n = 0;
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => {
+      n += 1;
+      return { status: 200, body: { ...direct, session: `s${n}` } };
+    },
+  });
+  const added = () => sent.filter((s) => /^POST .*\/queue$/.test(s.route));
+  const user = userEvent.setup();
+  start("/play/w1");
+  await streaming();
+  await pickQuality(user, /^4 Mbps 720p/);
+  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
+  await act(async () => openPlayer("w1", { title: "Heat", start_ms: 0, then: ["w2"] }));
+  // The queue is the new stream's already: the old one's would be refused.
+  expect(added()).toHaveLength(0);
+  await takeOver();
+  await vi.waitFor(() =>
+    expect(added()).toEqual([
+      expect.objectContaining({ route: "POST /api/v1/playback/s2/queue", body: { works: ["w2"], at: "then" } }),
+    ]),
+  );
+  expect(plays(sent)).toHaveLength(2);
 });
 
 test("a hidden work's player link answers Nothing here, without its title, and goes Home", async () => {

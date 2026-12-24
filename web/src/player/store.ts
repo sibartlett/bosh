@@ -40,6 +40,8 @@ export interface Playing {
   work: string;
   opened: Opened | null;
   key: number;
+  /** A list started since with this same work: it plays on, and the list's rest (`then`) follows it. */
+  list?: Opened;
 }
 
 /** What plays now: the copy and tracks, as changed in the player since it opened. */
@@ -71,7 +73,12 @@ function choosesOther(opened: Opened | null, was: Opened | Choice | null): boole
   // An entry of the queue plays anew, even what plays now.
   if (typeof opened.start_ms === "number" || typeof opened.entry === "string") return true;
   // Played from a collection or a playlist: the queue follows it, or a shuffled list's rest.
-  if (opened.from || opened.then?.length) return true;
+  if (opened.from || opened.then) return true;
+  return otherTracks(opened, was);
+}
+
+/** Whether `opened` chose a copy, audio or subtitles other than those playing now. */
+function otherTracks(opened: Opened, was: Opened | Choice | null): boolean {
   return (["copy", "audio", "subtitles"] as const).some(
     (key) => opened[key] !== undefined && opened[key] !== was?.[key],
   );
@@ -86,10 +93,24 @@ export function notePlaying(work: string, choice: Choice) {
  * Opens `work`. The one playing already plays on, brought back from the
  * corner (Resume, or the corner's own button), unless something else was
  * chosen: a place, a copy or tracks. Another work starts afresh.
+ *
+ * A list shuffled, or in another order than its own, that starts with the
+ * one playing plays it on too, and only what follows it changes: the
+ * player puts the rest of the list in its queue.
  */
 export function openPlayer(work: string, opened: Opened | null) {
-  // The same opening again (an effect run twice) is the one playing.
-  if (playing?.work === work && (playing.opened === opened || !choosesOther(opened, now ?? playing.opened))) return;
+  if (playing?.work === work) {
+    // The same opening again (an effect run twice) is the one playing.
+    if (opened && (playing.opened === opened || playing.list === opened)) return;
+    const was = now ?? playing.opened;
+    // Shuffle's start, 0, is where its first title begins, not a place chosen in the one playing.
+    if (session && opened?.then && !opened.start_ms && !otherTracks(opened, was)) {
+      playing = { ...playing, list: opened };
+      for (const listener of listeners) listener();
+      return;
+    }
+    if (!choosesOther(opened, was)) return;
+  }
   openings += 1;
   // One thing plays at a time: a channel stops for a film.
   if (watching) setWatching(null);

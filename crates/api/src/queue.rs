@@ -364,7 +364,11 @@ pub(crate) struct AddBody {
     /// order): at most 100.
     works: Vec<Uuid>,
     /// `next` puts them at the front of Up next, in the order given (Play
-    /// next); `last` at its end (Add to queue).
+    /// next); `last` at its end (Add to queue). `then` puts them at its end
+    /// as what follows the title playing (the rest of a list shuffled, or in
+    /// another order than its own): in place of the list the session was
+    /// played from, and with what can't be queued left out, a collection or
+    /// a playlist among them.
     at: AtName,
 }
 
@@ -373,11 +377,13 @@ pub(crate) struct AddBody {
 pub(crate) enum AtName {
     Next,
     Last,
+    Then,
 }
 
 /// Play next or Add to queue: by the session's own profile, each title
 /// checked against that profile's limits. A title it doesn't see answers
-/// `not_found`, and nothing is added.
+/// `not_found`, and nothing is added, except with `then`, which leaves it
+/// out.
 #[utoipa::path(
     post,
     path = "/playback/{session}/queue",
@@ -415,11 +421,15 @@ pub(crate) async fn add(
         return ApiError::new(ErrorCode::BadRequest, why).into_response();
     }
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
-    let at = match body.at {
-        AtName::Next => At::Next,
-        AtName::Last => At::Last,
+    let result = match body.at {
+        AtName::Next => playback.queue_add(session, &changer, &body.works, At::Next).await,
+        AtName::Last => playback.queue_add(session, &changer, &body.works, At::Last).await,
+        AtName::Then => match playback.queue_then(session, &changer, &body.works).await {
+            Ok(()) => playback.queue(session).await,
+            Err(err) => Err(err),
+        },
     };
-    answer(&state, language, playback.queue_add(session, &changer, &body.works, at).await).await
+    answer(&state, language, result).await
 }
 
 /// Puts Up next in a random order, once: by the session's own profile.

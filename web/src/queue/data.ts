@@ -11,7 +11,8 @@ import type { components } from "../schema";
 export type Queue = components["schemas"]["QueueAnswer"];
 export type Entry = components["schemas"]["EntryAnswer"];
 export type NextUp = components["schemas"]["NextAnswer"];
-export type At = components["schemas"]["AtName"];
+/** Play next (`next`) or Add to queue (`last`). */
+export type At = Exclude<components["schemas"]["AtName"], "then">;
 
 export function queueKey(session: string) {
   return ["queue", session] as const;
@@ -33,6 +34,13 @@ export const change = {
   /** Play next (`next`) or Add to queue (`last`). */
   add: (session: string, works: string[], where: At) =>
     call(api.POST("/api/v1/playback/{session}/queue", { ...at(session), body: { works, at: where } })),
+  /**
+   * The rest of a list whose first title plays, shuffled or in another order
+   * than its own: it takes the place of the list played from until now, and
+   * what can't be queued is left out.
+   */
+  follow: (session: string, works: string[]) =>
+    call(api.POST("/api/v1/playback/{session}/queue", { ...at(session), body: { works, at: "then" } })),
   remove: (session: string, entry: string) =>
     call(api.DELETE("/api/v1/playback/{session}/queue/{entry}", of(session, entry))),
   /** Puts `entry` after `after`, or first. */
