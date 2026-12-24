@@ -2925,6 +2925,9 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
     change made whole before the switch, though its answer came after, or
     of what the page sends by itself (where a film got to, a device's
     check-in, a Plex server chosen again after a restart).
+  - **The question for the password** ([accounts.md](accounts.md#confirming-for-administration))
+    closes with the profile it was asked of, and what was typed goes. What
+    waited on it is dropped. Focus goes to the page.
   - Where the session turns out to be on the page's own profile after all
     (switched there and back), what was read is asked for again, three
     times at most, and a change is refused.

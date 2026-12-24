@@ -70,9 +70,9 @@ export function usePasskeysWhere(enabled = true) {
  * session: the server's challenge, then the browser's answer to send with
  * the change (`passkey`).
  */
-export async function provePasskey(): Promise<Record<string, unknown>> {
+export async function provePasskey(signal?: AbortSignal): Promise<Record<string, unknown>> {
   const options = await call(api.POST("/api/v1/account/passkeys/challenge"));
-  return askPasskey(options);
+  return askPasskey(options, { signal });
 }
 
 /** The account's passkeys that work (made at the name passkeys belong to). */

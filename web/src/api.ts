@@ -2,7 +2,7 @@
 // (specs/api.md#the-openapi-document): the only way the web client reaches
 // the server.
 import createClient from "openapi-fetch";
-import { asksAChange, hearWhoItIs, movedOnFrom, nameOn, noteIfMovedOn, SWITCHED } from "./askedAs";
+import { asksAChange, hearWhoItIs, movedOnFrom, nameOn, noteIfMovedOn, profileNow, SWITCHED } from "./askedAs";
 import { administering, answers, confirmAdministration, isAsking, readsAsk } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
 import { deviceId, newUuid } from "./profile";
@@ -179,6 +179,11 @@ export const api = createClient<paths>({
  * an asking is already open, which it waits on. So does a read on an
  * administration page where the prompt was cancelled, unless the person
  * just pressed something there, and a `background` one anywhere.
+ *
+ * Nor is one profile's request asked about once the page has another, which
+ * also ends the asking it waits on: `send` drops it, and says so. One that
+ * names no profile (single sign-on's start) isn't sent again then, as it
+ * would be the next one's.
  */
 export async function confirming(
   send: () => Promise<Response>,
@@ -189,17 +194,20 @@ export async function confirming(
   const sentFromAdministration = administering();
   const sent = Date.now();
   const before = answers();
+  const whose = profileNow();
+  const movedOn = () => movedOnFrom(whose);
   const response = await send();
   if (!(await refusedWith(response, 403, "confirmation_required"))) return response;
   const now = answers();
   // Confirmed while this one was on its way, it goes again without asking;
   // cancelled, it isn't asked about again, unless another asking is open.
-  if (now.confirmations === before.confirmations) {
+  if (now.confirmations === before.confirmations && !movedOn()) {
     if (now.cancellations !== before.cancellations && !isAsking()) return response;
     const asks = from === "action" || (from === "read" && sentFromAdministration && readsAsk(sent));
     if (!asks && !isAsking()) return response;
-    if (!(await confirmAdministration())) return response;
+    if (!(await confirmAdministration()) && !movedOn()) return response;
   }
+  if (movedOn() && !askedFor.has(response)) return response;
   // Once: a second refusal is the answer.
   return send();
 }
