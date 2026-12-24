@@ -1784,7 +1784,7 @@ mod tests {
 
         // Jellyfin apps: of the library scanned at every end, and of the others with it.
         let apps = |running, titles| scan_libraries(&change(running, titles)).collect::<Vec<_>>();
-        assert_eq!(apps(true, Vec::new()), []);
+        assert!(apps(true, Vec::new()).is_empty());
         assert_eq!(apps(false, Vec::new()), [a]);
         assert_eq!(apps(false, vec![a, b]), [a, b]);
     }

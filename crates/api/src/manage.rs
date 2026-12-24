@@ -612,7 +612,8 @@ pub(crate) async fn fix_and_tell(
 }
 
 /// Has open pages, and Jellyfin apps, read again what shows `work`, whose
-/// details or pictures were just edited.
+/// details or pictures were just edited: every page, and no app, when its
+/// libraries can't be read.
 async fn edited(state: &AppState, work: Uuid) {
     match state.catalog.libraries_seen_by(work).await {
         Ok(libraries) => state.hub.works_edited(&libraries),
