@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { App } from "../App";
-import { answers, decodeFailure, segmentsAt } from "../Player";
+import { answers, decodeFailure, segmentsOf, type Loaded } from "../Player";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { at, events, inOtherWords, me, remoteSockets, serve, start, type Handler } from "../testing";
 import { STOPPED_EVENT } from "../shell/events";
@@ -396,6 +396,15 @@ function claims(types: string[]) {
   );
 }
 
+/** Safari, which plays HLS itself, decoding `audio` beside AAC, and H.264 and HEVC. */
+const asSafari = (...audio: string[]) =>
+  claims([
+    "application/vnd.apple.mpegurl",
+    'video/mp4; codecs="avc1',
+    'video/mp4; codecs="hvc1',
+    ...["mp4a", ...audio].map((codec) => `audio/mp4; codecs="${codec}`),
+  ]);
+
 test("audio, then video, a decoder refused played as it is are left out of the profile, so the next streams convert them", async () => {
   claims(['video/mp4; codecs="avc1', 'video/mp4; codecs="hvc1', 'audio/mp4; codecs="mp4a', 'audio/mp4; codecs="ac-3"']);
   let n = 0;
@@ -463,6 +472,36 @@ test("a decoder failing under hls.js counts against the codec it was sent, thoug
   expect(decoders(plays(sent)[1])).toEqual(["h264"]);
 });
 
+test("sound Chrome refuses as it's added to the stream counts against its codec", async () => {
+  const says = "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: ";
+  const output = { segments: "fmp4", video: null, audio: { codec: "mp3", copied: true, channels: 2 } };
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, output } }),
+  });
+  claims(['video/mp4; codecs="avc1', 'audio/mp4; codecs="mp4a', "audio/mpeg"]);
+  hlsErrors.length = 0;
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  const decoders = () => (plays(sent).at(-1) as { profile: { audio_decode: string[] } }).profile.audio_decode;
+  const fails = async (message: string) => {
+    await vi.waitFor(() => expect(hlsErrors.length).toBeGreaterThan(0));
+    const asked = plays(sent).length;
+    const fail = hlsErrors.at(-1)!;
+    hlsErrors.length = 0;
+    Object.defineProperty(video(), "error", { configurable: true, value: { code: 4, message: says + message } });
+    act(() => fail("hlsError", { fatal: true, details: "bufferAppendError", sourceBufferName: "audiovideo" }));
+    await vi.waitFor(() => expect(plays(sent)).toHaveLength(asked + 1));
+  };
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(1));
+  expect(decoders()).toContain("mp3");
+  // A segment that's broken isn't the codec's fault; one it says it doesn't support is.
+  await fails("Append: stream parsing failed.");
+  expect(decoders()).toContain("mp3");
+  await fails("Unsupported audio object type 0x6b in esds.");
+  expect(decoders()).not.toContain("mp3");
+  expect(decoders()).toContain("aac");
+});
+
 test("only a decoder's refusal counts against a codec, not a file that failed to load", () => {
   const error = (code: number, message: string) => ({ code, message }) as MediaError;
   expect(decodeFailure(error(3, "PIPELINE_ERROR_DECODE: audio decoder failed"))).toEqual({
@@ -524,12 +563,7 @@ const MEDIA = [
 ].join("\n");
 
 test("Safari's silent refusal of a stream counts against the codec when the segment that failed answers", async () => {
-  claims([
-    "application/vnd.apple.mpegurl",
-    'video/mp4; codecs="avc1',
-    'audio/mp4; codecs="mp4a',
-    'audio/mp4; codecs="ac-3"',
-  ]);
+  asSafari("ac-3");
   const output = {
     segments: "fmp4",
     video: { codec: "h264", copied: true, tone_mapped: false },
@@ -567,12 +601,7 @@ test("Safari's silent refusal of a stream counts against the codec when the segm
 });
 
 test("a stream sought before it played isn't asked about: what failed may be what it read before", async () => {
-  claims([
-    "application/vnd.apple.mpegurl",
-    'video/mp4; codecs="avc1',
-    'audio/mp4; codecs="mp4a',
-    'audio/mp4; codecs="ac-3"',
-  ]);
+  asSafari("ac-3");
   // Sought before its file is read: the seek waits for it.
   vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockImplementation(() => 0);
   const output = {
@@ -606,13 +635,8 @@ test("a stream sought before it played isn't asked about: what failed may be wha
   expect((plays(sent)[1] as { profile: { audio_decode: string[] } }).profile.audio_decode).toContain("ac3");
 });
 
-test("a stream's silent refusal isn't asked about once it has played, nor with nothing copied in it", async () => {
-  claims([
-    "application/vnd.apple.mpegurl",
-    'video/mp4; codecs="avc1',
-    'audio/mp4; codecs="mp4a',
-    'audio/mp4; codecs="ac-3"',
-  ]);
+test("a stream of several sizes isn't asked about once it has played, nor one with no codec to count against", async () => {
+  asSafari("ac-3");
   const copied = {
     segments: "fmp4",
     video: { codec: "h264", copied: true, tone_mapped: false },
@@ -632,6 +656,7 @@ test("a stream's silent refusal isn't asked about once it has played, nor with n
         ...decision,
         session: `s${++n}`,
         url: "/api/v1/streams/k3y/main.m3u8",
+        adaptive: true,
         output: n === 1 ? copied : converted,
       },
     }),
@@ -641,12 +666,12 @@ test("a stream's silent refusal isn't asked about once it has played, nor with n
     "HEAD /api/v1/streams/k3y/v0/s20.m4s": () => ({ status: 200 }),
   });
   start("/play/w1", { state: { title: "Heat", resume: true } });
-  // Copied, but it played: the segment that failed may be one read ahead.
+  // Copied, but it played: the segment that failed may be another size's.
   const first = await streaming();
   first.dispatchEvent(new Event("playing"));
   refuseSilently(first);
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
-  // Nothing copied: nothing it could count against.
+  // Converted to H.264 and AAC: nothing it could count against.
   refuseSilently(await streaming(first));
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
   expect(sent.some((s) => s.route.includes("/streams/"))).toBe(false);
@@ -654,25 +679,267 @@ test("a stream's silent refusal isn't asked about once it has played, nor with n
   expect(profile(plays(sent)[2]).audio_decode).toContain("ac3");
 });
 
+/**
+ * Plays a work on a server that sends 5.1 as Bosh does (`convert_audio`):
+ * `source` as it is where the profile decodes it, else E-AC-3, AC-3 or AAC,
+ * the first it decodes; likewise HEVC video, else H.264. The browser
+ * refuses what `refuses` says, by `fail`, until it plays or the player
+ * gives up: the sound and video sent each time.
+ */
+async function ladder(
+  source: string,
+  refuses: (sent: { audio: string; video: string }) => boolean,
+  fail: (element: HTMLVideoElement) => void,
+) {
+  let n = 0;
+  const tried: { audio: string; video: string }[] = [];
+  const copy = {
+    ...heat.copies[0],
+    video_codec: "hevc",
+    audio_tracks: [{ id: 1, codec: source, language: "eng", channels: 6, default: true }],
+  };
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heat, copies: [copy] } }),
+    "POST /api/v1/play": (body) => {
+      const { profile } = body as { profile: { audio_decode: string[]; video: { codec: string }[] } };
+      const audio = [source, "eac3", "ac3", "aac"].find((codec) => profile.audio_decode.includes(codec))!;
+      const video = profile.video.some((v) => v.codec === "hevc") ? "hevc" : "h264";
+      tried.push({ audio, video });
+      const output = {
+        segments: "fmp4",
+        video: { codec: video, copied: video === "hevc", tone_mapped: false },
+        audio: { codec: audio, copied: audio === source, channels: 6 },
+      };
+      const url = "/api/v1/streams/k3y/ts.m3u8";
+      return { status: 200, body: { ...decision, session: `s${++n}`, start_ms: 0, url, output } };
+    },
+    "GET /api/v1/streams/k3y/ts.m3u8": () => ({
+      status: 200,
+      raw: "#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n#EXTINF:6,\nc.ts\n#EXT-X-ENDLIST\n",
+    }),
+    ...Object.fromEntries(["a", "b", "c"].map((s) => [`HEAD /api/v1/streams/k3y/${s}.ts`, () => ({ status: 200 })])),
+  });
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  let failing: HTMLVideoElement | null = null;
+  const failedFor = () => screen.queryByText(/The stream keeps failing/) !== null;
+  // Bounded, so a player that never gives up fails here, not on the test's time limit.
+  for (let streams = 1; streams <= 12; streams += 1) {
+    failing = await streaming(failing);
+    if (!refuses(tried.at(-1)!)) return { tried, plays: true, sent };
+    fail(failing);
+    await vi.waitFor(() => expect(failedFor() || tried.length > streams).toBe(true));
+    if (failedFor()) return { tried, plays: false, sent };
+  }
+  throw new Error(`it never ended: ${JSON.stringify(tried)}`);
+}
+
+const sounds = (tried: { audio: string }[]) => tried.map((t) => t.audio);
+
+test.each([
+  ["a decode error", (element: HTMLVideoElement) => decodeError(element, "Media failed to decode")],
+  ["Safari's silence", refuseSilently],
+])("sound converted to a codec the browser refuses goes on to the next, down to AAC, by %s", async (_, fail) => {
+  asSafari("ec-3", "ac-3");
+  // DTS, converted: E-AC-3, then AC-3, then AAC, which plays.
+  const dts = await ladder("dts", ({ audio }) => audio !== "aac", fail);
+  expect(dts.plays).toBe(true);
+  expect(sounds(dts.tried)).toEqual(["eac3", "ac3", "aac"]);
+  expect(dts.tried.every((t) => t.video === "hevc")).toBe(true);
+  cleanup();
+  // E-AC-3 taken: nothing more is left out.
+  const taken = await ladder("dts", () => false, fail);
+  expect(sounds(taken.tried)).toEqual(["eac3"]);
+});
+
+test("a track copied, refused, then refused converted to each codec, still gets to AAC", async () => {
+  asSafari("ec-3", "ac-3", "flac");
+  // Four streams: more than a stream that fails alike is asked for.
+  const flac = await ladder("flac", ({ audio }) => audio !== "aac", decodeError);
+  expect(flac.plays).toBe(true);
+  expect(sounds(flac.tried)).toEqual(["flac", "eac3", "ac3", "aac"]);
+  cleanup();
+  // The video was what it refused, unsaid: it's found too, and the sound left out meanwhile comes back.
+  const hevc = await ladder("dts", ({ video }) => video === "hevc", decodeError);
+  expect(hevc.plays).toBe(true);
+  expect(sounds(hevc.tried)).toEqual(["eac3", "ac3", "aac", "eac3"]);
+  expect(hevc.tried.at(-1)).toEqual({ audio: "eac3", video: "h264" });
+});
+
+test("everything refused, the player says the stream keeps failing, and the next title starts afresh", async () => {
+  asSafari("ec-3", "ac-3");
+  const all = await ladder("dts", () => true, decodeError);
+  expect(all.plays).toBe(false);
+  // Each codec once with each video, then the last resort as often as any stream that fails.
+  expect(all.tried.map((t) => `${t.video} ${t.audio}`)).toEqual([
+    ...["hevc eac3", "hevc ac3", "hevc aac"],
+    ...["h264 eac3", "h264 ac3", "h264 aac", "h264 aac", "h264 aac"],
+  ]);
+  cleanup();
+  const next = await ladder("dts", () => false, decodeError);
+  expect(next.tried).toEqual([{ audio: "eac3", video: "hevc" }]);
+});
+
+test("a stream refused in silence just after it began to play counts, once all it had read answers", async () => {
+  asSafari("ec-3", "ac-3");
+  // Safari shows the picture, then gets to the sound.
+  const played = await ladder(
+    "ac3",
+    ({ audio }) => audio === "ac3",
+    (element) => {
+      element.dispatchEvent(new Event("playing"));
+      refuseSilently(element);
+    },
+  );
+  expect(sounds(played.tried)).toEqual(["ac3", "eac3"]);
+  // What it was reading ahead too: the segment after the one it played.
+  const asked = played.sent.filter((s) => s.route.startsWith("HEAD ")).map((s) => s.route.split("/").at(-1));
+  expect(asked.sort()).toEqual(["a.ts", "b.ts"]);
+  cleanup();
+  // Played on well past the start, its codec isn't what failed.
+  const later = await ladder(
+    "ac3",
+    () => true,
+    (element) => {
+      element.currentTime = 9;
+      element.dispatchEvent(new Event("playing"));
+      refuseSilently(element);
+    },
+  );
+  expect(sounds(later.tried)).toEqual(["ac3", "ac3", "ac3"]);
+  expect(later.plays).toBe(false);
+  cleanup();
+  // Even where the error leaves the browser's time at 0.
+  const reset = await ladder(
+    "ac3",
+    () => true,
+    (element) => {
+      element.dispatchEvent(new Event("playing"));
+      element.currentTime = 9;
+      element.dispatchEvent(new Event("timeupdate"));
+      element.currentTime = 0;
+      refuseSilently(element);
+    },
+  );
+  expect(sounds(reset.tried)).toEqual(["ac3", "ac3", "ac3"]);
+  cleanup();
+  // The player's own seek to where it starts, said late, isn't the person's.
+  const placed = await ladder(
+    "ac3",
+    ({ audio }) => audio === "ac3",
+    (element) => {
+      element.dispatchEvent(new Event("playing"));
+      element.dispatchEvent(new Event("seeking"));
+      refuseSilently(element);
+    },
+  );
+  expect(sounds(placed.tried)).toEqual(["ac3", "eac3"]);
+  cleanup();
+  // Nor sought with the browser's own controls: what it had read isn't known.
+  const moved = await ladder(
+    "ac3",
+    () => true,
+    (element) => {
+      element.dispatchEvent(new Event("playing"));
+      element.currentTime = 2;
+      element.dispatchEvent(new Event("seeking"));
+      refuseSilently(element);
+    },
+  );
+  expect(sounds(moved.tried)).toEqual(["ac3", "ac3", "ac3"]);
+});
+
+test("a stream refused in silence before it plays is asked about as far as it had loaded", async () => {
+  asSafari("ec-3", "ac-3");
+  // Waiting for a press, it loads on.
+  const waited = await ladder(
+    "ac3",
+    ({ audio }) => audio === "ac3",
+    (element) => {
+      Object.defineProperty(element, "buffered", { value: { length: 1, start: () => 0, end: () => 10 } });
+      element.dispatchEvent(new Event("progress"));
+      refuseSilently(element);
+    },
+  );
+  expect(sounds(waited.tried)).toEqual(["ac3", "eac3"]);
+  const asked = waited.sent.filter((s) => s.route.startsWith("HEAD ")).map((s) => s.route.split("/").at(-1));
+  expect(asked.sort()).toEqual(["a.ts", "b.ts", "c.ts"]);
+});
+
+test.each([
+  ["stays out once the stream without it has played on", false, "h264 aac"],
+  ["may yet come back where the person only skipped ahead", true, "h264 eac3"],
+])("sound left out on a guess %s", async (_, skipped, then) => {
+  asSafari("ec-3", "ac-3");
+  let streams = 0;
+  const { tried } = await ladder(
+    "dts",
+    ({ video }) => video === "hevc",
+    (element) => {
+      streams += 1;
+      if (streams === 3) {
+        element.dispatchEvent(new Event("playing"));
+        element.currentTime = 40;
+        if (skipped) element.dispatchEvent(new Event("seeking"));
+        element.dispatchEvent(new Event("timeupdate"));
+      }
+      decodeError(element);
+    },
+  );
+  expect(tried.map((t) => `${t.video} ${t.audio}`)).toEqual(["hevc eac3", "hevc ac3", "hevc aac", then]);
+});
+
+test("sound left out on a guess comes back when the browser then names the video", async () => {
+  asSafari("ec-3", "ac-3");
+  let streams = 0;
+  const { tried } = await ladder(
+    "dts",
+    ({ video }) => video === "hevc",
+    (element) => decodeError(element, (streams += 1) === 1 ? "" : "video decoder reinitialization failed"),
+  );
+  expect(tried.map((t) => `${t.video} ${t.audio}`)).toEqual(["hevc eac3", "hevc ac3", "h264 eac3"]);
+});
+
 test("what failed is asked for again in the stream's first rendition: its init section and the segments there", async () => {
   serve({
     "GET /s/main.m3u8": () => ({ status: 200, raw: MASTER }),
     "GET /s/v0/index.m3u8": () => ({ status: 200, raw: MEDIA }),
     "GET /s/ts.m3u8": () => ({ status: 200, raw: "#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n#EXT-X-ENDLIST\n" }),
+    "GET /s/parts.m3u8": () => ({
+      status: 200,
+      raw: [
+        "#EXTM3U",
+        ...['#EXT-X-MAP:URI="p1.mp4"', "#EXTINF:6,", "a.m4s", "#EXTINF:6,", "b.m4s"],
+        ...["#EXT-X-DISCONTINUITY", '#EXT-X-MAP:URI="p2.mp4"', "#EXTINF:6,", "c.m4s", "#EXT-X-ENDLIST"],
+      ].join("\n"),
+    }),
   });
   const signal = new AbortController().signal;
   const base = "http://localhost/s/";
-  expect(await segmentsAt(`${base}main.m3u8`, [0, 0], signal)).toEqual([`${base}v0/init.mp4`, `${base}v0/s0.m4s`]);
-  expect(await segmentsAt(`${base}main.m3u8`, [0, 125], signal)).toEqual([
-    `${base}v0/init.mp4`,
-    `${base}v0/s0.m4s`,
-    `${base}v0/s20.m4s`,
+  const files = async (playlist: string, loaded: Loaded) =>
+    (await segmentsOf(base + playlist, loaded, signal)).map((file) => file.slice(base.length));
+  const at = (seconds: number) => ({ from: seconds * 1000, to: seconds * 1000, ahead: false });
+  expect(await files("main.m3u8", at(0))).toEqual(["v0/init.mp4", "v0/s0.m4s"]);
+  expect(await files("main.m3u8", at(125))).toEqual(["v0/init.mp4", "v0/s0.m4s", "v0/s20.m4s"]);
+  // All it had loaded, and the one after, which it was reading.
+  expect(await files("main.m3u8", { from: 125_000, to: 133_000, ahead: true })).toEqual([
+    "v0/init.mp4",
+    "v0/s0.m4s",
+    "v0/s20.m4s",
+    "v0/s21.m4s",
+    "v0/s22.m4s",
+    "v0/s23.m4s",
   ]);
-  // A media playlist of its own, of TS segments: no init section.
-  expect(await segmentsAt(`${base}ts.m3u8`, [7], signal)).toEqual([`${base}b.ts`]);
+  // Loaded to a segment's end, give or take: it was reading the next, not the one after.
+  for (const to of [5_999.9, 6_000, 6_016])
+    expect(await files("parts.m3u8", { from: 0, to, ahead: true })).toEqual(["p1.mp4", "a.m4s", "b.m4s"]);
+  // Parts joined: the init section of those loaded only.
+  expect(await files("parts.m3u8", at(0))).toEqual(["p1.mp4", "a.m4s"]);
+  expect(await files("parts.m3u8", at(13))).toEqual(["p1.mp4", "a.m4s", "p2.mp4", "c.m4s"]);
+  // A media playlist of its own, of TS segments: no init section; loaded to its end, none after.
+  expect(await files("ts.m3u8", { from: 7_000, to: 12_000, ahead: true })).toEqual(["a.ts", "b.ts"]);
   // Past its end, or a playlist that doesn't answer: nothing to ask.
-  expect(await segmentsAt(`${base}ts.m3u8`, [0, 12], signal)).toEqual([]);
-  await expect(segmentsAt(`${base}gone.m3u8`, [0], signal)).rejects.toThrow();
+  expect(await files("ts.m3u8", at(12))).toEqual([]);
+  await expect(files("gone.m3u8", at(0))).rejects.toThrow();
 });
 
 test("what failed is waited for 5 s at most, and no longer once the player lets it go", async () => {
@@ -689,7 +956,7 @@ test("what failed is waited for 5 s at most, and no longer once the player lets 
   vi.useFakeTimers();
   try {
     const open = new AbortController();
-    const timed = answers("http://localhost/file.mp4", false, 0, open.signal);
+    const timed = answers("http://localhost/file.mp4", null, open.signal);
     await vi.advanceTimersByTimeAsync(4_999);
     expect(asked[0]!.signal.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
@@ -699,11 +966,35 @@ test("what failed is waited for 5 s at most, and no longer once the player lets 
     expect(open.signal.aborted).toBe(false);
     // Let go sooner: given up at once.
     const stop = new AbortController();
-    const closed = answers("http://localhost/main.m3u8", true, 0, stop.signal);
+    const closed = answers("http://localhost/main.m3u8", { from: 0, to: 0, ahead: false }, stop.signal);
     await vi.advanceTimersByTimeAsync(100);
     stop.abort();
     expect(await closed).toBe(false);
     expect(asked[1]!.signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("one segment that fails settles it, without waiting for another still being made", async () => {
+  const playlist = "#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n#EXT-X-ENDLIST\n";
+  let given = false;
+  vi.stubGlobal("fetch", (request: Request) => {
+    if (request.url.endsWith(".m3u8")) return Promise.resolve(new Response(playlist));
+    if (request.url.endsWith("a.ts")) return Promise.resolve(new Response(null, { status: 404 }));
+    return new Promise((_, reject) =>
+      request.signal.addEventListener("abort", () => {
+        given = true;
+        reject(new DOMException("aborted", "AbortError"));
+      }),
+    );
+  });
+  vi.useFakeTimers();
+  try {
+    const loaded = { from: 0, to: 6_000, ahead: true };
+    expect(await answers("http://localhost/main.m3u8", loaded, new AbortController().signal)).toBe(false);
+    expect(given).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   } finally {
     vi.useRealTimers();
@@ -733,12 +1024,7 @@ test("a player closed while Safari's refusal is asked about gives the question u
 });
 
 test("video a decoder refused, copied into a stream, is left out of the profile; AAC and H.264 never are", async () => {
-  claims([
-    "application/vnd.apple.mpegurl",
-    'video/mp4; codecs="avc1',
-    'video/mp4; codecs="hvc1',
-    'audio/mp4; codecs="mp4a',
-  ]);
+  asSafari();
   const output = {
     segments: "fmp4",
     video: { codec: "hevc", copied: true, tone_mapped: false },
@@ -2408,6 +2694,60 @@ test("a copy of several parts says which plays, until a stream of one takes over
   await takeOver();
   // The stream taking over says so once it's the one playing, a render after the other goes.
   await vi.waitFor(() => expect(screen.queryByText(/Part \d of/)).toBeNull());
+});
+
+test("of several parts joined into one stream, How it plays says what the one playing sends", async () => {
+  asSafari();
+  const converted = {
+    segments: "ts",
+    video: {
+      codec: "h264",
+      copied: false,
+      width: 1280,
+      height: 720,
+      kbps: 4_000,
+      dynamic_range: "sdr",
+      tone_mapped: false,
+    },
+    audio: { codec: "aac", copied: false, channels: 2 },
+  };
+  const copied = {
+    segments: "ts",
+    video: { codec: "h264", copied: true, tone_mapped: false },
+    audio: { codec: "aac", copied: false, channels: 2 },
+  };
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({
+      status: 200,
+      body: {
+        ...decision,
+        method: "audio",
+        start_ms: 0,
+        output: copied,
+        parts: [
+          { url: null, start_ms: 0, duration_ms: 3_000_000, output: copied },
+          // Its copy fell back to converting.
+          { url: null, start_ms: 3_000_000, duration_ms: 3_000_000, output: converted },
+        ],
+      },
+    }),
+  });
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  const element = await streaming();
+  await userEvent.click(await screen.findByRole("button", { name: "How it plays: Direct Stream · Audio Transcoding" }));
+  const panel = screen.getByRole("complementary", { name: "How it plays" });
+  expect(within(panel).getByRole("row", { name: /^Video/ }).textContent).toMatch(/SDRDirect Stream$/);
+  act(() => void element.dispatchEvent(new Event("playing")));
+  // Into the second part: what that one sends.
+  element.currentTime = 3_100;
+  act(() => void element.dispatchEvent(new Event("timeupdate")));
+  expect(within(panel).getByRole("row", { name: /^Video/ }).textContent).toMatch(/H\.264 · 720p · 4 Mbps$/);
+  expect(screen.getByRole("button", { name: "How it plays: Video and Audio Transcoding" })).toBeTruthy();
+  // And back in the first.
+  element.currentTime = 10;
+  act(() => void element.dispatchEvent(new Event("timeupdate")));
+  expect(within(panel).getByRole("row", { name: /^Video/ }).textContent).toMatch(/SDRDirect Stream$/);
 });
 
 test("audio picked whose stream didn't get ready is asked for again, and kept once it plays", async () => {

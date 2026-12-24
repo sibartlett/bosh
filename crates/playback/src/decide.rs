@@ -1875,11 +1875,10 @@ mod tests {
         assert_eq!((d.method, d.stream.unwrap().audio.unwrap().mode), (Method::Remux, AudioMode::Copy));
     }
 
-    #[test]
-    fn safari_gets_e_ac_3_for_surround_and_other_browsers_stereo_aac() {
-        // As web/src/profile.ts says of Safari: E-AC-3 and AC-3 decoded,
-        // 5.1 out (it mixes down to the speakers it has).
-        let safari = DeviceProfile {
+    /// As web/src/profile.ts says of Safari: E-AC-3 and AC-3 decoded, 5.1
+    /// out (it mixes down to the speakers it has).
+    fn safari() -> DeviceProfile {
+        DeviceProfile {
             containers: ["mp4", "m4v", "mov"].map(str::to_owned).to_vec(),
             video: vec![VideoDecoder { codec: "h264".into(), ..VideoDecoder::default() }],
             audio_decode: ["aac", "mp3", "flac", "ac3", "eac3"].map(str::to_owned).to_vec(),
@@ -1888,10 +1887,44 @@ mod tests {
                 segments: vec![Segments::Ts, Segments::Fmp4],
                 variants: true,
                 subtitles: false,
-                audio: Vec::new(),
+                audio: ["eac3", "ac3", "mp3", "flac", "aac"].map(str::to_owned).to_vec(),
             }),
             ..DeviceProfile::default()
-        };
+        }
+    }
+
+    #[test]
+    fn a_browser_that_leaves_out_what_it_refused_ends_at_aac() {
+        // The web client's ladder (Player.tsx): each codec it refused is
+        // left out of what it decodes, not of what its streams name.
+        let mut safari = safari();
+        for source in ["dts", "truehd", "eac3", "ac3"] {
+            let m = media(vec![video("h264", 1920, 1080), audio(1, source, 6, "eng")]);
+            let mut profile = safari.clone();
+            let mut sent = Vec::new();
+            loop {
+                let made = decided(&m, "mkv", &profile).unwrap().stream.unwrap().audio.unwrap();
+                let codec = if made.mode == AudioMode::Copy { source } else { made.codec.as_str() }.to_owned();
+                assert!(!sent.contains(&codec), "{source}: {codec} sent again after {sent:?}");
+                sent.push(codec.clone());
+                if codec == "aac" {
+                    assert_eq!(made.channels, Some(6));
+                    break;
+                }
+                profile.audio_decode.retain(|c| *c != codec);
+            }
+            let ladder: &[&str] = if source == "ac3" { &["ac3", "eac3", "aac"] } else { &["eac3", "ac3", "aac"] };
+            assert_eq!(sent, ladder, "{source}");
+        }
+        // Stereo goes to AAC at once: nothing else is made of it.
+        assert_eq!(surround_made(&safari, 2), (AudioCodec::Aac, Some(2)));
+        safari.audio_channels = 2;
+        assert_eq!(surround_made(&safari, 6), (AudioCodec::Aac, Some(2)));
+    }
+
+    #[test]
+    fn safari_gets_e_ac_3_for_surround_and_other_browsers_stereo_aac() {
+        let safari = safari();
         assert_eq!(surround_made(&safari, 6), (AudioCodec::Eac3, Some(6)));
         // Chrome or Edge, AC-3 decoded or not: two channels out.
         let mut edge = browser();

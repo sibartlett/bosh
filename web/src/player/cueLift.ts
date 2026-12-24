@@ -22,8 +22,8 @@ const ROOM_PX = 8;
 /** The most of the picture a lift takes: a cue stays on it. */
 const AT_MOST = 0.9;
 
-/** Said on the video when cues are added to its tracks, so they're placed before they show. */
-export const CUES_ADDED = "bosh-cues-added";
+/** Said on the video when its tracks' cues are added or move, so they're placed before they show. */
+export const CUES_CHANGED = "bosh-cues-changed";
 
 /** Whether the browser placed each cue: those a file placed are left alone. */
 const placedByBrowser = new WeakMap<Liftable, boolean>();
@@ -57,10 +57,29 @@ export function liftCue(cue: Liftable, clear: number) {
   }
 }
 
+/** How long before a cue shows it's placed, in seconds: several times what passes between two looks, at any speed. */
+const AHEAD_S = 10;
+/** How long ago a cue that still shows may have started; one longer is placed as the browser says it shows. */
+const BEHIND_S = 30;
+
+/** The cues of a track, which the browser keeps by when they start, that show at `now` (s) or soon will. */
+function cuesNear(cues: TextTrackCueList, now: number): TextTrackCue[] {
+  let from = 0;
+  let to = cues.length;
+  while (from < to) {
+    const middle = (from + to) >> 1;
+    if (cues[middle]!.startTime < now - BEHIND_S) from = middle + 1;
+    else to = middle;
+  }
+  const near: TextTrackCue[] = [];
+  for (let i = from; i < cues.length && cues[i]!.startTime <= now + AHEAD_S; i++) near.push(cues[i]!);
+  return near;
+}
+
 /**
  * Keeps every cue of `video`'s text tracks clear of `controls` while
- * `lifted`: on the cues there now, on each one as it comes to show, and
- * as the window changes size. Returns what undoes it.
+ * `lifted`: those showing now or soon, each other one before it comes to
+ * show, and again as the window changes size. Returns what undoes it.
  */
 export function keepCuesClear(
   video: HTMLVideoElement,
@@ -87,10 +106,39 @@ export function keepCuesClear(
       globalThis.removeEventListener("resize", again);
     };
   };
+  const tracks = video.textTracks;
+  // Places cues now, by `place` as they show and at `events` of the video,
+  // and by `measured` as the picture or the controls change size.
+  const follow = (place: () => void, measured: () => void, events: string[]) => {
+    const listening = new Set<TextTrack>();
+    const listen = () => {
+      for (let i = 0; i < (tracks?.length ?? 0); i++) {
+        const track = tracks![i];
+        if (track && !listening.has(track)) {
+          track.addEventListener("cuechange", place);
+          listening.add(track);
+        }
+      }
+    };
+    const added = () => {
+      listen();
+      place();
+    };
+    listen();
+    measured();
+    tracks?.addEventListener?.("addtrack", added);
+    for (const name of events) video.addEventListener(name, place);
+    const unwatch = watch(measured);
+    return () => {
+      unwatch();
+      for (const name of events) video.removeEventListener(name, place);
+      tracks?.removeEventListener?.("addtrack", added);
+      for (const track of listening) track.removeEventListener("cuechange", place);
+    };
+  };
   if (!aligns) {
     // The text-track box moves up as a whole (player.css): not while a
     // cue its file placed shows, which would go up with it.
-    const tracks = video.textTracks;
     const filePlaced = () => {
       for (let i = 0; i < (tracks?.length ?? 0); i++) {
         const track = tracks![i];
@@ -104,66 +152,28 @@ export function keepCuesClear(
       return false;
     };
     const place = () => video.style.setProperty("--p-cue-lift", `${filePlaced() ? 0 : measure().by}px`);
-    place();
-    const unwatch = watch(place);
-    const listening = new Set<TextTrack>();
-    const listen = () => {
-      for (let i = 0; i < (tracks?.length ?? 0); i++) {
-        const track = tracks![i];
-        if (track && !listening.has(track)) {
-          track.addEventListener("cuechange", place);
-          listening.add(track);
-        }
-      }
-    };
-    listen();
-    tracks?.addEventListener?.("addtrack", listen);
+    const stop = follow(place, place, []);
     return () => {
-      unwatch();
-      tracks?.removeEventListener?.("addtrack", listen);
-      for (const track of listening) track.removeEventListener("cuechange", place);
+      stop();
       video.style.removeProperty("--p-cue-lift");
     };
   }
-  const tracks = video.textTracks;
-  if (!tracks) return () => {};
-  const place = (cues: TextTrackCueList | null) => {
-    if (!cues) return;
+  let clear = 0;
+  // A film has some 1,500 cues: only those showing or about to are placed,
+  // the rest as it gets to them.
+  const placeNear = () => {
+    for (let i = 0; i < (tracks?.length ?? 0); i++) {
+      const track = tracks![i];
+      if (!track?.cues) continue;
+      const near = [...cuesNear(track.cues, video.currentTime), ...Array.from(track.activeCues ?? [])];
+      for (const cue of near) if ("line" in cue) liftCue(cue as unknown as Liftable, clear);
+    }
+  };
+  const measured = () => {
     const { by, height } = measure();
-    const clear = height > 0 ? by / height : 0;
-    for (let i = 0; i < cues.length; i++) {
-      const cue = cues[i];
-      if (cue && "line" in cue) liftCue(cue as unknown as Liftable, clear);
-    }
+    clear = height > 0 ? by / height : 0;
+    placeNear();
   };
-  const placeAll = () => {
-    for (let i = 0; i < tracks.length; i++) place(tracks[i]?.cues ?? null);
-  };
-  // A cue about to show is placed as it shows: cues come while it plays.
-  const onCue = (event: Event) => place((event.target as TextTrack).activeCues);
-  const listening = new Set<TextTrack>();
-  const listen = () => {
-    for (let i = 0; i < tracks.length; i++) {
-      const track = tracks[i];
-      if (track && !listening.has(track)) {
-        track.addEventListener("cuechange", onCue);
-        listening.add(track);
-      }
-    }
-  };
-  const onTrack = () => {
-    listen();
-    placeAll();
-  };
-  listen();
-  placeAll();
-  tracks.addEventListener?.("addtrack", onTrack);
-  video.addEventListener(CUES_ADDED, placeAll);
-  const unwatch = watch(placeAll);
-  return () => {
-    for (const track of listening) track.removeEventListener("cuechange", onCue);
-    tracks.removeEventListener?.("addtrack", onTrack);
-    video.removeEventListener(CUES_ADDED, placeAll);
-    unwatch();
-  };
+  // As it plays, and at once on a seek: before the cues there show.
+  return follow(placeNear, measured, ["timeupdate", "seeking", CUES_CHANGED]);
 }

@@ -2014,6 +2014,38 @@ async fn parts_of_other_sizes_stream_in_one_size() {
 }
 
 #[tokio::test]
+async fn each_part_of_a_stream_says_what_it_sends() {
+    let fake = Fake::new(TOKEN);
+    fake.videos.lock().unwrap().push(("cd2.mkv".into(), "hevc".into(), 1280, 720));
+    let s = two_parts(&fake).await;
+    let played = s.play(sam_on(PHONE), browser()).await.unwrap();
+    let size = |out: &Option<playback::StreamOut>| {
+        let video = out.as_ref().unwrap().video.clone().unwrap();
+        (video.copied, video.width, video.height)
+    };
+    let sizes: Vec<_> = played.parts.iter().map(|p| size(&p.output)).collect();
+    assert_eq!(sizes[1], (false, Some(1280), Some(720)), "the second its own size");
+    assert_ne!(sizes[0], sizes[1]);
+    assert_eq!(size(&played.output), sizes[0], "it starts in the first");
+
+    // Resumed in the second, that's what it sends first.
+    s.later(10);
+    s.report(sam_on(PHONE), &played, HOUR + 600_000, PlayState::Stopped).await.unwrap();
+    s.later(1);
+    let again = s.play(sam_on(PHONE), browser()).await.unwrap();
+    assert_eq!(again.parts.iter().map(|p| size(&p.output)).collect::<Vec<_>>(), sizes);
+    assert_eq!(size(&again.output), sizes[1]);
+
+    // Played as they are, and of one file, the parts say nothing more.
+    let as_they_are = s.play(sam_on(TV), plays_lists()).await.unwrap();
+    assert_eq!(as_they_are.method, Method::Direct);
+    assert!(as_they_are.parts.iter().all(|p| p.output.is_none()));
+    let one = setup(Some(Fake::new(TOKEN))).await;
+    let played = one.play(sam_on(PHONE), browser()).await.unwrap();
+    assert!(played.output.is_some() && played.parts.iter().all(|p| p.output.is_none()));
+}
+
+#[tokio::test]
 async fn one_parts_subtitles_unreadable_for_now_leave_the_others_showing() {
     let fake = Fake::new(TOKEN);
     fake.unreadable_subtitles.lock().unwrap().push("cd2.mkv".into());

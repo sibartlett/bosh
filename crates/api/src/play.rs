@@ -544,6 +544,9 @@ pub(crate) struct PartAnswer {
     start_ms: i64,
     /// How long it is, in milliseconds; null when not known.
     duration_ms: Option<i64>,
+    /// What the stream that joins the parts sends in this one; null for a
+    /// copy of one file, or played as it is.
+    output: Option<OutputAnswer>,
 }
 
 /// The subtitles a session shows.
@@ -686,6 +689,7 @@ impl Decision {
                     url: p.file.as_ref().map(|file| format!("{STREAMS}/{}/{file}", played.key)),
                     start_ms: p.start_ms,
                     duration_ms: p.duration_ms,
+                    output: p.output.as_ref().map(OutputAnswer::from),
                 })
                 .collect(),
             seekable: true,

@@ -467,6 +467,8 @@ test("playback's limits stay within what they can be, and video conversion turns
   });
   start("/settings/playback");
   expect(await screen.findByText("h264_qsv")).toBeTruthy();
+  // FFmpeg's version alone: the transcoder's is always Bosh's own.
+  expect(screen.getByText("Version").nextElementSibling?.textContent).toBe("FFmpeg 7.1");
   const conversions = screen.getByLabelText("Video conversions");
   await userEvent.clear(conversions);
   await userEvent.type(conversions, "40");

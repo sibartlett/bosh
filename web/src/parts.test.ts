@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cuesOfPart, partAt, playsParts } from "./parts";
+import { cuesOfPart, outputAt, partAt, playsParts } from "./parts";
 
 const parts = [
   { url: "/a/part1.mkv", start_ms: 0, duration_ms: 3_000 },
@@ -11,6 +11,23 @@ test("a time in the copy is in the part it falls in", () => {
   expect(partAt(parts, 2_999)).toEqual({ index: 0, offset: 2_999 });
   expect(partAt(parts, 3_000)).toEqual({ index: 1, offset: 0 });
   expect(partAt(parts, 9_000)).toEqual({ index: 1, offset: 6_000 });
+});
+
+test("a stream of parts joined sends what the part there does, as far as where the parts start is known", () => {
+  const output = (kbps: number) => ({
+    segments: "ts" as const,
+    video: { codec: "h264", copied: false, tone_mapped: false, kbps },
+  });
+  const joined = parts.map((part, i) => ({ ...part, url: null, output: output(i + 1) }));
+  const sends = (of: typeof joined | { start_ms: number; duration_ms: number | null }[], ms: number) =>
+    outputAt({ output: output(9), parts: of }, ms)?.video?.kbps;
+  expect([0, 2_999, 3_000, 9_000].map((ms) => sends(joined, ms))).toEqual([1, 1, 2, 2]);
+  // The first's length unknown: the second starts nobody knows where.
+  const unknown = joined.map((part, i) => ({ ...part, start_ms: 0, duration_ms: i === 0 ? null : 2_000 }));
+  expect(sends(unknown, 1_000)).toBe(1);
+  // One file says it for the whole stream; played as it is, none does.
+  expect(sends([{ start_ms: 0, duration_ms: 3_000 }], 0)).toBe(9);
+  expect(outputAt({ parts }, 0)).toBeNull();
 });
 
 test("only a copy of several files played as it is plays them one after the other", () => {

@@ -176,6 +176,16 @@ Where profiles come from:
   that codec, profile or format as failing on that device, for that
   device's sessions, until the server restarts or the profile changes.
   The next decision avoids it.
+- **Until that's built, the web client avoids it itself**, for the title
+  playing: a codec its browser refused, as it is, copied or converted, is
+  left out of the profile it asks with again. So surround sound a browser
+  refuses goes from E-AC-3 to AC-3 to AAC, and HEVC to H.264. AAC and
+  H.264 are never left out. Where the browser doesn't say which track it
+  refused, the audio is left out first, codec by codec, then the video,
+  and the audio left out on that guess comes back. A stream asked for
+  because a codec was left out doesn't count towards the failures it gives
+  up after. There are only so many codecs, so this ends in a stream that
+  plays or in "The stream keeps failing".
 
 ## Asking to play
 
@@ -208,8 +218,8 @@ The answer is the **decision**:
 ```ts
 {
   session: Id;
-  copy: Id; parts: Part[];        // what plays, in one timeline: { url?, start_ms, duration_ms }; url
-                                  // only for a part played as it is (Streams)
+  copy: Id; parts: Part[];        // what plays, in one timeline: { url?, start_ms, duration_ms, output? }; url
+                                  // only for a part played as it is, output for one joined (Streams)
   method: "direct" | "remux" | "audio" | "transcode";
   url: string;                    // keyed (Streams)
   fallback_url?: string;          // the home server's relay, for a copy elsewhere or at an address
@@ -817,9 +827,10 @@ them:
   its codec, size and bitrate (the largest size's where adaptive) and
   whether HDR was tone mapped to SDR; the audio copied, or its codec and
   channels; and the segments, MPEG-TS or fMP4. A copy of several parts
-  says what the part it starts in sends, which the others are made alike
-  to. Players show
-  it in How it plays ([web.md](web.md#the-player)).
+  says what the part it starts in sends, and each of its `parts` its own
+  `output`: the parts are made alike, but each in its own size and bitrate, and
+  one may have fallen back to converting. Players show
+  the one playing in How it plays ([web.md](web.md#the-player)).
 - **Copies of several parts** (a stack: `cd1`, `cd2`) play as one
   timeline, from the first part's start to the last one's end: positions,
   reports, progress and the resume point are in it, and the decision's
@@ -962,8 +973,11 @@ them read before the play is asked for.
   storage) is finished in the background and the stream converts the
   video meanwhile; the 2 seconds count from the file's first bytes read,
   so a disk waking from sleep doesn't turn a copy into a conversion.
-- It can run on another computer; the server reaches it by address and
-  token, and reads go through the read proxy over that address.
+- It can run on another computer (planned); the server reaches it by address and
+  token, and reads go through the read proxy over that address. Settings →
+  Playback shows FFmpeg's version alone for the one the server runs, whose
+  own version is always Bosh's, and will show both for one on another
+  computer (decided by the owner, #492).
 - **Fenced in**, since FFmpeg parses files from anywhere: it reads media
   only, writes only its own scratch folder, and talks on the network only
   to the server. On Linux, Landlock enforces the files (the `landlock`
