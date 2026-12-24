@@ -15,7 +15,8 @@ pub(crate) struct Link {
     pub kind: Option<String>,
     /// An `ipvlan`'s mode.
     pub ipvlan_mode: Option<u16>,
-    /// Whether a device is behind it: a network card, a virtual machine's too.
+    /// Whether a device is behind one of no kind: a network card, a virtual
+    /// machine's too.
     pub device: bool,
 }
 
@@ -41,20 +42,19 @@ impl Link {
 }
 
 /// This computer's links, by their interfaces' names: none elsewhere than
-/// on Linux, or when they can't be read.
+/// on Linux, and only those read when the list can't be read to its end.
 pub(crate) fn of_this_computer() -> HashMap<String, Link> {
     let mut links = HashMap::new();
-    for datagram in listed().unwrap_or_default() {
-        read(&datagram, &mut links);
+    if let Err(err) = listed(|datagram| read(datagram, &mut links)) {
+        tracing::debug!("this computer's network links can't all be read: {err}");
     }
-    for (name, link) in &mut links {
+    for (name, link) in links.iter_mut().filter(|(_, link)| link.kind.is_none()) {
         link.device = std::path::Path::new("/sys/class/net").join(name).join("device").exists();
     }
     links
 }
 
-/// Netlink's message types (`linux/netlink.h`, `linux/rtnetlink.h`).
-const DONE: u16 = 3;
+/// Netlink's message types (`linux/rtnetlink.h`).
 const NEW_LINK: u16 = 16;
 #[cfg(target_os = "linux")]
 const GET_LINK: u16 = 18;
@@ -70,11 +70,11 @@ const INFO_KIND: u16 = 1;
 const INFO_DATA: u16 = 2;
 const IPVLAN_MODE: u16 = 1;
 
-/// The kernel's answer to a request for every link, in the datagrams it
-/// comes in. Nothing here waits: the kernel has each part ready when the one
-/// before is taken.
+/// Asks the kernel for every link, and gives `each` datagram of its answer
+/// until it says there are no more. Nothing here waits: the kernel has each
+/// part ready when the one before is taken.
 #[cfg(target_os = "linux")]
-fn listed() -> std::io::Result<Vec<Vec<u8>>> {
+fn listed(mut each: impl FnMut(&[u8]) -> bool) -> std::io::Result<()> {
     use rustix::net::{AddressFamily, RecvFlags, SendFlags, SocketFlags, SocketType, recv, send, socket_with};
 
     const REQUEST_ALL: u16 = 0x1 | 0x300;
@@ -87,27 +87,30 @@ fn listed() -> std::io::Result<Vec<Vec<u8>>> {
     // No protocol is netlink's first, the network's own (NETLINK_ROUTE).
     let socket = socket_with(AddressFamily::NETLINK, SocketType::RAW, SocketFlags::CLOEXEC, None)?;
     send(&socket, &request, SendFlags::empty())?;
-    let mut datagrams = Vec::new();
+    let mut datagram = vec![0; 64 * 1024];
     loop {
-        let mut datagram = vec![0; 64 * 1024];
         let (length, _) = recv(&socket, datagram.as_mut_slice(), RecvFlags::DONTWAIT)?;
-        datagram.truncate(length);
-        let last = messages(&datagram).all(|(kind, _)| kind != NEW_LINK);
-        datagrams.push(datagram);
-        if last {
-            return Ok(datagrams);
+        if !each(&datagram[..length]) {
+            return Ok(());
         }
     }
 }
 
 #[cfg(not(target_os = "linux"))]
-fn listed() -> std::io::Result<Vec<Vec<u8>>> {
-    Ok(Vec::new())
+fn listed(_: impl FnMut(&[u8]) -> bool) -> std::io::Result<()> {
+    Ok(())
 }
 
-/// Reads the links in one datagram of the list into `links`.
-fn read(datagram: &[u8], links: &mut HashMap<String, Link>) {
-    for (_, link) in messages(datagram).take_while(|(kind, _)| *kind != DONE).filter(|(kind, _)| *kind == NEW_LINK) {
+/// Reads the links in one datagram of the list into `links`, and says
+/// whether more follow. The end may come with the last links or by itself,
+/// by the kernel's version; anything else, an error say, ends it too.
+fn read(datagram: &[u8], links: &mut HashMap<String, Link>) -> bool {
+    let mut more = false;
+    for (kind, link) in messages(datagram) {
+        more = kind == NEW_LINK;
+        if !more {
+            break;
+        }
         let attributes = link.get(LINK_HEADER..).unwrap_or_default();
         let Some(name) = attribute(attributes, NAME).map(text) else { continue };
         let info = attribute(attributes, LINK_INFO).unwrap_or_default();
@@ -118,6 +121,7 @@ fn read(datagram: &[u8], links: &mut HashMap<String, Link>) {
             .and_then(|mode| Some(u16::from_ne_bytes(mode.get(..2)?.try_into().ok()?)));
         links.insert(name, Link { kind, ipvlan_mode, device: false });
     }
+    more
 }
 
 /// The messages in a datagram: each one's type, and what follows its header.
@@ -204,7 +208,7 @@ mod tests {
             link("eth2", &macvlan),
             link("eth3", &ipvlan(0).concat()),
             link("eth4", &ipvlan(1).concat()),
-            message(DONE, &[0; 4]),
+            message(3, &[0; 4]),
             link("after", &[]),
         ]
         .concat();
@@ -216,6 +220,17 @@ mod tests {
         assert_eq!(links["eth3"], of("ipvlan", Some(0)));
         assert_eq!(links["eth4"], of("ipvlan", Some(1)));
         assert_eq!(links.len(), 5, "nothing after the end");
+    }
+
+    #[test]
+    fn the_list_ends_with_its_last_links_or_after_them() {
+        let more = |datagram: &[u8]| read(datagram, &mut HashMap::new());
+        let (links, done) = ([link("lo", &[]), link("eth0", &[])].concat(), message(3, &[0; 4]));
+        assert!(more(&links));
+        assert!(!more(&done), "by itself");
+        assert!(!more(&[links, done].concat()), "with them");
+        assert!(!more(&message(2, &[0; 20])), "refused");
+        assert!(!more(&[]));
     }
 
     #[test]

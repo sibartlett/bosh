@@ -45,23 +45,24 @@ impl Listening {
     /// The address a service at `service` (Radarr, Sonarr) calls the server
     /// at, as [`Self::base_url`] gives devices: only for one on this
     /// computer, its local network or a shared one (Tailscale's 100.64.0.0/10).
-    /// None in a container's bridge network (`bridge`, [`docker_bridge`]), where
-    /// the server's own address changes when the container is made again,
-    /// and from elsewhere the host's port is called, which the server can't
-    /// know. A service at this computer's own address may be in a container
-    /// whose port is published here, where that address is the container's
-    /// own: it's given the server's address on its network (on the way to a
-    /// documentation address, which nothing answers: no packet is sent, only
-    /// the route is looked up), which this computer's programs reach too.
-    /// Only a server listening on this computer alone is given this
-    /// computer's address.
-    pub fn toward_service(&self, service: SocketAddr, bridge: bool) -> Option<String> {
+    /// None at an address in a container's bridge network (the `home`'s
+    /// [`places::Home::reached_at`]), which changes when the container is
+    /// made again, and from elsewhere the host's port is called, which the
+    /// server can't know. A service at this computer's own address may be in
+    /// a container whose port is published here, where that address is the
+    /// container's own: it's given the server's address on its network (on
+    /// the way to a documentation address, which nothing answers: no packet
+    /// is sent, only the route is looked up), which this computer's programs
+    /// reach too. Only a server listening on this computer alone is given
+    /// this computer's address.
+    pub fn toward_service(&self, service: SocketAddr, home: &places::Home) -> Option<String> {
         let ip = service.ip();
         let shared =
             |ip: IpAddr| matches!(ip, IpAddr::V4(v4) if v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64);
         // This computer's own address, or the shared network's where it's on it.
         let from = || toward(service);
-        if bridge || !(local(ip, true) || from().is_some_and(|from| from == ip || (shared(ip) && shared(from)))) {
+        let base_url = |to| self.base_url(to).filter(|_| toward(to).is_some_and(|ip| home.reached_at(ip)));
+        if !(local(ip, true) || from().is_some_and(|from| from == ip || (shared(ip) && shared(from)))) {
             return None;
         }
         if service.ip().is_loopback() {
@@ -69,11 +70,11 @@ impl Listening {
                 SocketAddr::V4(_) => SocketAddr::from((Ipv4Addr::new(192, 0, 2, 1), 9)),
                 SocketAddr::V6(_) => SocketAddr::from((Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1), 9)),
             };
-            if let Some(base) = self.base_url(network) {
-                return Some(base);
+            if self.base_url(network).is_some() {
+                return base_url(network);
             }
         }
-        self.base_url(service)
+        base_url(service)
     }
 }
 
@@ -102,14 +103,9 @@ pub fn local(ip: IpAddr, loopback: bool) -> bool {
     }
 }
 
-/// Whether the server runs in Docker (or Podman) on a bridge network, where
-/// mDNS doesn't reach the home network: as places tells it
-/// (ops.md#places-for-addresses), in a container with every address of its
-/// own in a network Docker or Podman makes (Docker's default pools, a /16
-/// of 172.17.0.0/16 to 172.31.0.0/16 or a /20 of 192.168.0.0/16, and
-/// Podman's 10.88.0.0/16 and 10.89.0.0/16), none of the host's bridges in
-/// sight, and no link of its own on the home network (the host's own card,
-/// macvlan, ipvlan), whose addresses may be the same.
+/// Whether the server runs in Docker (or Podman) on a bridge network alone,
+/// where mDNS doesn't reach the home network, nor devices the server: as
+/// places tells it ([`places::Home::cut_off`], ops.md#places-for-addresses).
 pub fn docker_bridge() -> bool {
     places::Home::of_this_computer().cut_off
 }
@@ -146,22 +142,29 @@ mod tests {
 
     #[test]
     fn services_call_the_server_only_from_this_computer_or_its_network() {
+        let home = places::Home::default();
         let here = "127.0.0.1:7878".parse().unwrap();
         let tests = Listening { address: "127.0.0.1:2674".parse().unwrap(), loopback: true };
-        assert_eq!(tests.toward_service(here, false).as_deref(), Some("http://127.0.0.1:2674"));
+        assert_eq!(tests.toward_service(here, &home).as_deref(), Some("http://127.0.0.1:2674"));
         let only_here = Listening { address: "127.0.0.1:2674".parse().unwrap(), loopback: false };
-        assert_eq!(only_here.toward_service(here, false), None);
+        assert_eq!(only_here.toward_service(here, &home), None);
         // A seedbox's Radarr can't reach this network's address.
         let everywhere = Listening { address: "0.0.0.0:2674".parse().unwrap(), loopback: true };
-        assert_eq!(everywhere.toward_service("93.184.216.34:7878".parse().unwrap(), false), None);
+        assert_eq!(everywhere.toward_service("93.184.216.34:7878".parse().unwrap(), &home), None);
         // Tailscale's addresses are a network of their own: given where this
         // computer is on it.
         let tailscale: SocketAddr = "100.101.102.103:7878".parse().unwrap();
         let on_it = toward(tailscale).is_some_and(|from| matches!(from, IpAddr::V4(v4) if v4.octets()[0] == 100));
-        let given = everywhere.toward_service(tailscale, false);
+        let given = everywhere.toward_service(tailscale, &home);
         assert_eq!(given.is_some(), on_it && everywhere.base_url(tailscale).is_some());
         // In a bridge network, the server's address there changes.
-        assert_eq!(everywhere.toward_service("172.18.0.4:7878".parse().unwrap(), true), None);
+        let bridge = places::Home { cut_off: true, ..places::Home::default() };
+        assert_eq!(everywhere.toward_service("172.18.0.4:7878".parse().unwrap(), &bridge), None);
+        assert_eq!(everywhere.toward_service(here, &bridge), None);
+        // On the home network too: only the address on the bridge isn't given.
+        let both = places::Home { behind: vec!["127.0.0.1".parse().unwrap()], ..places::Home::default() };
+        assert_eq!(tests.toward_service(here, &home).as_deref(), Some("http://127.0.0.1:2674"));
+        assert_eq!(tests.toward_service(here, &both), None);
     }
 
     #[test]

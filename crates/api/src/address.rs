@@ -49,14 +49,13 @@ pub(crate) fn local_address(state: &AppState) -> Option<String> {
     Some(format!("http://{}", SocketAddr::new(ip, listening.port())))
 }
 
-/// The server's own IPv4 address on the home network: none when it's cut
-/// off from it.
+/// The server's own IPv4 address on the home network.
 fn own_address(home: &places::Home) -> Option<IpAddr> {
-    if home.cut_off {
-        return None;
-    }
     home.own.iter().copied().find(|ip| {
-        ip.is_ipv4() && home.subnets.iter().any(|s| s.contains(*ip)) && !home.bridges.iter().any(|b| b.contains(*ip))
+        ip.is_ipv4()
+            && home.reached_at(*ip)
+            && home.subnets.iter().any(|s| s.contains(*ip))
+            && !home.bridges.iter().any(|b| b.contains(*ip))
     })
 }
 
@@ -740,12 +739,14 @@ mod tests {
 
     #[test]
     fn the_address_on_this_network_is_told_where_the_server_is_on_it() {
-        let ip: IpAddr = "192.168.0.2".parse().unwrap();
-        let subnets = vec![places::Subnet { address: ip, prefix: 20 }];
-        // Its addresses read as a container's bridge network's: on macvlan, and then on a bridge.
-        let macvlan = places::Home { subnets, own: vec![ip], bridged: true, ..places::Home::default() };
-        assert_eq!(own_address(&macvlan), Some(ip));
-        assert_eq!(own_address(&places::Home { cut_off: true, ..macvlan }), None);
+        // A container's on a bridge and on macvlan: both read as a bridge's.
+        let own: Vec<IpAddr> = vec!["172.18.0.2".parse().unwrap(), "192.168.0.2".parse().unwrap()];
+        let subnets = own.iter().zip([16, 20]).map(|(ip, prefix)| places::Subnet { address: *ip, prefix }).collect();
+        let behind = vec![own[0]];
+        let home = places::Home { subnets, own, bridged: true, behind, ..places::Home::default() };
+        assert_eq!(own_address(&home), Some(home.own[1]));
+        let bridge = places::Home { behind: home.own.clone(), cut_off: true, ..home };
+        assert_eq!(own_address(&bridge), None);
     }
 
     #[test]
