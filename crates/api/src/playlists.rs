@@ -35,6 +35,10 @@ pub(crate) struct PlaylistInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
     rule: Option<serde_json::Value>,
+    /// Whether it's a smart one whose rule this version of the server can't
+    /// read (a newer one wrote it): it has no `rule` and holds nothing until
+    /// it's given a new rule, or a server that can read it.
+    rule_unreadable: bool,
     /// How many entries it has that the profile may see.
     count: usize,
     /// Its first posters, for its cover: four make a 2×2, else the first.
@@ -94,11 +98,13 @@ async fn info(state: &AppState, access: &Access, playlist: Playlist) -> Result<P
     let firsts = catalog::first_works(&entries);
     let covers =
         in_order(state, playlist.profile, access, &firsts).await?.into_iter().filter_map(|c| c.poster).collect();
+    let smart = playlist.smart();
     Ok(PlaylistInfo {
         id: playlist.id,
         title: playlist.title,
-        smart: playlist.rule.is_some(),
+        smart,
         rule: playlist.rule.as_ref().map(SmartRule::to_json),
+        rule_unreadable: playlist.unreadable,
         count: entries.len(),
         covers,
         created: playlist.created,
@@ -278,7 +284,7 @@ fn present<'de, D: serde::Deserializer<'de>>(field: D) -> Result<Option<Option<s
         (status = 400, description = "The body isn't a change", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such playlist of the profile's", body = ApiError),
-        (status = 422, description = "A field or the rule can't be used; `details` says where", body = ApiError),
+        (status = 422, description = "A field or the rule can't be used; `details` says where. `rule_unreadable` when its rule can't be read, so it can't be made a list", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -378,9 +384,7 @@ pub(crate) async fn entries(
     // A place in this kind of playlist: after an entry, or in its rule's order.
     let after = match after {
         None => None,
-        Some((id, ListPlace::Entry(position))) if playlist.rule.is_none() => {
-            Some(PlaylistPlace::Entry { position, id })
-        }
+        Some((id, ListPlace::Entry(position))) if !playlist.smart() => Some(PlaylistPlace::Entry { position, id }),
         Some((id, place)) => match playlist.rule.as_ref().and_then(|rule| place.rule(id, &rule_order(rule))) {
             Some(place) => Some(PlaylistPlace::Rule(place)),
             None => return paging::bad_after(),

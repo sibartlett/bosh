@@ -655,6 +655,82 @@ async fn playlists_are_their_profiles_own() {
     assert_eq!(s.ok("sam", Method::GET, "/api/v1/playlists", None).await["items"], json!([]));
 }
 
+/// A smart collection or playlist whose rule this version can't read (a
+/// newer version wrote it) is shown as a smart one that can't be read, and
+/// making it a list is refused in words that say what to do. Nothing else
+/// that's changed on it touches the rule, and a new one takes its place.
+#[tokio::test]
+async fn a_rule_this_version_cant_read_is_kept_and_said() {
+    let s = server().await;
+    let (library, heat) = (s.library().await, s.work("Heat").await);
+    let rule = json!({ "version": 1, "kind": "movie",
+        "match": { "all": [ { "field": "title", "op": "contains", "values": ["a"] } ] } });
+    let new = json!({ "title": "Later", "rule": rule });
+    let uri = format!("/api/v1/libraries/{library}/collections");
+    let made = s.send("owner", Method::POST, &uri, Some(new.clone())).await;
+    let collection = format!("/api/v1/collections/{}", json(made).await["id"].as_str().unwrap());
+    let made = s.send("sam", Method::POST, "/api/v1/playlists", Some(new)).await;
+    let playlist = format!("/api/v1/playlists/{}", json(made).await["id"].as_str().unwrap());
+    assert_eq!(s.ok("owner", Method::GET, &collection, None).await["made"]["rule_unreadable"], false);
+    assert_eq!(s.ok("sam", Method::GET, &playlist, None).await["rule_unreadable"], false);
+
+    let newer = r#"{"version": 2, "kind": "movie", "mood": "calm"}"#;
+    let mut tx = s.db.write().await.unwrap();
+    for change in ["UPDATE collections SET rule = ?1 WHERE title = 'Later'", "UPDATE playlists SET rule = ?1"] {
+        sqlx::query(change).bind(newer).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    // Each is still a smart one, that can't be read and holds nothing.
+    let seen = s.ok("owner", Method::GET, &collection, None).await;
+    assert_eq!((&seen["made"]["kind"], &seen["made"]["rule_unreadable"]), (&json!("smart"), &json!(true)), "{seen}");
+    assert!(seen["made"]["rule"].is_null(), "{seen}");
+    assert_eq!(seen["count"], 0);
+    let seen = s.ok("sam", Method::GET, &playlist, None).await;
+    assert_eq!((&seen["smart"], &seen["rule_unreadable"], &seen["count"]), (&json!(true), &json!(true), &json!(0)));
+    assert!(seen["rule"].is_null(), "{seen}");
+    // Nobody who can't change the collection is told of it.
+    assert_eq!(s.send("sam", Method::GET, &collection, None).await.status(), StatusCode::NOT_FOUND);
+    let listed = s.ok("sam", Method::GET, &uri, None).await;
+    assert!(!Server::titles(&listed).contains(&"Later".to_owned()), "{listed}");
+
+    for (who, uri) in [("owner", &collection), ("sam", &playlist)] {
+        let refused = s.send(who, Method::PATCH, uri, Some(json!({ "title": "Now", "rule": null }))).await;
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let refused = json(refused).await;
+        assert_eq!(refused["code"], "rule_unreadable");
+        assert_eq!(
+            refused["message"],
+            "This version of the server can't read this rule. Update the server, or give it a new rule."
+        );
+        assert_eq!(s.ok(who, Method::GET, uri, None).await["title"], "Later");
+    }
+
+    // Changed otherwise, each keeps its rule as it was written.
+    let change = json!({ "title": "Kept", "summary": "For later.", "sort": "title", "on_home": true });
+    assert_eq!(s.ok("owner", Method::PATCH, &collection, Some(change)).await["title"], "Kept");
+    let change = json!({ "poster": { "kind": "work", "work": heat } });
+    let picked = s.send("owner", Method::PATCH, &format!("{collection}/artwork"), Some(change)).await;
+    assert_eq!(picked.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.ok("sam", Method::PATCH, &playlist, Some(json!({ "title": "Kept" }))).await["title"], "Kept");
+    // Nothing can be added to a smart one, whether or not its rule is read.
+    let works = Some(json!({ "works": [heat] }));
+    for (who, uri) in [("owner", format!("{collection}/works")), ("sam", format!("{playlist}/entries"))] {
+        assert!(s.send(who, Method::POST, &uri, works.clone()).await.status().is_client_error(), "{uri}");
+    }
+    let kept = "SELECT rule FROM collections WHERE title = 'Kept' UNION ALL SELECT rule FROM playlists";
+    let kept: Vec<String> = sqlx::query_scalar(kept).fetch_all(s.db.read()).await.unwrap();
+    assert_eq!(kept, [newer, newer]);
+
+    // A new rule takes its place, and it's read again.
+    for (who, uri) in [("owner", &collection), ("sam", &playlist)] {
+        let changed = s.ok(who, Method::PATCH, uri, Some(json!({ "rule": rule }))).await;
+        assert_eq!(changed["count"], 3, "{changed}");
+        let how = if who == "owner" { &changed["made"] } else { &changed };
+        assert_eq!((&how["rule_unreadable"], &how["rule"]["kind"]), (&json!(false), &json!("movie")));
+    }
+}
+
 #[tokio::test]
 async fn a_library_lists_its_collections_in_the_order_asked_and_finds_them_by_name() {
     let s = server().await;

@@ -1049,8 +1049,7 @@ async fn a_smart_list_made_manual_settles_as_titles_keep_going() {
 }
 
 /// A smart collection or playlist whose rule this version can't read isn't
-/// made a list, which would hold nothing: it's refused, saying what's wrong
-/// with the rule, and left as it was.
+/// made a list, which would hold nothing: it's refused, and left as it was.
 #[tokio::test]
 async fn a_rule_this_version_cant_read_isnt_made_an_empty_list() {
     let (f, _) = movies().await;
@@ -1059,11 +1058,7 @@ async fn a_rule_this_version_cant_read_isnt_made_an_empty_list() {
     let collection =
         f.catalog.add_collection(NewCollection { rule: Some(rule.clone()), ..manual("Later") }).await.unwrap();
     let playlist = f.catalog.add_playlist(&all, PROFILE, "Later", Some(&rule), &[]).await.unwrap();
-    for (unreadable, why) in [
-        (r#"{"version":2,"kind":"movie"}"#, "catalog.rules.newer"),
-        (r#"{"version":1,"kind":"podcast"}"#, "catalog.rules.kind"),
-        ("{", "catalog.rules.notARule"),
-    ] {
+    for unreadable in [r#"{"version":2,"kind":"movie"}"#, r#"{"version":1,"kind":"podcast"}"#, "{"] {
         let mut tx = f.db.write().await.unwrap();
         for table in ["collections", "playlists"] {
             sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE {table} SET rule = ?1 WHERE title = 'Later'")))
@@ -1075,16 +1070,12 @@ async fn a_rule_this_version_cant_read_isnt_made_an_empty_list() {
         tx.commit().await.unwrap();
         let before = f.catalog.collection(collection.id).await.unwrap().unwrap();
         let change = CollectionChange { title: Some("Now".into()), ..made_manual() };
-        match f.catalog.change_collection(collection.id, change).await {
-            Err(CatalogError::Rule(problem)) => assert_eq!(problem.why.key(), why),
-            other => panic!("{other:?}"),
-        }
+        let refused = f.catalog.change_collection(collection.id, change).await;
+        assert!(matches!(refused, Err(CatalogError::RuleUnreadable)), "{refused:?}");
         assert_eq!(f.catalog.collection(collection.id).await.unwrap().unwrap(), before);
         assert_eq!(before.kind, CollectionKind::Smart);
-        match f.catalog.change_playlist(&all, PROFILE, playlist.id, Some("Now"), Some(None)).await {
-            Err(CatalogError::Rule(problem)) => assert_eq!(problem.why.key(), why),
-            other => panic!("{other:?}"),
-        }
+        let refused = f.catalog.change_playlist(&all, PROFILE, playlist.id, Some("Now"), Some(None)).await;
+        assert!(matches!(refused, Err(CatalogError::RuleUnreadable)), "{refused:?}");
         assert_eq!(f.catalog.playlist(PROFILE, playlist.id).await.unwrap().unwrap().title, "Later");
         for table in ["collections", "playlists"] {
             let kept: Option<String> =

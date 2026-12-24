@@ -310,6 +310,10 @@ pub enum CatalogError {
     /// (catalog.md#smart-rules).
     #[error("the rule can't be used: {0}")]
     Rule(Box<RuleProblem>),
+    /// A smart collection or playlist whose rule this version can't read
+    /// can't be made a list: it would hold nothing, and the rule be lost.
+    #[error("this version can't read the rule")]
+    RuleUnreadable,
 }
 
 fn invalid(field: &'static str, why: &'static str) -> CatalogError {

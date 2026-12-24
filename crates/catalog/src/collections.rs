@@ -17,7 +17,7 @@ use serde_json::json;
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
-use crate::rules::{RuleFound, RulePlace, RuleProblem, RuleScope, SmartRule};
+use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, Queried, SortKey, WorksAfter, WorksSort, invalid, next_seq};
 
 /// How many of a page's collections are read at once: more gained little,
@@ -211,10 +211,8 @@ pub struct Collection {
     pub renamed: bool,
     pub summary: Option<String>,
     pub kind: CollectionKind,
-    /// A smart one's rule.
+    /// A smart one's rule; none if this version can't read it.
     pub rule: Option<SmartRule>,
-    /// Why a smart one's rule can't be read, for one that can't.
-    pub unreadable: Option<Box<RuleProblem>>,
     /// A manual one's order: one of [`COLLECTION_SORTS`].
     pub sort: String,
     /// Its own poster, as a blob reference, if one was chosen.
@@ -232,6 +230,12 @@ pub struct Collection {
 }
 
 impl Collection {
+    /// Whether it's a smart one whose rule this version can't read, so it
+    /// holds nothing.
+    pub fn unreadable(&self) -> bool {
+        self.kind == CollectionKind::Smart && self.rule.is_none()
+    }
+
     /// The order a smart collection lists in, which another one could
     /// share on Home: its saved sort, else its rule's. `None` for a manual
     /// one, whose order is its own, or a shuffled one
@@ -402,9 +406,9 @@ struct CollectionRow {
 impl From<CollectionRow> for Collection {
     fn from(row: CollectionRow) -> Self {
         let kind = CollectionKind::read(&row.kind);
-        let (rule, unreadable) = match kind {
+        let rule = match kind {
             CollectionKind::Smart => SmartRule::read_kept(row.rule.as_deref()),
-            CollectionKind::Manual => (None, None),
+            CollectionKind::Manual => None,
         };
         Self {
             id: row.id,
@@ -416,7 +420,6 @@ impl From<CollectionRow> for Collection {
             summary: row.summary,
             kind,
             rule,
-            unreadable,
             sort: row.sort,
             poster: row.poster,
             home_position: row.home_position,
@@ -811,8 +814,8 @@ impl Catalog {
         let mut found_again = 0;
         let (mut tx, kept) = loop {
             // Made manual, it would hold nothing, and its rule be lost.
-            if let Some(problem) = before.unreadable.take_if(|_| made_manual) {
-                return Err(CatalogError::Rule(problem));
+            if made_manual && before.unreadable() {
+                return Err(CatalogError::RuleUnreadable);
             }
             // What a smart one found, for one made manual: as the profile
             // making it so sees it (its own data, for a rule about the

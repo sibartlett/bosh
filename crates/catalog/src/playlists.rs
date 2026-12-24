@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 use crate::collections::FOUND_AGAIN_AT_MOST;
-use crate::rules::{RulePlace, RuleProblem, RuleScope, SmartRule};
+use crate::rules::{RulePlace, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, MoveTo, invalid};
 
 /// A playlist's title, in characters.
@@ -34,8 +34,9 @@ pub struct Playlist {
     pub title: String,
     /// A smart one's rule.
     pub rule: Option<SmartRule>,
-    /// Why a smart one's rule can't be read, for one that can't.
-    pub unreadable: Option<Box<RuleProblem>>,
+    /// Whether it's a smart one whose rule this version can't read, so
+    /// `rule` is none and it holds nothing.
+    pub unreadable: bool,
     pub created: i64,
     pub updated: i64,
 }
@@ -50,9 +51,17 @@ struct PlaylistRow {
     updated: i64,
 }
 
+impl Playlist {
+    /// Whether a rule finds its works, one this version can't read too.
+    pub fn smart(&self) -> bool {
+        self.rule.is_some() || self.unreadable
+    }
+}
+
 impl From<PlaylistRow> for Playlist {
     fn from(row: PlaylistRow) -> Self {
-        let (rule, unreadable) = row.rule.map_or((None, None), |rule| SmartRule::read_kept(Some(&rule)));
+        let rule = SmartRule::read_kept(row.rule.as_deref());
+        let unreadable = row.rule.is_some() && rule.is_none();
         Self {
             id: row.id,
             profile: row.profile,
@@ -183,7 +192,7 @@ impl Catalog {
         .await?;
         append(&mut tx, &self.context, id, &fit).await?;
         tx.commit().await?;
-        Ok(Playlist { id, profile, title, rule: rule.cloned(), unreadable: None, created: now, updated: now })
+        Ok(Playlist { id, profile, title, rule: rule.cloned(), unreadable: false, created: now, updated: now })
     }
 
     /// Renames `profile`'s playlist, or gives it a rule (`Some(None)`
@@ -204,8 +213,8 @@ impl Catalog {
         let mut found_again = 0;
         let (mut tx, kept) = loop {
             // Made a list, it would hold nothing, and its rule be lost.
-            if let Some(problem) = before.unreadable.take_if(|_| made_a_list) {
-                return Err(CatalogError::Rule(problem));
+            if made_a_list && before.unreadable {
+                return Err(CatalogError::RuleUnreadable);
             }
             let found: Vec<Uuid> = if made_a_list && before.rule.is_some() {
                 self.playlist_entries(access, &before).await?.into_iter().map(|e| e.work).collect()
@@ -216,7 +225,7 @@ impl Catalog {
             // As it is now, with the write held: what it found is found
             // again should its rule have changed meanwhile.
             let Some(now) = read_playlist(&mut *tx, profile, id).await? else { return Ok(None) };
-            let same = (&now.rule, &now.unreadable) == (&before.rule, &before.unreadable);
+            let same = (&now.rule, now.unreadable) == (&before.rule, before.unreadable);
             before = now;
             if !made_a_list {
                 break (tx, found);
