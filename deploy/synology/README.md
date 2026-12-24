@@ -167,7 +167,9 @@ Settings then only shows it.
 
 Packages from CI carry the workflow's run number in their version
 (`0.0.0-123`), so a newer build upgrades an older one of the same
-version. To build the package yourself, make the static Linux archive
+version. A release's does too, but its file is named by the version
+alone: `bosh-0.1.0-beta.1-synology-x86_64.spk` is `0.1.0-<run number>` in
+Package Center, which takes only numbers. To build the package yourself, make the static Linux archive
 (`scripts/build.sh --target x86_64-unknown-linux-musl`; on a Mac,
 `BOSH_ZIGBUILD=1` with
 [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild)), unpack

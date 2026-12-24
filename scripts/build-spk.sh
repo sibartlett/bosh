@@ -7,7 +7,10 @@
 # Output: <out dir>/bosh-<version>-synology-x86_64.spk (default: dist).
 # BOSH_SPK_BUILD=<number> adds a build number to the package's version
 # (<version>-<number>), so packages of one version from different commits
-# upgrade one another in Package Center; CI gives its run number.
+# upgrade one another in Package Center; CI gives its run number. DSM takes
+# only numbers in a version, so 1.2.0-beta.1 is 1.2.0-<number> to it, and
+# needs the number to come before the next beta and 1.2.0.
+# BOSH_SPK_RELEASE=1 leaves the build number out of the file's name.
 # What the package does is in deploy/synology/README.md.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,12 +25,20 @@ case "$name" in
 esac
 version=${name#bosh-}
 version=${version%-linux-x86_64-static}
+file_version=$version
+case "$version" in
+    *-*)
+        [ -n "${BOSH_SPK_BUILD:-}" ] || { echo "a pre-release needs a build number: set BOSH_SPK_BUILD" >&2; exit 2; }
+        version=${version%%-*}
+        ;;
+esac
 if [ -n "${BOSH_SPK_BUILD:-}" ]; then
     case "$BOSH_SPK_BUILD" in
         *[!0-9]*) echo "BOSH_SPK_BUILD isn't a number: $BOSH_SPK_BUILD" >&2; exit 2 ;;
     esac
     version="$version-$BOSH_SPK_BUILD"
 fi
+[ -n "${BOSH_SPK_RELEASE:-}" ] || file_version=$version
 # DSM's versions are numbers separated by ".", "-" or "_".
 case "$version" in
     "" | *[!0-9._-]*) echo "DSM takes only numbers in a version: $version" >&2; exit 2 ;;
@@ -79,7 +90,7 @@ if grep -q '@' "$work/INFO"; then
     exit 1
 fi
 
-spk="$out/bosh-$version-synology-x86_64.spk"
+spk="$out/bosh-$file_version-synology-x86_64.spk"
 rm -f "$spk"
 # shellcheck disable=SC2086
 (cd "$work" && tar --format=ustar $owner -cf "$spk" INFO PACKAGE_ICON.PNG PACKAGE_ICON_256.PNG package.tgz scripts conf WIZARD_UIFILES)
