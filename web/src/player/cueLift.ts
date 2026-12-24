@@ -29,7 +29,7 @@ const AT_MOST = 0.9;
 export const CUES_CHANGED = "bosh-cues-changed";
 
 /** Whether the browser placed each cue: those a file placed are left alone. */
-const placedByBrowser = new WeakMap<Liftable, boolean>();
+const placedByBrowser = new WeakMap<object, boolean>();
 
 /** Whether cues have to be placed one by one: the browser has no text-track box to move (Firefox). */
 export function placesCues(): boolean {
@@ -41,10 +41,10 @@ export function placesCues(): boolean {
 }
 
 /** Whether the browser is to place `cue`, rather than the file it's from. */
-function browserPlaces(cue: Liftable): boolean {
+function browserPlaces<Cue extends object>(cue: Cue): cue is Cue & Liftable {
   let own = placedByBrowser.get(cue);
   if (own === undefined) {
-    own = cue.line === "auto";
+    own = "line" in cue && cue.line === "auto";
     placedByBrowser.set(cue, own);
   }
   return own;
@@ -89,33 +89,33 @@ function cuesNear({ cues, activeCues }: TextTrack, now: number): TextTrackCue[] 
   return [...Array.from(activeCues ?? []).filter((cue) => !near.includes(cue)), ...near];
 }
 
-/**
- * Measures how tall cues are drawn over `video`, in px, in the subtitles'
- * own style (player.css). `resized` is told when the style's size changes.
- */
-function cueRuler(video: HTMLVideoElement, resized: () => void) {
-  const ruler = document.createElement("div");
-  ruler.className = "p-cue-look p-cue-ruler";
-  ruler.setAttribute("aria-hidden", "true");
-  video.parentElement?.append(ruler);
-  const observer = typeof ResizeObserver === "function" ? new ResizeObserver(resized) : null;
-  observer?.observe(ruler);
-  let heights = new WeakMap<TextTrackCue, number>();
+/** Measures how tall cues are drawn over `video`, in px, in the subtitles' own style (player.css). */
+function cueRuler(video: HTMLVideoElement) {
+  const element = document.createElement("div");
+  element.className = "p-cue-look p-cue-ruler";
+  element.setAttribute("aria-hidden", "true");
+  video.parentElement?.append(element);
+  let heights = new WeakMap<object, number>();
+  let size = "";
   return {
-    height(cue: TextTrackCue): number {
+    /** Empty, a line high: it changes size as the picture and the style do. */
+    element,
+    height(cue: object): number {
       let height = heights.get(cue);
       if (height === undefined) {
-        ruler.replaceChildren((cue as Partial<VTTCue>).getCueAsHTML?.() ?? "");
-        height = ruler.getBoundingClientRect().height;
-        ruler.replaceChildren();
+        element.replaceChildren((cue as Partial<VTTCue>).getCueAsHTML?.() ?? "");
+        height = element.getBoundingClientRect().height;
+        element.replaceChildren();
         heights.set(cue, height);
       }
       return height;
     },
-    forget: () => (heights = new WeakMap()),
-    remove() {
-      observer?.disconnect();
-      ruler.remove();
+    /** Measures again if the picture or the style changed size since. */
+    check() {
+      const { width, height } = element.getBoundingClientRect();
+      const now = `${width} ${height}`;
+      if (now !== size) heights = new WeakMap();
+      size = now;
     },
   };
 }
@@ -140,10 +140,11 @@ export function keepCuesClear(
     return { by: from > 0 ? Math.min(from + ROOM_PX, height * AT_MOST) : 0, height };
   };
   // The video's box or the controls' height can change without the window's.
-  const watch = (again: () => void) => {
+  const watch = (again: () => void, also?: HTMLElement) => {
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(again) : null;
     observer?.observe(video);
     if (controls) observer?.observe(controls);
+    if (also) observer?.observe(also);
     globalThis.addEventListener("resize", again);
     return () => {
       observer?.disconnect();
@@ -152,8 +153,8 @@ export function keepCuesClear(
   };
   const tracks = video.textTracks;
   // Places cues now, by `place` as they show and at `events` of the video,
-  // and by `measured` as the picture or the controls change size.
-  const follow = (place: () => void, measured: () => void, events: string[]) => {
+  // and by `measured` as the picture, the controls or `also` change size.
+  const follow = (place: () => void, measured: () => void, events: string[], also?: HTMLElement) => {
     const listening = new Set<TextTrack>();
     const listen = () => {
       for (let i = 0; i < (tracks?.length ?? 0); i++) {
@@ -172,7 +173,7 @@ export function keepCuesClear(
     measured();
     tracks?.addEventListener?.("addtrack", added);
     for (const name of events) video.addEventListener(name, place);
-    const unwatch = watch(measured);
+    const unwatch = watch(measured, also);
     return () => {
       unwatch();
       for (const name of events) video.removeEventListener(name, place);
@@ -202,6 +203,8 @@ export function keepCuesClear(
       video.style.removeProperty("--p-cue-lift");
     };
   }
+  // Nothing raised, nothing to measure.
+  const ruler = lifted ? cueRuler(video) : null;
   let clear = 0;
   let height = 0;
   // A film has some 1,500 cues: only those showing or about to are placed,
@@ -209,32 +212,26 @@ export function keepCuesClear(
   const placeNear = () => {
     const now = video.currentTime;
     for (let i = 0; i < (tracks?.length ?? 0); i++) {
-      const near = tracks![i] ? cuesNear(tracks![i]!, now) : [];
+      const near = tracks![i] ? cuesNear(tracks![i]!, now).filter(browserPlaces) : [];
       near.forEach((cue, n) => {
-        if (!("line" in cue)) return;
-        const lifting = cue as unknown as Liftable;
-        if (clear <= 0) return liftCue(lifting, null);
-        if (!browserPlaces(lifting)) return;
+        if (!ruler || clear <= 0) return liftCue(cue, null);
         // Above those before it that show with it, now or as it comes.
         const at = Math.max(now, cue.startTime);
-        let up = clear + ruler.height(cue);
-        for (const under of near.slice(0, n))
-          if (under.endTime > at && "line" in under && browserPlaces(under as unknown as Liftable))
-            up += ruler.height(under) + APART_PX;
-        liftCue(lifting, 1 - up / height);
+        const under = near.slice(0, n).filter((other) => other.endTime > at);
+        const up = under.reduce((sum, other) => sum + ruler.height(other) + APART_PX, clear + ruler.height(cue));
+        liftCue(cue, 1 - up / height);
       });
     }
   };
   const measured = () => {
     ({ by: clear, height } = measure());
-    ruler.forget();
+    ruler?.check();
     placeNear();
   };
-  const ruler = cueRuler(video, measured);
   // As it plays, and at once on a seek: before the cues there show.
-  const stop = follow(placeNear, measured, ["timeupdate", "seeking", CUES_CHANGED]);
+  const stop = follow(placeNear, measured, ["timeupdate", "seeking", CUES_CHANGED], ruler?.element);
   return () => {
     stop();
-    ruler.remove();
+    ruler?.element.remove();
   };
 }

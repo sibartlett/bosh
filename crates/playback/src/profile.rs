@@ -4,7 +4,6 @@
 //! ones dropped rather than refused: a device naming a format Bosh doesn't
 //! know still plays what it does.
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use transcoder_api::SegmentFormat;
@@ -209,23 +208,21 @@ impl DeviceProfile {
         self.audio_passthrough.iter().any(|c| c == codec)
     }
 
-    /// Whether its streams take sound in `codec`: AAC, or its HLS names
-    /// it, or names none ([`Hls::audio`]).
-    pub fn streams_audio(&self, codec: &str) -> bool {
-        codec == "aac"
-            || self.hls.as_ref().is_none_or(|hls| hls.audio.is_empty() || hls.audio.iter().any(|c| c == codec))
+    /// The sound its streams in `segments` name, the first choice first
+    /// ([`Hls::audio`], [`Hls::fmp4_audio`]); empty: any it plays.
+    pub(crate) fn streams_named(&self, segments: SegmentFormat) -> &[String] {
+        match &self.hls {
+            Some(hls) if segments == SegmentFormat::Fmp4 && !hls.fmp4_audio.is_empty() => &hls.fmp4_audio,
+            Some(hls) => &hls.audio,
+            None => &[],
+        }
     }
 
-    /// The profile for a stream in `segments`: its streams' sound is what
-    /// they take in those ([`Hls::fmp4_audio`]).
-    pub(crate) fn streaming(&self, segments: SegmentFormat) -> Cow<'_, Self> {
-        match &self.hls {
-            Some(hls) if segments == SegmentFormat::Fmp4 && !hls.fmp4_audio.is_empty() => {
-                let hls = Hls { audio: hls.fmp4_audio.clone(), ..hls.clone() };
-                Cow::Owned(Self { hls: Some(hls), ..self.clone() })
-            }
-            _ => Cow::Borrowed(self),
-        }
+    /// Whether its streams in `segments` take sound in `codec`: AAC, or
+    /// they name it, or name none.
+    pub fn streams_audio(&self, codec: &str, segments: SegmentFormat) -> bool {
+        let named = self.streams_named(segments);
+        codec == "aac" || named.is_empty() || named.iter().any(|c| c == codec)
     }
 
     pub fn shows(&self, hdr: Hdr) -> bool {

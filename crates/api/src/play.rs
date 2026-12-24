@@ -1447,16 +1447,20 @@ mod tests {
 
     #[test]
     fn a_profile_says_the_sound_its_streams_take() {
+        use playback::output::SegmentFormat::{Fmp4, Ts};
         let said = |hls: serde_json::Value| {
             let body: ProfileBody = serde_json::from_value(serde_json::json!({ "hls": hls })).unwrap();
             body.into_profile()
         };
         let older = said(serde_json::json!({ "segments": ["fmp4"], "variants": true, "audio": ["eac3", "aac"] }));
-        assert!(older.streams_audio("eac3") && !older.streams_audio("opus"));
+        assert!(older.streams_audio("eac3", Fmp4) && !older.streams_audio("opus", Fmp4));
         let unknown = said(serde_json::json!({ "segments": ["fmp4"], "audio": ["mp4a.40.2"] }));
-        assert!(unknown.streams_audio("aac") && !unknown.streams_audio("opus"));
+        assert!(unknown.streams_audio("aac", Fmp4) && !unknown.streams_audio("opus", Fmp4));
         // One that doesn't say takes whatever it decodes.
-        assert!(said(serde_json::json!({ "segments": ["fmp4"] })).streams_audio("opus"));
+        assert!(said(serde_json::json!({ "segments": ["fmp4"] })).streams_audio("opus", Fmp4));
+        // MP3 in MPEG-TS alone.
+        let mp3 = said(serde_json::json!({ "audio": ["mp3", "aac"], "fmp4_audio": ["aac"] }));
+        assert!(mp3.streams_audio("mp3", Ts) && !mp3.streams_audio("mp3", Fmp4));
     }
 
     #[test]

@@ -69,8 +69,8 @@ export function outputsRead(
   const known = placed(decision.parts ?? []);
   const from = partAt(known, ms).index;
   const to = partAt(known, read + JOIN_WITHIN_MS).index;
-  const sent = known.slice(from, to + 1).map((part) => part.output ?? decision.output);
-  return (sent.length ? sent : [decision.output]).filter((output) => !!output).reverse();
+  const sent = known.slice(from, to + 1).flatMap((part) => part.output ?? []);
+  return sent.length ? sent.reverse() : decision.output ? [decision.output] : [];
 }
 
 /** The cues of the copy's timeline that show in `part`, at its own times, in seconds. */

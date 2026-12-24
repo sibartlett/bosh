@@ -444,17 +444,16 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     // streams take the codec, else converted. What it takes of the
     // stream's bitrate, the video gives up.
     let audio_in = |segments: SegmentFormat| {
-        let profile = &*profile.streaming(segments);
         audio.map(|a| {
             if audio_plays
                 && !recode_audio
                 && segments.carries_audio(&a.codec)
-                && profile.streams_audio(&a.codec)
+                && profile.streams_audio(&a.codec, segments)
                 && !(video_converted && a.copies_lossless())
             {
                 AudioRequest { stream_index: Some(a.index), mode: AudioMode::Copy, ..AudioRequest::default() }
             } else {
-                convert_audio(a, profile, recode_audio)
+                convert_audio(a, profile, segments, recode_audio)
             }
         })
     };
@@ -891,7 +890,7 @@ fn shown_size(v: &MediaStream) -> (Option<i64>, Option<i64>) {
 /// Converted audio (playback.md#how-a-copy-plays): of E-AC-3, AC-3 and
 /// AAC, the one with the most channels, up to 5.1 and no more than the
 /// source has; of as many, the first its streams name
-/// ([`Hls::audio`]), else E-AC-3, AC-3, AAC. E-AC-3 or AC-3 where the
+/// ([`DeviceProfile::streams_named`]), else E-AC-3, AC-3, AAC. E-AC-3 or AC-3 where the
 /// device passes it through, or decodes it into an output of more than two
 /// channels (no more than it decodes of it), and only for more than two,
 /// and only where its streams take it ([`DeviceProfile::streams_audio`]);
@@ -901,15 +900,20 @@ fn shown_size(v: &MediaStream) -> (Option<i64>, Option<i64>) {
 /// was made into where it doesn't play as it is, nor one only decoded: a
 /// receiver's other one, else AAC, the last resort, even where AAC
 /// failed.
-pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_own: bool) -> AudioRequest {
+pub(crate) fn convert_audio(
+    a: &MediaStream,
+    profile: &DeviceProfile,
+    segments: SegmentFormat,
+    not_its_own: bool,
+) -> AudioRequest {
     let source = a.channels.and_then(|c| u32::try_from(c).ok()).unwrap_or(2);
     // What it was made into, which may be what failed: none where it
     // plays the track's own, copied.
     let failed = (not_its_own && !profile.plays_track(&a.codec, a.channels.unwrap_or(2)))
-        .then(|| convert_audio(a, profile, false).codec);
+        .then(|| convert_audio(a, profile, segments, false).codec);
     let surround = |codec: AudioCodec| {
         let name = codec.as_str();
-        if (not_its_own && a.codec == name) || failed == Some(codec) || !profile.streams_audio(name) {
+        if (not_its_own && a.codec == name) || failed == Some(codec) || !profile.streams_audio(name, segments) {
             return None;
         }
         let most = if profile.passes_through(name) {
@@ -922,7 +926,7 @@ pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_ow
         Some((codec, source.min(most).min(6))).filter(|(_, channels)| *channels > 2)
     };
     // Of as many channels, the first its streams name, else this order.
-    let named = profile.hls.as_ref().map_or(&[][..], |hls| hls.audio.as_slice());
+    let named = profile.streams_named(segments);
     let order = [AudioCodec::Eac3, AudioCodec::Ac3, AudioCodec::Aac];
     let rank = |codec: AudioCodec| {
         let fixed = order.iter().position(|c| *c == codec).unwrap_or(order.len());
@@ -1838,7 +1842,7 @@ mod tests {
         let mut tv = roku(false);
         tv.audio_channels = 6;
         for track in [audio(1, "eac3", 6, "eng"), audio(1, "dts", 6, "eng")] {
-            let again = convert_audio(&track, &tv, true);
+            let again = convert_audio(&track, &tv, SegmentFormat::Ts, true);
             assert_eq!((again.codec, again.channels), (AudioCodec::Aac, Some(2)), "{}", track.codec);
         }
         // Passed through, the receiver's other one: DTS made E-AC-3
@@ -1846,11 +1850,11 @@ mod tests {
         let mut receiver = tv.clone();
         receiver.audio_passthrough = vec!["eac3".into(), "ac3".into()];
         let dts = audio(1, "dts", 6, "eng");
-        assert_eq!(convert_audio(&dts, &receiver, false).codec, AudioCodec::Eac3);
-        let again = convert_audio(&dts, &receiver, true);
+        assert_eq!(convert_audio(&dts, &receiver, SegmentFormat::Ts, false).codec, AudioCodec::Eac3);
+        let again = convert_audio(&dts, &receiver, SegmentFormat::Ts, true);
         assert_eq!((again.codec, again.channels), (AudioCodec::Ac3, Some(6)));
         // AC-3 it passes through failed copied: E-AC-3, never made.
-        let again = convert_audio(&audio(1, "ac3", 6, "eng"), &receiver, true);
+        let again = convert_audio(&audio(1, "ac3", 6, "eng"), &receiver, SegmentFormat::Ts, true);
         assert_eq!((again.codec, again.channels), (AudioCodec::Eac3, Some(6)));
         // AAC is copied into its streams whatever they name.
         let mut mp3 = tv.clone();
