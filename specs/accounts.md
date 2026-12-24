@@ -1511,6 +1511,9 @@ account:
   channel the profile before watched on the device the switch names
   (`device`) is stopped on purpose, its connection free at once. A switch
   that's refused (a wrong PIN) stops nothing.
+- **It's the session's switch**, so every tab of the browser is on the new
+  profile. What another tab had begun for the one before is refused
+  ([api.md](api.md#the-profile-a-request-is-for)).
 
 Apps that switch profiles (the native apps, later) follow the same rules,
 with the `profiles` scope. A Jellyfin token never switches: each profile is

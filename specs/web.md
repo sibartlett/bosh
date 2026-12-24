@@ -2855,6 +2855,40 @@ confirmed web-client session:
   signed in, the server, Activity (now playing, tasks), Live TV, a scan's
   status, the move from Plex, settings and administration, the account.
 
+### Two tabs, one session
+
+A browser's tabs share one session, so a switch of profile in one is a
+switch in all of them ([accounts.md](accounts.md#switching-profile)).
+
+- **Each request names its profile**
+  ([api.md](api.md#the-profile-a-request-is-for)): the one it was begun
+  for, not the one the page has when it's sent. A change is begun when the
+  person makes it, however long it then waits: behind another change, for
+  the network, for the password to be confirmed, or on an Undo.
+- **Refused** (`profile_switched`), the page asks who's signed in, once
+  for all that were refused together, and takes the new profile up as it
+  does when it hears of the switch on the event stream or the remote
+  control's socket: what plays stops, and all it held of the profile
+  before is forgotten.
+  - **What was read** is dropped, never kept or shown. So is an answer to
+    the profile before that comes after the page has moved on.
+  - **A change** is dropped, never sent as the next profile's: a list's
+    edits, the next episode, a profile's settings, Home's Undo, a backup
+    being uploaded. The rest of a change made of several requests isn't
+    sent either.
+  - Where the session turns out to be on the page's own profile after all
+    (switched there and back), what was read is asked for again, three
+    times at most, and a change is refused.
+- **Played offline** stays with the profile that watched it: refused, it's
+  kept here and sent at that profile's next check-in
+  ([Offline downloads](#offline-downloads)). A download removed here is
+  told at the next check-in too.
+- **Named by none**: who's signed in and the server's own address
+  (`/me`, `/server`), which is how a page hears of the switch; signing in
+  and out, setting up and switching; and what the browser fetches by
+  itself from an address with a key of its own (pictures, streams,
+  subtitles, downloads).
+
 ### Kept screens
 
 - The browsing screens a profile last saw (Home, the libraries, a
@@ -2880,7 +2914,7 @@ confirmed web-client session:
 - Never kept: who's signed in, sessions, tokens, PINs, settings,
   administration, Activity, Live TV, or anything outside the screens
   above. Answers asked as the profile before a switch aren't kept as the
-  new one's.
+  new one's ([Two tabs, one session](#two-tabs-one-session)).
 - Kept with the client's build (its entry script's content-named
   address): a new build never reads what an older one kept. Kept three
   days unseen.
