@@ -88,6 +88,9 @@ pub struct Extractor {
     /// why rather than start another pass each (players ask every few
     /// seconds, a pass on a slow share takes hours).
     failed_passes: Mutex<VecDeque<(String, Instant, Arc<ApiError>)>>,
+    /// What the latest passes read of tracks for players that they couldn't
+    /// keep ([`Unkept`]).
+    unkept: Mutex<VecDeque<Unkept>>,
     /// How often a pass marks its outputs as being written.
     keep_fresh: Duration,
     /// [`LEFT_LOOK`], but in tests.
@@ -144,6 +147,11 @@ const FAILED_PASS_KEPT: Duration = Duration::from_secs(30 * 60);
 /// a player asking every few seconds hears of it, rather than start another
 /// pass over a file with a bad sector each time.
 const UNREAD_PASS_KEPT: Duration = Duration::from_secs(60);
+/// How many passes in a row a read error cuts a track short before it is taken
+/// for a damaged spot's, which cuts each one short: the next is run only after
+/// [`FAILED_PASS_KEPT`], and players are told not to ask on. Until then a share
+/// may have dropped for a moment, and it is [`UNREAD_PASS_KEPT`].
+const CUT_SHORT_TRIES: u32 = 2;
 /// How many failed passes are remembered.
 const FAILED_PASSES_KEPT: usize = 1_000;
 /// How long a first answer for a picture track waits for FFmpeg to have
@@ -193,6 +201,7 @@ impl Extractor {
             file_locks: Mutex::default(),
             unreadable: Mutex::default(),
             failed_passes: Mutex::default(),
+            unkept: Mutex::default(),
             keep_fresh: KEEP_FRESH,
             left_look: LEFT_LOOK,
             cue_read_time: CUE_READ_TIME,
@@ -327,11 +336,11 @@ impl Extractor {
         if let Some(bytes) = cached_mks(&target).await {
             return Ok(bytes);
         }
-        self.picture_extraction(&file, &track, stream, PictureStart { waits, ..PictureStart::default() })
-            .result
-            .await
-            .map_err(|err| err.again())?;
-        Ok(tokio::fs::read(&target).await?)
+        let start = PictureStart { waits, ..PictureStart::default() };
+        match self.picture_extraction(&file, &track, stream, start).result.await {
+            Ok(()) => Ok(tokio::fs::read(&target).await?),
+            Err(err) => self.unkept_bytes(&target).await.map(|(bytes, _)| bytes).ok_or_else(|| err.again()),
+        }
     }
 
     /// A picture subtitle track (`stream`, or the subtitle file at `path`
@@ -404,8 +413,10 @@ impl Extractor {
         loop {
             tokio::select! {
                 result = &mut done => {
-                    result.map_err(|err| err.again())?;
-                    return Ok((tokio::fs::read(&target).await?, true));
+                    return match result {
+                        Ok(()) => Ok((tokio::fs::read(&target).await?, true)),
+                        Err(err) => self.unkept_bytes(&target).await.ok_or_else(|| err.again()),
+                    };
                 }
                 () = tokio::time::sleep(PICTURE_LOOK_EVERY) => {}
             }
@@ -442,8 +453,13 @@ impl Extractor {
             }
             // What the player wants first is there: no need to wait for more.
             let window_until_ms = extraction.from_ms.saturating_add(PICTURES_AFTER_MS);
-            if ready && let Some(so_far) = picture_track_so_far(&window, &part, window_until_ms).await {
-                return Ok((so_far, false));
+            if ready {
+                // What a pass before this one read of it, until this one has more.
+                let before = self.unkept(&target).map(|(read, _)| read);
+                let copies = [Some(part.as_path()), before.as_ref().map(|read| read.path.as_path())];
+                if let Some(so_far) = picture_track_so_far(&window, copies, window_until_ms).await {
+                    return Ok((so_far, false));
+                }
             }
             if started.elapsed() >= self.header_wait {
                 let codec = self.picture_codec(&file, stream, waits).await;
@@ -737,7 +753,7 @@ impl Extractor {
     /// meanwhile), renamed to `target` once whole. Written to a file, not a
     /// pipe, so the Matroska has its Cues and duration and players can seek
     /// in it. Only subtitles come out: any other track leaves FFmpeg nothing
-    /// to write, and it fails.
+    /// to write, and it fails. Nor is it copied where that was cut short lately.
     async fn pictures_through_ffmpeg(
         &self,
         file: &Found,
@@ -746,6 +762,7 @@ impl Extractor {
         waiting: &Waiting,
         target: &Path,
     ) -> ApiResult<()> {
+        self.not_cut_short_lately(file, target)?;
         let path = file.path.as_path();
         let map = match stream {
             Some(index) => format!("0:{index}"),
@@ -763,28 +780,14 @@ impl Extractor {
             .arg(input_arg(&part));
         // A window a failed read through the Cues left is served meanwhile.
         let window = self.subs_dir.join(window_name(track));
-        let written = || mark_written(&[part.as_path(), window.as_path()]);
-        let time = self.whole_file_time(file);
         let pass = async {
             let turn = waiting.first(|waits| self.passes.take(&file.drive, waits));
             let _turn = turn.await.map_err(closed)?;
-            kept_fresh(run_capture(cmd, time), self.keep_fresh, written).await
+            capture(cmd, self.whole_file_time(file), None, std::future::pending()).await
         };
-        let result = self.prober.unless_unread(file, waiting, pass).await;
-        let result = match result {
-            Ok(_) => match not_too_big(&part).await {
-                Ok(()) => match flush(&part).await {
-                    Ok(()) => tokio::fs::rename(&part, target).await.map_err(ApiError::from),
-                    Err(err) => Err(err.into()),
-                },
-                Err(err) => Err(err),
-            },
-            Err(err) => Err(err),
-        };
-        if result.is_err() {
-            let _ = tokio::fs::remove_file(&part).await;
-        }
-        result
+        let pass = kept_fresh(pass, self.keep_fresh, || mark_written(&[&window]));
+        let read = self.read_whole(file, waiting, vec![(part, target.to_owned())], pass).await?;
+        read.into_iter().try_for_each(|read| self.keep_or_remember(file, target, read))
     }
 
     /// The Matroska codec ID of a picture track, for a file with no block
@@ -830,18 +833,28 @@ impl Extractor {
         if !extraction.told.load(Ordering::Relaxed)
             && let Ok(done) = tokio::time::timeout(wait, extraction.done()).await
         {
-            return done.map(|text| (text, true));
+            return match done {
+                Ok(text) => Ok((text, true)),
+                Err(err) => match self.unkept_text(&target).await {
+                    Some((text, true)) => Ok((text, true)),
+                    Some((text, false)) => Ok((whole_cues(&text), false)),
+                    None => Err(err),
+                },
+            };
         }
         // Still under way: the cues FFmpeg has found, when it is reading the file.
         let part = self.subs_dir.join(format!("{key}_{index}.vtt.part"));
-        match tokio::fs::read_to_string(&part).await {
-            Ok(text) => Ok((whole_cues(&text), false)),
-            // Finished (and renamed) meanwhile, or not started yet.
-            Err(_) => match cached_vtt(&target).await {
-                Some(text) => Ok((text, true)),
-                None => Ok(("WEBVTT\n\n".to_owned(), false)),
-            },
+        let found = tokio::fs::read(&part).await.ok().map(as_vtt);
+        // Finished (and renamed) meanwhile, or not started yet.
+        if found.is_none()
+            && let Some(text) = cached_vtt(&target).await
+        {
+            return Ok((text, true));
         }
+        // Or those a pass before this one found, until this one has more.
+        let before = self.unkept_text(&target).await.map(|(text, _)| text);
+        let most = [found, before].into_iter().flatten().max_by_key(String::len);
+        Ok((whole_cues(&most.unwrap_or_default()), false))
     }
 
     async fn convert_file(&self, file: &Found, waits: Waits) -> ApiResult<String> {
@@ -889,12 +902,16 @@ impl Extractor {
             .args(["-map", "0:s:0", "-c:s", "webvtt", "-f", "webvtt", "pipe:1"]);
         let run = async {
             let _turn = self.limiter.take(&file.drive, waits).await.map_err(closed)?;
-            run_capture(cmd, Duration::from_secs(60)).await
+            capture(cmd, Duration::from_secs(60), None, std::future::pending()).await
         };
-        let (out, _) = self.prober.unless_unread(file, &Waiting::new(waits), run).await?;
-        let text = String::from_utf8_lossy(&out).into_owned();
-        if !text.starts_with("WEBVTT") {
+        let (out, log) = self.prober.unless_unread(file, &Waiting::new(waits), run).await?;
+        if out.is_empty() {
             return Err(ApiError::Failed("subtitle conversion produced no output".into()));
+        }
+        let text = as_vtt(out);
+        // It is small, and asked for once: read again then.
+        if !read_to_the_end(path, log.as_deref()) {
+            return Ok(text);
         }
         // Cached whole or not at all: a half-written file would keep being served.
         let data = text.clone().into_bytes();
@@ -907,10 +924,14 @@ impl Extractor {
 
     /// An embedded text track, whole: see [`Extractor::extract`].
     async fn embedded(self: &Arc<Self>, file: &Found, index: i64, waits: Waits) -> ApiResult<String> {
-        if let Some(text) = cached_vtt(&self.subs_dir.join(format!("{}_{index}.vtt", file.key))).await {
+        let target = self.subs_dir.join(format!("{}_{index}.vtt", file.key));
+        if let Some(text) = cached_vtt(&target).await {
             return Ok(text);
         }
-        self.extraction(file, index, waits).done().await
+        match self.extraction(file, index, waits).done().await {
+            Ok(text) => Ok(text),
+            Err(err) => self.unkept_text(&target).await.map(|(text, _)| text).ok_or(err),
+        }
     }
 
     /// The extraction of text track `index` of a file version under
@@ -990,6 +1011,58 @@ impl Extractor {
             failed.pop_front();
         }
         failed.push_back((track.to_owned(), Instant::now(), err));
+    }
+
+    /// Whether what a pass `read` of the track to be kept as `kept` is there now.
+    /// If not, it is set aside for who asks for the track, and the error says so.
+    fn keep_or_remember(&self, file: &Found, kept: &Path, mut read: WholeTrack) -> ApiResult<()> {
+        if !read.kept {
+            // Out of the way of the next pass, which writes to the same file.
+            let mut aside = kept.as_os_str().to_owned();
+            aside.push(format!(".{}.part", uuid::Uuid::new_v4().simple()));
+            let from = std::mem::replace(&mut read.path, aside.into());
+            if std::fs::rename(&from, &read.path).is_err() {
+                let _ = std::fs::remove_file(&from);
+            }
+        }
+        let mut unkept = self.unkept.lock();
+        let before = unkept.iter().position(|unkept| unkept.track == kept).and_then(|at| unkept.remove(at));
+        if read.kept {
+            return Ok(());
+        }
+        if unkept.len() >= FAILED_PASSES_KEPT {
+            unkept.pop_front();
+        }
+        let times = before.map_or(0, |before| before.times) + 1;
+        unkept.push_back(Unkept { track: kept.to_owned(), read: Arc::new(read), at: Instant::now(), times });
+        Err(cut_short(file))
+    }
+
+    /// What a pass read of the track to be kept as `kept`, where it couldn't be,
+    /// and whether that is all there is to be had for now.
+    fn unkept(&self, kept: &Path) -> Option<(Arc<WholeTrack>, bool)> {
+        let unkept = self.unkept.lock();
+        let unkept = unkept.iter().find(|unkept| unkept.track == kept)?;
+        Some((unkept.read.clone(), unkept.given_up()))
+    }
+
+    async fn unkept_bytes(&self, kept: &Path) -> Option<(Vec<u8>, bool)> {
+        let (read, given_up) = self.unkept(kept)?;
+        Some((tokio::fs::read(&read.path).await.ok()?, given_up))
+    }
+
+    async fn unkept_text(&self, kept: &Path) -> Option<(String, bool)> {
+        self.unkept_bytes(kept).await.map(|(bytes, given_up)| (as_vtt(bytes), given_up))
+    }
+
+    /// An error where a pass read the track to be kept as `kept` lately, and
+    /// couldn't keep it: another would read the whole file again.
+    fn not_cut_short_lately(&self, file: &Found, kept: &Path) -> ApiResult<()> {
+        let unkept = self.unkept.lock();
+        match unkept.iter().find(|unkept| unkept.track == kept) {
+            Some(unkept) if unkept.at.elapsed() < unkept.held() => Err(cut_short(file)),
+            _ => Ok(()),
+        }
     }
 
     /// Text track `index` of a file, cached: read through its Cues when they
@@ -1135,14 +1208,18 @@ impl Extractor {
             if let Some(text) = cached_vtt(&target).await {
                 return Ok(text);
             }
-            let texts: Vec<i64> = media.streams.iter().filter(|s| s.is_text_subtitle()).map(|s| s.index).collect();
+            // By another track's pass too, just over.
+            self.not_cut_short_lately(file, &target)?;
+            let texts: Vec<&MediaStream> = media.streams.iter().filter(|s| s.is_text_subtitle()).collect();
             match self.extract_vtt(file, &texts, all).await {
                 Err(err) if retry_alone(&err, texts.len()) => {
                     tracing::debug!("subtitles of {} extracted alone: {err:?}", file.path.display());
-                    self.extract_vtt(file, &[index], all).await?;
+                    let alone: Vec<_> = texts.into_iter().filter(|s| s.index == index).collect();
+                    self.extract_vtt(file, &alone, all).await?;
                 }
                 pass => pass?,
             }
+            self.not_cut_short_lately(file, &target)?;
             Ok(tokio::fs::read_to_string(&target).await?)
         };
         waiting.sharing(all, passed).await
@@ -1164,35 +1241,68 @@ impl Extractor {
         Ok(media)
     }
 
-    async fn extract_vtt(&self, file: &Found, streams: &[i64], waiting: &Waiting) -> ApiResult<()> {
+    /// Each of the text tracks `streams` kept in the cache, or set aside where a
+    /// read error cut them short.
+    async fn extract_vtt(&self, file: &Found, streams: &[&MediaStream], waiting: &Waiting) -> ApiResult<()> {
         let (path, key) = (&file.path, &file.key);
         let mut cmd = self.ff.command();
         cmd.args(["-loglevel", "error", "-y"]).args(input_options(path)).arg("-i").arg(input_arg(path));
         let mut outputs = Vec::new();
-        for index in streams {
-            let part = self.subs_dir.join(format!("{key}_{index}.vtt.part"));
+        for stream in streams {
+            let kept = self.subs_dir.join(format!("{key}_{}.vtt", stream.index));
+            let part = self.subs_dir.join(format!("{key}_{}.vtt.part", stream.index));
             // Each cue is written as soon as it is read, for `subtitle_so_far`.
-            cmd.args(["-map", &format!("0:{index}"), "-c:s", "webvtt", "-flush_packets", "1", "-f", "webvtt"])
-                .arg(&part);
-            outputs.push((part, self.subs_dir.join(format!("{key}_{index}.vtt"))));
+            cmd.args(["-map", &format!("0:{}", stream.index), "-flush_packets", "1"]);
+            cmd.args(["-c:s", "webvtt", "-f", "webvtt"]).arg(&part);
+            outputs.push((part, kept));
         }
-        let parts: Vec<&Path> = outputs.iter().map(|(part, _)| part.as_path()).collect();
-        let time = self.whole_file_time(file);
         let pass = async {
             let turn = waiting.first(|waits| self.passes.take(&file.drive, waits));
             let _turn = turn.await.map_err(closed)?;
-            kept_fresh(run_capture(cmd, time), self.keep_fresh, || mark_written(&parts)).await
+            capture(cmd, self.whole_file_time(file), None, std::future::pending()).await
         };
-        let result = self.prober.unless_unread(file, waiting, pass).await;
-        for (part, done) in &outputs {
-            // Only complete files, flushed to disk, get their final name.
-            if result.is_ok() && flush(part).await.is_ok() {
-                let _ = tokio::fs::rename(part, done).await;
-            } else {
-                let _ = tokio::fs::remove_file(part).await;
+        let kept: Vec<PathBuf> = outputs.iter().map(|(_, kept)| kept.clone()).collect();
+        let read = self.read_whole(file, waiting, outputs, pass).await?;
+        for (kept, read) in kept.iter().zip(read) {
+            // Said to who asks for the track.
+            let _ = self.keep_or_remember(file, kept, read);
+        }
+        Ok(())
+    }
+
+    /// What FFmpeg's `run` over the whole of `file` wrote: each of `outputs`, a
+    /// temporary of its own and what it is kept in the cache as, which is only
+    /// where the run came to the end of the file and that is still the one asked
+    /// for.
+    async fn read_whole(
+        &self,
+        file: &Found,
+        waiting: &Waiting,
+        outputs: Vec<(PathBuf, PathBuf)>,
+        run: impl Future<Output = ApiResult<(Vec<u8>, Option<String>)>>,
+    ) -> ApiResult<Vec<WholeTrack>> {
+        let (parts, kept): (Vec<_>, Vec<_>) = outputs.into_iter().unzip();
+        // Gone with these, unless they are kept.
+        let mut read: Vec<_> =
+            parts.iter().map(|part| WholeTrack { path: part.clone(), whole: false, kept: false }).collect();
+        let run = kept_fresh(run, self.keep_fresh, || {
+            let parts: Vec<&Path> = parts.iter().map(PathBuf::as_path).collect();
+            mark_written(&parts);
+        });
+        let (_, log) = self.prober.unless_unread(file, waiting, run).await?;
+        let whole = read_to_the_end(&file.path, log.as_deref());
+        for read in &mut read {
+            not_too_big(&read.path).await?;
+            read.whole = whole;
+        }
+        if whole && self.is_same(file, waiting).await == Some(true) {
+            for (read, kept) in read.iter_mut().zip(kept) {
+                if flush(&read.path).await.is_ok() && tokio::fs::rename(&read.path, &kept).await.is_ok() {
+                    (read.path, read.kept) = (kept, true);
+                }
             }
         }
-        result.map(|_| ())
+        Ok(read)
     }
 
     /// Write a subtitle track of `input` (`media` is what a probe says of it)
@@ -1340,29 +1450,16 @@ impl Extractor {
         }
         // Of its own: a run that is stopped may still write for a moment.
         let part = self.subs_dir.join(format!("{track}.{}.part", uuid::Uuid::new_v4().simple()));
-        let mut read = WholeTrack { path: part, whole: false, kept: false };
         let mut cmd = self.ff.command();
         cmd.args(["-loglevel", "error", "-y"]).args(input_options(&file.path)).arg("-i").arg(input_arg(&file.path));
         cmd.args(["-map", &format!("0:{index}"), "-c:s", "ass", "-f", "ass"])
             // Stopped just past the most that is kept.
             .args(["-fs", &(MAX_EXTRACTED + 1).to_string()])
-            .arg(&read.path);
+            .arg(&part);
         let held = self.background.as_deref().map(|background| (background, waiting));
         let run = capture(cmd, self.whole_file_time(file), held, self.no_longer_serves(file, index, waiting, unneeded));
-        let run = kept_fresh(run, self.keep_fresh, || mark_written(&[&read.path]));
-        let (_, log) = self.prober.unless_unread(file, waiting, run).await?;
-        not_too_big(&read.path).await?;
-        // FFmpeg exits as if all were well where a read error cuts it short:
-        // only its log says so.
-        read.whole = log.is_some_and(|log| Unread::in_log(&log).is_none());
-        if read.whole
-            && self.is_same(file, waiting).await == Some(true)
-            && flush(&read.path).await.is_ok()
-            && tokio::fs::rename(&read.path, &kept).await.is_ok()
-        {
-            (read.path, read.kept) = (kept, true);
-        }
-        Ok(read)
+        let read = self.read_whole(file, waiting, vec![(part, kept)], run).await?;
+        read.into_iter().next().ok_or_else(|| ApiError::Failed("nothing read".into()))
     }
 
     /// Until the read of a whole file for its text track `index` is to end
@@ -1704,14 +1801,13 @@ async fn is_kept(path: &Path) -> bool {
     kept
 }
 
-/// A text track as ASS, as FFmpeg read it from a whole file
-/// ([`Extractor::whole_track`]).
+/// A track as FFmpeg read it from a whole file ([`Extractor::read_whole`]).
 struct WholeTrack {
     path: PathBuf,
     /// Whether it was read to the end of the file.
     whole: bool,
-    /// Whether `path` is in the cache: a temporary otherwise, for the jobs that
-    /// wait for it alone.
+    /// Whether `path` is in the cache: a temporary otherwise, for those who wait
+    /// for it alone.
     kept: bool,
 }
 
@@ -1721,6 +1817,54 @@ impl Drop for WholeTrack {
             let _ = std::fs::remove_file(&self.path);
         }
     }
+}
+
+/// A track for players that couldn't be kept, as a read error cut its pass short:
+/// served for want of better, and the file isn't read again for it at once, as a
+/// player asks every few seconds.
+struct Unkept {
+    /// The file in the cache it was to be.
+    track: PathBuf,
+    read: Arc<WholeTrack>,
+    at: Instant,
+    /// How many passes in a row couldn't keep it.
+    times: u32,
+}
+
+impl Unkept {
+    /// Whether players needn't ask on for the rest: it was cut short again, or
+    /// is whole, and only couldn't be kept (a full disk).
+    fn given_up(&self) -> bool {
+        self.read.whole || self.times >= CUT_SHORT_TRIES
+    }
+
+    /// How long no other pass is run for it.
+    fn held(&self) -> Duration {
+        if self.given_up() { FAILED_PASS_KEPT } else { UNREAD_PASS_KEPT }
+    }
+}
+
+/// What a track of `file` that couldn't be kept fails with.
+fn cut_short(file: &Found) -> ApiError {
+    ApiError::Internal(Unread::because(&file.path, &"its last read for subtitles was cut short").into())
+}
+
+/// Whether FFmpeg came to the end of the file at `path`, as its `log` says:
+/// where a read error cuts it short it exits as if all were well. Not where the
+/// log couldn't be read to its own end.
+fn read_to_the_end(path: &Path, log: Option<&str>) -> bool {
+    let why = match log.map(Unread::in_log) {
+        Some(None) => return true,
+        Some(Some(unread)) => unread.to_string(),
+        None => "ffmpeg's log couldn't be read to its end".to_owned(),
+    };
+    tracing::info!("the subtitles of {} aren't kept: {why}", path.display());
+    false
+}
+
+/// The WebVTT FFmpeg wrote, as far as it has.
+fn as_vtt(written: Vec<u8>) -> String {
+    String::from_utf8(written).unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned())
 }
 
 /// Where a picture track's copy starts: where the player is (ms of the
@@ -1965,16 +2109,25 @@ fn window_name(track: &str) -> String {
 
 /// What players are given of a picture track that isn't whole yet: the
 /// blocks around where the player is (written whole at `window`, those
-/// before `window_until_ms`), else what FFmpeg has written of it at `part`.
+/// before `window_until_ms`), else the one of FFmpeg's `copies` of it that has
+/// come furthest.
 /// While FFmpeg copies the track after a read through the Cues failed, the
 /// window stays until FFmpeg's copy has come past it: players keep the
 /// pictures they were given, then have those after them as FFmpeg goes on.
-async fn picture_track_so_far(window: &Path, part: &Path, window_until_ms: i64) -> Option<Vec<u8>> {
+async fn picture_track_so_far(window: &Path, copies: [Option<&Path>; 2], window_until_ms: i64) -> Option<Vec<u8>> {
+    let mut copy: Option<(Vec<u8>, Option<i64>)> = None;
+    for path in copies.into_iter().flatten() {
+        if let Some(other) = readable_mks(path).await
+            && copy.as_ref().is_none_or(|copy| copy.1 < other.1)
+        {
+            copy = Some(other);
+        }
+    }
     let window = match tokio::fs::read(window).await {
         Ok(bytes) if mks::readable(&bytes) == Some(bytes.len()) => bytes,
-        _ => return readable_mks(part).await.map(|(bytes, _)| bytes),
+        _ => return copy.map(|(bytes, _)| bytes),
     };
-    match readable_mks(part).await {
+    match copy {
         Some((bytes, Some(until_ms))) if until_ms >= window_until_ms => Some(bytes),
         _ => Some(window),
     }
@@ -2588,7 +2741,7 @@ async fn capture(
     // it started may hold it open until that ends (never, if it hangs).
     let stderr = if matches!(result, Ok(Some(_))) {
         match tokio::time::timeout(CAPTURE_DRAIN_WAIT, &mut log).await {
-            Ok(Ok(log)) => Some(String::from_utf8_lossy(&log).trim().to_owned()),
+            Ok(Ok(Ok(log))) => Some(String::from_utf8_lossy(&log).trim().to_owned()),
             _ => None,
         }
     } else {
@@ -4223,20 +4376,20 @@ Hi
         let path = PathBuf::from(std::env::var("BOSH_TEST_MKV").expect("set BOSH_TEST_MKV"));
         let dir = tempfile::tempdir().unwrap();
         let (ff, prober, metrics, media) = tools(&path).await;
-        let streams: Vec<i64> = media.streams.iter().filter(|s| s.is_text_subtitle()).map(|s| s.index).collect();
+        let texts: Vec<&MediaStream> = media.streams.iter().filter(|s| s.is_text_subtitle()).collect();
+        let streams: Vec<i64> = texts.iter().map(|s| s.index).collect();
         let started = Instant::now();
         let ours = cue_tracks(&path, &media, &streams, &no_limit()).expect("the cues list the subtitles");
         println!("{} tracks through the cues in {:?}", ours.len(), started.elapsed());
         let extractor = Extractor::new(ff, prober, metrics, dir.path().join("subtitles"), 1);
         let started = Instant::now();
-        extractor
-            .extract_vtt(&Found { key: "ffmpeg".into(), ..Found::now(&path) }, &streams, &Waiting::new(Waits::Player))
-            .await
-            .expect("ffmpeg extracts them");
+        let file = Found::now(&path);
+        extractor.extract_vtt(&file, &texts, &Waiting::new(Waits::Player)).await.expect("ffmpeg extracts them");
         println!("{} tracks by ffmpeg in {:?}", streams.len(), started.elapsed());
         for (index, text) in &ours {
             let theirs =
-                std::fs::read_to_string(dir.path().join("subtitles").join(format!("ffmpeg_{index}.vtt"))).unwrap();
+                std::fs::read_to_string(dir.path().join("subtitles").join(format!("{}_{index}.vtt", file.key)))
+                    .unwrap();
             assert_eq!(text, &theirs, "stream {index}");
             println!("stream {index}: {} cues, identical", text.matches(" --> ").count());
         }
@@ -5108,6 +5261,157 @@ Hi
         std::fs::write(dir.path().join("go"), b"").unwrap();
         eventually(|| !film.is_read()).await;
         assert!(film.kept().exists());
+    }
+
+    /// A stand-in for FFmpeg in `dir` that logs as [`stand_in_ffmpeg`]'s does and
+    /// writes each of its outputs whole; or, once there is a file `cut` in `dir`,
+    /// their first half, and says it couldn't read on.
+    fn cut_ffmpeg(dir: &Path) -> PathBuf {
+        let blocks =
+            [1, 2].map(|n| mks::Block { time_ms: i64::from(n) * 1_000, duration_ms: 500, data: vec![0x16, 0, n] });
+        for (name, vtt, blocks) in
+            [("half", HALF.to_owned(), &blocks[..1]), ("whole", format!("{HALF}{REST}"), &blocks[..])]
+        {
+            std::fs::write(dir.join(name).with_extension("vtt"), vtt).unwrap();
+            mks::write(&dir.join(name).with_extension("mks"), "S_HDMV/PGS", &[], blocks).unwrap();
+        }
+        let [log, cut, half, whole] =
+            ["ffmpeg.log", "cut", "half", "whole"].map(|name| dir.join(name).display().to_string());
+        program(
+            dir,
+            &format!(
+                "echo \"$@\" >> '{log}'\nif [ -e '{cut}' ]; then from='{half}'; else from='{whole}'; fi\n\
+                 for a; do case \"$a\" in *.vtt.part) cat \"$from.vtt\" > \"${{a#file:}}\";; *.mks.part) cat \"$from.mks\" > \"${{a#file:}}\";; esac; done\n\
+                 if [ -e '{cut}' ]; then echo '{READ_ERROR}' >&2; fi"
+            ),
+            &format!(
+                "echo %* >> \"{log}\"\nset \"from={whole}\"\nif exist \"{cut}\" set \"from={half}\"\nsetlocal enabledelayedexpansion\n\
+                 for %%a in (%*) do if \"%%~xa\"==\".part\" for %%b in (\"%%~na\") do (set \"out=%%~a\"& copy /y \"%from%%%~xb\" \"!out:file:=!\" >nul)\n\
+                 if exist \"{cut}\" echo {READ_ERROR}>&2\nexit /b 0"
+            ),
+        )
+    }
+
+    const HALF: &str = "WEBVTT\n\n00:01.000 --> 00:01.500\nOne\n\n00:02.000 --> 00:02.500\nTwo\n";
+    const REST: &str = "\n00:03.000 --> 00:03.500\nThree\n";
+
+    /// Has `extractor`'s failures and tracks not kept be from `ago`.
+    fn set_back(extractor: &Extractor, ago: Duration) {
+        let then = Instant::now().checked_sub(ago).unwrap();
+        extractor.failed_passes.lock().iter_mut().for_each(|(_, at, _)| *at = then);
+        extractor.unkept.lock().iter_mut().for_each(|unkept| unkept.at = then);
+    }
+
+    /// Text and picture tracks a read error cut short are served for want of
+    /// better, and not kept: the file is read again after a minute, then after
+    /// half an hour, however often players ask meanwhile, until it is read whole.
+    #[tokio::test]
+    async fn tracks_a_read_error_cut_short_are_read_again_and_not_kept() {
+        let wait = Duration::from_secs(30);
+        for pictures in [false, true] {
+            let dir = crate::testing::tempdir();
+            let extractor = Arc::new(extractor_with(dir.path(), cut_ffmpeg(dir.path())));
+            let (name, key) = movie_in(&extractor, dir.path(), &unplaced_movie());
+            let read = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
+            let (half, whole, first) = if pictures {
+                (read("half.mks"), read("whole.mks"), read("half.mks"))
+            } else {
+                // Up to where the rest is sure to follow.
+                (read("half.vtt"), read("whole.vtt"), whole_cues(HALF).into_bytes())
+            };
+            let ask = async || {
+                if pictures {
+                    let start = PictureStart::default();
+                    extractor.subtitle_matroska_so_far(&name, Some(3), wait, start, false).await.unwrap()
+                } else {
+                    let (text, complete) = extractor.subtitle_so_far(&name, 2, wait, Waits::Player).await.unwrap();
+                    (text.into_bytes(), complete)
+                }
+            };
+            let kept = || ["2.vtt", "4.vtt", "3.mks"].map(|n| extractor.subs_dir.join(format!("{key}_{n}")).exists());
+
+            std::fs::write(dir.path().join("cut"), b"").unwrap();
+            for _ in 0..3 {
+                assert_eq!(ask().await, (first.clone(), false), "more may come");
+            }
+            assert_eq!((ffmpeg_runs(dir.path()).len(), kept()), (1, [false; 3]));
+            set_back(&extractor, UNREAD_PASS_KEPT);
+            for _ in 0..3 {
+                assert_eq!(ask().await, (half.clone(), true), "no more for now");
+            }
+            assert_eq!((ffmpeg_runs(dir.path()).len(), kept()), (2, [false; 3]));
+            set_back(&extractor, UNREAD_PASS_KEPT);
+            assert_eq!(ask().await, (half.clone(), true));
+            assert_eq!(ffmpeg_runs(dir.path()).len(), 2);
+            // One who asks for the whole of it has what there is too.
+            let all = if pictures {
+                extractor.subtitle_matroska(&name, Some(3), Waits::Background).await.unwrap()
+            } else {
+                // The pass was the other text track's as well.
+                extractor.subtitle(&name, Some(4), Waits::Background).await.unwrap().into_bytes()
+            };
+            assert_eq!((all, ffmpeg_runs(dir.path()).len()), (half, 2));
+
+            std::fs::remove_file(dir.path().join("cut")).unwrap();
+            set_back(&extractor, FAILED_PASS_KEPT);
+            assert_eq!(ask().await, (whole, true));
+            assert_eq!((ffmpeg_runs(dir.path()).len(), kept()), (3, [!pictures, !pictures, pictures]));
+            assert!(extractor.unkept.lock().is_empty());
+            assert_eq!(parts(dir.path()), 0);
+        }
+    }
+
+    /// While the file is read again, players have what was read of a track
+    /// before, until there is more.
+    #[tokio::test]
+    async fn a_track_read_again_does_not_start_over_for_players() {
+        let dir = crate::testing::tempdir();
+        let extractor = Arc::new(extractor_with(dir.path(), cut_ffmpeg(dir.path())));
+        let (name, key) = movie_in(&extractor, dir.path(), &unplaced_movie());
+        std::fs::write(dir.path().join("cut"), b"").unwrap();
+        extractor.subtitle(&name, Some(2), Waits::Player).await.unwrap();
+        extractor.subtitle_matroska(&name, Some(3), Waits::Player).await.unwrap();
+        set_back(&extractor, UNREAD_PASS_KEPT);
+
+        let _passes = extractor.passes.hold(Path::new(&name)).await;
+        let wait = Duration::from_millis(50);
+        let part = |track: &str| extractor.subs_dir.join(format!("{key}_{track}.part"));
+        let text = async || extractor.subtitle_so_far(&name, 2, wait, Waits::Player).await.unwrap();
+        let pictures = async || {
+            let start = PictureStart { waits: Waits::Player, ..PictureStart::default() };
+            extractor.subtitle_matroska_so_far(&name, Some(3), wait, start, false).await.unwrap()
+        };
+        let half = std::fs::read(dir.path().join("half.mks")).unwrap();
+        for begun in ["WEBVTT\n", "WEBVTT\n\n00:01.000 --> 00:01.500\nOne\n"] {
+            assert_eq!(text().await, (whole_cues(HALF), false));
+            std::fs::write(part("2.vtt"), begun).unwrap();
+        }
+        assert_eq!(pictures().await, (half.clone(), false));
+        std::fs::write(part("3.mks"), mks::header_only("S_HDMV/PGS")).unwrap();
+        assert_eq!(pictures().await, (half, false));
+
+        let more = format!("{HALF}{REST}\n");
+        std::fs::write(part("2.vtt"), &more).unwrap();
+        assert_eq!(text().await, (more, false));
+        let whole = std::fs::read(dir.path().join("whole.mks")).unwrap();
+        std::fs::write(part("3.mks"), &whole).unwrap();
+        assert_eq!(pictures().await, (whole, false));
+    }
+
+    /// A track read whole that can't be kept (something in its way, a full disk)
+    /// is served all the same, and the file not read again for each request.
+    #[tokio::test]
+    async fn a_track_read_whole_that_cannot_be_kept_is_served() {
+        let dir = crate::testing::tempdir();
+        let extractor = Arc::new(extractor_with(dir.path(), cut_ffmpeg(dir.path())));
+        let (name, key) = movie_in(&extractor, dir.path(), &unplaced_movie());
+        std::fs::create_dir_all(extractor.subs_dir.join(format!("{key}_2.vtt")).join("in the way")).unwrap();
+        for _ in 0..3 {
+            let wait = Duration::from_secs(30);
+            let served = extractor.subtitle_so_far(&name, 2, wait, Waits::Player).await.unwrap();
+            assert_eq!(served, (format!("{HALF}{REST}"), true));
+        }
+        assert_eq!(ffmpeg_runs(dir.path()).len(), 1);
     }
 
     /// Asked for as the transcoder stops, a track is refused rather than waited

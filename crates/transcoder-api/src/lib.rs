@@ -1980,7 +1980,8 @@ fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
-/// Header of a `partial` subtitles answer: `1` when the track is complete.
+/// Header of a `partial` subtitles answer: `1` when the track is complete, or
+/// no more of it is to be had for now.
 pub const SUBTITLES_COMPLETE_HEADER: &str = "x-bosh-complete";
 /// Header of a `partial` subtitles answer to a request with `after`: the
 /// bytes left out, as asked.

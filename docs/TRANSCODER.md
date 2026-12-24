@@ -510,7 +510,9 @@ its palette, DVB) next to an HLS stream.
 A file FFmpeg fails on answers `ffmpeg_failed`, or `internal` if it can't be
 read now ([Media](#media)). A track that took a pass over the whole file
 answers with its failure for 30 minutes rather than start another, or for a
-minute if the file couldn't be read.
+minute if the file couldn't be read. One that a read error
+[cut short](#ffmpeg-fallback) answers with what was read of it, and
+`X-Bosh-Complete: 1` once no more is to be had for now.
 
 - Times are the original's from the start of the file (its start time taken
   off, as the HLS streams do), so the track lines up with playback.
@@ -2284,12 +2286,19 @@ FFmpeg's passes:
   for them.
 - When a pass fails, one more reads the asked track alone, unless it ran out
   of time. A track whose pass failed answers with that error for 30 minutes.
+- Where a read error cuts a pass short, FFmpeg exits as if all were well, and only
+  its log says so. What it read of text, picture and burned-in tracks isn't kept,
+  nor is it when the log can't be read to its end. Players are served it for want
+  of better, and the file is read again for the next request a minute later. Once two
+  passes in a row are cut short, as a damaged spot does each time, the next is half an
+  hour after the last at the soonest, and players are told not to ask on for the rest.
 
 #### Subtitle files
 
 - Charset detected from the first megabyte: UTF-8, UTF-16 with BOM, or
   Windows-1252 as a fallback.
 - A file over 64 MB is refused (`400`) before it is read.
+- One whose read is cut short is served as far as it was read, and not cached.
 
 ## Audio fingerprints
 
