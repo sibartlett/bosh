@@ -1085,6 +1085,14 @@ Against the Synology unless the results say otherwise.
   health after a network change and again the next day. Administrators
   should hear about it once it has failed for a day, not before. Restore
   DNS and check recovery within 15 minutes.
+- Put a real reverse proxy that sends `X-Forwarded-For` in front of the
+  server and take it off Reverse proxies' list. Check from a phone on Wi-Fi,
+  then on mobile data. Each time the phone should say Bosh can't tell where
+  it is, Settings should name the proxy and say Not checked, and the same
+  code should still work.
+- As the owner, choose Trust there. The same code should show again. On the
+  phone's open page, choose Check again on Wi-Fi: it should say the phone is
+  at home. Turn Wi-Fi off and check again: it should pass.
 - Covers [the address checks](remote.md#the-check).
 
 **SVC-8 · An HDHomeRun added by name**

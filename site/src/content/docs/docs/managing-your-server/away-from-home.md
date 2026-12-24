@@ -169,8 +169,10 @@ For any proxy, verify that it replaces incoming `X-Forwarded-For` headers
 and that the suggested address belongs to it. Never trust a whole network.
 
 If Bosh runs in Docker and the proxy runs on the host, Bosh may suggest
-Docker’s gateway instead. Trust it only if Bosh’s port is published on
-`127.0.0.1` alone and you trust the other software on the host.
+Docker’s gateway instead, often `172.17.0.1` or `172.18.0.1`. Other
+connections can arrive from that address too, so Bosh doesn’t offer to
+trust it. Add it yourself only if Bosh’s port is published on `127.0.0.1`
+alone and you trust the other software on the host.
 
 A proxy in its own container or on another computer reaches Bosh from
 its own address. Give it a fixed address and trust only that address.
@@ -186,7 +188,8 @@ its own address. Give it a fixed address and trust only that address.
 3. Check that the page now says you reach Bosh from your device’s own
    address, through the proxy.
 
-If the list is read-only, check where Bosh says it was configured.
+If the list is read-only, add the address where Bosh says it was
+configured, then restart Bosh.
 Reconnect through HTTPS and check the proxy’s last request.
 
 Once you trust `127.0.0.1`, a browser on the server itself that opens
@@ -239,6 +242,15 @@ within two minutes, Settings asks what the phone showed and says what
 to do about it. A phone still on Wi-Fi is asked to turn it off and scan
 again.
 
+**Not checked** means Bosh couldn’t tell whether the phone was at home:
+
+- If it came through a proxy Bosh doesn’t trust, Bosh names the address.
+  [Check that it’s your proxy](#trust-the-proxy), then choose **Trust**.
+  Turn off Wi-Fi on the phone and choose **Check again** there. For an
+  address on the internet, add it under **Reverse proxies** instead.
+- If your proxy didn’t say where the phone is, set it to send
+  `X-Forwarded-For`, then check again.
+
 ### Check from home
 
 On a computer or phone at home, choose **Check from this browser**. Bosh
@@ -252,7 +264,8 @@ If you see **Over Tailscale**, check [how Bosh tells home from away](/docs/integ
 On Docker’s bridge network, Tailscale devices always count as away.
 
 If Bosh reports an untrusted proxy, [verify its address](#trust-the-proxy)
-before choosing **Trust**. Bosh checks again.
+before choosing **Trust**. Bosh checks again. If both checks ask about the
+same proxy, **Trust** is under **Check from away**.
 
 Then share the address with your household. Each person can
 [install the web app](/docs/using-bosh/install-the-web-app/) from it.

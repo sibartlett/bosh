@@ -6005,12 +6005,12 @@ website's away-from-home guide. Three sections:
     confirm one, the pill says **Over Tailscale** (`late`) and the browser
     counts as away.
   - **Through a proxy Bosh doesn't trust**: that browser's request came
-    through 127.0.0.1, and Reverse proxies' suggestion in its place,
+    through 127.0.0.1, and the notice below,
     "Is 127.0.0.1 your proxy?", that until it's trusted everyone through
     it counts as away and shares one address, and **Trust 127.0.0.1**,
     which checks again. When the list is set outside Settings, it says
-    where to add it in the button's place, as Reverse proxies does. SEC5d
-    changes its words and asks once for both checks
+    where to add it in the button's place, as Reverse proxies does. Both
+    checks use the same notice, and ask once
     ([below](#checking-through-a-proxy-bosh-doesnt-trust)).
   - **The name doesn't work at home**: this browser couldn't open it, and
     the long way's fixes.
@@ -6038,7 +6038,7 @@ website's away-from-home guide. Three sections:
 
 #### Checking through a proxy Bosh doesn't trust
 
-Designed in SEC5d, not built. Through such a proxy a phone at home looks
+Designed in SEC5d. Through such a proxy a phone at home looks
 the same as one away, so the check from away can't pass
 ([remote.md](specs/remote.md#from-away)). Nothing is broken, so it's a
 caution: the pill says **Not checked** (`late`), and Network's summary
@@ -6123,7 +6123,7 @@ Its fixes have no **Trust** button.
 
 #### A trusted proxy that doesn't say where the phone is
 
-Designed in SEC5d, not built. The proxy is on the list but sends no
+Designed in SEC5d. The proxy is on the list but sends no
 address for the phone, so again Bosh can't tell a phone at home from one
 away ([remote.md](specs/remote.md#through-a-trusted-proxy-that-sends-no-address)).
 In Settings (`away-proxy-silent`) it's a caution of the same form: the

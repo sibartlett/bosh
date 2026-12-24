@@ -5,10 +5,10 @@ forwarded headers ([below](#named-proxies), RP1), and the list in
 Settings → Network (RP3); Settings → Network → Address with its ways and
 both checks, the phone's check page, and both addresses where Bosh hands
 its address out (SEC5, [DESIGN.md](../DESIGN.md#boshs-address)). SEC5b adds the owner prompts,
-daily DNS check, Address health and administrator alerts. Designed, not
-built: what the check from away says [through a proxy Bosh doesn't
+daily DNS check, Address health and administrator alerts. SEC5d adds what
+the check from away says [through a proxy Bosh doesn't
 trust](#through-a-proxy-bosh-doesnt-trust), and [through a trusted one
-that sends no address](#through-a-trusted-proxy-that-sends-no-address) (SEC5d). Still planned:
+that sends no address](#through-a-trusted-proxy-that-sends-no-address). Still planned:
 the away relay and the home's public addresses from iroh.
 Meets REACH-1 to REACH-5 in the [overview](overview.md#reaching-the-server-reach).
 
@@ -258,7 +258,17 @@ says.
   that sent the headers once, isn't suggested for good. Any device nearby
   can send the headers, so the owner trusts only one they know is their
   proxy. Each entry's last request, and the one noticed, are kept in
-  memory: a restart starts them again.
+  memory: a restart starts them again. A proxy that hid a phone from the
+  check from away comes before both, while [its result is
+  kept](#through-a-proxy-bosh-doesnt-trust): Settings and the check name
+  the same one.
+- **Docker's gateway**: when the server runs in a container and the address
+  suggested is its own default gateway, read from the kernel's routing
+  tables, the suggestion says so (`gateway`). Docker can pass on other
+  connections from that address as well as the proxy's, so Settings has no
+  button to trust it, and links to
+  [the guide](https://bosh.media/docs/managing-your-server/away-from-home/#trust-the-proxy).
+  The owner can still add it.
 - **How this request was seen**: Settings shows the browser's own address
   as the server believes it, and the proxy it came through.
 
@@ -363,13 +373,10 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   From home here means narrowly the server's own LAN networks or the
   home's public address, not every address that counts as home: a phone
   arriving from a container bridge's gateway (Docker Desktop's
-  192.168.65.1, say) is the failure "outside taken for home". Behind a
-  proxy nobody named every phone counts as away
-  ([Named proxies](#named-proxies)), so there a phone at home can pass:
-  trust the proxy before checking, until
-  [the check says so itself](#through-a-proxy-bosh-doesnt-trust). The same
-  goes for [a named proxy that sends no
-  address](#through-a-trusted-proxy-that-sends-no-address). A check
+  192.168.65.1, say) is the failure "outside taken for home". Through a
+  proxy nobody named, or a named one that sends no address, every phone
+  counts as away ([Named proxies](#named-proxies)), one at home too, so
+  there the check [doesn't run](#through-a-proxy-bosh-doesnt-trust). A check
   opened at another name for the server (an old one, say) isn't started:
   the page is sent to Bosh's address, so a pass is always of that
   address (a host that's an IP address isn't a name: a proxy that
@@ -441,7 +448,7 @@ nonces of 32 bytes or fewer, and is rate limited per address.
 
 #### Through a proxy Bosh doesn't trust
 
-Designed, not built (SEC5d). When a phone's request comes with forwarded
+Built (SEC5d). When a phone's request comes with forwarded
 headers from a peer that isn't named, the server can't tell a phone at
 home from one away, so the check doesn't run and can't pass.
 
@@ -464,8 +471,10 @@ home from one away, so the check doesn't run and can't pass.
   may be a service the owner put in front of Bosh, not a proxy they run),
   and where the configuration sets the list, there. Trusted from the
   check, it goes on with it: the code that's open, its 10 minutes started
-  again, else a new one.
-- **A pass kept from before** this is built doesn't say how its phone
+  again, else a new one. The 10 minutes start again only when the owner
+  trusts the proxy that code's own phone came through, and once for each
+  phone that does.
+- **A pass kept from before** this was built doesn't say how its phone
   arrived. While an unnamed proxy is noticed, it's shown as proving
   nothing, and trusting that proxy drops it for good.
 - **Outside taken for home** is a different failure: that request carries
@@ -476,7 +485,7 @@ DESIGN.md has [the states and their words](../DESIGN.md#checking-through-a-proxy
 
 #### Through a trusted proxy that sends no address
 
-Designed, not built (SEC5d). A named proxy that gives no address for the
+Built (SEC5d). A named proxy that gives no address for the
 phone leaves it at `100::` ([Named proxies](#named-proxies)), which counts
 as away everywhere. That's the safe answer for what an outsider may do, but
 it proves nothing here: a phone at home gets it too. So when the phone that
