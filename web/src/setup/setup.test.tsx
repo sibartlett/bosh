@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { alex, at, DROPPED, me, serve, settled, start, twoTabs, type Route } from "../testing";
-import { held } from "../forms/testing";
+import { held, press, type } from "../forms/testing";
 import { formatCode } from "./FirstAccount";
 import { encoderNames } from "./PlaybackStep";
 import { forgetDoorShown } from "../signin/Door";
@@ -1377,6 +1377,48 @@ test("Your Plex server's foot starts fresh instead, back on Libraries' path", as
   await user.click(await screen.findByRole("button", { name: "Start fresh instead" }));
   expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
   await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ at: "libraries", skipped: ["plex"] }));
+});
+
+test("Your Plex server's page left for Libraries while the server is chosen isn't gone on from", async () => {
+  const it = held();
+  const plexServer = { id: "m1", name: "DS920", owned: true, reachable: true };
+  midway(
+    { at: "plex", done: ["server", "start"], skipped: ["libraries"] },
+    {
+      "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, account: "sam@plex" } }),
+      "GET /api/v1/moving-in/plex/servers": () => ({ status: 200, body: [plexServer] }),
+      "POST /api/v1/moving-in/plex/server": it.route,
+    },
+  );
+  const { client } = start("/setup/plex");
+  await press("Continue with DS920");
+  await it.sent();
+  await press("Start fresh instead");
+  await screen.findByRole("heading", { name: "Add a library" });
+  await it.answer({ status: 200, body: plexServer });
+  await settled(client);
+  expect(at.current).toBe("/setup/libraries");
+  expect(screen.getByRole("heading", { name: "Add a library" })).toBeTruthy();
+});
+
+test("the token's form, opened while Plex's window is asked for, stays open", async () => {
+  const it = held();
+  midway(
+    { at: "plex", done: ["server", "start"], skipped: ["libraries"] },
+    {
+      "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: false } }),
+      "POST /api/v1/moving-in/plex/sign-in": it.route,
+    },
+  );
+  vi.stubGlobal("open", vi.fn());
+  const { client } = start("/setup/plex");
+  await press("Sign in with Plex");
+  await it.sent();
+  await press("Use an address and token");
+  await type("Plex server address", "192.168.1.20:32400");
+  await it.answer({ status: 200, body: { url: "https://app.plex.tv/auth" } });
+  await settled(client);
+  expect(screen.getByLabelText<HTMLInputElement>("Plex server address").value).toBe("192.168.1.20:32400");
 });
 
 test("choosing to bring Plex over after Libraries was done leaves Libraries skipped, not done, and stays on Your Plex server", async () => {

@@ -10,7 +10,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { date, timeOfDay } from "../format";
 import type { components } from "../schema";
-import { Badge, Button, Field, Notice, Problem, Spinner, Switch, Segmented } from "../ui";
+import { Badge, Button, Field, Notice, Problem, Spinner, Switch, Segmented, useErrorFocus } from "../ui";
 import { asError, Section, useSay } from "./common";
 
 type Places = components["schemas"]["PlacesView"];
@@ -135,7 +135,13 @@ export function PlacesSection() {
                 />
               )}
               {data.source === "file" ? (
-                <FileState data={data} busy={change.isPending} onUse={(file) => change.mutate({ file })} />
+                <FileState
+                  data={data}
+                  busy={change.isPending}
+                  // The file just asked for, not one that couldn't be read before.
+                  unread={change.variables?.file !== undefined && change.data?.state === "unreadable" && change.data}
+                  onUse={(file) => change.mutate({ file })}
+                />
               ) : (
                 <DbIpState data={data} trying={tryNow.isPending} onTry={() => tryNow.mutate()} />
               )}
@@ -329,7 +335,7 @@ function Credit({ list }: { list: List }) {
   );
 }
 
-function FileState(props: { data: Places; busy: boolean; onUse: (file: string) => void }) {
+function FileState(props: { data: Places; busy: boolean; unread: Places | false; onUse: (file: string) => void }) {
   const { t } = useTranslation("settings");
   const { data } = props;
   const [typed, setTyped] = useState(data.file ?? "");
@@ -344,8 +350,10 @@ function FileState(props: { data: Places; busy: boolean; onUse: (file: string) =
     event.preventDefault();
     const file = typed.trim();
     setEmpty(!file);
-    if (file && !props.busy) props.onUse(file);
+    if (!file) return toError();
+    if (!props.busy) props.onUse(file);
   };
+  const [form, toError] = useErrorFocus({ error: props.unread, isPending: props.busy });
   const problem = data.state === "unreadable" && data.file === typed.trim() ? data.file_problem : null;
   const error = empty
     ? t("network.places.pathEmpty")
@@ -354,7 +362,7 @@ function FileState(props: { data: Places; busy: boolean; onUse: (file: string) =
       : undefined;
   return (
     <>
-      <form onSubmit={submit} noValidate className="flex flex-col items-start gap-3">
+      <form ref={form} onSubmit={submit} noValidate className="flex flex-col items-start gap-3">
         <Field
           label={t("network.places.path")}
           value={typed}

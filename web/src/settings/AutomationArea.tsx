@@ -6,7 +6,7 @@
 // the page without Add, removes it again (tested.ts); editing, Test and Save
 // change it, and one that doesn't open goes back to what it had.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
 import { api, call, Failure, type Library } from "../api";
@@ -105,6 +105,16 @@ export function useReasonWords() {
     });
   };
 }
+
+/** The field a reason is about, going by its code: none where it could be either, or something else. */
+const FIELD_OF: Partial<Record<string, "address" | "key">> = {
+  "fulfiller.key_refused": "key",
+  "fulfiller.address_not_web": "address",
+  "fulfiller.not_the_service": "address",
+  "fulfiller.not_as_the_service": "address",
+  name_not_found: "address",
+  cant_connect: "address",
+};
 
 export function AutomationArea() {
   return (
@@ -458,9 +468,17 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const named = label.trim() || free;
   // What the last Test found: what answered, or why it didn't.
   const [found, setFound] = useState<Said[] | null>(saved ? [] : null);
-  const [failed, setFailed] = useState<Said | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [nameRefused, setNameRefused] = useState<Error | null>(null);
+  // Why the last Test or save was refused, until the next: Radarr's or Sonarr's own reason, its name's, or what else went wrong.
+  const [refused, setRefused] = useState<Error | null>(null);
+  // Its address or key changed since that was sent: the answer isn't about what's there now.
+  const [changed, setChanged] = useState(false);
+  const asking = () => {
+    setRefused(null);
+    setChanged(false);
+  };
+  const failed = whyNot(refused);
+  const nameRefused = failed ? undefined : fieldError(refused, "name");
+  const problem = failed || nameRefused ? null : refused?.message;
   const [profile, setProfile] = useState(setting(saved, "quality_profile"));
   const [root, setRoot] = useState(setting(saved, "root_folder"));
   const [removing, setRemoving] = useState(false);
@@ -526,17 +544,6 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     // Its webhook's address follows the route to the service's.
     void client.invalidateQueries({ queryKey: ["settings", "webhook"] });
   };
-  // Why Radarr or Sonarr refused, in words, or what else went wrong.
-  const refused = (error: Error) => {
-    const why = whyNot(error);
-    if (why) setFailed(why);
-    else if (fieldError(error, "name")) {
-      setNameRefused(error);
-      // Neither is known of what was just sent.
-      setFailed(null);
-      setProblem(null);
-    } else setProblem(error.message);
-  };
   const test = useMutation({
     mutationFn: async () => {
       const asked =
@@ -558,11 +565,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         );
       return call(asked);
     },
-    onMutate: () => {
-      setFailed(null);
-      setProblem(null);
-      setNameRefused(null);
-    },
+    onMutate: asking,
     onSuccess: (answer) => {
       if (!saved && left.current) {
         void takeBack(client, by, answer.connection);
@@ -578,10 +581,10 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       setKey("");
       afterChange();
     },
-    onError: refused,
+    onError: setRefused,
   });
   const save = useMutation({
-    onMutate: () => setNameRefused(null),
+    onMutate: asking,
     mutationFn: () => {
       const chosen = {
         ...settings(),
@@ -621,9 +624,23 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         state: { flash: saved ? t("automation.saved", { name: named }) : t("automation.added", { name: named }) },
       });
     },
-    onError: refused,
+    onError: setRefused,
   });
-  const [form] = useErrorFocus({ error: nameRefused, isPending: test.isPending || save.isPending });
+  // Why it failed is said under Test: the field it's about is marked, and described by it.
+  const whyId = useId();
+  const about = failed && !changed && FIELD_OF[failed.key];
+  const marked = (field: typeof about) => (about === field ? { invalid: true, describedBy: whyId } : {});
+  const [form] = useErrorFocus({
+    error: refused,
+    isPending: test.isPending || save.isPending,
+  });
+  // Its address or key changed: what the last Test or save said was of what was there before.
+  const untested = () => {
+    setChanged(true);
+    if (failed) setRefused(null);
+    if (test.isSuccess) test.reset();
+    if (!saved) setFound(null);
+  };
   const removed = () => {
     afterChange();
     void client.invalidateQueries({ queryKey: ["settings", "import-target"] });
@@ -669,16 +686,20 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         <Field
           label={t("automation.name")}
           value={label}
-          error={fieldError(nameRefused, "name")}
-          onChange={(e) => setTyped(e.target.value)}
+          error={nameRefused}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            if (nameRefused) setRefused(null);
+          }}
           autoComplete="off"
         />
         <Field
+          {...marked("address")}
           label={t("automation.address")}
           value={address}
           onChange={(e) => {
             setAddress(e.target.value);
-            if (!saved) setFound(null);
+            untested();
           }}
           placeholder={t("automation.addressExample", { port: service === "radarr" ? 7878 : 8989 })}
           autoComplete="off"
@@ -686,6 +707,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           autoCapitalize="none"
         />
         <Field
+          {...marked("key")}
           label={t("automation.key")}
           type="password"
           value={key}
@@ -694,7 +716,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           hint={t("automation.keyHint", { name })}
           onChange={(e) => {
             setKey(e.target.value);
-            if (!saved) setFound(null);
+            untested();
           }}
           autoComplete="off"
           spellCheck={false}
@@ -710,7 +732,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
             {t("automation.test")}
           </Button>
         </div>
-        <div role="status">
+        <div role="status" id={whyId}>
           {failed ? (
             <Notice tone="problem" live={false} title={words(failed, service)} />
           ) : found && version && test.isSuccess ? (

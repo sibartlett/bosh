@@ -166,7 +166,6 @@ function MailForm(props: {
   const navigate = useNavigate();
   // Says where Back goes.
   const { state } = useLocation();
-  const say = useSay();
   const [encryption, setEncryption] = useState<keyof typeof ports>(
     saved?.config.encryption === "TLS" ? "TLS" : "STARTTLS",
   );
@@ -186,10 +185,7 @@ function MailForm(props: {
         save.mutate(values, {
           onError: () => setAdding(false),
           // Not once the page has been left.
-          onSuccess: () => {
-            say(t("mail.connected"));
-            void navigate(path, { replace: true, state });
-          },
+          onSuccess: () => void navigate(path, { replace: true, state: { ...state, said: t("mail.connected") } }),
         });
       }}
     >

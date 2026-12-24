@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
-import { AskFirst, Badge, Button, buttonClass, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import { AskFirst, Badge, Button, buttonClass, Field, Icon, Notice, Problem, Skeleton, useErrorFocus } from "../ui";
 import { Link } from "react-router";
 import { andList } from "../format";
 import { AddServices } from "./NotifierArea";
@@ -172,8 +172,10 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
     const key = typed.trim();
     setEmpty(!key);
     setSaved(false);
-    if (key && !save.isPending) save.mutate(key);
+    if (!key) return toError();
+    if (!save.isPending) save.mutate(key);
   };
+  const [form, toError] = useErrorFocus(save);
   const error = empty ? t("connections.empty") : refusedBecause(save.error);
   const health = connection?.health;
   const badge =
@@ -226,7 +228,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
       {connection?.set_by ? (
         <SetByEnvironment variables={["BOSH_TMDB_API_KEY"]} />
       ) : (
-        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        <form ref={form} onSubmit={submit} noValidate className="flex flex-col gap-4">
           <Field
             label={
               which === "none"

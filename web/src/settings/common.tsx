@@ -43,7 +43,12 @@ export { asError } from "../ui";
 /** Says a quiet change in the page's one polite live region. */
 const SayContext = createContext<(words: string) => void>(() => {});
 
-/** The live region, and what's inside it can say. */
+/**
+ * The live region, and what's inside it can say. A page that says something
+ * as it goes on to another gives the words to the address (`said`, in its
+ * state): its own region goes with it. Said once, and taken out of the
+ * history entry, so Back or a reload doesn't say it again.
+ */
 export function Announcer({ children }: { children: ReactNode }) {
   const [said, setSaid] = useState("");
   const say = useCallback((words: string) => {
@@ -51,6 +56,14 @@ export function Announcer({ children }: { children: ReactNode }) {
     setSaid("");
     requestAnimationFrame(() => setSaid(words));
   }, []);
+  const location = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const { said: words, ...state } = (location.state ?? {}) as { said?: string };
+    if (!words) return;
+    say(words);
+    void navigate(location, { replace: true, state: Object.keys(state).length > 0 ? state : null });
+  }, [location, navigate, say]);
   return (
     <SayContext.Provider value={say}>
       {children}

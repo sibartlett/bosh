@@ -22,12 +22,12 @@ const unchosen = () => lost() || !!document.activeElement?.matches("main, h1");
  * so a field put right since isn't the first. When `save` is refused, focus goes
  * there by itself, unless the person moved to something else while they waited.
  */
-export function useErrorFocus(save: {
+export function useErrorFocus<Form extends HTMLElement = HTMLFormElement>(save: {
   error: unknown;
   isPending: boolean;
   reset?: () => void;
-}): [RefObject<HTMLFormElement | null>, () => void] {
-  const form = useRef<HTMLFormElement>(null);
+}): [RefObject<Form | null>, () => void] {
+  const form = useRef<Form>(null);
   /** What had focus as it was sent. */
   const from = useRef<Element | null>(null);
   const { error, isPending } = save;

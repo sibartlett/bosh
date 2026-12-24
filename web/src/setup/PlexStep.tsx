@@ -4,11 +4,11 @@
 // choosing the server. Bosh looks through it while setup goes on; what
 // comes over is chosen at the end, in Settings → Moving in. Its foot
 // offers Start fresh instead.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { asError } from "../settings/common";
-import { choicesFor, signInQuery, type SignInState } from "../movingIn/data";
+import { signInQuery, type SignInState } from "../movingIn/data";
 import { PlexWaiting, ServerChoice, startPlexSignIn, TokenForm } from "../movingIn/SignIn";
 import { Lede, Panel, Title } from "../signin/Door";
 import { Button, Icon, Notice, Problem, Skeleton } from "../ui";
@@ -19,18 +19,15 @@ type Mode = "start" | "waiting" | "token" | "server";
 
 export function PlexStep(props: StepProps) {
   const { t } = useTranslation(["setup", "movingIn"]);
-  const client = useQueryClient();
   const sign = useQuery(signInQuery);
   const [mode, setMode] = useState<Mode>("start");
-  const signIn = useMutation({ mutationFn: startPlexSignIn, onSuccess: () => setMode("waiting") });
-  const signedIn = (state: SignInState) => {
-    client.setQueryData(signInQuery.queryKey, state);
-    // An address and a token choose the server as they sign in.
-    if (state.server) {
-      choicesFor(state.server.id);
-      setMode("start");
-    } else setMode("server");
-  };
+  const signIn = useMutation({
+    mutationFn: startPlexSignIn,
+    // Someone who went on to the token's form meanwhile stays there.
+    onSuccess: () => setMode((was) => (was === "token" ? was : "waiting")),
+  });
+  // An address and a token choose the server as they sign in.
+  const signedIn = (state: SignInState) => setMode(state.server ? "start" : "server");
   const state = sign.data;
   const chosen = state?.signed_in ? state.server : null;
   const tokenLink = (
@@ -75,11 +72,7 @@ export function PlexStep(props: StepProps) {
       <div className="mt-8">
         <ServerChoice
           account={state.account}
-          onChosen={(server) => {
-            choicesFor(server.id);
-            void client.invalidateQueries({ queryKey: signInQuery.queryKey });
-            props.next();
-          }}
+          onChosen={props.next}
           anotherAccount={() => signIn.mutate()}
           cancel={null}
         />

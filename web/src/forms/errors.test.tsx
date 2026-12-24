@@ -9,6 +9,7 @@ import {
   closeForms,
   describedAs,
   focused,
+  goElsewhere,
   held,
   ok,
   openForms,
@@ -19,13 +20,67 @@ import {
   type Answer,
 } from "./testing";
 import { setTvMode, startTv, stopTv } from "../shell/tv";
-import { settled, start } from "../testing";
+import { settled, start, type Route } from "../testing";
 
 beforeEach(openForms);
 afterEach(closeForms);
 
 /** The reverse proxies' own form: its Add isn't the page's only one. */
 const proxies = () => screen.getByLabelText("Add an address or network").closest("form")!;
+
+/** The part of a page with this heading. */
+const section = (name: string) => screen.getByRole("heading", { name }).closest("section")!;
+const devices = () => section("Devices added by address");
+const backups = {
+  "GET /api/v1/server/backups": ok({
+    folder: "/data/backups",
+    folder_is_default: true,
+    daily_at: "03:00",
+    time_zone: "UTC",
+    keep_daily: 7,
+    keep_weekly: 4,
+    next: "2026-12-26T03:00:00Z",
+    last_good: null,
+    passphrase: null,
+    running: null,
+    watching: 0,
+    backups: [],
+    failures: [],
+  }),
+};
+const tv = {
+  "GET /api/v1/live/providers": ok({
+    items: [
+      {
+        id: "p1",
+        integration: "m3u",
+        name: "Northwind",
+        in_use: [],
+        own_limit: 1,
+        refresh_hours: 24,
+        channels: 12,
+        groups: 2,
+      },
+    ],
+  }),
+  "GET /api/v1/live/settings": ok({
+    days_ahead: 7,
+    buffer_minutes: 5,
+    jellyfin_channels: "all",
+    recordings_folder: "/data/recordings",
+    recordings_folder_set: false,
+  }),
+};
+const fromFile = { on: true, source: "file", file_from_config: false, state: "waiting" };
+const unread = { ...fromFile, file: "/data/bad.mmdb", state: "unreadable", file_problem: "notAList" };
+const radarr = {
+  id: "r1",
+  integration: "radarr",
+  name: "Radarr",
+  config: { address: "http://radarr:7878" },
+  secrets_set: ["api_key"],
+};
+const LIST = "The list’s file, on this server";
 
 describe("a form's own check takes focus to the first field in error, read with what's wrong", () => {
   const expectFocus = async (control: () => HTMLElement, words: RegExp) => {
@@ -131,6 +186,40 @@ describe("a form's own check takes focus to the first field in error, read with 
     await press("Add", proxies());
     await expectFocus(() => field, /Type an address or a network/);
   });
+
+  test("TMDB's key", async () => {
+    signedIn();
+    start("/settings/connections");
+    const field = await screen.findByLabelText("TMDB API key");
+    await press("Save");
+    await expectFocus(() => field, /Enter the key/);
+  });
+
+  test("a cast device", async () => {
+    signedIn();
+    start("/settings/network");
+    const field = await screen.findByLabelText("IP address");
+    await press("Add", devices());
+    await expectFocus(() => field, /Enter the device's IP address/);
+  });
+
+  test("the backup folder", async () => {
+    signedIn(backups);
+    start("/settings/backups");
+    const field = await screen.findByLabelText("Folder on the server");
+    await userEvent.clear(field);
+    await userEvent.type(field, "backups");
+    await press("Save", section("Where"));
+    await expectFocus(() => field, /Enter a full path/);
+  });
+
+  test("the places file", async () => {
+    signedIn({ "GET /api/v1/network/places": ok(fromFile) });
+    start("/settings/network");
+    const field = await screen.findByLabelText(LIST);
+    await press("Use this file");
+    await expectFocus(() => field, /Enter the file’s path/);
+  });
 });
 
 /** Each form filled in and sent, with the field the server refuses. */
@@ -138,11 +227,15 @@ const forms: {
   form: string;
   route: string;
   path: string;
+  /** What else its page asks for. */
+  has?: Record<string, Route>;
   fill: () => Promise<void>;
   send: string;
   /** Where Send is, when the page has another by its name. */
   within?: () => HTMLElement;
   field: string;
+  /** The refusal, where it isn't by the field's name. */
+  why?: Answer;
   control: () => HTMLElement;
 }[] = [
   {
@@ -247,11 +340,56 @@ const forms: {
     field: "add",
     control: () => screen.getByLabelText("Add an address or network"),
   },
+  {
+    form: "TMDB's key",
+    route: "POST /api/v1/connections",
+    path: "/settings/connections",
+    fill: () => type("TMDB API key", "0123456789abcdef"),
+    send: "Save",
+    field: "api_key",
+    why: {
+      status: 422,
+      body: { code: "invalid", message: "That can't be used.", details: { reason: "tmdb.not_known_here" } },
+    },
+    control: () => screen.getByLabelText("TMDB API key"),
+  },
+  {
+    form: "a cast device",
+    route: "POST /api/v1/network/devices",
+    path: "/settings/network",
+    fill: () => type("IP address", "192.168.1.60"),
+    send: "Add",
+    within: devices,
+    field: "address",
+    control: () => screen.getByLabelText("IP address"),
+  },
+  {
+    form: "the backup folder",
+    route: "PATCH /api/v1/server/backups/settings",
+    path: "/settings/backups",
+    has: backups,
+    fill: () => type("Folder on the server", "/more"),
+    send: "Save",
+    within: () => section("Where"),
+    field: "folder",
+    control: () => screen.getByLabelText("Folder on the server"),
+  },
+  {
+    form: "the recordings folder",
+    route: "PUT /api/v1/live/settings",
+    path: "/settings/live-tv",
+    has: tv,
+    fill: () => type("Recordings folder", "/tv"),
+    send: "Save",
+    field: "recordings_folder",
+    control: () => screen.getByLabelText("Recordings folder"),
+  },
 ];
 
-test.each(forms)("refused by the server: $form", async ({ route, path, fill, send, within: form, field, control }) => {
+test.each(forms)("refused by the server: $form", async (row) => {
+  const { route, path, has, fill, send, within: form, field, control } = row;
   const it = held();
-  signedIn({ [route]: it.route });
+  signedIn({ [route]: it.route, ...has });
   const { client } = start(path);
   await fill();
   /** Sent, with the answer still to come. */
@@ -263,7 +401,7 @@ test.each(forms)("refused by the server: $form", async ({ route, path, fill, sen
     await it.answer(answer);
     await settled(client);
   };
-  const why = refused({ [field]: "That can't be used." });
+  const why = row.why ?? refused({ [field]: "That can't be used." });
 
   // Of no field: focus stays where it is.
   await sending();
@@ -275,8 +413,7 @@ test.each(forms)("refused by the server: $form", async ({ route, path, fill, sen
 
   // Someone who has gone on to something else isn't taken back.
   await sending();
-  const elsewhere = screen.getByRole("link", { name: "Skip to content" });
-  act(() => elsewhere.focus());
+  const elsewhere = goElsewhere();
   await answered(why);
   expect(screen.getByText("That can't be used.")).toBeTruthy();
   expect(focused()).toBe(elsewhere);
@@ -350,29 +487,8 @@ test("the form's own check forgets a refusal of a field put right since", async 
   expect(screen.queryByText("That can't be used.")).toBeNull();
 });
 
-test("a tuner found after Add was pressed is still the one chosen", async () => {
-  const it = held();
-  signedIn({ "GET /api/v1/live/discover": it.route });
-  const { client } = start("/settings/live-tv/providers/new/hdhomerun");
-  await screen.findByLabelText("Tuner address");
-  await press("Add the tuner");
-  await it.answer({
-    status: 200,
-    body: { items: [{ device_id: "10AA", address: "http://192.168.1.40", tuners: 4 }] },
-  });
-  await settled(client);
-  expect(screen.getByRole<HTMLInputElement>("radio", { name: /HDHomeRun 10AA/ }).checked).toBe(true);
-});
-
 test("a name an automation service is refused for takes the place of what went wrong before", async () => {
   const it = held();
-  const radarr = {
-    id: "r1",
-    integration: "radarr",
-    name: "Radarr",
-    config: { url: "http://radarr:7878" },
-    secrets_set: ["api_key"],
-  };
   signedIn({
     "GET /api/v1/connections": ok({ items: [radarr] }),
     "PATCH /api/v1/connections/r1": it.route,
@@ -439,4 +555,303 @@ test("on a TV, focus the page moved to a neighbor while it waited still goes to 
   await it.answer(refused({ name: "There's one by that name." }));
   await settled(client);
   expect(focused()).toBe(screen.getByLabelText("Name"));
+});
+
+test("a places file that can't be read takes focus once it's asked for, not as the page opens or the list is read again", async () => {
+  const it = held();
+  let places: object = unread;
+  signedIn({
+    "PATCH /api/v1/network/places": it.route,
+    "GET /api/v1/network/places": () => ({ status: 200, body: places }),
+  });
+  const { client } = start("/settings/network");
+  const field = await screen.findByLabelText(LIST);
+  await settled(client);
+  // Said of the file as it was: nobody asked.
+  expect(describedAs()).not.toMatch(/That file isn’t/);
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(focused()).not.toBe(field);
+  const use = async () => {
+    await press("Use this file");
+    await it.sent();
+  };
+  const answered = async () => {
+    await it.answer({ status: 200, body: places });
+    await settled(client);
+  };
+  // Someone who has gone on to something else isn't taken back.
+  await use();
+  const elsewhere = goElsewhere();
+  await answered();
+  expect(focused()).toBe(elsewhere);
+  // Someone who waited goes to the field, as often as it can't be read.
+  for (let time = 0; time < 2; time++) {
+    await use();
+    await answered();
+    expect(focused()).toBe(field);
+    expect(describedAs()).toMatch(/That file isn’t a country list/);
+  }
+  const button = screen.getByRole("button", { name: "Use this file" });
+  act(() => button.focus());
+  places = { ...unread };
+  await act(() => client.invalidateQueries({ queryKey: ["settings", "network", "places"] }));
+  await settled(client);
+  expect(focused()).toBe(button);
+});
+
+test("choosing a file as the list, one already known not to be read, leaves focus on the choice", async () => {
+  const it = held();
+  signedIn({
+    "PATCH /api/v1/network/places": it.route,
+    "GET /api/v1/network/places": ok({ ...unread, source: "dbip", state: "waiting" }),
+  });
+  const { client } = start("/settings/network");
+  await userEvent.click(await screen.findByRole("radio", { name: "A file on this server" }));
+  const choice = focused();
+  await it.answer({ status: 200, body: unread });
+  await settled(client);
+  expect(screen.getByLabelText(LIST).getAttribute("aria-invalid")).toBe("true");
+  expect(focused()).toBe(choice);
+});
+
+test("the pause buffer's failure isn't the recordings folder's, refused before", async () => {
+  const it = held();
+  signedIn({ "PUT /api/v1/live/settings": it.route, ...tv });
+  const { client } = start("/settings/live-tv");
+  await type("Recordings folder", "/tv");
+  await press("Save");
+  await it.answer(refused({ recordings_folder: "That can't be used." }));
+  await settled(client);
+  const choice = screen.getByRole("radio", { name: /favorites/i });
+  await userEvent.click(choice);
+  await it.answer(broken);
+  await settled(client);
+  expect(focused()).toBe(choice);
+});
+
+describe("adding a tuner while Bosh looks for them", () => {
+  const found = (...ids: string[]): Answer => ({
+    status: 200,
+    body: { items: ids.map((id) => ({ device_id: id, address: "http://192.168.1.40", tuners: 4 })) },
+  });
+  const looking = async () => {
+    const it = held();
+    const sent = signedIn({ "GET /api/v1/live/discover": it.route });
+    const { client } = start("/settings/live-tv/providers/new/hdhomerun");
+    const address = await screen.findByLabelText("Tuner address");
+    const details = address.closest("details")!;
+    expect(details.open).toBe(false);
+    return { ...it, posted: () => sent.filter((s) => s.route.startsWith("POST")), client, address, details };
+  };
+
+  test.each(["Add the tuner", "Test"])("%s asks for its address", async (button) => {
+    const { address, details, posted } = await looking();
+    await press(button);
+    await waitFor(() => expect(focused()).toBe(address));
+    expect(details.open).toBe(true);
+    expect(describedAs()).toMatch(/Needed/);
+    expect(posted()).toHaveLength(0);
+  });
+
+  test("one found since is the one chosen, and needs no address", async () => {
+    const { address, answer, client } = await looking();
+    await press("Add the tuner");
+    await waitFor(() => expect(focused()).toBe(address));
+    await answer(found("10AA"));
+    await settled(client);
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: /HDHomeRun 10AA/ }).checked).toBe(true);
+    expect(screen.queryByText("Needed.")).toBeNull();
+    // Focus stays where it was put.
+    expect(focused()).toBe(address);
+  });
+
+  test("an address being typed is kept as one is found", async () => {
+    const { address, answer, client, posted } = await looking();
+    await press("Add the tuner");
+    await waitFor(() => expect(focused()).toBe(address));
+    await type("Tuner address", "192.168.1.52");
+    await answer(found("10AA"));
+    await settled(client);
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: /HDHomeRun 10AA/ }).checked).toBe(false);
+    await press("Add the tuner");
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]!.body).toMatchObject({ settings: { address: "192.168.1.52" } });
+  });
+
+  test("none found and the address folded away by hand, it's opened again to ask for it", async () => {
+    const { address, answer, client, details } = await looking();
+    await answer(found());
+    await settled(client);
+    await waitFor(() => expect(details.open).toBe(true));
+    await userEvent.click(within(details).getByText("Not listed? Enter its address"));
+    await waitFor(() => expect(details.open).toBe(false));
+    await press("Add the tuner");
+    await waitFor(() => expect(focused()).toBe(address));
+    expect(details.open).toBe(true);
+    expect(describedAs()).toMatch(/Needed/);
+  });
+
+  test("a tuner picked and then gone leaves the address open, as none is found", async () => {
+    const { answer, client, details } = await looking();
+    await answer(found("10AA", "10BB"));
+    await settled(client);
+    await userEvent.click(within(details).getByText("Not listed? Enter its address"));
+    await waitFor(() => expect(details.open).toBe(true));
+    await userEvent.click(screen.getByRole("radio", { name: /HDHomeRun 10BB/ }));
+    await waitFor(() => expect(details.open).toBe(false));
+    await act(async () => void client.invalidateQueries({ queryKey: ["live", "discover"] }));
+    await answer(found());
+    await settled(client);
+    await waitFor(() => expect(details.open).toBe(true));
+  });
+
+  test("none found leaves the address asked for", async () => {
+    const { address, answer, client, details } = await looking();
+    await press("Add the tuner");
+    await waitFor(() => expect(focused()).toBe(address));
+    await answer(found());
+    await settled(client);
+    expect(details.open).toBe(true);
+    expect(screen.getByText("Needed.")).toBeTruthy();
+    expect(focused()).toBe(address);
+  });
+});
+
+describe("why an automation service didn't answer marks the field it's about", () => {
+  const because = (reason: string, reason_values = {}): Answer => ({
+    status: 422,
+    body: { code: "invalid", message: "The connection didn't open.", details: { reason, reason_values } },
+  });
+  const adding = async () => {
+    const it = held();
+    signedIn({ "POST /api/v1/connections": it.route });
+    const { client } = start("/settings/automation/new/radarr");
+    await type("Address", "http://radarr:7878");
+    await type("API key", "0123456789abcdef");
+    const tested = async (answer: Answer) => {
+      await press("Test");
+      await it.answer(answer);
+      await settled(client);
+    };
+    return { tested, sent: it.sent, answer: it.answer, client };
+  };
+  const invalid = () =>
+    screen
+      .getAllByRole("textbox")
+      .concat(screen.getByLabelText("API key"))
+      .filter((field) => field.getAttribute("aria-invalid") === "true");
+
+  test.each([
+    ["fulfiller.key_refused", "API key", /refused the key/],
+    ["fulfiller.address_not_web", "Address", /isn’t a web address/],
+    ["name_not_found", "Address", /couldn't find the address/],
+    ["cant_connect", "Address", /Nothing answered at that address/],
+    ["fulfiller.not_the_service", "Address", /not Radarr/],
+    ["fulfiller.not_as_the_service", "Address", /not as Radarr would/],
+  ])("%s", async (reason, label, words) => {
+    const { tested } = await adding();
+    // As often as it's tried.
+    for (let time = 0; time < 2; time++) {
+      await tested(because(reason, { found: "Sonarr" }));
+      const field = screen.getByLabelText(label);
+      expect(focused()).toBe(field);
+      expect(invalid()).toEqual([field]);
+      expect(describedAs()).toMatch(words);
+      // Said once, where it was.
+      expect(screen.getAllByText(words)).toHaveLength(1);
+      expect(screen.getByText(words).closest("[role=status]")).toBeTruthy();
+    }
+  });
+
+  test.each(["settings_invalid", "dns_down", "fulfiller.no_root_folders", "not_known_here"])(
+    "%s, of neither alone, marks neither",
+    async (reason) => {
+      const { tested } = await adding();
+      await tested(because(reason));
+      expect(invalid()).toEqual([]);
+      expect(focused()).toBe(screen.getByRole("button", { name: "Test" }));
+    },
+  );
+
+  test("someone who has gone on to something else isn't taken back, and the next Test forgets it", async () => {
+    const { sent, answer, client } = await adding();
+    await press("Test");
+    await sent();
+    const elsewhere = goElsewhere();
+    await answer(because("fulfiller.key_refused"));
+    await settled(client);
+    expect(focused()).toBe(elsewhere);
+    expect(invalid()).toEqual([screen.getByLabelText("API key")]);
+    await press("Test");
+    await sent();
+    expect(invalid()).toEqual([]);
+  });
+
+  test.each([
+    ["the address", "Address"],
+    ["the key", "API key"],
+  ])("%s changed since, neither is marked and nothing is said", async (_, label) => {
+    const { tested } = await adding();
+    await tested(because("fulfiller.key_refused"));
+    expect(invalid()).toEqual([screen.getByLabelText("API key")]);
+    await type(label, "1");
+    expect(invalid()).toEqual([]);
+    expect(screen.queryByText(/refused the key/)).toBeNull();
+    expect(focused()).toBe(screen.getByLabelText(label));
+  });
+
+  test("a key put right while Test still asked isn't the one refused", async () => {
+    const { sent, answer, client } = await adding();
+    await press("Test");
+    await sent();
+    await type("API key", "right");
+    await answer(because("fulfiller.key_refused"));
+    await settled(client);
+    expect(invalid()).toEqual([]);
+    expect(screen.getByText(/refused the key/)).toBeTruthy();
+    // Tested as it is now, it is.
+    await press("Test");
+    await answer(because("fulfiller.key_refused"));
+    await settled(client);
+    expect(invalid()).toEqual([screen.getByLabelText("API key")]);
+  });
+
+  test("what an earlier Test found isn't said again of an address changed since", async () => {
+    const it = held();
+    signedIn({ "GET /api/v1/connections": ok({ items: [radarr] }), "PATCH /api/v1/connections/r1": it.route });
+    const { client } = start("/settings/automation/r1");
+    await screen.findByLabelText("Address");
+    await press("Test");
+    const version = [{ key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } }];
+    await it.answer({ status: 200, body: { connection: radarr, facts: version } });
+    await settled(client);
+    expect(screen.getByText(/5\.14 answered/)).toBeTruthy();
+    await type("Address", "1");
+    expect(screen.queryByText(/answered/)).toBeNull();
+    await press("Save");
+    await it.answer(because("cant_connect"));
+    await settled(client);
+    expect(invalid()).toEqual([screen.getByLabelText("Address")]);
+    await type("Address", "2");
+    expect(screen.queryByText(/answered/)).toBeNull();
+  });
+
+  test("one saved with a key it refuses, by Save", async () => {
+    const it = held();
+    signedIn({ "GET /api/v1/connections": ok({ items: [radarr] }), "PATCH /api/v1/connections/r1": it.route });
+    const { client } = start("/settings/automation/r1");
+    await type("API key", "wrong");
+    await press("Save");
+    await it.answer(because("fulfiller.key_refused"));
+    await settled(client);
+    expect(focused()).toBe(screen.getByLabelText("API key"));
+    // Not said of what's being saved now.
+    await press("Save");
+    await it.sent();
+    expect(invalid()).toEqual([]);
+    expect(screen.queryByText(/refused the key/)).toBeNull();
+    await it.answer(broken);
+    await settled(client);
+    expect(invalid()).toEqual([]);
+  });
 });

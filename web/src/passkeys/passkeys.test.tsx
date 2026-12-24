@@ -1,9 +1,11 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { forgetTakenUp, isDropped, takeUp } from "../askedAs";
+import { broken, describedAs, focused, held, press, refused, type } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
-import { at, serve, start, twoTabs, type Handler } from "../testing";
+import { at, serve, settled, start, twoTabs, type Handler, type Route } from "../testing";
 
 beforeEach(() => forgetDoorShown());
 
@@ -184,7 +186,7 @@ test("with passkeys only, the second step is the passkey, and a recovery code is
 function accountServer(
   two: Record<string, unknown>,
   keys: unknown[],
-  more: Record<string, Handler> = {},
+  more: Record<string, Route> = {},
   who = meWith({ passkeys: keys.length > 0 }),
 ) {
   return serve({
@@ -205,6 +207,12 @@ function accountServer(
     ...more,
   });
 }
+
+/** What a passkey is made from. */
+const makingOptions = () => ({
+  status: 200,
+  body: { publicKey: { challenge: "AAAA", user: { id: "c2ltb24", name: "simon" } } },
+});
 
 const macBook = {
   id: "pk1",
@@ -268,10 +276,7 @@ test("Account → Sign-in: adding a passkey takes the password, then the browser
 test("Account → Sign-in: a passkey not named yet as another tab switches profile is said not to be saved", async () => {
   authenticator();
   accountServer({}, [], {
-    "POST /api/v1/account/passkeys/options": () => ({
-      status: 200,
-      body: { publicKey: { challenge: "AAAA", user: { id: "c2ltb24", name: "simon" } } },
-    }),
+    "POST /api/v1/account/passkeys/options": makingOptions,
   });
   start("/account/sign-in");
   const user = userEvent.setup();
@@ -290,10 +295,7 @@ test("Account → Sign-in: no passkey made says so, and Try again asks the brows
   let refused = true;
   const browser = authenticator(() => (refused ? new DOMException("closed", "NotAllowedError") : null));
   const sent = accountServer({}, [], {
-    "POST /api/v1/account/passkeys/options": () => ({
-      status: 200,
-      body: { publicKey: { challenge: "AAAA", user: { id: "c2ltb24", name: "simon" } } },
-    }),
+    "POST /api/v1/account/passkeys/options": makingOptions,
   });
   start("/account/sign-in");
   const user = userEvent.setup();
@@ -408,4 +410,68 @@ test("the browser's passkey window closes with the question it was for, and the 
   await waitFor(() => expect(windows).toHaveLength(2));
   expect(windows[1]!.aborted).toBe(false);
   expect(sentTo(sent, "POST /api/v1/auth/confirm")).toHaveLength(0);
+});
+
+describe("a passkey's name that's missing or refused takes focus, read with what's wrong", () => {
+  const refusal = refused({ name: "That can't be used." });
+  /** Empty, then refused as often as it's sent; focus goes to `Name` each time. */
+  async function named(save: string, it: ReturnType<typeof held>, client: QueryClient) {
+    const field = () => screen.getByLabelText("Name");
+    await userEvent.clear(field());
+    await press(save);
+    await waitFor(() => expect(focused()).toBe(field()));
+    expect(describedAs()).toMatch(/name/i);
+    await type("Name", "Laptop");
+    for (let time = 0; time < 2; time++) {
+      await press(save);
+      await it.answer(refusal);
+      await settled(client);
+      expect(focused()).toBe(field());
+      expect(describedAs()).toMatch(/That can't be used\./);
+    }
+    // Failed for something else, the name isn't blamed again.
+    await press(save);
+    await it.answer(broken);
+    await settled(client);
+    expect(field().getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByText("That can't be used.")).toBeNull();
+  }
+
+  test("adding one", async () => {
+    authenticator();
+    const it = held();
+    accountServer({}, [], {
+      "POST /api/v1/account/passkeys/options": makingOptions,
+      "POST /api/v1/account/passkeys": it.route,
+    });
+    const { client } = start("/account/sign-in");
+    await press("Add a passkey…");
+    await type("Your password", "a long password");
+    await press("Continue");
+    await screen.findByRole("dialog", { name: "Name your passkey" });
+    await named("Save", it, client);
+  });
+
+  test("renaming one", async () => {
+    const it = held();
+    accountServer({}, [macBook], { "PATCH /api/v1/account/passkeys/pk1": it.route });
+    const { client } = start("/account/sign-in");
+    await press("Rename MacBook");
+    await named("Save", it, client);
+  });
+
+  test("setting one up on the way in", async () => {
+    authenticator();
+    const it = held();
+    accountServer(
+      {},
+      [],
+      { "POST /api/v1/account/passkeys/options": makingOptions, "POST /api/v1/account/passkeys": it.route },
+      meWith({ two_step_setup_needed: true }),
+    );
+    const { client } = start("/");
+    await press("Use a passkey instead");
+    await screen.findByLabelText("Name");
+    await named("Add the passkey", it, client);
+  });
 });

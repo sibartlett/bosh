@@ -6,7 +6,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
-import { asError, Button, cx, Field, Notice, Problem } from "../ui";
+import { asError, Button, cx, Field, Notice, Problem, useErrorFocus } from "../ui";
 import { guessName } from "./AccountSection";
 import { canceled, makePasskey } from "./webauthn";
 
@@ -34,11 +34,16 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (add.isPending) return;
-    if (!name.trim()) return setProblem(t("account:passkeys.giveName"));
+    if (!name.trim()) {
+      setProblem(t("account:passkeys.giveName"));
+      return toError();
+    }
+    setProblem(undefined);
     add.mutate(name.trim());
   };
+  const [form, toError] = useErrorFocus(add);
   return (
-    <form noValidate onSubmit={submit} className={cx("flex flex-col gap-6", props.className)}>
+    <form ref={form} noValidate onSubmit={submit} className={cx("flex flex-col gap-6", props.className)}>
       <Field
         label={t("account:passkeys.name")}
         name="passkey-name"

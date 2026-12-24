@@ -11,7 +11,20 @@ import { Link, Navigate, useNavigate } from "react-router";
 import { api, BACKGROUND, call, Failure } from "../api";
 import { andList } from "../format";
 import { AreaHead, useSay } from "../settings/common";
-import { Button, buttonClass, cx, Field, Icon, kindIcon, Notice, Problem, Skeleton, Spinner, Switch } from "../ui";
+import {
+  Button,
+  buttonClass,
+  cx,
+  Field,
+  Icon,
+  kindIcon,
+  Notice,
+  Problem,
+  Skeleton,
+  Spinner,
+  Switch,
+  useErrorFocus,
+} from "../ui";
 import {
   aboutOf,
   area,
@@ -180,10 +193,11 @@ function AgainSignedIn({
       ];
   const submit = () => {
     const bad = Object.entries(pins).find(([, pin]) => pin && !/^\d{4}$/.test(pin));
-    if (bad) return setShape(bad[0]);
-    setShape(null);
+    setShape(bad?.[0] ?? null);
+    if (bad) return toError();
     start.mutate();
   };
+  const [pinFields, toError] = useErrorFocus<HTMLElement>(start);
   return (
     <div className="flex flex-col gap-section">
       <AreaHead area="moving-in" title={title} back={back} />
@@ -265,7 +279,7 @@ function AgainSignedIn({
         </section>
       )}
       {asked.length > 0 && (
-        <section aria-labelledby="mv-pins" className="flex max-w-[52rem] flex-col gap-3">
+        <section ref={pinFields} aria-labelledby="mv-pins" className="flex max-w-[52rem] flex-col gap-3">
           <h2 id="mv-pins" className="font-display text-subheading">
             {t("again.pinsTitle")}
           </h2>

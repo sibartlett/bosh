@@ -2229,14 +2229,30 @@ This server, and Notifications Upkeep, with their phases.
 The forms that add a library or a Live TV source, make an invitation, set
 up an address, trust a reverse proxy, connect Radarr or Sonarr, or sign in
 to Schedules Direct or Plex take focus to the first field in error once
-the error is drawn. When the server refuses one, focus stays with someone
+the error is drawn. So do TMDB's key, a cast device's address, the backup,
+places and recordings files and folders, a passkey's name, and the PINs
+typed when moving in. When the server refuses one, focus stays with someone
 who has gone on to something else meanwhile, and a failure of no field
 moves nothing.
 
-Leaving the mail server's form, Schedules Direct's sign-in, or adding a
-library or a Live TV source while it saves (Cancel, Back or another page)
+When Radarr or Sonarr doesn't open, the reason the server gives says which
+field to mark: the API key it refused, or an address where nothing, or
+something else, answered. The words stay under Test and describe the
+field, until the address or key changes. A reason that could be either, or
+neither, marks none.
+
+Add or Test pressed while Bosh still looks for tuners opens **Not listed?
+Enter its address** and asks for it. A tuner found after that is chosen,
+unless that part was opened by hand or an address has been typed.
+
+Leaving the mail server's form, Schedules Direct's sign-in or matching, a
+large source's channels, or adding a library, a Live TV source or a
+notification service while it saves (Cancel, Back or another page)
 doesn't undo the save: what was saved is listed, and nobody is brought
-back or told, except that setup says which library it added.
+back or told, except that setup says which library it added. The same goes
+for signing in with Plex and choosing the server to move in: the server
+chosen is kept, for the page to carry on from, and a plan already open
+becomes that server's.
 
 A confirmed administrator starts ntfy or Discord from **Connections**.
 In **Connections → Mail server**, an administrator can test and save
