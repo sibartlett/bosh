@@ -361,13 +361,30 @@ async fn through_a_trusted_proxy_the_owners_password_goes_by_the_whole_chain() {
 }
 
 #[tokio::test]
-async fn a_trusted_proxy_that_sent_nothing_isnt_home_for_the_owners_password_once_removed() {
+async fn a_trusted_proxy_that_gave_no_address_isnt_home_for_the_owners_password_once_removed() {
     let (s, proxies) = passwords_off().await;
     proxies.add("192.168.1.2", &[], None, 0).await.unwrap();
-    let page = [("host", "bosh.example"), ("origin", "https://bosh.example"), ("sec-fetch-site", "same-origin")];
+    // One that names its clients isn't one that gives none, whatever a
+    // client says beside it.
+    let own_header = [("host", "bosh.example"), ("x-forwarded-for", "192.168.1.5")];
+    let named = [
+        ("host", "bosh.example"),
+        ("origin", "https://bosh.example"),
+        ("sec-fetch-site", "same-origin"),
+        ("forwarded", "for=192.168.1.5"),
+        ("x-forwarded-for", "unknown"),
+    ];
+    assert_eq!(owner_home(&s, "192.168.1.2", &named).await, NOT_HOME);
+    assert_eq!(owner_home(&s, "192.168.1.2", &own_header).await, HOME);
+    // It may say what was asked for, and nothing of who asked.
+    let page = [
+        ("host", "bosh.example"),
+        ("origin", "https://bosh.example"),
+        ("sec-fetch-site", "same-origin"),
+        ("x-forwarded-proto", "https"),
+    ];
     assert_eq!(owner_home(&s, "192.168.1.2", &page).await, NOT_HOME, "it gives no address");
     // So a header there is the client's own, on this computer too.
-    let own_header = [("host", "bosh.example"), ("x-forwarded-for", "192.168.1.5")];
     assert_eq!(owner_home(&s, "192.168.1.2", &own_header).await, NOT_HOME);
     proxies.add("127.0.0.1", &[], None, 0).await.unwrap();
     assert_eq!(owner_home(&s, "127.0.0.1", &own_header).await, HOME, "nothing says it adds none");

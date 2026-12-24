@@ -313,7 +313,7 @@ struct Inner {
     /// The nearby peer noticed sending forwarded headers while it wasn't
     /// named.
     noticed: Mutex<Option<Noticed>>,
-    /// Where pages on HTTPS came from with no forwarded header.
+    /// Where pages on HTTPS came from with no client's address.
     https: https::HttpsPeers,
     /// Whether they couldn't be kept, the last time.
     unkept: AtomicBool,
@@ -480,7 +480,7 @@ impl Proxies {
         }
     }
 
-    /// Notes that a page on HTTPS came from `peer` with no forwarded header.
+    /// Notes that a page on HTTPS came from `peer` with no client's address.
     /// It counts at once; writing it for the next start, when it's due, is
     /// left to the background.
     pub fn note_https(&self, peer: IpAddr) {
@@ -514,9 +514,9 @@ impl Proxies {
 
     /// Whether one did in the last month from `client`'s address, so a proxy
     /// is there, named or not, and requests from it may be anyone's. Or in
-    /// the last day from the named proxy it came through: one that adds no
-    /// header may pass on what the client wrote in it. Only a day, so that
-    /// one set to add it is soon believed.
+    /// the last day from the named proxy it came through: one that doesn't
+    /// add its clients' addresses may pass on what a client wrote. Only a
+    /// day, so that one set to add them is soon believed.
     pub fn hides_client(&self, client: &Client) -> bool {
         let within = |ip: Option<IpAddr>, time| {
             ip.is_some_and(|ip| self.0.https.within(ip.to_canonical(), time, self.0.context.now_ms()))
@@ -789,6 +789,12 @@ pub fn forwards(headers: &HeaderMap) -> bool {
         let name = name.as_str();
         name.starts_with("x-forwarded-") || matches!(name, "forwarded" | "x-real-ip" | "via")
     })
+}
+
+/// Whether `headers` hold one a named proxy gives its client's address in,
+/// whatever it says.
+pub fn has_chain(headers: &HeaderMap) -> bool {
+    headers.contains_key(X_FORWARDED_FOR) || headers.contains_key(header::FORWARDED)
 }
 
 /// Whether `ip` is this computer's, a local network's or a shared space's
@@ -1210,6 +1216,8 @@ mod tests {
             ("forwarded", "for=192.168.1.5;proto=https", false),
             ("forwarded", "for=203.0.113.9, for=192.168.1.5", true),
             ("forwarded", "for=unknown", true),
+            // It may be another proxy's, that doesn't say who asked it.
+            ("forwarded", "proto=https;host=bosh.example", true),
             // A client's unclosed quote mustn't hide what's after it.
             ("forwarded", "for=192.168.1.5;host=\", for=203.0.113.9", true),
         ] {

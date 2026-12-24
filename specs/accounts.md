@@ -1137,9 +1137,10 @@ step covers everyone:
   - a request through a proxy nobody named
     ([remote.md](remote.md#setting-it-up)), seen by the headers it adds;
   - an address on the home network that pages on HTTPS came from in the
-    last 30 days with no forwarded header, named or not: Bosh speaks plain
-    HTTP itself, so a proxy is there. The browser says so, by
-    `Sec-Fetch-Site: same-origin` from a page on HTTPS;
+    last 30 days with no forwarded header, or, for a named proxy's, neither
+    `X-Forwarded-For` nor `Forwarded`: Bosh speaks plain HTTP itself, so a
+    proxy is there. The browser says so, by `Sec-Fetch-Site: same-origin`
+    from a page on HTTPS;
   - a client of a named proxy that such a page came from in the last day,
     whatever headers the request has: they may be the client's own;
   - a client of a named proxy, when the forwarded chain has another before

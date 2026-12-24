@@ -43,17 +43,21 @@ pub(crate) fn at_home(state: &AppState, client: &proxies::Client) -> bool {
         && client.address.is_some_and(|ip| on_home_network(state, ip))
 }
 
-/// Notes a page on HTTPS that came with no forwarded header through a named
-/// proxy, or from an address on the home network. No others: a proxy that
-/// counts here is one or the other, and only so many are kept.
+/// Notes a page on HTTPS that came through a named proxy that sends no header
+/// with its client's address, or with no forwarded header from an address on
+/// the home network. No others: a proxy that counts here is one or the other,
+/// and only so many are kept.
 pub(crate) async fn note_https(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let headers = request.headers();
     if crate::auth::asked_over_https(headers)
-        && !proxies::forwards(headers)
         && let Some(proxies) = state.proxies.get()
         && let client = proxies::Client::of_request(request.extensions())
         && let Some(peer) = client.peer()
-        && (client.via.is_some() || on_home_network(&state, peer))
+        && if client.via.is_some() {
+            !proxies::has_chain(headers)
+        } else {
+            !proxies::forwards(headers) && on_home_network(&state, peer)
+        }
     {
         proxies.note_https(peer);
     }
