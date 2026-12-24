@@ -266,9 +266,8 @@ the schema (redesigned for global ids, sources and every kind of media).
    over) is decided before the release step. Nothing in the design
    depends on the answer: words are in catalogs per language, and
    sorting covers every language ([catalog.md](specs/catalog.md#storage)).
-2. **The project's home and keys**, needed by phase 1d's release,
+2. **The project's home**, needed by phase 1d's release,
    the first public one. The project plans to move to its own GitHub organization.
-   Open decisions include package hosting, the domain and registration of
-   the TMDB and fanart.tv project keys, with TMDB's confirmation that a
-   key may ship in open source builds
+   Open decisions include package hosting and the domain. Releases carry no
+   project keys, so there are none to register
    ([scanning.md](specs/scanning.md#project-keys)).

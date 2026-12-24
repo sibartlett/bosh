@@ -4,8 +4,9 @@ name: Server
 # (specs/practices.md#ci): formatting, lints, licenses and the crates'
 # boundaries once, the tests on each platform.
 #
-# On pull requests and on pushes to main that change the crates, macOS
-# included, and by hand (Actions -> Server -> Run workflow).
+# On pull requests and on pushes to main and release branches that change
+# the crates, macOS included, and by hand (Actions -> Server -> Run
+# workflow).
 on:
   pull_request:
     paths:
@@ -24,7 +25,7 @@ on:
       - package.json
       - .github/workflows/server.yml
   push:
-    branches: [main]
+    branches: [main, "release/**"]
     paths:
       - crates/**
       - .sqlx/**
@@ -47,8 +48,8 @@ permissions:
 
 concurrency:
   # A new push to a pull request replaces its running checks. Every other
-  # run (pushes to main, by hand) has a group of its own, so none is
-  # canceled, nor dropped from the queue behind a newer one.
+  # run (pushes, by hand) has a group of its own, so none is canceled, nor
+  # dropped from the queue behind a newer one.
   group: server-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -268,6 +269,7 @@ jobs:
   # Each push to main saves about 16 GB of mbx's incremental build state,
   # and a change to a dependency or a manifest another 12 GB. Left alone,
   # they push the package builds' caches out of the repository's limit.
+  # Release branches save none.
   old-caches:
     name: Delete replaced build caches
     needs: [lint, test]

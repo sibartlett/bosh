@@ -14,10 +14,6 @@ on:
         description: The version to build as, for a dry run on a commit without one of its own
         type: string
         default: ""
-      environment:
-        description: The environment with the project's keys, or none
-        type: string
-        default: ""
       images:
         description: Keep the Docker images for the calling workflow
         type: boolean
@@ -46,9 +42,10 @@ env:
   # A release is compiled from scratch. Everything else, a pull request's try
   # at one too, reuses the caches that pushes to main save.
   DEVELOPMENT: ${{ !inputs.release || github.event_name == 'pull_request' }}
-  # Stands in for the project's keys where a pull request tries a release,
-  # to check that a key gets to the server and nowhere else.
-  PLACEHOLDER_KEY: ${{ inputs.release && github.event_name == 'pull_request' && 'not-a-key-only-a-placeholder' || '' }}
+  # Bosh's own builds carry no TMDB key (specs/scanning.md#project-keys). A
+  # pull request's try at a release is given one that's made up, to check that
+  # a key someone builds in gets to the server and nowhere else.
+  MADE_UP_KEY: ${{ inputs.release && github.event_name == 'pull_request' && 'not-a-key-only-made-up' || '' }}
 
 # Actions are pinned to commits. The Rust version is rust-toolchain.toml's.
 jobs:
@@ -67,7 +64,6 @@ jobs:
           - { target: aarch64-apple-darwin, os: macos-latest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    environment: ${{ inputs.environment }}
     # Each target sets its own.
     outputs:
       x86_64-unknown-linux-gnu: ${{ steps.checksum.outputs.x86_64-unknown-linux-gnu }}
@@ -114,8 +110,7 @@ jobs:
           TARGET: ${{ matrix.target }}
           BOSH_COMMIT: ${{ github.sha }}
           BOSH_CARGO: ${{ env.DEVELOPMENT == 'true' && 'mbx' || 'cargo' }}
-          BOSH_TMDB_KEY: ${{ secrets.BOSH_TMDB_KEY || env.PLACEHOLDER_KEY }}
-          BOSH_FANART_KEY: ${{ secrets.BOSH_FANART_KEY || env.PLACEHOLDER_KEY }}
+          BOSH_TMDB_KEY: ${{ env.MADE_UP_KEY }}
         run: scripts/build.sh --target "$TARGET"
       - name: The programs start
         shell: bash
@@ -133,14 +128,11 @@ jobs:
           trap 'kill "$server"' EXIT
           curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:2674/api/v1/server |
             grep -F "\"commit\":\"${GITHUB_SHA::9}\""
-      - name: The server has the project's TMDB key
-        if: inputs.release
+      - name: The server has the TMDB key it was built with
+        if: env.MADE_UP_KEY != ''
         shell: bash
-        env:
-          KEY: ${{ secrets.BOSH_TMDB_KEY || env.PLACEHOLDER_KEY }}
         run: |
-          [ -n "$KEY" ] || { echo "::warning::Built without a TMDB key"; exit 0; }
-          grep -aFq -f <(printf '%s' "$KEY") dist/*/bosh || { echo "::error::The server was built without the key it was given"; exit 1; }
+          grep -aFq -f <(printf '%s' "$MADE_UP_KEY") dist/*/bosh || { echo "::error::The server was built without the key it was given"; exit 1; }
       # A backtrace finds the names by the file name the program has for
       # them. Larger than the program, they'd be the whole debug info.
       - name: The programs' symbols
@@ -302,7 +294,6 @@ jobs:
           - { arch: arm64, os: ubuntu-24.04-arm }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    environment: ${{ inputs.environment }}
     # Each architecture sets its own.
     outputs:
       amd64: ${{ steps.digest.outputs.amd64 }}
@@ -315,10 +306,11 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           cache-binary: false
+          # What builds the image. Unnamed, it would be the newest BuildKit.
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
-          BOSH_TMDB_KEY: ${{ secrets.BOSH_TMDB_KEY || env.PLACEHOLDER_KEY }}
-          BOSH_FANART_KEY: ${{ secrets.BOSH_FANART_KEY || env.PLACEHOLDER_KEY }}
+          BOSH_TMDB_KEY: ${{ env.MADE_UP_KEY }}
         with:
           context: .
           file: deploy/docker/Dockerfile
@@ -330,11 +322,12 @@ jobs:
             ${{ github.event_name == 'pull_request' && 'CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16' || '' }}
             ${{ github.event_name == 'pull_request' && 'CARGO_PROFILE_RELEASE_OPT_LEVEL=1' || '' }}
           # Build arguments would stay in the image's history.
-          secret-envs: |
-            BOSH_TMDB_KEY=BOSH_TMDB_KEY
-            BOSH_FANART_KEY=BOSH_FANART_KEY
+          secret-envs: BOSH_TMDB_KEY=BOSH_TMDB_KEY
           cache-from: ${{ env.DEVELOPMENT == 'true' && format('type=gha,scope=packages-{0}', matrix.arch) || '' }}
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,scope=packages-{0},mode=max,ignore-error=true', matrix.arch) || '' }}
+          # An image that's published takes the Debian packages of the day:
+          # the base images are pinned, so nothing else renews that layer.
+          no-cache-filters: ${{ inputs.images && github.event_name != 'pull_request' && 'runtime' || '' }}
           # BuildKit's Docker tar has a Docker manifest for load and an
           # OCI index for Skopeo. Keep one manifest per architecture.
           provenance: false
@@ -352,20 +345,14 @@ jobs:
           docker run --rm --entrypoint /usr/local/lib/bosh/bosh-transcoder bosh:local --version | grep -F "${GITHUB_SHA::9}"
           docker run --rm --entrypoint ffmpeg bosh:local -hide_banner -version | head -1 | grep '^ffmpeg version 9\.' ||
             { echo "::error::the image's FFmpeg isn't FFmpeg 9"; exit 1; }
-      - name: The project's keys are in the server alone
-        if: inputs.release
-        env:
-          TMDB: ${{ secrets.BOSH_TMDB_KEY || env.PLACEHOLDER_KEY }}
-          FANART: ${{ secrets.BOSH_FANART_KEY || env.PLACEHOLDER_KEY }}
+      - name: The TMDB key it was built with is in the server alone
+        if: env.MADE_UP_KEY != ''
         run: |
           fail() { echo "::error::$*"; exit 1; }
-          [ -n "$TMDB" ] || { echo "::warning::Built without a TMDB key"; exit 0; }
-          printf '%s' "$TMDB" | docker run --rm -i --entrypoint grep bosh:local -aFq -f - /usr/local/lib/bosh/bosh ||
+          printf '%s' "$MADE_UP_KEY" | docker run --rm -i --entrypoint grep bosh:local -aFq -f - /usr/local/lib/bosh/bosh ||
             fail "The server was built without the key it was given"
           { docker history --no-trunc bosh:local; docker inspect bosh:local; } > about.txt
-          for key in "$TMDB" "$FANART"; do
-            [ -z "$key" ] || ! grep -Fq -f <(printf '%s' "$key") about.txt || fail "A key is in the image's history or settings"
-          done
+          ! grep -Fq "$MADE_UP_KEY" about.txt || fail "The key is in the image's history or settings"
       # Rockchip's paths, which the transcoder uses on arm64 (its ffmpeg.rs):
       # an FFmpeg update that drops one would quietly leave Bosh on the
       # processor on Rockchip boards. Its decoders are jellyfin-ffmpeg's

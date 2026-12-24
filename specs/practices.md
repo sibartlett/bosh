@@ -87,7 +87,9 @@ as `cargo fmt` (`bun run format` at the root; CI runs
 
 - **Edition 2024**, built with the stable Rust pinned in
   `rust-toolchain.toml`, moved forward on purpose; the minimum version
-  is that one, since only the project builds the server.
+  is that one, since only the project builds the server. The Docker image
+  is built in that version's own image: `bun scripts/pin-images.mjs` moves
+  it after a change, and a test fails until it does.
 - **Lints**: `cargo clippy --workspace --all-targets` with warnings as
   errors in CI; `cargo fmt` at a width of 120.
 - **No `unsafe`**: `unsafe_code = "forbid"` for the workspace, allowed
@@ -309,8 +311,9 @@ Checked by hand, in two tiers:
 - The Web workflow keeps the navigation tests' browsers, by Playwright's
   version and the Ubuntu release, and the system packages they need, by the
   runner image's version too. With none kept for the image, or if they don't
-  install, it downloads the packages from the runner's Ubuntu mirror. A pull request saves these for itself alone, and
-  can restore `main`'s.
+  install, it downloads the packages from the runner's Ubuntu mirror. A pull
+  request or a release branch saves these for itself alone, and can restore
+  `main`'s.
 - The caches share a limit of 65 GB, set in the repository's Actions
   settings. After a push to `main`, the Server workflow deletes the
   replaced mbx caches of the jobs that keep incremental state (the server
@@ -323,13 +326,18 @@ Checked by hand, in two tiers:
   workflow publishes only a commit the Server, Web and Repository
   workflows have passed on, and builds the images and the packages
   itself; the rest isn't checked by it yet.
-- Secrets in CI (the TMDB and fanart.tv project keys, signing keys) are
-  only on the release workflow, never reachable from a pull request's
-  build: they're in a GitHub environment that only release branches can use.
+- CI has no secrets of its own. Releases carry [no project
+  keys](scanning.md#project-keys), and are signed as the workflow, with no key
+  to keep. One added later (the Windows installer's certificate) goes in a
+  GitHub environment that only release branches can use, never reachable from
+  a pull request's build.
 - **When checks run**: on pull requests and on pushes to `main`, each
-  workflow for the paths it covers, macOS included, except for the pull request rules above. A new push
+  workflow for the paths it covers, macOS included, except for the pull request rules above. The Server, Web
+  and Repository workflows, which a release needs, also run on pushes to
+  `release/**`, for the same paths as on `main`. Repository runs the scripts'
+  tests there, as Repository rules does elsewhere. A new push
   to a pull request cancels its running checks; runs on pushes to `main`
-  are never canceled. See [Merging](../AGENTS.md#merging) for when to update a branch.
+  and release branches are never canceled. See [Merging](../AGENTS.md#merging) for when to update a branch.
   Pull requests
   from forks run with `pull_request` (never `pull_request_target`), a
   read-only token and no secrets.
@@ -341,13 +349,17 @@ Checked by hand, in two tiers:
   release workflow runs too.
   Validation and development builds reuse mbx per archive target and
   Docker layers per architecture. Only pushes to `main` save them.
+  An image to publish takes the Debian packages of the day, never a kept layer.
   Only a pull request's Docker images are compiled with fewer
   optimizations, to save time.
   Only manual runs on `main` publish to `ghcr.io/<owner>/bosh:main` and
   `:sha-<commit>`. The job with permission to publish copies the two
   tested OCI archives by digest without rebuilding them. The image takes
-  FFmpeg from Pley's published FFmpeg image, pinned by digest, until Bosh
-  builds its own from the same recipe.
+  FFmpeg from Pley's published FFmpeg image until Bosh builds its own from
+  the same recipe.
+- **Base images**: the Dockerfile pins each by digest, so they get Debian's
+  security fixes only when they're moved on, which is [part of a
+  release](../docs/RELEASING.md#making-a-release).
 
 ## Versions
 
@@ -375,7 +387,7 @@ transcoder and the web app it embeds:
   `bun scripts/release.mjs set <version>` sets all three, and a test fails
   when they differ.
 - **Pre-releases**: `1.3.0-beta.1`, then `1.3.0-rc.1`, on a beta channel:
-  the Docker image's `:beta`.
+  the Docker image's `:beta`, which takes the final version too.
 - **Native apps** (phase 6) each have their own version and changelog, as
   Pley's do; only the server's says anything about compatibility.
 
@@ -398,7 +410,8 @@ transcoder and the web app it embeds:
 - **Docker images** for x86-64 and ARM64, tagged `:1.3.2`, `:1.3`, `:1`
   and `:latest`. A pre-release has its own tag and `:beta`. Each tag
   moves only to a newer version, so a fix to an older line leaves
-  `:latest` alone, and so does a pre-release. There is no `:0`: while it's
+  `:latest` alone, and so does a pre-release. A final version newer than
+  every other moves `:beta` too, so those who follow it don't miss it. There is no `:0`: while it's
   0.x, a minor version can change anything.
 - **Built** with the release profile, which leaves out the debug info but
   keeps the symbol table, so the files stay a fraction of the size: a

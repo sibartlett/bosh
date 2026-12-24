@@ -60,7 +60,8 @@
     seen: scene === "suggest" ? "127.0.0.1" : ["filesuggest", "admin"].includes(scene) ? "192.168.1.2" : "",
     // This browser's own request: it reaches Bosh through the proxy at 127.0.0.1, which
     // forwards 192.168.1.20; the server believes that only while 127.0.0.1 is on the list.
-    you: { peer: "127.0.0.1", forwarded: "192.168.1.20" },
+    // With nothing on the list, the empty scene's browser comes directly.
+    you: scene === "empty" ? { peer: "192.168.1.20", forwarded: "" } : { peer: "127.0.0.1", forwarded: "192.168.1.20" },
   };
   // The source that sets the list, when the server's configuration does.
   const SOURCES = {
@@ -79,6 +80,11 @@
   };
   const isOwner = () => RP.scene !== "admin" && window.boshUsers?.U.owner !== false;
   const canEdit = () => isOwner() && !fromConfig();
+  // On the list, alone or in a network.
+  const listed = (addr) => RP.list.some((e) => inside(parse(addr), parse(e[0])));
+  // The proxy this browser came through while it isn't trusted, and that or the one seen lately.
+  const yours = () => (RP.you.forwarded && !listed(RP.you.peer) ? RP.you.peer : "");
+  const noticed = () => yours() || (RP.seen && !listed(RP.seen) ? RP.seen : "");
 
   /* ---------- Reading what's typed ---------- */
 
@@ -196,7 +202,7 @@
   // How the server sees this browser's own request: proof the list works.
   function you() {
     const { peer, forwarded } = RP.you;
-    const trusted = RP.list.some((e) => inside(parse(peer), parse(e[0])));
+    const trusted = listed(peer);
     const [client, via] = trusted ? [forwarded, peer] : [peer, ""];
     const where = (a) => `<span class="mono">${esc(a)}</span> (${kind(a).toLowerCase()})`;
     // Through a nearby proxy that isn't on the list (it sent forwarded headers), the request counts as away.
@@ -206,15 +212,16 @@
   }
 
   function suggestion() {
-    if (!RP.seen || RP.list.some((e) => e[0] === RP.seen)) return "";
-    const where = kind(RP.seen).toLowerCase();
-    const ask = `<strong>Requests from <span class="mono">${esc(RP.seen)}</span> (${where}) look like they come through a proxy.</strong>`;
+    const ip = noticed();
+    if (!ip) return "";
+    const where = kind(ip).toLowerCase();
+    const ask = `<strong>Requests from <span class="mono">${esc(ip)}</span> (${where}) look like they come through a proxy.</strong>`;
     // Another administrator is told who can act on it; the config file says where.
     if (fromConfig())
       return `<div class="notice rp-suggest">${svg("proxy")}<p>${ask} To trust it, add it to ${WHERE[RP.scene]}.</p></div>`;
     if (!isOwner())
       return `<div class="notice rp-suggest">${svg("proxy")}<p>${ask} Simon, the owner, can trust it here.</p></div>`;
-    return `<div class="notice rp-suggest">${svg("proxy")}<div><p>${ask} Trust it?</p><button type="button" class="btn secondary small" data-rp-trust>Trust ${esc(RP.seen)}</button></div></div>`;
+    return `<div class="notice rp-suggest">${svg("proxy")}<div><p>${ask} Trust it?</p><button type="button" class="btn secondary small" data-rp-trust>Trust ${esc(ip)}</button></div></div>`;
   }
 
   function form() {
@@ -251,16 +258,24 @@
     const sec = document.querySelector("section.rp");
     if (!sec) return;
     sec.outerHTML = section();
+    // The address's summary, above it, goes by the same list.
+    const sum = document.querySelector("section.ad-sum");
+    if (sum) sum.outerHTML = window.boshAddress.summary();
     if (focus) document.querySelector(focus)?.focus();
   }
 
   /* ---------- Changing it ---------- */
 
-  function add(entries, how, publics = []) {
+  // then: what trusting it leads to on the Address page, which says so itself.
+  function add(entries, how, publics = [], then) {
     entries.forEach((e) => RP.list.push([e, "", publics.includes(e) ? "you just now" : undefined]));
     RP.value = "";
     RP.error = "";
-    RP.saved = true;
+    RP.saved = !then;
+    if (then) {
+      window.boshNotifications?.paint();
+      return then();
+    }
     redraw(how === "trust" ? "#rp-h" : "#rp-new");
     A.say(
       `Trusted ${entries.join(", ")}. Requests through ${entries.length === 1 ? "it" : "them"} now show each person’s own address.`,
@@ -346,7 +361,7 @@
           onConfirm: remove,
         });
       }
-      if (e.target.closest("[data-rp-trust]")) add([RP.seen], "trust");
+      if (e.target.closest("[data-rp-trust]")) add([noticed()], "trust");
     });
     // The scenes that open with what was typed already sent.
     if (["bad", "catchall", "wide", "home", "public"].includes(RP.scene) && !RP.opened) {
@@ -369,18 +384,32 @@
     },
   };
 
-  // Needs attention, for the owner alone: what's wrong is
-  // everyone through the proxy counting as away (decided 2026-12-20, N3), and only the owner can fix it.
+  // Also for Bosh's address (address.js), whose checks offer the same trust.
   window.boshProxies = {
     section,
+    listed,
+    yours,
+    noticed,
+    place: (addr) => kind(addr).toLowerCase(),
+    onInternet: (addr) => isPublic(parse(addr)),
+    // Who can trust one: this person, or where the server's configuration sets the list.
+    canEdit,
+    where: () => WHERE[RP.scene],
+    trust: (addr, then) => add([addr], "trust", [], then),
+    // What the Address page's scene needs here, unless ?proxies= picks one.
+    follow: (state) => {
+      if (!asked) Object.assign(RP, state);
+    },
+    // Needs attention, for the owner alone: what's wrong is everyone through the proxy
+    // counting as away (decided 2026-12-20, N3), and only the owner can fix it.
     attention: () =>
-      RP.seen && isOwner() && !RP.list.some((e) => e[0] === RP.seen)
+      noticed() && isOwner()
         ? [
             {
               kind: "trouble",
               icon: "proxy",
               text: "Requests come through a proxy Bosh doesn’t trust",
-              sub: `From ${RP.seen}, so everyone through it counts as away`,
+              sub: `From ${noticed()}, so everyone through it counts as away`,
               href: "#settings/network",
             },
           ]
