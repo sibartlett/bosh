@@ -5,6 +5,7 @@ import createClient from "openapi-fetch";
 import { asksAChange, hearWhoItIs, movedOnFrom, nameOn, noteIfMovedOn, profileNow, SWITCHED } from "./askedAs";
 import { administering, answers, confirmAdministration, isAsking, readsAsk } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
+import { saysItsBosh } from "./offline/keep";
 import { deviceId, newUuid } from "./profile";
 import type { components, paths } from "./schema";
 
@@ -258,6 +259,19 @@ function unreachable(): Failure {
   return new Failure(0, t("server.unreachable"));
 }
 
+/**
+ * Whether a refusal came from a proxy in front of the server that couldn't
+ * have its answer, rather than from Bosh: a `5xx`, or the proxy's own page
+ * for what isn't there, with nothing Bosh always sends (its error's code,
+ * the request's id; specs/api.md#errors). Not a sign-in proxy's `401` or
+ * `403`: it answers whether Bosh does or not.
+ */
+export function notBoshs(response: Response, error?: unknown): boolean {
+  if (response.status !== 404 && response.status < 500) return false;
+  if (typeof (error as Partial<ErrorBody> | null | undefined)?.code === "string") return false;
+  return [502, 503, 504].includes(response.status) || !saysItsBosh(response);
+}
+
 /** How long `Retry-After` says to wait, in seconds, if it says. */
 function retryAfter(response: Response): number | undefined {
   const seconds = Number(response.headers.get("Retry-After"));
@@ -289,9 +303,7 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
     throw new Failure(409, t("server.answered", { status: 409 }), {}, undefined, undefined, SWITCHED);
   if (response.ok) return data as T;
   const body = (error ?? {}) as Partial<ErrorBody>;
-  // A proxy in front of the server that couldn't reach it, rather than the
-  // server's own answer, which always says what went wrong.
-  if ([502, 503, 504].includes(response.status) && typeof body.code !== "string") throw unreachable();
+  if (notBoshs(response, error)) throw unreachable();
   const details = (
     body.details && typeof body.details === "object" && !Array.isArray(body.details) ? body.details : undefined
   ) as ({ fields?: Record<string, string>; reason?: unknown } & Record<string, unknown>) | undefined;

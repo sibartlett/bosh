@@ -441,7 +441,10 @@ Every answer that isn't a success carries:
   the field or the rule's place in `details`; `bad_request` (400) is for
   a request that can't be read at all.
 - `request_id` is the request's id, as its log lines carry it
-  ([ops.md](ops.md#logs)).
+  ([ops.md](ops.md#logs)). Every answer, a success too, has it in
+  `X-Request-Id`. A `404` or `5xx` with neither that nor a `code` is
+  something else's at Bosh's address, such as a proxy's own page while
+  Bosh is down: clients take it for no answer.
 - Validation errors list every field that failed: `"details": { "fields": [{
   "field": "name", "code": "too_long", "max": 100 }] }`.
 

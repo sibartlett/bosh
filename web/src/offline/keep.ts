@@ -161,6 +161,9 @@ export function handles(request: Request, place: Place): "page" | "server" | "fi
   return null;
 }
 
+/** Whether an answer is Bosh's own: each of them has its request's id (crates/api's layers.rs). */
+export const saysItsBosh = (answer: Response) => answer.headers.has("X-Request-Id");
+
 /**
  * Whether an answer to opening a page came from something at Bosh's
  * address: anything but a `5xx` (a reverse proxy's 502 with Bosh down).
@@ -210,7 +213,7 @@ export async function answerPage(
   asked = ask(request, place),
 ): Promise<Response> {
   const answer = await within(asked, wait);
-  if (answer && reached(answer)) {
+  if (answer && reached(answer) && (answer.status !== 404 || saysItsBosh(answer) || (await boshAnswers(place, wait)))) {
     place.offlineAt = undefined;
     return answer;
   }
@@ -218,6 +221,17 @@ export async function answerPage(
   if (!kept) return answer ?? asked.catch(() => Response.error());
   place.offlineAt = Date.now();
   return kept;
+}
+
+/**
+ * Whether Bosh itself answers, asked once something else said there's no
+ * such page: a proxy with nowhere to send it while Bosh is down, or
+ * another app beside Bosh with no such page of its own.
+ */
+async function boshAnswers(place: Place, wait: number): Promise<boolean> {
+  const asked = place.fetch(new Request(`${place.origin}/api/v1/server`, { cache: "no-store" }));
+  const answer = await within(asked, wait);
+  return answer !== null && saysItsBosh(answer);
 }
 
 /** The kept page, marked as opened offline. */

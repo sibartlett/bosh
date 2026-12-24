@@ -145,6 +145,12 @@ describe("whether Bosh was had", () => {
   });
 });
 
+/** A proxy with no such page as is opened, whose answer for Bosh's own address has `headers`. */
+const beside = (headers: Record<string, string>) => async (request: Request) =>
+  new URL(request.url).pathname === "/api/v1/server"
+    ? new Response("{}", { status: headers["X-Request-Id"] ? 200 : 404, headers })
+    : html("nope", { status: 404 });
+
 describe("opening a page", () => {
   it("is the server's own page while it answers", async () => {
     const { place } = placeWith(server);
@@ -197,10 +203,22 @@ describe("opening a page", () => {
     expect(answer.type).toBe("opaqueredirect");
     const missing = await answerPage(opening("/grafana/x"), {
       ...place,
-      fetch: async () => html("nope", { status: 404 }),
+      fetch: beside({ "X-Request-Id": "r1" }),
     });
     expect(missing.status).toBe(404);
     expect(place.offlineAt).toBeUndefined();
+  });
+
+  it("is the kept page where a proxy says there's no such page and Bosh doesn't answer", async () => {
+    const { place } = placeWith(server);
+    await kept(place);
+    // The proxy's own page for Bosh's address too.
+    const gone = await answerPage(opening("/works/abc"), { ...place, fetch: beside({}) });
+    expect(await gone.text()).toContain(offlineMark);
+    // A page Bosh itself says isn't there is passed on, and Bosh isn't asked.
+    const fetch = vi.fn(async () => html("nope", { status: 404, headers: { "X-Request-Id": "r1" } }));
+    expect((await answerPage(opening("/works/abc"), { ...place, fetch })).status).toBe(404);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("is the browser's own early request, where it made one", async () => {
