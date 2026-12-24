@@ -658,6 +658,25 @@ test("an editing dialog closes at once unchanged, and asks before discarding its
   expect(closed).toHaveBeenCalledTimes(1);
 });
 
+test("an editor over an editor: each question has a name and words of its own", async () => {
+  const user = userEvent.setup();
+  render(
+    <>
+      <Editing onClosed={() => {}} />
+      <Editing onClosed={() => {}} />
+    </>,
+  );
+  for (const editor of screen.getAllByRole("dialog", { name: "BBC One" })) {
+    await user.type(within(editor).getByLabelText("Number"), "2");
+    await user.click(within(editor).getByRole("button", { name: "Cancel" }));
+  }
+  const asked = screen.getAllByRole("dialog", { name: "Discard changes?" });
+  expect(asked).toHaveLength(2);
+  for (const ask of asked)
+    for (const by of ["aria-labelledby", "aria-describedby"])
+      expect(ask.contains(document.getElementById(ask.getAttribute(by)!))).toBe(true);
+});
+
 test("on a TV, the remote's Back on a changed dialog asks, and Back on the question keeps editing", async () => {
   const user = userEvent.setup();
   const closed = vi.fn();
