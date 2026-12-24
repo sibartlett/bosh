@@ -16,23 +16,25 @@ use logs::{Level, Line, Log};
 use serde_json::{Map, Value, json};
 use tower::ServiceExt;
 
-const PASSWORD: &str = "correct horse battery";
+pub const PASSWORD: &str = "correct horse battery";
 const NAME: &str = "Samwise Gardenfield";
 const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
 
-struct Server {
+pub struct Server {
     dir: tempfile::TempDir,
-    api: Api,
+    pub api: Api,
+    pub clock: Arc<ManualClock>,
     accounts: Accounts,
     levels: logs::Levels,
     applied: Arc<Mutex<Vec<String>>>,
     _tmdb: metadata_tmdb::fake::FakeTmdb,
 }
 
-async fn server() -> Server {
+pub async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
-    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let accounts = Accounts::new(context.clone(), db.clone());
     let tmdb = metadata_tmdb::fake::FakeTmdb::start(TMDB_KEY, Vec::new()).await;
     let mut registry = integrations::Registry::new();
@@ -63,7 +65,7 @@ async fn server() -> Server {
         Arc::new(SessionAuth::new(accounts.clone())),
     )
     .with_logs(dir.path().to_path_buf(), levels.clone());
-    Server { dir, api, accounts, levels, applied, _tmdb: tmdb }
+    Server { dir, api, clock, accounts, levels, applied, _tmdb: tmdb }
 }
 
 impl Server {
@@ -83,7 +85,7 @@ impl Server {
     }
 
     /// The owner, set up, signed in and confirmed: their cookie.
-    async fn owner(&self) -> String {
+    pub async fn owner(&self) -> String {
         let code = self.accounts.setup_code().await.unwrap().unwrap();
         let body = json!({ "code": code, "name": NAME, "password": PASSWORD });
         let response = self.send(Method::POST, "/api/v1/auth/setup", None, Some(body)).await;

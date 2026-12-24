@@ -865,10 +865,12 @@ pub struct EventsQuery {
     params(
         EventsQuery,
         ("Last-Event-ID" = Option<u64>, Header, description = "The last event's `id` the client saw"),
+        ("for_profile" = Option<Uuid>, Query, description = "The profile it's asked as: `profile_switched` when the session is on another (api.md#the-profile-a-request-is-for)"),
     ),
     responses(
         (status = 200, description = "The stream; each event's `event` is one of `EventType`", content_type = "text/event-stream", body = String),
         (status = 401, description = "Not signed in", body = ApiError),
+        (status = 409, description = "The session is on another profile than `for_profile` (`profile_switched`)", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]

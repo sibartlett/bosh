@@ -31,6 +31,8 @@ pub(crate) fn around(router: Router<AppState>, state: AppState) -> Router<AppSta
     keyed_routes();
     router
         .route_layer(middleware::from_fn_with_state(state.clone(), password_first))
+        // Around it: the session it finds is compared with the profile named.
+        .route_layer(middleware::from_fn(for_the_profile_named))
         .route_layer(middleware::from_fn_with_state(state.clone(), why_signed_out))
         .route_layer(middleware::from_fn(record_route))
         // On matched routes only: a path or method that isn't there says so.
@@ -210,6 +212,39 @@ async fn only_from_this_site(request: Request, next: Next) -> Response {
     next.run(request).await
 }
 
+/// The profile a request says it's for: the web client's own, as it
+/// began the request (api.md#the-profile-a-request-is-for).
+const PROFILE: HeaderName = HeaderName::from_static("x-bosh-profile");
+
+/// The same, in the query, for an address a browser opens by itself with no
+/// header of the page's (an `EventSource`).
+#[derive(serde::Deserialize)]
+struct ProfileNamed {
+    for_profile: Option<uuid::Uuid>,
+}
+
+/// Holds a request to the profile it names, by its header or else its
+/// query: refused with `profile_switched` when its session is on another
+/// ([`crate::auth::asked_as`]). A check, never a choice: naming a profile
+/// opens nothing. One that names none, or has no session's cookie, goes on
+/// as it is.
+async fn for_the_profile_named(request: Request, next: Next) -> Response {
+    if !is_api(request.uri().path()) || crate::auth::session_token(request.headers()).is_none() {
+        return next.run(request).await;
+    }
+    let named = match request.headers().get(PROFILE) {
+        Some(header) => header.to_str().ok().and_then(|v| v.parse().ok()).map(Some).ok_or(()),
+        None => axum::extract::Query::<ProfileNamed>::try_from_uri(request.uri())
+            .map(|query| query.0.for_profile)
+            .map_err(|_| ()),
+    };
+    match named {
+        Ok(Some(profile)) => crate::auth::asked_as(profile, next.run(request)).await,
+        Ok(None) => next.run(request).await,
+        Err(()) => ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response(),
+    }
+}
+
 /// What a session whose account must change its password may still
 /// reach: who it is, the password's change, signing in and out, switching
 /// to the main profile, the account and its profiles to pick from with
@@ -256,20 +291,23 @@ fn open_before_two_step(method: &Method, route: &str) -> bool {
 /// password set for it meanwhile ended its other sessions already). A
 /// request with an `Authorization` header takes no session; a token of such
 /// an account (a Jellyfin app's) opens nothing until it's changed, as the
-/// accounts find it.
+/// accounts find it. A session on another profile than the one the request
+/// names ([`for_the_profile_named`]) goes no further, on any route.
 async fn password_first(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let route = request.extensions().get::<MatchedPath>().map(|m| m.as_str().to_owned());
     let checked = route.as_deref().is_some_and(|r| is_api(r) && !open_before_the_password(request.method(), r));
-    let Some(token) = crate::auth::session_token(request.headers()).filter(|_| checked).map(str::to_owned) else {
+    let read = checked || crate::auth::names_a_profile();
+    let Some(token) = crate::auth::session_token(request.headers()).filter(|_| read).map(str::to_owned) else {
         return next.run(request).await;
     };
     let reads = matches!(*request.method(), Method::GET | Method::HEAD);
     let setting_up = route.as_deref().is_some_and(|r| open_before_two_step(request.method(), r));
-    match state.accounts.session(&token).await {
-        Ok(Some(viewer)) if viewer.password_change_needed => {
+    match crate::auth::find(&state.accounts, &token).await {
+        Ok(_) if crate::auth::switched_since() => ApiError::profile_switched().into_response(),
+        Ok(Some(viewer)) if checked && viewer.password_change_needed => {
             crate::auth::error(AccountsError::Forbidden(Forbid::PasswordChangeNeeded))
         }
-        Ok(Some(viewer)) if viewer.two_step_setup_needed && !setting_up => {
+        Ok(Some(viewer)) if checked && viewer.two_step_setup_needed && !setting_up => {
             crate::auth::error(AccountsError::Forbidden(Forbid::TwoStepSetupNeeded))
         }
         Ok(found) if reads => crate::auth::with_found(&token, found, next.run(request)).await,

@@ -72,6 +72,10 @@ pub enum ErrorCode {
     /// A player on another profile of the account: commands to it wait for
     /// switching profile (api.md#remote-control).
     OtherProfile,
+    /// The request names a profile the session isn't on: it switched
+    /// since, perhaps in another tab, so nothing was done. The client asks
+    /// who is signed in (api.md#the-profile-a-request-is-for).
+    ProfileSwitched,
     /// The player can't be told that (api.md#remote-control).
     NotSupported,
     /// The cast's device doesn't play the work (casting.md#casting-a-title).
@@ -155,6 +159,7 @@ impl ErrorCode {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
             Self::Conflict
+            | Self::ProfileSwitched
             | Self::PairingNeeded
             | Self::QueueKind
             | Self::QueueFull
@@ -273,6 +278,12 @@ impl ApiError {
 
     pub fn unauthorized() -> Self {
         Self::new(ErrorCode::Unauthorized, "errors.signInFirst")
+    }
+
+    /// The session is on another profile than the one the request names.
+    /// It says nothing of either.
+    pub(crate) fn profile_switched() -> Self {
+        Self::new(ErrorCode::ProfileSwitched, "errors.cantAnswerNow")
     }
 
     pub fn unavailable_stopping() -> Self {

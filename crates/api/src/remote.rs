@@ -1261,8 +1261,15 @@ impl Remote {
                 Next::Carry
             }
             RemoteIn::Command { id, target, command } => {
+                let asked_as = self.viewer.profile;
                 if let close @ Next::Close(..) = self.still_signed_in(true).await {
                     return close;
+                }
+                // The switch is told with this very message: the command
+                // was the profile's before.
+                if self.viewer.profile != asked_as {
+                    let refused = ApiError::profile_switched();
+                    return Next::say(RemoteOut::error(self.language, id, refused.code, refused.message));
                 }
                 if answers.len() >= COMMANDS_IN_FLIGHT {
                     return Next::say(RemoteOut::error(
