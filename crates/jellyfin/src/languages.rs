@@ -134,8 +134,27 @@ const LANGUAGES: &[Language] = &[
 /// The English name of a language code, two letters or three, in any
 /// case; `None` for one not in the list.
 pub(crate) fn name_of(code: &str) -> Option<&'static str> {
+    language(code).map(|(name, ..)| *name)
+}
+
+fn language(code: &str) -> Option<&'static Language> {
     let code = code.trim().to_ascii_lowercase();
-    LANGUAGES.iter().find(|(_, one, b, t)| *one == code || *b == code || *t == code).map(|(name, ..)| *name)
+    LANGUAGES.iter().find(|(_, one, b, t)| *one == code || *b == code || *t == code)
+}
+
+/// The one code a language is listed by, of those it has: ISO 639-2's
+/// bibliographic, as files' own tracks mostly have it; one that isn't in
+/// the list, as it is.
+pub(crate) fn code_of(code: &str) -> String {
+    language(code).map_or_else(|| code.to_owned(), |(_, _, b, _)| (*b).to_owned())
+}
+
+/// Every code of the language `code` is one of, in lower case.
+pub(crate) fn codes_of(code: &str) -> Vec<String> {
+    match language(code) {
+        Some((_, one, b, t)) => [one, b, t].into_iter().map(|c| (*c).to_owned()).collect(),
+        None => vec![code.trim().to_lowercase()],
+    }
 }
 
 /// A language as Jellyfin's `CultureDto` has it.

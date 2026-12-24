@@ -27,7 +27,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use catalog::PeopleData;
+use catalog::{Having, PeopleData};
 use i18n::Text;
 use live::recordings::{Asker, ProgramMark, RecordingState, RecordingView, RuleKind};
 use live::tuning::{Delivery, EndReason, Ending, Gone, Plays, Report, TuneError, Tuning, Viewer, Watch};
@@ -753,6 +753,30 @@ pub(crate) fn status(state: RecordingState, moved: bool) -> &'static str {
 /// The id of a rule's series timer: a series' or its new episodes'.
 pub(crate) fn series_timer(rule: Option<(Uuid, RuleKind)>) -> Option<String> {
     rule.filter(|(_, kind)| matches!(kind, RuleKind::Series | RuleKind::New)).map(|(id, _)| hex(id))
+}
+
+impl LiveItem {
+    /// Whether it meets what `/Items` asks of what it names by `Ids`, by
+    /// what its item says: a channel is of no kind, has no season, age
+    /// rating or date, and no picture but its logo. What only titles have
+    /// is asked before ([`crate::items`]).
+    pub(crate) fn meets(&self, q: &Q, having: &Having) -> bool {
+        let flags = [
+            ("IsMovie", self.is_movie),
+            ("IsSeries", self.is_series),
+            ("IsNews", self.is_news),
+            ("IsKids", self.is_kids),
+            ("IsSports", self.is_sports),
+        ];
+        let pictured = |kind: &String| kind == "poster" && self.image_tags.contains_key("Primary");
+        let except = q.list("ExcludeItemIds");
+        flags.iter().all(|(name, is)| q.flag(name).is_none_or(|asked| is.unwrap_or(false) == asked))
+            && having.rated.is_none_or(|rated| self.official_rating.is_some() == rated)
+            && having.season.is_none_or(|season| self.parent_index_number == Some(season))
+            && having.to_come.is_none()
+            && (having.pictures.is_empty() || having.pictures.iter().any(pictured))
+            && !except.iter().filter_map(|id| parse(id)).any(|id| hex(id) == self.id)
+    }
 }
 
 fn program_item(jellyfin: &Jellyfin, program: &AppProgram, extras: &Extras) -> LiveItem {

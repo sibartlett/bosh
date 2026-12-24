@@ -22,10 +22,13 @@ use crate::{Access, Catalog, CatalogError};
 
 /// The most works one query answers with.
 pub const QUERIED_AT_MOST: u32 = 100_000;
+/// The most further sorts a query takes ([`WorksQuery::then`]).
+pub const THEN_AT_MOST: usize = 3;
 /// The most works like a work.
 pub const LIKE_AT_MOST: u32 = 60;
 
-/// What works are sorted by. Ties go by sort title, then id.
+/// What works are sorted by. Ties go by a query's further sorts
+/// ([`WorksQuery::then`]), then sort title, then id.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum WorksSort {
     /// By sort title; an episode, by its show's, then its place in it.
@@ -42,11 +45,14 @@ pub enum WorksSort {
     CriticRating,
     /// Its longest copy's length, else its expected runtime.
     Runtime,
-    /// How many times the profile watched it (a show, its episodes).
+    /// How many times the profile watched it (a show or a season, its
+    /// episodes).
     TimesWatched,
-    /// When the profile last watched or played it (a show, any episode).
+    /// When the profile last watched or played it (a show or a season, any
+    /// episode).
     LastPlayed,
-    /// Watched first, ascending: those not watched.
+    /// Watched first, ascending: those not watched (a show or a season,
+    /// until every episode here is).
     Watched,
     /// Its age rating's age, unrated first.
     AgeRating,
@@ -181,8 +187,7 @@ pub struct WorksAfter {
 /// an empty list keeps everything.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WorksQuery {
-    /// `movie`, `show`, `season` and `episode`; others are left out. A
-    /// season's watch state isn't sorted by.
+    /// `movie`, `show`, `season` and `episode`; others are left out.
     pub kinds: Vec<String>,
     /// Only works in these libraries; `None` for every one seen.
     pub libraries: Option<Vec<Uuid>>,
@@ -200,7 +205,8 @@ pub struct WorksQuery {
     /// Age ratings as written (`PG-13`): an episode's own, else its show's.
     pub ratings: Vec<String>,
     /// Languages of its tracks, as probes write them (`eng`), in a copy in
-    /// a library seen: a show's, any episode's.
+    /// a library seen: a show's, any episode's. Of its subtitle files too,
+    /// as their names give them (`en`, or `pt` for `pt-BR`).
     pub audio_languages: Vec<String>,
     pub subtitle_languages: Vec<String>,
     /// By sort title, in lower case: starting with, before, and from.
@@ -223,6 +229,10 @@ pub struct WorksQuery {
     pub profile: Option<Uuid>,
     pub sort: WorksSort,
     pub descending: bool,
+    /// What those alike by `sort` are sorted by, in turn, each with whether
+    /// it's descending: the first [`THEN_AT_MOST`] of them, never
+    /// [`WorksSort::Random`]. Not with `after`, whose place has one key.
+    pub then: Vec<(WorksSort, bool)>,
     pub offset: u32,
     /// At most this many; [`QUERIED_AT_MOST`] at most.
     pub limit: u32,
@@ -315,6 +325,10 @@ impl Catalog {
     /// [`WorksSort::Random`], all of them (up to [`QUERIED_AT_MOST`]) by
     /// id, for the caller to shuffle.
     pub async fn query_works(&self, access: &Access, query: &WorksQuery) -> Result<QueriedPage, CatalogError> {
+        // Kept to none, as an emptied rule's is: nothing need be read.
+        if query.only.as_ref().is_some_and(Vec::is_empty) {
+            return Ok(QueriedPage::default());
+        }
         let kinds = serde_json::Value::from(query.kinds.clone()).to_string();
         let scope = query.libraries.as_deref().map(ids_json);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
@@ -344,6 +358,12 @@ impl Catalog {
         let random = query.sort == WorksSort::Random;
         let sort = query.sort.code();
         let descending = query.descending;
+        let mut then: Vec<(&str, bool)> = query.then.iter().take(THEN_AT_MOST).map(|(s, d)| (s.code(), *d)).collect();
+        // Movies and shows alike are by name last anyway.
+        if !query.kinds.iter().any(|k| matches!(k.as_str(), "season" | "episode")) {
+            then.pop_if(|last| *last == (WorksSort::Name.code(), false));
+        }
+        let then = (!then.is_empty()).then(|| serde_json::json!(then).to_string());
         // A show's episodes aired by today, for its watch state.
         let today = self.context.today();
         let (offset, limit) = if random {
@@ -359,10 +379,17 @@ impl Catalog {
         let at_most = query.at_most.map(i64::from);
         let run = |offset: i64, limit: i64, after_kind: Option<&'static str>| {
             sqlx::query!(
-                r#"WITH watch_shows AS MATERIALIZED (
+                r#"WITH sorts AS MATERIALIZED (
+                 -- What it's sorted by, in turn.
+                 SELECT 0 AS n, ?19 AS sort, ?20 AS descending
+                 UNION ALL SELECT key + 1, json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?34)),
+watched_by AS MATERIALIZED (
+                 -- A row when any of them is by watching.
+                 SELECT 1 FROM sorts WHERE sort IN ('times', 'played_at', 'watched') AND ?18 IS NOT NULL LIMIT 1),
+watch_shows AS MATERIALIZED (
                  -- The shows a watch sort reads, in the libraries asked for.
-                 SELECT sh.id FROM works sh
-                 WHERE sh.kind = 'show' AND ?19 IN ('times', 'played_at', 'watched') AND ?18 IS NOT NULL
+                 SELECT sh.id FROM watched_by CROSS JOIN works sh
+                 WHERE sh.kind = 'show'
                    AND 'show' IN (SELECT value FROM json_each(?1))
                    AND (?25 IS NULL OR sh.id IN (SELECT unhex(value) FROM json_each(?25)))
                    AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = sh.id
@@ -421,13 +448,34 @@ watch AS MATERIALIZED (
     UNION ALL
     SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
            last_played FROM watch_live WHERE episodes > 0),
+season_watch AS MATERIALIZED (
+                 -- Each season's, by its episodes here that are seen (a double file's by its first).
+                 SELECT w.parent_id AS season_id, SUM(IFNULL(st.times_watched, 0)) AS times_watched,
+                        NULLIF(MAX(max(IFNULL(st.last_watched, 0),
+                                       IFNULL((SELECT MAX(pr.updated) FROM progress pr
+                                               WHERE pr.profile_id = +?18 AND pr.work_id = w.id), 0))), 0) AS played_at,
+                        MIN(IFNULL(st.watched, 0)) AS watched
+                 FROM watched_by CROSS JOIN works n
+                 CROSS JOIN works w ON w.parent_id = n.id AND w.kind = 'episode'
+                 LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = +?18
+                 WHERE n.kind = 'season' AND 'season' IN (SELECT value FROM json_each(?1))
+                   AND (?25 IS NULL OR n.id IN (SELECT unhex(value) FROM json_each(?25)))
+                   AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
+                   AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
+                               AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
+                   AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+                 GROUP BY w.parent_id),
                  found AS MATERIALIZED (
-                 SELECT w.id, w.kind, w.title, w.sort_title, w.year,
-                          (SELECT v.library_id FROM library_works v WHERE v.work_id = w.id
-                             AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
-                             AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))
-                           ORDER BY v.library_id LIMIT 1) AS library,
-                          CASE ?19
+                 -- A row for each sort.
+                 SELECT s.n, w.id, w.kind, w.title, w.sort_title, w.year,
+                          CASE s.sort
                        WHEN 'name' THEN CASE WHEN w.kind = 'episode' THEN (
                            -- An episode by its show, then its place in the show's run, specials after.
                            SELECT lower(r.sort_title) || char(0) || hex(r.id) || char(0)
@@ -452,14 +500,19 @@ watch AS MATERIALIZED (
                                                                    JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
                                                                    AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?3))))),
                                                     w.runtime)
-                       -- A show's by its watch state (catalog.md#a-shows-watch-state); others, their own.
+                       -- A show's by its watch state (catalog.md#a-shows-watch-state), a season's by its episodes';
+                       -- others, their own.
                        WHEN 'times' THEN CASE WHEN w.kind = 'show'
                          THEN IFNULL((SELECT ws.times_watched FROM watch ws WHERE ws.show_id = w.id), 0)
+                         WHEN w.kind = 'season'
+                         THEN IFNULL((SELECT sw.times_watched FROM season_watch sw WHERE sw.season_id = w.id), 0)
                          ELSE (SELECT IFNULL(SUM(st.times_watched), 0) FROM work_states st
                                WHERE st.profile_id = +?18 AND st.work_id = w.id) END
                        WHEN 'played_at' THEN CASE WHEN w.kind = 'show'
                          THEN (SELECT NULLIF(max(IFNULL(ws.last_watched, 0), IFNULL(ws.last_played, 0)), 0)
                                FROM watch ws WHERE ws.show_id = w.id)
+                         WHEN w.kind = 'season'
+                         THEN (SELECT sw.played_at FROM season_watch sw WHERE sw.season_id = w.id)
                          ELSE NULLIF(max((SELECT IFNULL(MAX(st.last_watched), 0) FROM work_states st
                                           WHERE st.profile_id = +?18 AND st.work_id = w.id),
                                          (SELECT IFNULL(MAX(pr.updated), 0) FROM progress pr
@@ -467,10 +520,12 @@ watch AS MATERIALIZED (
                        WHEN 'watched' THEN CASE WHEN w.kind = 'show'
                          THEN IFNULL((SELECT ws.files > 0 AND ws.files_watched >= ws.files FROM watch ws
                                       WHERE ws.show_id = w.id), 0)
+                         WHEN w.kind = 'season'
+                         THEN IFNULL((SELECT sw.watched FROM season_watch sw WHERE sw.season_id = w.id), 0)
                          ELSE (SELECT IFNULL(MAX(st.watched), 0) FROM work_states st
                                WHERE st.profile_id = +?18 AND st.work_id = w.id) END
                        WHEN 'age' THEN COALESCE(w.min_age, -1)
-                       WHEN 'rating_age' THEN COALESCE(w.min_age, CASE WHEN ?20 = 1 THEN -1 ELSE 1000 END)
+                       WHEN 'rating_age' THEN COALESCE(w.min_age, CASE WHEN s.descending THEN -1 ELSE 1000 END)
                        WHEN 'studio' THEN (SELECT MIN(t.value) FROM work_tags t WHERE t.work_id IN (w.id, w.root_id)
                                            AND t.kind = 'studio')
                        WHEN 'folders' THEN w.kind IN ('show', 'season')
@@ -480,7 +535,7 @@ watch AS MATERIALIZED (
                          ELSE (SELECT s."index" FROM works s WHERE s.id = w.parent_id) * 1000000
                               + IFNULL(w."index", 0) END
                      END AS sort_key
-                   FROM works w
+                   FROM works w CROSS JOIN sorts s
                    WHERE w.kind IN (SELECT value FROM json_each(?1)) AND w.kind IN ('movie', 'show', 'season', 'episode')
                      -- An episode with a copy of its own: a double file's second is its first's.
                      AND (?33 OR w.kind <> 'episode' OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
@@ -556,17 +611,34 @@ watch AS MATERIALIZED (
                      AND (?12 IS NULL
                           OR EXISTS (SELECT 1 FROM visible_copies c JOIN copy_parts p ON p.copy_id = c.id
                                      JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-                                     JOIN file_tracks ft ON ft.file_id = f.id
-                                     WHERE c.work_id = w.id AND ft.kind = 'subtitle'
-                                       AND lower(ft.language) IN (SELECT value FROM json_each(?12))
+                                     WHERE c.work_id = w.id
+                                       AND (EXISTS (SELECT 1 FROM file_tracks ft WHERE ft.file_id = f.id
+                                                    AND ft.kind = 'subtitle'
+                                                    AND lower(ft.language) IN (SELECT value FROM json_each(?12)))
+                                            -- A file beside it, whatever its region: `pt-BR` is `pt`.
+                                            OR EXISTS (
+                                                SELECT 1 FROM json_each(f.sidecars) b
+                                                WHERE json_extract(b.value, '$.kind') = 'subtitle'
+                                                  AND lower(substr(json_extract(b.value, '$.language'), 1,
+                                                                   instr(json_extract(b.value, '$.language') || '-', '-') - 1))
+                                                      IN (SELECT value FROM json_each(?12))))
                                        AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                                        AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                           OR (w.kind = 'show' AND EXISTS (
                                      SELECT 1 FROM works cw JOIN visible_copies c ON c.work_id = cw.id
                                      JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
-                                     JOIN locations l ON l.id = f.location_id JOIN file_tracks ft ON ft.file_id = f.id
-                                     WHERE cw.root_id = w.id AND cw.kind = 'episode' AND ft.kind = 'subtitle'
-                                       AND lower(ft.language) IN (SELECT value FROM json_each(?12))
+                                     JOIN locations l ON l.id = f.location_id
+                                     WHERE cw.root_id = w.id AND cw.kind = 'episode'
+                                       AND (EXISTS (SELECT 1 FROM file_tracks ft WHERE ft.file_id = f.id
+                                                    AND ft.kind = 'subtitle'
+                                                    AND lower(ft.language) IN (SELECT value FROM json_each(?12)))
+                                            -- A file beside it, whatever its region: `pt-BR` is `pt`.
+                                            OR EXISTS (
+                                                SELECT 1 FROM json_each(f.sidecars) b
+                                                WHERE json_extract(b.value, '$.kind') = 'subtitle'
+                                                  AND lower(substr(json_extract(b.value, '$.language'), 1,
+                                                                   instr(json_extract(b.value, '$.language') || '-', '-') - 1))
+                                                      IN (SELECT value FROM json_each(?12))))
                                        AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
     EXISTS (SELECT 1 FROM works w WHERE w.id = cw.id
     AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
@@ -606,17 +678,26 @@ watch AS MATERIALIZED (
                                      OR x.id IN (SELECT sn.id FROM search_words f JOIN search_names sn
                                                  ON sn.rowid = f.rowid
                                                  WHERE search_words MATCH ?23 AND sn.kind = 'work')))))
-                   ), ranked AS (
-                 SELECT found.*, COUNT(*) OVER () AS total,
-                        ROW_NUMBER() OVER (ORDER BY CASE WHEN ?20 = 0 THEN sort_key END ASC,
-                                                    CASE WHEN ?20 = 1 THEN sort_key END DESC,
-                                                    CASE WHEN ?19 = 'random' THEN id END, sort_title, id) AS n
-                 FROM found
-               )
-               SELECT id AS "id!: Uuid", kind AS "kind!: String", title AS "title!: String",
-                      sort_title AS "sort_title!: String", year AS "year?: i64", library AS "library?: Uuid",
-                      sort_key AS "key!: SortKey", MIN(total, IFNULL(?27, total)) AS "total!: i64"
-               FROM ranked
+                   ), then_by AS MATERIALIZED (
+                 -- Each work's place by the sorts after the first, those alike sharing one.
+                 SELECT id, RANK() OVER (ORDER BY up_1, down_1 DESC, up_2, down_2 DESC, up_3, down_3 DESC) AS place
+                 FROM (SELECT id, MAX(CASE WHEN n = 1 AND NOT descending THEN sort_key END) AS up_1,
+                              MAX(CASE WHEN n = 1 AND descending THEN sort_key END) AS down_1,
+                              MAX(CASE WHEN n = 2 AND NOT descending THEN sort_key END) AS up_2,
+                              MAX(CASE WHEN n = 2 AND descending THEN sort_key END) AS down_2,
+                              MAX(CASE WHEN n = 3 AND NOT descending THEN sort_key END) AS up_3,
+                              MAX(CASE WHEN n = 3 AND descending THEN sort_key END) AS down_3
+                       FROM found JOIN sorts USING (n) WHERE n > 0 GROUP BY id)
+               ), ranked AS (
+                 SELECT f.id, f.kind, f.title, f.sort_title, f.year, f.sort_key, COUNT(*) OVER () AS total,
+                        ROW_NUMBER() OVER (ORDER BY CASE WHEN ?20 = 0 THEN f.sort_key END ASC,
+                                                    CASE WHEN ?20 = 1 THEN f.sort_key END DESC,
+                                                    CASE WHEN ?19 = 'random' THEN f.id END, a.place,
+                                                    f.sort_title, f.id) AS n
+                 FROM found f LEFT JOIN then_by a ON a.id = f.id
+                 WHERE f.n = 0
+               ), page AS MATERIALIZED (
+               SELECT *, MIN(total, IFNULL(?27, total)) AS counted FROM ranked
                WHERE (?27 IS NULL OR n <= ?27)
                  -- After a page's place, in the order asked: no key (NULL) first ascending, last descending.
                  AND (?26 IS NULL OR CASE WHEN ?20 = 0 THEN
@@ -631,7 +712,16 @@ watch AS MATERIALIZED (
                                  AND (sort_title, id) > (?31, ?32)) END
                       END)
                ORDER BY n
-               LIMIT +?21 OFFSET ?22"#,
+               LIMIT +?21 OFFSET ?22)
+               SELECT id AS "id!: Uuid", kind AS "kind!: String", title AS "title!: String",
+                      sort_title AS "sort_title!: String", year AS "year?: i64",
+                      -- Read for the page alone.
+                      (SELECT v.library_id FROM library_works v WHERE v.work_id = page.id
+                         AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
+                         AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+                       ORDER BY v.library_id LIMIT 1) AS "library?: Uuid",
+                      sort_key AS "key!: SortKey", counted AS "total!: i64"
+               FROM page ORDER BY n"#,
                 kinds,
                 scope,
                 libraries,
@@ -664,7 +754,8 @@ watch AS MATERIALIZED (
                 after_text,
                 after_title,
                 after_id,
-                query.without_copies
+                query.without_copies,
+                then
             )
             .fetch_all(self.db.read())
         };
@@ -690,10 +781,11 @@ watch AS MATERIALIZED (
         Ok(QueriedPage { items, total })
     }
 
-    /// The genres, labels, years, age ratings and track languages of the
-    /// works of `kinds` in `libraries` (every one seen for `None`) that
-    /// `access` sees, each by name; an episode's genres and labels are its
-    /// show's.
+    /// The genres, labels, years, age ratings and languages of the works of
+    /// `kinds` in `libraries` (every one seen for `None`) that `access`
+    /// sees, each by name; an episode's genres and labels are its show's.
+    /// The languages are their tracks' as probes write them (`eng`), and
+    /// their subtitle files' as their names give them (`en`).
     pub async fn query_filters(
         &self,
         access: &Access,
@@ -723,24 +815,20 @@ watch AS MATERIALIZED (
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               )
-               SELECT DISTINCT t.kind AS "what!: String", t.value AS "value!: String" FROM found
-               JOIN work_tags t ON t.work_id IN (found.id, found.root_id) AND t.kind IN ('genre', 'label')
-               UNION SELECT 'year', CAST(year AS TEXT) FROM found WHERE year IS NOT NULL
-               UNION SELECT 'rating', rating FROM found WHERE rating IS NOT NULL
-               UNION SELECT ft.kind, lower(ft.language) FROM found
-               JOIN visible_copies c ON c.work_id = found.id JOIN copy_parts p ON p.copy_id = c.id
-               JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-               JOIN file_tracks ft ON ft.file_id = f.id
-               WHERE ft.kind IN ('audio', 'subtitle') AND ft.language IS NOT NULL AND ft.language <> ''
-                 AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
-                 AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))
-               UNION SELECT ft.kind, lower(ft.language) FROM found
-               JOIN works cw ON cw.root_id = found.id AND cw.kind = 'episode' AND found.kind = 'show'
-               JOIN visible_copies c ON c.work_id = cw.id JOIN copy_parts p ON p.copy_id = c.id
-               JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-               JOIN file_tracks ft ON ft.file_id = f.id
-               WHERE ft.kind IN ('audio', 'subtitle') AND ft.language IS NOT NULL AND ft.language <> ''
+               ),
+               -- The files of their copies seen; a show's, its episodes'.
+               held AS MATERIALIZED (
+                 SELECT f.id FROM found
+                 JOIN visible_copies c ON c.work_id = found.id JOIN copy_parts p ON p.copy_id = c.id
+                 JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
+                 WHERE (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
+                   AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+                 UNION SELECT f.id FROM found
+                 JOIN works cw ON cw.root_id = found.id AND cw.kind = 'episode' AND found.kind = 'show'
+                 JOIN visible_copies c ON c.work_id = cw.id JOIN copy_parts p ON p.copy_id = c.id
+                 JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
+                 WHERE (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
+                   AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))
                  AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
     EXISTS (SELECT 1 FROM works w WHERE w.id = cw.id
     AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
@@ -751,8 +839,18 @@ watch AS MATERIALIZED (
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
-                 AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
-                 AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+               )
+               SELECT DISTINCT t.kind AS "what!: String", t.value AS "value!: String" FROM found
+               JOIN work_tags t ON t.work_id IN (found.id, found.root_id) AND t.kind IN ('genre', 'label')
+               UNION SELECT 'year', CAST(year AS TEXT) FROM found WHERE year IS NOT NULL
+               UNION SELECT 'rating', rating FROM found WHERE rating IS NOT NULL
+               UNION SELECT ft.kind, lower(ft.language) FROM held JOIN file_tracks ft ON ft.file_id = held.id
+               WHERE ft.kind IN ('audio', 'subtitle') AND ft.language IS NOT NULL AND ft.language <> ''
+               -- The files beside them, whatever their region: `pt-BR` is `pt`.
+               UNION SELECT 'subtitle', lower(substr(json_extract(b.value, '$.language'), 1,
+                                                     instr(json_extract(b.value, '$.language') || '-', '-') - 1))
+               FROM held JOIN files f ON f.id = held.id JOIN json_each(f.sidecars) b
+               WHERE json_extract(b.value, '$.kind') = 'subtitle' AND json_extract(b.value, '$.language') <> ''
                ORDER BY 1, 2"#,
             kinds,
             scope,
