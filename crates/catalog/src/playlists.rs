@@ -51,8 +51,7 @@ struct PlaylistRow {
 
 impl From<PlaylistRow> for Playlist {
     fn from(row: PlaylistRow) -> Self {
-        let rule = row.rule.map(|r| SmartRule::read_kept(Some(&r))).transpose();
-        let (rule, unreadable) = rule.map_or_else(|problem| (None, Some(Box::new(problem))), |rule| (rule, None));
+        let (rule, unreadable) = row.rule.map_or((None, None), |rule| SmartRule::read_kept(Some(&rule)));
         Self {
             id: row.id,
             profile: row.profile,
@@ -208,21 +207,17 @@ impl Catalog {
         rule: Option<Option<&SmartRule>>,
     ) -> Result<Option<Playlist>, CatalogError> {
         let title = title.map(clean_title).transpose()?;
+        let made_a_list = matches!(rule, Some(None));
         let Some(mut before) = self.playlist(profile, id).await? else { return Ok(None) };
-        let (mut tx, kept) = loop {
+        let (mut tx, mut kept) = loop {
             // Made a list, it would hold nothing, and its rule be lost.
-            if let (Some(problem), Some(None)) = (&before.unreadable, rule) {
-                return Err(CatalogError::Rule(problem.clone()));
+            if let Some(problem) = before.unreadable.take_if(|_| made_a_list) {
+                return Err(CatalogError::Rule(problem));
             }
-            let kept: Vec<Uuid> = match (&before.rule, rule) {
-                (Some(rule), Some(None)) => self
-                    .evaluate_rule(access, profile, rule, RuleScope::Everywhere, 0, ENTRIES_AT_MOST as u32)
-                    .await?
-                    .items
-                    .into_iter()
-                    .map(|w| w.id)
-                    .collect(),
-                _ => Vec::new(),
+            let kept: Vec<Uuid> = if made_a_list && before.rule.is_some() {
+                self.playlist_entries(access, &before).await?.into_iter().map(|e| e.work).collect()
+            } else {
+                Vec::new()
             };
             let tx = self.db.write().await?;
             // As it is now, with the write held: what it found is found
@@ -230,11 +225,11 @@ impl Catalog {
             let Some(now) = self.playlist(profile, id).await? else { return Ok(None) };
             let same = (&now.rule, &now.unreadable) == (&before.rule, &before.unreadable);
             before = now;
-            if same || !matches!(rule, Some(None)) {
+            if same || !made_a_list {
                 break (tx, kept);
             }
         };
-        if title.is_none() && matches!(rule, Some(None)) && before.rule.is_none() {
+        if title.is_none() && made_a_list && before.rule.is_none() {
             return Ok(Some(before));
         }
         let now = self.context.now_ms();
@@ -250,7 +245,8 @@ impl Catalog {
             Some(None) if before.rule.is_some() => {
                 sqlx::query!("UPDATE playlists SET rule = NULL WHERE id = ?1", id).execute(&mut *tx).await?;
                 // A title gone since it was found is left out.
-                let kept = still_there(&mut tx, &kept).await?;
+                let there = self.sees_all(access, &kept).await?;
+                kept.retain(|w| there.contains(w));
                 append(&mut tx, &self.context, id, &kept).await?;
             }
             _ => {}
@@ -608,20 +604,6 @@ impl Catalog {
         }
         Ok(works.to_vec())
     }
-}
-
-/// Those of `works` that still have a record, in the order given.
-async fn still_there(tx: &mut Tx, works: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
-    let ids = crate::ids_json(works);
-    let there: HashSet<Uuid> = sqlx::query_scalar!(
-        r#"SELECT id AS "id!: Uuid" FROM works WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
-        ids
-    )
-    .fetch_all(&mut **tx)
-    .await?
-    .into_iter()
-    .collect();
-    Ok(works.iter().copied().filter(|w| there.contains(w)).collect())
 }
 
 /// Names `profile`'s playlist `title`, unless another of its has that name.

@@ -333,11 +333,14 @@ impl SmartRule {
         Ok(Self { kind: kind.to_owned(), matching, sort, descending, limit })
     }
 
-    /// A smart collection's or playlist's rule from what's kept of it. One
-    /// this version can't read (a newer version's, say) is a problem, not
-    /// no rule: what it's the rule of is still smart.
-    pub(crate) fn read_kept(kept: Option<&str>) -> Result<Self, RuleProblem> {
-        Self::parse(&kept.and_then(|k| serde_json::from_str(k).ok()).unwrap_or(Value::Null))
+    /// A smart collection's or playlist's rule from what's kept of it, or
+    /// why this version can't read it (a newer one wrote it, say): what
+    /// it's the rule of is still smart.
+    pub(crate) fn read_kept(kept: Option<&str>) -> (Option<Self>, Option<Box<RuleProblem>>) {
+        match Self::parse(&kept.and_then(|k| serde_json::from_str(k).ok()).unwrap_or(Value::Null)) {
+            Ok(rule) => (Some(rule), None),
+            Err(problem) => (None, Some(Box::new(problem))),
+        }
     }
 
     /// The rule as it's kept: its JSON, with its version.

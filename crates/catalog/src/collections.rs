@@ -398,8 +398,10 @@ struct CollectionRow {
 impl From<CollectionRow> for Collection {
     fn from(row: CollectionRow) -> Self {
         let kind = CollectionKind::read(&row.kind);
-        let rule = (kind == CollectionKind::Smart).then(|| SmartRule::read_kept(row.rule.as_deref())).transpose();
-        let (rule, unreadable) = rule.map_or_else(|problem| (None, Some(Box::new(problem))), |rule| (rule, None));
+        let (rule, unreadable) = match kind {
+            CollectionKind::Smart => SmartRule::read_kept(row.rule.as_deref()),
+            CollectionKind::Manual => (None, None),
+        };
         Self {
             id: row.id,
             library: row.library_id,
@@ -800,18 +802,19 @@ impl Catalog {
             return Err(invalid("sort", "catalog.collections.noSuchSort"));
         }
         let (by, access) = change.by.unwrap_or_default();
+        let made_manual = matches!(change.rule, Some(None));
         let Some(mut before) = self.collection(id).await? else { return Ok(None) };
         let (mut tx, mut kept) = loop {
             // Made manual, it would hold nothing, and its rule be lost.
-            if let (Some(problem), Some(None)) = (&before.unreadable, &change.rule) {
-                return Err(CatalogError::Rule(problem.clone()));
+            if let Some(problem) = before.unreadable.take_if(|_| made_manual) {
+                return Err(CatalogError::Rule(problem));
             }
             // What a smart one found, for one made manual: as the profile
             // making it so sees it (its own data, for a rule about the
             // person looking), and refused if it's more than a collection
             // holds.
-            let kept: Vec<Uuid> = match (&before.rule, &change.rule) {
-                (Some(rule), Some(None)) => {
+            let kept: Vec<Uuid> = match &before.rule {
+                Some(rule) if made_manual => {
                     let at_most = u32::try_from(CHANGED_AT_MOST).unwrap_or(u32::MAX);
                     let scope = RuleScope::Library(before.library);
                     // Kept in the order it was shown in.
@@ -831,7 +834,7 @@ impl Catalog {
             let Some(now) = self.collection(id).await? else { return Ok(None) };
             let same = (now.kind, &now.rule, &now.sort) == (before.kind, &before.rule, &before.sort);
             before = now;
-            if same || !matches!(change.rule, Some(None)) {
+            if same || !made_manual {
                 break (tx, kept);
             }
         };
@@ -904,7 +907,7 @@ impl Catalog {
                 // A title that left the library since it was found is left out.
                 let there = in_library(&mut tx, before.library, &kept).await?;
                 kept.retain(|w| there.contains(w));
-                add_works(&mut tx, id, before.library, &kept).await?;
+                insert_works(&mut tx, id, &kept).await?;
             }
             _ => {}
         }
@@ -1633,6 +1636,11 @@ async fn add_works(tx: &mut Tx, id: Uuid, library: Uuid, works: &[Uuid]) -> Resu
     if works.iter().any(|w| !there.contains(w)) {
         return Err(invalid("works", "catalog.collections.notInLibrary"));
     }
+    insert_works(tx, id, works).await
+}
+
+/// [`add_works`], for works already checked.
+async fn insert_works(tx: &mut Tx, id: Uuid, works: &[Uuid]) -> Result<usize, CatalogError> {
     let mut last = sqlx::query_scalar!(
         r#"SELECT CAST(IFNULL(MAX(position), 0) AS REAL) AS "p!: f64" FROM collection_works WHERE collection_id = ?1"#,
         id

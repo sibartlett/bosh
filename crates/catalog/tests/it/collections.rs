@@ -801,11 +801,7 @@ async fn collections_listed_together_are_shown_as_each_would_be_alone() {
 #[tokio::test]
 async fn a_smart_collection_made_manual_keeps_what_its_rule_finds_then() {
     let (f, [inception, heat, up, _]) = movies().await;
-    let genre = |op: &str| {
-        json!({ "version": 1, "kind": "movie",
-                "match": { "all": [ { "field": "genre", "op": op, "values": ["Family"] } ] } })
-    };
-    let rule = Some(SmartRule::parse(&genre("is")).unwrap());
+    let rule = Some(SmartRule::parse(&family("is")).unwrap());
     let made = f.catalog.add_collection(NewCollection { rule, ..manual("Family") }).await.unwrap();
     let all = Access::everything();
     let holds = async |collection: &Collection| {
@@ -816,7 +812,7 @@ async fn a_smart_collection_made_manual_keeps_what_its_rule_finds_then() {
     let mut other = f.db.write().await.unwrap();
     sqlx::query("UPDATE collections SET rule = ?2 WHERE id = ?1")
         .bind(made.id)
-        .bind(genre("is_not").to_string())
+        .bind(family("is_not").to_string())
         .execute(&mut *other)
         .await
         .unwrap();
@@ -825,6 +821,12 @@ async fn a_smart_collection_made_manual_keeps_what_its_rule_finds_then() {
     let kept = kept.unwrap().unwrap();
     assert_eq!((kept.kind, kept.sort.as_str()), (CollectionKind::Manual, "title"));
     assert_eq!(holds(&kept).await, [heat, inception]);
+}
+
+/// A rule of the movies whose genre `op` Family.
+fn family(op: &str) -> serde_json::Value {
+    json!({ "version": 1, "kind": "movie",
+            "match": { "all": [ { "field": "genre", "op": op, "values": ["Family"] } ] } })
 }
 
 /// A smart collection made manual, as `PROFILE` with no limits asks it.
@@ -837,18 +839,14 @@ fn made_manual() -> CollectionChange {
 #[tokio::test]
 async fn a_smart_playlist_made_a_list_keeps_what_its_rule_finds_then() {
     let (f, [inception, heat, up, paddington]) = movies().await;
-    let genre = |op: &str| {
-        json!({ "version": 1, "kind": "movie",
-                "match": { "all": [ { "field": "genre", "op": op, "values": ["Family"] } ] } })
-    };
-    let rule = SmartRule::parse(&genre("is")).unwrap();
+    let rule = SmartRule::parse(&family("is")).unwrap();
     let all = Access::everything();
     let made = f.catalog.add_playlist(&all, PROFILE, "Family", Some(&rule), &[]).await.unwrap();
     assert_eq!(f.playlist_works(made.id).await, [paddington, up]);
     let mut other = f.db.write().await.unwrap();
     sqlx::query("UPDATE playlists SET rule = ?2 WHERE id = ?1")
         .bind(made.id)
-        .bind(genre("is_not").to_string())
+        .bind(family("is_not").to_string())
         .execute(&mut *other)
         .await
         .unwrap();
@@ -870,9 +868,7 @@ async fn a_smart_playlist_made_a_list_keeps_what_its_rule_finds_then() {
 #[tokio::test]
 async fn a_smart_playlist_made_a_list_twice_at_once_holds_its_titles_once() {
     let (f, [_, _, up, paddington]) = movies().await;
-    let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "match": { "all": [
-        { "field": "genre", "op": "is", "values": ["Family"] } ] } }))
-    .unwrap();
+    let rule = SmartRule::parse(&family("is")).unwrap();
     let all = Access::everything();
     let made = f.catalog.add_playlist(&all, PROFILE, "Family", Some(&rule), &[]).await.unwrap();
     let ask = || f.catalog.change_playlist(&all, PROFILE, made.id, None, Some(None));
