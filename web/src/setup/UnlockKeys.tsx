@@ -15,7 +15,7 @@ import { Door, Lede, Panel, Title } from "../signin/Door";
 import { setupQuery } from "../signin/session";
 import { Button, Field, Notice, Problem, Skeleton, useUntil, WindowTitle } from "../ui";
 import { codeProblem, formatCode, refusal, type Refused } from "./FirstAccount";
-import { Going, WithoutKeys } from "./RestoreAtStart";
+import { Going, WithoutKeys, withoutClass } from "./RestoreAtStart";
 
 const keysQuery = {
   queryKey: ["setup", "keys"],
@@ -203,7 +203,7 @@ function Ask(props: {
           </Button>
           <button
             type="button"
-            className="cursor-pointer py-2 text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent max-wide:w-full max-wide:text-center"
+            className={withoutClass}
             aria-disabled={locked || undefined}
             onClick={() => {
               if (locked) return;

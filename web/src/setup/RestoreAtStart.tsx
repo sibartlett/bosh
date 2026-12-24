@@ -29,6 +29,10 @@ import { codeProblem, formatCode, refusal, type Refused } from "./FirstAccount";
 
 type Stage = "start" | "check" | "nokeys" | "going";
 
+/** Going on without the keys, beside the form's button: 44px to a finger, its padding let out of the line so nothing moves. */
+export const withoutClass =
+  "cursor-pointer py-2 text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent max-wide:w-full max-wide:text-center pointer-coarse:-my-[5px] pointer-coarse:py-[calc(--spacing(2)+5px)]";
+
 export function RestoreAtStart() {
   const { t } = useTranslation("setup");
   const [stage, setStage] = useState<Stage>("start");
@@ -327,11 +331,7 @@ function Check(props: {
             {name ? t("restore.restoreNamed", { server: name }) : t("restore.restore")}
           </Button>
           {facts.keys && (
-            <button
-              type="button"
-              className="cursor-pointer py-2 text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent max-wide:w-full max-wide:text-center"
-              onClick={props.onWithoutKeys}
-            >
+            <button type="button" className={withoutClass} onClick={props.onWithoutKeys}>
               {t("restore.noPassphrase")}
             </button>
           )}
