@@ -436,6 +436,12 @@ function ContinueRow({
       if (!at || at === document.body || at === undoButton.current) setFocusNext(work);
     });
   };
+  const { done, refused } = said;
+  // A refusal goes once it's no longer so: its work left Continue Watching since, or came back to it.
+  const listed = !!refused && items.some(({ id }) => id === refused.work);
+  const settled = !!refused && listed !== refused.listed;
+  // Where its focus goes then.
+  const onward = (listed ? refused?.work : items[0]?.id) ?? (done && "work" in done ? "" : NOTE);
   useEffect(() => {
     if (focusNext === null) return;
     setFocusNext(null);
@@ -459,7 +465,7 @@ function ContinueRow({
     // The first of the lines that says something.
     const toNote = (...lines: RefObject<HTMLElement | null>[]) =>
       lines.find((line) => line.current?.textContent)?.current?.focus({ preventScroll });
-    if (focusNext === NOTE) return toNote(refusedRef, doneRef);
+    if (focusNext === NOTE) return settled ? setFocusNext(onward) : toNote(refusedRef, doneRef);
     // Home drawn again may be a moment behind the answer. Not undone by
     // `focusNext` going back to null, which is this effect's own doing.
     setTimeout(() => {
@@ -469,17 +475,11 @@ function ContinueRow({
       else toNote(doneRef, refusedRef);
     }, 0);
   }, [focusNext]);
-  const { done, refused } = said;
-  // A refusal goes once it's no longer so: its work left Continue Watching since, or came back to it.
-  const listed = !!refused && items.some(({ id }) => id === refused.work);
-  const settled = !!refused && listed !== refused.listed;
-  const next = listed ? refused?.work : items[0]?.id;
   useEffect(() => {
     if (!settled) return;
-    if (refusedRef.current && refusedRef.current === document.activeElement)
-      setFocusNext(next ?? (undoButton.current ? "" : NOTE));
+    if (refusedRef.current && refusedRef.current === document.activeElement) setFocusNext(onward);
     setSaid((was) => ({ ...was, refused: null }));
-  }, [settled, next, setSaid]);
+  }, [settled, onward, setSaid]);
   if (items.length === 0 && !noting(said, readAt)) return null;
   const note = (
     <>
@@ -495,7 +495,7 @@ function ContinueRow({
         {done && "undone" in done && t("continue.putBack")}
       </p>
       <p ref={refusedRef} className="row-note" role="status" tabIndex={-1}>
-        {refused?.why}
+        {!settled && refused?.why}
       </p>
     </>
   );
@@ -540,13 +540,17 @@ function useFocusGone(page: RefObject<HTMLDivElement | null>) {
     gone.current = null;
     if (!was || !page.current || document.activeElement !== document.body) return;
     const cards = [...page.current.querySelectorAll<HTMLElement>(".poster-row :is(a, .resume-card)")];
-    const to =
-      cards.find((card) => !card.closest(".home-continue")) ??
-      cards[0] ??
-      page.current.querySelector<HTMLElement>(focusable);
-    // Someone who has scrolled on from it isn't brought back.
-    if (to) to.focus({ preventScroll: !was.seen });
-    else focusHomeHeading();
+    const card = cards.find((card) => !card.closest(".home-continue")) ?? cards[0];
+    // The carousel's arrows aren't it: a TV hides them, and the first is off at its start.
+    const others = [...page.current.querySelectorAll<HTMLElement>(focusable)].filter(
+      (el) => !el.closest("[data-nav-skip]"),
+    );
+    const took = (to: HTMLElement) => {
+      // Someone who has scrolled on from it isn't brought back.
+      to.focus({ preventScroll: !was.seen });
+      return document.activeElement === to;
+    };
+    if (!(card ? [card, ...others] : others).some(took)) focusHomeHeading();
   });
   return useCallback((seen: boolean) => {
     gone.current = { seen };

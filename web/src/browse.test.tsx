@@ -604,6 +604,25 @@ test.each([
   expect(at?.getAttribute("aria-label") ?? at?.textContent).toContain(expected);
 });
 
+test("as Continue Watching's last title leaves with focus on it, focus goes to the carousel's Details, not its arrows", async () => {
+  const stream = events();
+  let items = [work("w1", "Heat", 1995, { resume: { position_ms: 120_000, duration_ms: 600_000 } })];
+  const featured = [work("w2", "Tenet", 2020), work("w3", "Ronin", 1998)].map((w) => ({ work: w, library: "l1" }));
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items }], featured },
+    }),
+  });
+  start("/");
+  const card = await screen.findByRole("button", { name: /^Resume Heat/ });
+  card.focus();
+  items = [];
+  stream.send("work_changed", { work: "w1", fields: ["watched"] });
+  await vi.waitFor(() => expect(card.isConnected).toBe(false));
+  expect(document.activeElement).toBe(screen.getByRole("link", { name: "Details for Tenet" }));
+});
+
 test("Home's carousel, left alone, goes back to the newest title once newer ones push the one shown off its end", async () => {
   const stream = events();
   const [first, ...rest] = [
