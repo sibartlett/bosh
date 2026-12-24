@@ -2075,6 +2075,44 @@ async fn download_left(s: &Server, n: u8, size: &str, state: &str) -> (Uuid, Uui
     (file, download)
 }
 
+/// Has `file` be made in the turn of `whose`, who asked for the `next` download.
+async fn in_turn(s: &Server, whose: Viewer, file: Uuid, next: Uuid) {
+    let mut tx = s.db.write().await.unwrap();
+    for (query, id) in [
+        ("UPDATE download_files SET turn_of = ?1 WHERE id = ?2", file),
+        ("UPDATE downloads SET profile_id = ?1 WHERE id = ?2", next),
+    ] {
+        sqlx::query(query).bind(whose.profile).bind(id).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
+/// The next of a person whose turn it was goes on where their download takes a
+/// file made already, though nothing is converted for it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_made_already_lets_its_persons_next_go_on() {
+    // So does that of another whose turn it was, though the download isn't theirs.
+    for whose in [SAM, SAMS_KID] {
+        let s = server().await;
+        s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+        s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+        s.add_kid().await;
+        let made = s.ask_size_for(SAMS_LAPTOP, "1080p").await["id"].as_str().unwrap().to_owned();
+        s.until(&made, "ready").await;
+        let mut files = files_in(&s.conversions);
+        copy_becomes_hevc(&s).await;
+        let (file, download) = download_left(&s, 1, "original", "queued").await;
+        let (next_file, next) = download_left(&s, 2, "540p", "queued").await;
+        in_turn(&s, whose, file, next).await;
+        // Asked for one at a time, as they were: the server didn't restart since.
+        s.jobs.queue(playback::downloads::DOWNLOADS, &file.to_string(), jobs::Class::Upkeep, false).await.unwrap();
+        s.until(&download.to_string(), "ready").await;
+        files.extend(made_of(next_file));
+        files.sort();
+        s.holds(&files).await;
+    }
+}
+
 /// The files made of `file`, whole, with its subtitles.
 fn made_of(file: Uuid) -> [String; 2] {
     [format!("{}.3.vtt", file.simple()), format!("{}.mp4", file.simple())]
@@ -2136,14 +2174,7 @@ async fn a_download_that_cannot_be_read_lets_the_next_of_whose_turn_it_was_go_on
     s.fake.wrong.lock().unwrap().push(Wrong::SubtitlesCut);
     let (cut_file, _) = download_left(&s, 1, "720p", "queued").await;
     let (next_file, next) = download_left(&s, 2, "540p", "queued").await;
-    let mut tx = s.db.write().await.unwrap();
-    for (query, id) in [
-        ("UPDATE download_files SET turn_of = ?1 WHERE id = ?2", cut_file),
-        ("UPDATE downloads SET profile_id = ?1 WHERE id = ?2", next),
-    ] {
-        sqlx::query(query).bind(SAMS_KID.profile).bind(id).execute(&mut *tx).await.unwrap();
-    }
-    tx.commit().await.unwrap();
+    in_turn(&s, SAMS_KID, cut_file, next).await;
     s.downloads.resume().await.unwrap();
     s.holds(&made_of(next_file)).await;
 }

@@ -462,7 +462,7 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
     the only one. `count` stays the whole file's, more than `sheets` hold: a
     time with no sheet has no thumbnail, rather than the last one's. With no
     sheet at all, the answer stays `unread`.
-  - For 10 minutes, a file that couldn't be read answers `internal` without
+  - For 10 minutes, a file that couldn't be read answers `unread` without
     being read again, however often it is asked for. It is probed again for
     the next try, as its length may be wrong too.
   - The tries are counted for each file until a set of it is kept, and
@@ -514,7 +514,8 @@ its palette, DVB) next to an HLS stream.
 A file FFmpeg fails on answers `ffmpeg_failed`, or `unread` if it can't be
 read now ([Media](#media)). A track that took a pass over the whole file
 answers with its failure for 30 minutes rather than start another, or for a
-minute if the file couldn't be read. One that a read error
+minute if the file couldn't be read (a picture track, with the blocks around the
+player where its Cues give them: below). One that a read error
 [cut short](#ffmpeg-fallback) answers with what was read of it, and with
 `partial`, `X-Bosh-Complete: 1` once no more is to be had for now.
 
@@ -565,11 +566,14 @@ minute if the file couldn't be read. One that a read error
   through the Cues that fails past the blocks around the player answers
   with those while FFmpeg copies the track, until FFmpeg's copy comes past
   them; then with that copy. Where a read error cuts that copy short before
-  there, players keep the blocks around them, those at the latest seek too,
-  while the file is read again as well, and are told to ask on. Players
-  elsewhere have the copy, as do those with `rest`.
-  Requests at seeks are still answered with the blocks there while FFmpeg
-  copies, read through the Cues: those gave the blocks around the player.
+  there, players keep the blocks around them while the file is read again as
+  well, and are told to ask on. Requests at seeks are still answered with the
+  blocks there, read through the Cues, while FFmpeg copies and once its copy is
+  cut short or fails: those gave the blocks around the player. The four latest
+  such stretches are kept until the next copy comes past them, so a player that
+  asks on has each read once. One that a read error stopped is read again after
+  15 s. Players have the copy where the Cues can't be read, and are told to ask on
+  while they may be elsewhere; those with `rest` have it too.
 - Whole tracks are cached in `subtitles/`.
 
 ### Background work
@@ -2266,11 +2270,13 @@ block by block: one disk seek per subtitle instead of reading the whole file.
 - Bounded: at most 64 MiB kept, no block over 1 MiB or inflating past 10 MB,
   at most 10,000 ASS styles, a minute in all.
 - The output is byte for byte what FFmpeg's `-c:s webvtt` makes of the same
-  track, but for what an ASS script draws: from a `\p1` (or a scale above it) to a
-  `\p0`, the text is a shape's coordinates. It is left out, and so is an event
-  that says nothing beside it. As in libass, what a tag has before its first
-  backslash (`{=0\p1}`) is passed over. An ignored test checks it against FFmpeg on real
-  files whose scripts draw nothing:
+  track, but for what an ASS script draws and its notes: from a `\p1` (or a scale
+  above it) to a `\p0`, the text is a shape's coordinates, and braces with no code
+  (`{TL: a pun}`) hold a note. Both are left out, and so is an event that says
+  nothing beside them. As in libass, what a tag has before its first
+  backslash (`{=0\p1}`) is passed over, and a brace that is written out (`\{`) or
+  never closed is text. An ignored test checks it against FFmpeg on real
+  files whose scripts draw nothing and have no notes:
 
   ```
   BOSH_TEST_MKV=<file> cargo test -p bosh-transcoder cues_match_ffmpeg -- --ignored --nocapture
@@ -2305,7 +2311,7 @@ FFmpeg's passes:
 - An ASS track comes out as a script, whose tags say what is drawn, and the
   transcoder makes the WebVTT of it. A script's times are in hundredths of a
   second, and end at 10 hours: FFmpeg makes the WebVTT itself for a longer film
-  (or subtitle file), or one whose length isn't known, shapes included.
+  (or subtitle file), or one whose length isn't known, shapes and notes included.
 - Where a read error cuts a pass short, FFmpeg exits as if all were well, and only
   its log says so. What it read of text, picture and burned-in tracks isn't kept,
   nor is it when the log can't be read to its end. Players are served it for want

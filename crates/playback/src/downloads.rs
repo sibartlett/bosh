@@ -819,9 +819,7 @@ impl Downloads {
             sqlx::query_scalar!(r#"SELECT DISTINCT profile_id AS "id!: Uuid" FROM downloads WHERE state = 'queued'"#)
                 .fetch_all(self.db().read())
                 .await?;
-        for profile in profiles {
-            self.queue_next(profile).await?;
-        }
+        self.queue_next_of(profiles).await?;
         if let Some(jobs) = self.inner.jobs.get() {
             // Those under way, those holding a person's turn, and those to be
             // tried again: their jobs may have ended without them.

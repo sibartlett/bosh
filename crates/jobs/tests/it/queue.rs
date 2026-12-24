@@ -64,6 +64,9 @@ impl Handler for Scripted {
             if job.subject.starts_with("fatal") {
                 return Err(JobError::give_up("it isn't media"));
             }
+            if job.subject.starts_with("marks") {
+                job.checkpoint(b"mark").await?;
+            }
             if self.failing.lock().unwrap().contains(&job.subject) {
                 return Err(JobError::retry("the provider is down"));
             }
@@ -315,6 +318,83 @@ async fn a_better_job_stops_a_worse_one_at_its_checkpoint() {
     until("the long job went on", async || log_count(&s, "start a-long") == 2).await;
     assert_eq!(s.handler.checkpoints.lock().unwrap()["a-long"].as_deref(), Some(&b"halfway"[..]));
     running.stop().await;
+}
+
+/// Waits until the one job there is has run `runs` times, and waits.
+async fn waits_after(s: &Setup, jobs: &Jobs, runs: usize) -> jobs::JobInfo {
+    until("it ran, and waits", async || {
+        s.handler.log().iter().filter(|line| line.starts_with("start")).count() == runs
+            && jobs.list(1).await.unwrap().first().is_some_and(|j| !j.running)
+    })
+    .await;
+    jobs.list(1).await.unwrap().remove(0)
+}
+
+/// The run after its failure is the one it was queued again for: its tries
+/// aren't counted afresh once they're used up.
+#[tokio::test]
+async fn a_job_queued_again_while_it_runs_and_fails_is_tried_no_more_often() {
+    let s = setup().await;
+    s.handler.failing.lock().unwrap().push("marks".into());
+    s.handler.holding.lock().unwrap().push("marks".into());
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "marks", Class::New, false).await.unwrap();
+    until("it started", async || log_count(&s, "start marks") == 1).await;
+    jobs.queue("test.step", "marks", Class::New, false).await.unwrap();
+    s.handler.holding.lock().unwrap().clear();
+    for attempt in 1..ATTEMPTS {
+        let job = waits_after(&s, &jobs, usize::try_from(attempt).unwrap()).await;
+        assert_eq!(job.attempts, attempt);
+        let checkpoint = s.handler.checkpoints.lock().unwrap()["marks"].clone();
+        if attempt == 2 {
+            assert_eq!(checkpoint, None, "it starts again: it was queued after what it had done");
+        } else if attempt > 2 {
+            assert_eq!(checkpoint.as_deref(), Some(&b"mark"[..]));
+        }
+        s.clock.advance(jobs::retry_delay(attempt));
+        jobs.wake();
+    }
+    until("given up", async || jobs.list(1).await.unwrap().is_empty()).await;
+    assert_eq!(*s.handler.gave_up.lock().unwrap(), ["marks"]);
+    assert_eq!(log_count(&s, "start marks"), usize::try_from(ATTEMPTS).unwrap());
+    running.stop().await;
+}
+
+/// Giving way in between doesn't start a failing job's tries again; waiting for
+/// what it needs does. It waits for that meanwhile, not a failure's delay.
+#[tokio::test]
+async fn a_job_that_gives_way_between_failures_keeps_its_count_of_them() {
+    for (subject, counted) in [("yields", 1), ("waits", 0)] {
+        let s = setup().await;
+        let fails = |fails: bool| {
+            let mut failing = s.handler.failing.lock().unwrap();
+            failing.clear();
+            failing.extend(fails.then(|| subject.to_owned()));
+        };
+        fails(true);
+        let jobs = s.jobs();
+        let running = Running::start(&jobs);
+        jobs.queue("test.step", subject, Class::New, false).await.unwrap();
+        assert_eq!(waits_after(&s, &jobs, 1).await.attempts, 1);
+        assert_eq!(jobs.failing("test.step", &[subject.to_owned()]).await.unwrap(), [subject]);
+
+        fails(false);
+        s.clock.advance(jobs::retry_delay(1));
+        jobs.wake();
+        let job = waits_after(&s, &jobs, 2).await;
+        assert_eq!((job.attempts, job.last_error), (counted, None), "{subject}");
+        // It isn't waiting out a failure: it's let go when what it waits for
+        // is over.
+        assert!(jobs.failing("test.step", &[subject.to_owned()]).await.unwrap().is_empty(), "{subject}");
+        let overview = jobs.overview(9).await.unwrap();
+        assert_eq!((overview.retrying_total, overview.waiting.len()), (0, 1), "{subject}");
+        assert_eq!(jobs.of_kind("test.step", None, 9).await.unwrap().1, 1, "{subject}");
+        fails(true);
+        assert_eq!(jobs.hurry("test.step", None).await.unwrap(), 1, "{subject}");
+        assert_eq!(waits_after(&s, &jobs, 3).await.attempts, counted + 1, "{subject}");
+        running.stop().await;
+    }
 }
 
 fn log_count(s: &Setup, line: &str) -> usize {

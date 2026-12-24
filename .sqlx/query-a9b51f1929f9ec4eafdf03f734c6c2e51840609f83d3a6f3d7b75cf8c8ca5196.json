@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT count(*) AS \"n!: i64\" FROM jobs\n           WHERE running = 0 AND attempts > 0 AND not_before > ?1\n             AND kind NOT IN (SELECT kind FROM job_kinds_paused)",
+  "query": "SELECT count(*) AS \"n!: i64\" FROM jobs\n           WHERE running = 0 AND last_error IS NOT NULL AND not_before > ?1\n             AND kind NOT IN (SELECT kind FROM job_kinds_paused)",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "df308b145216c4222aec53f0d69ccb396e708182628aff0052411360f03dd8f1"
+  "hash": "a9b51f1929f9ec4eafdf03f734c6c2e51840609f83d3a6f3d7b75cf8c8ca5196"
 }

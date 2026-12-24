@@ -592,8 +592,11 @@ Live TV's guides and recordings, moving in, backups and clean-up.
 - **Failures** are retried with growing delays (a minute, doubling up to
   a day: 13 tries, about two and a half days in all), then recorded on their subject (a file with problems, a
   connection unhealthy) and dropped from the queue. One failing job never
-  stops the others. A job queued again while it ran isn't recorded as
-  failed: it runs again instead. If recording the failure fails (a busy
+  stops the others. The try after a failure is also the run of one queued
+  again while it ran, from its start, and counts with those before it; one
+  queued again during its last try isn't recorded as failed: it runs again
+  instead, as new. Giving way to other work starts no count again; a wait
+  for what's needed (below) does. If recording the failure fails (a busy
   database), the job stays, and recording it is tried again with the same
   growing delays, the job itself not run again, until it's recorded or
   the job is queued again, when it runs as new.

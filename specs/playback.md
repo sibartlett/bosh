@@ -1727,7 +1727,9 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   Upkeep, so a season doesn't crowd out what people sit waiting for.
   Conversions take turns across people, one each in turn, oldest asked
   first. One download conversion runs at a time, as the transcoder
-  converts one file at a time. Playback comes first: while sessions are
+  converts one file at a time. A person's next goes on as the last ends, also
+  where that one's copy changed and it takes a file made already.
+  Playback comes first: while sessions are
   at the stream or conversion limit, a conversion gives way and starts
   again after them (the transcoder can't yet go on from a checkpoint).
   The transcoder makes the file in its work folder; the server takes it,

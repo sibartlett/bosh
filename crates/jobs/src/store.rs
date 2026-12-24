@@ -199,7 +199,7 @@ pub(crate) async fn failing(db: &Db, kind: &str, subjects: &[String]) -> Result<
     let subjects = serde_json::to_string(subjects).unwrap_or_default();
     Ok(sqlx::query_scalar!(
         "SELECT subject FROM jobs
-         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2)) AND attempts > 0
+         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2)) AND last_error IS NOT NULL
          ORDER BY subject",
         kind,
         subjects,
@@ -384,13 +384,14 @@ pub(crate) async fn after(db: &Db, id: Uuid, not_before: i64, now: i64, keep_che
 }
 
 /// A job gave way to other work: it goes on at `not_before` (at once if
-/// queued again or hurried meanwhile), keeping its class and checkpoint.
-/// Not a failure: one before it is forgotten, as with [`after`].
+/// queued again or hurried meanwhile), keeping its class and checkpoint, and
+/// the count of its failures, as making way mends none. Not a failure: its last
+/// error goes ([`failed`]).
 pub(crate) async fn gave_way(db: &Db, id: Uuid, not_before: i64) -> Result<(), DbError> {
     let mut tx = db.write().await?;
     sqlx::query!(
         "UPDATE jobs SET running = 0, not_before = CASE WHEN again = 1 OR hurried = 1 THEN 0 ELSE ?2 END,
-             again = 0, hurried = 0, attempts = 0, last_error = NULL
+             again = 0, hurried = 0, last_error = NULL
          WHERE id = ?1",
         id,
         not_before,
@@ -402,11 +403,11 @@ pub(crate) async fn gave_way(db: &Db, id: Uuid, not_before: i64) -> Result<(), D
 }
 
 /// A job held keeping its class ([`Done::HeldInClass`](crate::Done::HeldInClass)):
-/// [`gave_way`], and held, so it asks no running job to stop for it, unless
-/// queued again or hurried meanwhile; later, a hold ends where its wait
-/// does, hurried ([`hurry`]) or queued again to run at once ([`queue`]).
-/// Its class's age starts again at `now`, so a hold that goes on doesn't
-/// raise it.
+/// [`gave_way`], its failures counted afresh as with [`after`], and held, so
+/// it asks no running job to stop for it, unless queued again or hurried
+/// meanwhile; later, a hold ends where its wait does, hurried ([`hurry`]) or
+/// queued again to run at once ([`queue`]). Its class's age starts again at
+/// `now`, so a hold that goes on doesn't raise it.
 pub(crate) async fn held_in_class(db: &Db, id: Uuid, not_before: i64, now: i64) -> Result<(), DbError> {
     let mut tx = db.write().await?;
     sqlx::query!(
@@ -463,11 +464,17 @@ pub(crate) async fn give_up_failed(
     Ok(())
 }
 
-/// A job failed and will try again at `not_before`.
+/// A job failed and will try again at `not_before`. If it was queued again while
+/// it ran, that try is the run it was queued for: it starts over, as its
+/// checkpoint is from before that, and counts with those before it. A job has a
+/// `last_error` for as long as it waits out a failure; its `attempts` outlast
+/// giving way.
 pub(crate) async fn failed(db: &Db, id: Uuid, attempts: u32, not_before: i64, error: &str) -> Result<(), DbError> {
     let mut tx = db.write().await?;
     sqlx::query!(
-        "UPDATE jobs SET running = 0, attempts = ?2, not_before = ?3, last_error = ?4 WHERE id = ?1",
+        "UPDATE jobs SET running = 0, attempts = ?2, not_before = ?3, last_error = ?4,
+             checkpoint = CASE WHEN again = 1 THEN NULL ELSE checkpoint END, again = 0
+         WHERE id = ?1",
         id,
         attempts,
         not_before,
@@ -520,7 +527,7 @@ pub(crate) async fn hurry(db: &Db, kind: &str, subject: Option<&str>) -> Result<
     let mut tx = db.write().await?;
     let done = sqlx::query_scalar!(
         "UPDATE jobs SET not_before = 0, held = 0
-         WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 0 AND not_before > 0 AND attempts = 0
+         WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 0 AND not_before > 0 AND last_error IS NULL
              AND giving_up = 0
          RETURNING subject",
         kind,
@@ -594,7 +601,7 @@ pub(crate) async fn waiting_counts(read: impl SqliteExecutor<'_>, now: i64) -> R
                   sum(soon) AS "soon!: i64",
                   min(CASE WHEN not_before > ?1 THEN not_before END) AS "next: i64"
            FROM jobs WHERE running = 0
-             AND (attempts = 0 OR not_before <= ?1 OR kind IN (SELECT kind FROM job_kinds_paused))
+             AND (last_error IS NULL OR not_before <= ?1 OR kind IN (SELECT kind FROM job_kinds_paused))
            GROUP BY class, kind ORDER BY class, kind"#,
         now
     )
@@ -619,7 +626,7 @@ pub(crate) async fn waiting_counts(read: impl SqliteExecutor<'_>, now: i64) -> R
 pub(crate) async fn retrying_kinds(db: &Db, now: i64) -> Result<Vec<(String, bool)>, DbError> {
     let rows = sqlx::query!(
         r#"SELECT kind AS "kind!: String", max(not_before > ?1) AS "delayed!: i64" FROM jobs
-           WHERE running = 0 AND attempts > 0 GROUP BY kind ORDER BY kind"#,
+           WHERE running = 0 AND last_error IS NOT NULL GROUP BY kind ORDER BY kind"#,
         now
     )
     .fetch_all(db.read())
@@ -637,7 +644,7 @@ pub(crate) async fn retrying(
 ) -> Result<(Vec<JobInfo>, u64), DbError> {
     let rows = sqlx::query!(
         r#"SELECT id AS "id: Uuid", kind, subject, class, soon, queued, attempts, last_error, running, not_before
-           FROM jobs WHERE running = 0 AND attempts > 0 AND not_before > ?2
+           FROM jobs WHERE running = 0 AND last_error IS NOT NULL AND not_before > ?2
              AND kind NOT IN (SELECT kind FROM job_kinds_paused)
            ORDER BY not_before, id LIMIT ?1"#,
         limit,
@@ -647,7 +654,7 @@ pub(crate) async fn retrying(
     .await?;
     let total = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!: i64" FROM jobs
-           WHERE running = 0 AND attempts > 0 AND not_before > ?1
+           WHERE running = 0 AND last_error IS NOT NULL AND not_before > ?1
              AND kind NOT IN (SELECT kind FROM job_kinds_paused)"#,
         now
     )
@@ -686,7 +693,7 @@ pub(crate) async fn of_kind(
     let rows = sqlx::query!(
         r#"SELECT id AS "id: Uuid", kind, subject, class, soon, queued, attempts, last_error, running, not_before
            FROM jobs WHERE kind = ?1 AND running = 0 AND (?4 IS NULL OR class = ?4)
-             AND (attempts = 0 OR not_before <= ?3 OR kind IN (SELECT kind FROM job_kinds_paused))
+             AND (last_error IS NULL OR not_before <= ?3 OR kind IN (SELECT kind FROM job_kinds_paused))
            ORDER BY not_before > ?3, class, soon DESC, queued, id LIMIT ?2"#,
         kind,
         limit,
@@ -697,7 +704,7 @@ pub(crate) async fn of_kind(
     .await?;
     let total = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!: i64" FROM jobs WHERE kind = ?1 AND running = 0 AND (?2 IS NULL OR class = ?2)
-             AND (attempts = 0 OR not_before <= ?3 OR kind IN (SELECT kind FROM job_kinds_paused))"#,
+             AND (last_error IS NULL OR not_before <= ?3 OR kind IN (SELECT kind FROM job_kinds_paused))"#,
         kind,
         in_class,
         now
