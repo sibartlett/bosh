@@ -208,7 +208,8 @@ host's network: `--network host`, or `network_mode: host` in
 search for devices stays inside it, and a TV can't fetch what it plays
 from Bosh's address there, so Settings → Network says casting won't work.
 On the host's network Bosh listens on the host's port 2674: mind the
-firewall.
+firewall. A container with an address of its own on your home network
+(macvlan, or ipvlan in L2 mode) can cast too, without the host's network.
 
 A TV on another network the search doesn't cross (a VLAN) can be added by
 its address in Settings → Network. A server listening only on its own

@@ -41501,7 +41501,7 @@
           },
           "docker_bridge": {
             "type": "boolean",
-            "description": "The server runs in Docker without the host's network, which\ndiscovery doesn't cross: use the host network, or add devices by\naddress."
+            "description": "The server runs on a container's bridge network, which discovery\ndoesn't cross: use the host network. Not so when the container has\nan address of its own on the home network."
           },
           "reachable": {
             "type": "boolean",

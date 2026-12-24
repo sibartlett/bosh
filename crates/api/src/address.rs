@@ -44,17 +44,7 @@ pub(crate) fn local_address(state: &AppState) -> Option<String> {
     let ip = match listening.ip() {
         ip if !ip.is_unspecified() && !ip.is_loopback() => ip,
         ip if ip.is_loopback() => return None,
-        _ => {
-            let home = crate::places::home(state);
-            if home.bridged {
-                return None;
-            }
-            home.own.iter().copied().find(|ip| {
-                ip.is_ipv4()
-                    && home.subnets.iter().any(|s| s.contains(*ip))
-                    && !home.bridges.iter().any(|b| b.contains(*ip))
-            })?
-        }
+        _ => crate::places::home(state).at_home().find(IpAddr::is_ipv4)?,
     };
     Some(format!("http://{}", SocketAddr::new(ip, listening.port())))
 }
