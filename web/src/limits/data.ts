@@ -131,12 +131,7 @@ type Rating = { country: string; rating: string };
  * (`ratingFor`), never past `most`. A rating the table doesn't know holds to
  * all ages (`ageOf`), so it moves to the country's youngest.
  */
-export function ratingIn(
-  systems: readonly RatingSystem[],
-  from: Rating,
-  country: string,
-  most: number = AGE_AT_MOST,
-): Rating {
+function ratingIn(systems: readonly RatingSystem[], from: Rating, country: string, most: number): Rating {
   const age = ratingAge(systems, from.country, from.rating);
   if (country === from.country && age !== null && age <= most) return { country, rating: from.rating };
   const system = systems.find((s) => s.country === country);

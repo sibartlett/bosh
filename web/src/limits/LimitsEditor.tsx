@@ -636,7 +636,7 @@ function RatingPick(props: {
   const { t } = useTranslation(["limits", "common"]);
   const countries = [...props.systems].sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)));
   const system = props.systems.find((s) => s.country === props.value.country);
-  const change = useRatingChange(props.systems, props.value, props.most ?? undefined);
+  const change = useRatingChange(props.systems, props.value, props.most ?? AGE_AT_MOST);
   return (
     <>
       <p className="text-sm text-muted">{t("age.ratingMeans")}</p>

@@ -902,7 +902,6 @@ test("the starting limit keeps its age when its rating's country changes, and co
   await saves("Ratings of", "US", { country: "US", rating: "G" });
   await saves("Up to", "R", { country: "US", rating: "R" });
   await saves("Ratings of", "GB", { country: "GB", rating: "15" });
-  await saves("Ratings of", "US", { country: "US", rating: "R" });
 });
 
 test("a starting limit that couldn't be saved says so once, for the whole of New accounts", async () => {

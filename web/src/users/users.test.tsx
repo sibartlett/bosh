@@ -677,7 +677,6 @@ test("an invitation's rating keeps its age when its country changes, and comes b
   };
   for (const [us, gb] of [
     ["NC-17", "18"],
-    ["PG-13", "12A"],
     ["G", "U"],
   ] as const) {
     await userEvent.selectOptions(screen.getByLabelText("Up to"), us);

@@ -465,12 +465,13 @@
   }
   const mainOf = (account) => profiles[account.profiles[0]];
 
+  const ratingAge = ({ country, rating }) => systems[country].ratings.find((r) => r[0] === rating)?.[1];
   // The age a limit holds a profile to: always an age underneath.
   function ageOf(l) {
     const a = l.age;
     if (!a || a.how === "none") return null;
     if (a.how === "age") return a.age;
-    if (a.how === "rating") return systems[a.country].ratings.find((r) => r[0] === a.rating)?.[1] ?? 0;
+    if (a.how === "rating") return ratingAge(a) ?? 0;
     // A birthday: the profile's age, going up on the first of its month, ending at 21.
     const age = today.y - a.year - (today.m < a.month ? 1 : 0);
     return Math.min(21, Math.max(0, age));
@@ -495,7 +496,7 @@
   // going back to a country gives what was there; picking one forgets it.
   function toCountry(limit, country, most = 21) {
     const from = (limit.picked ??= { country: limit.country, rating: limit.rating });
-    const age = systems[from.country].ratings.find((r) => r[0] === from.rating)?.[1];
+    const age = ratingAge(from);
     limit.country = country;
     limit.rating = country === from.country && age <= most ? from.rating : ratingAt(Math.min(age ?? 0, most), country);
   }
@@ -1464,9 +1465,8 @@
       return redraw("age", `[name=lim-how][value=${t.value}]`);
     }
     if (t.id === "lim-country") {
-      const T = ceilingOf(current),
-        most = T ? ageOf(T) : null;
-      toCountry(l.age, t.value, most ?? 21);
+      const T = ceilingOf(current);
+      toCountry(l.age, t.value, (T && ageOf(T)) ?? 21);
       return redraw("age", "#lim-country");
     }
     if (t.id === "lim-rating") {
