@@ -36,7 +36,7 @@ export function PlexStep(props: StepProps) {
   const tokenLink = (
     <button
       type="button"
-      className="cursor-pointer font-semibold text-ink-soft underline hover:text-ink"
+      className="tap-line cursor-pointer font-semibold text-ink-soft underline hover:text-ink"
       onClick={() => setMode("token")}
     >
       {t("plex.useToken")}
@@ -125,7 +125,7 @@ export function PlexStep(props: StepProps) {
       <p className="mt-10 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-line pt-5 text-sm text-muted">
         <button
           type="button"
-          className="cursor-pointer text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent"
+          className="tap-line cursor-pointer text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent"
           onClick={() => props.choose(false)}
         >
           {t("plex.fresh")}

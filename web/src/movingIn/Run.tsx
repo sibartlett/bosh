@@ -658,7 +658,7 @@ function PersonSum({ person }: { person: PersonProgress }) {
                 t={t}
                 i18nKey="done.passwordNeeded"
                 values={{ name: person.name }}
-                components={{ users: <Link to="/settings/users" className="font-semibold" /> }}
+                components={{ users: <Link to="/settings/users" className="tap-line font-semibold" /> }}
               />
             </span>
           </p>

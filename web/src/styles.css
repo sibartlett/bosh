@@ -328,6 +328,25 @@ select hr {
   }
 }
 
+/* A link or a button in a line of text, 44px to a finger (DESIGN.md#buttons).
+   The line stays as it is: a link's padding is outside its line, wrapped or
+   not, and a button's target is drawn over the lines around it. */
+@utility tap-line {
+  @media (pointer: coarse) {
+    :where(html:not(.tv)) &:where(a) {
+      padding-block: calc((44px - 1em) / 2);
+    }
+    :where(html:not(.tv)) &:where(button) {
+      position: relative;
+      &::after {
+        content: "";
+        position: absolute;
+        inset: calc((1.5em - 44px) / 2) 0;
+      }
+    }
+  }
+}
+
 /* A section's tabs on a phone (the mockup's .lib-tabs): one row, scrolled
    sideways if it must. With Larger text (tokens.css, "Text size") a long
    tab takes two lines instead, its count beside them. */

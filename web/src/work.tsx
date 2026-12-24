@@ -348,7 +348,7 @@ export function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolea
           <Trans
             t={t}
             i18nKey="unmatched.chooseHere"
-            components={{ page: <Link className="underline underline-offset-2" to="/settings/libraries/match" /> }}
+            components={{ page: <Link className="tap-line underline underline-offset-2" to="/settings/libraries/match" /> }}
           />
         </p>
       </Notice>
@@ -1197,7 +1197,7 @@ function CopyPreviews({ work, state: p }: { work: string; state: CopyPreviewsVie
             t={t}
             i18nKey="files.previewsOff"
             values={{ name: p.library?.name ?? "" }}
-            components={{ change: <Link to={`/settings/libraries/${p.library?.id ?? ""}`} /> }}
+            components={{ change: <Link className="tap-line" to={`/settings/libraries/${p.library?.id ?? ""}`} /> }}
           />
         </span>
       );

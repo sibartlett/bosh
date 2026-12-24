@@ -93,7 +93,7 @@ function Fulfillers({ connections }: { connections: Connection[] }) {
             t={t}
             i18nKey="automation.inAutomation"
             values={{ names: andList(connections.map((c) => c.name)) }}
-            components={{ link: <Link to="/settings/automation" /> }}
+            components={{ link: <Link className="tap-line" to="/settings/automation" /> }}
           />
         </p>
       ) : (

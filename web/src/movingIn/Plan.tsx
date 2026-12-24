@@ -606,7 +606,7 @@ function People({ plan, me }: { plan: Plan; me: Me }) {
               i18nKey="people.friends"
               count={plan.friends}
               values={{ n: count(plan.friends) }}
-              components={{ users: <Link to="/settings/users" className="font-semibold" /> }}
+              components={{ users: <Link to="/settings/users" className="tap-line font-semibold" /> }}
             />
           </span>
         </p>
@@ -896,7 +896,7 @@ function PinRow({
         <button
           ref={change}
           type="button"
-          className="cursor-pointer text-sm font-semibold text-ink-soft underline hover:text-ink"
+          className="tap-line cursor-pointer text-sm font-semibold text-ink-soft underline hover:text-ink"
           onClick={() => {
             setPin(person.plex_user, null);
             requestAnimationFrame(() => input.current?.focus());

@@ -10,7 +10,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { t as translate } from "../i18n";
 import type { components } from "../schema";
-import { Button, Notice } from "../ui";
+import { Button, cx, Notice } from "../ui";
 import { guideUrl, type SuggestedProxy } from "./address/data";
 import { TEXT_LINK } from "./common";
 import { mono } from "./setBy";
@@ -55,7 +55,7 @@ function Unsure() {
       <Trans
         t={t}
         i18nKey="network.proxies.ask.unsure"
-        components={{ guide: <a href={HOW_TO_TELL} target="_blank" rel="noopener noreferrer" className={TEXT_LINK} /> }}
+        components={{ guide: <a href={HOW_TO_TELL} target="_blank" rel="noopener noreferrer" className={cx("tap-line", TEXT_LINK)} /> }}
       />
       <span className="sr-only"> {t("address.newTab")}</span>
     </p>
@@ -116,7 +116,7 @@ export function TrustNotice(props: {
       <Trans
         t={t}
         i18nKey={proxy.gateway ? "network.proxies.ask.addThere" : "network.proxies.ask.addThereInternet"}
-        components={{ proxies: <Link to="/settings/network#reverse-proxies" className={TEXT_LINK} /> }}
+        components={{ proxies: <Link to="/settings/network#reverse-proxies" className={cx("tap-line", TEXT_LINK)} /> }}
       />
     );
   return (

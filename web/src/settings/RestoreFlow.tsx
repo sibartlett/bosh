@@ -314,7 +314,7 @@ function Question(props: {
               wrong ? (
                 <button
                   type="button"
-                  className="cursor-pointer font-semibold text-ink underline underline-offset-[.2em] hover:text-accent"
+                  className="tap-line cursor-pointer font-semibold text-ink underline underline-offset-[.2em] hover:text-accent"
                   onClick={props.onWithoutKeys}
                 >
                   {t("restore.withoutInstead")}

@@ -1253,6 +1253,18 @@ html.tv .adm-dialog.wide {
 .section-links a:hover {
   background: var(--color-sunken);
 }
+/* The strip's padding takes taps too, so a tab is 44px to a finger and more,
+   without moving its label: 36px of it on Live TV's page on a phone. */
+@media (pointer: coarse) {
+  .section-links a {
+    position: relative;
+  }
+  .section-links a::before {
+    position: absolute;
+    inset: -4px 0;
+    content: "";
+  }
+}
 /* Keep the ring clear of adjacent tabs and the scrolling strip's edges. */
 .section-links a:focus-visible {
   outline-offset: -3px;

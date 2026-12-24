@@ -315,7 +315,7 @@ function Credit({ list }: { list: List }) {
   const { t } = useTranslation("settings");
   const by = list.places_by;
   const words: ReactElement = by.link ? (
-    <a href={by.link} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+    <a href={by.link} target="_blank" rel="noopener noreferrer" className="tap-line underline underline-offset-2">
       {by.text}
     </a>
   ) : (

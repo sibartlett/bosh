@@ -998,7 +998,7 @@ function AwayReport(props: {
           <Trans
             t={t}
             i18nKey="address.away.fix.slowGuests"
-            components={{ users: <Link to="/settings/users" className={TEXT_LINK} /> }}
+            components={{ users: <Link to="/settings/users" className={cx("tap-line", TEXT_LINK)} /> }}
           />
         ),
       ];
@@ -1047,7 +1047,7 @@ function AwayReport(props: {
           key="home"
           t={t}
           i18nKey="address.away.fix.home"
-          components={{ proxies: <Link to="/settings/network#reverse-proxies" className={TEXT_LINK} /> }}
+          components={{ proxies: <Link to="/settings/network#reverse-proxies" className={cx("tap-line", TEXT_LINK)} /> }}
         />,
       ];
       break;
