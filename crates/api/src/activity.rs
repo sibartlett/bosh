@@ -80,7 +80,8 @@ pub(crate) struct ActivitySession {
     method: PlayMethod,
     /// Why it plays this way, as `/play`'s decision's keys.
     reasons: Vec<String>,
-    /// What the stream sends; null for `direct`.
+    /// What the stream sends, of a copy of several parts in the one
+    /// playing; null for `direct`.
     output: Option<OutputAnswer>,
     quality: ActivityQuality,
     copy: ActivityCopy,
@@ -179,7 +180,8 @@ pub(crate) struct ActivityQuality {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ActivityCopy {
     id: Uuid,
-    /// Its file as it is, where it was read.
+    /// Its file as it is, where it was read; of several parts, the one
+    /// playing.
     source: Option<SourceView>,
 }
 
@@ -190,6 +192,27 @@ pub(crate) struct SourceView {
     kbps: Option<u32>,
     video: Option<SourceVideoView>,
     audio: Option<SourceAudioView>,
+}
+
+impl From<&playback::live::Source> for SourceView {
+    fn from(source: &playback::live::Source) -> Self {
+        Self {
+            container: source.container.clone(),
+            kbps: source.kbps,
+            video: source.video.as_ref().map(|v| SourceVideoView {
+                codec: v.codec.clone(),
+                width: v.width,
+                height: v.height,
+                dynamic_range: v.dynamic_range.to_owned(),
+                dv_profile: v.dv_profile,
+            }),
+            audio: source.audio.as_ref().map(|a| SourceAudioView {
+                codec: a.codec.clone(),
+                channels: a.channels,
+                language: a.language.clone(),
+            }),
+        }
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -832,25 +855,7 @@ fn view(
         reasons: s.reasons.iter().map(|r| r.as_str().to_owned()).collect(),
         output: s.output.as_ref().map(OutputAnswer::from),
         quality: ActivityQuality { chosen: QualityName::of(s.chosen), playing: QualityName::fixed(s.playing) },
-        copy: ActivityCopy {
-            id: s.copy,
-            source: s.source.map(|src| SourceView {
-                container: src.container,
-                kbps: src.kbps,
-                video: src.video.map(|v| SourceVideoView {
-                    codec: v.codec,
-                    width: v.width,
-                    height: v.height,
-                    dynamic_range: v.dynamic_range.to_owned(),
-                    dv_profile: v.dv_profile,
-                }),
-                audio: src.audio.map(|a| SourceAudioView {
-                    codec: a.codec,
-                    channels: a.channels,
-                    language: a.language,
-                }),
-            }),
-        },
+        copy: ActivityCopy { id: s.copy, source: s.source.as_ref().map(SourceView::from) },
         kbps: s.kbps,
         channel: None,
     }

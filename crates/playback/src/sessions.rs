@@ -417,7 +417,6 @@ struct Shown {
     output: Option<StreamOut>,
     playing: Option<QualityId>,
     kbps: Option<u32>,
-    source: Option<crate::live::Source>,
 }
 
 /// A part of the copy a session plays.
@@ -443,6 +442,18 @@ struct SessionPart {
     texts: Vec<PartText>,
     /// What its stream sends, joined with the others'.
     output: Option<StreamOut>,
+    /// Its file as it is, where it was read.
+    source: Option<crate::live::Source>,
+}
+
+impl Session {
+    /// The part at `position` in the copy. Where one after a part of
+    /// unknown length starts isn't known, so none of those is taken to be
+    /// there.
+    fn part_at(&self, position: i64) -> Option<&SessionPart> {
+        let known = self.parts.iter().position(|p| p.length.is_none()).map_or(self.parts.len(), |i| i + 1);
+        self.parts.iter().take(known).rfind(|p| p.start <= position).or(self.parts.first())
+    }
 }
 
 /// A text track a part sends beside the stream when asked.
@@ -692,6 +703,11 @@ pub fn preview_sheet(n: i64) -> String {
     format!("preview-{n}.jpg")
 }
 
+/// The bitrate `output`'s video is converted at; `None` for one that isn't.
+fn converted_kbps(output: Option<&StreamOut>) -> Option<u32> {
+    output?.video.as_ref().filter(|v| !v.copied)?.kbps
+}
+
 /// The sheet a name at a stream key is, if it's one.
 fn sheet_named(file: &str) -> Option<i64> {
     let n = file.strip_prefix("preview-")?.strip_suffix(".jpg")?;
@@ -715,6 +731,8 @@ pub struct PlayedPart {
     /// are made alike, but each in its own size and bitrate, and one may
     /// have fallen back to converting. `None` otherwise.
     pub output: Option<StreamOut>,
+    /// Its file as it is, of several, where it was read.
+    pub source: Option<crate::live::Source>,
 }
 
 /// The subtitles a session shows.
@@ -1722,8 +1740,7 @@ impl Playback {
                         .as_ref()
                         .map(|m| subtitles::tracks(m).map(SubtitleTrack::of).collect())
                         .unwrap_or_default();
-                    let source = candidate.media.as_ref().map(|m| crate::live::Source::of(m, played.audio));
-                    self.shown(who, &request, &played, candidate.original_kbps, source);
+                    self.shown(who, &request, &played, candidate.original_kbps);
                     return Ok(played);
                 }
                 Err(NotStarted::NextCopy(reason)) => {
@@ -2332,6 +2349,7 @@ impl Playback {
                 subtitle_track: track,
                 texts: part_texts,
                 output: None,
+                source: media.map(|m| crate::live::Source::of(m, plan.audio)),
             });
         }
         let several = copy.parts.len() > 1;
@@ -2652,6 +2670,7 @@ impl Playback {
                     start_ms: part.start,
                     duration_ms: part.length,
                     output: part.output.clone(),
+                    source: part.source.clone().filter(|_| session.parts.len() > 1),
                 })
                 .collect(),
             start_ms: session.position,
@@ -3848,6 +3867,17 @@ impl Playback {
                     None => moved.max(0),
                 };
                 let sending = matches!(s.state, PlayState::Playing | PlayState::Buffering);
+                let part = s.part_at(position_ms);
+                let output = part.and_then(|p| p.output.as_ref()).or(s.shown.output.as_ref());
+                let source = part.and_then(|p| p.source.as_ref());
+                // One part's own bitrate beside what it sends, where no
+                // quality says it for them all.
+                let kbps = match s.shown.playing {
+                    None if s.parts.len() > 1 => {
+                        converted_kbps(output).or(source.and_then(|s| s.kbps)).or(s.shown.kbps)
+                    }
+                    _ => s.shown.kbps,
+                };
                 Live {
                     id: s.id,
                     profile: s.profile,
@@ -3861,11 +3891,11 @@ impl Playback {
                     address: s.shown.address,
                     method: s.method,
                     reasons: s.shown.reasons.clone(),
-                    output: s.shown.output.clone(),
+                    output: output.cloned(),
                     chosen: s.chosen,
                     playing: s.shown.playing,
-                    kbps: if sending { s.shown.kbps } else { s.shown.kbps.map(|_| 0) },
-                    source: s.shown.source.clone(),
+                    kbps: if sending { kbps } else { kbps.map(|_| 0) },
+                    source: source.cloned(),
                 }
             })
             .collect();
@@ -3927,16 +3957,8 @@ impl Playback {
 
     /// Notes what Activity shows of a session just started, and says it
     /// started.
-    fn shown(
-        &self,
-        who: Who,
-        request: &PlayRequest,
-        played: &Played,
-        original_kbps: Option<u32>,
-        source: Option<crate::live::Source>,
-    ) {
-        let converted =
-            played.output.as_ref().and_then(|o| o.video.as_ref()).filter(|v| !v.copied).and_then(|v| v.kbps);
+    fn shown(&self, who: Who, request: &PlayRequest, played: &Played, original_kbps: Option<u32>) {
+        let converted = converted_kbps(played.output.as_ref());
         let kbps = played.quality.playing.map(QualityId::kbps).or(converted).or(original_kbps);
         let started_ms = self.inner.context.now_ms();
         let shown = Shown {
@@ -3948,7 +3970,6 @@ impl Playback {
             output: played.output.clone(),
             playing: played.quality.playing,
             kbps,
-            source,
         };
         if let Some(session) = self.state().sessions.get_mut(&played.session) {
             session.shown = shown;

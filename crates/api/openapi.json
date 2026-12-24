@@ -29928,7 +29928,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SourceView",
-                "description": "Its file as it is, where it was read."
+                "description": "Its file as it is, where it was read; of several parts, the one\nplaying."
               },
               {
                 "type": "null"
@@ -30308,7 +30308,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/OutputAnswer",
-                "description": "What the stream sends; null for `direct`."
+                "description": "What the stream sends, of a copy of several parts in the one\nplaying; null for `direct`."
               },
               {
                 "type": "null"
@@ -42774,6 +42774,17 @@
               {
                 "$ref": "#/components/schemas/OutputAnswer",
                 "description": "What the stream that joins the parts sends in this one; null for a\ncopy of one file, or played as it is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SourceView",
+                "description": "Its file as it is, with the audio track of its own that plays; null\nfor a copy of one file, or where it wasn't read."
               },
               {
                 "type": "null"

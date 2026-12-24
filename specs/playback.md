@@ -190,7 +190,11 @@ Where profiles come from:
   refuses goes from E-AC-3 to AC-3 to AAC, and HEVC to H.264. AAC and
   H.264 are never left out. Where the browser doesn't say which track it
   refused, the audio is left out first, codec by codec, then the video,
-  and the audio left out on that guess comes back. A stream asked for
+  and the audio left out on that guess comes back. Of several parts, the
+  codec is looked up in the part it was in: of files played one after the
+  other, the one playing; of parts joined into one stream, the furthest
+  the browser had read, then back to the one playing, as it refuses a
+  part's codec while the part before still plays. A stream asked for
   because a codec was left out doesn't count towards the failures it gives
   up after. There are only so many codecs, so this ends in a stream that
   plays or in "The stream keeps failing".
@@ -226,8 +230,8 @@ The answer is the **decision**:
 ```ts
 {
   session: Id;
-  copy: Id; parts: Part[];        // what plays, in one timeline: { url?, start_ms, duration_ms, output? }; url
-                                  // only for a part played as it is, output for one joined (Streams)
+  copy: Id; parts: Part[];        // what plays, in one timeline: { url?, start_ms, duration_ms, output?, source? };
+                                  // url only for a part played as it is, output for one joined (Streams), source for one of several
   method: "direct" | "remux" | "audio" | "transcode";
   url: string;                    // keyed (Streams)
   fallback_url?: string;          // the home server's relay, for a copy elsewhere or at an address
@@ -837,8 +841,13 @@ them:
   channels; and the segments, MPEG-TS or fMP4. A copy of several parts
   says what the part it starts in sends, and each of its `parts` its own
   `output`: the parts are made alike, but each in its own size and bitrate, and
-  one may have fallen back to converting. Players show
-  the one playing in How it plays ([web.md](web.md#the-player)).
+  one may have fallen back to converting. Each of several parts also says
+  its file as it is (`source`: container, bitrate, video, and its own
+  audio track that plays). Players show the one playing in How it plays
+  ([web.md](web.md#the-player)), and Activity follows it by the last
+  position reported: what goes in and out, and the bitrate where no
+  quality sets it. Past a part of unknown length, where the next starts
+  isn't known, both stay with the last known.
 - **Copies of several parts** (a stack: `cd1`, `cd2`) play as one
   timeline, from the first part's start to the last one's end: positions,
   reports, progress and the resume point are in it, and the decision's

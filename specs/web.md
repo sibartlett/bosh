@@ -1521,8 +1521,9 @@ reports what it sees and does what the server answers.
 - **Details** (How it plays, a panel from the menu or the badge): how it
   plays and why (the server's reasons), what goes in and out, the copy
   and where it comes from ("From Alice's server, through her relay"), and
-  Automatic's last step and why. Out says what a stream sends
-  ([playback.md](playback.md#streams)): "Copied", or for converted video
+  Automatic's last step and why. In says the copy's picture and audio
+  track, or of a copy of several parts those of the part playing. Out
+  says what a stream sends ([playback.md](playback.md#streams)): "Copied", or for converted video
   its codec, size and bitrate ("H.264 · 1080p · 11.8 Mbps", "· HDR to
   SDR" when tone mapped), for converted audio its codec and channels
   ("AAC · 5.1", "E-AC-3 · 5.1"), the subtitles drawn in or WebVTT beside
@@ -2275,8 +2276,9 @@ as an unknown one does.
     came (home network, Tailscale, a reverse proxy, the relay) with the
     place and the address;
   - **How it plays**, on demand, as the player's panel has it: why, what
-    goes in and comes out, the transcoder that converts it (hardware or
-    the processor), and the last quality step.
+    goes in and comes out (of a copy of several parts, for the one
+    playing), the transcoder that converts it (hardware or the
+    processor), and the last quality step.
   - what's next, when its queue holds anything ("Next: The Holdovers · 2
     more"), with **Clear the queue** beside Stop…, which empties what was
     added by hand ([playback.md](playback.md#the-queue)). Administrators don't add to
