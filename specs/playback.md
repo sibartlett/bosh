@@ -176,6 +176,16 @@ Where profiles come from:
   that codec, profile or format as failing on that device, for that
   device's sessions, until the server restarts or the profile changes.
   The next decision avoids it.
+- **Until that's built, the web client avoids it itself**, for the title
+  playing: a codec its browser refused, as it is, copied or converted, is
+  left out of the profile it asks with again. So surround sound a browser
+  refuses goes from E-AC-3 to AC-3 to AAC, and HEVC to H.264. AAC and
+  H.264 are never left out. Where the browser doesn't say which track it
+  refused, the audio is left out first, codec by codec, then the video,
+  and the audio left out on that guess comes back. A stream asked for
+  because a codec was left out doesn't count towards the failures it gives
+  up after. There are only so many codecs, so this ends in a stream that
+  plays or in "The stream keeps failing".
 
 ## Asking to play
 

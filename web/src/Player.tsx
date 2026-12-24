@@ -172,6 +172,8 @@ interface Refused {
   work: string;
   audio: string[];
   video: string[];
+  /** Of `audio`, those left out though the browser didn't say whose track it refused. */
+  guessed: string[];
 }
 
 /** hls.js's errors for a codec the browser won't take. */
@@ -181,8 +183,13 @@ const REFUSED_CODEC: string[] = [
   "manifestIncompatibleCodecsError",
 ];
 
-/** What the server converts to: never left out, or nothing would be left to play. */
+/** The last the server converts to: never left out, or nothing would be left to play. */
 const LAST_RESORT = { audio: "aac", video: "h264" } as const;
+
+/** Whether a stream's codec can be left out, for the server to convert to another. */
+function canLeaveOut(kind: "audio" | "video", codec: string | null | undefined): codec is string {
+  return !!codec && codec !== LAST_RESORT[kind];
+}
 
 /** The profile without the codecs this browser failed to decode: the server converts them instead. */
 export function withoutRefused(profile: DeviceProfile, refused: { audio: string[]; video: string[] }): DeviceProfile {
@@ -220,36 +227,42 @@ export function saysNothing(error: MediaError | null): boolean {
   return error?.code === 4 && !error.message;
 }
 
+/** A stream that stops this soon after it began to play may have refused a track as it got to it (the picture first, then the sound). */
+const JUST_PLAYED_MS = 5_000;
+
 /** How long what failed is waited for, asked again: the player says nothing meanwhile. */
 const ANSWERS_WITHIN_MS = 5_000;
 
 /**
- * Whether what failed at `atMs` answers, within 5 s, unless `closed` is
- * aborted first (the player letting it go). A file played as it is is
- * asked with a HEAD request, which neither plays nor starts anything; a
- * stream that hasn't played, by what Safari loads of its first rendition,
- * which carries what's copied: its init section, its first segment (read
- * for the stream's length) and the segment where it starts. Asked the way
- * the player loaded it, over the network.
+ * Whether what failed answers, within 5 s, unless `closed` is aborted
+ * first (the player letting it go). A file played as it is is asked with a
+ * HEAD request, which neither plays nor starts anything; a stream, by what
+ * Safari loaded of its first rendition ([`segmentsOf`]). All of it has to:
+ * a segment too slow to come may be what failed. Asked the way the player
+ * loaded it, over the network.
  */
-export async function answers(src: string, stream: boolean, atMs: number, closed: AbortSignal): Promise<boolean> {
+export async function answers(src: string, loaded: Loaded | null, closed: AbortSignal): Promise<boolean> {
   const stop = new AbortController();
   const giveUp = () => stop.abort();
   const timer = setTimeout(giveUp, ANSWERS_WITHIN_MS);
   closed.addEventListener("abort", giveUp);
   try {
     if (closed.aborted) return false;
-    const files = stream ? await segmentsAt(src, [0, atMs / 1000], stop.signal) : [src];
-    if (!files.length) return false;
-    for (const file of files) {
-      const request = new Request(file, { method: "HEAD", credentials: "same-origin", signal: stop.signal });
-      if (!(await fetch(request)).ok) return false;
-    }
-    return true;
+    const files = loaded ? await segmentsOf(src, loaded, stop.signal) : [src];
+    // The first that fails settles it.
+    await Promise.all(
+      files.map(async (file) => {
+        const request = new Request(file, { method: "HEAD", credentials: "same-origin", signal: stop.signal });
+        const response = await fetch(request);
+        if (!response.ok) throw new Error(`it answered ${response.status}`);
+      }),
+    );
+    return files.length > 0;
   } catch {
     return false;
   } finally {
     clearTimeout(timer);
+    stop.abort();
     closed.removeEventListener("abort", giveUp);
   }
 }
@@ -261,12 +274,24 @@ async function playlistLines(url: string, signal: AbortSignal): Promise<string[]
   return (await response.text()).split(/\r?\n/).map((line) => line.trim());
 }
 
+/** What a player had loaded of an HLS stream: from where it starts to how far, in ms, and whether it was reading on. */
+export interface Loaded {
+  from: number;
+  to: number;
+  ahead: boolean;
+}
+
+/** How far a segment's start may be from where the player had loaded to and still be the next: lengths in a playlist are rounded. */
+const BOUNDARY_MS = 100;
+
 /**
- * What playing from each of `seconds` into the HLS stream at `master`
- * loads: its first rendition's init section (fMP4) and the segments
- * there, each once. None where one is past its end.
+ * The files `loaded` takes in of the HLS stream at `master`: its first
+ * rendition's, which carries what's copied: the first segment (read for the
+ * stream's length), those loaded, and the one after where it was reading
+ * on, each after its init section (fMP4; parts joined have one each). None
+ * where it starts past the end.
  */
-export async function segmentsAt(master: string, seconds: number[], signal: AbortSignal): Promise<string[]> {
+export async function segmentsOf(master: string, loaded: Loaded, signal: AbortSignal): Promise<string[]> {
   let url = master;
   let lines = await playlistLines(url, signal);
   const variant = lines.findIndex((line) => line.startsWith("#EXT-X-STREAM-INF:"));
@@ -277,23 +302,27 @@ export async function segmentsAt(master: string, seconds: number[], signal: Abor
     lines = await playlistLines(url, signal);
   }
   let init: string | null = null;
-  const segments = new Set<string>();
-  let from = 0;
+  const segments: { init: string | null; file: string; start: number; end: number }[] = [];
   let duration = 0;
   for (const line of lines) {
     if (line.startsWith("#EXT-X-MAP:")) {
       const uri = /URI="([^"]+)"/.exec(line)?.[1];
       init = uri ? new URL(uri, url).href : null;
     } else if (line.startsWith("#EXTINF:")) {
-      duration = Number.parseFloat(line.slice("#EXTINF:".length)) || 0;
+      duration = (Number.parseFloat(line.slice("#EXTINF:".length)) || 0) * 1000;
     } else if (line && !line.startsWith("#")) {
-      const to = from + duration;
-      if (seconds.some((at) => from <= at && at < to)) segments.add(new URL(line, url).href);
-      from = to;
+      const start = segments.at(-1)?.end ?? 0;
+      segments.push({ init, file: new URL(line, url).href, start, end: start + duration });
     }
   }
-  if (seconds.some((at) => at >= from)) return [];
-  return [...(init ? [init] : []), ...segments];
+  const first = segments.findIndex((s) => loaded.from < s.end);
+  if (first < 0) return [];
+  // Past what it loaded: the one it was reading, which counts too.
+  const reached = loaded.ahead ? loaded.to - BOUNDARY_MS : loaded.to;
+  const past = segments.findIndex((s, i) => i > first && s.start > reached);
+  const read = segments.slice(first, past < 0 ? undefined : past + (loaded.ahead ? 1 : 0));
+  if (first > 0) read.unshift(segments[0]!);
+  return [...new Set(read.flatMap((s) => (s.init ? [s.init, s.file] : [s.file])))];
 }
 
 /** How playing ended: played to the end, ended by the server, or failing too often. */
@@ -399,8 +428,8 @@ export function PlayerPage(props: {
   const failures = useRef(0);
   // Codecs this browser failed to decode in this work: left out of the
   // profile asked with from then on, so the server converts them.
-  const refused = useRef<Refused>({ work, audio: [], video: [] });
-  if (refused.current.work !== work) refused.current = { work, audio: [], video: [] };
+  const refused = useRef<Refused>({ work, audio: [], video: [], guessed: [] });
+  if (refused.current.work !== work) refused.current = { work, audio: [], video: [], guessed: [] };
   // Where the stream playing now is, in ms; and where the next one takes over.
   const position = useRef<() => number>(() => 0);
   const [handoff, setHandoff] = useState<number | null>(null);
@@ -560,13 +589,12 @@ export function PlayerPage(props: {
   /** The copy that played to its end; null when playing ended in a failure. */
   const endedOn = useRef<string | null>(null);
   const failed = (position: number, d: Decision, why?: Failed) => {
-    if (why?.decode)
-      refuse(
-        d,
-        why.track,
-        info.data?.copies.find((c) => c.id === d.copy),
-      );
-    failures.current += 1;
+    const copy = info.data?.copies.find((c) => c.id === d.copy);
+    // A codec left out changes what's sent next, so it isn't the same
+    // failure again and doesn't count: the server gets to AAC and H.264
+    // however many it converted to on the way. A video codec is left out
+    // once, and an audio codec once between two of them, so this ends.
+    if (!(why?.decode && refuse(d, why.track, copy, position))) failures.current += 1;
     if (failures.current > RETRIES) {
       setDecision(null);
       setNext(null);
@@ -578,18 +606,21 @@ export function PlayerPage(props: {
     }
   };
   /**
-   * A decoder refused what `d` sent it as it is: that codec is left out of
-   * the profile for the rest of the work. The track the browser named,
-   * else the audio first, then the video; never AAC or H.264, which the
-   * server converts to.
+   * A decoder refused what `d` sent it at `at`, as it is, copied or
+   * converted: that codec is left out of the profile for the rest of the
+   * work, and the server converts to another. The track the browser named,
+   * else the audio first, then the video; never AAC or H.264, the last the
+   * server converts to. With the video left out, the audio left out on a
+   * guess before it wasn't it, and comes back. Whether there was one to
+   * leave out.
    */
-  const refuse = (d: Decision, track: "audio" | "video" | null, copy: CopyInfo | undefined) => {
+  const refuse = (d: Decision, track: "audio" | "video" | null, copy: CopyInfo | undefined, at: number): boolean => {
     const r = refused.current;
-    const out = d.output;
+    const out = outputAt(d, at);
     const audioTrack = copy?.audio_tracks.find((t) => t.id === (d.audio ?? copy.audio));
-    const audio = d.method === "direct" ? (audioTrack?.codec ?? null) : out?.audio?.copied ? out.audio.codec : null;
-    const video = d.method === "direct" ? (copy?.video_codec ?? null) : out?.video?.copied ? out.video.codec : null;
-    const candidates: ["audio" | "video", string | null][] =
+    const audio = d.method === "direct" ? audioTrack?.codec : out?.audio?.codec;
+    const video = d.method === "direct" ? copy?.video_codec : out?.video?.codec;
+    const candidates: ["audio" | "video", string | null | undefined][] =
       track === "video"
         ? [["video", video]]
         : track === "audio"
@@ -599,10 +630,17 @@ export function PlayerPage(props: {
               ["video", video],
             ];
     for (const [kind, codec] of candidates) {
-      if (!codec || LAST_RESORT[kind] === codec || r[kind].includes(codec)) continue;
+      if (!canLeaveOut(kind, codec) || r[kind].includes(codec)) continue;
+      if (kind === "audio") {
+        if (!track) r.guessed = [...r.guessed, codec];
+      } else {
+        r.audio = r.audio.filter((c) => !r.guessed.includes(c));
+        r.guessed = [];
+      }
       r[kind] = [...r[kind], codec];
-      return;
+      return true;
     }
+    return false;
   };
 
   /**
@@ -1446,7 +1484,11 @@ export function PlayerPage(props: {
                 endedOn.current = d.copy;
                 setEnded({ at, why, stop });
               }}
-              onRecovered={() => (failures.current = 0)}
+              onRecovered={(played) => {
+                failures.current = 0;
+                // It plays without them: guessed right.
+                if (active && played) refused.current.guessed = [];
+              }}
               onFailed={(at, why) => (active ? failed(at, d, why) : notReady())}
               onChange={stepped}
               onNext={(said, at) => active && setNextUp((was) => asQueued(said ?? keptNext(was, at)))}
@@ -2070,8 +2112,8 @@ function Playing(props: {
   /** Played to its end, or ended by the server. */
   onEnded: (position: number, why: "end" | "gone", stop?: StopNote) => void;
   onFailed: (position: number, why?: Failed) => void;
-  /** It has played on long enough that earlier failures don't count. */
-  onRecovered: () => void;
+  /** It has got far enough that earlier failures don't count; `played` there, not sought. */
+  onRecovered: (played: boolean) => void;
   /** Automatic stepped. */
   onChange: (change: Change) => void;
   /** What a report's answer says plays next, and where the report was. */
@@ -2107,7 +2149,7 @@ function Playing(props: {
     return keepCuesClear(video, props.controls.current, props.lifted);
   }, [active, props.lifted, props.controls, tracksReady]);
   // Moves the playhead to a time in the copy, in ms: into another part where it's there.
-  const seekTo = useRef<(ms: number) => void>(() => {});
+  const seekTo = useRef<(ms: number, own?: boolean) => void>(() => {});
   // Where it is, in ms, as the stream's own effect works it out.
   const where = useRef<() => number>(() => decision.start_ms);
   // The latest callbacks and props, so a new render doesn't start the video again.
@@ -2136,6 +2178,14 @@ function Playing(props: {
     // A seek made before the stream could take one (its file not read
     // yet), in ms: it starts there instead, once read.
     let early: number | null = null;
+    // Sought by the person, before or since it played, by any control.
+    let sought = false;
+    // Where the player itself put it last: where it starts, or takes over.
+    let placed = decision.start_ms;
+    // The furthest it had played, in ms, for the same reason as below.
+    let playedTo = decision.start_ms;
+    // The furthest it had loaded, in seconds: an error can leave the browser saying nothing of it.
+    let loadedTo = 0;
     const partStart = () => (parts ? (parts[current]?.start_ms ?? 0) : 0);
     const position = () =>
       early ?? (started ? partStart() + (pending ?? Math.round(video.currentTime * 1000)) : decision.start_ms);
@@ -2160,7 +2210,9 @@ function Playing(props: {
         { once: true },
       );
     };
-    seekTo.current = (ms: number) => {
+    seekTo.current = (ms: number, own = false) => {
+      if (own) placed = ms;
+      else sought = true;
       if (!parts && video.readyState < HTMLMediaElement.HAVE_METADATA) {
         early = ms;
         return;
@@ -2313,9 +2365,10 @@ function Playing(props: {
     };
     let recovered = false;
     const timeupdate = () => {
+      if (started) playedTo = Math.max(playedTo, position());
       if (!recovered && started && position() - decision.start_ms >= RECOVERED_AFTER_MS) {
         recovered = true;
-        on.current.onRecovered();
+        on.current.onRecovered(!sought);
       }
     };
     // Stopped by an administrator in Activity, as the event stream says: at
@@ -2334,28 +2387,38 @@ function Playing(props: {
       gone = true;
       const why = decodeFailure(video.error);
       const src = video.currentSrc || video.src;
-      // A stream is asked about only before it played or was sought (since,
-      // the segment that failed may be one read ahead, or another
-      // rendition's), and only where something in it is copied, which
-      // alone it can count against.
+      const at = position();
+      // A stream is asked about only where it sends a codec to count it
+      // against, and what it had read is known: never sought, and not
+      // played or only just, in one size (another's segment may be the
+      // one that failed).
       const stream = decision.method !== "direct";
-      const copied = !!(decision.output?.audio?.copied || decision.output?.video?.copied);
-      const moved = started || early !== null;
-      if (why.decode || !saysNothing(video.error) || !src || (stream && (moved || !copied))) {
-        on.current.onFailed(position(), why);
+      const out = outputAt(decision, at);
+      const countable = canLeaveOut("audio", out?.audio?.codec) || canLeaveOut("video", out?.video?.codec);
+      const justPlayed = Math.max(at, playedTo) - decision.start_ms < JUST_PLAYED_MS;
+      const known = !sought && (!started || (!decision.adaptive && justPlayed));
+      if (why.decode || !saysNothing(video.error) || !src || (stream && !(countable && known))) {
+        on.current.onFailed(at, why);
         return;
       }
       // Safari's silent refusal: a decoder's if what failed answers.
-      const at = position();
-      void answers(src, stream, at, asking.signal).then((loaded) => {
-        if (!closed) on.current.onFailed(at, { decode: loaded, track: null });
+      // Of several sizes, what it loaded ahead may be another's: only the start is asked about.
+      const to = decision.adaptive ? at : Math.max(at, loadedTo * 1000);
+      const loaded = stream ? { from: decision.start_ms, to, ahead: started || to > at } : null;
+      void answers(src, loaded, asking.signal).then((answered) => {
+        if (!closed) on.current.onFailed(at, { decode: answered, track: null });
       });
     };
+    const progress = () => (loadedTo = Math.max(loadedTo, bufferedEnd(video) ?? 0));
     const paused = () => {
       measurer.interrupted();
       if (!video.ended) report("paused");
     };
-    const seeking = () => measurer.interrupted();
+    const seeking = () => {
+      // By the browser's own controls too, as in full screen on an iPhone.
+      if (started && Math.abs(position() - placed) >= 1_000) sought = true;
+      measurer.interrupted();
+    };
     const seeked = () => report(video.paused ? "paused" : "playing");
     let waitReported = 0;
     const waiting = () => {
@@ -2387,7 +2450,10 @@ function Playing(props: {
     video.addEventListener("waiting", waiting);
     video.addEventListener("ended", ended);
     video.addEventListener("timeupdate", timeupdate);
-    if (native) video.addEventListener("error", failed);
+    if (native) {
+      video.addEventListener("progress", progress);
+      video.addEventListener("error", failed);
+    }
     globalThis.addEventListener("pagehide", leaving);
     // Where it is, for switching profile, which takes its stop report.
     const forgetPosition = notePosition(() =>
@@ -2436,6 +2502,7 @@ function Playing(props: {
       video.removeEventListener("waiting", waiting);
       video.removeEventListener("ended", ended);
       video.removeEventListener("timeupdate", timeupdate);
+      video.removeEventListener("progress", progress);
       video.removeEventListener("error", failed);
       globalThis.removeEventListener("pagehide", leaving);
       globalThis.removeEventListener(STOPPED_EVENT, stopped);
@@ -2463,7 +2530,7 @@ function Playing(props: {
     video.playbackRate = prefs.rate;
     on.current.onActive({ video, position: () => where.current(), seek: (ms) => seekTo.current(ms) });
     if (props.handoff !== null && Math.abs(where.current() - props.handoff) > 250) {
-      seekTo.current(props.handoff);
+      seekTo.current(props.handoff, true);
     }
     // A browser that won't play sound without a gesture (Safari, once the
     // press that asked to play is long past: a slow answer to it) plays it
