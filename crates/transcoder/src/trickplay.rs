@@ -367,12 +367,16 @@ pub fn read_midway(file: &mut (impl Read + Seek), size: u64) -> io::Result<()> {
 }
 
 /// Reads a little of `file`, of `size` bytes, at a place that differs each
-/// time.
+/// time. What fails, where it does in two places more, as for
+/// [`read_midway`].
 pub fn read_anywhere(file: &mut (impl Read + Seek), size: u64) -> io::Result<()> {
-    let at = uuid::Uuid::new_v4().as_u64_pair().1 % size.max(1);
-    file.seek(SeekFrom::Start(at))?;
-    io::copy(&mut file.take(READ_AT_EACH), &mut io::sink())?;
-    Ok(())
+    let mut read = || {
+        let at = uuid::Uuid::new_v4().as_u64_pair().1 % size.max(1);
+        file.seek(SeekFrom::Start(at))?;
+        io::copy(&mut file.by_ref().take(READ_AT_EACH), &mut io::sink())?;
+        Ok(())
+    };
+    read().or_else(|_: io::Error| read()).or_else(|_| read())
 }
 
 /// Marks a set's folder as being written, for the cache's pruning: a marker
@@ -1829,7 +1833,25 @@ mod tests {
         // Files shorter than what is read of each place, too.
         for bytes in [&b""[..], b"short"] {
             assert!(read_throughout(&mut io::Cursor::new(bytes), bytes.len() as u64).is_ok());
+            assert!(read_anywhere(&mut io::Cursor::new(bytes), bytes.len() as u64).is_ok());
         }
+        /// A file whose first reads fail, so many.
+        struct Damaged(u32);
+        impl Read for Damaged {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                let failing = self.0 > 0;
+                self.0 = self.0.saturating_sub(1);
+                if failing { Err(io::ErrorKind::ConnectionReset.into()) } else { Ok(0) }
+            }
+        }
+        impl Seek for Damaged {
+            fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
+                Ok(0)
+            }
+        }
+        // At places taken at random, two may be damaged.
+        assert!(read_anywhere(&mut Damaged(2), size).is_ok());
+        assert!(read_anywhere(&mut Damaged(3), size).is_err());
     }
 
     /// FFmpeg's own words, for a file whose reading fails part way (served
