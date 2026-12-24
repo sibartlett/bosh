@@ -1041,7 +1041,10 @@ export function useTvFocus() {
         };
         const main = el.closest("main");
         const near = main && pageControls(main).filter((other) => !scrolledAway(el, other));
-        near?.sort((a, b) => far(a) - far(b))[0]?.focus({ preventScroll: true });
+        const next = near?.sort((a, b) => far(a) - far(b))[0];
+        if (!next) return;
+        next.focus({ preventScroll: true });
+        placed = next;
       }, 700);
     });
     function track() {

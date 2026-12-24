@@ -8,7 +8,7 @@
 // Taking a folder away and removing a library ask first; nothing on disk
 // is ever touched.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { useOpened } from "../ui/useOpened";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
@@ -38,6 +38,7 @@ import {
   Notice,
   Problem,
   Skeleton,
+  useErrorFocus,
 } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, Section, useEdited, useFlash, useSay } from "./common";
 import { countryChoices, followsServer, languageChoices, ownLanguageName, serversChoice } from "./places";
@@ -580,13 +581,14 @@ export function LibraryPage({ id }: { id: string | null }) {
 
 /**
  * Adding a library: Settings' page, and setup's Libraries step, which says
- * `onAdded` (instead of going back to the list) and `onCancel`.
+ * `onAdded` (instead of going back to the list) and `onClose`.
  */
 export function NewLibrary(props: {
   choices: string[];
   folderHelp?: { label: string; content: ReactNode };
   onAdded?: (added: Detail, said: string) => void;
-  onCancel?: () => void;
+  /** Closes the form: by Cancel, or once what it added is. */
+  onClose?: () => void;
 }) {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
@@ -604,6 +606,7 @@ export function NewLibrary(props: {
   // follows the server's when that changes; one chosen is set.
   const serverLanguage = server.data?.language;
   const serverCountry = server.data?.country;
+  const addedWords = (added: Detail) => t("libraries.addedScanning", { name: added.name });
   const add = useMutation({
     mutationFn: () =>
       call(
@@ -619,24 +622,38 @@ export function NewLibrary(props: {
       ),
     onSuccess: (added) => {
       void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
-      const flash = t("libraries.addedScanning", { name: added.name });
-      if (props.onAdded) return props.onAdded(added, flash);
-      // The form isn't left in history to come back to.
-      navigate("/settings/libraries", { replace: true, state: { flash } });
+      props.onAdded?.(added, addedWords(added));
     },
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
-    if (name.trim() && folders.length > 0 && serverLanguage && serverCountry && !add.isPending) add.mutate();
+    if (!name.trim() || folders.length === 0) return toError();
+    if (!serverLanguage || !serverCountry || add.isPending) return;
+    add.mutate(undefined, {
+      // Not once the form has been left.
+      onSuccess: (added) => {
+        if (props.onAdded) return props.onClose?.();
+        // The form isn't left in history to come back to.
+        navigate("/settings/libraries", { replace: true, state: { flash: addedWords(added) } });
+      },
+    });
   };
+  const [form, toError] = useErrorFocus(add);
   const nameError = tried && !name.trim() ? t("libraries.nameEmpty") : fieldError(add.error, "name");
   const [emptyRoot, setEmptyRoot] = useState(false);
   const foldersError = tried && folders.length === 0 ? t("libraries.foldersEmpty") : fieldError(add.error, "locations");
+  const foldersErrorId = useId();
   const help = useOpened(emptyRoot || !!foldersError);
   if (!choices.length) return <p>{t("libraries.noKinds")}</p>;
   return (
-    <form onSubmit={submit} noValidate aria-label={t("libraries.add")} className="flex max-w-[44rem] flex-col gap-5">
+    <form
+      ref={form}
+      onSubmit={submit}
+      noValidate
+      aria-label={t("libraries.add")}
+      className="flex max-w-[44rem] flex-col gap-5"
+    >
       <Field
         label={t("libraries.name")}
         value={name}
@@ -693,7 +710,7 @@ export function NewLibrary(props: {
           </ul>
         )}
         {foldersError && (
-          <p role="alert" className="flex items-start gap-1.5 text-sm text-danger">
+          <p id={foldersErrorId} role="alert" className="flex items-start gap-1.5 text-sm text-danger">
             <Icon name="alert" className="mt-px size-4" />
             {foldersError}
           </p>
@@ -701,6 +718,7 @@ export function NewLibrary(props: {
         <FolderPicker
           buttonLabel={props.onAdded ? undefined : t("libraries.addFolder")}
           label={t("libraries.addFolder")}
+          errorId={foldersError && foldersErrorId}
           onEmptyRoot={props.folderHelp && setEmptyRoot}
           onChoose={(root) => setFolders((was) => (was.includes(root) ? was : [...was, root]))}
         />
@@ -719,8 +737,8 @@ export function NewLibrary(props: {
           {t("libraries.addLibrary")}
         </Button>
         {props.onAdded ? (
-          props.onCancel && (
-            <Button kind="quiet" onClick={props.onCancel}>
+          props.onClose && (
+            <Button kind="quiet" onClick={props.onClose}>
               {t("cancel")}
             </Button>
           )

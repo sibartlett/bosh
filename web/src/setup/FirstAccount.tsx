@@ -15,7 +15,7 @@ import { t } from "../i18n";
 import { useSay } from "../settings/common";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { setupQuery, useSignIn } from "../signin/session";
-import { Button, cx, Field, Icon, Notice, Segmented, useUntil, WindowTitle } from "../ui";
+import { Button, cx, Field, focusFirst, Icon, Notice, Segmented, useUntil, WindowTitle } from "../ui";
 import { startSetup } from "./progress";
 import { Steps } from "./Steps";
 
@@ -581,9 +581,4 @@ function AccountStep(props: {
       </form>
     </Panel>
   );
-}
-
-/** Focus to the first field in error (DESIGN.md#form-fields-and-errors). */
-export function focusFirst(form: HTMLElement | null) {
-  form?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
 }

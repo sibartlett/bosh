@@ -93,7 +93,8 @@ export function MailPage({ edit = false }: { edit?: boolean }) {
   // One the server's environment sets isn't replaced here.
   const replacing = edit && !!saved && !saved.set_by;
   // Adding one stays at this address, so the shell doesn't move focus.
-  const [added, setAdded] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const save = useMailSave(saved);
   const { state } = useLocation();
   // Replacing one goes back to its page, which still knows where the person came from.
   const back: Back = replacing
@@ -110,9 +111,9 @@ export function MailPage({ edit = false }: { edit?: boolean }) {
       ) : !connections.data ? (
         <Skeleton className="h-56" />
       ) : saved && !replacing ? (
-        <Saved key={saved.id} saved={saved} focused={added} state={state} />
+        <Saved key={saved.id} saved={saved} focused={adding} state={state} />
       ) : (
-        <MailForm key={saved?.id ?? "new"} saved={saved} back={back} onAdded={() => setAdded(true)} />
+        <MailForm key={saved?.id ?? "new"} saved={saved} back={back} save={save} setAdding={setAdding} />
       )}
     </div>
   );
@@ -133,18 +134,13 @@ function useMailChange() {
   };
 }
 
-function MailForm({ saved, back, onAdded }: { saved?: Connection; back: Back; onAdded: () => void }) {
-  const { t } = useTranslation("settings");
-  const navigate = useNavigate();
-  // Says where Back goes.
-  const { state } = useLocation();
-  const say = useSay();
+/**
+ * Tests and saves the mail server. The page's, not the form's, which goes
+ * once the connection is listed, before the page has said so.
+ */
+function useMailSave(saved?: Connection) {
   const changed = useMailChange();
-  const [encryption, setEncryption] = useState<keyof typeof ports>(
-    saved?.config.encryption === "TLS" ? "TLS" : "STARTTLS",
-  );
-  const [port, setPort] = useState(String(saved?.config.port ?? ports[encryption]));
-  const save = useMutation({
+  return useMutation({
     gcTime: 0,
     mutationFn: (values: Record<string, string>) => {
       // A pasted name often brings a space.
@@ -155,14 +151,26 @@ function MailForm({ saved, back, onAdded }: { saved?: Connection; back: Back; on
           )
         : callWithReason(api.POST("/api/v1/connections", { body: { integration: "smtp", settings } }));
     },
-    // Here, not at `mutate`: the form is gone once the connection is listed.
-    onSuccess: async (answer) => {
-      say(t("mail.connected"));
-      if (!saved) onAdded();
-      await changed(answer.connection);
-      void navigate(path, { replace: true, state });
-    },
+    onSuccess: (answer) => changed(answer.connection),
   });
+}
+
+function MailForm(props: {
+  saved?: Connection;
+  back: Back;
+  save: ReturnType<typeof useMailSave>;
+  setAdding: (adding: boolean) => void;
+}) {
+  const { saved, back, save, setAdding } = props;
+  const { t } = useTranslation("settings");
+  const navigate = useNavigate();
+  // Says where Back goes.
+  const { state } = useLocation();
+  const say = useSay();
+  const [encryption, setEncryption] = useState<keyof typeof ports>(
+    saved?.config.encryption === "TLS" ? "TLS" : "STARTTLS",
+  );
+  const [port, setPort] = useState(String(saved?.config.port ?? ports[encryption]));
   return (
     <form
       autoComplete="off"
@@ -172,7 +180,17 @@ function MailForm({ saved, back, onAdded }: { saved?: Connection; back: Back; on
       }}
       onSubmit={(event) => {
         const values = fieldsOf(event);
-        if (!save.isPending) save.mutate(values);
+        if (save.isPending) return;
+        // From the start: the connection may be listed before the answer comes.
+        setAdding(!saved);
+        save.mutate(values, {
+          onError: () => setAdding(false),
+          // Not once the page has been left.
+          onSuccess: () => {
+            say(t("mail.connected"));
+            void navigate(path, { replace: true, state });
+          },
+        });
       }}
     >
       <p className="text-base text-ink-soft">{saved ? t("mail.keep") : t("mail.intro")}</p>

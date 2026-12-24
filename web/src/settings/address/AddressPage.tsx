@@ -45,6 +45,7 @@ import {
   QrCode,
   Skeleton,
   Spinner,
+  useErrorFocus,
   useUntil,
 } from "../../ui";
 import { Addresses } from "../../address/Addresses";
@@ -295,6 +296,7 @@ function AddressSection({ view }: { view: AddressView }) {
               view={view}
               busy={set.isPending && !asking}
               error={asking ? undefined : set.error}
+              forget={set.reset}
               onSave={save}
               onCancel={() => {
                 setDraft(null);
@@ -343,6 +345,8 @@ function SetUp(props: {
   view: AddressView;
   busy: boolean;
   error: unknown;
+  /** Drops `error`. */
+  forget: () => void;
   onSave: (name: string) => void;
   onCancel: () => void;
 }) {
@@ -356,11 +360,13 @@ function SetUp(props: {
     event.preventDefault();
     const ok = looksLikeName(typed);
     setBad(!ok);
-    if (ok && !props.busy) props.onSave(typed);
+    if (!ok) return toError();
+    if (!props.busy) props.onSave(typed);
   };
+  const [form, toError] = useErrorFocus({ error: props.error, isPending: props.busy, reset: props.forget });
   const error = bad ? t("address.nameBad") : fieldError(props.error, "name");
   return (
-    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+    <form ref={form} onSubmit={submit} noValidate className="flex flex-col gap-4">
       <p>
         <a
           href={guideUrl(GUIDES[way])}

@@ -14,7 +14,7 @@ import { countryName } from "../names";
 import { AreaHead, asError, fieldError, Section, useSay } from "../settings/common";
 import { serverSettingsQuery } from "../settings/ServerArea";
 import { connectionsQuery } from "../settings/tmdb";
-import { Button, buttonClass, controlClass, cx, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import { Button, buttonClass, controlClass, cx, Field, Icon, Notice, Problem, Skeleton, useErrorFocus } from "../ui";
 import {
   everyPage,
   guidesQuery,
@@ -91,18 +91,25 @@ function SignIn({ sd }: { sd?: Connection }) {
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
       void client.invalidateQueries({ queryKey: liveKey });
-      say(t("sd.signedIn"));
-      navigate("/settings/live-tv/guides/sd/lineups");
     },
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const missing = !username.trim() || !password;
     setEmpty(missing);
-    if (!missing && !signIn.isPending) signIn.mutate();
+    if (missing) return toError();
+    if (signIn.isPending) return;
+    signIn.mutate(undefined, {
+      // Not once the page has been left.
+      onSuccess: () => {
+        say(t("sd.signedIn"));
+        navigate("/settings/live-tv/guides/sd/lineups");
+      },
+    });
   };
+  const [form, toError] = useErrorFocus(signIn);
   return (
-    <form onSubmit={submit} noValidate className="flex max-w-[34rem] flex-col gap-5">
+    <form ref={form} onSubmit={submit} noValidate className="flex max-w-[34rem] flex-col gap-5">
       <p className="text-base text-ink-soft">{t("sd.line")}</p>
       {sd && (
         <Notice tone="good" title={t("sd.already")} live={false}>

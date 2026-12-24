@@ -33,10 +33,11 @@ export function Choice(props: {
   );
 }
 
-export function FieldProblem({ error }: { error?: string }) {
+/** `id` links it to its control, by `aria-describedby`. */
+export function FieldProblem({ error, id }: { error?: string; id?: string }) {
   if (!error) return null;
   return (
-    <p role="alert" className="flex items-center gap-1.5 text-sm text-danger">
+    <p id={id} role="alert" className="flex items-center gap-1.5 text-sm text-danger">
       <Icon name="alert" className="size-4" />
       {error}
     </p>

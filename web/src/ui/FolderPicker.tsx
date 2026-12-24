@@ -42,6 +42,8 @@ export function FolderPicker(props: {
   chosen?: string | null;
   /** Why the choice was refused. */
   error?: string;
+  /** The id of what says why, where that's said elsewhere. */
+  errorId?: string;
   /** What the opened picker is called; Choose a folder if not said. */
   label?: string;
   buttonLabel?: string;
@@ -66,7 +68,8 @@ export function FolderPicker(props: {
     setOpen(false);
   };
   const holds = props.chosen !== undefined;
-  const described = [holds ? `${id}-c` : null, props.error ? `${id}-e` : null].filter(Boolean).join(" ") || undefined;
+  const described =
+    [holds ? `${id}-c` : null, props.error ? `${id}-e` : props.errorId].filter(Boolean).join(" ") || undefined;
   return (
     <div className="flex flex-col gap-2">
       <div
@@ -93,6 +96,7 @@ export function FolderPicker(props: {
           aria-expanded={open}
           aria-controls={open ? `${id}-p` : undefined}
           aria-describedby={described}
+          data-in-error={props.error || props.errorId ? "" : undefined}
           aria-disabled={props.busy ? true : undefined}
           onClick={() => {
             if (props.busy) return;
