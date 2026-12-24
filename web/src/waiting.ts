@@ -36,3 +36,17 @@ export function useWaiting(admin: boolean): (work: string) => boolean | undefine
     return () => undefined;
   return (work) => !!items?.some((item) => item.id === work);
 }
+
+/**
+ * Whether a work may wait there, for an administrator's Choose the match:
+ * it's in the list, or the list can't say (it goes on past what's read, or
+ * can't be had).
+ */
+export function useMayWait(): (work: string) => boolean {
+  const { data } = useQuery(needsMatchQuery);
+  const waiting = useWaiting(true);
+  return (work) => {
+    const known = waiting(work);
+    return known === true || (known === false && (!data || !!data.next));
+  };
+}

@@ -8,13 +8,13 @@ import { cx, Menu } from "../ui";
 /**
  * A picker's ticks: what was ticked here, while the server catches up, one
  * change at a time for each list, undone if it's refused. `change` makes
- * one and says what it did; `settle`, where given, follows each, and then
- * the server's answer is shown in place of the tick.
+ * one and says what it did; `settle` asks the server again after each, and
+ * its answer is then shown in place of the tick.
  */
 export function useTicks<T extends { id: string }>(options: {
   held: (item: T) => boolean;
   change: (item: T, to: boolean) => Promise<string>;
-  settle?: () => Promise<unknown>;
+  settle: () => Promise<unknown>;
 }) {
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [said, setSaid] = useState("");
@@ -32,13 +32,13 @@ export function useTicks<T extends { id: string }>(options: {
       setSaid((error as Error).message);
     } finally {
       busy.current.delete(item.id);
-      if (options.settle) {
-        await options.settle();
-        setTicked((was) => {
-          const { [item.id]: _gone, ...rest } = was;
-          return rest;
-        });
-      }
+      await options.settle();
+      // Changed again meanwhile: that one's to settle.
+      if (busy.current.has(item.id)) return;
+      setTicked((was) => {
+        const { [item.id]: _gone, ...rest } = was;
+        return rest;
+      });
     }
   };
   return { isIn, toggle, said, setSaid };

@@ -617,6 +617,99 @@ test("leaving the editor with changes asks first; Cancel and an untouched editor
   await waitFor(() => expect(at.current).toBe("/"));
 });
 
+test("switching profile from the editor with changes asks first, before a PIN, and starts the next profile's afresh", async () => {
+  let now = "p";
+  const who = [
+    { id: "p", name: "Sam" },
+    { id: "k", name: "Kids" },
+    { id: "r", name: "Robin" },
+  ];
+  const watching = () => ({ ...me, profile: { ...me.profile, ...who.find((w) => w.id === now) } });
+  const sent = signedIn({
+    "GET /api/v1/me": () => ({ status: 200, body: watching() }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/account/profiles": () => ({
+      status: 200,
+      body: who.map((w) => ({ ...w, main: w.id === "p", current: w.id === now, pin_needed: w.id === "r" })),
+    }),
+    "POST /api/v1/auth/switch": (body) => {
+      const { profile, pin } = body as { profile: string; pin: string | null };
+      if (profile === "r" && pin !== "1234") return { status: 422, body: { code: "wrong_pin", message: "Wrong." } };
+      now = profile;
+      return { status: 200, body: watching() };
+    },
+  });
+  const switches = () => sent.filter((s) => s.route === "POST /api/v1/auth/switch").length;
+  const user = userEvent.setup();
+  const { client } = start("/playlists/new");
+  const question = () => screen.queryByRole("dialog", { name: "Leave without saving?" });
+  const answer = async (name: string) => {
+    const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+    expect(within(dialog).getByText("The new playlist isn’t made yet.")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name }));
+    await waitFor(() => expect(question()).toBeNull());
+  };
+  const name = async () => (await screen.findByLabelText("Name")) as HTMLInputElement;
+  const inMenu = async (label: string) =>
+    within(await screen.findByRole("dialog", { name: "User menu" })).findByRole("button", { name: label });
+  await user.type(await name(), "Picks");
+  await user.click(screen.getByRole("button", { name: "User menu for Sam" }));
+
+  // Staying, by Cancel or Escape: the menu is as it was, with focus on the profile.
+  await user.click(await inMenu("Switch to Kids"));
+  await answer("Cancel");
+  await waitFor(async () => expect(document.activeElement).toBe(await inMenu("Switch to Kids")));
+  await user.click(await inMenu("Switch to Kids"));
+  const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+  // The key is the question's: the menu under it leaves it to the browser, which cancels.
+  expect(fireEvent.keyDown(document.activeElement!, { key: "Escape" })).toBe(true);
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  await waitFor(async () => expect(document.activeElement).toBe(await inMenu("Switch to Kids")));
+  expect(question()).toBeNull();
+  expect(switches()).toBe(0);
+  expect((await name()).value).toBe("Picks");
+
+  // A profile with a PIN: asked before the PIN, and once.
+  await user.click(await inMenu("Switch to Robin, asks for a PIN"));
+  expect(screen.queryByLabelText(/PIN/, { selector: "input" })).toBeNull();
+  await answer("Leave without saving");
+  const pin = await screen.findByLabelText(/PIN/, { selector: "input" });
+  await waitFor(() => expect(document.activeElement).toBe(pin));
+  expect((await name()).value).toBe("Picks");
+  await user.keyboard("1234{Enter}");
+  await screen.findByRole("button", { name: "User menu for Robin" });
+  expect(question()).toBeNull();
+  await settled(client);
+  // On the same page, with nothing of what Sam typed.
+  expect(at.current).toBe("/playlists/new");
+  expect((await name()).value).toBe("");
+
+  // Nothing changed: nothing to ask.
+  await user.click(screen.getByRole("button", { name: "User menu for Robin" }));
+  await user.click(await inMenu("Switch to Kids"));
+  await screen.findByRole("button", { name: "User menu for Kids" });
+  expect(question()).toBeNull();
+  expect(switches()).toBe(2);
+});
+
+test("a press on a link outside an open menu only closes the menu: the editor asks nothing", async () => {
+  signedIn({ "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }) });
+  const user = userEvent.setup();
+  start("/playlists/new");
+  const home = within(await screen.findByRole("navigation", { name: "Main navigation" })).getByRole("link", {
+    name: "Home",
+  });
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  await user.click(screen.getByRole("button", { name: "User menu for Sam" }));
+  await screen.findByRole("dialog", { name: "User menu" });
+  await user.click(home);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(at.current).toBe("/playlists/new");
+  // The next press is the link's.
+  await user.click(home);
+  expect(await screen.findByRole("dialog", { name: "Leave without saving?" })).toBeTruthy();
+});
+
 test("a member's smart playlist has no Label field", async () => {
   signedIn(
     {
@@ -1213,6 +1306,41 @@ test("a smart playlist's rows are numbered on across pages", async () => {
   await user.click(screen.getByRole("button", { name: "Show more" }));
   await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(4));
   expect([...list.querySelectorAll(".ord-n")].map((n) => n.textContent)).toEqual(["1", "2", "3", "4"]);
+});
+
+test("a tick in the collection picker gives way to the server's answer", async () => {
+  let held: { id: string; title: string }[] = [];
+  const others = { ...lateNight, id: "c3", title: "Rainy Days" };
+  const add = (to: { id: string; title: string }) => () => {
+    held = [...held, { id: to.id, title: to.title }];
+    return { status: 204 };
+  };
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...card("w1", "Tenet"), genres: [], library: movies, credits: [], copies: [], rating: null },
+    }),
+    "GET /api/v1/works/w1/collections": () => ({ status: 200, body: held }),
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [lateNight, others] } }),
+    "POST /api/v1/collections/c1/works": add(lateNight),
+    "POST /api/v1/collections/c3/works": add(others),
+  });
+  const user = userEvent.setup();
+  const { client } = start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(await screen.findByRole("button", { name: /Add to a collection/ }));
+  const box = async (name: RegExp) => (await screen.findByRole("checkbox", { name })) as HTMLInputElement;
+  await user.click(await box(/Late Night/));
+  expect(await screen.findByText("Added to Late Night.")).toBeTruthy();
+  await settled(client);
+  expect((await box(/Late Night/)).checked).toBe(true);
+  // Taken out elsewhere meanwhile: seen once the server is next asked.
+  held = [];
+  await user.click(await box(/Rainy Days/));
+  expect(await screen.findByText("Added to Rainy Days.")).toBeTruthy();
+  await settled(client);
+  await waitFor(async () => expect((await box(/Late Night/)).checked).toBe(false));
+  expect((await box(/Rainy Days/)).checked).toBe(true);
 });
 
 test("unticking a playlist in the picker finds the title's entry on any page", async () => {

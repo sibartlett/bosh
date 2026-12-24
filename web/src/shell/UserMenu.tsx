@@ -204,8 +204,8 @@ function Switcher(props: { picks: Pick[]; onSwitched: (me: Me) => void; onMore: 
               aria-disabled={switching.isPending || undefined}
               onClick={() => {
                 if (switching.isPending) return;
-                if (pick.pin_needed) return setAsking(pick);
-                switching.mutate({ profile: pick.id });
+                // A page with changes not saved asks before the PIN is, not after.
+                leaveThen(() => (pick.pin_needed ? setAsking(pick) : switching.mutate({ profile: pick.id })));
               }}
             >
               <Face id={pick.id} name={pick.name} picture={pick.picture} lock={pick.pin_needed} className="sw-face" />

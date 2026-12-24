@@ -37,9 +37,8 @@ import { RatingStars, useRatingWriter } from "../myList/actions";
 import { usePlayWhere } from "../play";
 import { QueueMenuItems, useQueueTarget } from "../queue/QueueMenuItems";
 import { markEpisodes, showQuery } from "../shows/progress";
-import { announce, Icon, Menu, UndoNote, type IconName, type Note } from "../ui";
+import { announce, Icon, Menu, swallowClick, UndoNote, type IconName, type Note } from "../ui";
 import { onTv } from "../shell/tv";
-import { useWaiting } from "../waiting";
 import { markWatched } from "../watchState";
 import { noteMark, WorkManageDialog, WorkManageItems, type WorkDialog } from "../work";
 import { mayBeLimited } from "./data";
@@ -174,7 +173,6 @@ export interface CardHandlers {
   onPointerUp?: () => void;
   onPointerCancel?: () => void;
   onPointerMove?: (event: PointerEvent<HTMLAnchorElement>) => void;
-  onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }
 
 /**
@@ -197,11 +195,24 @@ export function CardWithMenu({
   const [open, setOpen] = useState(false);
   const link = useRef<HTMLAnchorElement>(null);
   const more = useRef<HTMLButtonElement>(null);
-  const held = useRef<{ timer: number; opened: boolean } | null>(null);
+  const held = useRef<{ timer: number; down: boolean; opened: boolean } | null>(null);
   const viaKey = useRef(false);
   const tv = onTv();
   useEffect(() => () => window.clearTimeout(held.current?.timer), []);
   if (tv) return <>{children({})}</>;
+  const openHeld = () => {
+    if (held.current?.opened) return;
+    window.clearTimeout(held.current?.timer);
+    if (held.current) held.current.opened = true;
+    setOpen(true);
+    // Letting go doesn't open the page too, nor press what the menu has put
+    // under the finger. Some browsers ask for the menu only once it's let go.
+    if (held.current?.down) swallowClick();
+  };
+  const letGo = () => {
+    window.clearTimeout(held.current?.timer);
+    if (held.current) held.current.down = false;
+  };
   const handlers: CardHandlers = {
     ref: link,
     onKeyDown: (event) => {
@@ -214,37 +225,26 @@ export function CardWithMenu({
     onContextMenu: (event) => {
       // The context-menu key, or a long-press: this card's menu. A mouse's
       // right button keeps the browser's own (open in a new tab).
-      if (
-        viaKey.current ||
-        held.current?.opened ||
-        (event.nativeEvent as globalThis.PointerEvent).pointerType === "touch"
-      ) {
-        event.preventDefault();
+      if (viaKey.current) {
         viaKey.current = false;
         setOpen(true);
-      }
+      } else if (held.current?.opened || (event.nativeEvent as globalThis.PointerEvent).pointerType === "touch") {
+        openHeld();
+      } else return;
+      event.preventDefault();
     },
     onPointerDown: (event) => {
-      if (event.pointerType !== "touch") return;
       window.clearTimeout(held.current?.timer);
-      const timer = window.setTimeout(() => {
-        if (held.current) held.current.opened = true;
-        setOpen(true);
-      }, LONG_PRESS_MS);
-      held.current = { timer, opened: false };
+      held.current =
+        event.pointerType === "touch"
+          ? { timer: window.setTimeout(openHeld, LONG_PRESS_MS), down: true, opened: false }
+          : null;
     },
-    onPointerUp: () => window.clearTimeout(held.current?.timer),
-    onPointerCancel: () => window.clearTimeout(held.current?.timer),
+    onPointerUp: letGo,
+    onPointerCancel: letGo,
     onPointerMove: (event) => {
       if (event.pointerType === "touch" && (Math.abs(event.movementX) > 4 || Math.abs(event.movementY) > 4))
         window.clearTimeout(held.current?.timer);
-    },
-    onClick: (event) => {
-      // The press that opened the menu doesn't open the page too.
-      if (held.current?.opened) {
-        event.preventDefault();
-        held.current = null;
-      }
     },
   };
   return (
@@ -444,8 +444,6 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
   const me = client.getQueryData<Me>(["me"]);
   const admin = isAdmin(me);
   const unidentified = work.origin === "unidentified";
-  const known = useWaiting(admin)(work.id);
-  const waiting = unidentified && known === true;
   // Its page's details: its rating, its match and its library.
   const detail = useQuery(workQuery(work.id));
   const [view, setView] = useState<"menu" | WorkDialog>("menu");
@@ -585,12 +583,10 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
       (error: Error) => asked.current === mine && said(error.message),
     );
   };
-  // A placeholder's card has only Choose the match (while it waits) and Scan; its page's More has them all.
   const manage = admin ? (
     <WorkManageItems
+      work={work}
       ids={detail.data?.ids}
-      match={!unidentified || waiting}
-      details={!unidentified}
       onOpen={(which) => once(() => setView(which))}
       onScan={() => void scan()}
     />

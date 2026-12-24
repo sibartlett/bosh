@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetReads } from "./player/ahead";
-import { at, events, me, nextFrame, serve, settled, start, type Handler, type Route } from "./testing";
+import { at, events, itemNames, me, nextFrame, serve, settled, start, type Handler, type Route } from "./testing";
 
 // The player isn't tested here.
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -1408,6 +1408,30 @@ test("a work not yet tried with the provider is on its way, even to an administr
   expect(screen.getByText("Bosh is fetching this movie's poster and summary.")).toBeTruthy();
   expect(screen.queryByText("Not matched yet.")).toBeNull();
   expect(screen.queryByText("Named from its file")).toBeNull();
+});
+
+test("a placeholder's More offers administrators Choose the match while it waits, and Scan its folder", async () => {
+  const user = userEvent.setup();
+  const fixes = async (waits: boolean, work: object = { origin: "unidentified", ids: [] }, list: object = {}) => {
+    signedIn({
+      "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, ...work } }),
+      "GET /api/v1/libraries/needs-match": () => ({
+        status: 200,
+        body: { total: Number(waits), items: waits ? [waitingTenet] : [], ...list },
+      }),
+    });
+    const { client } = start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    await settled(client);
+    const names = itemNames(screen.getByRole("dialog", { name: /More/ }));
+    cleanup();
+    return names.filter((name) => /match|details|artwork|folder/.test(name));
+  };
+  expect(await fixes(true)).toEqual(["Choose the match", "Scan its folder"]);
+  expect(await fixes(false)).toEqual(["Scan its folder"]);
+  // More wait than are read: it may be one of them.
+  expect(await fixes(false, undefined, { total: 201, next: "more" })).toEqual(["Choose the match", "Scan its folder"]);
+  expect(await fixes(false, {})).toEqual(["Fix the match", "Edit details", "Choose artwork", "Scan its folder"]);
 });
 
 test("when Needs a match can't be had, an administrator is told the work's details are on the way", async () => {
