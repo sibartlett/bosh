@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
 import { playHls } from "./player/stream";
-import { regionName, regionNames } from "./region";
+import { byRegion, regionName, regionNames } from "./region";
 import { at, DROPPED, events, me, serve, start, twoTabs, type Handler } from "../testing";
 
 // The picture itself: jsdom plays nothing, so the readers are stood in for.
@@ -880,9 +880,50 @@ test.each([
   expect(regionName(region)).toBe(name);
 });
 
-test("regions listed together have their tags where two are one country", () => {
-  const listed = ["CAN", "CA", "UK", ""];
-  expect(listed.map(regionNames(listed))).toEqual(["Canada (CAN)", "Canada (CA)", "United Kingdom", "No region"]);
+test("regions listed together with the same name are told apart by their tags", () => {
+  // Yugoslavia's code is no country's now, but the browser names it Serbia.
+  const nameOf = regionNames(["YU", "RS", "CA", ""]);
+  expect(["YU", "RS", "CA"].map(nameOf)).toEqual(["Serbia (YU)", "Serbia (RS)", "Canada"]);
+});
+
+test("a country written two ways is one region, by the shortest, whichever comes first", () => {
+  const listed = ["CAN", null, "GBR", "CA", "UK", "SDN", "SD", "ARA"].map((region, i) => ({ region, id: i }));
+  const rows = (groups: typeof listed) =>
+    byRegion(groups).map((r) => [r.region, r.groups.map((g) => g.id).sort((a, b) => a - b)]);
+  const expected = [
+    ["CA", [0, 3]],
+    ["UK", [2, 4]],
+    ["SDN", [5]],
+    // SD may be a quality, so it isn't taken for Sudan's.
+    ["SD", [6]],
+    ["ARA", [7]],
+    ["", [1]],
+  ];
+  expect(rows(listed)).toEqual(expected);
+  expect(rows([...listed].reverse()).sort()).toEqual([...expected].sort());
+});
+
+test("the picker has one row for a country written two ways, with both's groups", async () => {
+  signedIn(
+    {
+      "GET /api/v1/live/groups": () => ({
+        status: 200,
+        body: {
+          favorites: 0,
+          recent: 0,
+          items: Array.from({ length: 14 }, (_, i) =>
+            groupView(`g${i}`, `Group ${i}`, 10, { region: i === 0 ? "CAN" : i === 1 ? "CA" : "UK" }),
+          ),
+        },
+      }),
+    },
+    member,
+  );
+  start("/live");
+  await userEvent.click(await screen.findByRole("button", { name: /^Groups/ }));
+  const picker = await screen.findByRole("dialog", { name: "Groups" });
+  const canada = within(picker).getByText("Canada").closest("summary")!;
+  expect(canada.textContent).toBe("CACanada2 groups · 20 channels");
 });
 
 test.each([

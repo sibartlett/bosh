@@ -156,7 +156,9 @@ pub(crate) fn cast_error(err: CastError) -> Response {
         CastError::NotFound => ApiError::new(ErrorCode::NotFound, "casting.notHere").into_response(),
         CastError::NotCastable => ApiError::new(ErrorCode::NotCastable, "casting.notCastable").into_response(),
         CastError::KeepsVolume => ApiError::new(ErrorCode::NotCastable, "casting.keepsVolume").into_response(),
-        CastError::PairingNeeded => ApiError::new(ErrorCode::PairingNeeded, "casting.pairingNeeded").into_response(),
+        CastError::PairingNeeded { device } => ApiError::new(ErrorCode::PairingNeeded, "casting.pairingNeeded")
+            .with_details(serde_json::json!({ "device": { "name": device } }))
+            .into_response(),
         CastError::Unreachable => ApiError::new(ErrorCode::CastUnreachable, "casting.unreachable").into_response(),
         CastError::Superseded => ApiError::new(ErrorCode::CastFailed, "casting.didntPlay").into_response(),
         CastError::Failed(why) => {
@@ -228,7 +230,7 @@ pub(crate) async fn devices(State(state): State<AppState>, headers: HeaderMap) -
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not the household's account", body = ApiError),
         (status = 404, description = "No such device or work", body = ApiError),
-        (status = 409, description = "`pairing_needed`: the AirPlay device wants a PIN", body = ApiError),
+        (status = 409, description = "`pairing_needed`: the AirPlay device wants a PIN; `details.device` names it", body = ApiError),
         (status = 422, description = "`not_castable`: the device doesn't play it", body = ApiError),
         (status = 429, description = "Too many casts to the device", body = ApiError),
         (status = 503, description = "`cast_unreachable`: the server listens on no address the device can reach; `cast_failed`: it didn't play", body = ApiError),
@@ -512,7 +514,7 @@ fn channel_started(started: cast::ChannelStarted) -> Response {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not the household's account, the profile doesn't watch Live TV, or the connection isn't theirs to take over", body = ApiError),
         (status = 404, description = "No such device, or channel the profile sees", body = ApiError),
-        (status = 409, description = "`no_connection_free`: `details.connections` says what holds each, and `details.channel` what was asked for; or `pairing_needed`", body = ApiError),
+        (status = 409, description = "`no_connection_free`: `details.connections` says what holds each, and `details.channel` what was asked for; or `pairing_needed`: `details.device` names the device", body = ApiError),
         (status = 422, description = "There's no transcoder to send the channel", body = ApiError),
         (status = 429, description = "Too many casts to the device", body = ApiError),
         (status = 503, description = "`cast_unreachable`, `cast_failed`, the channel is offline (`details.reason`: `offline`), or the transcoder can't make its HLS", body = ApiError),
@@ -560,7 +562,7 @@ pub(crate) async fn cast_channel(
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not the household's account, or the profile doesn't watch Live TV", body = ApiError),
         (status = 404, description = "No channel the profile cast plays on that device", body = ApiError),
-        (status = 409, description = "`no_connection_free`: the device stays on its channel", body = ApiError),
+        (status = 409, description = "`no_connection_free`: the device stays on its channel; or `pairing_needed`: `details.device` names the device", body = ApiError),
         (status = 503, description = "`cast_failed`, or the channel is offline", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -633,5 +635,23 @@ pub(crate) async fn send_stops(
             _ => {}
         }
         hub.publish(Event::new(EventType::CastStopped, Audience::Profile(stop.profile), data));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use http_body_util::BodyExt;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_device_that_wants_a_pin_is_named() {
+        let response = cast_error(CastError::PairingNeeded { device: "Den".into() });
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!((&body["code"], &body["details"]["device"]["name"]), (&"pairing_needed".into(), &"Den".into()));
     }
 }

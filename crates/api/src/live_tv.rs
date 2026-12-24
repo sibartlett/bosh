@@ -555,7 +555,8 @@ pub(crate) async fn discover(State(state): State<AppState>, headers: HeaderMap) 
 #[into_params(parameter_in = Query)]
 pub(crate) struct EditorQuery {
     provider: Option<Uuid>,
-    /// A region, as groups' names give it: `UK`.
+    /// A region, as groups' names give it: `UK`. A country's groups are
+    /// found however they write it (`GB` finds `UK`'s too).
     region: Option<String>,
     /// Only channels whose group has no region, or that have no group.
     no_region: Option<bool>,

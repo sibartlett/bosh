@@ -5847,7 +5847,7 @@
             }
           },
           "409": {
-            "description": "`pairing_needed`: the AirPlay device wants a PIN",
+            "description": "`pairing_needed`: the AirPlay device wants a PIN; `details.device` names it",
             "content": {
               "application/json": {
                 "schema": {
@@ -5959,7 +5959,7 @@
             }
           },
           "409": {
-            "description": "`no_connection_free`: `details.connections` says what holds each, and `details.channel` what was asked for; or `pairing_needed`",
+            "description": "`no_connection_free`: `details.connections` says what holds each, and `details.channel` what was asked for; or `pairing_needed`: `details.device` names the device",
             "content": {
               "application/json": {
                 "schema": {
@@ -6071,7 +6071,7 @@
             }
           },
           "409": {
-            "description": "`no_connection_free`: the device stays on its channel",
+            "description": "`no_connection_free`: the device stays on its channel; or `pairing_needed`: `details.device` names the device",
             "content": {
               "application/json": {
                 "schema": {
@@ -14902,7 +14902,7 @@
           {
             "name": "region",
             "in": "query",
-            "description": "A region, as groups' names give it: `UK`.",
+            "description": "A region, as groups' names give it: `UK`. A country's groups are\nfound however they write it (`GB` finds `UK`'s too).",
             "required": false,
             "schema": {
               "type": "string"
@@ -34386,7 +34386,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "As its groups' names give it. A country they write more than one way\n(`CA` and `CAN`) is one region, by the shortest."
           }
         }
       },

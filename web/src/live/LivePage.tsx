@@ -24,18 +24,22 @@ import { Picker } from "./guide/Picker";
 import { ProgramDialog } from "./guide/ProgramDialog";
 import { OPEN_CAST_MENU_EVENT } from "../shell/DeviceMenu";
 import {
-  dayWindow,
+  dayAt,
+  dayHere,
+  dayOn,
   DAYS,
   firstView,
   PINS_AT_MOST,
   isMany,
   JUMP_AFTER_MS,
   layout,
+  noonOf,
   pinsOf,
   placeIn,
   sameView,
   sectionsOf,
   startQuery,
+  type Day,
   type Groups,
   type Names,
   type Section,
@@ -211,7 +215,11 @@ function GuidePage({
   const start = useQuery({ ...startQuery, retry: false });
   const many = isMany(groups);
   const [view, setView] = useState<View>(() => firstView(groups));
-  const [day, setDay] = useState(0);
+  const [window, setWindow] = useState(() => dayAt(0));
+  const day = window.offset;
+  // The day drawn already keeps its rows as they are.
+  const showDay = (next: Day) =>
+    setWindow((was) => (was.offset === next.offset && was.from === next.from && was.to === next.to ? was : next));
   const [findText, setFindText] = useState("");
   const [find, setFind] = useState("");
   useEffect(() => {
@@ -233,7 +241,6 @@ function GuidePage({
   const [goTo, setGoTo] = useState<{ row: number; n: number } | null>(null);
   // Stars changed here, until the guide is read again.
   const [stars, setStars] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const window = useMemo(() => dayWindow(day), [day]);
   const names: Names = {
     favorites: t("guide.favorites"),
     recent: t("guide.recent"),
@@ -499,7 +506,11 @@ function GuidePage({
   // Watched most in the home this week, beside the first look.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const every = setInterval(() => setNow(Date.now()), 30_000);
+    const every = setInterval(() => {
+      setNow(Date.now());
+      // The device may have changed time zone.
+      setWindow(dayHere);
+    }, 30_000);
     return () => clearInterval(every);
   }, []);
   const hour = Math.floor(now / 3_600_000) * 3_600_000;
@@ -518,7 +529,7 @@ function GuidePage({
   });
   const popular = first ? (watchedMost.data?.rows ?? []) : [];
   const found = sections[0]?.kind === "found";
-  const dayDate = new Date(window.day);
+  const dayDate = noonOf(window.date);
   const dayName =
     day === 0
       ? t("guide.today")
@@ -529,7 +540,7 @@ function GuidePage({
   const foot = t("guide.foot", {
     count: total,
     shown: count(total),
-    reach: new Date(dayWindow(DAYS - 1).day).toLocaleDateString(locale(), { weekday: "long" }),
+    reach: new Date(dayAt(DAYS - 1).from).toLocaleDateString(locale(), { weekday: "long" }),
   });
   const noneLine = (section: Section) =>
     section.kind === "favorites"
@@ -558,7 +569,7 @@ function GuidePage({
     return g?.name || t("channels.noGroup");
   };
   const goNow = () => {
-    setDay(0);
+    showDay(dayAt(0));
     setGoTo((g) => ({ row: 0, n: (g?.n ?? 0) + 1 }));
   };
   const toolbar = (
@@ -636,7 +647,7 @@ function GuidePage({
     </div>
   );
   const dayOf = (d: number) => {
-    const date = new Date(dayWindow(d).day);
+    const date = new Date(dayAt(d).from);
     return {
       name:
         d === 0
@@ -660,7 +671,7 @@ function GuidePage({
           chosen: d === day,
           onChoose: () => {
             setMenu(null);
-            setDay(d);
+            showDay(dayAt(d));
           },
         }))}
       />
@@ -737,7 +748,7 @@ function GuidePage({
                   className="lv-icon-btn"
                   aria-label={t("guide.earlier")}
                   aria-disabled={day === 0 || undefined}
-                  onClick={() => day > 0 && setDay(day - 1)}
+                  onClick={() => day > 0 && showDay(dayOn(window.date, -1))}
                 >
                   <Icon name="left" className="lv-icon" />
                 </button>
@@ -749,8 +760,8 @@ function GuidePage({
                   type="button"
                   className="lv-icon-btn"
                   aria-label={t("guide.later")}
-                  aria-disabled={day === DAYS - 1 || undefined}
-                  onClick={() => day < DAYS - 1 && setDay(day + 1)}
+                  aria-disabled={day >= DAYS - 1 || undefined}
+                  onClick={() => day < DAYS - 1 && showDay(dayOn(window.date, 1))}
                 >
                   <Icon name="right" className="lv-icon" />
                 </button>

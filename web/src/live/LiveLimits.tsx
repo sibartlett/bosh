@@ -14,8 +14,8 @@ import { Section } from "../settings/common";
 import { cx, Field, Icon, Notice, Skeleton, Switch } from "../ui";
 import type { Limits } from "../limits/data";
 import { Choice, FieldProblem } from "../limits/parts";
-import { byRegion, myGroupsQuery, type GroupView } from "./data";
-import { finds, regionNames } from "./region";
+import { myGroupsQuery, type GroupView } from "./data";
+import { byRegion, finds, regionNames } from "./region";
 import { Chevron, RegionTag, TriBox, useTyped } from "./parts";
 
 /** Past this many groups, the picker: chips, Find, and regions. */

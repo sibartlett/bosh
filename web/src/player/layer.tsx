@@ -285,7 +285,10 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const moveTo = (target: Target, opened: WatchOpened) => {
     chooseTarget(target);
     if (opened.replaces) handOver(opened.replaces);
-    navigate(`/live/watch/${watching.channel}?on=${target.id}`, { replace: full, state: opened });
+    navigate(`/live/watch/${watching.channel}?on=${target.id}`, {
+      replace: full,
+      state: { ...opened, device: target.name, session: undefined },
+    });
   };
   const fallback = full && (
     <p

@@ -80,7 +80,8 @@ pub enum ErrorCode {
     NotSupported,
     /// The cast's device doesn't play the work (casting.md#casting-a-title).
     NotCastable,
-    /// An AirPlay device wants a PIN: pair with it, then cast again.
+    /// An AirPlay device wants a PIN: pair with it, then cast again;
+    /// `details.device` names it.
     PairingNeeded,
     /// The server listens on no address the device can reach.
     CastUnreachable,

@@ -31,6 +31,18 @@ export function channelQuery(channel: string) {
   };
 }
 
+/**
+ * Whether `session`, a channel's on a device, still plays: asked while the devices aren't listed, as their list says
+ * it otherwise. Fails once it has ended.
+ */
+export function castSessionQuery(session: string) {
+  return {
+    queryKey: ["live", "cast-session", session],
+    refetchInterval: 5000,
+    queryFn: () => call(api.GET("/api/v1/live/sessions/{id}", { params: { path: { id: session } } })),
+  };
+}
+
 /** The channels before and after this one in Every channel, for channel up and down. */
 export function neighborsQuery(channel: string, number: string | null) {
   return {

@@ -164,7 +164,16 @@ function wantsPin(): Record<string, Handler> {
   let paired = false;
   return {
     "POST /api/v1/cast/channel": () =>
-      paired ? started(seven, "t-den") : { status: 409, body: { code: "pairing_needed", message: "It wants a PIN." } },
+      paired
+        ? started(seven, "t-den")
+        : {
+            status: 409,
+            body: {
+              code: "pairing_needed",
+              message: "It wants a PIN.",
+              details: { device: { name: "Living Room Apple TV" } },
+            },
+          },
     "POST /api/v1/cast/devices/t-den/pin": () => ({ status: 204 }),
     "POST /api/v1/cast/devices/t-den/pairing": () => {
       paired = true;
@@ -695,6 +704,118 @@ test("a TV that wants a PIN has its card though the devices were never listed, b
     fireEvent.click(screen.getByRole("button", { name: "Pair and play" }));
     expect(await screen.findByText("Playing on")).toBeTruthy();
     await waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/cast/channel")).toHaveLength(2));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a TV opened for just this time that wants a PIN has its card by the name the server gives it", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    remoteSockets();
+    signedIn({ ...wantsPin(), "POST /api/v1/cast/channel/step": () => started(nine, "t-den") });
+    // Play goes nowhere: nothing here knows the TV's name, and the devices are never listed.
+    start("/live/watch/ch101?on=t-den");
+    await act(() => vi.advanceTimersByTimeAsync(LIST_WITHIN_MS));
+    expect(
+      await screen.findByText("Living Room Apple TV wants a PIN before Bosh plays on it. It shows one when asked."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show a PIN on the TV" }));
+    fireEvent.change(await screen.findByRole("textbox", { name: "PIN" }), { target: { value: "1234" } });
+    fireEvent.click(screen.getByRole("button", { name: "Pair and play" }));
+    // Paired, the remote still has its name.
+    expect(
+      await screen.findByRole("button", { name: "Playing on Living Room Apple TV: choose where it plays" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "PIN" })).toBeNull();
+    // As has the next channel's.
+    fireEvent.click(screen.getByRole("button", { name: "Channel up on Living Room Apple TV: 102 Nine" }));
+    await waitFor(() => expect(at.current).toBe("/live/watch/ch102?on=t-den"));
+    expect(
+      await screen.findByRole("button", { name: "Playing on Living Room Apple TV: choose where it plays" }),
+    ).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("with the devices never listed, the remote stays while its session plays, and closes once it has ended", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    remoteSockets();
+    let playing = true;
+    const sent = signedIn({
+      "POST /api/v1/cast/channel": () => started(),
+      "GET /api/v1/live/sessions/c1": () =>
+        playing
+          ? { status: 200, body: { ...watching.state, session: "c1" } }
+          : { status: 410, body: { code: "gone", message: "It ended." } },
+    });
+    start("/live/watch/ch101?on=t-kitchen");
+    playGoesTo(kitchen);
+    await act(() => vi.advanceTimersByTimeAsync(LIST_WITHIN_MS));
+    expect(await screen.findByText("Playing on")).toBeTruthy();
+    const asked = () => sent.filter((s) => s.route === "GET /api/v1/live/sessions/c1").length;
+    // Past the wait for a reason, and asked again since.
+    await act(() => vi.advanceTimersByTimeAsync(11_000));
+    expect(screen.getByText("Playing on")).toBeTruthy();
+    expect(asked()).toBeGreaterThan(1);
+    playing = false;
+    await act(() => vi.advanceTimersByTimeAsync(7_000));
+    await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("with no connection to the devices, the remote names its own, keeps its volume and still stops it", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn({
+    "POST /api/v1/cast/channel": () => started(),
+    "GET /api/v1/live/sessions/c1": () => ({ status: 200, body: { ...watching.state, session: "c1" } }),
+    "DELETE /api/v1/live/sessions/c1": () => ({ status: 204 }),
+  });
+  start("/live/watch/ch101?on=t-kitchen");
+  const socket = await connected(sockets, [kitchen]);
+  expect(await screen.findByText("Playing on")).toBeTruthy();
+  act(() => socket.say({ type: "target", target: playing(kitchen) }));
+  const volume = await screen.findByRole<HTMLInputElement>("slider", { name: "Kitchen TV's volume" });
+  await waitFor(() => expect(volume.value).toBe("40"));
+  act(() => socket.onclose?.({ code: 1006 } as CloseEvent));
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/live/sessions/c1")).toBe(true));
+  // A change of it that can't be sent leaves it as the device last said.
+  fireEvent.change(volume, { target: { value: "70" } });
+  await waitFor(() => expect(volume.value).toBe("40"));
+  await userEvent.click(screen.getByRole("button", { name: "Playing on Kitchen TV: choose where it plays" }));
+  expect(screen.getByText(/^Watching here stops Kitchen TV /)).toBeTruthy();
+  expect(document.activeElement?.textContent).toContain("This browser");
+  await userEvent.click(screen.getByRole("button", { name: "Done" }));
+  await userEvent.click(screen.getByRole("button", { name: /^Stop/ }));
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/sessions/c1")).toBe(true));
+  await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
+});
+
+test("the devices' connection lost and back leaves the remote, which closes when they're listed without its channel", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const sockets = remoteSockets();
+    signedIn({
+      "POST /api/v1/cast/channel": () => started(),
+      "GET /api/v1/live/sessions/c1": () => ({ status: 200, body: { ...watching.state, session: "c1" } }),
+    });
+    start("/live/watch/ch101?on=t-kitchen");
+    const socket = await connected(sockets, [kitchen]);
+    expect(await screen.findByText("Playing on")).toBeTruthy();
+    act(() => socket.say({ type: "target", target: playing(kitchen) }));
+    const before = sockets.length;
+    act(() => socket.onclose?.({ code: 1006 } as CloseEvent));
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(screen.getByText("Playing on")).toBeTruthy();
+    await vi.waitFor(() => expect(sockets.length).toBeGreaterThan(before));
+    // Listed again, idle: it was stopped meanwhile.
+    await act(async () => void (await connected(sockets, [kitchen])));
+    await act(() => vi.advanceTimersByTimeAsync(2_500));
+    await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
   } finally {
     vi.useRealTimers();
   }

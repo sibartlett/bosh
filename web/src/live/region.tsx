@@ -34,7 +34,7 @@ export function regionName(code: string | null | undefined): string {
   return isWord(code) ? code : countryName(countryOf(code));
 }
 
-/** The names of regions listed together: with its tag where two are one country, "Canada (CAN)" and "Canada (CA)". */
+/** The names of regions listed together: with its tag where two are named alike, "Serbia (YU)" and "Serbia (RS)". */
 export function regionNames(regions: readonly string[]): (region: string) => string {
   const once = new Set<string>();
   const again = new Set<string>();
@@ -43,6 +43,36 @@ export function regionNames(regions: readonly string[]): (region: string) => str
     const name = regionName(region);
     return again.has(name) ? t("live:channels.filter.regionOption", { name, code: region }) : name;
   };
+}
+
+/**
+ * What two regions share when they're one, however providers write it ("CAN" and "CA"). A tag that may be a word
+ * has one of its own, never its country's ("SD" and "SDN" are two).
+ */
+function regionKey(region: string): string {
+  return isWord(region) ? region.toLowerCase() : countryOf(region);
+}
+
+/**
+ * Each region's groups, in the order given, the groups without a region last. A country written more than one way
+ * is one region, by the shortest, as the server has it for a choice (`Live::choice`).
+ */
+export function byRegion<G extends { region?: string | null }>(
+  groups: readonly G[],
+): { region: string; groups: G[] }[] {
+  const rows = new Map<string, { region: string; groups: G[] }>();
+  for (const group of groups) {
+    const region = group.region ?? "";
+    const key = region && regionKey(region);
+    const row = rows.get(key);
+    if (!row) rows.set(key, { region, groups: [group] });
+    else {
+      row.groups.push(group);
+      if (region.length < row.region.length || (region.length === row.region.length && region < row.region))
+        row.region = region;
+    }
+  }
+  return [...rows.values()].sort((a, b) => Number(!a.region) - Number(!b.region));
 }
 
 /**
@@ -92,8 +122,8 @@ export function twinRegion(channel: Twinned, under?: string | null): string | nu
 }
 
 /** Whether two region tags are one country, however providers write it. */
-function sameRegion(a: string, b: string | null | undefined): boolean {
-  return a === b || (!!b && !isWord(a) && !isWord(b) && countryOf(a) === countryOf(b));
+export function sameRegion(a: string, b: string | null | undefined): boolean {
+  return !!b && regionKey(a) === regionKey(b);
 }
 
 /** A channel's name as read out, with a twin's region: "BBC 1 HD, United Kingdom". */

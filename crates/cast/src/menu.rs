@@ -179,7 +179,7 @@ impl Target for CastTarget {
 pub(crate) fn target_error(err: CastError) -> TargetError {
     match err {
         CastError::NotCastable => TargetError::NotPlayable,
-        CastError::PairingNeeded => TargetError::PairingNeeded,
+        CastError::PairingNeeded { .. } => TargetError::PairingNeeded,
         CastError::Unreachable => TargetError::Unreachable,
         CastError::KeepsVolume => TargetError::NotSupported(Capability::Volume),
         CastError::NotFound => TargetError::Said(Refusal::NotFound, said(&err)),
@@ -196,7 +196,7 @@ pub(crate) fn said(err: &CastError) -> Text {
     match err {
         CastError::NotFound => Text::new("casting.said.notFound"),
         CastError::NotCastable => Text::new("casting.notCastable"),
-        CastError::PairingNeeded => Text::new("casting.said.pairingNeeded"),
+        CastError::PairingNeeded { .. } => Text::new("casting.said.pairingNeeded"),
         CastError::Unreachable => Text::new("casting.said.unreachable"),
         CastError::Failed(why) => Text::new("casting.said.didntPlay").with_words("why", Text::new(why)),
         CastError::Superseded => {

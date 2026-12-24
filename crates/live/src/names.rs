@@ -76,6 +76,29 @@ pub fn one_region(region: &str) -> String {
     country_of(&region).map_or(region, str::to_owned)
 }
 
+/// A group's region as regions are listed: two are one row where they're
+/// one country, however each is written ("CAN" and "CA"). What a channel's
+/// name isn't read by ([`is_country_code`]) is no country's here either, and
+/// in lower case, apart from their codes (SD the quality, SDN Sudan's).
+pub fn region_row(region: &str) -> String {
+    match country_of(region) {
+        Some(country) if is_country_code(region) => country.to_owned(),
+        _ => region.to_ascii_lowercase(),
+    }
+}
+
+/// Every way to write `region` that is one row with it ([`region_row`]).
+pub fn region_spellings(region: &str) -> Vec<&str> {
+    let Some(country) = country_of(region).filter(|_| is_country_code(region)) else { return vec![region] };
+    let codes = COUNTRIES.split_ascii_whitespace().filter_map(|pair| pair.split_once('='));
+    codes
+        .filter(|(two, _)| *two == country)
+        .flat_map(|(two, three)| [two, three])
+        .chain((country == "GB").then_some("UK"))
+        .filter(|code| is_country_code(code))
+        .collect()
+}
+
 /// Whether a group is one a choice starts without: adult, shopping or
 /// radio.
 pub fn left_out_at_first(name: &str) -> bool {

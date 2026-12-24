@@ -12,7 +12,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::build::{PIN_ALONE, PIN_HELD, PIN_NONE};
-use crate::names::{left_out_at_first, one_region};
+use crate::names::{left_out_at_first, one_region, region_row, region_spellings};
 use crate::{GROUPS_AT_MOST, Live, LiveError, NAME_AT_MOST, PAGE_AT_MOST, PINS_AT_MOST, invalid};
 
 /// The most channels a bulk change writes in one statement.
@@ -35,6 +35,7 @@ pub enum State {
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 pub struct EditorFilter {
     pub provider: Option<Uuid>,
+    /// A region, as groups' names give it, or another way to write its country.
     pub region: Option<String>,
     /// Only channels whose group has no region, or that have no group.
     #[serde(default)]
@@ -191,6 +192,8 @@ pub struct ChoiceGroup {
 /// A region in a large provider's choice; no region for groups without one.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ChoiceRegion {
+    /// As its groups' names give it. A country they write more than one way
+    /// (`CA` and `CAN`) is one region, by the shortest.
     pub region: Option<String>,
     pub channels: i64,
     pub groups: Vec<ChoiceGroup>,
@@ -213,9 +216,10 @@ fn clean_text(text: &str, field: &'static str) -> Result<Option<String>, LiveErr
 }
 
 /// A filter, as its queries take it.
-struct Bound<'a> {
+struct Bound {
     provider: Option<Uuid>,
-    region: Option<&'a str>,
+    /// Every way its region is written, as a JSON array.
+    region: Option<String>,
     no_region: bool,
     group: Option<Uuid>,
     state: Option<&'static str>,
@@ -224,8 +228,8 @@ struct Bound<'a> {
     number: Option<String>,
 }
 
-impl<'a> Bound<'a> {
-    fn new(filter: &'a EditorFilter) -> Result<Self, LiveError> {
+impl Bound {
+    fn new(filter: &EditorFilter) -> Result<Self, LiveError> {
         // A region and no region match nothing: said, rather than an empty page.
         if filter.no_region && filter.region.is_some() {
             return Err(invalid("no_region", "liveTv.invalid.regionAndNoRegion"));
@@ -239,7 +243,7 @@ impl<'a> Bound<'a> {
         let (like, number) = crate::view::search_of(filter.q.as_deref());
         Ok(Self {
             provider: filter.provider,
-            region: filter.region.as_deref(),
+            region: filter.region.as_deref().map(|r| serde_json::json!(region_spellings(r)).to_string()),
             no_region: filter.no_region,
             group: filter.group,
             state,
@@ -305,14 +309,14 @@ impl Live {
 
     /// The channels the filter matches, in lineup order: `limit` of them
     /// from `offset`, or every one for a limit of -1.
-    async fn lineup_ids(&self, f: &Bound<'_>, limit: i64, offset: i64) -> Result<Vec<Uuid>, LiveError> {
+    async fn lineup_ids(&self, f: &Bound, limit: i64, offset: i64) -> Result<Vec<Uuid>, LiveError> {
         let db = self.0.db.read();
         let ids = if f.by_group() {
             sqlx::query_scalar!(
                 r#"SELECT c.id AS "id: Uuid" FROM live_channels c
                    WHERE (c.group_id IN (SELECT g.id FROM live_groups g
                                          WHERE (?3 IS NULL OR g.id = ?3)
-                                           AND (?2 IS NULL OR g.region = ?2)
+                                           AND (?2 IS NULL OR g.region IN (SELECT value FROM json_each(?2)))
                                            AND (?9 = 0 OR g.region IS NULL))
                           OR (?9 = 1 AND ?3 IS NULL AND c.group_id IS NULL))
                      AND (?1 IS NULL OR EXISTS (SELECT 1 FROM live_feeds f WHERE f.provider = ?1 AND f.channel_id = c.id))
@@ -378,7 +382,7 @@ impl Live {
     /// How many channels of each state the filter's other parts match:
     /// counted by shown and offline, with how many have a guide, then
     /// added up.
-    async fn lineup_counts(&self, f: &Bound<'_>) -> Result<LineupCounts, LiveError> {
+    async fn lineup_counts(&self, f: &Bound) -> Result<LineupCounts, LiveError> {
         let db = self.0.db.read();
         let rows: Vec<(i64, i64, i64, i64)> = if f.by_group() {
             sqlx::query!(
@@ -386,7 +390,7 @@ impl Live {
                    FROM live_channels c
                    WHERE (c.group_id IN (SELECT g.id FROM live_groups g
                                          WHERE (?3 IS NULL OR g.id = ?3)
-                                           AND (?2 IS NULL OR g.region = ?2)
+                                           AND (?2 IS NULL OR g.region IN (SELECT value FROM json_each(?2)))
                                            AND (?6 = 0 OR g.region IS NULL))
                           OR (?6 = 1 AND ?3 IS NULL AND c.group_id IS NULL))
                      AND (?1 IS NULL OR EXISTS (SELECT 1 FROM live_feeds f WHERE f.provider = ?1 AND f.channel_id = c.id))
@@ -1020,8 +1024,11 @@ impl Live {
         }
         let country = country.map(one_region);
         let mut regions: Vec<ChoiceRegion> = Vec::new();
+        // Where each is among them, however it's written.
+        let mut places: HashMap<Option<String>, usize> = HashMap::new();
         for row in rows {
-            let here = country.is_some() && row.region.as_deref().map(one_region) == country;
+            let place = row.region.as_deref().map(region_row);
+            let here = country.is_some() && place == country;
             let suggested = here && !left_out_at_first(&row.name);
             let group = ChoiceGroup {
                 id: row.id,
@@ -1030,15 +1037,20 @@ impl Live {
                 chosen: row.hidden == 0 && row.left_out == 0,
                 suggested,
             };
-            match regions.iter_mut().find(|r| r.region == row.region) {
-                Some(region) => {
-                    if let Some(same) = region.groups.iter_mut().find(|g| g.id == group.id) {
-                        same.channels += group.channels;
-                    } else {
-                        region.groups.push(group);
-                    }
-                }
-                None => regions.push(ChoiceRegion { region: row.region, channels: 0, groups: vec![group] }),
+            let at = *places.entry(place).or_insert_with(|| {
+                regions.push(ChoiceRegion { region: row.region.clone(), channels: 0, groups: Vec::new() });
+                regions.len() - 1
+            });
+            if let (Some(shown), Some(also)) = (&mut regions[at].region, row.region)
+                && (also.len(), &also) < (shown.len(), &*shown)
+            {
+                *shown = also;
+            }
+            let groups = &mut regions[at].groups;
+            if let Some(same) = groups.iter_mut().find(|g| g.id == group.id) {
+                same.channels += group.channels;
+            } else {
+                groups.push(group);
             }
         }
         for region in &mut regions {
