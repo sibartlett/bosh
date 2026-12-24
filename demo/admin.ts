@@ -151,6 +151,7 @@ export function serverRead(
           secrets_set: ["api_key"],
           secret_endings: { api_key: "d3a0" },
           health: { state: "online" },
+          updated: Date.UTC(2026, 10, 1),
         },
         {
           id: "demo-guide",
@@ -160,6 +161,7 @@ export function serverRead(
           config: {},
           secrets_set: [],
           secret_endings: {},
+          updated: Date.UTC(2026, 10, 1),
         },
         {
           id: "demo-sd",
@@ -169,6 +171,7 @@ export function serverRead(
           config: {},
           secrets_set: [],
           secret_endings: {},
+          updated: Date.UTC(2026, 10, 1),
         },
       ],
     },

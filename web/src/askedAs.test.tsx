@@ -13,10 +13,13 @@ import { useEffect, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, call, Failure, type Me } from "./api";
 import {
+  droppedOn,
   forNow,
   forgetTakenUp,
   inTurn,
   isDropped,
+  isDroppedRead,
+  noteDropped,
   onSwitchedElsewhere,
   profileTakenUp,
   savedBeforeSwitching,
@@ -787,6 +790,22 @@ describe("a change dropped by a switch in another tab", () => {
     await makePasskey({ publicKey: { challenge: "AAAA", user: { id: "AAAA" } } }).catch(() => undefined);
     expect(isDropped()).toBe(false);
   });
+});
+
+test("a second change dropped is said, though the first one's notice was never left for another page", () => {
+  takeUp(me.profile.id);
+  takeUp(kid.profile.id, true);
+  noteDropped();
+  droppedOn("/works/1", false);
+  expect(isDroppedRead("/live", false)).toBe(true);
+  // In the player, which says neither.
+  takeUp(me.profile.id, true);
+  noteDropped();
+  expect(isDroppedRead("/live", false)).toBe(false);
+  droppedOn("/live", false);
+  expect(isDropped()).toBe(true);
+  droppedOn("/works/1", false);
+  expect(isDropped()).toBe(false);
 });
 
 describe("a change of several requests", () => {

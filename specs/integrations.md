@@ -202,6 +202,10 @@ rest.
   decides nothing: it doesn't close what another open opened, nor hold
   back one still opening. A change that can't be put back leaves the
   connection closed and offline with what didn't open, as a start would.
+- A connection says when it was last saved (`updated`); one saved back as it
+  was wasn't saved since. `DELETE /connections/{id}?updated=` removes it only
+  if nobody saved it since then and no library sends its requests to it, and
+  otherwise answers `409`: a Test's leftover goes, never what somebody added.
 - An address that carries credentials (an Xtream stream URL, a guide URL
   with a key in it) is a secret as a whole.
 - A secret is a top-level setting of text that the schema marks

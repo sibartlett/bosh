@@ -968,6 +968,12 @@ pub(crate) async fn set_import_target(
         {
             return ApiError::invalid("root_folder", "requests.invalid.rootFolder").into_response();
         }
+        // It may have been removed while its service was asked.
+        match state.connections.store().get(body.connection).await {
+            Ok(Some(_)) => {}
+            Ok(None) => return ApiError::invalid("connection", "requests.invalid.connection").into_response(),
+            Err(err) => return internal_error!("connections.unreadable", "the connections can't be read: {err}"),
+        }
     }
     let target = catalog::ImportTarget { connection: body.connection, root_folder };
     match state.catalog.set_import_target(id, Some(&target)).await {

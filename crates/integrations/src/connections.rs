@@ -439,7 +439,7 @@ impl Connections {
                     (Some(now), Some(was)) => Arc::ptr_eq(&now, was),
                     (now, was) => now.is_none() && was.is_none(),
                 };
-                match store.update(id, integration.as_ref(), &before.name, &before.roles, old.into()).await {
+                match store.put_back(integration.as_ref(), &before, old.into()).await {
                     // Gone, or what was open with them still is: nothing to
                     // open again.
                     Ok(_) if matches!(err, OpenFailed::NotFound) || (was_open.is_some() && as_before(self.get(id))) => {

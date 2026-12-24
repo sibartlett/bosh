@@ -77,12 +77,18 @@ export function movedOnFrom(profile: string | null | undefined): boolean {
   return !!profile && takenUp !== null && takenUp !== profile;
 }
 
-let droppedShown = false;
+/** Which dropped change is being said, by number: 0, none. */
+let droppedShown = 0;
+let droppedCount = 0;
+/** The page it was said on last. */
+let droppedSaidOn: string | null = null;
 const watchers = new Set<() => void>();
 
 function showDropped(on: boolean) {
-  if (droppedShown === on) return;
-  droppedShown = on;
+  if (!on && !droppedShown) return;
+  // Another while one is said is said afresh, on the page it's on by then.
+  droppedShown = on ? ++droppedCount : 0;
+  droppedSaidOn = null;
   watchers.forEach((changed) => changed());
 }
 
@@ -103,13 +109,23 @@ export function noteIfMovedOn(profile: string | null | undefined) {
   if (movedOnFrom(profile)) noteDropped();
 }
 
-/** Read: another page was gone to since. */
-export function droppedRead() {
-  showDropped(false);
+/**
+ * Whether it's read by the time they're on `page`: said on another before,
+ * unless they were `sentOn` from there, as from a page the profile hasn't.
+ */
+export const isDroppedRead = (page: string, sentOn: boolean) =>
+  !sentOn && droppedSaidOn !== null && droppedSaidOn !== page;
+
+/** They're on `page`: it says it, or it's read. */
+export function droppedOn(page: string, sentOn: boolean) {
+  if (!droppedShown) return;
+  if (isDroppedRead(page, sentOn)) showDropped(false);
+  else droppedSaidOn = page;
 }
 
-/** Whether a dropped change is to be said, and hearing of it (for useSyncExternalStore). */
-export const isDropped = () => droppedShown;
+/** Which dropped change is to be said (0, none), and hearing of it (for useSyncExternalStore). */
+export const whichDropped = () => droppedShown;
+export const isDropped = () => droppedShown !== 0;
 export function onDropped(changed: () => void): () => void {
   watchers.add(changed);
   return () => void watchers.delete(changed);

@@ -3,13 +3,14 @@
 // test and edit; and where each movies or shows library's requests go.
 // Test opens the connection with what's typed: adding, the first Test
 // keeps it (the server keeps only one that opens), and Cancel, or leaving
-// the page without Add, removes it again; editing, Test and Save change it,
-// and one that doesn't open goes back to what it had.
+// the page without Add, removes it again (tested.ts); editing, Test and Save
+// change it, and one that doesn't open goes back to what it had.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
 import { api, call, Failure, type Library } from "../api";
+import { inTurn, movedOnFrom, profileNow } from "../askedAs";
 import { size } from "../format";
 import { t } from "../i18n";
 import { REQUESTS } from "../requests/data";
@@ -31,6 +32,7 @@ import {
   useErrorFocus,
 } from "../ui";
 import { AreaHead, fieldError, Section, useFlash, useSay } from "./common";
+import { takeBack, targetQuery, useTakeBackLeft, type Tested } from "./tested";
 import { connectionsQuery, type Connection } from "./tmdb";
 
 /** The services, by their integrations' ids. */
@@ -118,6 +120,7 @@ export function AutomationArea() {
 function Overview() {
   const { t } = useTranslation("settings");
   const flash = useFlash();
+  useTakeBackLeft();
   const connections = useQuery(connectionsQuery);
   const libraries = useQuery(librariesQuery);
   const error = connections.error ?? libraries.error;
@@ -221,18 +224,6 @@ function ConnectionRow({ connection: c }: { connection: Connection }) {
       </Link>
     </li>
   );
-}
-
-/** A library's import target, as the server has it. */
-type Target = { connection: string; root_folder?: string | null } | null;
-
-function targetQuery(library: string) {
-  return {
-    queryKey: ["settings", "import-target", library],
-    queryFn: async (): Promise<Target> =>
-      (await call(api.GET("/api/v1/libraries/{id}/import-target", { params: { path: { id: library } } })))
-        .import_target ?? null,
-  };
 }
 
 /** Where requests go: each movies and shows library, its connection and root folder, and Change. */
@@ -426,6 +417,7 @@ function ChangeTarget({ library, choices, onClose }: { library: Library; choices
 
 function NewConnection() {
   const { service } = useParams();
+  useTakeBackLeft();
   if (!isService(service)) return <Navigate to="/settings/automation" replace />;
   return <ConnectionForm key={service} service={service} />;
 }
@@ -476,16 +468,11 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   // A new one Test kept, until Add: taken back if the page is left without
   // it, or once a Test still asking when it was left answers. Left within
   // Bosh, or the browser, while Add is asking, it stays unless Add fails.
-  const unfinished = useRef("");
+  const unfinished = useRef<Tested | null>(null);
   const left = useRef(false);
   const adding = useRef(false);
-  const takeBack = useCallback(
-    (made: string, keepalive: boolean) =>
-      void call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id: made } }, keepalive }))
-        .catch(() => undefined)
-        .finally(() => void client.invalidateQueries({ queryKey: connectionsQuery.queryKey })),
-    [client],
-  );
+  // Whose form it is, so what it kept is never removed as another profile.
+  const [by] = useState(profileNow);
   // Left: a change answering later doesn't take the page back to Automation.
   useEffect(() => {
     left.current = false;
@@ -497,14 +484,14 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     if (saved) return;
     const leave = (keepalive: boolean) => {
       const made = unfinished.current;
-      if (!made || adding.current) return "";
-      unfinished.current = "";
-      takeBack(made, keepalive);
-      return made;
+      if (!made || adding.current) return false;
+      unfinished.current = null;
+      void takeBack(client, by, made, keepalive);
+      return true;
     };
     // Closing the tab or the browser too, as far as it lets the call go. A
     // page kept to come Back to starts again from the Test.
-    let hidden = "";
+    let hidden = false;
     const hide = () => {
       left.current = true;
       hidden = leave(true);
@@ -513,7 +500,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       if (!event.persisted) return;
       left.current = false;
       if (!hidden) return;
-      hidden = "";
+      hidden = false;
       setId("");
       setFound(null);
     };
@@ -524,7 +511,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       window.removeEventListener("pageshow", show);
       leave(false);
     };
-  }, [saved, takeBack]);
+  }, [saved, client, by]);
   const choices = useQuery(choicesQuery(id, tested));
   const back = "/settings/automation";
 
@@ -552,18 +539,24 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   };
   const test = useMutation({
     mutationFn: async () => {
-      if (id === "")
-        return call(
-          api.POST("/api/v1/connections", {
-            body: { integration: service, name: named, settings: settings() },
-          }),
+      const asked =
+        id === ""
+          ? api.POST("/api/v1/connections", {
+              body: { integration: service, name: named, settings: settings() },
+            })
+          : api.PATCH("/api/v1/connections/{id}", {
+              params: { path: { id } },
+              body: { name: named, settings: settings() },
+            });
+      // Kept, though the profile was switched before it answered, which `call` drops.
+      if (!saved)
+        void asked.then(
+          ({ data }) => {
+            if (data && movedOnFrom(by)) void takeBack(client, by, data.connection);
+          },
+          () => undefined,
         );
-      return call(
-        api.PATCH("/api/v1/connections/{id}", {
-          params: { path: { id } },
-          body: { name: named, settings: settings() },
-        }),
-      );
+      return call(asked);
     },
     onMutate: () => {
       setFailed(null);
@@ -572,11 +565,11 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     },
     onSuccess: (answer) => {
       if (!saved && left.current) {
-        takeBack(answer.connection.id, false);
+        void takeBack(client, by, answer.connection);
         return;
       }
       setId(answer.connection.id);
-      if (!saved) unfinished.current = answer.connection.id;
+      if (!saved) unfinished.current = answer.connection;
       const facts = factsOf(answer);
       setFound(facts);
       // What it chose for itself, until another is picked.
@@ -589,34 +582,36 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   });
   const save = useMutation({
     onMutate: () => setNameRefused(null),
-    mutationFn: async () => {
+    mutationFn: () => {
       const chosen = {
         ...settings(),
         ...(root ? { root_folder: root } : {}),
         ...(profile ? { quality_profile: Number(profile) } : {}),
       };
       const made = unfinished.current;
-      adding.current = true;
-      try {
-        await call(
-          api.PATCH("/api/v1/connections/{id}", {
-            params: { path: { id } },
-            body: { name: named, settings: chosen },
-          }),
-        );
-      } catch (error) {
-        if (made && left.current && unfinished.current === made) {
-          unfinished.current = "";
-          takeBack(made, false);
+      const change = async () => {
+        adding.current = true;
+        try {
+          await call(
+            api.PATCH("/api/v1/connections/{id}", {
+              params: { path: { id } },
+              body: { name: named, settings: chosen },
+            }),
+          );
+        } catch (error) {
+          if (made && left.current && unfinished.current === made) {
+            unfinished.current = null;
+            void takeBack(client, by, made);
+          }
+          throw error;
+        } finally {
+          adding.current = false;
         }
-        throw error;
-      } finally {
-        adding.current = false;
-      }
-      // Added: it stays when the page is left.
-      unfinished.current = "";
+        // Added: it stays when the page is left.
+        unfinished.current = null;
+      };
       // A new one takes the requests of each library of its kind that has nowhere to send them.
-      if (!saved) await adoptLibraries(client, id, service);
+      return saved ? change() : inTurn([change, () => adoptLibraries(client, id, service)]);
     },
     onSuccess: () => {
       afterChange();
@@ -629,20 +624,27 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     onError: refused,
   });
   const [form] = useErrorFocus({ error: nameRefused, isPending: test.isPending || save.isPending });
+  const removed = () => {
+    afterChange();
+    void client.invalidateQueries({ queryKey: ["settings", "import-target"] });
+  };
   const drop = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      afterChange();
-      void client.invalidateQueries({ queryKey: ["settings", "import-target"] });
-    },
+    onSuccess: removed,
   });
+  const undo = useMutation({ mutationFn: (made: Tested) => takeBack(client, by, made), onSuccess: removed });
   const cancel = async () => {
     // A new one kept by Test goes again.
-    if (!saved && id !== "") {
-      unfinished.current = "";
+    const made = unfinished.current;
+    if (made) {
+      unfinished.current = null;
+      await undo.mutateAsync(made);
+    } else if (!saved && id !== "") {
+      // Added, though it couldn't be given the libraries: gone too.
       await drop.mutateAsync().catch(() => undefined);
     }
-    navigate(back);
+    // The page is another's by now, or was left for another.
+    if (!left.current) navigate(back);
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -763,7 +765,11 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           >
             {saved ? t("automation.save") : t("automation.add", { name })}
           </Button>
-          <Button kind="quiet" onClick={() => void cancel()} disabled={drop.isPending || save.isPending}>
+          <Button
+            kind="quiet"
+            onClick={() => void cancel()}
+            disabled={undo.isPending || drop.isPending || save.isPending}
+          >
             {t("automation.cancel")}
           </Button>
           {saved && (
@@ -869,17 +875,19 @@ function freeName(name: string, taken: Connection[]): string {
 }
 
 /** Each library of the service's kind with nowhere to send requests sends them to `connection`. */
-async function adoptLibraries(client: ReturnType<typeof useQueryClient>, connection: string, service: Service) {
-  const libraries = await client.fetchQuery(librariesQuery);
-  for (const library of libraries.items.filter((l) => l.kind === LIBRARY_KIND[service])) {
-    const target = await client.fetchQuery({ ...targetQuery(library.id), staleTime: 0 });
-    if (target) continue;
-    await call(
-      api.PUT("/api/v1/libraries/{id}/import-target", {
-        params: { path: { id: library.id } },
-        body: { connection },
-      }),
-    );
-    void client.invalidateQueries({ queryKey: ["settings", "import-target", library.id] });
-  }
+function adoptLibraries(client: ReturnType<typeof useQueryClient>, connection: string, service: Service) {
+  // Asked for directly: what the page keeps may be the next profile's by then.
+  const adopt = ({ id }: Library) =>
+    inTurn([
+      () => targetQuery(id).queryFn(),
+      async (target) => {
+        if (target) return;
+        await call(api.PUT("/api/v1/libraries/{id}/import-target", { params: { path: { id } }, body: { connection } }));
+        void client.invalidateQueries({ queryKey: targetQuery(id).queryKey });
+      },
+    ]);
+  return inTurn([
+    () => librariesQuery.queryFn(),
+    ({ items }) => inTurn(items.filter((l) => l.kind === LIBRARY_KIND[service]).map((l) => () => adopt(l))),
+  ]);
 }

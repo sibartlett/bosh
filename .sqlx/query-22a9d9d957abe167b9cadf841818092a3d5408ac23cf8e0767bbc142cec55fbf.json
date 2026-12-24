@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT updated FROM connections WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "updated",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "connections",
+            "name": "updated"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "22a9d9d957abe167b9cadf841818092a3d5408ac23cf8e0767bbc142cec55fbf"
+}

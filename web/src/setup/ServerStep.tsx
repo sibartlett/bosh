@@ -7,6 +7,7 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
+import { inTurn } from "../askedAs";
 import { Choose, fieldError, aboutFields, asError } from "../settings/common";
 import { countryChoices, browserPlace, browserTimeZone, languageChoices, timeZoneChoices } from "../settings/places";
 import { serverSettingsQuery } from "../settings/ServerArea";
@@ -120,25 +121,25 @@ function ServerForm(
     setSaving(true);
     setFailure(null);
     saveKey.reset();
-    try {
+    const settings = async () => {
       const answer = await call(
         api.PATCH("/api/v1/server/settings", {
           body: { name: trimmed, language, country, time_zone: zoneFromHost ? null : zone },
         }),
-      );
+      ).catch((error: unknown) => {
+        setFailure(error);
+        throw error;
+      });
       client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
       void client.invalidateQueries({ queryKey: serverQuery.queryKey });
       // Who's signed in carries the server's country, where ratings start.
       void client.invalidateQueries({ queryKey: ["me"], exact: true });
-    } catch (error) {
-      setFailure(error);
-      setSaving(false);
-      return requestAnimationFrame(() => focusFirst(form));
-    }
+    };
+    const typedKey = asksKey && key.trim();
     try {
-      // The key's failure is the mutation's, said beside the key.
-      if (asksKey && key.trim()) await saveKey.mutateAsync(key.trim());
+      await inTurn([settings, ...(typedKey ? [() => saveKey.mutateAsync(typedKey)] : [])]);
     } catch {
+      // The key's failure is the mutation's, said beside the key.
       setSaving(false);
       return requestAnimationFrame(() => focusFirst(form));
     }
