@@ -1938,7 +1938,8 @@
       body: `<p>${item ? `Your changes to ${esc(item.name)} aren’t saved.` : `The new ${what} isn’t made yet.`}</p>`,
       confirm: "Leave without saving",
       onConfirm: () => {
-        draft = null;
+        // Nothing left to ask about. Backed out of (a PIN), the editor is still there.
+        draft.was = madeOf(draft);
         leave();
       },
     });
