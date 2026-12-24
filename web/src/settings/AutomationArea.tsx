@@ -6,7 +6,7 @@
 // the page without Add, removes it again (tested.ts); editing, Test and Save
 // change it, and one that doesn't open goes back to what it had.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
 import { api, call, Failure, type Library } from "../api";
@@ -105,6 +105,16 @@ export function useReasonWords() {
     });
   };
 }
+
+/** The field a reason is about, going by its code: none where it could be either, or something else. */
+const FIELD_OF: Partial<Record<string, "address" | "key">> = {
+  "fulfiller.key_refused": "key",
+  "fulfiller.address_not_web": "address",
+  "fulfiller.not_the_service": "address",
+  "fulfiller.not_as_the_service": "address",
+  name_not_found: "address",
+  cant_connect: "address",
+};
 
 export function AutomationArea() {
   return (
@@ -527,15 +537,16 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     void client.invalidateQueries({ queryKey: ["settings", "webhook"] });
   };
   // Why Radarr or Sonarr refused, in words, or what else went wrong.
+  const forget = () => {
+    setFailed(null);
+    setProblem(null);
+    setNameRefused(null);
+  };
   const refused = (error: Error) => {
     const why = whyNot(error);
     if (why) setFailed(why);
-    else if (fieldError(error, "name")) {
-      setNameRefused(error);
-      // Neither is known of what was just sent.
-      setFailed(null);
-      setProblem(null);
-    } else setProblem(error.message);
+    else if (fieldError(error, "name")) setNameRefused(error);
+    else setProblem(error.message);
   };
   const test = useMutation({
     mutationFn: async () => {
@@ -558,11 +569,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         );
       return call(asked);
     },
-    onMutate: () => {
-      setFailed(null);
-      setProblem(null);
-      setNameRefused(null);
-    },
+    onMutate: forget,
     onSuccess: (answer) => {
       if (!saved && left.current) {
         void takeBack(client, by, answer.connection);
@@ -581,7 +588,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     onError: refused,
   });
   const save = useMutation({
-    onMutate: () => setNameRefused(null),
+    onMutate: forget,
     mutationFn: () => {
       const chosen = {
         ...settings(),
@@ -623,7 +630,14 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     },
     onError: refused,
   });
-  const [form] = useErrorFocus({ error: nameRefused, isPending: test.isPending || save.isPending });
+  // Why it failed is said under Test: the field it's about is marked, and described by it.
+  const whyId = useId();
+  const about = failed && FIELD_OF[failed.key];
+  const marked = (field: typeof about) => (about === field ? { invalid: true, describedBy: whyId } : {});
+  const [form] = useErrorFocus({
+    error: nameRefused ?? (about ? failed : null),
+    isPending: test.isPending || save.isPending,
+  });
   const removed = () => {
     afterChange();
     void client.invalidateQueries({ queryKey: ["settings", "import-target"] });
@@ -674,6 +688,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           autoComplete="off"
         />
         <Field
+          {...marked("address")}
           label={t("automation.address")}
           value={address}
           onChange={(e) => {
@@ -686,6 +701,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           autoCapitalize="none"
         />
         <Field
+          {...marked("key")}
           label={t("automation.key")}
           type="password"
           value={key}
@@ -710,7 +726,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
             {t("automation.test")}
           </Button>
         </div>
-        <div role="status">
+        <div role="status" id={whyId}>
           {failed ? (
             <Notice tone="problem" live={false} title={words(failed, service)} />
           ) : found && version && test.isSuccess ? (

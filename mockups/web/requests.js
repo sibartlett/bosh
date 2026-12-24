@@ -1584,21 +1584,24 @@
     const draft = RQ.adding?.form === form ? RQ.adding : {};
     const test = draft.test || (c ? "ok" : "");
     const tested = test === "ok";
+    // The field a failed Test is about, described by its line.
+    const badAddress = test === "unreachable" ? ' aria-invalid="true" aria-describedby="rq-test-why"' : "";
+    const badKey = test === "refused";
     const roots = c?.roots || rootsOf(kind);
     const profiles = c?.profiles || PROFILES;
     const testLine =
       test === "ok"
         ? `<p class="rq-test ok" role="status">${A().svg("check")}<span>${name} ${c?.version || "5.14"} answered.</span></p>`
         : test === "refused"
-          ? `<p class="rq-test bad" role="status">${A().svg("alert")}<span>${name} answered, but refused the key. Copy it again from ${possessive(name, "’")} Settings → General.</span></p>`
+          ? `<p class="rq-test bad" id="rq-test-why" role="status">${A().svg("alert")}<span>${name} answered, but refused the key. Copy it again from ${possessive(name, "’")} Settings → General.</span></p>`
           : test === "unreachable"
-            ? `<p class="rq-test bad" role="status">${A().svg("alert")}<span>Nothing answered at that address. Check the address and port, and that ${name} is running.</span></p>`
+            ? `<p class="rq-test bad" id="rq-test-why" role="status">${A().svg("alert")}<span>Nothing answered at that address. Check the address and port, and that ${name} is running.</span></p>`
             : "";
     return `${A().areaHead("automation", { title: c ? `Edit ${c.name}` : `Add ${name}`, back: ["#settings/automation", "Automation"] })}
       <form class="rq-conn-form" data-rq-conn="${form}" novalidate>
         <div class="field"><label for="rq-name">Name</label><input id="rq-name" value="${esc(draft.name ?? c?.name ?? freeName(kind))}" autocomplete="off"></div>
-        <div class="field"><label for="rq-address">Address</label><input id="rq-address" value="${esc(draft.address ?? c?.address ?? "")}" placeholder="http://192.168.1.20:${port}" autocomplete="off" spellcheck="false" autocapitalize="none"></div>
-        <div class="field"><label for="rq-key">API key</label><div class="control"><input id="rq-key" type="password" class="has-toggle" value="${esc(draft.key ?? (c ? "••••••••••••••••••••••••••••" + c.key : ""))}" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="rq-key-hint"><button type="button" class="reveal" aria-pressed="false" aria-controls="rq-key">Show</button></div><p class="hint" id="rq-key-hint">In ${possessive(name, "’")} Settings → General.</p></div>
+        <div class="field"><label for="rq-address">Address</label><input id="rq-address" value="${esc(draft.address ?? c?.address ?? "")}" placeholder="http://192.168.1.20:${port}" autocomplete="off" spellcheck="false" autocapitalize="none"${badAddress}></div>
+        <div class="field"><label for="rq-key">API key</label><div class="control"><input id="rq-key" type="password" class="has-toggle" value="${esc(draft.key ?? (c ? "••••••••••••••••••••••••••••" + c.key : ""))}" autocomplete="off" spellcheck="false" autocapitalize="none"${badKey ? ' aria-invalid="true"' : ""} aria-describedby="rq-key-hint${badKey ? " rq-test-why" : ""}"><button type="button" class="reveal" aria-pressed="false" aria-controls="rq-key">Show</button></div><p class="hint" id="rq-key-hint">In ${possessive(name, "’")} Settings → General.</p></div>
         <div class="row-actions"><button type="button" class="btn secondary" data-rq-test="${kind}">Test</button></div>
         ${testLine}
         ${
@@ -1813,7 +1816,7 @@
         RQ.adding.made = id;
       }
       redraw();
-      view.querySelector("[data-rq-test]")?.focus({ preventScroll: true });
+      view.querySelector(".rq-conn-form [aria-invalid], [data-rq-test]")?.focus({ preventScroll: true });
     } else if (t.dataset.rqCancel) {
       // A new connection that Test kept goes again.
       const made = RQ.adding?.made && conn(RQ.adding.made);
@@ -1882,6 +1885,7 @@
     };
     // As the form draws itself untested: no answer, no Quality or Root folder, no Save.
     form.querySelector(".rq-test")?.remove();
+    form.querySelectorAll("[aria-invalid]").forEach((x) => x.removeAttribute("aria-invalid"));
     form.querySelectorAll("#rq-profile, #rq-root").forEach((x) => x.closest(".field").remove());
     form.querySelector(".rq-form-end .primary").disabled = true;
   });
