@@ -1840,8 +1840,12 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   device changes channel, which it gives up; Watch here plays the channel
   here only then. When the server can't be reached within 10 seconds, or
   refuses, the remote stays and says why, a small one opening to say it.
-  Pressed before the devices are listed, when the remote has cast nothing,
-  both go ahead.
+  While the channel moves from another device, both stop it there first,
+  and stay if they can't. Pressed before the devices are listed, when the
+  remote has cast nothing, Stop closes it, and Watch here waits for them
+  (5 seconds at most): it stops the device unless something else plays
+  there, and where it can't, the remote stays, says why and goes on as if
+  it hadn't been pressed.
   Show channel casting controls when the server lists a reachable Google
   Cast or AirPlay device, including in TV layout.
 - **Recording**: from a program, record this or the series, with padding
