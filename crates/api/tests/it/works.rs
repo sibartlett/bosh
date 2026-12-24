@@ -17,8 +17,7 @@ use tower::ServiceExt;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
-use crate::Served;
-use crate::people::{As, as_viewer};
+use crate::{As, Served, as_viewer};
 
 const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: false };
 const ALEX: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };

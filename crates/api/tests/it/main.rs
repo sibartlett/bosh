@@ -96,3 +96,30 @@ impl std::ops::Deref for Served {
         &self.api
     }
 }
+
+/// Signed in as whoever [`as_viewer`] wrote in the request.
+struct As;
+
+#[allow(clippy::unwrap_used)]
+impl api::Auth for As {
+    fn viewer<'a>(
+        &'a self,
+        headers: &'a axum::http::HeaderMap,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Option<api::Viewer>> + Send + 'a>> {
+        let viewer = headers.get("x-as").map(|v| {
+            let (account, profile, admin): (uuid::Uuid, uuid::Uuid, bool) =
+                serde_json::from_slice(v.as_bytes()).unwrap();
+            api::Viewer { account, profile, admin }
+        });
+        Box::pin(std::future::ready(viewer))
+    }
+}
+
+/// `request` made by `viewer`, or by nobody signed in.
+#[allow(clippy::unwrap_used)]
+fn as_viewer(request: axum::http::request::Builder, viewer: Option<api::Viewer>) -> axum::http::request::Builder {
+    match viewer {
+        Some(v) => request.header("x-as", serde_json::to_string(&(v.account, v.profile, v.admin)).unwrap()),
+        None => request,
+    }
+}

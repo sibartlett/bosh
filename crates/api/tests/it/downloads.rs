@@ -40,7 +40,6 @@ use transcoder_api::{
 use uuid::Uuid;
 
 use crate::Served;
-
 use crate::told::told_until;
 
 pub(crate) const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: false };
@@ -58,7 +57,8 @@ const TOKEN: &str = "fake-token";
 const CONVERTED: usize = 100_000;
 /// One of two whole chunks and a bit, for the tests of collecting them.
 const THREE_CHUNKS: usize = 2 * 8 * 1024 * 1024 + 1000;
-/// More than a conversion waits between two looks at it.
+/// More than a conversion waits between two looks at it (`LOOK_EVERY` in
+/// crates/playback/src/downloads/convert.rs).
 const LOOK: Duration = Duration::from_secs(3);
 
 /// Who asks: `x-viewer: alex`, `kid` or `sams-admin`, else Sam.
@@ -83,7 +83,7 @@ impl Auth for ByHeader {
 }
 
 /// A transcoder that converts each file at once, and counts them.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Fake {
     /// How large each converted file is.
     size: usize,
@@ -91,22 +91,11 @@ struct Fake {
     deleted: Arc<Mutex<Vec<String>>>,
     reprobe: Arc<Mutex<Option<db::Db>>>,
     subtitles: Arc<Mutex<Vec<SubtitleRequest>>>,
-    /// Conversions made and not yet asked about.
-    unseen: Arc<Mutex<HashSet<String>>>,
+    /// Conversions whose wait [`Server::look`] hasn't skipped yet.
+    waiting: Arc<Mutex<HashSet<String>>>,
 }
 
 impl Fake {
-    fn new(size: usize) -> Self {
-        Self {
-            size,
-            conversions: Arc::default(),
-            deleted: Arc::default(),
-            reprobe: Arc::default(),
-            subtitles: Arc::default(),
-            unseen: Arc::default(),
-        }
-    }
-
     /// A converted file.
     fn converted(&self) -> Vec<u8> {
         let mut file = (0..253).collect::<Vec<u8>>().repeat(self.size.div_ceil(253));
@@ -157,12 +146,11 @@ async fn convert(State(fake): State<Fake>, Json(request): Json<JobRequest>) -> R
     conversions.push(request);
     let id = format!("c{}", conversions.len());
     let made = done(&id, fake.size);
-    fake.unseen.lock().unwrap().insert(id);
+    fake.waiting.lock().unwrap().insert(id);
     Json(made).into_response()
 }
 
 async fn status(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
-    fake.unseen.lock().unwrap().remove(&id);
     let reprobe = fake.reprobe.lock().unwrap().take();
     if let Some(db) = reprobe {
         let mut tx = db.write().await.unwrap();
@@ -303,7 +291,7 @@ async fn server_converting(size: usize) -> Server {
     }
     let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
     let copy: Uuid = sqlx::query_scalar("SELECT id FROM copies").fetch_one(db.read()).await.unwrap();
-    let fake = Fake::new(size);
+    let fake = Fake { size, ..Fake::default() };
     let addr = fake.clone().serve().await;
     let transcoder = playback::Transcoder::connect(format!("http://{addr}/").parse().unwrap(), TOKEN).await.unwrap();
     let playback = playback::Playback::new(
@@ -443,11 +431,11 @@ impl Server {
     /// Lets the server's work go on for a moment. A conversion waits a
     /// couple of seconds before it's first asked about: where one in `list`
     /// does, that time goes by at once, on Tokio's clock (which the
-    /// server's own, `clock`, isn't). Nothing else is under way then for it
-    /// to cut short.
+    /// server's own, `clock`, isn't). Once for each conversion, as another
+    /// jump would cut short the asking.
     async fn look(&self, list: &Value) {
         let converting = list["downloads"].as_array().unwrap().iter().any(|d| d["state"] == "converting");
-        if converting && !self.fake.unseen.lock().unwrap().is_empty() {
+        if converting && !std::mem::take(&mut *self.fake.waiting.lock().unwrap()).is_empty() {
             tokio::time::pause();
             tokio::time::advance(LOOK).await;
             tokio::time::resume();

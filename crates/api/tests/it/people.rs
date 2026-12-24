@@ -4,13 +4,11 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
-use api::{Api, Auth, Viewer};
+use api::{Api, Viewer};
 use axum::body::Body;
-use axum::http::{HeaderMap, Method, Request, StatusCode};
+use axum::http::{Method, Request, StatusCode};
 use axum::response::Response;
 use catalog::{NewLibrary, NewLocation};
 use context::{Context, ManualClock, SeededRandom};
@@ -21,32 +19,11 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::Served;
+use crate::{As, Served, as_viewer};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 const SAM: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
-
-/// Signed in as whoever [`as_viewer`] wrote in the request.
-pub(crate) struct As;
-
-impl Auth for As {
-    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
-        let viewer = headers.get("x-as").map(|v| {
-            let (account, profile, admin): (Uuid, Uuid, bool) = serde_json::from_slice(v.as_bytes()).unwrap();
-            Viewer { account, profile, admin }
-        });
-        Box::pin(std::future::ready(viewer))
-    }
-}
-
-/// `request` made by `viewer`, or by nobody signed in.
-pub(crate) fn as_viewer(request: axum::http::request::Builder, viewer: Option<Viewer>) -> axum::http::request::Builder {
-    match viewer {
-        Some(v) => request.header("x-as", serde_json::to_string(&(v.account, v.profile, v.admin)).unwrap()),
-        None => request,
-    }
-}
 
 struct Server {
     _dir: tempfile::TempDir,

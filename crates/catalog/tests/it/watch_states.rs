@@ -8,7 +8,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -401,10 +401,11 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
     let mut dice = Dice(0x2545_f491_4f6c_dd1d);
     let stop = || false;
     let mut compared = 0;
+    let mut kinds = HashSet::new();
     // Days gone by since the start, so dates ahead stay ahead.
     let mut gone = 0i64;
-    // Enough to notice any one of the triggers that remove kept states gone
-    // that 400 would: the last is noticed at step 154. More with
+    // Measured with each trigger that removes kept states dropped in turn:
+    // this many steps notice as many of them as 400 do. More with
     // BOSH_WATCH_STEPS, for a longer search.
     let steps: usize = std::env::var("BOSH_WATCH_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(160);
     for step in 0..steps {
@@ -600,12 +601,14 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
                 "kept again"
             }
         };
+        kinds.insert(what);
         for access in &accesses {
             compared += check(&catalog, access, step, what).await;
         }
     }
     // Kept states were read and compared along the way, not only none.
     assert!(compared > 500, "{compared} kept states compared");
+    assert_eq!(kinds.len(), 18, "every kind of change was made: {kinds:?}");
 }
 
 #[tokio::test]

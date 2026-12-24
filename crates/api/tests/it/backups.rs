@@ -72,7 +72,7 @@ async fn node_with(
     auth: Option<Arc<dyn Auth>>,
     folder: Option<std::path::PathBuf>,
 ) -> Node {
-    let db = db::migrated(&data.join("bosh.db")).await;
+    let db = crate::database(data).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();

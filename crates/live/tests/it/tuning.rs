@@ -356,9 +356,7 @@ impl Setup {
                 self.tuning.report(who.profile, *id, report).unwrap();
             }
             self.clock.advance(Duration::from_secs(10));
-            for (who, id) in sessions {
-                self.wrote(who, *id).await;
-            }
+            futures_util::future::join_all(sessions.iter().map(|(who, id)| self.wrote(who, *id))).await;
             self.tuning.sweep();
         }
     }
@@ -755,9 +753,8 @@ async fn the_buffer_rewinds_and_goes_back_to_live() {
     let watching = s.watch(&sam, news, 1).await.unwrap();
     let mut live = s.tuning.stream(&watching.key, None).unwrap();
     // A minute of the feed, a second at a time. The feed comes in real
-    // time, not by the clock: each second waits for two writes (the first
-    // may have begun before the clock moved), so each has a keyframe however
-    // slow the machine.
+    // time, not by the clock, so each second waits for it, to have a
+    // keyframe however slow the machine.
     for _ in 0..60 {
         s.clock.advance(Duration::from_secs(1));
         s.wrote(&sam, watching.session).await;

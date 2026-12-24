@@ -24,7 +24,6 @@ use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
 use crate::Served;
-
 use crate::told::told_until;
 
 /// The owner, an administrator.

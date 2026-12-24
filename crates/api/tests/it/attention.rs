@@ -26,7 +26,6 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use crate::Served;
-
 use crate::told::told_until;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
