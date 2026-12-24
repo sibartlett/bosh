@@ -575,8 +575,8 @@ Without a track asked for, the server chooses, as Pley does:
 - **Subtitle providers** (phase 1e): connections with the
   `SubtitleProvider` role, OpenSubtitles (its REST API at
   opensubtitles.com) first.
-  - **Keys and allowance**: OpenSubtitles' API key names the program, so
-    release builds carry a project key, or the owner adds their own
+  - **Keys and allowance**: OpenSubtitles needs an API key, which the
+    owner adds: releases carry none
     ([scanning.md](scanning.md#project-keys)). Downloads count against
     an OpenSubtitles account: the owner signs in with theirs (a free
     account allowed 20 a day in November 2026, a paid one about 1,000);

@@ -172,16 +172,17 @@ had, take the variables out and run `docker compose up -d`.
 
 ## Your TMDB key
 
-Bosh can take your own TMDB API key, or read access token, from
-`BOSH_TMDB_API_KEY` in `.env` instead of **Settings → Connections**, which
-then only shows its last four characters and whether it works. Setup
-doesn't ask for one.
+To match movies, Bosh needs a [free TMDB API
+key](https://bosh.media/docs/integrations/tmdb/) of your own. You can add it at
+any time in **Settings → Connections**. Or set the key, or a read access token,
+as `BOSH_TMDB_API_KEY` in `.env`: Settings then only shows its last four
+characters and whether it works, and setup doesn't ask for one.
 
 `docker compose config` and `docker inspect` show the key, so
 `BOSH_TMDB_API_KEY_FILE` can name a file instead, as the [mail server's
-password](#the-mail-server) does. (`BOSH_TMDB_KEY` is another key: the
-project's, read only as Bosh is built.) To go back to the key Settings had,
-take the variable out and run `docker compose up -d`.
+password](#the-mail-server) does. (`BOSH_TMDB_KEY` is another: a key to build
+into [an image of your own](../../specs/scanning.md#project-keys).) To go back
+to the key Settings had, take the variable out and run `docker compose up -d`.
 
 ## Backups on another disk
 

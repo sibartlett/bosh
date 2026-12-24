@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   APPROVAL,
+  approvalErrors,
   changelogSections,
   checkErrors,
   CHECKS,
@@ -13,7 +14,6 @@ import {
   compareVersions,
   crates,
   currentVersion,
-  environmentErrors,
   imageName,
   moveUnreleased,
   newestRun,
@@ -241,28 +241,29 @@ test("a dry run away from a release branch is of the next minor version", () => 
   expect(trialVersion("1.3.2")).toBe("1.4.0-beta.1");
 });
 
-test("the environments must be there, limited to release branches, and publishing approved", () => {
+test("the approval's environment must be there, limited to release branches, with reviewers", () => {
+  const environment = (policy, ...reviewers) => ({
+    deployment_branch_policy: policy,
+    protection_rules: reviewers.length ? [{ type: "required_reviewers", reviewers }] : [],
+  });
   const custom = { protected_branches: false, custom_branch_policies: true };
   const branches = (...names) => ({ branch_policies: names.map((name) => ({ name, type: "branch" })) });
-  const reviewed = { type: "required_reviewers", reviewers: [{ type: "User" }] };
-  expect(environmentErrors("release", null)).toEqual(["There is no environment named release"]);
-  expect(
-    environmentErrors("release", { deployment_branch_policy: null, protection_rules: [] }, branches()),
-  ).toHaveLength(2);
-  const keys = (policy, policies) =>
-    environmentErrors("release-build", { deployment_branch_policy: policy, protection_rules: [] }, policies);
-  expect(keys(custom, branches("release/*"))).toEqual([]);
-  expect(keys(custom, branches("release/*", "*"))).toHaveLength(1);
-  expect(keys(custom, branches())).toHaveLength(1);
-  expect(keys(custom, { branch_policies: [{ name: "release/*", type: "tag" }] })).toHaveLength(1);
-  expect(keys({ protected_branches: true, custom_branch_policies: false }, branches("release/*"))).toHaveLength(1);
-  expect(
-    environmentErrors(
-      "release",
-      { deployment_branch_policy: custom, protection_rules: [reviewed] },
-      branches("release/*"),
-    ),
-  ).toEqual([]);
+  expect(approvalErrors(null)).toEqual(["There is no environment named release"]);
+  expect(approvalErrors(environment(null), branches())).toHaveLength(2);
+  expect(approvalErrors(environment(custom), branches("release/*"))).toHaveLength(1);
+  const reviewed = (policy, policies) => approvalErrors(environment(policy, { type: "User" }), policies);
+  expect(reviewed(custom, branches("release/*"))).toEqual([]);
+  expect(reviewed(custom, branches("release/*", "*"))).toHaveLength(1);
+  expect(reviewed(custom, branches())).toHaveLength(1);
+  expect(reviewed(custom, { branch_policies: [{ name: "release/*", type: "tag" }] })).toHaveLength(1);
+  expect(reviewed({ protected_branches: true, custom_branch_policies: false }, branches("release/*"))).toHaveLength(1);
+});
+
+test("a release's builds are given no secrets", () => {
+  const { jobs } = readWorkflow("release.yml");
+  expect(jobs.build.secrets).toBeUndefined();
+  const builds = readFileSync(join(repository, ".github/workflows/build-packages.yml"), "utf8");
+  expect(builds).not.toContain("secrets.");
 });
 
 test("the job that waits for approval names the environment that was looked at", () => {

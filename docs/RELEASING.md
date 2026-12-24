@@ -19,21 +19,15 @@ works](#how-it-works)
 ## Before the first release
 
 Set these up once, and again after the repository moves to another owner if
-they didn't move with it. The workflow stops before building anything when one
-of the first two is missing.
+they didn't move with it. The workflow stops before building anything when the
+first is missing.
 
 1. **Approval.** Settings → Environments → New environment, named `release`.
    Tick **Required reviewers** and add who approves releases. Leave **Prevent
    self-review** off if the same person starts and approves them. Under
    **Deployment branches and tags** choose **Selected branches and tags** and
    add the branch pattern `release/*`.
-2. **The project's keys.** Another environment, named `release-build`, with
-   the same branch pattern and no reviewers. Under **Environment secrets** add
-   `BOSH_TMDB_KEY`, and `BOSH_FANART_KEY` once there is one: Bosh doesn't use
-   fanart.tv yet, so a release can go without it. Keep both out of the
-   repository's own secrets, which a pull request from a branch here could
-   read. See [Project keys](../specs/scanning.md#project-keys).
-3. **A public image.** GitHub starts a package private. Run the Packages
+2. **A public image.** GitHub starts a package private. Run the Packages
    workflow on `main` (Actions → Packages → Run workflow), open the `bosh`
    package it published, then **Package settings → Change visibility →
    Public**. The workflow finds out only once it's approved. It stops before
@@ -42,8 +36,12 @@ of the first two is missing.
 Recommended: a ruleset for tags matching `v*` that restricts updates and
 deletions (Settings → Rules → Rulesets), so a released tag can't be moved.
 Leave creations alone, since the workflow makes the tag. Before giving anyone
-else write access, add a ruleset for branches matching `release/*` too: who
-can push to one can use the project's keys.
+else write access, add a ruleset for branches matching `release/*` too. Who can
+push to one can change its workflow, approval included, and sign files that
+pass [the check of a download](#checking-a-download).
+
+A release needs no secrets, and carries no TMDB key: each server's owner adds
+their own ([Project keys](../specs/scanning.md#project-keys)).
 
 ## Making a release
 
@@ -218,9 +216,8 @@ refs/heads/release/0.1`.
 
 | Job | What it does | What it may do |
 |---|---|---|
-| What would be released | Holds the branch, the manifests, the changelog and the tags to each other; before publishing, also the environments and the checks on the commit ([`release.mjs plan`](../scripts/release.mjs)) | Read the code and the Actions runs |
-| The project's keys | Stops a release without a TMDB key | Nothing; sees the keys |
-| Build | [Build packages](../.github/workflows/build-packages.yml), as the Packages workflow runs it, with no caches: each job says the SHA-256 of what it made | Read the code; sees the keys |
+| What would be released | Holds the branch, the manifests, the changelog and the tags to each other; before publishing, also the environment and the checks on the commit ([`release.mjs plan`](../scripts/release.mjs)) | Read the code and the Actions runs |
+| Build | [Build packages](../.github/workflows/build-packages.yml), as the Packages workflow runs it, with no caches: each job says the SHA-256 of what it made | Read the code |
 | Check what was built | Compares the files with those checksums, writes `SHA256SUMS`, joins the two images into one and tries publishing it to a registry on the runner | Read the code |
 | Approve and attest | Waits for the approval, then signs the checksums and the image's digest | Sign and store attestations |
 | Plan again, now it's approved | The first job's work once more, since the approval may come weeks later | Read the code and the Actions runs |
@@ -239,8 +236,8 @@ refs/heads/release/0.1`.
 - Any branch can have a dry run. Away from a release branch, the files are
   built as the next minor version's first beta (`0.1.0-beta.1` from 0.0.0). A
   pull request that changes the release's workflows or scripts gets one by
-  itself, compiled from the usual caches and with a stand-in for the keys, so
-  its files can't reach TMDB.
+  itself, compiled from the usual caches and with a made-up TMDB key, to check
+  that a key someone builds in reaches the server and nothing else.
 - A run that waits for approval holds up no other. If another version is
   released meanwhile, the tags are worked out again after the approval.
 - The owner's name comes from the repository, so moving it needs no change

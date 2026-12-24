@@ -326,9 +326,11 @@ Checked by hand, in two tiers:
   workflow publishes only a commit the Server, Web and Repository
   workflows have passed on, and builds the images and the packages
   itself; the rest isn't checked by it yet.
-- Secrets in CI (the TMDB and fanart.tv project keys, signing keys) are
-  only on the release workflow, never reachable from a pull request's
-  build: they're in a GitHub environment that only release branches can use.
+- CI has no secrets of its own. Releases carry [no project
+  keys](scanning.md#project-keys), and are signed as the workflow, with no key
+  to keep. One added later (the Windows installer's certificate) goes in a
+  GitHub environment that only release branches can use, never reachable from
+  a pull request's build.
 - **When checks run**: on pull requests and on pushes to `main`, each
   workflow for the paths it covers, macOS included, except for the pull request rules above. The Server, Web
   and Repository workflows, which a release needs, also run on pushes to

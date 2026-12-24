@@ -204,24 +204,23 @@ export function releaseErrors({ version, branch, commit, released }) {
   return errors;
 }
 
-/** The environments the workflow names (docs/RELEASING.md#before-the-first-release). */
+/** The environment that asks for the approval (docs/RELEASING.md#before-the-first-release). */
 export const APPROVAL = "release";
-export const KEYS = "release-build";
 
 /**
- * Why an environment isn't ready, from GitHub's answers about it and the
- * branches it takes (null when there's none). GitHub makes one a job names
- * and doesn't find, with no protection at all, so they're looked at first.
+ * Why it isn't ready, from GitHub's answers about it and the branches it
+ * takes (null when there's none). GitHub makes one a job names and doesn't
+ * find, with no protection at all, so it's looked at first.
  */
-export function environmentErrors(name, found, policies) {
-  if (!found) return [`There is no environment named ${name}`];
+export function approvalErrors(found, policies) {
+  if (!found) return [`There is no environment named ${APPROVAL}`];
   const errors = [];
   // "Protected branches only" takes every branch while none is protected.
   const patterns = found.deployment_branch_policy?.custom_branch_policies ? (policies?.branch_policies ?? []) : [];
   if (!patterns.length || patterns.some((policy) => policy.type === "tag" || !policy.name.startsWith("release/")))
-    errors.push(`The environment ${name} takes other branches than release/*: limit it to those`);
+    errors.push(`The environment ${APPROVAL} takes other branches than release/*: limit it to those`);
   const reviewers = found.protection_rules?.find((rule) => rule.type === "required_reviewers")?.reviewers;
-  if (name === APPROVAL && !reviewers?.length) errors.push(`The environment ${name} has no required reviewers`);
+  if (!reviewers?.length) errors.push(`The environment ${APPROVAL} has no required reviewers`);
   return errors;
 }
 
@@ -350,18 +349,13 @@ function plan(root, env) {
     errors.push(error.message);
   }
 
-  let environment = "";
   if (!trial) {
     errors.push(...releaseErrors({ version, branch, commit: env.GITHUB_SHA, released }));
     // What only publishing needs. A dry run says it too, and goes on.
-    const setup = [];
     const repository = `repos/${env.GITHUB_REPOSITORY}`;
-    for (const name of [APPROVAL, KEYS]) {
-      const at = `${repository}/environments/${name}`;
-      const found = github(at);
-      setup.push(...environmentErrors(name, found, found && github(`${at}/deployment-branch-policies`)));
-      if (name === KEYS && found) environment = name;
-    }
+    const approval = `${repository}/environments/${APPROVAL}`;
+    const found = github(approval);
+    const setup = approvalErrors(found, found && github(`${approval}/deployment-branch-policies`));
     const newest = (file) =>
       newestRun(github(`${repository}/actions/workflows/${file}/runs?head_sha=${env.GITHUB_SHA}&per_page=100`));
     // GitHub answers for a published release here, never for a draft.
@@ -393,7 +387,6 @@ function plan(root, env) {
     "image-tags": as.tags.join(" "),
     // The publish job stops when there are others by then.
     "other-tags": otherTags(tagged, `v${version.text}`),
-    environment,
     // So the publish job knows the notes that were shown for approval.
     "notes-digest": createHash("sha256").update(page).digest("hex"),
   };
