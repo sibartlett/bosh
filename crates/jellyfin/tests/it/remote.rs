@@ -232,6 +232,22 @@ impl Server {
         self.router.clone().oneshot(request.body(body).unwrap()).await.unwrap()
     }
 
+    /// Another movie library, with nothing in it.
+    async fn second_library(&self) -> Uuid {
+        let connection: Uuid =
+            sqlx::query_scalar("SELECT connection_id FROM locations").fetch_one(self.db.read()).await.unwrap();
+        let root = self._media.path().join("more");
+        std::fs::create_dir_all(&root).unwrap();
+        let new = NewLibrary {
+            name: "More".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: root.to_str().unwrap().to_owned() }],
+        };
+        self.catalog.add_library(new).await.unwrap().library.id
+    }
+
     /// Someone joins by Sam's invitation: their session cookie.
     async fn join(&self, name: &str) -> String {
         let web = [("cookie", self.sam.as_str()), ("x-requested-with", "web")];
@@ -1158,23 +1174,7 @@ async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
 #[tokio::test]
 async fn an_app_behind_the_libraries_changes_is_told_of_each() {
     let s = server().await;
-    let connection: Uuid =
-        sqlx::query_scalar("SELECT connection_id FROM locations").fetch_one(s.db.read()).await.unwrap();
-    let root = s._media.path().join("more");
-    std::fs::create_dir_all(&root).unwrap();
-    let other = s
-        .catalog
-        .add_library(NewLibrary {
-            name: "More".into(),
-            kind: "movies".into(),
-            language: "en".into(),
-            country: "US".into(),
-            locations: vec![NewLocation { connection, root: root.to_str().unwrap().to_owned() }],
-        })
-        .await
-        .unwrap()
-        .library
-        .id;
+    let other = s.second_library().await;
     // Opened after the other library was made, with its built-in
     // collections.
     let (_, mut moonfin, _) = moonfin(&s).await;
@@ -1240,18 +1240,7 @@ async fn an_app_behind_the_libraries_changes_is_told_of_each() {
 #[tokio::test]
 async fn an_app_hears_of_a_shared_titles_change_only_in_the_libraries_it_sees() {
     let s = server().await;
-    let connection: Uuid =
-        sqlx::query_scalar("SELECT connection_id FROM locations").fetch_one(s.db.read()).await.unwrap();
-    let root = s._media.path().join("more");
-    std::fs::create_dir_all(&root).unwrap();
-    let new = NewLibrary {
-        name: "More".into(),
-        kind: "movies".into(),
-        language: "en".into(),
-        country: "US".into(),
-        locations: vec![NewLocation { connection, root: root.to_str().unwrap().to_owned() }],
-    };
-    let other = s.catalog.add_library(new).await.unwrap().library.id;
+    let other = s.second_library().await;
     let (_, mut sams, _) = moonfin(&s).await;
     let (token, user) = s.sign_in(MOONFIN, "alex").await;
     let only = limits::Limits { libraries: Some(vec![other]), ..limits::Limits::default() };

@@ -68,17 +68,18 @@ export function HomePage({ me }: { me: Me }) {
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   // A library being added on an empty Home: its form stays as a first scan starts.
   const [adding, setAdding] = useState(false);
+  const listed = home.data && without(home.data.rows, off);
   const arrived = useArrivals(
-    home.data?.rows.flatMap((row) => row.items.map((work) => work.id)),
+    listed?.flatMap((row) => row.items.map((work) => work.id)),
     scanning.size > 0,
   );
-  const resumeLayout = useResumeLayout(me.profile.id, home.data?.rows, libraries.data?.resume_layout);
+  const resumeLayout = useResumeLayout(me.profile.id, listed, libraries.data?.resume_layout);
   // A failure after they're shown leaves them shown, and says so above.
   const homeError = !home.data && home.error;
   const libraryError = !libraries.data && libraries.error;
   if (homeError) return <Problem error={homeError} retry={() => void home.refetch()} />;
   if (libraryError) return <Problem error={libraryError} retry={() => void libraries.refetch()} />;
-  if (!home.data || !libraries.data) {
+  if (!home.data || !listed || !libraries.data) {
     return (
       <div className="home relative">
         <p role="status" className="absolute top-0 left-0 z-10 rounded-sm bg-paper text-base text-ink-soft">
@@ -105,7 +106,7 @@ export function HomePage({ me }: { me: Me }) {
       </div>
     );
   }
-  const rows = without(home.data.rows, off).filter(
+  const rows = listed.filter(
     (row) =>
       known.has(row.kind) &&
       (row.items.length > 0 || (row.not_here?.length ?? 0) > 0 || (row.episodes?.length ?? 0) > 0),
@@ -168,7 +169,6 @@ export function HomePage({ me }: { me: Me }) {
         arrived={arrived}
         removed={removed}
         setRemoved={setRemoved}
-        off={off}
         setOff={setOff}
       />
       {features.length > 0 && <HomeCarousel compact={!!continuing} items={features} libraries={libraries.data.items} />}
@@ -255,9 +255,11 @@ async function reread(client: QueryClient, work: string) {
 
 /** `rows` with the works in `off` taken off Continue Watching. */
 const without = (rows: HomeRow[], off: ReadonlySet<string>) =>
-  rows.map((row) =>
-    row.kind === "continue_watching" ? { ...row, items: row.items.filter((work) => !off.has(work.id)) } : row,
-  );
+  off.size === 0
+    ? rows
+    : rows.map((row) =>
+        row.kind === "continue_watching" ? { ...row, items: row.items.filter((work) => !off.has(work.id)) } : row,
+      );
 
 /**
  * Continue Watching (DESIGN.md#shelf-and-grid): each work with a × that
@@ -270,7 +272,6 @@ function ContinueRow({
   arrived,
   removed,
   setRemoved,
-  off,
   setOff,
 }: {
   title: string;
@@ -278,7 +279,6 @@ function ContinueRow({
   arrived: (id: string) => boolean;
   removed: Removed | null;
   setRemoved: (removed: Removed | null) => void;
-  off: ReadonlySet<string>;
   setOff: Dispatch<SetStateAction<ReadonlySet<string>>>;
 }) {
   const client = useQueryClient();
@@ -290,18 +290,27 @@ function ContinueRow({
   const noteRef = useRef<HTMLParagraphElement>(null);
   // Each work's last request, so Undo goes after the × it undoes.
   const pending = useRef(new Map<string, Promise<unknown>>());
-  const send = (work: string, hidden: boolean) => {
+  /** Takes `work` off Continue Watching, or puts it back; `done` once Home has been read again. */
+  const send = (work: string, hidden: boolean, done?: () => void) => {
     const after = (pending.current.get(work) ?? Promise.resolve()).catch(() => undefined);
     const request = after.then(() => hideFromContinue(work, hidden));
     pending.current.set(work, request);
-    return request;
+    // Home says whether it's there again, unless another request for it followed.
+    const settle = () => {
+      if (pending.current.get(work) === request) setOff((was) => new Set([...was].filter((id) => id !== work)));
+    };
+    void request
+      .then(() => reread(client, work))
+      .then(() => {
+        settle();
+        done?.();
+      })
+      .catch((error: unknown) => {
+        settle();
+        failed(error);
+      });
   };
-  // Home says whether `work` is on it again, unless it was asked for once more since `request`.
-  const settle = (work: string, request: Promise<unknown>) => {
-    if (pending.current.get(work) === request) setOff((was) => new Set([...was].filter((id) => id !== work)));
-  };
-  const failed = (error: unknown, work: string, request: Promise<unknown>) => {
-    settle(work, request);
+  const failed = (error: unknown) => {
     // Home as the server has it, whatever else was taken off meanwhile.
     void client.invalidateQueries({ queryKey: homeQuery.queryKey });
     setRemoved({ problem: error instanceof Error ? error.message : String(error) });
@@ -309,33 +318,22 @@ function ContinueRow({
   };
   const takeOff = (work: WorkInfo, next: string) => {
     // Off at once; the server's Home follows.
-    const gone = new Set(off).add(work.id);
     void client.cancelQueries({ queryKey: homeQuery.queryKey });
     client.setQueryData<{ rows: HomeRow[] }>(
       homeQuery.queryKey,
-      (before) => before && { ...before, rows: without(before.rows, gone) },
+      (before) => before && { ...before, rows: without(before.rows, new Set([work.id])) },
     );
-    setOff(gone);
+    setOff((was) => new Set(was).add(work.id));
     setRemoved({ work: work.id, title: work.title });
     setFocusNext(next);
-    const request = send(work.id, true);
-    void request
-      .then(() => reread(client, work.id))
-      .then(() => settle(work.id, request))
-      .catch((error: unknown) => failed(error, work.id, request));
+    send(work.id, true);
   };
-  const putBack = (work: string) => {
-    const request = send(work, false);
-    void request
-      .then(() => reread(client, work))
-      .then(() => {
-        settle(work, request);
-        setRemoved({ undone: true });
-        // On the work once Home has it again; else the note.
-        setFocusNext(work);
-      })
-      .catch((error: unknown) => failed(error, work, request));
-  };
+  const putBack = (work: string) =>
+    send(work, false, () => {
+      setRemoved({ undone: true });
+      // On the work once Home has it again; else the note.
+      setFocusNext(work);
+    });
   useEffect(() => {
     if (focusNext === null) return;
     setFocusNext(null);

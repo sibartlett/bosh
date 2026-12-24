@@ -65,7 +65,8 @@ export function useFocusNearby(asking: boolean, from?: RefObject<HTMLElement | n
           watch.disconnect();
           document.removeEventListener("focusin", moved);
         };
-        watch.observe(document.body, { childList: true, subtree: true });
+        // It goes with any of what holds it.
+        for (let el = opener.parentElement; el; el = el.parentElement) watch.observe(el, { childList: true });
         document.addEventListener("focusin", moved);
         gone();
       });

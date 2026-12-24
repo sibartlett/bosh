@@ -626,10 +626,9 @@ pub const EDITS_TOLD_EVERY: Duration = Duration::from_secs(10);
 struct Edits {
     /// When some were last told; `None` before the first.
     told: Option<Duration>,
-    /// Those to tell of next, once [`EDITS_TOLD_EVERY`] has passed: nothing
-    /// is waiting when there are none and no work in none was edited.
-    libraries: BTreeSet<Uuid>,
-    elsewhere: bool,
+    /// The libraries to tell of next, and whether a work in none was edited
+    /// too; `None` when nothing waits.
+    waiting: Option<(BTreeSet<Uuid>, bool)>,
 }
 
 /// What a client missed since the number it gave.
@@ -752,28 +751,29 @@ impl Hub {
     pub(crate) fn works_edited(&self, libraries: &[Uuid]) {
         let now = self.context.clock().elapsed();
         let mut edits = self.edits.lock().unwrap_or_else(PoisonError::into_inner);
-        let waiting = edits.elsewhere || !edits.libraries.is_empty();
         let next = edits.told.map_or(now, |told| told + EDITS_TOLD_EVERY);
-        if !waiting && next <= now {
+        if let Some((others, elsewhere)) = &mut edits.waiting {
+            others.extend(libraries);
+            *elsewhere |= libraries.is_empty();
+            return;
+        }
+        if next <= now {
             edits.told = Some(now);
             drop(edits);
             return self.works_settled(libraries);
         }
-        edits.libraries.extend(libraries);
-        edits.elsewhere |= libraries.is_empty();
+        edits.waiting = Some((libraries.iter().copied().collect(), libraries.is_empty()));
         drop(edits);
-        if waiting {
-            return;
-        }
         let hub = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(next - now).await;
             let mut edits = hub.edits.lock().unwrap_or_else(PoisonError::into_inner);
             edits.told = Some(hub.context.clock().elapsed());
-            let libraries: Vec<Uuid> = std::mem::take(&mut edits.libraries).into_iter().collect();
-            let elsewhere = std::mem::take(&mut edits.elsewhere);
+            let waiting = edits.waiting.take();
             drop(edits);
-            hub.tell_works(&libraries, elsewhere);
+            if let Some((libraries, elsewhere)) = waiting {
+                hub.tell_works(&Vec::from_iter(libraries), elsewhere);
+            }
         });
     }
 

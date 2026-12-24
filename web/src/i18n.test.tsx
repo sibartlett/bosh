@@ -94,13 +94,11 @@ const source = new Map(code);
 /** A key, or a pattern of keys, and the area it names, if it says (`settings:title`). */
 type Pattern = { area: string | undefined; pattern: string | RegExp };
 
-/** Whether any of `patterns` names a key. Most are a key written out, looked up at once: trying each on every key takes most of a minute. */
+/** Whether any of `patterns` names a key. Those written out are looked up in a set: trying each on every key is slow. */
 function named(patterns: Pattern[]): (key: string) => boolean {
   const whole = new Set(patterns.map(({ pattern }) => pattern).filter((pattern) => typeof pattern === "string"));
-  const made = new Map(
-    patterns.flatMap(({ pattern }) => (typeof pattern === "string" ? [] : [[pattern.source, pattern] as const])),
-  );
-  return (key) => whole.has(key) || [...made.values()].some((pattern) => pattern.test(key));
+  const made = patterns.map(({ pattern }) => pattern).filter((pattern) => typeof pattern !== "string");
+  return (key) => whole.has(key) || made.some((pattern) => pattern.test(key));
 }
 
 /** What each string and template literal in some code can name (roughly: enough to find keys), quotes within templates too. */

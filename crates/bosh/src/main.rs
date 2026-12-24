@@ -1548,14 +1548,12 @@ async fn send_scan_changes(
 }
 
 /// The libraries a scan's end tells Jellyfin apps of: its own, whatever it
-/// found, and the others whose titles it may have changed. One of those
-/// isn't told only what the catalog counted there ([`jellyfin::Jellyfin::library_may_have_changed`]):
-/// a title that lost its copy in the library scanned counts in that one alone.
-fn scan_libraries(change: &scan::ScanChange) -> std::collections::BTreeSet<uuid::Uuid> {
-    if change.running {
-        return std::collections::BTreeSet::new();
-    }
-    change.titles.iter().copied().chain([change.library]).collect()
+/// found, then the others whose titles it may have changed. Those are told
+/// even when the catalog counted nothing there, as it counts a lost copy
+/// only in the library that lost it.
+fn scan_libraries(change: &scan::ScanChange) -> impl Iterator<Item = uuid::Uuid> {
+    let others = change.titles.iter().copied().filter(|library| *library != change.library);
+    (!change.running).then_some(change.library).into_iter().chain(others)
 }
 
 /// What a scan's start or end is told by.
@@ -1785,7 +1783,7 @@ mod tests {
         assert!(events[1].contains(&a.to_string()) && events[1].contains(&b.to_string()), "{}", events[1]);
 
         // Jellyfin apps: of the library scanned at every end, and of the others with it.
-        let apps = |running, titles| scan_libraries(&change(running, titles)).into_iter().collect::<Vec<_>>();
+        let apps = |running, titles| scan_libraries(&change(running, titles)).collect::<Vec<_>>();
         assert_eq!(apps(true, Vec::new()), []);
         assert_eq!(apps(false, Vec::new()), [a]);
         assert_eq!(apps(false, vec![a, b]), [a, b]);
