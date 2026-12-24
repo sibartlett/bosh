@@ -391,13 +391,28 @@ function useFilm(): Film {
   };
 }
 
-/** A summary's first sentence: by the language's own rules where the browser has them (not "Dr." alone), else to the first full stop. */
-function firstSentence(text: string): string {
-  if (typeof Intl.Segmenter === "function") {
-    const [first] = new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text);
-    if (first) return first.segment.trim();
+/** Before its full stop, a word that's cut short, not a sentence's last: "Dr", "Mrs", "J", "U.S", "vs", or German's "3". */
+const CUT_SHORT =
+  /(?:^|[^\p{L}\p{N}])(?:\p{Lu}|Mrs?|Ms|Drs?|Dra|St|Lt|Sgt|Cpl|Maj|Col|Gen|Adm|Capt|Cmdr|Insp|Supt|Brig|Gov|Sen|Rep|Rev|Prof|Hr|Fr|Sra?|Srta|Jr|Mt|Bros|No|Sept|vs|\p{N}{1,2}|[^\s.]+\.\S*)$/u;
+/** After a stop, what doesn't start a sentence: a small letter, past any number. Georgian has no other kind. */
+const GOES_ON = /^[\s\p{N}\p{P}]*(?!\p{Script=Georgian})\p{Ll}/u;
+
+/**
+ * A summary's first sentence. Our own rule in every browser: older TVs have no
+ * `Intl.Segmenter`, and the others' ends one at "Dr." too. Unsure, it reads on:
+ * three lines show at most.
+ */
+function firstSentence(summary: string): string {
+  const [text] = summary.trim().split("\n", 1) as [string];
+  const stops = /([.!?…؟۔।]+)(?:["'“”‘’»)\]]|\s»)*(?=\s)|[。！？]+[」』”’）]*/gu;
+  for (let stop = stops.exec(text); stop; stop = stops.exec(text)) {
+    const [whole, mark] = stop;
+    const after = text.slice(stop.index + whole.length);
+    if (mark && GOES_ON.test(after)) continue;
+    if (mark === "." && CUT_SHORT.test(text.slice(0, stop.index))) continue;
+    return text.slice(0, stop.index + whole.length);
   }
-  return text.match(/^[\s\S]*?\.(?=\s|$)/)?.[0] ?? text;
+  return text;
 }
 
 /** A film's page in small, in the page's own theme and fonts: what Account's own page has none of. */
