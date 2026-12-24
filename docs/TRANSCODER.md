@@ -317,13 +317,13 @@ transcoder does at once, and files on the others go on:
   the pictures at a seek hold 17, reading ahead 5, and the other reads one
   each: about 320 in all for a drive that hangs, were every turn taken. An
   FFmpeg that hangs is stopped at its time limit.
-- From subtitle tracks on, all drives together have twice what one has: one
-  drive alone loses nothing, and one that hangs leaves the others as much.
-  Two that hang can hold all of a row. Subtitle files, fonts and a file's own
+- From subtitle tracks to FFmpeg's quick runs, all drives together have twice
+  what one has: one drive alone loses nothing, and one that hangs leaves the
+  others as much. Two that hang can hold all of a row. Subtitle files, fonts and a file's own
   index have no limit for all drives.
 - Seek previews, fingerprints and the key frames of credits take the
-  processor, so all drives together have no more of them than one kind is
-  allowed: `--max-previews` sets, and 2 of the others. With `--max-previews`
+  processor, so all drives together have `--max-previews` sets and 2 of the
+  others, and one drive alone doesn't have them all. With `--max-previews`
   at 1 (macOS's default) or 2, a drive that hangs can hold every set's turn
   until their time limit.
 - Two shares count apart, on one NAS too.
@@ -2000,7 +2000,7 @@ that went away, say), the frame is grabbed as it is.
     that FFmpeg converts and later jobs use. A read that outlasts the job's
     request goes on, for two minutes in all, and a job that asks again joins
     it.
-  - After 20 seconds of that, FFmpeg reads the whole file beside it, and the
+  - After 12 seconds of that (3 for an address), FFmpeg reads the whole file beside it, and the
     first to be done counts: each block is a seek, which a cloud's drive or an
     address may take longer over than the file.
   - Where the Cues can't give it ([FFmpeg fallback](#ffmpeg-fallback)),
