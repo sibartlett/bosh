@@ -593,3 +593,72 @@ async fn a_browser_renamed_while_it_plays_is_called_by_its_new_name_at_once() {
         assert!(told.contains("event: activity_session\n") && told.contains(&session), "{told}");
     }
 }
+
+/// What was removed on Downloads, its Undo still offered, goes with a switch
+/// of profile: as the profile that removed it, and only once switched.
+#[tokio::test]
+async fn a_switch_removes_the_downloads_the_profile_before_removed_and_a_refused_one_none() {
+    let s = server().await;
+    let (sam, _, _) = household(&s).await;
+    let (s, _) = with_downloads(s);
+    let (_, me) = s.call(Method::GET, "/api/v1/me", &sam, None).await;
+    let profile_of = |me: &Value| me["profile"]["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+    let account: Uuid = me["account"]["id"].as_str().unwrap().parse().unwrap();
+    let (_, kid) = s.call(Method::POST, "/api/v1/account/profiles", &sam, Some(json!({ "name": "Kid" }))).await;
+    let (sams, kids) = (profile_of(&me), kid["id"].as_str().unwrap().parse::<Uuid>().unwrap());
+    let pin = json!({ "pin": "1234" });
+    let (status, body) = s.call(Method::PUT, &format!("/api/v1/profiles/{sams}/pin"), &sam, Some(pin)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let mut tx = s.db.write().await.unwrap();
+    for (id, profile) in [(1, sams), (2, sams), (3, kids), (4, kids)] {
+        sqlx::query(
+            "INSERT INTO downloads (id, account_id, profile_id, work_id, copy_id, size, audio, burned, state, asked)
+             VALUES (?1, ?2, ?3, ?4, ?4, '720p', 0, 0, 'waiting', 0)",
+        )
+        .bind(Uuid::from_u128(id))
+        .bind(account)
+        .bind(profile)
+        .bind(s.work)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let left = async || {
+        sqlx::query_scalar::<_, Uuid>("SELECT id FROM downloads ORDER BY id")
+            .fetch_all(s.db.read())
+            .await
+            .unwrap()
+            .iter()
+            .map(Uuid::as_u128)
+            .collect::<Vec<_>>()
+    };
+    let switch = async |to: Uuid, pin: Option<&str>, removed: &[u128]| {
+        let removed: Vec<Uuid> = removed.iter().map(|id| Uuid::from_u128(*id)).collect();
+        let body = json!({ "profile": to, "pin": pin, "removed": removed });
+        s.call(Method::POST, "/api/v1/auth/switch", &sam, Some(body)).await
+    };
+
+    // Sam manages the account's downloads, so the kid's goes too; one already gone is let be.
+    let (status, body) = switch(kids, None, &[9, 1, 3]).await;
+    assert_eq!((status, profile_of(&body)), (StatusCode::OK, kids), "{body}");
+    assert_eq!(left().await, [2, 4]);
+
+    // A wrong PIN removes nothing.
+    let (status, body) = switch(sams, Some("0000"), &[4]).await;
+    assert_eq!((status, body["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("wrong_pin")));
+    assert_eq!(left().await, [2, 4]);
+
+    // The kid, now, removes its own and not Sam's, though it's Sam's session after.
+    let (status, body) = switch(sams, Some("1234"), &[2, 4]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(left().await, [2]);
+
+    // An account that must change its password first cancels nothing, here as elsewhere.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE accounts SET password_change_needed = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (status, body) = switch(kids, None, &[2]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(left().await, [2]);
+}

@@ -1468,6 +1468,19 @@ test("a sample device collects a download while a cancelled one leaves Activity"
   }
 });
 
+test("a switch cancels the downloads the profile before removed, and nobody else's", async () => {
+  const { get, change } = libraryVisit();
+  const device = (await get("/conversions")).downloads[0].device;
+  const [mine, kept] = (await change("/conversions", "POST", { device, size: "720p", works: ["spring", "charge"] }))
+    .downloads;
+  const held = async () => (await get("/conversions")).downloads.map((download: { id: string }) => download.id);
+  // Riley manages nobody's downloads: what isn't Riley's stays.
+  await change("/auth/switch", "POST", { profile: "demo-riley", removed: [mine.id] });
+  await change("/auth/switch", "POST", { profile: ownerId, removed: [kept.id] });
+  expect(await held()).toContain(kept.id);
+  expect(await held()).not.toContain(mine.id);
+});
+
 test("a second profile sees a pending request without the requester's identity", async () => {
   const { get, change, switchTo } = libraryVisit();
   const work = "the-daily-dweebs";

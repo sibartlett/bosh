@@ -52327,6 +52327,14 @@
             "type": "string",
             "format": "uuid",
             "description": "The profile to switch to: one of the account's."
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Converted downloads the profile before removed, their Undo still\noffered: canceled as `DELETE /conversions/{id}` would for it, once\nswitched. A switch refused cancels none. At most 500."
           }
         },
         "additionalProperties": false
