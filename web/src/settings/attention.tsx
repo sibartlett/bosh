@@ -145,16 +145,20 @@ export function reasonText(reason: Reason, year?: number | null): string | null 
   }
 }
 
+/** What parts a whole path: a backslash in one of Windows', and only there; elsewhere it's part of a name. */
+const parter = (path: string) => (path.startsWith("/") ? "/" : "\\");
+
 /** The folder a whole path is in, and its file's name. */
 function split(path: string): [string, string] {
-  const at = path.lastIndexOf("/") + 1;
+  const at = path.lastIndexOf(parter(path)) + 1;
   return [path.slice(0, at), path.slice(at)];
 }
 
 /** A folder's last two parts, as a line names it. */
 function folderName(path: string): string {
-  const parts = split(path)[0].split("/").filter(Boolean);
-  return parts.slice(-2).join("/") || "/";
+  const by = parter(path);
+  const parts = split(path)[0].split(by).filter(Boolean);
+  return parts.slice(-2).join(by) || by;
 }
 
 /** The candidate list (DESIGN.md#the-candidate-list), best first. */

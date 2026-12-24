@@ -123,8 +123,16 @@ fn page_of(query: &WaitingQuery) -> Result<Page, Box<Response>> {
     Ok((usize::try_from(limit).unwrap_or(usize::MAX), after))
 }
 
+/// The whole path of a file, for showing: its location's `root` and its
+/// `path` there, written as the root's system writes paths. `path` has `/`
+/// between its names whatever the system. Only a root on Windows starts
+/// with anything but `/` (a drive or a share), and only there does a
+/// backslash part names.
 pub(crate) fn whole_path(root: &str, path: &str) -> String {
-    if root.ends_with('/') { format!("{root}{path}") } else { format!("{root}/{path}") }
+    if root.starts_with('/') {
+        return format!("{}/{path}", root.trim_end_matches('/'));
+    }
+    format!("{}\\{}", root.trim_end_matches(['\\', '/']), path.replace('/', "\\"))
 }
 
 fn info(state: &AppState, waiting: Waiting, waiting_for: Option<&'static str>) -> WaitingInfo {
@@ -486,5 +494,20 @@ mod tests {
     fn a_files_whole_path_is_its_root_and_its_path() {
         assert_eq!(whole_path("/media/Movies", "Heat (1995)/Heat.mkv"), "/media/Movies/Heat (1995)/Heat.mkv");
         assert_eq!(whole_path("/", "Heat.mkv"), "/Heat.mkv");
+        // A backslash is part of a name there.
+        assert_eq!(whole_path(r"/media/odd\", r"a\b/Heat.mkv"), r"/media/odd\/a\b/Heat.mkv");
+    }
+
+    #[test]
+    fn a_whole_path_on_windows_is_written_as_windows_writes_it() {
+        for (root, whole) in [
+            (r"D:\", r"D:\Heat (1995)\Heat.mkv"),
+            (r"D:\Films", r"D:\Films\Heat (1995)\Heat.mkv"),
+            (r"\\nas\films", r"\\nas\films\Heat (1995)\Heat.mkv"),
+            (r"\\nas\films\", r"\\nas\films\Heat (1995)\Heat.mkv"),
+        ] {
+            assert_eq!(whole_path(root, "Heat (1995)/Heat.mkv"), whole, "{root}");
+        }
+        assert_eq!(whole_path(r"D:\", "Heat.mkv"), r"D:\Heat.mkv");
     }
 }
