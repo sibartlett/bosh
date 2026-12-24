@@ -84,7 +84,7 @@ play, pause, resume, seek, tracks, volume and stop; the casting and remote
 control menu in the top bar lists this browser, the account's other
 players and, for the household, its Cast and AirPlay devices (looked for
 as the menu opens; what a device plays shown only to a profile that may
-see it, else just "Playing") under "Play and Resume go to" (another profile's are listed but
+see it, else just "Playing") under "Play goes to" (another profile's are listed but
 can't be chosen until switching profile), with Now playing (Pause or
 Resume, and Stop) for the one chosen, whose name the trigger shows; and
 Play, Resume and From the start on a work go there, saying so (an AirPlay

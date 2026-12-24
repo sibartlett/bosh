@@ -1341,9 +1341,9 @@
       "here": "Watch here",
       "hereLine": "This browser, with pause and rewind",
       "on": "Watch on {{device}}",
-      "goesTo": "Play and Resume go to <strong>{{name}}</strong>",
+      "goesTo": "Play goes to <strong>{{name}}</strong>",
       "change": "Change",
-      "changeLabel": "Change where Play and Resume go"
+      "changeLabel": "Change where Play goes"
     },
     "watchOn": "Watch on {{device}}",
     "openRemoteOf": "Open {{device, possessive}} remote",
