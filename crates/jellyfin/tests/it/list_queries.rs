@@ -346,7 +346,7 @@ async fn a_filter_apps_send_is_applied_or_finds_nothing_never_everything() {
         (titles("MaxOfficialRating=TV-MA"), all),
         // A number is an age, however high.
         (titles("MaxOfficialRating=99"), all),
-        (titles("MaxOfficialRating=1000"), all),
+        (titles("MaxOfficialRating=9999999999"), all),
         (titles("MaxOfficialRating=NR"), all),
         // One that can't be read is the strictest, not none.
         (titles("MaxOfficialRating=nonsense"), &["Bluey", "Film"]),
@@ -367,6 +367,24 @@ async fn a_filter_apps_send_is_applied_or_finds_nothing_never_everything() {
         (titles("HasSubtitles=true"), &["Severance"]),
         (titles("HasSubtitles=false"), &["Bluey", "Film"]),
         (titles("HasSubtitles=false&SubtitleLanguages=fre"), &["Bluey", "Film"]),
+        (
+            "/Items?Recursive=true&IncludeItemTypes=Season&HasSubtitles=false&SubtitleLanguages=fre".into(),
+            &["Season 1", "Specials"],
+        ),
+        (
+            "/Items?Recursive=true&IncludeItemTypes=Season,Episode&SortBy=IsFolder".into(),
+            &[
+                "Magic Xylophone",
+                "Good News About Hell",
+                "Half Loop",
+                "In Perpetuity",
+                "Main Title",
+                "Season 1",
+                "Specials",
+                "Season 1",
+            ],
+        ),
+        ("/Items?Recursive=true&ParentIndexNumber=%20".into(), all),
         (titles("SeriesStatus=Continuing"), &["Severance"]),
         (titles("SeriesStatus=Continuing,Ended&Genres=Animation"), &["Bluey"]),
         (titles("SeriesStatus=Unreleased"), &[]),

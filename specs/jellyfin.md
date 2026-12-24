@@ -1507,7 +1507,8 @@ As Pley does it:
   A list of collections or playlists themselves is narrowed by `SearchTerm`,
   the `NameStartsWith` filters, `ImageTypes` and `ExcludeItemIds`; a filter
   only a title can meet (`IsFavorite`, `Genres`, `IsPlayed=true`, an age
-  limit) finds none of them. An episode whose file is gone keeps its place in
+  limit) finds none of them. They come in one order, whatever `SortBy`
+  asks. An episode whose file is gone keeps its place in
   a list, whatever `IsMissing=false` says. A box set's or playlist's `Primary` picture is the one the web
   client shows: its chosen poster, else the cover the server composes
   ([catalog.md](catalog.md#a-collections-cover)); an empty one has no

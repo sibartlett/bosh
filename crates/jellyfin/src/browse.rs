@@ -343,8 +343,9 @@ fn asked<T>(q: &Q, name: &str, read: impl Fn(&str) -> Option<T>) -> Option<Optio
 fn age_of(q: &Q, name: &str, unread: u8) -> Option<u8> {
     let rating = q.get(name).filter(|r| !catalog::ratings::is_unrated(r))?;
     // An age past any rating's is no limit, not one that can't be read.
-    if let Ok(age) = rating.trim().parse::<u32>() {
-        return Some(u8::try_from(age).unwrap_or(u8::MAX));
+    let rating = rating.trim();
+    if rating.bytes().all(|b| b.is_ascii_digit()) {
+        return Some(rating.parse().unwrap_or(u8::MAX));
     }
     let read = |kind: &str| catalog::ratings::age_of(rating, None, "US", kind);
     Some(read("movie").or_else(|| read("show")).unwrap_or(unread))
@@ -579,7 +580,7 @@ async fn works_query(
     if !q.list("Years").is_empty() && years.is_empty() {
         return Ok(None);
     }
-    let lower = |name: &str| q.list(name).iter().map(|l| l.to_lowercase()).collect::<Vec<_>>();
+    let lower = |languages: Vec<String>| languages.iter().map(|l| l.to_lowercase()).collect::<Vec<_>>();
     let (sort, descending) = sort_of(q);
     let names = items::NameBounds::of(q);
     let (offset, limit) = items::offset_and_limit(q, items::LIMIT_AT_MOST);
@@ -592,9 +593,8 @@ async fn works_query(
         labels,
         years,
         ratings: q.names("OfficialRatings"),
-        audio_languages: lower("AudioLanguages"),
-        // None are in a language where there are to be none at all.
-        subtitle_languages: if q.flag("HasSubtitles") == Some(false) { Vec::new() } else { lower("SubtitleLanguages") },
+        audio_languages: lower(q.list("AudioLanguages")),
+        subtitle_languages: lower(items::subtitle_languages(q)),
         name_starts_with: names.starts_with,
         name_before: names.before,
         name_from: names.from,

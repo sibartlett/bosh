@@ -60,7 +60,10 @@ const WORKS_ONLY: &[&str] = &[
     "SubtitleLanguages",
     "ParentId",
     "AlbumIds",
+    "Albums",
     "ArtistIds",
+    "Artists",
+    "IsPlaceHolder",
     "MinCommunityRating",
     "MinCriticRating",
     "MinPremiereDate",
@@ -925,7 +928,9 @@ pub(crate) fn listed_kinds(q: &Q, whole: &[&'static str]) -> Vec<&'static str> {
 /// finished (`IsResumable`), and of a season by its number
 /// (`ParentIndexNumber`).
 pub(crate) fn asks_episodes(q: &Q) -> bool {
-    of_folders(q) == Some(false) || Traits::of(q).resumable || q.get("ParentIndexNumber").is_some()
+    of_folders(q) == Some(false)
+        || Traits::of(q).resumable
+        || q.get("ParentIndexNumber").is_some_and(|v| !v.trim().is_empty())
 }
 
 /// Whether `Filters` asks for what holds other items (`IsFolder`), or for
@@ -1265,21 +1270,19 @@ impl NameBounds {
 /// those keep everything).
 pub(crate) fn query_only(q: &Q) -> bool {
     QUERY_ONLY.iter().any(|name| !q.list(name).is_empty())
+        || !subtitle_languages(q).is_empty()
         || browse::KIND_FLAGS.iter().any(|(name, _)| q.flag(name) == Some(true))
 }
 
-/// The lists of [`query_only`].
-const QUERY_ONLY: &[&str] = &[
-    "Genres",
-    "GenreIds",
-    "Tags",
-    "OfficialRatings",
-    "AudioLanguages",
-    "SubtitleLanguages",
-    "PersonIds",
-    "Studios",
-    "StudioIds",
-];
+/// The lists of [`query_only`], but for [`subtitle_languages`].
+const QUERY_ONLY: &[&str] =
+    &["Genres", "GenreIds", "Tags", "OfficialRatings", "AudioLanguages", "PersonIds", "Studios", "StudioIds"];
+
+/// `SubtitleLanguages`, which Jellyfin doesn't read where there are to be
+/// no subtitles at all.
+pub(crate) fn subtitle_languages(q: &Q) -> Vec<String> {
+    if q.flag("HasSubtitles") == Some(false) { Vec::new() } else { q.list("SubtitleLanguages") }
+}
 
 /// Works gathered from their shows or named by `Ids`, filtered, sorted and
 /// paged here, as [`items`] says.
@@ -1421,6 +1424,7 @@ async fn gathered(
             let rating = |w: &Listed| details.get(&w.id).and_then(|d| d.audience_rating);
             works.sort_by(|a, b| rating(a).partial_cmp(&rating(b)).unwrap_or(std::cmp::Ordering::Equal));
         }
+        WorksSort::Folders => works.sort_by_key(|w| is_folder(&w.kind)),
         WorksSort::Random => browse::shuffle(&mut works, browse::seed_for(jellyfin, caller, q), |w| w.id),
         // A season's and an episode's place is their name's order; the
         // rest have nothing to sort by here.
