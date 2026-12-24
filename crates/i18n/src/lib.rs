@@ -8,8 +8,9 @@
 //!
 //! The catalogs are `locales/<language>.json`, in the format of i18next's,
 //! which the web client is to use too: nested keys, `{{name}}` for what goes
-//! in, and `_one`/`_other` after a key whose words depend on a count. They
-//! are built into the binary. A word missing from one falls back to
+//! in (`{{name, possessive}}` for whose something is, in English's), and
+//! `_one`/`_other` after a key whose words depend on a count. They are
+//! built into the binary. A word missing from one falls back to
 //! English. Bosh is in American English until version 1, so English is the
 //! only catalog for now.
 //!
@@ -209,7 +210,7 @@ pub fn t_count(language: &str, key: &str, count: u64, values: &[(&str, &str)]) -
 
 /// Puts each value where its `{{name}}` is, in one pass, as i18next does:
 /// a value is never read again for names of its own. A name not given is
-/// left as it is.
+/// left as it is, as is one asked for in a way there isn't.
 fn fill(text: String, values: &[(&str, &str)]) -> String {
     if values.is_empty() {
         return text;
@@ -223,15 +224,30 @@ fn fill(text: String, values: &[(&str, &str)]) -> String {
             rest = &rest[start..];
             break;
         };
-        let name = after[..end].trim();
-        match values.iter().find(|(given, _)| *given == name) {
-            Some((_, value)) => filled.push_str(value),
-            None => filled.push_str(&rest[start..start + 2 + end + 2]),
+        let (name, format) = match after[..end].split_once(',') {
+            Some((name, format)) => (name.trim(), Some(format.trim())),
+            None => (after[..end].trim(), None),
+        };
+        match (values.iter().find(|(given, _)| *given == name), format) {
+            (Some((_, value)), None) => filled.push_str(value),
+            (Some((_, value)), Some("possessive")) => {
+                filled.push_str(value);
+                filled.push_str(possessive_ending(value));
+            }
+            _ => filled.push_str(&rest[start..start + 2 + end + 2]),
         }
         rest = &after[end + 2..];
     }
     filled.push_str(rest);
     filled
+}
+
+/// What makes `name` whose something is, by the web client's rule
+/// (`possessive`, web/src/i18n.ts): "Priya's", and "Kids'" for a name
+/// ending in s. Only English's entries ask for it: another language words
+/// it its own way.
+fn possessive_ending(name: &str) -> &'static str {
+    if name.ends_with(['s', 'S']) { "'" } else { "'s" }
 }
 
 fn lookup(language: &str, key: &str) -> Option<&'static str> {
@@ -326,6 +342,7 @@ impl fmt::Display for Text {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -382,6 +399,22 @@ mod tests {
         assert_eq!(fill("{{a}} and {{b}}".into(), &[("a", "{{b}}"), ("b", "x")]), "{{b}} and x");
         assert_eq!(fill("{{ a }}, {{missing}}, {{".into(), &[("a", "1")]), "1, {{missing}}, {{");
         assert_eq!(fill("no names".into(), &[("a", "1")]), "no names");
+    }
+
+    /// The names are the client's test's too (web/src/i18n.test.tsx), so
+    /// the two keep one rule.
+    #[test]
+    fn whose_something_is_ends_as_the_client_ends_it() {
+        let names: HashMap<String, String> = serde_json::from_str(include_str!("../tests/possessives.json")).unwrap();
+        assert!(!names.is_empty());
+        for (name, whose) in names {
+            assert_eq!(fill("{{name, possessive}} limits".into(), &[("name", &name)]), format!("{whose} limits"));
+        }
+        assert_eq!(fill("{{ a , possessive }}".into(), &[("a", "{{b}}"), ("b", "x")]), "{{b}}'s");
+        assert_eq!(
+            fill("{{b, possessive}}, {{a, unknown}}".into(), &[("a", "1")]),
+            "{{b, possessive}}, {{a, unknown}}"
+        );
     }
 
     #[test]

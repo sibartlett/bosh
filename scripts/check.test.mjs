@@ -18,6 +18,8 @@ test("path groups include shared inputs and API changes", () => {
   expect(groups(["web/src/a.tsx"])).toEqual({ server: false, web: true, site: false });
   // The demo's tests compare its notifications with these.
   expect(groups(["crates/i18n/locales/en.json"])).toEqual({ server: true, web: true, site: false });
+  // The client's tests and the server's share these names.
+  expect(groups(["crates/i18n/tests/possessives.json"])).toEqual({ server: true, web: true, site: false });
   expect(groups([".github/workflows/server.yml"]).server).toBe(true);
 });
 

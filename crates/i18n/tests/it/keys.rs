@@ -222,7 +222,8 @@ fn statement<'a>(before: &str, after: &'a str) -> &'a str {
 #[test]
 fn every_name_in_the_words_is_given_where_the_key_is_used() {
     let keys = english();
-    let names = Regex::new(r"\{\{\s*(\w+)\s*\}\}").unwrap();
+    // With how it's written, if it says (`{{name, possessive}}`).
+    let names = Regex::new(r"\{\{\s*(\w+)\s*(?:,[^}]*)?\}\}").unwrap();
     let sources = sources();
     let mut missing = Vec::new();
     for key in &keys {
@@ -265,6 +266,23 @@ fn every_name_in_the_words_is_given_where_the_key_is_used() {
         }
     }
     assert!(missing.is_empty(), "names in the words that aren't given where the key is used: {missing:#?}");
+}
+
+/// Whose something is goes through `possessive`, never a name and an 's of
+/// its own ("Kids's"), and nothing else is asked of a name: `fill` leaves
+/// what it doesn't know as it is, for people to read.
+#[test]
+fn whose_something_is_goes_through_possessive() {
+    let own = Regex::new(r"\}\}['’]").unwrap();
+    let formatted = Regex::new(r"\{\{[^},]*,([^}]*)\}\}").unwrap();
+    let wrong: Vec<&str> = english()
+        .into_iter()
+        .filter(|key| {
+            let words = i18n::t("en", key);
+            own.is_match(&words) || formatted.captures_iter(&words).any(|found| found[1].trim() != "possessive")
+        })
+        .collect();
+    assert!(wrong.is_empty(), "entries that write whose something is themselves, or a format there isn't: {wrong:#?}");
 }
 
 #[test]

@@ -804,7 +804,7 @@
       "upToAgeAs": "Works rated for age {{age}} and under ({{rating}} in {{country}}).",
       "allAges": "Works rated for all ages only.",
       "allAgesAs": "Works rated for all ages only ({{rating}} in {{country}}).",
-      "birthday": "{{line}} Goes up with {{name}}'s birthday: {{next}}",
+      "birthday": "{{line}} Goes up with {{name, possessive}} birthday: {{next}}",
       "birthdayNext": "{{age}} on {{date}}, and the limit ends at {{most}}.",
       "birthdayEnds": "{{line}} The limit ends on {{date}}, at {{most}}.",
       "in": {
@@ -861,10 +861,10 @@
       "unratedShown": "It isn't rated, and {{name}} sees unrated works.",
       "unratedLabelled": "It isn't rated, but it's labeled {{label}}, which {{name}} always sees.",
       "unratedHidden": "It isn't rated, and {{name}} doesn't see unrated works.",
-      "withinAge": "It's rated {{rating}}, for {{age}} and over, within {{name}}'s {{limit}}.",
+      "withinAge": "It's rated {{rating}}, for {{age}} and over, within {{name, possessive}} {{limit}}.",
       "aboveAgeLabelled": "It's rated {{rating}}, above {{limit}}, but it's labeled {{label}}, which {{name}} always sees.",
-      "aboveAge": "It's rated {{rating}}, for {{age}} and over, above {{name}}'s {{limit}}.",
-      "mainFirst": "{{main}}'s own limits come first. {{why}}"
+      "aboveAge": "It's rated {{rating}}, for {{age}} and over, above {{name, possessive}} {{limit}}.",
+      "mainFirst": "{{main, possessive}} own limits come first. {{why}}"
     }
   },
   "apps": {

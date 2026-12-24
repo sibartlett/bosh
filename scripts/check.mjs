@@ -27,7 +27,7 @@ export function groups(paths) {
   const server =
     /^(crates\/|tools\/|\.sqlx\/|\.cargo\/|\.config\/nextest\.toml$|Cargo\.(toml|lock)$|(rust-toolchain|rustfmt|clippy|deny)\.toml$|scripts\/check-boundaries\.mjs$|package\.json$|\.github\/workflows\/server\.yml$)/;
   const web =
-    /^(web\/|demo\/|crates\/api\/|crates\/i18n\/locales\/en\.json$|package\.json$|bun\.lock$|\.prettier(rc\.json5|ignore)$|\.github\/workflows\/web\.yml$)/;
+    /^(web\/|demo\/|crates\/api\/|crates\/i18n\/(locales\/en|tests\/possessives)\.json$|package\.json$|bun\.lock$|\.prettier(rc\.json5|ignore)$|\.github\/workflows\/web\.yml$)/;
   return {
     server: paths.some((p) => server.test(p) || p.endsWith(".rs")),
     web: paths.some((p) => web.test(p) || p.endsWith("/openapi.json") || p === "openapi.json"),
