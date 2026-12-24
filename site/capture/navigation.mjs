@@ -336,6 +336,80 @@ async function guide({ page, focus, key, pad }) {
   assert.notEqual(await cell.getAttribute("data-key"), id);
 }
 
+// A browser's zoom is a narrower, shorter window. The guide is then taller than
+// what's left of it, and the row with focus stays whole: in the window, under the
+// top bar and the guide's times, and clear of a small player where there's room.
+async function wholeRows({ page, focus, key }, [width, height], room = true) {
+  await page.setViewportSize({ width, height });
+  // The guide has laid itself out for the new size once its rows hold still for a few frames.
+  await page.evaluate(async (width) => {
+    const drawn = () =>
+      JSON.stringify(
+        [...document.querySelectorAll(".lv-guide-scroll, .lv-guide [role=row]")].map((el) =>
+          el.getBoundingClientRect(),
+        ),
+      );
+    for (let was = "", same = 0; same < 5;) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const now = drawn();
+      same = now === was && innerWidth === width ? same + 1 : 0;
+      was = now;
+    }
+    window.scrollTo(0, 0);
+  }, width);
+  await page.locator(".lv-guide [data-key][tabindex='0']").evaluate((el) => el.focus({ preventScroll: true }));
+  await focus(".lv-cell");
+  for (const arrow of [...Array(12).fill("ArrowDown"), ...Array(11).fill("ArrowUp")]) {
+    const from = await page.evaluate(() => document.activeElement.dataset.key);
+    await key(arrow, `.lv-cell:not([data-key="${from}"])`);
+    const { cut, under } = await page.evaluate(() => {
+      const cell = document.activeElement.getBoundingClientRect();
+      const row = document.activeElement.closest("[role=row]").getBoundingClientRect();
+      const panel = document.activeElement.closest(".lv-guide-scroll").getBoundingClientRect();
+      const player = document.querySelector(".player.mini")?.getBoundingClientRect();
+      const over = [...document.querySelectorAll("[data-tv=bar], .lv-times")];
+      const top = Math.max(...over.map((el) => el.getBoundingClientRect().bottom));
+      const beside = !player || cell.left >= player.right || Math.min(cell.right, panel.right) <= player.left;
+      return {
+        cut: Math.max(top - row.top, row.bottom - Math.min(innerHeight, panel.bottom)),
+        under: beside ? 0 : Math.min(cell.bottom - player.top, player.bottom - cell.top),
+      };
+    });
+    const where = arrow + " at " + width + " by " + height + " leaves the row ";
+    assert.ok(cut < 1, where + "cut by " + cut + "px");
+    if (room) assert.ok(under < 1, where + "under the small player by " + under + "px");
+  }
+}
+
+async function zoomedGuide(at) {
+  await at.page.locator(".lv-cell.is-now").first().waitFor({ state: "attached" });
+  // 125%, 150% and 200% of a laptop's window.
+  await wholeRows(at, [1093, 664]);
+  await wholeRows(at, [911, 553]);
+  await wholeRows(at, [683, 415]);
+}
+
+async function guideUnderPlayer(at) {
+  const { page, key } = at;
+  await page.route("**/*.mp4*", serveSilence);
+  // A picture as wide as a film's, as the small player takes its shape.
+  await page.route("**/demo/media/**/*.jpg", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"/>',
+    }),
+  );
+  await key("ArrowDown", ".resume-card");
+  await key("Enter", ".p-play");
+  await page.locator(".p-top .p-button").first().click();
+  await page.locator(".player.mini").waitFor();
+  await page.locator('a[href$="/live"]').first().click();
+  await page.locator(".lv-cell.is-now").first().waitFor({ state: "attached" });
+  await wholeRows(at, [911, 553]);
+  // Too short for both: the row stays below the times.
+  await wholeRows(at, [911, 433], false);
+}
+
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch();
   try {
@@ -344,6 +418,8 @@ for (const engine of [chromium, webkit]) {
       await journey(browser, mode + " shelf", "", tv, shelf);
       await journey(browser, mode + " guide", "live", tv, guide);
     }
+    await journey(browser, "zoomed guide", "live", false, zoomedGuide);
+    await journey(browser, "guide under a small player", "", false, guideUnderPlayer);
     await journey(browser, "tab order", "libraries/movies/box-sets", false, async ({ page, key }) => {
       const tabs = page.locator(".library-sections a");
       await tabs.first().focus();

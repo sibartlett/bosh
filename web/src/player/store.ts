@@ -4,6 +4,9 @@
 // without loading hls.js.
 import { useSyncExternalStore } from "react";
 
+/** The room between the small player and what has focus, in pixels. */
+export const MINI_GAP = 12;
+
 /** What the page that opened the player chose (`PlayChoice`). */
 export interface Opened {
   title?: string;

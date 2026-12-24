@@ -2906,7 +2906,10 @@ confirmed web-client session:
   left to right, so Left from a channel is what leads out of it.
 - **A focus ring** is whole wherever its control is: inside the rows of a
   list that scrolls, and along the edge of the guide for a program that
-  runs past it, on a desktop too. While the arrows or a controller move
+  runs past it, on a desktop too. In a zoomed or short window, which can end
+  above the guide's foot, the page scrolls no further than shows the row with
+  focus whole, and the rows move clear of a small player over it, as far as
+  the guide's times let them. While the arrows or a controller move
   focus, the title under a pointer left resting isn't underlined, until the
   pointer moves or Tab is pressed.
 - **Shelves** suspend scroll snapping while focused in every layout.
@@ -3155,7 +3158,7 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
 - **Browser journeys**: Playwright in Chromium and WebKit against the
   built client and the demo's data (`site/capture/navigation.mjs`), in
   CI with the web checks: arrows, a controller and Tab through shelves,
-  the guide, search, dropdowns, a large library, the player's queue,
+  the guide (zoomed, and under a small player, too), search, dropdowns, a large library, the player's queue,
   settings and offline Downloads. Each journey ends with axe's WCAG A
   and AA rules on the state it reached, and with those for names that
   hold the words shown and for target sizes. What fails one of those two

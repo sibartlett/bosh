@@ -16,6 +16,7 @@ import { LoadBoundary, Spinner } from "../ui";
 import {
   closeLive,
   closePlayer,
+  MINI_GAP,
   openLive,
   openPlayer,
   usePlaying,
@@ -219,14 +220,14 @@ function clearFocus() {
   const player = mini.getBoundingClientRect();
   if (
     !player.width ||
-    box.right + 12 < player.left ||
-    box.left - 12 > player.right ||
-    box.bottom + 12 < player.top ||
-    box.top - 12 > player.bottom
+    box.right + MINI_GAP < player.left ||
+    box.left - MINI_GAP > player.right ||
+    box.bottom + MINI_GAP < player.top ||
+    box.top - MINI_GAP > player.bottom
   )
     return;
   const left = box.left + box.right > window.innerWidth;
-  const clearance = Math.min(player.left, window.innerWidth - player.right) + player.width + 12;
+  const clearance = Math.min(player.left, window.innerWidth - player.right) + player.width + MINI_GAP;
   if (left ? box.left > clearance : box.right < window.innerWidth - clearance)
     document.body.classList.toggle("mini-left", left);
   else document.body.classList.toggle("mini-top", box.top + box.bottom > window.innerHeight);
