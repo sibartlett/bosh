@@ -572,7 +572,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   (`?refused#home`), then recent arrivals,
   **Because you watched** and **Coming soon** (RQ9, below), **My List**,
   and the rows administrators pin, Top Unwatched among them. Empty rows
-  are left out.
+  are left out. With no row left as every title is watched, it says "You've
+  watched everything here".
 - **Because you watched Primetime** (RQ9) is a shelf of the library's own
   poster cards, works here only, with no "All" link: it's a choice made
   for the person, not a list to open. **Coming soon** (RQ9) is a row of

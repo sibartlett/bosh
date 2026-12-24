@@ -10,6 +10,7 @@
   "empty": {
     "title": "Nothing here yet",
     "body": "Titles appear as Bosh scans your libraries.",
+    "allWatched": "You've watched everything here",
     "unsupported": "This server can't scan these libraries yet."
   },
   "allMovies": "All movies",

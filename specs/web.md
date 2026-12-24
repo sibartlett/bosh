@@ -1006,6 +1006,8 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   title can't be taken off or put back, the reason is said in place of its own
   Undo, and under another title's, which stays. It goes once it's no longer so:
   the title is taken off again, or leaves or comes back to the row.
+- **When a Continue Watching card leaves by itself** (finished on another device,
+  say) with focus on it, focus goes to the next card, else the one before.
 - **When Continue Watching or the carousel leaves** with focus in it, focus goes
   to the first card of the rows below, else to Continue Watching's, else to the
   page's first control or its heading.
@@ -1022,6 +1024,10 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   dismissed. A pairing waiting for confirmation also uses Home's status.
   Show playable arrivals immediately. The featured title leads once
   available and its Details takes initial TV focus on a fresh Home.
+- **Nothing on it**, with titles in its libraries: "You've watched everything
+  here" once each library Home shows says every title in it is watched
+  (`watch=watched`'s `total` is its `works`) and none is being scanned.
+  Otherwise, as in empty libraries, it says titles appear as Bosh scans.
 
 ## Title logos
 

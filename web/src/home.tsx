@@ -61,6 +61,33 @@ const none: ReadonlySet<string> = new Set();
 /** How often Home asks again while a move from Plex is on its way. */
 const movingEvery = 30_000;
 
+type Libraries = components["schemas"]["LibraryInfo"][];
+
+/**
+ * Whether the profile has watched every title in the libraries its Home
+ * shows, as Home is `empty` then with its rows taken off: undefined until
+ * that's known, and false where it can't be told.
+ */
+function useAllWatched(empty: boolean, libraries: Libraries = []): boolean | undefined {
+  const shown = libraries.filter((library) => !library.hidden);
+  const filled = shown.filter((library) => library.works !== 0);
+  const ask = empty && filled.length > 0 && filled.every((library) => library.works != null);
+  const { data, isError } = useQuery({
+    queryKey: [...homeQuery.queryKey, "all watched", filled.map(({ id, works }) => [id, works])],
+    queryFn: async ({ signal }) => {
+      const all = await Promise.all(
+        filled.map(async ({ id, works }) => {
+          const params = { path: { id }, query: { watch: "watched", limit: 1 } };
+          return (await call(api.GET("/api/v1/libraries/{id}/works", { params, signal }))).total === works;
+        }),
+      );
+      return all.every(Boolean);
+    },
+    enabled: ask,
+  });
+  return ask && !isError ? data : false;
+}
+
 /** The row kinds this client draws. */
 const known = new Set<string>([
   "continue_watching",
@@ -95,6 +122,15 @@ export function HomePage({ me }: { me: Me }) {
     listed?.flatMap((row) => row.items.map((work) => work.id)),
     scanning.size > 0,
   );
+  const rows = (listed ?? []).filter(
+    (row) =>
+      known.has(row.kind) &&
+      (row.items.length > 0 || (row.not_here?.length ?? 0) > 0 || (row.episodes?.length ?? 0) > 0),
+  );
+  const features = home.data?.featured ?? [];
+  const empty = !!home.data && rows.length === 0 && features.length === 0 && !noting(said, home.dataUpdatedAt);
+  // A scan may be bringing more: then it's as an empty Home says.
+  const allWatched = useAllWatched(empty && scanning.size === 0, libraries.data?.items);
   const resumeLayout = useResumeLayout(me.profile.id, listed, libraries.data?.resume_layout);
   const page = useRef<HTMLDivElement>(null);
   const focusGone = useFocusGone(page);
@@ -130,11 +166,6 @@ export function HomePage({ me }: { me: Me }) {
       </div>
     );
   }
-  const rows = listed.filter(
-    (row) =>
-      known.has(row.kind) &&
-      (row.items.length > 0 || (row.not_here?.length ?? 0) > 0 || (row.episodes?.length ?? 0) > 0),
-  );
   const stale = (
     <Stale
       className="mb-4"
@@ -165,26 +196,29 @@ export function HomePage({ me }: { me: Me }) {
       </div>
     );
   }
-  const features = home.data.featured ?? [];
   const continuing = rows.find((row) => row.kind === "continue_watching");
-  const empty = rows.length === 0 && features.length === 0 && !noting(said, home.dataUpdatedAt);
   // The carousel leaves out what's watched, so with its rows taken off, Home
   // can be empty though its libraries aren't: the way to put rows back stays.
   const arrangeable = !empty || libraries.data.items.some((library) => !library.hidden && library.works);
   // A library being added keeps its form as the first titles come.
-  const emptyState = (empty || adding) && (
-    <EmptyState
-      icon="movie"
-      title={empty ? t("empty.title") : t("shell:addLibrary.title")}
-      action={isAdmin(me) && <AddLibrary onForm={setAdding} />}
-    >
-      {!empty
-        ? null
-        : libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind))
-          ? t("empty.body")
-          : t("empty.unsupported")}
-    </EmptyState>
-  );
+  const emptyState =
+    empty && !adding && allWatched === undefined ? (
+      <span hidden data-start-wait />
+    ) : (
+      (empty || adding) && (
+        <EmptyState
+          icon="movie"
+          title={!empty ? t("shell:addLibrary.title") : allWatched ? t("empty.allWatched") : t("empty.title")}
+          action={isAdmin(me) && <AddLibrary onForm={setAdding} />}
+        >
+          {!empty || allWatched
+            ? null
+            : libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind))
+              ? t("empty.body")
+              : t("empty.unsupported")}
+        </EmptyState>
+      )
+    );
   return (
     <div className="home" ref={page}>
       <h1 className="sr-only">{t("title")}</h1>
@@ -362,6 +396,14 @@ function ContinueRow({
     },
     [onFocusGone],
   );
+  // The card that left with focus in it, as another device finished it, say, and whether it was in sight.
+  const left = useRef<{ work: string; seen: boolean } | null>(null);
+  const card = useCallback(
+    (el: HTMLDivElement) => () => {
+      if (el.contains(document.activeElement)) left.current = { work: el.dataset.work!, seen: inSight(el) };
+    },
+    [],
+  );
   const undoButton = useRef<HTMLButtonElement>(null);
   const doneRef = useRef<HTMLParagraphElement>(null);
   const refusedRef = useRef<HTMLParagraphElement>(null);
@@ -442,6 +484,20 @@ function ContinueRow({
   const settled = !!refused && listed !== refused.listed;
   // Where its focus goes then.
   const onward = (listed ? refused?.work : items[0]?.id) ?? (done && "work" in done ? "" : NOTE);
+  // Focus goes on from a card that left by itself as it does from one taken off: to the next still here, else the one before.
+  const before = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = items.map(({ id }) => id);
+    const gone = left.current;
+    left.current = null;
+    if (!gone || !shelf.current || focusNext !== null) return;
+    const at = was.indexOf(gone.work);
+    const next = [...was.slice(at + 1), ...was.slice(0, at).reverse()].find((id) => before.current.includes(id));
+    // Out of sight, the page isn't brought back to it.
+    pressedAt.current = gone.seen ? window.scrollY : NaN;
+    setFocusNext(next ?? onward);
+  });
   useEffect(() => {
     if (focusNext === null) return;
     setFocusNext(null);
@@ -503,7 +559,7 @@ function ContinueRow({
     <div className="home-continue" ref={row}>
       <Shelf title={title} note={note} rowClassName="resume-row">
         {items.map((work, i) => (
-          <div key={work.id} className="resume-item" data-work={work.id}>
+          <div key={work.id} ref={card} className="resume-item" data-work={work.id}>
             {episodeOf(work) ? (
               <EpisodeCard work={work} show={episodeOf(work)!} />
             ) : (
