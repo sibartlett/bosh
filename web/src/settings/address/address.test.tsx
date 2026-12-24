@@ -511,6 +511,23 @@ test("a proxy that couldn't be trusted says why, and the question stays", async 
   expect(screen.getByRole("button", { name: "Trust 192.168.1.5" })).toBeTruthy();
 });
 
+test("a link among what to do is underlined, not told by its color alone", async () => {
+  const away = {
+    outcome: "slow",
+    by: "phone",
+    at: NOW,
+    name: proxy.name,
+    round_trip_ms: 84,
+    mbps: 3.1,
+    enough_for: "480p",
+  };
+  signedIn(() => ({ status: 200, body: { ...proxy, away } }));
+  start("/settings/network/address");
+
+  const users = (await awaySection()).getByRole("link", { name: "Users" });
+  expect(users.classList.contains("underline")).toBe(true);
+});
+
 test("the check from away shows a code, and after two minutes without a phone asks what it showed", async () => {
   const open = {
     id: "abc",
