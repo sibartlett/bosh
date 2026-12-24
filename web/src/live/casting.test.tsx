@@ -405,24 +405,39 @@ test.each([
   await waitFor(() => expect(document.activeElement?.textContent).toContain(first));
 });
 
+/** The guide, with every channel but 103 offline. */
+const offlineBut103 = (_: unknown, url: URL) => {
+  const body = rows(url);
+  for (const row of body.rows) row.channel.offline = row.channel.id !== "ch103";
+  return { status: 200, body };
+};
+
 test("in the channel grid, an offline channel's card says so once, playing on a device or not", async () => {
   const sockets = remoteSockets();
-  signedIn({
-    "GET /api/v1/live/guide": (_, url) => {
-      const body = rows(url);
-      for (const row of body.rows) row.channel.offline = row.channel.id !== "ch103";
-      return { status: 200, body };
-    },
-  });
+  signedIn({ "GET /api/v1/live/guide": offlineBut103 });
   start("/live/channels");
   await connected(sockets, [playing(kitchen)]);
   // Its Offline isn't drawn beside where it plays, so the name says it, and only once.
   await screen.findByRole("link", {
-    name: /^101 Seven, playing on Kitchen TV: open its remote Offline Show 101 (?!.*offline)/i,
+    name: /^101 Seven, playing on Kitchen TV: open its remote, Offline Show 101 (?!.*offline)/i,
   });
   // Not playing on a device, its Watch says it.
   screen.getByRole("link", { name: /^Watch 102 Nine, offline Show 102 (?!.*offline)/i });
   screen.getByRole("link", { name: /^Watch 103 Channel 103 Show 103 (?!.*offline)/i });
+});
+
+test("in the guide, an offline channel's link says so once, playing on a device or not", async () => {
+  const sockets = remoteSockets();
+  signedIn({ "GET /api/v1/live/guide": offlineBut103 });
+  start("/live");
+  await connected(sockets, [playing(kitchen)]);
+  const link = await screen.findByRole("link", {
+    name: "101 Seven, playing on Kitchen TV: open its remote, Offline",
+  });
+  // As the row shows it.
+  expect(within(link).getByText("Offline")).toBeTruthy();
+  screen.getByRole("link", { name: "Watch 102 Nine, offline" });
+  screen.getByRole("link", { name: "Watch 103 Channel 103" });
 });
 
 test("the guide marks the channel playing on a device, and its Watch opens the remote", async () => {

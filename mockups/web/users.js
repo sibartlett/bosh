@@ -79,7 +79,7 @@
   const viewerIsOwner = () => U.owner && mock.profile.id === "simon";
   const roleName = { owner: "Owner", admin: "Administrator", member: "Member" };
   const avatar = (p, size = "") =>
-    `<span class="hh-avatar tone-${p.tone}${size ? " " + size : ""}" aria-hidden="true">${esc(p.name[0])}</span>`;
+    `<span class="hh-avatar tone-${p.tone}${size ? " " + size : ""}" aria-hidden="true">${boshInitial(p.name)}</span>`;
   const seen = (s) => (s === "now" ? "Watching now" : A.cap(A.when(s)));
   // The invitation's link: at Bosh's address, with the address on this network beneath it
   // (address.js); before Bosh's address is set, only the latter.

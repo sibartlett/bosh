@@ -1224,7 +1224,7 @@
       : `<strong>${esc(s.title)}</strong>`;
     // In Everyone, each row says whose it is, first: "Alex · 720p · 1.0 GB".
     const who = everyone()
-      ? `<span class="dl-who"><span class="hh-avatar tone-${H.profiles[d.profile]?.tone || 1}" aria-hidden="true">${esc(profileName(d.profile)[0])}</span>${own(d) ? "You" : esc(profileName(d.profile))}</span>`
+      ? `<span class="dl-who"><span class="hh-avatar tone-${H.profiles[d.profile]?.tone || 1}" aria-hidden="true">${boshInitial(profileName(d.profile))}</span>${own(d) ? "You" : esc(profileName(d.profile))}</span>`
       : "";
     const facts = [who, opts.withShow && s.code ? esc(s.title) : "", `${d.quality} · ${gb(sizeOf(d))}`]
       .filter(Boolean)

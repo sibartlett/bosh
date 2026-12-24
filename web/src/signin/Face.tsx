@@ -2,7 +2,7 @@
 // picture, or its initial on its tone, the same wherever it shows; with a
 // lock badge where switching to it asks for its PIN.
 import { locale } from "../i18n";
-import { initialOf } from "../initial";
+import { initialOf, isEmoji } from "../initial";
 import { cx, Icon } from "../ui";
 import "./profiles.css";
 
@@ -22,20 +22,18 @@ export function initial(name: string): string {
 
 /** Decorative: whatever holds it names the profile. Its class isn't `face`: that's a card of Cast & crew (work.css). */
 export function Face(props: { id: string; name: string; picture?: string | null; lock?: boolean; className?: string }) {
+  const letter = props.picture ? null : initial(props.name);
   return (
     <span
       aria-hidden="true"
       className={cx(
-        "avatar relative grid shrink-0 place-items-center rounded-full font-brand font-semibold text-ink italic",
+        "avatar relative grid shrink-0 place-items-center rounded-full font-brand font-semibold text-ink",
+        letter && !isEmoji(letter) && "italic",
         !props.picture && toneOf(props.id),
         props.className,
       )}
     >
-      {props.picture ? (
-        <img src={props.picture} alt="" className="size-full rounded-full object-cover" />
-      ) : (
-        initial(props.name)
-      )}
+      {props.picture ? <img src={props.picture} alt="" className="size-full rounded-full object-cover" /> : letter}
       {props.lock && (
         <span className="face-lock">
           <Icon name="lock" />

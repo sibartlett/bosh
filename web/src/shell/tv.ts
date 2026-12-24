@@ -411,11 +411,14 @@ function ringOf(el: HTMLElement) {
   return Math.max(0, (parseFloat(outlineWidth) || 0) + (parseFloat(outlineOffset) || 0)) * drawnScale(el);
 }
 
-/** Scrolls the page no further than shows `el` and its ring whole below the top bar, so what's at its top (its heading) stays. */
-export function showWhole(el: HTMLElement) {
+/**
+ * Scrolls the page no further than shows `el` and its ring whole below the top bar, and above `foot`, so what's at its
+ * top (its heading) stays.
+ */
+export function showWhole(el: HTMLElement, foot = window.innerHeight) {
   const box = el.getBoundingClientRect();
   const ring = ringOf(el);
-  const below = Math.ceil(box.bottom + ring - window.innerHeight);
+  const below = Math.ceil(box.bottom + ring - foot);
   const above = Math.floor(box.top - ring - topOfPage());
   // Its top, where it's taller than the room.
   const by = above < 0 ? above : Math.max(0, Math.min(below, above));

@@ -82,3 +82,15 @@
     show();
   });
 })();
+
+// A profile's initial, for its circle, as HTML: its name's first letter as it's read, and a flag or an emoji whole and
+// upright, where letters are italic.
+window.boshInitial = (name) => {
+  const text = name.trim();
+  const letters = Intl.Segmenter ? Array.from(new Intl.Segmenter().segment(text), (s) => s.segment) : [...text];
+  const letter = (letters[0] ?? "?").toUpperCase();
+  const shown = letter.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+  return /\p{Emoji}\uFE0F|\p{Emoji_Presentation}(?!\uFE0E)/u.test(letter)
+    ? `<span style="font-style: normal">${shown}</span>`
+    : shown;
+};

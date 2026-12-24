@@ -1,10 +1,11 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, serve, start, type Handler } from "../testing";
 import { forgetEmailLink, keepEmailLink } from "../account/emailLink";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "./Door";
+import { Face } from "./Face";
 
 beforeEach(() => {
   forgetDoorShown();
@@ -158,6 +159,14 @@ test("the user menu shows the profile's picture, on its button and in the menu",
   const row = within(menu).getByText("Simon").closest("[aria-current=true]");
   expect(row?.querySelector("img")?.getAttribute("src")).toBe("/api/v1/profiles/p-simon/picture");
   expect(within(menu).getByRole("link", { name: "Account" }).getAttribute("href")).toBe("/account");
+});
+
+test("a profile's circle draws a flag or an emoji upright, and letters italic", () => {
+  // As code points, as no emoji goes in the client's files (AGENTS.md).
+  const circle = (name: string) => render(<Face id="p" name={name} />).container.querySelector<HTMLElement>(".avatar")!;
+  for (const letter of ["Sam", "Жанна", "7 of nine"]) expect(circle(letter).classList, letter).toContain("italic");
+  for (const emoji of ["\u{1F1EB}\u{1F1F7} Amélie", "\u{1F469}\u200D\u{1F467} Family", "\u2764\uFE0F Robin"])
+    expect(circle(emoji).classList, emoji).not.toContain("italic");
 });
 
 test("signing in to an account with one profile goes straight Home", async () => {

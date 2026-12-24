@@ -6909,7 +6909,7 @@
         collections
           .map(
             (c) =>
-              `<section class="movie-shelf"><div class="heading"><h2>${c.name}</h2><a href="${collectionUrl(c)}" aria-label="View ${c.name} collection">View collection</a>${c.items.length > 1 ? shelfControls(c.name) : ""}</div><div class="poster-row">${movieCards(c)}</div></section>`,
+              `<section class="movie-shelf"><div class="heading"><h2>${c.name}</h2><a href="${collectionUrl(c)}">View collection${unseen(c.name)}</a>${c.items.length > 1 ? shelfControls(c.name) : ""}</div><div class="poster-row">${movieCards(c)}</div></section>`,
           )
           .join("")
       );
@@ -10105,7 +10105,7 @@
  ${fresh ? "" : becauseYouWatched()}
  ${comingSoon()}
  ${list.length ? shelf("My List", list.join(""), '<a href="#my-list">All of My List</a>') : ""}
- ${pinned.map((c) => `<section class="movie-shelf"><div class="heading"><h2>${escapeText(c.name)}</h2><a href="${collectionUrl(c)}" aria-label="View ${escapeText(c.name)} collection">View collection</a>${shelfControls(escapeText(c.name))}</div><div class="poster-row">${movieCards(c)}</div></section>`).join("")}`;
+ ${pinned.map((c) => `<section class="movie-shelf"><div class="heading"><h2>${escapeText(c.name)}</h2><a href="${collectionUrl(c)}">View collection${unseen(escapeText(c.name))}</a>${shelfControls(escapeText(c.name))}</div><div class="poster-row">${movieCards(c)}</div></section>`).join("")}`;
     }
     document.addEventListener("click", (e) => {
       const hide = e.target.closest("[data-hide]");

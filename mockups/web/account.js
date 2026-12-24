@@ -228,7 +228,8 @@
   // A choice that follows Your language, named as it is now.
   const yours = (pr) => `Your language (${inEffect(pr)})`;
   const asShown = (pr, value) => (value === "yours" ? yours(pr) : value);
-  const avatarBig = (p) => `<span class="hh-avatar big tone-${p.tone}" aria-hidden="true">${esc(p.name[0])}</span>`;
+  const avatarBig = (p) =>
+    `<span class="hh-avatar big tone-${p.tone}" aria-hidden="true">${boshInitial(p.name)}</span>`;
 
   /* ---------- Profile ---------- */
 
@@ -413,7 +414,7 @@
           const line = p.main
             ? "You · the main profile"
             : `${p.role === "admin" ? "Administrator" : "Member"}${p.pin ? " · PIN" : ""} · ${H.short(id)}`;
-          return `<li>${p.main ? `<div class="prof-row is-me">` : `<a class="prof-row" href="#account/profiles/${id}">`}<span class="hh-avatar mid tone-${p.tone}" aria-hidden="true">${esc(p.name[0])}</span><span class="prof-text"><strong>${esc(p.name)}</strong><small>${esc(line)}</small></span>${p.main ? "</div>" : `${svg("right", "nav-go")}</a>`}</li>`;
+          return `<li>${p.main ? `<div class="prof-row is-me">` : `<a class="prof-row" href="#account/profiles/${id}">`}<span class="hh-avatar mid tone-${p.tone}" aria-hidden="true">${boshInitial(p.name)}</span><span class="prof-text"><strong>${esc(p.name)}</strong><small>${esc(line)}</small></span>${p.main ? "</div>" : `${svg("right", "nav-go")}</a>`}</li>`;
         })
         .join("")}</ul>
       <button type="button" class="btn secondary" data-add-own>${svg("plus")}Add a profile</button>
@@ -639,7 +640,7 @@
               ${mine
                 .map((p) => {
                   const id = Object.keys(profiles).find((k) => profiles[k] === p);
-                  return `<label class="qc-as-row"><input type="radio" name="qc-as" value="${id}"${id === qc.as ? " checked" : ""}><span class="hh-avatar mid tone-${p.tone}" aria-hidden="true">${esc(p.name[0])}</span><span class="qc-as-text"><strong>${esc(p.name)}</strong>${p === me() ? "<small>You</small>" : pinAsked(p) ? `<small>${svg("lock")}Asks for ${esc(possessive(p.name))} PIN</small>` : ""}</span></label>`;
+                  return `<label class="qc-as-row"><input type="radio" name="qc-as" value="${id}"${id === qc.as ? " checked" : ""}><span class="hh-avatar mid tone-${p.tone}" aria-hidden="true">${boshInitial(p.name)}</span><span class="qc-as-text"><strong>${esc(p.name)}</strong>${p === me() ? "<small>You</small>" : pinAsked(p) ? `<small>${svg("lock")}Asks for ${esc(possessive(p.name))} PIN</small>` : ""}</span></label>`;
                 })
                 .join("")}
             </fieldset>

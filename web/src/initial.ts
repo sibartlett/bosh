@@ -1,6 +1,19 @@
 // The first letter that stands for a name where there's no room for it, or no
 // picture: a library's in the collapsed sidebar, a profile's in its circle.
 
+// Drawn as a picture by itself (Emoji_Presentation), or because U+FE0F asks for that. A digit or a symbol is neither,
+// and nor is one U+FE0E keeps as text. Made here, as a browser without these properties refuses to read a file that
+// holds the expression itself.
+let picture: RegExp | undefined;
+try {
+  picture = new RegExp("\\p{Emoji}\\uFE0F|\\p{Emoji_Presentation}(?!\\uFE0E)", "u");
+} catch {
+  // Every initial is then drawn as a letter.
+}
+
+/** Whether an initial is a flag or an emoji, which is drawn upright where letters are italic. */
+export const isEmoji = (initial: string) => picture?.test(initial) ?? false;
+
 const segmenters = new Map<string, Intl.Segmenter>();
 
 /**

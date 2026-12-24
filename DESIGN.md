@@ -219,6 +219,7 @@ still reads as Bosh.
   so titles draw finer than text) for titles and headings; `font-sans`
   (Figtree, round and friendly) for everything else; `font-mono` for
   commands, paths and codes; `font-brand` (Georgia) for profile initials.
+  Letters there are italic, and a flag or an emoji is drawn upright.
 - Both are open (SIL OFL 1.1) and served by Bosh itself, so every device
   sees the same faces: variable, one file per subset, Latin first. Latin
   costs about 150 KB (Newsreader's optical sizes are 130 of it), loaded

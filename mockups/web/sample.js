@@ -378,7 +378,7 @@ function syncProfile() {
   const p = mock.profile;
   const role = p.admin === mock.admin ? p.role : mock.admin ? "Administrator" : "Member";
   const button = document.querySelector(".toolbar .profile");
-  button.textContent = p.name[0];
+  button.innerHTML = boshInitial(p.name);
   button.className = `profile tone-${p.tone}`;
   button.setAttribute("aria-label", `User menu for ${p.name}`);
   button.title = p.name;
@@ -386,7 +386,7 @@ function syncProfile() {
   panel.querySelector("strong").textContent = p.name;
   panel.querySelector("small").textContent = role;
   const avatar = panel.querySelector(".um-avatar");
-  avatar.textContent = p.name[0];
+  avatar.innerHTML = boshInitial(p.name);
   avatar.className = `sw-avatar um-avatar tone-${p.tone}`;
   document.querySelectorAll(".settings-link, .flyout .mobile-settings").forEach((link) => {
     link.style.display = mock.admin ? "" : "none";

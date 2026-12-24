@@ -444,6 +444,22 @@ test("people: several Plex limits not kept exactly say so in one line", async ()
   expect(within(limits).getAllByRole("listitem")).toHaveLength(3);
 });
 
+test("people: a flag that starts a name stands whole in its circle", async () => {
+  // As code points, as no emoji goes in the client's files (AGENTS.md).
+  const france = "\u{1F1EB}\u{1F1F7}";
+  const name = france + " Amélie";
+  choosing({
+    "GET /api/v1/moving-in/plex/plan": () => {
+      const body = plan();
+      body.plan.people[1] = person({ name });
+      return { status: 200, body };
+    },
+  });
+  start("/settings/moving-in/plan/people");
+  const card = (await screen.findByRole("heading", { level: 3, name })).closest("li")!;
+  expect(card.querySelector("[aria-hidden]")?.textContent).toBe(france);
+});
+
 test("people: labels show alone, or as well as what the age allows", async () => {
   choosing({
     "GET /api/v1/moving-in/plex/plan": () => {
