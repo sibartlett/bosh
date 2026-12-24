@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PROFILE, SWITCHED } from "../askedAs";
 import { serve } from "../testing";
 import type { Here } from "./collector";
 import type { Download } from "./data";
@@ -340,6 +341,41 @@ describe("checking in", () => {
     expect(routes.indexOf("DELETE /api/v1/conversions/d1")).toBeLessThan(
       routes.indexOf(`PUT /api/v1/devices/${deviceId()}/downloads/d1`),
     );
+  });
+
+  it("keeps what was played offline for its own profile when the session is another's", async () => {
+    const play = { profile: "p1", work: "w1", copy: "c1", positionMs: 5_000, playedMs: 4_000, at: 10 };
+    store.kept.set("gone", kept({ id: "gone", state: "removed" }));
+    store.played.set("p1/w1", play);
+    let session = "p1";
+    const done: string[] = [];
+    const asked = (route: string) => () => {
+      done.push(`${session} ${route}`);
+      return { status: 204 };
+    };
+    const played = `POST /api/v1/devices/${deviceId()}/played`;
+    serve({
+      // Switched in another tab just after it said who it was.
+      "GET /api/v1/me": () => {
+        const who = session;
+        session = "p2";
+        return { status: 200, body: { account: { id: "a1" }, profile: { id: who } } };
+      },
+      [played]: asked("played"),
+      "DELETE /api/v1/conversions/gone": asked("cancel"),
+      [`GET /api/v1/devices/${deviceId()}/downloads`]: () => ({ status: 200, body: { downloads: [], others: [] } }),
+    });
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", (request: Request) => {
+      const named = request.headers.get(PROFILE);
+      if (!named || named === session) return answer(request);
+      return Promise.resolve(new Response(JSON.stringify({ code: SWITCHED, message: "No." }), { status: 409 }));
+    });
+    startCollecting({ account: { id: "a1" }, profile: { id: "p1" }, server: {} } as never);
+    await checkIn();
+    expect(done).toEqual([]);
+    expect([...store.played.values()]).toEqual([play]);
+    expect(store.kept.has("gone")).toBe(true);
   });
 
   it("signing out sends what was played, then the account's downloads leave the browser", async () => {

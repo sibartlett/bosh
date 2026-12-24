@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useParams } from "react-router";
 import type { Me } from "../api";
 import { Announcer } from "../settings/common";
+import { useAreaList } from "../shell/areaList";
 import { buttonClass, cx, EmptyState, Icon, PHONE, useMediaQuery, usePageTitle } from "../ui";
 import { EmailArea, VerifyEmail } from "./EmailArea";
 import { keepEmailLink } from "./emailLink";
@@ -156,8 +157,9 @@ function Beside({ me, area, children }: { me: Me; area: AreaId | null; children:
 
 function Nav({ me, current, compact }: { me: Me; current: AreaId | null; compact?: boolean }) {
   const { t } = useTranslation("account");
+  const list = useAreaList();
   return (
-    <nav aria-label={t("title")} data-tv={compact ? "list" : undefined} className="flex flex-col gap-5">
+    <nav ref={list} aria-label={t("title")} data-tv={compact ? "list" : undefined} className="flex flex-col gap-5">
       {groups
         .filter((group) => areasOf(me, group).length > 0)
         .map((group) => (

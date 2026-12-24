@@ -22,7 +22,7 @@ import { navigate } from "../navigation";
 import { across, outward } from "../navigation/direction";
 import { besideGrid } from "../navigation/library";
 import { currentList, currentOf, scrolledAway } from "../navigation/rows";
-import { readBack, scrollStep } from "../navigation/scroll";
+import { readBack, scrollBox, scrollStep, showInAreaList } from "../navigation/scroll";
 import { segmentInput } from "../navigation/segments";
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
@@ -291,21 +291,22 @@ function move(el: HTMLElement, key: string) {
   el.focus({ preventScroll: true });
   rememberField(previous);
   if (document.activeElement !== el) return;
+  // A page that fits the screen (Logs) but for the lines it scrolls to stays at its top otherwise.
+  const lines = el.closest("[data-tv-arrows]");
+  const fits = onTv() && !lines && !el.closest("dialog");
+  if (fits && previous?.closest("[data-nav-fits]")) window.scrollTo(0, 0);
   const rail = el.closest<HTMLElement>("[data-tv=rail]");
   if (rail) {
     if (previous instanceof HTMLElement && !rail.contains(previous)) railReturn = previous;
     // Scrolling the whole page moves the content behind this sticky rail.
-    const box = rail.getBoundingClientRect();
-    const item = el.getBoundingClientRect();
-    const scale = drawnScale(rail);
-    const above = (item.top - box.top) / scale - 12;
-    const below = (item.bottom - box.bottom) / scale + 12;
-    rail.scrollTop += Math.min(0, above) || Math.max(0, below);
+    scrollBox(rail, el);
     return;
   }
   railReturn = null;
   if (part(el) === "list") {
     if (previous instanceof HTMLElement && part(previous) === "page") listReturn = previous;
+    // On a TV the list scrolls, and the page stays where it is.
+    if (onTv()) return showInAreaList(el);
   } else listReturn = null;
   const panel = guidePanel(el);
   if (panel) {
@@ -320,6 +321,9 @@ function move(el: HTMLElement, key: string) {
     el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     return;
   }
+  if (fits && el.closest("[data-nav-fits]")) return showWhole(el);
+  // With what's under them (Jump to newest).
+  if (lines && onTv()) lines.parentElement?.scrollIntoView?.({ block: "nearest", behavior: "instant" });
   const vertical = key === "ArrowUp" || key === "ArrowDown";
   // Remotes may send a fresh keydown for every step, even while held.
   const skipAnimation = prefersStill() || (!vertical && shelfRow(el));
@@ -327,10 +331,8 @@ function move(el: HTMLElement, key: string) {
   const box = el.getBoundingClientRect();
   const bar = topOfPage();
   const hidden = !!el.closest("main") && (box.top < bar || box.bottom > window.innerHeight);
-  // Logs' lines scroll in an area that fits the screen: the page needn't move to center one.
-  const fits = el.closest("[data-tv-arrows]");
   el.scrollIntoView?.({
-    block: !fits && (vertical || (hidden && !shelfRow(el))) ? "center" : "nearest",
+    block: !lines && (vertical || (hidden && !shelfRow(el))) ? "center" : "nearest",
     inline: "nearest",
     behavior: skipAnimation ? "instant" : "smooth",
   });
@@ -420,6 +422,15 @@ function showWhole(el: HTMLElement) {
   if (by) window.scrollBy?.({ top: by, behavior: "instant" });
 }
 
+/** Whether it's in the list of areas on a TV, which scrolls on its own beside the page. */
+const ownScroll = (el: Element) => onTv() && part(el) === "list";
+
+/** Shows what keeps focus on a new page: the page scrolls to it, or a TV's list of areas does. */
+function showKept(el: HTMLElement) {
+  if (ownScroll(el)) showInAreaList(el);
+  else showWhole(el);
+}
+
 /**
  * A page scrolled to its start can leave a control above it (the link back)
  * cut by the top bar: it goes on until that's under the bar whole, as far as
@@ -504,7 +515,8 @@ function focusFirst(key?: string) {
   // Arriving from elsewhere starts on the list too: on the area you're in, never in its first field.
   const kept = landing(main);
   const sight = (el: HTMLElement) => {
-    const box = el.getBoundingClientRect();
+    // A TV's list stays put as the page scrolls: it's the page's own start that goes out of sight.
+    const box = ((ownScroll(el) && main.querySelector("h1")) || el).getBoundingClientRect();
     return box.top >= topOfPage() && box.bottom <= window.innerHeight;
   };
   const page = () => pageControls(main);
@@ -528,7 +540,7 @@ function focusFirst(key?: string) {
   // A page opened part-way down (Appearance) starts on what's in sight instead.
   if (kept && (sight(kept) || window.scrollY === 0)) {
     kept.focus({ preventScroll: true });
-    showWhole(kept);
+    showKept(kept);
     followScroll(kept, sight, inSight);
     return;
   }
@@ -722,7 +734,7 @@ export function keepSidebarFocus() {
   // So does a list of areas, a tab or a choice that's still there on the new page.
   if (!here.closest("main") || !here.matches("nav a, input[type=radio]") || !available(here)) return false;
   // The new page starts at its top, which can leave an area low in the list below the window's foot.
-  if (part(here) === "list") showWhole(here);
+  if (part(here) === "list") showKept(here);
   return true;
 }
 

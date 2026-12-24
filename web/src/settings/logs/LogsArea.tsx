@@ -12,6 +12,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -275,16 +276,40 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   }, [scroller]);
 
   // Desktop and TV: the lines' area fills the window down to its foot.
+  const reading = useRef(false);
   const size = useCallback(() => {
     const pane = paneRef.current;
-    if (!pane) return;
-    if (phone) return pane.style.removeProperty("height");
+    const el = scrollRef.current;
+    if (!pane || !el) return;
+    if (phone) {
+      pane.style.removeProperty("height");
+      el.style.removeProperty("padding-bottom");
+      return;
+    }
     // A TV's zoom: the box's place is measured zoomed, its height set unzoomed.
     const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
-    // From the page's own top: a TV may have scrolled it to show Logs in the list, and scrolls back for the filters.
+    // From the page's own top: a small TV scrolls it to the lines, and back for the filters.
     const top = pane.getBoundingClientRect().top + scrollY;
-    pane.style.height = `${Math.max(240, (innerHeight - top) / zoom - 24)}px`;
-  }, [phone]);
+    const room = (innerHeight - top) / zoom - 24;
+    // A small TV's lines reach below its foot. Until they're being read, room under the newest keeps it on the screen:
+    // whole, or from its start, under its day. The area is never too short for that start (with the 1px rules under the line and the area).
+    const newest = el.lastElementChild?.querySelector<HTMLElement>(".lg-list > :last-child");
+    const day = newest?.closest(".lg-day")?.querySelector<HTMLElement>(".lg-day-h");
+    const row = newest?.querySelector<HTMLElement>(".lg-row");
+    const start = tv && row && room < 240 ? row.offsetHeight + (day?.offsetHeight ?? 0) + 2 : 0;
+    pane.style.height = `${Math.max(240, room, start)}px`;
+    const least = Math.max(room + 16, (newest?.offsetHeight ?? 0) + (day?.offsetHeight ?? 0));
+    // Read with the arrows: a pointer's press on a line would move it from under the pointer.
+    const here = document.activeElement;
+    reading.current = el.contains(here) && (reading.current || !!here?.matches(":focus-visible, [data-pad-focus] *"));
+    const under = tv && newest && room < 240 && !reading.current ? el.clientHeight - least : 0;
+    const padding = under > 0 ? `${under}px` : "";
+    // Not between measuring for earlier lines and drawing them, or they'd lose the reader's place.
+    if (padding === el.style.paddingBottom || anchor.current) return;
+    const atNewest = followingRef.current || atBottom();
+    el.style.paddingBottom = padding;
+    if (atNewest) toBottom();
+  }, [atBottom, phone, toBottom, tv]);
   useLayoutEffect(() => {
     size();
     addEventListener("resize", size);
@@ -298,12 +323,18 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
     const inner = scrollRef.current;
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
+      size();
       if (followingRef.current) toBottom();
     });
-    observer.observe(inner);
+    // Its border box: the room under the newest is in its padding.
+    observer.observe(inner, { box: "border-box" });
     for (const child of inner.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [scroller, toBottom, page]);
+  }, [scroller, size, toBottom, page]);
+
+  const leftLines = (event: FocusEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) size();
+  };
 
   // Pinned to the newest while following; earlier lines added above keep the place.
   const lineCount = page?.lines.length ?? 0;
@@ -402,7 +433,12 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
       const reachable = [...(toolsRef.current?.querySelectorAll<HTMLElement>("button, select, input") ?? [])].filter(
         (el) => el.offsetParent !== null,
       );
-      reachable.at(-1)?.focus();
+      const last = reachable.at(-1);
+      last?.focus();
+      if (!tv) return;
+      // The page at its top again, as far as shows it.
+      window.scrollTo(0, 0);
+      last?.scrollIntoView({ block: "nearest" });
     }
   };
 
@@ -446,7 +482,7 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   );
 
   return (
-    <div className="lg flex flex-col">
+    <div className="lg flex flex-col" data-nav-fits="">
       <AreaHead
         area="logs"
         line={tv ? false : undefined}
@@ -533,6 +569,8 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
           aria-label={t("logs.lines")}
           onScroll={phone ? undefined : onScroll}
           onKeyDown={onLinesKey}
+          onFocus={tv ? size : undefined}
+          onBlur={tv ? leftLines : undefined}
           data-tv-arrows=""
           data-nav-last={following ? ".lg-row" : undefined}
         >

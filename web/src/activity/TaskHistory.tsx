@@ -27,6 +27,7 @@ import {
   reasonWords,
   TRYING_AGAIN_MS,
   previewRunsQuery,
+  runItemsKey,
   runItemsQuery,
   runKindName,
   runWords,
@@ -211,11 +212,7 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
         }))
     : [];
   const zone = knownZone(stats.data?.time_zone);
-  const rows = [
-    // Failed only: not a night whose failures a later run made.
-    ...rowsOf(shownRuns, zone).filter((r) => !failed || r.type !== "night" || nightCounts(r.runs).fails > 0),
-    ...fileRows,
-  ].sort((a, b) => b.ended.getTime() - a.ended.getTime());
+  const rows = [...rowsOf(shownRuns, zone), ...fileRows].sort((a, b) => b.ended.getTime() - a.ended.getTime());
   const chosenStats = kind ? statsOf(stats.data?.items ?? [], kind) : null;
   const failedCount = kind
     ? (chosenStats?.failed_runs ?? 0)
@@ -247,13 +244,25 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
     if (!days.has(day) && at.getTime() >= frontier) days.set(day, { day, at, rows: [] });
   }
   const shownDays = [...days.values()].sort((a, b) => b.day.localeCompare(a.day));
-  // Nights whose failures were all made since can fill a page of Failed: on to the next by itself.
+  // A page can bring no row (more of a night shown already; only failures made since, which the server passes
+  // over so many at a time): on to the next by itself, till there's one or no more. `had` is what Show earlier
+  // was pressed with, until it has brought something.
+  const [had, setHad] = useState<{ list: string; rows: number } | null>(null);
+  const list = `${kind ?? ""} ${failed}`;
   const empty = shownDays.length === 0;
-  const goesOn = empty && runs.hasNextPage && !runs.isPlaceholderData && !runs.error;
+  const wanting = empty || (had?.list === list && rows.length <= had.rows);
+  const goesOn = wanting && runs.hasNextPage && !runs.isPlaceholderData && !runs.error;
   const { fetchNextPage, isFetching } = runs;
   useEffect(() => {
-    if (goesOn && !isFetching) void fetchNextPage();
-  }, [goesOn, isFetching, fetchNextPage]);
+    if (isFetching) return;
+    if (goesOn) void fetchNextPage();
+    else setHad(null);
+    // Each page that came: one can come with no word that it was being read.
+  }, [goesOn, isFetching, fetchNextPage, pages.length]);
+  const earlier = () => {
+    setHad({ list, rows: rows.length });
+    void fetchNextPage();
+  };
   return (
     <section className="tasks-sec tk-hist" aria-labelledby="tk-hist-h" id="tk-history">
       <h2 id="tk-hist-h" ref={headRef} tabIndex={-1}>
@@ -304,7 +313,7 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
         {runs.isPlaceholderData || (empty && runs.hasNextPage) ? "" : t("tasks.history.count", { count: rows.length })}
       </p>
       {runs.error && !runs.isFetchNextPageError && <Problem error={runs.error} retry={() => void runs.refetch()} />}
-      {runs.isPending || goesOn || (empty && runs.isPlaceholderData) ? (
+      {runs.isPending || (empty && (goesOn || runs.isPlaceholderData)) ? (
         <Skeleton className="h-48 rounded-lg" />
       ) : empty ? (
         // Not while earlier ones couldn't be read: they may say otherwise.
@@ -341,17 +350,17 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
           })}
         </div>
       )}
-      {runs.hasNextPage && !goesOn && (
+      {runs.hasNextPage && !(empty && goesOn) && (
         <Button
           kind="secondary"
           className="hist-more"
-          busy={runs.isFetchingNextPage && t("tasks.history.loading")}
-          onClick={() => void runs.fetchNextPage()}
+          busy={(goesOn || runs.isFetchingNextPage) && t("tasks.history.loading")}
+          onClick={earlier}
         >
           {t("tasks.history.earlier")}
         </Button>
       )}
-      {runs.isFetchNextPageError && <Problem error={runs.error} retry={() => void runs.fetchNextPage()} />}
+      {runs.isFetchNextPageError && <Problem error={runs.error} retry={earlier} />}
     </section>
   );
 }
@@ -375,6 +384,7 @@ type Tried = {
 function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: boolean; tried: Tried; zone?: string }) {
   const { t } = useTranslation("activity");
   const [open, setOpen] = useState(false);
+  const whichButton = useRef<HTMLButtonElement>(null);
   if (row.type === "file") return <FileRow row={row} zone={zone} />;
   if (row.type === "night") {
     const { done, fails } = nightCounts(row.runs);
@@ -458,6 +468,7 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
           {failed && <RetryJob job={run.job} run={run.id} what={runKindName(run.kind)} tried={tried} />}
           {which && (
             <Button
+              ref={whichButton}
               kind="quiet"
               className="act-small"
               aria-expanded={open}
@@ -472,7 +483,7 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
       )}
       {which && (
         <div className="tk-which" id={listId} hidden={!open}>
-          {open && <ItemsList runs={[run]} done={run.failed} failures />}
+          {open && <ItemsList runs={[run]} done={run.failed} failures onTried={() => whichButton.current?.focus()} />}
         </div>
       )}
     </li>
@@ -489,18 +500,38 @@ function itemName(item: RunItems["items"][number]): string {
 
 /**
  * The files some runs named: the videos a night made, or the files a run
- * couldn't do, with why and Try them again. Only so many are kept; the
+ * couldn't do, with why and Try them again, which goes once they're asked
+ * for (`onTried` gives focus its next place). Only so many are kept; the
  * rest are counted.
  */
-function ItemsList({ runs, done, failures }: { runs: Run[]; done: number; failures: boolean }) {
+function ItemsList({
+  runs,
+  done,
+  failures,
+  onTried,
+}: {
+  runs: Run[];
+  done: number;
+  failures: boolean;
+  onTried?: () => void;
+}) {
   const { t } = useTranslation("activity");
   const say = useSay();
   const client = useQueryClient();
+  const again = useRef<HTMLButtonElement>(null);
   const answers = useQueries({
     queries: runs
       .slice()
       .sort((a, b) => a.started.localeCompare(b.started))
-      .map((r) => runItemsQuery(r.id)),
+      .map((r) => ({
+        ...runItemsQuery(r),
+        // What it said last stays while its counts change.
+        placeholderData: () =>
+          client
+            .getQueriesData<RunItems>({ queryKey: runItemsKey(r) })
+            .flatMap(([, data]) => data ?? [])
+            .at(-1),
+      })),
   });
   const retry = useMutation({
     mutationFn: async () => {
@@ -517,16 +548,19 @@ function ItemsList({ runs, done, failures }: { runs: Run[]; done: number; failur
     onSuccess: (n) => {
       // Done since, or gone: nothing was left to try.
       say(n ? t("tasks.history.tryingItemsSaid", { count: n, shown: count(n) }) : t("tasks.history.nothingToTry"));
+      // The button goes.
+      if (document.activeElement === again.current) onTried?.();
       void client.invalidateQueries({ queryKey: ["activity"] });
     },
     onError: (error) => say(error.message),
   });
   if (answers.some((a) => a.isPending)) return <Skeleton className="h-16 rounded-md" />;
   if (answers.some((a) => a.error)) return <p className="tk-folded">{t("tasks.history.whichUnread")}</p>;
-  // A file named by more than one of the runs (made again, or failed again) is listed once, as the
-  // latest run had it: as the row counts them, so the two agree.
-  const named = [...new Map(answers.flatMap((a) => a.data?.items ?? []).map((i) => [i.item, i])).values()];
-  const listed = named.filter((i) => (failures ? !!i.error : !i.error));
+  const named = answers.flatMap((a) => a.data?.items ?? []);
+  // A night's row leaves out what a later run of the night named again, shown here or not: so does its list.
+  const kept = named.filter((i) => (failures ? !!i.error : !i.error && !i.again));
+  // Once each, while one run's answer is newer than another's.
+  const listed = [...new Map(kept.map((i) => [i.item, i])).values()];
   // Failures never fold; the videos made show the first few.
   const items = failures ? listed : listed.slice(0, VIDEOS_SHOWN);
   const more = Math.max(0, done - items.length);
@@ -550,11 +584,16 @@ function ItemsList({ runs, done, failures }: { runs: Run[]; done: number; failur
       </ul>
       {canRetry && (
         <Button
+          ref={again}
           kind="quiet"
           className="act-small tk-items-act"
           aria-label={t("tasks.history.tryThemAgainLabel", { what: runKindName(runs[0]!.kind) })}
           busy={retry.isPending && t("tasks.history.trying")}
-          onClick={() => retry.mutate()}
+          // Not disabled, which would let focus go.
+          aria-disabled={retry.isPending || undefined}
+          onClick={() => {
+            if (!retry.isPending) retry.mutate();
+          }}
         >
           {t("tasks.history.tryThemAgain")}
         </Button>

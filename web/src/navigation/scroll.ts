@@ -2,7 +2,7 @@
 // scrolled to in steps, so it can be read, and nothing scrolls once it's
 // all been seen. Back the other way, the control read from comes into
 // sight again before focus moves on from it.
-import { topOfPage } from "../ui/focusable";
+import { drawnScale, topOfPage } from "../ui/focusable";
 import { across, type Handler } from "./direction";
 
 // A panel over the page (the player's details, its queue) too: what's read in it is its own.
@@ -28,6 +28,29 @@ function past(el: Element, edge: number, down: boolean): boolean {
   const inside = [...el.children];
   if (down) inside.reverse();
   return inside.some((child) => past(child, edge, down));
+}
+
+/** Scrolls a box that stays put beside the page no further than shows from `top` to the end of `el`, with room for a ring, or `under` it. */
+export function scrollBox(box: HTMLElement, el: Element, top = el, under = 12) {
+  const edges = box.getBoundingClientRect();
+  const scale = drawnScale(box);
+  const above = (top.getBoundingClientRect().top - edges.top) / scale - 12;
+  const below = (el.getBoundingClientRect().bottom - edges.bottom) / scale + under;
+  box.scrollTop += Math.min(0, above) || Math.max(0, below);
+}
+
+/** Scrolls a page's list of areas to `link`: with its group's name above a group's first, some of the next one under it, and to the list's own ends from its first and last. */
+export function showInAreaList(link: HTMLElement) {
+  const list = link.closest<HTMLElement>("[data-tv=list]");
+  if (!list) return;
+  const links = list.querySelectorAll("a");
+  if (link === links[0]) list.scrollTop = 0;
+  else if (link === links[links.length - 1]) list.scrollTop = list.scrollHeight;
+  else {
+    const group = link.closest("ul");
+    const name = group?.querySelector("a") === link ? group.previousElementSibling : null;
+    scrollBox(list, link, name ?? link, parseFloat(getComputedStyle(list).paddingBottom) || 12);
+  }
 }
 
 // What had focus as the page last scrolled past its controls.

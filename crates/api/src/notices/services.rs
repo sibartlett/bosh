@@ -41,7 +41,7 @@ pub(crate) async fn configure(
     body: Result<Json<NotificationPolicy>, JsonRejection>,
 ) -> Response {
     // Saved and opened together even if the browser leaves.
-    match tokio::spawn(apply(state, headers, body)).await {
+    match tokio::spawn(crate::auth::still_as_asked(apply(state, headers, body))).await {
         Ok(response) => response,
         Err(err) => *failed(err),
     }

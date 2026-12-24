@@ -2804,9 +2804,14 @@ impl Playback {
                         at_ms: wall_ms,
                         anew: carried.is_none() && !moved_here && session.position < catalog::RESUME_AFTER_MS,
                         from_sessions,
+                        waited_for: None,
                     };
                     let context = &self.inner.context;
-                    played.queue_kept = state.queues.take_over(takeover, now, || context.new_id());
+                    if request.queued.once_plays {
+                        state.queues.take_over_once_it_plays(takeover, now);
+                    } else {
+                        played.queue_kept = state.queues.take_over(takeover, now, || context.new_id());
+                    }
                     let mut ended = Vec::new();
                     for old in replaced {
                         // The one it replaces, on this device, plays on while

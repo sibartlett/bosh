@@ -8,6 +8,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, workQuery, type WorkDetail } from "../api";
+import { profileNow } from "../askedAs";
 import { size as bytesWords, resolution } from "../format";
 import { t } from "../i18n";
 import { languageName } from "../names";
@@ -1562,8 +1563,9 @@ export function RemoveAsk(props: {
       onCancel={() => props.onDone(null)}
       onConfirm={() => {
         setBusy(true);
+        const by = profileNow() ?? undefined;
         void (async () => {
-          for (const k of props.kept) await removeHere(k, props.reachable).catch(() => undefined);
+          for (const k of props.kept) await removeHere(k, props.reachable, by).catch(() => undefined);
           if (props.reachable) await client.invalidateQueries({ queryKey: ["downloads"] });
           setBusy(false);
           props.onDone(t("said.removedCount", { count }));

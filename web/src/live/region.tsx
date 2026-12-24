@@ -1,6 +1,7 @@
 // A region's tag, and telling twins apart by it (live.md#channels-and-feeds,
 // DESIGN.md "A region is a tag"): kept apart from parts.tsx, so the player
 // draws it without Settings' words.
+import countries from "../../../crates/live/src/countries.txt?raw";
 import { t } from "../i18n";
 import { cx } from "../ui";
 import { regionName } from "./data";
@@ -36,10 +37,23 @@ export function twinRegion(channel: Twinned, under?: string | null): string | nu
   return channel.twin && channel.region && !sameRegion(channel.region, under) ? channel.region : null;
 }
 
-/** Whether two region tags are one region: UK is GB, as providers write it (`names::region_is`). */
+/**
+ * Each country's other name (CAN for CA, UK for GB), from the server's own
+ * list (`names::country_of`). SD and TV may be a quality or a word, so they
+ * have none (`names::is_country_code`).
+ */
+const countryOf = new Map([
+  ["UK", "GB"],
+  ...countries
+    .trim()
+    .split(/\s+/)
+    .map((pair): [string, string] => [pair.slice(3), pair.slice(0, 2)])
+    .filter(([, two]) => two !== "SD" && two !== "TV"),
+]);
+
+/** Whether two region tags are one country, however providers write it. */
 function sameRegion(a: string, b: string | null | undefined): boolean {
-  const iso = (code: string) => (code.toUpperCase() === "UK" ? "GB" : code.toUpperCase());
-  return !!b && iso(a) === iso(b);
+  return !!b && (countryOf.get(a) ?? a) === (countryOf.get(b) ?? b);
 }
 
 /** A channel's name as read out, with a twin's region: "BBC 1 HD, United Kingdom". */

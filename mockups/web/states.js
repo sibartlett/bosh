@@ -767,6 +767,10 @@
     bar.className = `server-bar is-${kind}`;
     bar.setAttribute("aria-label", kind === "newer" ? "Update" : "Connection");
     toolbar.after(bar);
+    // What it takes from a TV's list of areas under it (tv.css); nothing, once it's gone.
+    new ResizeObserver(([{ target }]) =>
+      document.documentElement.style.setProperty("--server-bar", `${target.offsetHeight}px`),
+    ).observe(bar);
     return bar;
   }
   function offline() {

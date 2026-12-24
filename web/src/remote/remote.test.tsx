@@ -5,6 +5,7 @@
 import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { SWITCHED } from "../askedAs";
 import { at, inOtherWords, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
 import { browserCodes, wordedName } from "./socket";
 
@@ -170,6 +171,12 @@ test("signed in, the browser announces itself as a player, and connects again wh
   socket.say({ type: "profile", profile: "p-2" });
   await vi.waitFor(() => expect(sent.filter((s) => s.route === "GET /api/v1/me").length).toBeGreaterThan(asked));
   expect(sockets.length).toBe(1);
+
+  // A command refused as the session is on another profile, the switch not
+  // heard of here: asked again too.
+  asked = sent.filter((s) => s.route === "GET /api/v1/me").length;
+  socket.say({ type: "error", id: 99, code: SWITCHED, message: "The server can't answer that now. Try again." });
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "GET /api/v1/me").length).toBeGreaterThan(asked));
 
   // The server closed it for the sign-in: who's signed in is asked again,
   // and it connects again after a moment.
@@ -348,7 +355,13 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
   expect(within(menu).getByText("Now playing")).toBeTruthy();
   expect(menu.querySelector("#remote")?.textContent).toContain("Paused Heat · 1:01 of 1:40:00");
   await user.click(within(menu).getByRole("button", { name: "Resume Heat on Firefox on Linux" }));
-  expect(commands(socket).at(-1)).toMatchObject({ type: "command", target: "t-laptop", command: { type: "resume" } });
+  expect(commands(socket).at(-1)).toMatchObject({
+    type: "command",
+    target: "t-laptop",
+    command: { type: "resume" },
+    // Whose it is: refused, should the session be on another by the time it comes.
+    profile: me.profile.id,
+  });
   socket.say({ type: "done", id: commands(socket).at(-1)!.id as number });
   // Its state moves on as it reports.
   socket.say({ type: "target", target: { ...laptop, state: { ...laptop.state, playing: "playing" } } });
