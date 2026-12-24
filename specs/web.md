@@ -326,7 +326,10 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   its Downloads alone ([Offline downloads](#offline-downloads), "Opened
   offline"). "Can't be had"
   is no answer at all, an answer not begun within 5 seconds (a weak
-  signal), or a `5xx` (a reverse proxy's 502 with Bosh down). A captive
+  signal), a `5xx` (a reverse proxy's 502 with Bosh down), or a `404`
+  without Bosh's `X-Request-Id` ([api.md](api.md#errors)) while Bosh's own
+  address, asked then, isn't answered by Bosh either (a proxy with
+  nowhere to send it). A captive
   portal on a train's Wi-Fi shows as no answer: it can't answer for a
   secure address, the only kind the worker runs at, so the browser refuses
   its certificate. Anything else that answers at Bosh's address is passed
@@ -473,7 +476,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   says which.
   Where the times match too, each is numbered by its id, so it keeps its
   number from one look to the next, and Other devices lists them in that
-  order: "(2nd, opened this minute)". There's no record of when a device
+  order, in the places they have between them, other devices keeping
+  theirs: "(2nd, opened this minute)". This device is never numbered nor
+  counted among them, since it's "This device". There's no record of when a device
   was added to number them by.
 - **Who sees Rename, Remove and "remove once watched"**: only a profile that manages the account's downloads and
   devices, as the devices list says (`may_manage`); for the rest they
@@ -515,12 +520,15 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   its own storage; a browser with neither shows none. Put away, or installed
   (`appinstalled`), it isn't shown in this browser again (kept in its
   storage).
-- **Choosing**: the size from the ladder (1080p, 720p, 540p, 360p; never
-  bigger than the copy), each with its size estimated from its bitrate
-  and the length; first, where the copy offers it, the original
-  ([playback.md](playback.md#converted-downloads)), "Original · 1080p",
-  sized from the copy's `original_kbps`, never suggested, and gone while
-  a picture subtitle is chosen. A season's rest is asked for at the
+- **Choosing**: the sizes the server makes it at (the work's `downloads`,
+  [playback.md](playback.md#converted-downloads)): the ladder's (1080p,
+  720p, 540p, 360p; never bigger than the copy), each with its size
+  estimated from the bitrate the server gives and the length; first,
+  where a copy offers it, the original, "Original · 1080p", never
+  suggested, and gone while the subtitles chosen are pictures in its
+  copy, as the server says. Each size names the copy it's made of, and
+  the audio and subtitles offered are that copy's: a language picked
+  stays picked where the next size's copy has it. A season's rest is asked for at the
   original where any of its downloads is one (the rest may have fallen
   back to the ladder), sized from the originals made so far. The one suggested is the largest that fits this
   screen's long side in real pixels and decodes smoothly (the Media
@@ -606,6 +614,11 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   until the server has it or knows no such download: as the download's own
   profile, or as one that manages the account's. Another device's
   download is removed when that device next checks in.
+- **Failed ones asked for again**: once a season, or the rest of it, is
+  asked for on a device, the profile's failed downloads of its episodes
+  there go, as Try again's does; one the server refuses to start keeps
+  them. On this device, a season counts as downloaded what's still kept
+  here, as its size does, whatever the server last heard.
 - **Signing out** sends what was played offline, while the session
   lasts, then removes the account's downloads from the browser, and the
   app opened offline shows none.
@@ -648,7 +661,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   where home or away isn't known (the offline app), as at home. The ▾
   offers the other: "Play the downloaded copy" (or "Resume…", with its
   size, "Downloaded · 720p") where Play streams, "Stream" where Play
-  plays the download, Bosh can be reached and a copy there plays (the
+  plays the download, Bosh can be reached and a copy there plays (on a
+  show's page, one of the episode Play starts; the
   owner's choice: while Bosh can't be reached, the ▾ offers no Stream). Casting always streams: Play going
   to a device never plays the download. A TV keeps nothing, so its Play
   is unchanged. Downloads' rows follow the same rule, playing from where
@@ -669,9 +683,13 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   streaming player's autoplay, to the work's page; so does a stream
   started from it. In the streaming
   player, autoplay's next title plays from its download where one is
-  kept here and Bosh doesn't answer then (not from the small player in a
+  kept here and Play would play it: away from home, or with the server
+  known to be out of reach, at once and without asking the server; else
+  the server is asked first, and the download plays where it doesn't
+  answer (not from the small player in a
   corner, which streams rather than take the page over); else it
-  streams, as before. Stopped offline, once Bosh answers it goes on to
+  streams, as before. A player opened at its address reads what's kept
+  here itself. Stopped offline, once Bosh answers it goes on to
   what's next; with Bosh answering and nothing after it, it leaves.
 - **Progress offline**: where it got to and how long it played, kept in
   IndexedDB as it plays, and sent at the next check-in

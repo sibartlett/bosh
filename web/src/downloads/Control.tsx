@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { api, call, Failure, workQuery, type WorkDetail } from "../api";
+import { api, call, Failure, workQuery, type CopyInfo, type WorkDetail } from "../api";
 import { movedOnFrom, profileNow } from "../askedAs";
 import { size as bytesWords, resolution } from "../format";
 import { t } from "../i18n";
@@ -19,6 +19,8 @@ import { announce, AskFirst, cx, Icon, Menu, Problem } from "../ui";
 import { useAccess, useMainName } from "./access";
 import { askAgain, checkIn, removeHere, useHere, type Here } from "./collector";
 import {
+  burnsIn,
+  bytesAt,
   devicesQuery,
   downloadsQuery,
   estimate,
@@ -29,10 +31,10 @@ import {
   screenHere,
   seen,
   shortName,
-  originalOffered,
   sizesFor,
   sizeWords,
   smoothHere,
+  spokenAs,
   suggest,
   toThisDevice,
   twinLine,
@@ -43,7 +45,7 @@ import {
 } from "./data";
 import { deviceName, apple, type CantKeep } from "./device";
 import { orList } from "../format";
-import type { Rung, Size } from "./kept";
+import type { Kept, Rung, Size } from "./kept";
 import { allowPush, pushAnswer, pushPossible, refusePush } from "./push";
 import { RenameDevice } from "./rename";
 import { OpenAt } from "../address/Addresses";
@@ -237,15 +239,16 @@ function useControlMenu() {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  // A device being renamed, from its row: the menu closes for the dialog.
+  // A device being renamed, or downloads being removed, from its row: the menu closes for the dialog.
   const [renaming, setRenaming] = useState<AccountDevice | null>(null);
+  const [removing, setRemoving] = useState<Kept[] | null>(null);
   // Focus goes back to the menu's button once the dialog has gone: while it's open, all else is inert.
   const back = useRef(false);
   useEffect(() => {
-    if (renaming || !back.current) return;
+    if (renaming || removing || !back.current) return;
     back.current = false;
     trigger.current?.focus();
-  }, [renaming]);
+  }, [renaming, removing]);
   const toAnother = useCallback(() => setChoosing(true), []);
   const shut = () => {
     setOpen(false);
@@ -261,10 +264,16 @@ function useControlMenu() {
       shut();
       setRenaming(device);
     },
+    removing,
+    remove: (kept: Kept[]) => {
+      shut();
+      setRemoving(kept);
+    },
     /** The dialog shut: focus goes back to the menu's button. */
-    renamed: () => {
+    dialogDone: () => {
       back.current = true;
       setRenaming(null);
+      setRemoving(null);
     },
     /** `empty`: nothing asked for yet, so it opens on the chooser. */
     toggle: (empty: boolean) => {
@@ -422,11 +431,13 @@ export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, h
       coming: 0,
     };
     share.downloads.push(d);
-    if (s.shown === "on_device") share.done++;
-    else share.coming++;
+    // On this device, as it's kept here: one the browser cleared isn't, whatever the server last heard.
+    if (s.shown !== "on_device") share.coming++;
+    else if (!s.mine || s.kept?.state === "on_device" || !here.read) share.done++;
     shares.set(d.device, share);
   }
-  // A failed one with none better on its device goes when the rest are asked for there.
+  // A failed one with none better on its device goes when the rest are asked for there; with nothing
+  // else of the season there, when the season is (Chooser).
   for (const s of best) if (s.shown === "failed") shares.get(s.download.device)?.failed.push(s.download);
   return hereFirst([...shares.values()], (x) => x.mine, keeps);
 }
@@ -521,6 +532,7 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
               onClose={menu.close}
               onAnother={menu.toAnother}
               onRename={menu.rename}
+              onRemove={menu.remove}
             />
           ) : (
             <Chooser
@@ -528,12 +540,24 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
               devices={devices}
               here={here}
               skip={shares.map((x) => x.device)}
+              failed={(list ?? []).filter((d) => d.state === "failed" && subject.works.includes(d.work))}
               onShown={menu.toAnother}
               onClose={menu.close}
             />
           ))}
       </Menu>
-      {menu.renaming && <RenameDevice device={menu.renaming} devices={devices} onDone={menu.renamed} />}
+      {menu.renaming && <RenameDevice device={menu.renaming} devices={devices} onDone={menu.dialogDone} />}
+      {menu.removing && (
+        <RemoveAsk
+          kept={menu.removing}
+          what={t("remove.season", { number: props.season })}
+          reachable
+          onDone={(said) => {
+            menu.dialogDone();
+            if (said) announce(said);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -598,7 +622,7 @@ function ControlMenu(props: {
             />
           ))}
       </Menu>
-      {menu.renaming && <RenameDevice device={menu.renaming} devices={props.devices} onDone={menu.renamed} />}
+      {menu.renaming && <RenameDevice device={menu.renaming} devices={props.devices} onDone={menu.dialogDone} />}
     </>
   );
 }
@@ -677,6 +701,8 @@ function Chooser(props: {
   here: Here;
   /** The devices it's on or coming to already, left out of For; with any, it was opened from the menu's list. */
   skip?: string[];
+  /** The profile's failed downloads of a season's episodes, on any device: those on the one chosen go once it's asked for again. */
+  failed?: Download[];
   /** Shown: the menu keeps it, as what it sends comes into the list (for the ask that may follow). */
   onShown?: () => void;
   onClose: () => void;
@@ -711,11 +737,16 @@ function Chooser(props: {
   const keeps = access.here;
   const mainName = useMainName();
   const anyDevice = useQuery({ ...devicesQuery, enabled: false }).data?.any_device;
-  const copies = (detail.data?.copies ?? []).filter((c) => c.available);
-  // The sizes and tracks offered: the first reachable copy's. The server chooses the copy
-  // itself, passing over one it can't convert (in parts, or behind an address).
-  const best = copies[0] ?? null;
-  const rungs = sizesFor(best?.width, best?.height);
+  // Each size the server makes it at, with the copy it takes for it: which can differ from one size to another.
+  const sizes = detail.data?.downloads ?? [];
+  const copies = detail.data?.copies ?? [];
+  const sizeOf = (size: Size) => sizes.find((x) => x.size === size);
+  // None of them can be downloaded: the sizes of the first there, and the server says why once it's asked.
+  const first = copies.find((c) => c.available) ?? null;
+  const copyFor = (size: Size) => copies.find((c) => c.id === sizeOf(size)?.copy) ?? first;
+  const rungs = sizes.length
+    ? sizes.map((x) => x.size).filter((size) => size !== "original")
+    : sizesFor(first?.width, first?.height);
   const [smooth, setSmooth] = useState<Set<Rung> | null>(null);
   useEffect(() => {
     if (keeps && typeof navigator.mediaCapabilities?.decodingInfo === "function") void smoothHere().then(setSmooth);
@@ -729,6 +760,21 @@ function Chooser(props: {
     durationMs: subject.durationMs,
     name: otherName,
   });
+  const [pickedSize, setPicked] = useState<Size | null>(null);
+  // The languages picked: each copy's own usual ones where it has none of them.
+  const [pickedAudio, setAudio] = useState<string | null>(null);
+  const [pickedSubs, setSubs] = useState<string | null>(null);
+  const subsOn = (copy: CopyInfo | null) =>
+    pickedSubs ? spokenAs(pickedSubs, copy?.download_subtitles ?? []) : pickedSubs;
+  // The copy's own video first, where it can be copied as it is: never suggested.
+  const originalCopy = sizeOf("original") ? copyFor("original") : null;
+  const original = originalCopy !== null && !burnsIn(originalCopy, subsOn(originalCopy));
+  const offered: Size[] = original ? ["original", ...rungs] : rungs;
+  const chosen = pickedSize && offered.includes(pickedSize) ? pickedSize : suggested;
+  // The tracks are those of the copy the size chosen is made of.
+  const best = copyFor(chosen);
+  const audio = pickedAudio && spokenAs(pickedAudio, best?.audio_tracks ?? []);
+  const subs = subsOn(best);
   // The usual audio and subtitles: the copy's default audio's language, and the subtitles that show unless others are asked for.
   const audios = [
     ...new Map((best?.audio_tracks ?? []).filter((a) => a.language).map((a) => [a.language!, a])).values(),
@@ -742,17 +788,6 @@ function Chooser(props: {
   const usualTrack = best?.subtitle_tracks.find((s) => s.id === best.subtitles);
   // One beside the file doesn't come with a download.
   const usualSubs = (!usualTrack?.external && usualTrack?.language) || "";
-  const [audio, setAudio] = useState<string | null>(null);
-  const [subs, setSubs] = useState<string | null>(null);
-  // The copy's own video first, where it can be copied as it is: never suggested. The usual subtitles
-  // are that very track, burned in if it's pictures in the file.
-  const original =
-    subs === null
-      ? Boolean(best?.original_kbps) && !(usualTrack?.picture && !usualTrack.external)
-      : originalOffered(best, subs);
-  const offered: Size[] = original ? ["original", ...rungs] : rungs;
-  const [pickedSize, setPicked] = useState<Size | null>(null);
-  const chosen = pickedSize && offered.includes(pickedSize) ? pickedSize : suggested;
   const [problem, setProblem] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
@@ -766,6 +801,12 @@ function Chooser(props: {
     ? null
     : whyNotHere({ why: access.why, devices: props.devices, anyDevice, none: !targets.length, main: mainName });
   const count = subject.works.length;
+  const bytesFor = (size: Size) => {
+    const kbps = sizeOf(size)?.kbps;
+    return kbps !== undefined || size === "original"
+      ? bytesAt(kbps ?? 0, subject.durationMs)
+      : estimate(size, subject.durationMs);
+  };
 
   const submit = async () => {
     setBusy(true);
@@ -786,6 +827,7 @@ function Chooser(props: {
         }),
       );
       setSentTo(device);
+      await clearReplaced((props.failed ?? []).filter((d) => d.device === device));
       await client.invalidateQueries({ queryKey: ["downloads"] });
       if (device === me) void checkIn();
       const whom = device === me ? t("forThis") : shortName(device, props.devices);
@@ -938,12 +980,10 @@ function Chooser(props: {
                 <Icon name="check" />
               </span>
               <span className="dl-opt-name">
-                {sizeWords(size, resolution(best?.width, best?.height))}
+                {sizeWords(size, resolution(copyFor(size)?.width, copyFor(size)?.height))}
                 {size === suggested && <span className="dl-suggest">{t("suggested")}</span>}
               </span>
-              <span className="dl-opt-size">
-                {subject.durationMs > 0 ? bytesWords(estimate(size, subject.durationMs, best?.original_kbps)) : ""}
-              </span>
+              <span className="dl-opt-size">{subject.durationMs > 0 ? bytesWords(bytesFor(size)) : ""}</span>
             </label>
           ))}
         </fieldset>
@@ -1380,6 +1420,8 @@ function SeasonStatus(props: {
   onClose: () => void;
   onAnother: () => void;
   onRename: (device: AccountDevice) => void;
+  /** Asks before this device's kept ones go, the menu closing for it. */
+  onRemove: (kept: Kept[]) => void;
 }) {
   const total = props.eps.length;
   return (
@@ -1404,6 +1446,14 @@ function SeasonStatus(props: {
   );
 }
 
+/** The profile's failed downloads that new ones were just asked for in place of: they go, as Try again's do. */
+const clearReplaced = (failed: Download[]) =>
+  Promise.all(
+    failed.map((d) =>
+      call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } })).catch(() => undefined),
+    ),
+  );
+
 /** One device's share of a season: how much is there, the rest offered under it, and this device's removed. */
 function SeasonEntry(props: {
   subject: Subject;
@@ -1414,15 +1464,15 @@ function SeasonEntry(props: {
   askable: boolean;
   onClose: () => void;
   onRename?: (device: AccountDevice) => void;
+  onRemove: (kept: Kept[]) => void;
 }) {
   const { t } = useTranslation("downloads");
   const { subject, share } = props;
   const { problem, busy, act } = useAct(props.onClose);
-  const [asking, setAsking] = useState(false);
   const total = props.eps.length;
   const here = share.downloads
     .map((d) => seen(d, props.here))
-    .filter((s) => s.shown === "on_device" && s.mine && s.kept);
+    .filter((s) => s.shown === "on_device" && s.mine && s.kept?.state === "on_device");
   const bytes = share.mine
     ? here.reduce((sum, s) => sum + (s.kept?.bytes ?? 0), 0)
     : share.downloads.reduce((sum, d) => sum + (d.state === "on_device" ? (d.bytes ?? 0) : 0), 0);
@@ -1456,12 +1506,7 @@ function SeasonEntry(props: {
         body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId() },
       }),
     );
-    // The failed ones they replace go, as Try again's do.
-    await Promise.all(
-      share.failed.map((d) =>
-        call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } })).catch(() => undefined),
-      ),
-    );
+    await clearReplaced(share.failed);
     if (share.device === deviceId()) void checkIn();
   };
   return (
@@ -1500,7 +1545,7 @@ function SeasonEntry(props: {
               title={t("row.remove")}
               label={t("season.remove", { number: subject.season })}
               busy={busy}
-              onClick={() => setAsking(true)}
+              onClick={() => props.onRemove(here.map((s) => s.kept!))}
             />
           )
         }
@@ -1528,18 +1573,6 @@ function SeasonEntry(props: {
         problem={problem}
         onRename={props.onRename}
       />
-      {asking && (
-        <RemoveAsk
-          kept={here.map((s) => s.kept!)}
-          what={t("remove.season", { number: subject.season })}
-          reachable
-          onDone={(said) => {
-            setAsking(false);
-            props.onClose();
-            if (said) announce(said);
-          }}
-        />
-      )}
     </>
   );
 }
@@ -1570,9 +1603,10 @@ export function RemoveAsk(props: {
         const by = profileNow() ?? undefined;
         void (async () => {
           for (const k of props.kept) await removeHere(k, props.reachable, by).catch(() => undefined);
-          if (props.reachable) await client.invalidateQueries({ queryKey: ["downloads"] });
+          // Closed first, as `useAct` does: what it's drawn in may go as the list refreshes.
           setBusy(false);
           props.onDone(t("said.removedCount", { count }));
+          if (props.reachable) await client.invalidateQueries({ queryKey: ["downloads"] });
         })();
       }}
     >

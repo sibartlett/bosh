@@ -84,14 +84,14 @@ const lines: Record<Rung, number> = { "1080p": 1080, "720p": 720, "540p": 540, "
 
 /** Each size's video bitrate, in kbit/s: the server's ladder (transcoder-api's `default_video_kbps`). */
 const videoKbps: Record<Rung, number> = { "1080p": 8000, "720p": 4000, "540p": 2000, "360p": 700 };
-/** Stereo AAC's. */
-const audioKbps = 160;
+/** Its sound's, stereo AAC (transcoder-api's `AudioCodec::default_kbps`): where the server hasn't said a size's (`downloads`). */
+const audioKbps = 192;
 
-/** A size's file, estimated from its bitrate and the length, in bytes; the original's from its copy's video bitrate. */
-export function estimate(size: Size, durationMs: number, originalKbps?: number | null): number {
-  const video = size === "original" ? (originalKbps ?? 0) : videoKbps[size];
-  return ((video + audioKbps) * 1000 * (durationMs / 1000)) / 8;
-}
+/** The bytes of a file at `kbps`, picture and sound, of a length. */
+export const bytesAt = (kbps: number, durationMs: number): number => (kbps * durationMs) / 8;
+
+/** A ladder size's file, estimated from its bitrate and the length, in bytes. */
+export const estimate = (size: Rung, durationMs: number): number => bytesAt(videoKbps[size] + audioKbps, durationMs);
 
 /** The bytes `ms` more would take, at as many a millisecond as `bytes` made of `madeMs`; null where none is made. */
 export const likeMade = (bytes: number, madeMs: number, ms: number): number | null =>
@@ -103,22 +103,18 @@ export function sizeWords(size: Size, picture?: string | null): string {
   return picture ? `${qualityName("original")} · ${picture}` : qualityName("original");
 }
 
-/** The copy's video copied as it is, where it can be: the server says so of the copy, and the subtitles asked for aren't pictures to burn in. */
-export function originalOffered(
-  copy:
-    | (Pick<components["schemas"]["CopyInfo"], "original_kbps"> & {
-        subtitle_tracks: Pick<components["schemas"]["SubtitleTrackInfo"], "language" | "picture" | "external">[];
-      })
-    | null,
-  subtitles: string,
-): boolean {
-  if (!copy?.original_kbps) return false;
-  if (!subtitles) return true;
-  // As the server matches them: "eng" and "en" are one language.
-  const wanted = languageCode(subtitles);
-  const inFile = copy.subtitle_tracks.filter((s) => s.language && languageCode(s.language) === wanted && !s.external);
-  return !inFile.length || inFile.some((s) => !s.picture);
-}
+/** `language` as one of a copy's `tracks` names it ("eng" for "en"), or null with none in it. */
+export const spokenAs = (language: string, tracks: { language?: string | null }[]): string | null =>
+  tracks.find((track) => track.language && languageCode(track.language) === languageCode(language))?.language ?? null;
+
+/** A copy as a download takes it: whether the subtitles asked for are burned in, as the server says. */
+type Burning = Pick<components["schemas"]["CopyInfo"], "download_subtitles" | "download_burns">;
+
+/** Whether subtitles in `language` (none for ""; null for the usual ones) are pictures burned into a copy's download: it can't be the original then. */
+export const burnsIn = (copy: Burning, language: string | null): boolean =>
+  language === null
+    ? copy.download_burns
+    : copy.download_subtitles.some((subtitles) => subtitles.language === language && subtitles.burned);
 
 /** The sizes a copy offers: none bigger than its picture (its lines as a 16:9 picture's), the smallest at least. */
 export function sizesFor(width: number | null | undefined, height: number | null | undefined): Rung[] {
@@ -283,7 +279,8 @@ export function hasTwin<D extends { id: string; name: string }>(
 /**
  * Another of the same name, told apart by when it last opened Bosh; where
  * that's the same too, numbered: by id, so each keeps its number from one
- * look to the next (there's no record of when a device was added).
+ * look to the next (there's no record of when a device was added). This
+ * device isn't counted among the others: it's "This device", or not listed.
  */
 function twinNote(
   d: AccountDevice,
@@ -293,8 +290,10 @@ function twinNote(
 ): string | null {
   if (!hasTwin(d, devices, of)) return null;
   const when = ago(d.seen);
-  const same = devices.filter((o) => of(o) === of(d) && ago(o.seen) === when).map((o) => o.id);
-  if (same.length < 2) return t(line ? "downloads:device.openedLine" : "downloads:device.opened", { when });
+  const me = deviceId();
+  const same = devices.filter((o) => o.id !== me && of(o) === of(d) && ago(o.seen) === when).map((o) => o.id);
+  if (d.id === me || same.length < 2)
+    return t(line ? "downloads:device.openedLine" : "downloads:device.opened", { when });
   const count = same.sort().indexOf(d.id) + 1;
   return t("downloads:device.openedNth", { when, count, ordinal: true });
 }

@@ -153,6 +153,37 @@ test("removing a device says whose downloads end and where a profile's chosen de
   await waitFor(() => expect(sent.some((s) => s.route === `DELETE /api/v1/devices/${IPAD}`)).toBe(true));
 });
 
+test("removing a device leaves focus on the page's heading, its ⋯ gone with it, and renaming one on its ⋯", async () => {
+  let devices = [
+    device(IPHONE, "iPhone · Bosh app", Date.now() - 2 * DAY, []),
+    device(IPAD, "iPad · Bosh app", Date.now() - DAY, []),
+  ];
+  signedIn(alexMe, {
+    "GET /api/v1/devices": () => ({ status: 200, body: { devices, may_send: true, may_manage: true, chosen: [] } }),
+    [`PATCH /api/v1/devices/${IPAD}`]: () => {
+      devices = devices.map((d) => (d.id === IPAD ? { ...d, name: "Kitchen" } : d));
+      return { status: 200, body: devices[1]! };
+    },
+    [`DELETE /api/v1/devices/${IPAD}`]: () => {
+      devices = devices.filter((d) => d.id !== IPAD);
+      return { status: 204 };
+    },
+  });
+  start("/downloads");
+  await userEvent.click(await screen.findByRole("button", { name: "More for iPad · Bosh app" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Rename iPad · Bosh app" }));
+  await userEvent.type(await screen.findByLabelText("Name"), "Kitchen");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  const more = await screen.findByRole("button", { name: "More for Kitchen" });
+  await waitFor(() => expect(document.activeElement).toBe(more));
+  await userEvent.click(more);
+  await userEvent.click(await screen.findByRole("button", { name: "Remove Kitchen" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Remove device" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("button", { name: "More for Kitchen" })).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
+});
+
 test("a profile that doesn't manage has no Rename, Remove or Everyone", async () => {
   signedIn(rileyMe);
   start("/downloads");
@@ -272,6 +303,33 @@ test("devices whose names and last openings match are numbered, the same each ti
   // Listed in that order, though the server listed the 2nd first.
   expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(first.closest("section")?.textContent).toContain("As it was when Bosh last opened there.");
+});
+
+test("a numbered device keeps to its own places in the list, and this device isn't counted among those listed", async () => {
+  const at = Date.now() - 2 * DAY;
+  localStorage.setItem("bosh.device", "d0");
+  const names = async (devices: object[]) => {
+    signedIn(alexMe, {
+      "GET /api/v1/devices": () => ({ status: 200, body: { devices, may_send: true, may_manage: true, chosen: [] } }),
+    });
+    start("/downloads");
+    await screen.findByText("Arrival");
+    const said = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    cleanup();
+    return said.filter((name) => /Android|iPhone/.test(name ?? ""));
+  };
+  // The iPhone was opened after the older of the two.
+  expect(
+    await names([
+      device("d9", "Android · Chrome", at + 2000, []),
+      device(IPHONE, "iPhone · Bosh app", at + 1000, []),
+      device("d5", "Android · Chrome", at, []),
+    ]),
+  ).toEqual([
+    "Android · Chrome (1st, opened 2 days ago)",
+    expect.stringMatching(/^iPhone · Bosh app/),
+    "Android · Chrome (2nd, opened 2 days ago)",
+  ]);
 });
 
 test("in Safari on an iPhone, a profile that downloads only on chosen devices gets one list, saying where it downloads", async () => {
