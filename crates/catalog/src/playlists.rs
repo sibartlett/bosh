@@ -206,19 +206,7 @@ impl Catalog {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         if let Some(title) = &title {
-            let same = sqlx::query_scalar!(
-                r#"SELECT EXISTS (SELECT 1 FROM playlists WHERE profile_id = ?1 AND id != ?2
-                                  AND title = ?3 COLLATE NOCASE) AS "s!: bool""#,
-                profile,
-                id,
-                title
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-            if same {
-                return Err(invalid("title", "catalog.playlists.titleTaken"));
-            }
-            sqlx::query!("UPDATE playlists SET title = ?2 WHERE id = ?1", id, title).execute(&mut *tx).await?;
+            retitle(&mut tx, profile, id, title).await?;
         }
         match rule {
             Some(Some(rule)) => {
@@ -297,8 +285,9 @@ impl Catalog {
     }
 
     /// Puts `works` in `profile`'s playlist in place of its entries
-    /// `replaced` (those it sees), all at once: refused, it's left as it
-    /// was. `None` if there's no such playlist; refused for a smart one.
+    /// `replaced` (those it sees), and names it `title` when that's some,
+    /// all at once: refused, it's left as it was. `None` if there's no such
+    /// playlist; refused for a smart one.
     pub async fn replace_playlist_entries(
         &self,
         access: &Access,
@@ -306,10 +295,12 @@ impl Catalog {
         id: Uuid,
         replaced: &[Uuid],
         works: &[Uuid],
+        title: Option<&str>,
     ) -> Result<Option<Vec<PlaylistEntry>>, CatalogError> {
         if works.len() > ENTRIES_AT_MOST {
             return Err(invalid("works", "catalog.playlists.tooManyEntries"));
         }
+        let title = title.map(clean_title).transpose()?;
         let fit = self.playable(access, works).await?;
         let mut tx = self.db.write().await?;
         let Some(rule) = sqlx::query!("SELECT rule FROM playlists WHERE id = ?1 AND profile_id = ?2", id, profile)
@@ -320,6 +311,9 @@ impl Catalog {
         };
         if rule.rule.is_some() {
             return Err(invalid("works", "catalog.playlists.smart"));
+        }
+        if let Some(title) = &title {
+            retitle(&mut tx, profile, id, title).await?;
         }
         let before = entries_in_order(&mut tx, id).await?;
         let ids = crate::ids_json(replaced);
@@ -583,6 +577,24 @@ impl Catalog {
 
 fn read_rule(rule: Option<&str>) -> Option<SmartRule> {
     rule.and_then(|r| serde_json::from_str(r).ok()).and_then(|r| SmartRule::parse(&r).ok())
+}
+
+/// Names `profile`'s playlist `title`, unless another of its has that name.
+async fn retitle(tx: &mut Tx, profile: Uuid, id: Uuid, title: &str) -> Result<(), CatalogError> {
+    let same = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM playlists WHERE profile_id = ?1 AND id != ?2
+                          AND title = ?3 COLLATE NOCASE) AS "s!: bool""#,
+        profile,
+        id,
+        title
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if same {
+        return Err(invalid("title", "catalog.playlists.titleTaken"));
+    }
+    sqlx::query!("UPDATE playlists SET title = ?2 WHERE id = ?1", id, title).execute(&mut **tx).await?;
+    Ok(())
 }
 
 /// Appends `works` to playlist `id`, each its own entry.

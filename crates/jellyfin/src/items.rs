@@ -16,7 +16,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Json, Router};
-use catalog::{CopyToPlay, EpisodesOf, Library, PeopleData, PersonDetail, ShowCounts, WorkSummary, WorksSort};
+use catalog::{CopyToPlay, EpisodesOf, Having, Library, PeopleData, PersonDetail, ShowCounts, WorkSummary, WorksSort};
 use serde::Serialize;
 use transcoder_api::{DynamicRange, MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
@@ -368,6 +368,15 @@ impl Folder<'_> {
 }
 
 impl Item {
+    /// Whether it has a picture of one of the catalog's `kinds`.
+    pub(crate) fn has_picture(&self, kinds: &[String]) -> bool {
+        kinds.iter().any(|kind| match kind.as_str() {
+            "poster" => self.image_tags.contains_key("Primary"),
+            "backdrop" => !self.backdrop_image_tags.is_empty(),
+            _ => false,
+        })
+    }
+
     pub(crate) fn name(&self) -> &str {
         &self.name
     }
@@ -806,7 +815,7 @@ impl Listed {
 }
 
 /// The kinds the catalog's works can be listed as.
-const LISTED_KINDS: &[&str] = &["movie", "show", "season", "episode"];
+pub(crate) const LISTED_KINDS: &[&str] = &["movie", "show", "season", "episode"];
 
 /// What `IncludeItemTypes` asks for, as the catalog's kinds: `None` for
 /// everything, when it isn't there.
@@ -841,7 +850,12 @@ const MEDIA_TYPES: [&str; 5] = ["Unknown", "Video", "Audio", "Photo", "Book"];
 /// The kind of media a work of `kind` is, as Jellyfin has it: a show or a
 /// season only holds what plays.
 fn media_of(kind: &str) -> &'static str {
-    if matches!(kind, "show" | "season") { "Unknown" } else { "Video" }
+    if is_folder(kind) { "Unknown" } else { "Video" }
+}
+
+/// Whether a work of `kind` holds others, as Jellyfin's folders do.
+fn is_folder(kind: &str) -> bool {
+    matches!(kind, "show" | "season")
 }
 
 /// What `MediaTypes` asks for, of the types Jellyfin knows: `None` for any,
@@ -872,14 +886,42 @@ pub(crate) fn kinds_of_media(q: &Q) -> Option<Vec<&'static str>> {
 }
 
 /// The kinds to list for `q`, `whole` when it asks for none: seasons only
-/// where `IncludeItemTypes` names them.
+/// where `IncludeItemTypes` names them. Where shows are of the whole, so
+/// are their episodes when it [`asks_episodes`].
 pub(crate) fn listed_kinds(q: &Q, whole: &[&'static str]) -> Vec<&'static str> {
-    let mut asked = kinds_of_media(q).unwrap_or_else(|| whole.to_vec());
+    let mut asked = kinds_of_media(q).unwrap_or_else(|| {
+        let mut whole = whole.to_vec();
+        if asks_episodes(q) && whole.contains(&"show") && !whole.contains(&"episode") {
+            whole.push("episode");
+        }
+        whole
+    });
     if q.list("IncludeItemTypes").is_empty() {
         let excluded = excluded(q);
         asked.retain(|k| *k != "season" && !excluded.contains(k));
     }
+    // A show or a season is never begun itself, here.
+    let folders = if Traits::of(q).resumable { Some(false) } else { of_folders(q) };
+    asked.retain(|k| folders.is_none_or(|folders| is_folder(k) == folders));
     asked
+}
+
+/// Whether a filter keeps what a show's episodes can be and a show can't,
+/// so that both are looked through: `Filters=IsNotFolder`, begun but not
+/// finished (`IsResumable`), and of a season by its number
+/// (`ParentIndexNumber`).
+pub(crate) fn asks_episodes(q: &Q) -> bool {
+    of_folders(q) == Some(false)
+        || Traits::of(q).resumable
+        || q.get("ParentIndexNumber").is_some_and(|v| !v.trim().is_empty())
+}
+
+/// Whether `Filters` asks for what holds other items (`IsFolder`), or for
+/// what doesn't (`IsNotFolder`).
+pub(crate) fn of_folders(q: &Q) -> Option<bool> {
+    let filters = q.list("Filters");
+    let has = |name: &str| filters.iter().any(|f| f.eq_ignore_ascii_case(name));
+    if has("IsNotFolder") { Some(false) } else { has("IsFolder").then_some(true) }
 }
 
 /// Of the `kinds` a library's works are gathered for, those that can be
@@ -897,18 +939,32 @@ fn gathered_kinds<'a>(q: &Q, kinds: &'a [&'static str]) -> &'a [&'static str] {
 /// rather than list the libraries (jellyfin.md#browsing): with `Recursive`,
 /// or, as in Jellyfin 12 (`InternalItemsQuery.HasFilters`), with a filter.
 /// Only one that's applied here counts: the rest would list everything.
+/// `MaxOfficialRating` alone doesn't, there as here.
 fn searches(q: &Q) -> bool {
-    let text = ["SearchTerm", "NameStartsWith", "NameStartsWithOrGreater", "NameLessThan"];
-    let lists = ["Years", "ExcludeItemIds", "ExcludeItemTypes"];
-    let flags = ["IsMovie", "IsSeries", "IsMissing"];
     q.flag("Recursive") == Some(true)
         || kinds_of_media(q).is_some()
-        || Traits::of(q).any()
-        || QUERY_ONLY.iter().chain(&lists).any(|name| !q.list(name).is_empty())
-        || text.iter().any(|name| q.get(name).is_some_and(|v| !v.trim().is_empty()))
-        || flags.iter().any(|name| q.flag(name).is_some())
-        // Set false, they keep everything.
-        || browse::KIND_FLAGS.iter().any(|(name, _)| q.flag(name) == Some(true))
+        || filters(q)
+        || browse::having_of(q).is_none_or(|h| Having { age_at_most: None, ..h } != Having::default())
+}
+
+/// Whether `q` has a filter applied here, its kinds and those of
+/// [`browse::having_of`] apart.
+fn filters(q: &Q) -> bool {
+    filters_titles(q)
+        || of_folders(q).is_some()
+        || !q.list("ExcludeItemTypes").is_empty()
+        || q.flag("IsMissing").is_some()
+}
+
+/// Whether `q` has a filter of [`filters`] on more than what kind of item
+/// a title is and whether it's here.
+pub(crate) fn filters_titles(q: &Q) -> bool {
+    Traits::of(q).any()
+        || query_only(q)
+        || ["Years", "ExcludeItemIds"].iter().any(|name| !q.list(name).is_empty())
+        || ["IsMovie", "IsSeries"].iter().any(|name| q.flag(name).is_some())
+        || search_term(q).is_some()
+        || NameBounds::of(q) != NameBounds::default()
 }
 
 /// Live TV's kinds of items as `/Items` names them, `tvchannel` and
@@ -1113,9 +1169,12 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     } else if let Some(parent) = q.get("ParentId") {
         let parent = parse(parent).ok_or(JfError::NotFound)?;
         if let Some(library) = libraries.iter().find(|l| l.id == parent) {
+            // Item types search it, as in Jellyfin 12, unless `Recursive`
+            // says not to.
+            let recursive = q.flag("Recursive").unwrap_or_else(|| !q.list("IncludeItemTypes").is_empty());
             let top = if library.kind == "movies" { "movie" } else { "show" };
             let mut asked = listed_kinds(&q, &[top]);
-            // Its own works; with `Recursive`, its shows' episodes too.
+            // Its own works; searched, its shows' episodes too.
             if !recursive {
                 asked.retain(|k| *k == top);
             }
@@ -1155,19 +1214,58 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     Ok(Json(gathered(&jellyfin, &caller, &q, works, &ids, live).await?).into_response())
 }
 
-/// The filters only the catalog's query answers, which keep nothing of
-/// works gathered from their shows.
-const QUERY_ONLY: &[&str] = &[
-    "Genres",
-    "GenreIds",
-    "Tags",
-    "OfficialRatings",
-    "AudioLanguages",
-    "SubtitleLanguages",
-    "PersonIds",
-    "Studios",
-    "StudioIds",
-];
+/// `SearchTerm` as names are compared: `None` when it's blank.
+pub(crate) fn search_term(q: &Q) -> Option<String> {
+    q.get("SearchTerm").map(|t| catalog::alike(t.trim())).filter(|t| !t.is_empty())
+}
+
+/// Where a sort name starts (`NameStartsWith`) and the names it's before
+/// (`NameLessThan`) or from (`NameStartsWithOrGreater`), as sort names are
+/// compared. A blank one asks nothing, as in Jellyfin.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct NameBounds {
+    pub(crate) starts_with: Option<String>,
+    pub(crate) before: Option<String>,
+    pub(crate) from: Option<String>,
+}
+
+impl NameBounds {
+    pub(crate) fn of(q: &Q) -> Self {
+        let bound = |name: &str, key: fn(&str) -> String| q.get(name).map(|v| key(v.trim())).filter(|v| !v.is_empty());
+        Self {
+            starts_with: bound("NameStartsWith", catalog::sort_title),
+            before: bound("NameLessThan", catalog::alike),
+            from: bound("NameStartsWithOrGreater", catalog::alike),
+        }
+    }
+
+    /// Whether what sorts by `name` is within them.
+    pub(crate) fn keep(&self, name: &str) -> bool {
+        self.starts_with.as_ref().is_none_or(|s| name.starts_with(s))
+            && self.before.as_ref().is_none_or(|b| name < b.as_str())
+            && self.from.as_ref().is_none_or(|f| name >= f.as_str())
+    }
+}
+
+/// Whether a filter is asked for that only the catalog's query answers,
+/// which keeps nothing of works gathered from their shows: one of
+/// [`QUERY_ONLY`], or a genre as the guide judges programs (set false,
+/// those keep everything).
+pub(crate) fn query_only(q: &Q) -> bool {
+    QUERY_ONLY.iter().any(|name| !q.list(name).is_empty())
+        || !subtitle_languages(q).is_empty()
+        || browse::KIND_FLAGS.iter().any(|(name, _)| q.flag(name) == Some(true))
+}
+
+/// The lists of [`query_only`], but for [`subtitle_languages`].
+const QUERY_ONLY: &[&str] =
+    &["Genres", "GenreIds", "Tags", "OfficialRatings", "AudioLanguages", "PersonIds", "Studios", "StudioIds"];
+
+/// `SubtitleLanguages`, which Jellyfin doesn't read where there are to be
+/// no subtitles at all.
+pub(crate) fn subtitle_languages(q: &Q) -> Vec<String> {
+    if q.flag("HasSubtitles") == Some(false) { Vec::new() } else { q.list("SubtitleLanguages") }
+}
 
 /// Works gathered from their shows or named by `Ids`, filtered, sorted and
 /// paged here, as [`items`] says.
@@ -1183,14 +1281,15 @@ async fn gathered(
     let kinds = kinds.as_deref();
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
-    let excluded = excluded(q);
+    let (excluded, folders) = (excluded(q), of_folders(q));
     works.retain(|w| {
         let kind = w.kind.as_str();
-        LISTED_KINDS.contains(&kind) && wants(kinds, kind) && !excluded.contains(&kind)
+        LISTED_KINDS.contains(&kind)
+            && wants(kinds, kind)
+            && !excluded.contains(&kind)
+            && folders.is_none_or(|folders| is_folder(kind) == folders)
     });
-    if QUERY_ONLY.iter().any(|name| !q.list(name).is_empty())
-        || browse::KIND_FLAGS.iter().any(|(name, _)| q.flag(name) == Some(true))
-    {
+    if query_only(q) {
         // Those named by `Ids` are kept as the catalog's query keeps them;
         // others gathered here (seasons, missing episodes) have none of
         // what it filters on.
@@ -1225,7 +1324,7 @@ async fn gathered(
         let missing = q.flag("IsMissing") == Some(true);
         works.retain(|w| shows::is_virtual(w) == missing);
     }
-    if let Some(term) = q.get("SearchTerm").map(catalog::alike) {
+    if let Some(term) = search_term(q) {
         // A double file's episode by its second's title too.
         let others = |w: &Listed| w.episode.iter().flat_map(|e| &e.others).any(|t| catalog::alike(t).contains(&term));
         works.retain(|w| catalog::alike(&w.title).contains(&term) || others(w));
@@ -1236,14 +1335,13 @@ async fn gathered(
         "movie" | "show" => catalog::alike(&w.sort_title),
         _ => catalog::sort_title(&w.title),
     };
-    if let Some(start) = q.get("NameStartsWith").map(catalog::sort_title) {
-        works.retain(|w| name(w).starts_with(&start));
+    let bounds = NameBounds::of(q);
+    if bounds != NameBounds::default() {
+        works.retain(|w| bounds.keep(&name(w)));
     }
-    if let Some(before) = q.get("NameLessThan").map(catalog::alike) {
-        works.retain(|w| name(w) < before);
-    }
-    if let Some(from) = q.get("NameStartsWithOrGreater").map(catalog::alike) {
-        works.retain(|w| name(w) >= from);
+    match browse::having_of(q) {
+        Some(having) => browse::keep_having(jellyfin, caller, &having, &mut works).await?,
+        None => works.clear(),
     }
     let traits = Traits::of(q);
     let kept_counts = traits.keep(jellyfin, caller, &mut works).await?;
@@ -1309,12 +1407,14 @@ async fn gathered(
             let rating = |w: &Listed| details.get(&w.id).and_then(|d| d.audience_rating);
             works.sort_by(|a, b| rating(a).partial_cmp(&rating(b)).unwrap_or(std::cmp::Ordering::Equal));
         }
+        // Either way, those alike stay by name.
+        WorksSort::Folders => works.sort_by_key(|w| is_folder(&w.kind) != descending),
         WorksSort::Random => browse::shuffle(&mut works, browse::seed_for(jellyfin, caller, q), |w| w.id),
         // A season's and an episode's place is their name's order; the
         // rest have nothing to sort by here.
         _ => {}
     }
-    if descending && sort != WorksSort::Random {
+    if descending && !matches!(sort, WorksSort::Random | WorksSort::Folders) {
         works.reverse();
     }
     if !live.is_empty() {
@@ -1362,8 +1462,8 @@ pub(crate) enum Listing {
 /// profile's watch state.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Traits {
-    played: Option<bool>,
-    resumable: bool,
+    pub(crate) played: Option<bool>,
+    pub(crate) resumable: bool,
     /// In My List, or not.
     favorite: Option<bool>,
     /// Rated as a like.
@@ -2465,7 +2565,7 @@ fn stream(s: &MediaStream) -> Stream {
 }
 
 /// The picture kinds apps ask for, as the catalog names them.
-fn picture_kind(kind: &str) -> Option<&'static str> {
+pub(crate) fn picture_kind(kind: &str) -> Option<&'static str> {
     Some(match kind {
         "primary" => "poster",
         "backdrop" => "backdrop",

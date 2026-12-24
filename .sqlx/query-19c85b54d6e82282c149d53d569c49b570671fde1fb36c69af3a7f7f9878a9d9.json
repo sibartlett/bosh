@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT EXISTS (SELECT 1 FROM playlists WHERE profile_id = ?1 AND id != ?2\n                                  AND title = ?3 COLLATE NOCASE) AS \"s!: bool\"",
+  "query": "SELECT EXISTS (SELECT 1 FROM playlists WHERE profile_id = ?1 AND id != ?2\n                          AND title = ?3 COLLATE NOCASE) AS \"s!: bool\"",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "2e7b4d31975b1c8667ff719bbdf8295b53848ab710b0baa110075333f07554fc"
+  "hash": "19c85b54d6e82282c149d53d569c49b570671fde1fb36c69af3a7f7f9878a9d9"
 }
