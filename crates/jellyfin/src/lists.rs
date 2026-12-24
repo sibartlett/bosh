@@ -91,19 +91,8 @@ async fn shown(
     caller: &Caller,
     collections: Vec<Collection>,
 ) -> JfResult<Vec<(Collection, CollectionLook)>> {
-    let catalog = &jellyfin.inner.catalog;
-    let access = &caller.limits.access;
-    let mut looks = catalog.collection_looks(access, caller.token.profile, &collections).await?;
-    let admin = caller.token.role.is_admin();
-    let mut found = Vec::new();
-    for collection in collections {
-        let look = looks.remove(&collection.id).unwrap_or_default();
-        if !catalog.collection_shown(access, caller.token.profile, &collection, look.count, admin).await? {
-            continue;
-        }
-        found.push((collection, look));
-    }
-    Ok(found)
+    let (access, admin) = (&caller.limits.access, caller.token.role.is_admin());
+    Ok(jellyfin.inner.catalog.collections_shown(access, caller.token.profile, collections, admin).await?)
 }
 
 /// Whether the caller sees any collection, as [`box_sets`] lists them:
