@@ -266,6 +266,10 @@ impl State {
     }
 }
 
+/// The error of a file queued again after its copy's file couldn't be read, or
+/// not to its end, until it is made or fails.
+const UNREAD: &str = "unread";
+
 /// Why a download failed.
 pub mod why {
     /// The conversion failed.
@@ -733,11 +737,11 @@ impl Downloads {
             self.queue_next(profile).await?;
         }
         if let Some(jobs) = self.inner.jobs.get() {
-            // Those under way, and those holding a person's turn: their jobs
-            // may have ended without them.
+            // Those under way, those holding a person's turn, and those to be
+            // tried again: their jobs may have ended without them.
             let converting: Vec<Uuid> = sqlx::query_scalar!(
                 r#"SELECT id AS "id!: Uuid" FROM download_files
-                   WHERE state = 'converting' OR (state = 'queued' AND turn_of IS NOT NULL)"#
+                   WHERE state = 'converting' OR (state = 'queued' AND (turn_of IS NOT NULL OR error IS NOT NULL))"#
             )
             .fetch_all(self.db().read())
             .await?;
@@ -1070,13 +1074,14 @@ impl Downloads {
 
     /// Queues `profile`'s next conversion as Upkeep, unless one holds its
     /// turn already: each person has one in line at a time, queued as the
-    /// last ended, so people take turns, oldest asked first.
+    /// last ended, so people take turns, oldest asked first. One whose copy
+    /// couldn't be read ([`UNREAD`]) waits to be tried again out of turn.
     async fn queue_next(&self, profile: Uuid) -> Result<(), DbError> {
         let Some(jobs) = self.inner.jobs.get() else { return Ok(()) };
         let mut tx = self.db().write().await?;
         let holding = sqlx::query_scalar!(
-            r#"SELECT 1 AS "x!: i64" FROM download_files WHERE turn_of = ?1 AND state IN ('queued', 'converting')
-               LIMIT 1"#,
+            r#"SELECT 1 AS "x!: i64" FROM download_files
+               WHERE turn_of = ?1 AND state IN ('queued', 'converting') AND error IS NULL LIMIT 1"#,
             profile
         )
         .fetch_optional(&mut *tx)
@@ -1087,6 +1092,7 @@ impl Downloads {
         let next = sqlx::query_scalar!(
             r#"SELECT f.id AS "id!: Uuid" FROM downloads d JOIN download_files f ON f.id = d.file_id
                WHERE d.profile_id = ?1 AND d.state = 'queued' AND f.state = 'queued' AND f.turn_of IS NULL
+                   AND f.error IS NULL
                ORDER BY d.asked, d.id LIMIT 1"#,
             profile
         )

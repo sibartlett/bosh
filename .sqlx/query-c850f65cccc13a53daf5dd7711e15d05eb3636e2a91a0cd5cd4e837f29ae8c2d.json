@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT 1 AS \"x!: i64\" FROM download_files WHERE turn_of = ?1 AND state IN ('queued', 'converting')\n               LIMIT 1",
+  "query": "SELECT 1 AS \"x!: i64\" FROM download_files\n               WHERE turn_of = ?1 AND state IN ('queued', 'converting') AND error IS NULL LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "319076b1dec8866630cd26f6277a86d60709663f78eade734d3b3bb1e5f11a45"
+  "hash": "c850f65cccc13a53daf5dd7711e15d05eb3636e2a91a0cd5cd4e837f29ae8c2d"
 }

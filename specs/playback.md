@@ -1627,7 +1627,8 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   `waiting` for its device after
   its file went before it was collected (made again when the device
   next checks in), or `failed` with why (`conversion`; `gave_up`, its
-  conversion tried again for about 3 days, the transcoder away, say;
+  conversion tried again for about 3 days, the transcoder away or the copy's
+  file unreadable, say;
   `no_room`, a file the data folder's disk can't hold; `copy_gone`;
   `not_allowed`; `device`, its device couldn't collect it or lost it).
   It records when it was asked, ready,
@@ -1717,6 +1718,14 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   hashing each 8 MiB chunk as it comes. Taking it doesn't give way, as
   the conversion is done; one the server's stop cuts short is made again
   after it.
+- **A copy that can't be read to its end** (its drive gone, its share
+  dropped, a bad sector): nothing cut short is kept or offered. The text
+  subtitles are read out before the film is converted, so one whose
+  subtitles a read error cuts short isn't converted for nothing. The
+  download is `queued` again, and tried again as any job that fails is, up to
+  `gave_up`; the person's next goes on meanwhile. A file that is read but ends
+  early, or that the transcoder can't convert, fails at once (`conversion`). A
+  subtitle track that can't be made for another reason is left out.
 - **Collecting**: a device checks in
   (`GET /api/v1/devices/{id}/downloads`) and is told, for each of its
   downloads, to collect it, wait, keep it (until when), remove it, or
