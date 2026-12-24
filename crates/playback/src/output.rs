@@ -7,8 +7,8 @@ use transcoder_api::{
 
 pub use transcoder_api::SegmentFormat;
 
-/// What a stream sends: the job of the part it starts in, which the
-/// others are made alike to.
+/// What a stream sends: the job of the file it plays, or of one part of
+/// several it joins.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamOut {
     /// `None`: the stream has no video.

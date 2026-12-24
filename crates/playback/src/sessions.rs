@@ -441,6 +441,8 @@ struct SessionPart {
     /// The text tracks it sends beside the stream when asked, shown or
     /// not (playback.md#subtitles).
     texts: Vec<PartText>,
+    /// What its stream sends, joined with the others'.
+    output: Option<StreamOut>,
 }
 
 /// A text track a part sends beside the stream when asked.
@@ -670,7 +672,8 @@ pub struct Played {
     /// WebVTT when asked ([`Playback::track_subtitles_on`]), shown or not,
     /// by stream index.
     pub beside: Vec<i64>,
-    /// What the stream sends; `None` played as it is.
+    /// What the stream sends, of several parts joined the one it starts
+    /// in; `None` played as it is.
     pub output: Option<StreamOut>,
     /// Up next's count, when the session picked up the queue its device
     /// left earlier: said once ("Your queue from earlier is still here").
@@ -708,6 +711,10 @@ pub struct PlayedPart {
     pub start_ms: i64,
     /// How long it is; `None` when not known.
     pub duration_ms: Option<i64>,
+    /// What the stream sends in this part, of several it joins: the parts
+    /// are made alike, but each in its own size and bitrate, and one may
+    /// have fallen back to converting. `None` otherwise.
+    pub output: Option<StreamOut>,
 }
 
 /// The subtitles a session shows.
@@ -2324,6 +2331,7 @@ impl Playback {
                 subtitle_file,
                 subtitle_track: track,
                 texts: part_texts,
+                output: None,
             });
         }
         let several = copy.parts.len() > 1;
@@ -2405,9 +2413,14 @@ impl Playback {
                 }
                 let made_parts: Vec<_> = made_parts.into_iter().flatten().collect();
                 // The part it starts in: what plays first.
-                let output = made_parts.get(first).map(|(created, request)| StreamOut::of(request, created));
+                let mut output = None;
                 for (index, (created, request)) in made_parts.into_iter().enumerate() {
                     let (media, _) = plans[index];
+                    let out = StreamOut::of(&request, &created);
+                    if index == first {
+                        output = Some(out.clone());
+                    }
+                    parts[index].output = several.then_some(out);
                     remade.push(Remake::of(request, &created));
                     let probed_length = media.and_then(|m| m.duration_ms).filter(|d| *d > 0);
                     lengths.push(Some(created.duration_ms).filter(|d| *d > 0).or(probed_length));
@@ -2638,6 +2651,7 @@ impl Playback {
                     },
                     start_ms: part.start,
                     duration_ms: part.length,
+                    output: part.output.clone(),
                 })
                 .collect(),
             start_ms: session.position,

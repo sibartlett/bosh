@@ -650,8 +650,19 @@
     justify-items: start;
     text-align: left;
   }
+  /* A long download state ("Waiting for iPhone") sends Delete to the next
+     line; one wider than the row is cut short, as on a film's page. */
   .lv-srow .lv-srow-acts {
     grid-column: 2;
+    flex-wrap: wrap;
+  }
+  .lv-srow-acts .dl-group,
+  .lv-srow-acts .dl-control {
+    max-width: 100%;
+  }
+  .lv-srow-acts .dl-control > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .lv-rmain {
     grid-template-columns: minmax(0, 1fr) 20px;

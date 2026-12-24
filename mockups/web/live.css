@@ -3372,8 +3372,18 @@ html.tv .lv-jump {
   text-underline-offset: 3px;
 }
 @media (max-width: 680px) {
+  /* A long download state ("Waiting for iPhone") sends Delete to the next
+     line; one wider than the row is cut short, as on a film's page. */
   .lv-srow .lv-srow-acts {
     grid-column: 2;
+    flex-wrap: wrap;
+  }
+  .lv-srow-acts .dl-control {
+    max-width: 100%;
+  }
+  .lv-srow-acts .dl-control > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 

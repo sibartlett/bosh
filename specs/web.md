@@ -1368,12 +1368,13 @@ reports what it sees and does what the server answers.
   load; what failed, asked for again with `HEAD` requests (5 s at most,
   and given up when the player closes), tells them apart: one that
   answers counts against the codec. For a file played as it is, that's
-  the file; for a stream that copies something and hasn't played or
-  been sought yet, what Safari loads of its first rendition, which
-  carries what's copied: its init section, its first segment and the
-  segment where it starts. Once a stream has played or been sought, the
-  segment that failed may be one read before, read ahead, or another
-  rendition's, so there it doesn't count.
+  the file; for a stream that sends a codec besides H.264 and AAC, copied
+  or converted, what Safari loaded of its first rendition: its init
+  section, its first segment, those from where it starts as far as it had
+  read, and the one after. That holds for a stream never sought that
+  hasn't played, or, in one size, has played less than 5 s (the picture
+  first, then the sound refused). Later the segment that failed may be one
+  let go since, or another rendition's, so there it doesn't count.
 - **A copy that can't play here**, with nothing to convert it (the server
   converts no video, or the profile isn't converted): the player says
   what the copy is and why, offers another copy that plays here as it
@@ -1711,7 +1712,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - Coming up's Don't record, Skip this one and Stop say so at its top
     with Undo: a one-off's rule is made again; a series' airing is put
     back (`POST /live/recordings/{id}/restore`), and a stopped one records
-    the rest. Undo waits a few seconds for a stop to finish.
+    the rest. Undo waits a few seconds for a stop to finish, and says so
+    when what it put back will be missed.
   - The recordings folder's field is empty while the folder is the
     default (`recordings_folder_set`), so saving it unchanged keeps the
     default rather than pinning its path.

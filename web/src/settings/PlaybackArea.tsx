@@ -106,13 +106,14 @@ function PlaybackForm({ view }: { view: View }) {
             </dd>
             <dt className="text-ink-soft">{t("playback.cores")}</dt>
             <dd>{count(transcoder.cores)}</dd>
-            <dt className="text-ink-soft">{t("playback.version")}</dt>
-            <dd>
-              {transcoder.version}
-              {transcoder.ffmpeg && (
-                <span className="text-muted">{` · ${t("playback.ffmpeg", { version: transcoder.ffmpeg })}`}</span>
-              )}
-            </dd>
+            {/* FFmpeg's alone: the transcoder Bosh runs is always Bosh's own version. One on another computer
+                (specs/playback.md#the-transcoder, planned) says its own too. */}
+            {transcoder.ffmpeg && (
+              <>
+                <dt className="text-ink-soft">{t("playback.version")}</dt>
+                <dd>{t("playback.ffmpeg", { version: transcoder.ffmpeg })}</dd>
+              </>
+            )}
           </dl>
         ) : (
           <Notice tone="trouble" title={t("playback.down")}>
