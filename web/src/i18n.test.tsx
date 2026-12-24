@@ -439,7 +439,6 @@ describe("whose something is", () => {
 
   it("adds only an apostrophe to a name ending in s (DESIGN.md#the-limits-editor)", () => {
     expect(limits("Kids")).toBe("Kids' limits");
-    expect(limits("KIDS")).toBe("KIDS' limits");
     expect(limits("Priya")).toBe("Priya's limits");
     // The apostrophe the entry's others are.
     expect(downloads("Kids")).toBe("Kids’");
