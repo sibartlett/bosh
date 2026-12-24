@@ -1,0 +1,129 @@
+// What the tests of every form share (errors.test.tsx and
+// leaving.test.tsx): a server with what the forms ask for, whose answer
+// to a save can be held back and let go at the exact point.
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, vi } from "vitest";
+import { forgetLabelsOpened } from "../limits/Labels";
+import { limitsServer } from "../limits/testing";
+import { forgetSignInPage } from "../movingIn/SignIn";
+import { forgetShellShown } from "../shell/Shell";
+import { me, serve, type Handler, type Route } from "../testing";
+
+export type Answer = ReturnType<Handler>;
+
+export const ok = (body: unknown): Handler => {
+  return () => ({ status: 200, body });
+};
+export const refused = (fields: Record<string, string>): Answer => ({
+  status: 422,
+  body: { code: "invalid", message: Object.values(fields)[0], details: { fields } },
+});
+/** A refusal that's of no field. */
+export const broken: Answer = { status: 500, body: { code: "internal", message: "Something went wrong." } };
+
+const settings = {
+  name: "Home",
+  language: "en",
+  country: "GB",
+  time_zone: "Europe/London",
+  time_zone_set: false,
+  host_time_zone: "Europe/London",
+};
+const plexServer = { id: "m1", name: "DS920", owned: true, reachable: false };
+
+/** A server with what these forms ask for: what's given wins. */
+export function signedIn(routes: Record<string, Route> = {}) {
+  return serve({
+    ...limitsServer("none").routes,
+    "GET /api/v1/auth/setup": ok({ needed: false }),
+    "GET /api/v1/me": ok(me),
+    "GET /api/v1/libraries": ok({ items: [{ id: "l1", name: "Movies", kind: "movies" }] }),
+    "GET /api/v1/home": ok({ rows: [] }),
+    "GET /api/v1/server/settings": ok(settings),
+    "GET /api/v1/folders": ok({ path: "/media", parent: null, items: [], more: false }),
+    "GET /api/v1/integrations": ok({ items: [{ id: "smtp" }] }),
+    "GET /api/v1/connections": ok({ items: [] }),
+    "GET /api/v1/live/providers": ok({ items: [] }),
+    "GET /api/v1/live/guides": ok({ items: [] }),
+    "GET /api/v1/live/admin/groups": ok({ items: [] }),
+    "GET /api/v1/live/groups": ok({ items: [] }),
+    "GET /api/v1/live/discover": ok({ items: [] }),
+    "GET /api/v1/network/settings": ok({ casting: false, reachable: true, docker_bridge: false }),
+    "GET /api/v1/network/devices": ok([]),
+    "GET /api/v1/network/airplay-pairings": ok([]),
+    "GET /api/v1/network/proxies": ok({
+      set_by: null,
+      changes: true,
+      owner: "Sam",
+      proxies: [],
+      suggested: { address: "192.168.1.5", place: "home", gateway: false },
+      you: null,
+    }),
+    "GET /api/v1/network/address": ok({
+      way: "home",
+      name: null,
+      url: null,
+      local: "http://192.168.1.10:2674",
+      changes: true,
+      owner: "Sam",
+      set_by: null,
+    }),
+    "GET /api/v1/accounts": ok([]),
+    "GET /api/v1/invitations": ok([]),
+    "GET /api/v1/moving-in/plex": ok({ state: "none" }),
+    "GET /api/v1/moving-in/plex/sign-in": ok({ signed_in: false }),
+    "GET /api/v1/moving-in/plex/servers": ok([plexServer]),
+    ...routes,
+  });
+}
+
+/** Answers held back, each given at the exact point a test says. */
+export function held() {
+  const waiting: ((it: Answer) => void)[] = [];
+  let answered = 0;
+  const route: Route = () => new Promise<Answer>((resolve) => waiting.push(resolve));
+  /** Waits until one has been asked for, and one only. */
+  const sent = () => waitFor(() => expect(waiting).toHaveLength(1));
+  return {
+    route,
+    sent,
+    /** Answers it, and draws what comes of that. */
+    answer: async (it: Answer) => {
+      await sent();
+      answered += 1;
+      await act(async () => waiting.shift()!(it));
+    },
+    answered: () => answered,
+  };
+}
+
+export const focused = () => document.activeElement;
+/** What a screen reader says of the control with focus, besides its name. */
+export const describedAs = () =>
+  (focused()?.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent)
+    .join(" ");
+export const type = async (label: string | RegExp, text: string) => {
+  await userEvent.click(await screen.findByLabelText(label));
+  // At once: a key at a time would draw the whole page for each.
+  await userEvent.paste(text);
+};
+export const press = async (name: string | RegExp, form?: HTMLElement) =>
+  userEvent.click(await (form ? within(form) : screen).findByRole("button", { name }));
+
+/** Before each test. */
+export function openForms() {
+  vi.stubGlobal("scrollTo", vi.fn());
+  sessionStorage.clear();
+  forgetLabelsOpened();
+  forgetSignInPage();
+}
+
+/** After each test. */
+export function closeForms() {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+}

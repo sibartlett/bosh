@@ -72,11 +72,10 @@ export function LibrariesStep(props: StepProps) {
                   : list,
               );
               void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
-              setAnother(false);
               setAdded(said);
               say(said);
             }}
-            onCancel={some ? () => setAnother(false) : undefined}
+            onClose={some ? () => setAnother(false) : undefined}
           />
           {!some && (
             <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t border-line pt-4 text-sm text-muted">

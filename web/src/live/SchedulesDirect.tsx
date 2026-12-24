@@ -91,15 +91,20 @@ function SignIn({ sd }: { sd?: Connection }) {
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
       void client.invalidateQueries({ queryKey: liveKey });
-      say(t("sd.signedIn"));
-      navigate("/settings/live-tv/guides/sd/lineups");
     },
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const missing = !username.trim() || !password;
     setEmpty(missing);
-    if (!missing && !signIn.isPending) signIn.mutate();
+    if (missing || signIn.isPending) return;
+    signIn.mutate(undefined, {
+      // Not once the page has been left.
+      onSuccess: () => {
+        say(t("sd.signedIn"));
+        navigate("/settings/live-tv/guides/sd/lineups");
+      },
+    });
   };
   return (
     <form onSubmit={submit} noValidate className="flex max-w-[34rem] flex-col gap-5">

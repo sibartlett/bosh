@@ -100,22 +100,26 @@ export function AddProvider() {
           },
         }),
       ),
-    onSuccess: (answer) => {
+    onSuccess: () => {
       lookForLineup();
       void client.invalidateQueries({ queryKey: liveKey });
       void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
-      const p = answer.provider;
-      if (p.choosing || isLarge(p.channels, p.groups)) {
-        navigate(`/settings/live-tv/providers/${p.id}/choose`, { state: { added: true } });
-      } else {
-        navigate("/settings/live-tv", { state: { flash: t("add.added", { name: p.name }) } });
-      }
     },
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const body = settings();
-    if (body && !add.isPending) add.mutate(body);
+    if (!body || add.isPending) return;
+    add.mutate(body, {
+      // Not once the page has been left, or another kind chosen.
+      onSuccess: ({ provider: p }) => {
+        if (p.choosing || isLarge(p.channels, p.groups)) {
+          navigate(`/settings/live-tv/providers/${p.id}/choose`, { state: { added: true } });
+        } else {
+          navigate("/settings/live-tv", { state: { flash: t("add.added", { name: p.name }) } });
+        }
+      },
+    });
   };
   const runTest = () => {
     const body = settings();

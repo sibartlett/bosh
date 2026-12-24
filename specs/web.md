@@ -2179,6 +2179,11 @@ Connections, Other apps) and Upkeep (Backups, Logs). An area is added to
 Settings when it's built, not shown early: Sharing joins People, Servers
 This server, and Notifications Upkeep, with their phases.
 
+Leaving the mail server's form, Schedules Direct's sign-in, or adding a
+library or a Live TV source while it saves (Cancel, Back or another page)
+doesn't undo the save: what was saved is listed, and nobody is brought
+back or told, except that setup says which library it added.
+
 A confirmed administrator starts ntfy or Discord from **Connections**.
 In **Connections → Mail server**, an administrator can test and save
 one outgoing server, check it again, replace it or confirm disconnection.
