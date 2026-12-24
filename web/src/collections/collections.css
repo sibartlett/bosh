@@ -1027,6 +1027,7 @@
 }
 .pick-list {
   display: grid;
+  flex-shrink: 1;
   max-height: min(50vh, 360px);
   overflow: auto;
 }

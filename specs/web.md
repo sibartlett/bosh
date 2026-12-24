@@ -2681,8 +2681,8 @@ confirmed web-client session:
   Take away), focus moves to the control nearest it, with a keyboard too.
   A menu opened by its trigger (How it plays, More) is brought into sight
   whole, below the top bar and clear of search, no taller than the room
-  there; its choices scroll within it, and moving focus among them
-  doesn't scroll the page. It moves clear of the server bar if that comes
+  there; its choices keep their height and scroll within it, and moving
+  focus among them doesn't scroll the page. It moves clear of the server bar if that comes
   down while it's open. A page that ends above the menu's end is longer
   until the menu closes.
   Dismissing a program returns focus to the guide cell that opened it.
