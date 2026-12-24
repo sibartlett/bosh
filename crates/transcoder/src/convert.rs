@@ -174,7 +174,7 @@ impl Conversions {
                 Err(err) => {
                     tracing::warn!(conversion = %s.id, "conversion failed: {err:#}");
                     s.state = ConversionState::Failed;
-                    s.unread = Unread::is_behind(&err);
+                    s.unread = err.is::<Unread>();
                     s.error = Some(format!("{err:#}"));
                 }
             });
@@ -596,15 +596,14 @@ async fn read_progress(
     tail: Arc<Mutex<VecDeque<String>>>,
     conversion: Arc<Conversion>,
 ) -> Option<Unread> {
-    let mut stderr = BufReader::new(stderr);
-    let (mut line, mut unread) = (Vec::new(), None);
+    let mut lines = BufReader::new(stderr).split(b'\n');
+    let mut unread = None;
     loop {
-        line.clear();
-        match stderr.read_until(b'\n', &mut line).await {
-            Ok(0) => return unread,
-            Ok(_) => {}
+        let line = match lines.next_segment().await {
+            Ok(Some(line)) => line,
+            Ok(None) => return unread,
             Err(_) => return unread.or_else(|| Unread::cut_short(None)),
-        }
+        };
         // A title in the file may be in any encoding.
         let line = String::from_utf8_lossy(&line);
         if let Some((key, value)) = line.split_once('=') {
@@ -621,9 +620,7 @@ async fn read_progress(
             }
         }
         let line = line.trim();
-        if unread.is_none() {
-            unread = Unread::cut_short(Some(line));
-        }
+        unread = unread.or_else(|| Unread::cut_short(Some(line)));
         if !line.is_empty() {
             let mut tail = tail.lock();
             if tail.len() == TAIL_LINES {
@@ -769,9 +766,7 @@ mod tests {
     /// own text, and the index ahead of the media, as QuickTime wants them.
     #[tokio::test]
     async fn an_mp4_conversion_is_one_quicktime_plays() {
-        use transcoder_api::{
-            AudioCodec, AudioMode, AudioRequest, Capabilities, EncoderInfo, HwAccel, Limits, VideoCodec, VideoRequest,
-        };
+        use transcoder_api::{AudioCodec, AudioMode, AudioRequest, Capabilities, Limits, VideoRequest};
         if !crate::testing::has_encoder("libx265") {
             return;
         }
@@ -798,16 +793,7 @@ mod tests {
             caps: Capabilities {
                 ffmpeg_available: true,
                 ffprobe_available: true,
-                encoders: vec![EncoderInfo {
-                    name: "libx264".into(),
-                    codec: VideoCodec::H264,
-                    hardware: false,
-                    accel: HwAccel::None,
-                    main10: false,
-                    low_power: false,
-                    max_sizes: Vec::new(),
-                    reorder_frames: None,
-                }],
+                encoders: vec![libx264()],
                 ..Default::default()
             },
             segment_times_relative: true,
@@ -875,9 +861,7 @@ mod tests {
     /// video copied and its sound made AAC stereo, into Matroska.
     #[tokio::test]
     async fn a_conversion_makes_a_file_of_the_streams_asked_for() {
-        use transcoder_api::{
-            AudioCodec, AudioMode, AudioRequest, Capabilities, EncoderInfo, HwAccel, Limits, VideoCodec, VideoRequest,
-        };
+        use transcoder_api::{AudioCodec, AudioMode, AudioRequest, Capabilities, Limits, VideoRequest};
         if !crate::testing::has_encoder("libx264") {
             return;
         }
@@ -908,16 +892,7 @@ mod tests {
             caps: Capabilities {
                 ffmpeg_available: true,
                 ffprobe_available: true,
-                encoders: vec![EncoderInfo {
-                    name: "libx264".into(),
-                    codec: VideoCodec::H264,
-                    hardware: false,
-                    accel: HwAccel::None,
-                    main10: false,
-                    low_power: false,
-                    max_sizes: Vec::new(),
-                    reorder_frames: None,
-                }],
+                encoders: vec![libx264()],
                 ..Default::default()
             },
             segment_times_relative: true,
@@ -1016,12 +991,25 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "h264,90");
     }
 
+    fn libx264() -> transcoder_api::EncoderInfo {
+        transcoder_api::EncoderInfo {
+            name: "libx264".into(),
+            codec: transcoder_api::VideoCodec::H264,
+            hardware: false,
+            accel: transcoder_api::HwAccel::None,
+            main10: false,
+            low_power: false,
+            max_sizes: Vec::new(),
+            reorder_frames: None,
+        }
+    }
+
     /// A conversion whose input a read error cut short is no file, however near
     /// its end, and says it is worth asking for again; one of a film that is
     /// damaged, or ends early, isn't.
     #[tokio::test]
     async fn a_conversion_cut_short_by_a_read_error_keeps_nothing_and_says_so() {
-        use transcoder_api::{Capabilities, EncoderInfo, HwAccel, Limits, VideoCodec};
+        use transcoder_api::{Capabilities, Limits};
         const DEMUXING: &str = "[in#0/matroska,webm @ 0x5580] Error during demuxing: ";
         let dir = crate::testing::tempdir();
         let [log, fails] = ["log", "fails"].map(|name| dir.path().join(name));
@@ -1042,20 +1030,7 @@ mod tests {
         let ff = Arc::new(Ffmpeg {
             ffmpeg,
             ffprobe: dir.path().join("no-ffprobe"),
-            caps: Capabilities {
-                ffmpeg_available: true,
-                encoders: vec![EncoderInfo {
-                    name: "libx264".into(),
-                    codec: VideoCodec::H264,
-                    hardware: false,
-                    accel: HwAccel::None,
-                    main10: false,
-                    low_power: false,
-                    max_sizes: Vec::new(),
-                    reorder_frames: None,
-                }],
-                ..Default::default()
-            },
+            caps: Capabilities { ffmpeg_available: true, encoders: vec![libx264()], ..Default::default() },
             segment_times_relative: true,
         });
         let prober = Arc::new(Prober::new(ff.clone(), Arc::default(), 1));

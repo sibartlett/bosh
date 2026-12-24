@@ -1182,11 +1182,6 @@ impl Unread {
             None => Some(Self("ffmpeg's log couldn't be read to its end".into())),
         }
     }
-
-    /// Whether `err` comes of a file that can't be read, not of the file.
-    pub fn is_behind(err: &anyhow::Error) -> bool {
-        err.chain().any(|cause| cause.is::<Self>())
-    }
 }
 
 impl std::fmt::Display for Unread {

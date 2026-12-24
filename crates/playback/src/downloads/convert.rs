@@ -142,7 +142,7 @@ impl Downloads {
                 self.failed(file, why, None).await.map_err(retry)?;
                 return Ok(Done::Finished);
             }
-            Err(Unmade::Later(why)) => return Err(JobError::retry(why)),
+            Err(Unmade::Later(why)) => return Err(self.unread(file, why).await),
         };
         // Below the data folder's disk-space warning, kept files go, oldest
         // kept first, then new conversions wait (ops.md#disk-space); past the
@@ -192,7 +192,7 @@ impl Downloads {
         // can't be read to its end would be for nothing.
         let subtitles = match self.read_out_subtitles(&transcoder, file, &input, &media).await {
             Ok(subtitles) => subtitles,
-            Err(err) => return Err(self.unread(file, &err.to_string()).await),
+            Err(err) => return Err(self.unread(file, err).await),
         };
         if job.should_stop() || self.streams_need_it() {
             return Ok(Done::GaveWay(GIVE_WAY));
@@ -204,7 +204,7 @@ impl Downloads {
                 self.failed(file, why::CONVERSION, Some(&err.to_string())).await.map_err(retry)?;
                 return Ok(Done::Finished);
             }
-            Err(err) if err.may_pass() => return Err(self.unread(file, &err.to_string()).await),
+            Err(err) if err.may_pass() => return Err(self.unread(file, err).await),
             Err(err) => return Err(JobError::retry(err.to_string())),
         };
         let id = status.id;
@@ -324,7 +324,7 @@ impl Downloads {
                 ConversionState::Failed => {
                     let message = status.error.unwrap_or_default();
                     if status.unread {
-                        return Err(self.unread(file, &message).await);
+                        return Err(self.unread(file, message).await);
                     }
                     self.failed(file, why::CONVERSION, Some(&message)).await.map_err(retry)?;
                     return Ok(Some(Done::Finished));
@@ -632,29 +632,10 @@ impl Downloads {
 
     /// The conversion gave way, or must start again: it's queued.
     async fn queued_again(&self, file: Uuid) -> Result<(), db::DbError> {
-        self.back_in_the_queue(file, None).await
-    }
-
-    /// The copy's file couldn't be read, or not to its end, `why`: the job is
-    /// tried again as often as any that fails, and its person's other downloads
-    /// go on meanwhile (queue_next), as a bad spot on a disk may be there for
-    /// good.
-    async fn unread(&self, file: Uuid, why: &str) -> JobError {
-        if let Err(err) = self.back_in_the_queue(file, Some(super::UNREAD)).await {
-            tracing::warn!(%file, "a converted download that stopped can't be queued again: {err}");
-        }
-        JobError::retry(format!("the copy's file can't be read: {why}"))
-    }
-
-    /// `file` is queued, with the `error` that has it wait to be tried again.
-    async fn back_in_the_queue(&self, file: Uuid, error: Option<&str>) -> Result<(), db::DbError> {
         let mut tx = self.db().write().await?;
         sqlx::query!(
-            "UPDATE download_files SET state = 'queued', progress = 0, started = NULL, started_progress = NULL,
-                 error = IFNULL(?2, error)
-             WHERE id = ?1 AND state IN ('queued', 'converting')",
-            file,
-            error
+            "UPDATE download_files SET state = 'queued', progress = 0, started = NULL, started_progress = NULL WHERE id = ?1 AND state = 'converting'",
+            file
         )
         .execute(&mut *tx)
         .await?;
@@ -662,6 +643,24 @@ impl Downloads {
         tx.commit().await?;
         self.tell(moved);
         Ok(())
+    }
+
+    /// The copy's file can't be read now, or not to its end, `why`: tried again
+    /// as often as any that fails. Its person's other downloads go on meanwhile
+    /// (queue_next): a bad spot on a disk may be there for good.
+    async fn unread(&self, file: Uuid, why: impl std::fmt::Display) -> JobError {
+        let marked = async {
+            let mut tx = self.db().write().await?;
+            sqlx::query!("UPDATE download_files SET error = ?2 WHERE id = ?1", file, super::UNREAD)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            Ok::<_, db::DbError>(())
+        };
+        if let Err(err) = marked.await {
+            tracing::warn!(%file, "a converted download that can't be read holds up its person's others: {err}");
+        }
+        JobError::retry(format!("the copy's file can't be read: {why}"))
     }
 
     /// Records what the copy's file is as its conversion starts, so a
@@ -810,12 +809,10 @@ impl ReadOut {
         if let Some(folder) = part.parent() {
             tokio::fs::create_dir_all(folder).await?;
         }
-        // Known before it is written: one written in part goes as well.
-        self.0.push((track, path));
         let written = tokio::fs::write(&part, text).await;
-        if written.is_err() {
-            self.0.pop();
-            let _ = tokio::fs::remove_file(&part).await;
+        match written {
+            Ok(()) => self.0.push((track, path)),
+            Err(_) => drop(tokio::fs::remove_file(&part).await),
         }
         written
     }

@@ -2083,16 +2083,15 @@ async fn a_download_cut_short_at_every_try_fails_in_the_end() {
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
     *s.fake.wrong.lock().unwrap() = vec![Wrong::SubtitlesCut; 2];
     let download = s.ask_size("720p").await;
-    let mut tries = 0;
+    let mut failed = false;
     for _ in 0..2_000 {
-        tries =
-            sqlx::query_scalar("SELECT attempts FROM jobs WHERE running = 0").fetch_one(s.db.read()).await.unwrap_or(0);
-        if tries > 0 {
+        failed = s.jobs.list(1).await.unwrap().first().is_some_and(|job| job.attempts == 1 && !job.running);
+        if failed {
             break;
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    assert_eq!(tries, 1);
+    assert!(failed);
     // As if every try but the last had been.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE jobs SET attempts = ?1, again = 0").bind(jobs::ATTEMPTS - 1).execute(&mut *tx).await.unwrap();

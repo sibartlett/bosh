@@ -837,8 +837,7 @@ impl Encoder {
     fn override_codes(&mut self, out: &mut Vec<u8>, text: &[u8]) -> bool {
         let at = |i: usize| text.get(i).copied().unwrap_or(0);
         let (mut drawing, mut drew) = (false, false);
-        // Up to where no brace has a code after it: looked for once.
-        let mut no_codes_to = 0;
+        let last_closed = if self.draws { text.iter().rposition(|&byte| byte == b'}').unwrap_or(0) } else { 0 };
         let mut i = 0;
         while i < text.len() {
             if text[i] == b'\\' && matches!(at(i + 1), b'n' | b'N') {
@@ -846,11 +845,18 @@ impl Encoder {
                     out.push(b'\n');
                 }
                 i += 2;
-            } else if text[i] == b'{'
-                && let Some(first) = first_code(text, i, self.draws, &mut no_codes_to)
-            {
-                let after_words = first > i + 1;
-                i = first;
+            } else if text[i] == b'{' {
+                // To the first code, past what a tag that is closed has before it.
+                let before = &text[i + 1..];
+                let words = if i < last_closed { span_until(before, b"\\}") } else { 0 };
+                if at(i + 1 + words) != b'\\' {
+                    if !drawing {
+                        out.extend_from_slice(&text[i..=i + words]);
+                    }
+                    i += 1 + words;
+                    continue;
+                }
+                i += 1 + words;
                 while at(i) == b'\\' {
                     let code = at(i + 1);
                     let len = if b"bisu".contains(&code) && matches!(at(i + 2), b'0' | b'1' | b'\\' | b'}') {
@@ -883,7 +889,7 @@ impl Encoder {
                         code.len() + 2
                     };
                     i += len - 1;
-                    if after_words {
+                    if words > 0 {
                         i += span_until(&text[i.min(text.len())..], b"\\}");
                     }
                 }
@@ -903,25 +909,6 @@ impl Encoder {
         self.close(out, None);
         drew
     }
-}
-
-/// Where the first code of the tag that the brace at `open` starts is, if it is
-/// one's: right after the brace, or in a script (`draws`) anywhere before the
-/// brace that closes it. `no_codes_to` is up to where that was looked for in vain.
-fn first_code(text: &[u8], open: usize, draws: bool, no_codes_to: &mut usize) -> Option<usize> {
-    if text.get(open + 1) == Some(&b'\\') {
-        return Some(open + 1);
-    }
-    if !draws || open < *no_codes_to {
-        return None;
-    }
-    let after = &text[open..];
-    let closed = after.iter().position(|&byte| byte == b'}');
-    let code = after[..closed.unwrap_or(0)].iter().position(|&byte| byte == b'\\');
-    if code.is_none() {
-        *no_codes_to = closed.map_or(text.len(), |closed| open + closed);
-    }
-    code.map(|code| open + code)
 }
 
 /// Whether what follows an ASS code is drawn, where the code (without its

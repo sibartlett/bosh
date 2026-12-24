@@ -563,8 +563,8 @@ minute if the file couldn't be read. One that a read error
   through the Cues that fails past the blocks around the player answers
   with those while FFmpeg copies the track, until FFmpeg's copy comes past
   them; then with that copy. Where a read error cuts that copy short before
-  there, players around there keep those blocks, while the file is read again
-  too, and players elsewhere have the copy. Requests at seeks are still answered with the
+  there, players keep the blocks around them, those at the latest seek too,
+  while the file is read again as well. Players elsewhere have the copy. Requests at seeks are still answered with the
   blocks there, read through the Cues: those gave the blocks around the
   player.
 - Whole tracks are cached in `subtitles/`.
