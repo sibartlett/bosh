@@ -361,7 +361,8 @@ function ElsewhereRow({ target }: { target: Target }) {
   const line = playingLine(target);
   if (!line) return null;
   return (
-    <div className="flex min-h-[54px] items-center gap-1.5 px-2 pl-[54px]">
+    // Indented to the rows' names: past `row`'s padding, its icon and its gap.
+    <div className="flex min-h-[54px] items-center gap-1.5 pr-2 pl-[calc(34px+--spacing(5))]">
       <p className="min-w-0 flex-1 text-base">
         <span className="block truncate">{t("devices.anotherTab")}</span>
         <small className="block truncate text-xs text-muted">{line}</small>
