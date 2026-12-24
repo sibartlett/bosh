@@ -24,6 +24,11 @@ html.tv {
   }
 }
 
+/* A title's page starts close under the top bar, as the client's does. */
+html.tv main.title {
+  padding-top: 17px;
+}
+
 /* Controller events don't always trigger :focus-visible after a click. */
 html:is(.tv, .pad) :where(a, button, input, select, textarea, summary, [tabindex]):focus:not(:where(main, h1)) {
   outline: 4px solid var(--color-focus);
@@ -33,12 +38,12 @@ html:is(.tv, .pad) :where(a, button, input, select, textarea, summary, [tabindex
 html:is(.tv, .pad)
   :is(
     .rail a,
+    .settings-nav a,
     .section-links a,
     .lf-dir,
     .lg-row,
     .lv-cell,
     .lv-chan-link,
-    .settings-nav a,
     .lv-pg-row,
     .flyout :is(a, button, [aria-current])
   ):focus {
