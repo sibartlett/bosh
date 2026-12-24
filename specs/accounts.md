@@ -1161,9 +1161,10 @@ step covers everyone:
   - They're read before the server answers its first request. If they can't
     be, no request counts as home until they can, tried again each minute,
     and the log says so, without an address.
-  - Each minute those over 30 days old are cleared. A time ahead of the
-    clock (since set back) counts as now, and becomes now once the clock has
-    stood behind it for an hour, so it ends too.
+  - Each minute those over 30 days old are cleared, and a time ahead of the
+    clock (since set back), which counts as now, becomes now, so it ends
+    too. Neither until the clock has run evenly for an hour, as it may be
+    wrong until it's set.
   - They belong to the network the server is on, so they're
     [not in a backup](ops.md#backups): a restored server learns them again.
 

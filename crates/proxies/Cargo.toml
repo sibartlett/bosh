@@ -13,7 +13,7 @@ context.workspace = true
 db.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["rt", "sync"] }
 tracing.workspace = true
 uuid.workspace = true
 
@@ -21,7 +21,7 @@ uuid.workspace = true
 context = { workspace = true, features = ["test-util"] }
 db = { workspace = true, features = ["test-util"] }
 tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 
 [lints]

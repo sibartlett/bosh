@@ -495,13 +495,18 @@ impl Proxies {
     /// Should they not be read, [`Proxies::hides_client`] is so of everyone
     /// until they are, which [`Proxies::keep_https`] tries again.
     pub async fn remember_https(&self, db: Db) -> Result<(), StoreError> {
-        self.0.https.remember(db, self.0.context.now_ms()).await
+        self.0.https.remember(db).await
     }
 
     /// Clears the addresses pages on HTTPS came from too long ago, and
     /// writes what's changed. Called each minute as well, so one that
-    /// couldn't be written or read is tried again.
+    /// couldn't be written is tried again, as are those that couldn't be
+    /// read.
     pub async fn keep_https(&self) {
+        // Said as the server started.
+        if self.0.https.read().await.is_err() {
+            return;
+        }
         match self.0.https.keep(self.0.context.now_ms()).await {
             Ok(()) => self.0.unkept.store(false, Ordering::Relaxed),
             // Said once, not each minute.
@@ -1318,9 +1323,9 @@ mod tests {
         proxies.note_https(ip("::ffff:192.168.1.2"));
         assert!(proxies.hides_client(&there) && proxies.hides_client(&through));
         assert!(!proxies.hides_client(&of("192.168.1.5", "", &[])), "another device");
-        clock.advance(NOTICED_FOR);
+        run(&clock, &proxies, NOTICED_FOR).await;
         assert!(proxies.hides_client(&there) && !proxies.hides_client(&through));
-        clock.advance(https::KEPT_FOR);
+        run(&clock, &proxies, https::KEPT_FOR).await;
         assert!(!proxies.hides_client(&there));
     }
 
@@ -1343,6 +1348,17 @@ mod tests {
 
     const HOUR: i64 = 3_600_000;
 
+    /// The server running for `time`.
+    async fn run(clock: &ManualClock, proxies: &Proxies, time: Duration) {
+        let (mut left, step) = (time, Duration::from_secs(1800));
+        proxies.keep_https().await;
+        while !left.is_zero() {
+            clock.advance(left.min(step));
+            left = left.saturating_sub(step);
+            proxies.keep_https().await;
+        }
+    }
+
     #[tokio::test]
     async fn where_https_pages_came_from_is_known_after_a_restart() {
         let dir = tempfile::tempdir().unwrap();
@@ -1364,12 +1380,11 @@ mod tests {
         clock.advance(NOTICED_FOR);
         let proxies = started(&clock, &db).await;
         assert!(proxies.hides_client(&there[0]) && !proxies.hides_client(&through), "the times go on");
-        // Too old to count, it's cleared as the others are looked over.
-        clock.advance(https::KEPT_FOR - NOTICED_FOR - Duration::from_millis(1));
-        proxies.keep_https().await;
+        // Too old to count, they're cleared.
+        run(&clock, &proxies, https::KEPT_FOR - NOTICED_FOR - Duration::from_millis(1)).await;
+        assert!(proxies.hides_client(&there[0]));
         assert_eq!(times(&db).await.len(), 3);
-        clock.advance(Duration::from_millis(1));
-        proxies.keep_https().await;
+        run(&clock, &proxies, Duration::from_millis(1)).await;
         assert!(times(&db).await.is_empty() && !proxies.hides_client(&there[0]));
     }
 
@@ -1394,11 +1409,6 @@ mod tests {
         assert!(!proxies.0.https.note(ip("192.168.1.3"), HOUR), "already asked for");
         proxies.keep_https().await;
         assert_eq!(times(&db).await, [row("192.168.1.2", HOUR), row("192.168.1.3", HOUR)]);
-        // Set back, the clock moves it too.
-        clock.set(std::time::UNIX_EPOCH);
-        assert!(note());
-        proxies.keep_https().await;
-        assert_eq!(times(&db).await[0], row("192.168.1.2", 0));
     }
 
     #[tokio::test]
@@ -1437,36 +1447,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_time_ahead_of_the_clock_counts_and_ends_like_any_other() {
+    async fn a_clock_that_is_wrong_for_a_while_loses_no_address() {
         let dir = tempfile::tempdir().unwrap();
         let db = db::migrated(&dir.path().join("bosh.db")).await;
-        let year = Duration::from_secs(365 * 24 * 3600);
-        let clock = Arc::new(ManualClock::new(std::time::UNIX_EPOCH + year));
-        let there = client("192.168.1.2", "", &[]);
+        let (start, year) = (std::time::UNIX_EPOCH, Duration::from_secs(365 * 24 * 3600));
+        let clock = Arc::new(ManualClock::new(start + year));
+        let (peer, there) = (ip("192.168.1.2"), client("192.168.1.2", "", &[]));
         let proxies = started(&clock, &db).await;
-        proxies.note_https(ip("192.168.1.2"));
+        proxies.note_https(peer);
         proxies.keep_https().await;
-        let (at_year, minute) = (context::ms(year), Duration::from_secs(60));
 
-        // A computer that starts without the time, then learns it.
-        clock.set(std::time::UNIX_EPOCH);
+        // A computer that starts without the time, and a page that comes
+        // before it's learned.
+        clock.set(start);
         let proxies = started(&clock, &db).await;
+        assert!(proxies.hides_client(&there), "a time ahead counts as now");
+        proxies.note_https(peer);
+        proxies.keep_https().await;
+        clock.set(start + year);
+        proxies.keep_https().await;
         assert!(proxies.hides_client(&there));
-        clock.advance(Duration::from_secs(3600) - minute);
-        proxies.keep_https().await;
-        clock.set(std::time::UNIX_EPOCH + year + minute);
+        // One ahead for some minutes.
+        clock.set(start + 2 * year);
+        run(&clock, &proxies, Duration::from_secs(600)).await;
+        clock.set(start + year);
         proxies.keep_https().await;
         assert!(proxies.hides_client(&there));
-        assert_eq!(times(&db).await, [row("192.168.1.2", at_year)]);
-
-        // One whose clock was wrong, and has been right for an hour.
-        clock.set(std::time::UNIX_EPOCH);
-        proxies.keep_https().await;
-        clock.advance(Duration::from_secs(3600));
-        proxies.keep_https().await;
+        assert_eq!(times(&db).await, [row("192.168.1.2", context::ms(year))]);
+        // Set back for good, it ends like any other.
+        clock.set(start);
+        run(&clock, &proxies, Duration::from_secs(3600)).await;
         assert_eq!(times(&db).await, [row("192.168.1.2", HOUR)]);
-        clock.advance(https::KEPT_FOR);
-        assert!(!proxies.hides_client(&there));
+        run(&clock, &proxies, https::KEPT_FOR).await;
+        assert!(times(&db).await.is_empty() && !proxies.hides_client(&there));
     }
 
     #[tokio::test]
