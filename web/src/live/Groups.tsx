@@ -629,7 +629,7 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
         {t("groups.largeLine", { shown: count(sum(shownGroups)), all: count(sum(groups)) })}{" "}
         <Link
           to={`/settings/live-tv/providers/${provider.id}/choose`}
-          className="font-semibold text-primary-strong underline"
+          className="tap-line font-semibold text-primary-strong underline"
         >
           {t("groups.chooseByRegion")}
         </Link>
@@ -656,7 +656,7 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
                     change.mutate({ id: g.id, change: { start_here: false } });
                     setFocusStart(true);
                   }}
-                  className="grid size-8 cursor-pointer place-items-center rounded-full hover:bg-tint-soft pointer-coarse:size-11"
+                  className="tap-room grid size-8 cursor-pointer place-items-center rounded-full hover:bg-tint-soft pointer-coarse:size-11"
                 >
                   <Icon name="close" className="size-4" />
                 </button>

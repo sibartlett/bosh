@@ -3,7 +3,7 @@
 // Everything or Failed filter it; with one kind chosen, its last week's
 // numbers sit above the rows, and for seek previews the last 7 nights.
 // A night's seek previews are one row; failures never fold.
-import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { skipToken, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
@@ -411,8 +411,6 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
           kind="secondary"
           className="hist-more"
           busy={loadingEarlier && t("tasks.history.loading")}
-          // Not disabled, which would let focus go.
-          aria-disabled={loadingEarlier || undefined}
           onClick={earlier}
         >
           {t("tasks.history.earlier")}
@@ -572,6 +570,10 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
   );
 }
 
+/** The runs' files asked to be tried again, kept while the page is open. */
+const askedKey = ["tasks-asked"];
+const none: ReadonlySet<string> = new Set();
+
 /** How many of a night's videos Which shows; the rest are counted. */
 const VIDEOS_SHOWN = 10;
 
@@ -615,19 +617,35 @@ function ItemsList({
             .at(-1),
       })),
   });
+  // Once asked for, a file isn't offered again, the list closed and opened included: one done
+  // since stays as it failed, never marked as tried. One that's gone (no path) isn't offered at all.
+  const { data: asked = none } = useQuery<ReadonlySet<string>>({
+    queryKey: askedKey,
+    queryFn: skipToken,
+    gcTime: Infinity,
+  });
+  const toTry = answers.flatMap(({ data }) => {
+    if (!data?.retries) return [];
+    const items = data.items
+      .filter((i) => i.error && !i.retried && i.path !== null)
+      .map((i) => `${data.run.id} ${i.item}`)
+      .filter((i) => !asked.has(i));
+    return items.length > 0 ? [{ run: data.run.id, items }] : [];
+  });
   const retry = useMutation({
-    mutationFn: async () => {
-      const asked = answers.filter((a) => a.data?.retries && a.data.items.some((i) => i.error && !i.retried));
+    mutationFn: async (runs: typeof toTry) => {
       const counts = await Promise.all(
-        asked.map((a) =>
-          call(api.POST("/api/v1/jobs/runs/{id}/retry", { params: { path: { id: a.data!.run.id } } })).then(
-            (r) => r.retried,
-          ),
+        runs.map(({ run }) =>
+          call(api.POST("/api/v1/jobs/runs/{id}/retry", { params: { path: { id: run } } })).then((r) => r.retried),
         ),
       );
       return counts.reduce((n, c) => n + c, 0);
     },
-    onSuccess: (n) => {
+    onSuccess: (n, runs) => {
+      client.setQueryData<ReadonlySet<string>>(
+        askedKey,
+        (was = none) => new Set([...was, ...runs.flatMap((r) => r.items)]),
+      );
       // Done since, or gone: nothing was left to try.
       say(n ? t("tasks.history.tryingItemsSaid", { count: n, shown: count(n) }) : t("tasks.history.nothingToTry"));
       // The button goes.
@@ -646,7 +664,6 @@ function ItemsList({
   // Failures never fold; the videos made show the first few.
   const items = failures ? listed : listed.slice(0, VIDEOS_SHOWN);
   const more = Math.max(0, done - items.length);
-  const canRetry = failures && answers.some((a) => a.data?.retries && a.data.items.some((i) => i.error && !i.retried));
   return (
     <>
       <ul className="tk-items">
@@ -664,18 +681,14 @@ function ItemsList({
           <li className="tk-items-more">{t("tasks.history.whichMore", { n: count(more) })}</li>
         )}
       </ul>
-      {canRetry && (
+      {failures && toTry.length > 0 && (
         <Button
           ref={again}
           kind="quiet"
           className="act-small tk-items-act"
           aria-label={t("tasks.history.tryThemAgainLabel", { what: runKindName(runs[0]!.kind) })}
           busy={retry.isPending && t("tasks.history.trying")}
-          // Not disabled, which would let focus go.
-          aria-disabled={retry.isPending || undefined}
-          onClick={() => {
-            if (!retry.isPending) retry.mutate();
-          }}
+          onClick={() => retry.mutate(toTry)}
         >
           {t("tasks.history.tryThemAgain")}
         </Button>
@@ -706,7 +719,7 @@ function useGivesWay(gone: boolean) {
   return { button, words, had, here };
 }
 
-/** A row's Try again: while it asks, it can't be pressed but keeps focus. */
+/** A row's Try again. */
 function TryAgain({
   place: { button, had },
   what,
@@ -732,11 +745,7 @@ function TryAgain({
       className="act-small"
       aria-label={t("tasks.history.tryAgainLabel", { what })}
       busy={busy && t("tasks.history.trying")}
-      // Not disabled, which would let focus go.
-      aria-disabled={busy || undefined}
-      onClick={() => {
-        if (!busy) onTry();
-      }}
+      onClick={onTry}
     >
       {t("tasks.history.tryAgain")}
     </Button>

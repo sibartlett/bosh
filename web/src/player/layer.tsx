@@ -360,7 +360,14 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
           onCard={() => navigate(`/live/watch/${watching.channel}`)}
           // Another channel, from the player: its address, in place of this one's.
           onSwitch={(channel, opened) => navigate(`/live/watch/${channel}${here()}`, { replace: true, state: opened })}
-          onCast={(target, session, opened) => moveTo(target, { ...opened, replaces: session ?? undefined })}
+          // Chosen in the cast menu, small over a page that may ask before it's left:
+          // staying, it plays on here, and so does what's played next.
+          onCast={(target, session, opened) =>
+            leaveThen(
+              () => moveTo(target, { ...opened, replaces: session ?? undefined }),
+              () => chooseTarget(null),
+            )
+          }
           onGuide={() => navigate("/live")}
         />
       </Suspense>

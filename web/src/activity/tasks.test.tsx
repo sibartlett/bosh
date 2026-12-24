@@ -296,6 +296,17 @@ test("moving in from Plex says its step, step N of M, with a bar and Open", asyn
   expect(within(move).queryByRole("button", { name: /past runs/ })).toBeNull();
 });
 
+test("a library of one video says so once its preview is made", async () => {
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [previews({ state: "done", waiting: null, files: 1, done: 1, to_go: 0 })] },
+    }),
+  });
+  start("/activity/tasks");
+  expect(within(await card("Seek previews")).getByText("The one video has them.")).toBeTruthy();
+});
+
 test("a run waiting to try again is scheduled, previews turned off are set aside, a lost Plex sign-in needs attention", async () => {
   signedIn({
     "GET /api/v1/jobs/kinds": () => ({
@@ -1613,12 +1624,19 @@ test("Past runs: Try them again keeps its place in the row, whether it goes or s
   let retried = false;
   const busy = held();
   const read = run("playback.probe", { id: "r", done: 40, failed: 2 });
-  const item = (id: string) => ({ item: id, title: id, path: `/m/${id}.mkv`, error: "ffprobe", retried, again: false });
+  const item = (id: string, retried = false) => ({
+    item: id,
+    title: id,
+    path: `/m/${id}.mkv`,
+    error: "ffprobe",
+    retried,
+    again: false,
+  });
   signedIn({
     "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [read] } }),
     "GET /api/v1/jobs/runs/r/items": () => ({
       status: 200,
-      body: { run: read, retries: true, items: [item("Heat"), item("Ronin")] },
+      body: { run: read, retries: true, items: [item("Heat", retried), item("Ronin")] },
     }),
     "POST /api/v1/jobs/runs/r/retry": async () => {
       await busy.pressed();
@@ -1639,6 +1657,26 @@ test("Past runs: Try them again keeps its place in the row, whether it goes or s
   await press();
   await waitFor(() => expect(screen.queryByRole("button", { name })).toBeNull());
   expect(document.activeElement).toBe(which);
+  expect(await screen.findByText("Heat: tried again")).toBeTruthy();
+  expect(screen.getByText(/^Ronin: the file couldn't be read/)).toBeTruthy();
+  // Nor once the list is opened again.
+  await userEvent.click(which);
+  await userEvent.click(which);
+  expect(await screen.findByText(/^Ronin: the file couldn't be read/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name })).toBeNull();
+});
+
+test("Past runs: a file gone since isn't offered to be tried again", async () => {
+  const read = run("playback.probe", { id: "gone", done: 40, failed: 1 });
+  const gone = { item: "f", title: null, path: null, error: "ffprobe", retried: false, again: false };
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [read] } }),
+    "GET /api/v1/jobs/runs/gone/items": () => ({ status: 200, body: { run: read, retries: true, items: [gone] } }),
+  });
+  start("/activity/tasks");
+  await userEvent.click(await screen.findByRole("button", { name: "Which" }));
+  expect(await screen.findByText(/the file couldn't be read/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Try the files that failed again/ })).toBeNull();
 });
 
 test("a row that moves group stays busy, keeps focus, and says what went wrong in its new place", async () => {
@@ -1660,10 +1698,9 @@ test("a row that moves group stays busy, keeps focus, and says what went wrong i
   answer = previews({ state: "making", waiting: null });
   await waitFor(async () => expect(groupOf(await card("Seek previews"))).toBe("Working"), { timeout: 8_000 });
   const after = await card("Seek previews");
-  const busy = within(after).getByRole("button", { name: "Seek previews: asking…" }) as HTMLButtonElement;
-  expect(busy.disabled).toBe(true);
-  // A busy button takes no focus: the row's name has it.
-  expect(document.activeElement?.textContent).toBe("Seek previews");
+  const busy = within(after).getByRole("button", { name: "Seek previews: asking…" });
+  expect(busy.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(busy);
   refuse();
   expect(await within(after).findByText("The transcoder isn't answering.")).toBeTruthy();
   expect(within(after).getByRole("button", { name: "Pause Seek previews" })).toBeTruthy();

@@ -573,7 +573,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   (`?refused#home`), then recent arrivals,
   **Because you watched** and **Coming soon** (RQ9, below), **My List**,
   and the rows administrators pin, Top Unwatched among them. Empty rows
-  are left out.
+  are left out. With no row left as every title is watched, it says "You've
+  watched everything here".
 - **Because you watched Primetime** (RQ9) is a shelf of the library's own
   poster cards, works here only, with no "All" link: it's a choice made
   for the person, not a list to open. **Coming soon** (RQ9) is a row of
@@ -1473,9 +1474,9 @@ has the room it needs and a phone gets the whole screen. Its title at
   as checkboxes with where each goes.
 - The foot: **Make the collection** (or Save) and Cancel.
 - **Unsaved changes**: Cancel and the way back leave as they say. Any
-  other link away, the browser's Back, searching from the top bar,
-  switching profile or Sign out, with something changed, asks first in the usual
-  question ([Confirming before what can't be undone](#confirming-before-what-cant-be-undone)):
+  other link away, the browser's Back, searching from the top bar, the bell,
+  opening the small player, switching profile or Sign out, with something changed,
+  asks first in the usual question ([Confirming before what can't be undone](#confirming-before-what-cant-be-undone)):
   "Leave without saving?", "Your changes to Late Night aren’t saved." (or
   "The new collection isn’t made yet."), **Leave without saving** in
   `danger` and Cancel, which has focus and stays. Closing or reloading the
@@ -4421,8 +4422,8 @@ size (an account's page could show its sessions this way).
   on a `night` pill.
 - Under it: who (the profile's 28px picture, the name in semibold, the
   device and app in `muted` with the device's icon, wrapping rather than
-  cut), **Home** (`tint-soft`, a house) or **Away** (`well`, a pin) at the
-  right, the pin's word the country's name when the list places the address
+  cut), **Home** (`tint-soft`, `tint` in dark mode, where `tint-soft` doesn't show on
+  the card; a house) or **Away** (`well`, a pin) at the right, the pin's word the country's name when the list places the address
   ([Places for addresses](#places-for-addresses)), cut at 12em with the
   whole name in the details' Network row; the play-mode badge on paper (the player's outline pill, in `ink`
   on a `line-control` edge) beside the quality and what it sends now (the
@@ -4618,7 +4619,7 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   - *Up to date*: a `primary` check, for kinds that work through what
     arrives (seek previews, scans, reading files, identifying, artwork).
     For seek previews once all are made, "All 7,162 videos have them."
-    and no bar.
+    (with one, "The one video has them.") and no bar.
   - *Next at a time*: a `primary` clock, with the day when it isn't
     plain: "Next tonight, 3:00 AM", "Next tomorrow, 6:00 AM", "Next on
     Dec 3", or "Next at 6:00 AM" when that's later today. It's for kinds

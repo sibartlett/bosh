@@ -47,6 +47,8 @@ impl ToPreview {
 pub struct FileNamed {
     pub title: Option<String>,
     pub library: String,
+    /// Its path in its location, and the location's root.
+    pub root: String,
     pub path: String,
 }
 
@@ -1015,7 +1017,7 @@ impl Catalog {
         }
         let ids = crate::ids_json(files);
         let rows = sqlx::query!(
-            r#"SELECT f.id AS "id!: Uuid", f.path AS "path!", lib.name AS "library!",
+            r#"SELECT f.id AS "id!: Uuid", l.root AS "root!", f.path AS "path!", lib.name AS "library!",
                       (SELECT CASE WHEN s.title IS NOT NULL THEN s.title || ': ' || w.title
                                    WHEN w.year IS NOT NULL THEN w.title || ' (' || w.year || ')'
                                    ELSE w.title END
@@ -1028,7 +1030,10 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        Ok(rows.into_iter().map(|r| (r.id, FileNamed { title: r.title, library: r.library, path: r.path })).collect())
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.id, FileNamed { title: r.title, library: r.library, root: r.root, path: r.path }))
+            .collect())
     }
 
     /// A library's background work switches; `None` when there's no such

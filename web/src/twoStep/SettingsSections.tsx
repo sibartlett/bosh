@@ -80,7 +80,7 @@ export function TwoStepSettings({ me }: { me: Me }) {
         <dd className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           {t("safety.ofWithPassword", { count: now.with_password, n: now.with_second_step })}
           {missing.length > 0 && (
-            <Link to="/settings/users" state={{ filter: "no-two-step" }} className={linkClass}>
+            <Link to="/settings/users" state={{ filter: "no-two-step" }} className={`tap-room ${linkClass}`}>
               {t("safety.seeWho")}
             </Link>
           )}
@@ -224,7 +224,7 @@ function NameLinks({ accounts }: { accounts: { id: string; name: string }[]; chi
     <>
       {parts.map((part, n) =>
         part.type === "element" ? (
-          <Link key={part.value} to={`/settings/users/a/${part.value}`} className={linkClass}>
+          <Link key={part.value} to={`/settings/users/a/${part.value}`} className={`tap-line ${linkClass}`}>
             {accounts.find((a) => a.id === part.value)?.name}
           </Link>
         ) : (

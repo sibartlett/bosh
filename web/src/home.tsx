@@ -14,14 +14,16 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  type ReactNode,
   useRef,
   useState,
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { api, call, type HomeRow, isAdmin, type Me, type WorkInfo } from "./api";
+import { api, call, type HomeRow, isAdmin, type Me, retry, type WorkInfo } from "./api";
 import { forNow } from "./askedAs";
 import { AddLibrary } from "./addLibrary";
+import { nearby } from "./focusNearby";
 import { librariesQuery, useScanning } from "./shell";
 import {
   fillEvery,
@@ -61,6 +63,46 @@ const none: ReadonlySet<string> = new Set();
 /** How often Home asks again while a move from Plex is on its way. */
 const movingEvery = 30_000;
 
+type Libraries = components["schemas"]["LibraryInfo"][];
+
+/**
+ * Whether the profile has watched every title in the libraries its Home
+ * shows, as Home is `empty` then with its rows taken off: undefined until
+ * that's known, and false where it can't be told.
+ */
+function useAllWatched(empty: boolean, libraries: Libraries = []): boolean | undefined {
+  const shown = libraries.filter((library) => !library.hidden);
+  const filled = shown.filter((library) => library.works !== 0);
+  const ask = empty && filled.length > 0 && filled.every((library) => library.works != null);
+  const { data, isError } = useQuery({
+    queryKey: [...homeQuery.queryKey, "all watched", filled.map(({ id, works }) => [id, works])],
+    queryFn: async ({ signal }) => {
+      const all = await Promise.all(
+        filled.map(async ({ id, works }) => {
+          const params = { path: { id }, query: { watch: "watched", limit: 1 } };
+          return (await call(api.GET("/api/v1/libraries/{id}/works", { params, signal }))).total === works;
+        }),
+      );
+      return all.every(Boolean);
+    },
+    enabled: ask,
+    // An empty Home doesn't wait long for one that can't be told.
+    retry: (failures, error) => failures < 1 && retry(failures, error),
+  });
+  return ask ? (data ?? (isError ? false : undefined)) : false;
+}
+
+/** Its children; `says` holds what they say (`it`) while they're on the page. */
+function WhileDrawn<T>({ says, it, children }: { says: RefObject<T | undefined>; it: T; children: ReactNode }) {
+  useLayoutEffect(() => {
+    says.current = it;
+    return () => {
+      says.current = undefined;
+    };
+  }, [says, it]);
+  return children;
+}
+
 /** The row kinds this client draws. */
 const known = new Set<string>([
   "continue_watching",
@@ -90,11 +132,22 @@ export function HomePage({ me }: { me: Me }) {
   });
   // A library being added on an empty Home: its form stays as a first scan starts.
   const [adding, setAdding] = useState(false);
+  /** Whether the empty state on the page says all is watched; undefined with none on it (a scan's line is there, say). */
+  const saysAllWatched = useRef<boolean>(undefined);
   const listed = home.data && without(home.data.rows, off);
   const arrived = useArrivals(
     listed?.flatMap((row) => row.items.map((work) => work.id)),
     scanning.size > 0,
   );
+  const rows = (listed ?? []).filter(
+    (row) =>
+      known.has(row.kind) &&
+      (row.items.length > 0 || (row.not_here?.length ?? 0) > 0 || (row.episodes?.length ?? 0) > 0),
+  );
+  const features = home.data?.featured ?? [];
+  const empty = !!home.data && rows.length === 0 && features.length === 0 && !noting(said, home.dataUpdatedAt);
+  // A scan may be bringing more: then it's as an empty Home says.
+  const allWatched = useAllWatched(empty && scanning.size === 0, libraries.data?.items);
   const resumeLayout = useResumeLayout(me.profile.id, listed, libraries.data?.resume_layout);
   const page = useRef<HTMLDivElement>(null);
   const focusGone = useFocusGone(page);
@@ -130,11 +183,6 @@ export function HomePage({ me }: { me: Me }) {
       </div>
     );
   }
-  const rows = listed.filter(
-    (row) =>
-      known.has(row.kind) &&
-      (row.items.length > 0 || (row.not_here?.length ?? 0) > 0 || (row.episodes?.length ?? 0) > 0),
-  );
   const stale = (
     <Stale
       className="mb-4"
@@ -165,26 +213,26 @@ export function HomePage({ me }: { me: Me }) {
       </div>
     );
   }
-  const features = home.data.featured ?? [];
   const continuing = rows.find((row) => row.kind === "continue_watching");
-  const empty = rows.length === 0 && features.length === 0 && !noting(said, home.dataUpdatedAt);
   // The carousel leaves out what's watched, so with its rows taken off, Home
   // can be empty though its libraries aren't: the way to put rows back stays.
   const arrangeable = !empty || libraries.data.items.some((library) => !library.hidden && library.works);
-  // A library being added keeps its form as the first titles come.
-  const emptyState = (empty || adding) && (
-    <EmptyState
-      icon="movie"
-      title={empty ? t("empty.title") : t("shell:addLibrary.title")}
-      action={isAdmin(me) && <AddLibrary onForm={setAdding} />}
-    >
-      {!empty
-        ? null
-        : libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind))
-          ? t("empty.body")
-          : t("empty.unsupported")}
-    </EmptyState>
+  // While that's asked, what's on the page stays, with focus in it perhaps (a scan has just ended).
+  const watchedAll = allWatched ?? saysAllWatched.current;
+  const nothing = (title: string, body?: string) => (
+    <WhileDrawn says={saysAllWatched} it={!!watchedAll}>
+      <EmptyState icon="movie" title={title} action={isAdmin(me) && <AddLibrary onForm={setAdding} />}>
+        {body}
+      </EmptyState>
+    </WhileDrawn>
   );
+  const scans = libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind));
+  // A library being added keeps its form as the first titles come.
+  let emptyState: ReactNode;
+  if (!empty) emptyState = adding && nothing(t("shell:addLibrary.title"));
+  else if (watchedAll) emptyState = nothing(t("empty.allWatched"));
+  else if (watchedAll === undefined) emptyState = <span hidden data-start-wait />;
+  else emptyState = nothing(t("empty.title"), scans ? t("empty.body") : t("empty.unsupported"));
   return (
     <div className="home" ref={page}>
       <h1 className="sr-only">{t("title")}</h1>
@@ -362,6 +410,14 @@ function ContinueRow({
     },
     [onFocusGone],
   );
+  // The card that left with focus in it, as another device finished it, say, and whether it was in sight.
+  const left = useRef<{ work: string; seen: boolean } | null>(null);
+  const card = useCallback(
+    (el: HTMLDivElement) => () => {
+      if (el.contains(document.activeElement)) left.current = { work: el.dataset.work!, seen: inSight(el) };
+    },
+    [],
+  );
   const undoButton = useRef<HTMLButtonElement>(null);
   const doneRef = useRef<HTMLParagraphElement>(null);
   const refusedRef = useRef<HTMLParagraphElement>(null);
@@ -442,6 +498,20 @@ function ContinueRow({
   const settled = !!refused && listed !== refused.listed;
   // Where its focus goes then.
   const onward = (listed ? refused?.work : items[0]?.id) ?? (done && "work" in done ? "" : NOTE);
+  // Focus goes on from a card that left by itself as it does from one taken off: to the next still here, else the one before.
+  const before = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = items.map(({ id }) => id);
+    const gone = left.current;
+    left.current = null;
+    if (!gone || !shelf.current || focusNext !== null) return;
+    const at = was.indexOf(gone.work);
+    const next = nearby(was, at).find((id) => before.current.includes(id));
+    // Out of sight, the page isn't brought back to it.
+    pressedAt.current = gone.seen ? window.scrollY : NaN;
+    setFocusNext(next ?? onward);
+  });
   useEffect(() => {
     if (focusNext === null) return;
     setFocusNext(null);
@@ -503,7 +573,7 @@ function ContinueRow({
     <div className="home-continue" ref={row}>
       <Shelf title={title} note={note} rowClassName="resume-row">
         {items.map((work, i) => (
-          <div key={work.id} className="resume-item" data-work={work.id}>
+          <div key={work.id} ref={card} className="resume-item" data-work={work.id}>
             {episodeOf(work) ? (
               <EpisodeCard work={work} show={episodeOf(work)!} />
             ) : (

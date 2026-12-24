@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
+import { nearby } from "../focusNearby";
 import { when } from "../format";
 import { PlaceLine, PlacesCredit } from "../places";
 import { asError, useSay } from "../settings/common";
@@ -29,9 +30,7 @@ export function SessionsArea() {
       // Focus stays in the list: on the next row's button (else the one before), or the heading.
       const rows = [...(list.current?.querySelectorAll<HTMLElement>("li[data-session]") ?? [])];
       const at = rows.findIndex((row) => row.dataset.session === session.id);
-      const near = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0)).reverse()].map(
-        (row) => row.dataset.session,
-      );
+      const near = nearby(rows, at).map((row) => row.dataset.session);
       client.setQueryData<Session[]>(sessionsQuery.queryKey, (was) => was?.filter((s) => s.id !== session.id));
       say(t("sessions.signedOutSaid", { name: browserOf(session.user_agent).name }));
       requestAnimationFrame(() => {

@@ -48,7 +48,9 @@ test("a busy button says what it's doing, and can't be pressed again", async () 
   );
   const busy = screen.getByRole("button", { name: "Signing in…" });
   expect(busy.getAttribute("aria-busy")).toBe("true");
-  expect(busy.hasAttribute("disabled")).toBe(true);
+  expect(busy.getAttribute("aria-disabled")).toBe("true");
+  await userEvent.click(busy);
+  expect(press).toHaveBeenCalledTimes(1);
   expect(busy.querySelector("[data-spinner]")).toBeTruthy();
 });
 
@@ -817,6 +819,68 @@ function Naming({ save }: { save: (name: string) => Promise<string | undefined> 
     </Dialog>
   );
 }
+
+/** One that works or is off, in a form it sends. */
+function Asking(props: { busy?: boolean; disabled?: boolean; onSend: () => void; onClick?: () => void }) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        props.onSend();
+      }}
+    >
+      <Field label="Name" name="name" />
+      <div onClick={props.onClick}>
+        <Button type="submit" busy={props.busy && "Sending…"} disabled={props.disabled} onClick={props.onClick}>
+          Send
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+test("a button keeps focus while it's busy, says so, and does nothing more", async () => {
+  const user = userEvent.setup();
+  const send = vi.fn();
+  const clicked = vi.fn();
+  const { rerender } = render(<Asking onSend={send} onClick={clicked} />);
+  const button = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+  button.focus();
+  rerender(<Asking busy onSend={send} onClick={clicked} />);
+  expect(button.textContent).toBe("Sending…");
+  // A browser takes focus from one that's `disabled`; the tests' own doesn't.
+  expect(button.disabled).toBe(false);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(button.getAttribute("aria-busy")).toBe("true");
+  await user.keyboard("{Enter}");
+  await user.click(button);
+  await user.type(screen.getByLabelText("Name"), "x{Enter}");
+  expect(send).not.toHaveBeenCalled();
+  expect(clicked).not.toHaveBeenCalled();
+  rerender(<Asking onSend={send} />);
+  expect(button.hasAttribute("aria-disabled")).toBe(false);
+  await user.click(button);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+test("a button turned off while it has focus keeps it until it's left", async () => {
+  const user = userEvent.setup();
+  const send = vi.fn();
+  const { rerender } = render(<Asking onSend={send} />);
+  const button = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+  button.focus();
+  rerender(<Asking disabled onSend={send} />);
+  expect(button.disabled).toBe(false);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  await user.keyboard("{Enter}");
+  expect(send).not.toHaveBeenCalled();
+  // Another window: it still has the page's focus.
+  fireEvent.blur(button);
+  expect(button.disabled).toBe(false);
+  await user.click(screen.getByLabelText("Name"));
+  expect(button.disabled).toBe(true);
+  expect(button.hasAttribute("aria-disabled")).toBe(false);
+});
 
 test("Save waits, still focusable, until something changes, and again once it's put back", async () => {
   const save = vi.fn(() => Promise.resolve(undefined));

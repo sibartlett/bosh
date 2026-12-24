@@ -1152,8 +1152,10 @@ progress.scan-bar.is-done::-moz-progress-bar {
   flex: 1;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 8px;
+  --dot-gap: 20px;
+  gap: 2px var(--dot-gap);
   min-width: 0;
+  clip-path: inset(-4px);
 }
 .home-strip-lead {
   color: var(--color-ink);
@@ -1164,14 +1166,23 @@ progress.scan-bar.is-done::-moz-progress-bar {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 2px 8px;
+  gap: 2px var(--dot-gap);
   min-width: 0;
 }
-/* A dot before what follows the lead, and between its parts. */
+/* A dot before what follows the lead, and between its parts. It sits in the
+   gap, so one that wraps leaves none at either line's end: before the first of
+   a line it's outside the box, and clipped. */
+.home-strip-rest,
+.home-strip-rest > :not(:first-child, .sr-only) {
+  position: relative;
+}
 .home-strip-rest::before,
 .home-strip-rest > :not(:first-child, .sr-only)::before {
   content: "·";
-  margin-inline-end: 8px;
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--dot-gap));
+  width: var(--dot-gap);
+  text-align: center;
   color: var(--color-faint);
 }
 .home-strip-scan {
@@ -1179,9 +1190,6 @@ progress.scan-bar.is-done::-moz-progress-bar {
   align-items: center;
   gap: 8px;
   white-space: nowrap;
-}
-.home-strip-scan::before {
-  margin-inline-end: 0 !important;
 }
 .home-strip-lib {
   color: var(--color-ink);
@@ -1232,6 +1240,7 @@ progress.home-strip-bar {
   }
   .home-strip-rest {
     grid-area: 2 / 2 / 3 / 4;
+    clip-path: inset(-4px);
   }
   .home-strip-rest::before {
     content: none;

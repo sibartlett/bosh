@@ -208,8 +208,8 @@ export function NoPasswordSection(props: { way: Way | undefined; said: Said | nu
           i18nKey={way ? "sso.noPassword" : "sso.noPasswordOff"}
           values={{ provider: way?.name }}
           components={{
-            quick: <Link to="/account/quick-connect" className="font-medium text-primary-strong" />,
-            apps: <Link to="/account/apps" className="font-medium text-primary-strong" />,
+            quick: <Link to="/account/quick-connect" className="tap-line font-medium text-primary-strong" />,
+            apps: <Link to="/account/apps" className="tap-line font-medium text-primary-strong" />,
           }}
         />
       </p>

@@ -116,11 +116,16 @@ export function noteIfMovedOn(profile: string | null | undefined) {
 export const isDroppedRead = (page: string, sentOn: boolean) =>
   !sentOn && droppedSaidOn !== null && droppedSaidOn !== page;
 
+/** They've opened `page`, which may not say it: said on another before, it's read. */
+export function openedPage(page: string, sentOn: boolean) {
+  if (isDroppedRead(page, sentOn)) showDropped(false);
+}
+
 /** They're on `page`: it says it, or it's read. */
 export function droppedOn(page: string, sentOn: boolean) {
   if (!droppedShown) return;
-  if (isDroppedRead(page, sentOn)) showDropped(false);
-  else droppedSaidOn = page;
+  openedPage(page, sentOn);
+  if (droppedShown) droppedSaidOn = page;
 }
 
 /** Which dropped change is to be said (0, none), and hearing of it (for useSyncExternalStore). */

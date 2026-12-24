@@ -313,7 +313,7 @@ function Picker(props: {
               type="button"
               aria-label={t("limits.takeOut", { name: g.name })}
               onClick={() => props.onToggle([g.id], false)}
-              className="grid size-8 cursor-pointer place-items-center rounded-full hover:bg-tint-soft pointer-coarse:size-11"
+              className="tap-room grid size-8 cursor-pointer place-items-center rounded-full hover:bg-tint-soft pointer-coarse:size-11"
             >
               <Icon name="close" className="size-4" />
             </button>

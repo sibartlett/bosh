@@ -9,7 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
-import { chooseTarget, type Target } from "../remote/socket";
+import { chooseTarget, currentRemote, type Target } from "../remote/socket";
 import {
   at,
   events,
@@ -591,6 +591,32 @@ test("left, the remote is the small player: the channel on the device, Open the 
   expect(screen.getByRole("button", { name: "Stop Seven on Kitchen TV" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Open the remote" }));
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch101?on=t-kitchen"));
+});
+
+test("a small channel sent to a device from the cast menu asks before leaving unsaved changes", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
+    "POST /api/v1/cast/channel": () => started(),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+  });
+  start("/live/watch/ch101");
+  await connected(sockets, [kitchen, den]);
+  await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(true));
+  act(() => at.navigate("/playlists/new"));
+  await userEvent.type(await screen.findByLabelText("Name"), "Picks");
+  playGoesTo(kitchen);
+  const question = await screen.findByRole("dialog", { name: "Leave without saving?" });
+  expect(at.current).toBe("/playlists/new");
+  // Staying, the channel plays on here.
+  await userEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Picks");
+  expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(false);
+  expect(currentRemote().chosen).toBeNull();
+  // So the same device can be chosen again.
+  playGoesTo(kitchen);
+  await userEvent.click(await screen.findByRole("button", { name: "Leave without saving" }));
   await waitFor(() => expect(at.current).toBe("/live/watch/ch101?on=t-kitchen"));
 });
 

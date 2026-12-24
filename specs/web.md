@@ -1006,6 +1006,8 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   title can't be taken off or put back, the reason is said in place of its own
   Undo, and under another title's, which stays. It goes once it's no longer so:
   the title is taken off again, or leaves or comes back to the row.
+- **When a Continue Watching card leaves by itself** (finished on another device,
+  say) with focus on it, focus goes to the next card, else the one before.
 - **When Continue Watching or the carousel leaves** with focus in it, focus goes
   to the first card of the rows below, else to Continue Watching's, else to the
   page's first control or its heading.
@@ -1022,6 +1024,10 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   dismissed. A pairing waiting for confirmation also uses Home's status.
   Show playable arrivals immediately. The featured title leads once
   available and its Details takes initial TV focus on a fresh Home.
+- **Nothing on it**, with titles in its libraries: "You've watched everything
+  here" once each library Home shows says every title in it is watched
+  (`watch=watched`'s `total` is its `works`) and none is being scanned.
+  Otherwise, as in empty libraries, it says titles appear as Bosh scans.
 
 ## Title logos
 
@@ -1385,8 +1391,9 @@ they ask **Leave without saving?** before they're left
 [the design guide](../DESIGN.md#collections-and-playlists)):
 
 - What asks: a link elsewhere, the browser's Back, the top bar's search and
-  bell, opening the small player, switching profile and Sign out. Cancel and
-  the way back don't. Closing or reloading the tab asks as the browser does.
+  bell, opening the small player, the system's Next for a small film, a small
+  channel sent to a device from the cast menu, switching profile and Sign out.
+  Cancel and the way back don't. Closing or reloading the tab asks as the browser does.
 - Leave does what was asked for; Back goes where it would have, however
   many pages back that is. In a tab that began at the editor it takes the
   editor's own way back. Staying keeps the changes and gives focus back.
@@ -2678,7 +2685,7 @@ confirmed web-client session:
   whether its kind tries them again. `POST /api/v1/jobs/runs/{id}/retry`
   (`?item=` for one) tries its failed files not yet tried again, in
   Waiting: `202` with how many, `404` for a run gone, `409` for a kind
-  that doesn't.
+  that doesn't. One done or gone since isn't tried, nor marked `retried`.
 - `GET /api/v1/jobs/stats?days=7`: by kind over 1 to 30 days in the
   server's time zone, the runs and failed runs, items done, failed and
   skipped, `busy_ms`, `per_item_ms`, `checks` (those that found

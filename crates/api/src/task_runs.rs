@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
+use crate::needs_match::path_in;
 use crate::paging;
 use crate::tasks::{ClassName, KIND_NAME_AT_MOST, SubjectView, Subjects, admin, internal, watching};
 
@@ -585,7 +586,8 @@ pub(crate) struct RunItemView {
     path: Option<String>,
     /// Why it couldn't be done; null for one done.
     error: Option<String>,
-    /// It was asked to be tried again since.
+    /// It's being tried again, or was since. One asked for that was done
+    /// since, or gone, isn't.
     retried: bool,
     /// For seek previews: a later run of the same job named it again the
     /// same night, so it's one of its run's `done_again` or `failed_again`.
@@ -657,7 +659,7 @@ pub(crate) async fn items(
                 item: i.id,
                 title: file.and_then(|f| f.title.clone()),
                 library: file.map(|f| f.library.clone()),
-                path: file.map(|f| f.path.clone()),
+                path: file.map(|f| path_in(&f.root, &f.path)),
                 error: i.error,
                 retried: i.retried,
                 again: again.items.contains(&i.id),

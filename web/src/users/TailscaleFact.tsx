@@ -29,7 +29,7 @@ function OwnFact({ ownMain }: { ownMain: boolean }) {
     <Fact
       linked={link?.name}
       action={
-        <Link to="/account/sign-in" className="font-semibold text-primary-strong">
+        <Link to="/account/sign-in" className="tap-room font-semibold text-primary-strong">
           {t("tailscaleFact.own")}
         </Link>
       }

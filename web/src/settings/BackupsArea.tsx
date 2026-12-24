@@ -389,7 +389,7 @@ function List(props: {
             <h3 className="mt-4 mb-1.5 flex flex-wrap items-baseline gap-2 font-sans text-base font-medium">
               {group.title} <small className="text-sm font-normal text-muted">{group.line}</small>
             </h3>
-            <ul className="border-t border-line">
+            <ul className="@container border-t border-line">
               {entries.map((entry) => (
                 <Row
                   key={entry.id}
@@ -406,6 +406,7 @@ function List(props: {
   );
 }
 
+/** A backup: four columns, or, on a phone and in a list too narrow for them, two lines. */
 function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; onRestore: () => void }) {
   const { t } = useTranslation("backups");
   const damaged = entry.health !== "checked";
@@ -434,7 +435,7 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
     <li
       id={`backup-${entry.id}`}
       className={cx(
-        "grid min-h-15 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 border-b border-line py-2 wide:grid-cols-[minmax(0,1fr)_12rem_5rem_7.5rem]",
+        "grid min-h-15 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 border-b border-line py-2 wide:@min-[480px]:grid-cols-[minmax(0,1fr)_12rem_5rem_7.5rem]",
         fresh && "bg-tint-soft",
       )}
     >
@@ -445,7 +446,7 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
         </strong>
         {kind && <small className="text-sm text-muted">{kind}</small>}
       </span>
-      <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5 max-wide:col-start-1 max-wide:row-start-2">
+      <span className="col-start-1 row-start-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 wide:@min-[480px]:col-auto wide:@min-[480px]:row-auto">
         {damaged ? <Badge tone="bad">{t("health.damaged")}</Badge> : <Badge tone="ok">{t("health.checked")}</Badge>}
         {!damaged && (
           <small className={cx("inline-flex items-center gap-1 text-xs", entry.keys ? "text-ink-soft" : "text-muted")}>
@@ -454,10 +455,10 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
           </small>
         )}
       </span>
-      <span className="text-right text-sm text-ink-soft tabular-nums max-wide:col-start-2 max-wide:row-start-1">
+      <span className="col-start-2 row-start-1 text-right text-sm text-ink-soft tabular-nums wide:@min-[480px]:col-auto wide:@min-[480px]:row-auto">
         {size(entry.size)}
       </span>
-      <span className="justify-self-end max-wide:col-start-2 max-wide:row-start-2">
+      <span className="col-start-2 row-start-2 justify-self-end wide:@min-[480px]:col-auto wide:@min-[480px]:row-auto">
         {!damaged && (
           <Button
             kind="secondary"

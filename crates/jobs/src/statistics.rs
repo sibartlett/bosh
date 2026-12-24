@@ -58,8 +58,9 @@ impl Handler for Statistics {
                 1 => "1 table".to_owned(),
                 n => format!("{n} tables"),
             };
-            job.summary(format!("Updated the statistics of {count}: {}", tables.join(", ")));
-            tracing::info!(tables = tables.len(), "the database's statistics were gathered");
+            // Which they were is for the log.
+            job.summary(format!("Updated the statistics of {count}"));
+            tracing::info!(tables = tables.len(), names = tables.join(", "), "the database's statistics were gathered");
             Ok(Done::Finished)
         })
     }

@@ -274,7 +274,7 @@ export function DialogSave({
   ready?: boolean;
 }) {
   const dialog = use(InDialog);
-  const off = Boolean(busy || dialog?.saving) || !(ready ?? dialog?.dirty ?? true);
+  const off = !!dialog?.saving || !(ready ?? dialog?.dirty ?? true);
   return (
     <Button
       kind="primary"

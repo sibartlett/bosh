@@ -258,7 +258,7 @@ function GuideCard(props: {
                     {" · "}
                     <Link
                       to="/settings/live-tv/guides/sd/match"
-                      className="font-semibold text-primary-strong underline"
+                      className="tap-line font-semibold text-primary-strong underline"
                     >
                       {t("guides.match")}
                     </Link>

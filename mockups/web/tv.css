@@ -246,6 +246,10 @@ html:is(.tv, .pad) .film-banner .back.on-art {
     width: 24px;
     height: 24px;
   }
+  /* How many are playing, too: said once the rail opens. */
+  .tv .rail:not(:focus-within) .activity-count {
+    display: none;
+  }
   .tv .nav-label {
     height: 1px;
     margin: 16px 12px;

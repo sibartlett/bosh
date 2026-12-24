@@ -216,6 +216,10 @@
   background: var(--color-paper);
   font: 600 var(--text-base)/1.35 var(--font-sans);
 }
+/* A line brought into sight comes under the day's heading, not behind it. */
+.lg-day-h + .lg-list * {
+  scroll-margin-top: calc(1.35 * var(--text-base) + 18px);
+}
 .lg-list {
   margin: 0;
   padding: 0;
@@ -365,6 +369,29 @@
 }
 .lg-story .lg-more {
   padding-left: calc(8px + 92px + 84px + 128px + 48px);
+}
+/* A list too narrow for a message beside the time, level and area gets a
+   phone's rows: the message on a line of its own, across the width. */
+.lg-list {
+  container-type: inline-size;
+}
+@media (min-width: 681px) {
+  @container (max-width: 480px) {
+    .lg .lg-row {
+      grid-template-columns: auto auto minmax(0, 1fr);
+      gap: 2px 10px;
+    }
+    .lg-msg {
+      grid-column: 1 / -1;
+    }
+    .lg-src {
+      display: inline;
+      margin-right: 6px;
+    }
+    .lg .lg-more {
+      padding-left: 8px;
+    }
+  }
 }
 /* A line that arrived while following settles in. */
 .lg-line.is-fresh .lg-row {

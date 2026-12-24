@@ -420,7 +420,7 @@
       "askedOn": "Working on {{titles}}. It still gives way when something plays.",
       "askedLine": "It still gives way when something plays.",
       "opened": "Someone opened it, so it goes first.",
-      "all_one": "All {{shown}} video has them.",
+      "all_one": "The one video has them.",
       "all_other": "All {{shown}} videos have them.",
       "waits": "Waits for quiet hours, {{quiet}}",
       "makeNow": "Make them now",

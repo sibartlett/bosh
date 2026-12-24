@@ -17,11 +17,11 @@ import { date } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
 import { Rules } from "../setup/FirstAccount";
-import { Button, Field, focusFirst, Icon, Notice, Problem, Spinner, useUntil, WindowTitle } from "../ui";
+import { Button, Field, focusFirst, Notice, Problem, Spinner, useUntil, WindowTitle } from "../ui";
 import { goThrough, oidcWay, trimSlash, useArrival, useShownAgain, waysQuery, type Way } from "../sso/data";
 import { wayClass } from "../sso/parts";
 import { signInAnswer } from "../sso/SignInWays";
-import { Door, Lede, Panel, Title, Ways } from "./Door";
+import { BackTo, Door, Lede, Panel, Title, Ways } from "./Door";
 import { signInOptionsQuery } from "../twoStep/data";
 import { nowWatching, serverQuery, useSignIn } from "./session";
 import { tailscaleDeviceQuery, TailscaleButton } from "./tailscale";
@@ -185,7 +185,7 @@ function Unusable({ error }: { error: Failure }) {
             {t("invite.toSignIn")}
           </Link>
           {error.status === 404 && (
-            <Link to="/invite" className="text-base font-medium text-primary-strong">
+            <Link to="/invite" className="tap-room text-base font-medium text-primary-strong">
               {t("invite.codeTitle")}
             </Link>
           )}
@@ -536,17 +536,14 @@ function Accept(props: {
           </form>
         )}
         {joining && (
-          <button
-            type="button"
+          <BackTo
             onClick={() => {
               accept.reset();
               setWithTailscale(false);
             }}
-            className="mt-8 inline-flex cursor-pointer items-center gap-1.5 text-base font-medium text-primary-strong hover:underline"
           >
-            <Icon name="left" className="size-5" />
             {t("tailscale.back")}
-          </button>
+          </BackTo>
         )}
       </Panel>
     </Door>
@@ -803,26 +800,5 @@ function AlreadyHere({
         <BackTo to="/sign-in">{t("invite.signInLinked")}</BackTo>
       </Panel>
     </Door>
-  );
-}
-
-/** The way back under a panel: a link, or a button where it's back to this same address. */
-function BackTo({ to, onClick, children }: { to?: string; onClick?: () => void; children: ReactNode }) {
-  const look =
-    "mt-8 inline-flex cursor-pointer items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline";
-  const inner = (
-    <>
-      <Icon name="left" className="size-5" />
-      {children}
-    </>
-  );
-  return to ? (
-    <Link to={to} className={look}>
-      {inner}
-    </Link>
-  ) : (
-    <button type="button" className={look} onClick={onClick}>
-      {inner}
-    </button>
   );
 }

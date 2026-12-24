@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { MemoryRouter } from "react-router";
 import { fillEvery, Shelf, useResumeLayout } from "./browse";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { reopenAfter, reopenAtMost } from "./shell";
 import { at, events, me, serve, settled, start, type Route } from "./testing";
 
@@ -69,7 +69,7 @@ function scanAsks() {
 }
 
 /** A library's scan status: none queued or running, but as `was` says. */
-function scanStatus(was: { queued?: boolean; scanning?: boolean } = {}) {
+function scanStatus(was: { queued?: boolean; scanning?: boolean; first?: boolean } = {}) {
   return {
     status: 200,
     body: {
@@ -600,6 +600,38 @@ test.each([
   const at = document.activeElement;
   expect(at).not.toBe(document.body);
   expect(at?.getAttribute("aria-label") ?? at?.textContent).toContain(expected);
+});
+
+test("as a Continue Watching title leaves by itself with focus on it, focus goes to the next, else the one before", async () => {
+  const stream = events();
+  const going = (id: string, title: string) =>
+    work(id, title, 2001, { resume: { position_ms: 60_000, duration_ms: 600_000 } });
+  let items = [going("w1", "Heat"), going("w2", "Alien"), going("w3", "Tenet")];
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items }] },
+    }),
+  });
+  start("/");
+  const card = (id: string) => document.querySelector<HTMLElement>(`[data-work="${id}"] :is(a, .resume-card)`);
+  await waitFor(() => expect(card("w2")).not.toBeNull());
+  card("w2")!.focus();
+  const leaves = async (id: string) => {
+    items = items.filter((item) => item.id !== id);
+    stream.send("work_changed", { work: id, fields: ["watched"] });
+    await waitFor(() => expect(card(id)).toBeNull());
+  };
+  await leaves("w2");
+  expect(document.activeElement).toBe(card("w3"));
+  await leaves("w3");
+  expect(document.activeElement).toBe(card("w1"));
+  // Focus elsewhere isn't taken.
+  items = [...items, going("w4", "Dune")];
+  stream.send("work_changed", { work: "w4", fields: ["watched"] });
+  await waitFor(() => expect(card("w4")).not.toBeNull());
+  await leaves("w4");
+  expect(document.activeElement).toBe(card("w1"));
 });
 
 test("as Continue Watching's last title leaves with focus on it, focus goes to the carousel's Details, not its arrows", async () => {
@@ -1585,6 +1617,128 @@ test("a stream that starts afresh says which scans are running, and reset reload
   await vi.waitFor(() => expect(asked).toBe(2));
   await vi.advanceTimersByTimeAsync(20_000);
   expect(asked).toBe(2);
+});
+
+describe("Home with nothing on it, though its libraries have titles", () => {
+  const TITLE = "You've watched everything here";
+  const shows = { id: "l2", kind: "shows", name: "TV Shows" };
+  const of = (watched: Record<string, number>, items: unknown[]) => {
+    const asked = (id: string) => (_: unknown, url: URL) => {
+      expect(url.searchParams.get("watch")).toBe("watched");
+      return { status: 200, body: { items: [], total: watched[id] } };
+    };
+    return signedIn({
+      "GET /api/v1/libraries": () => ({ status: 200, body: { items } }),
+      "GET /api/v1/libraries/l1/works": asked("l1"),
+      "GET /api/v1/libraries/l2/works": asked("l2"),
+      "GET /api/v1/libraries/l2/scan": () => scanStatus(),
+    });
+  };
+
+  test("says it's all watched, once every library shown is", async () => {
+    const stream = events();
+    // Neither an empty library nor one this profile hides is asked about.
+    const sent = of({ l1: 2, l2: 3 }, [
+      { ...movies, works: 2 },
+      { ...shows, works: 3 },
+      { ...shows, id: "l3", works: 0 },
+      { ...shows, id: "l4", works: 9, hidden: true },
+    ]);
+    start("/");
+    expect(await screen.findByRole("heading", { name: TITLE })).toBeTruthy();
+    expect(screen.queryByText("Titles appear as Bosh scans your libraries.")).toBeNull();
+    expect(sent.some(({ route }) => /l[34]\/works/.test(route))).toBe(false);
+    // More may be on the way.
+    stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+    await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
+  });
+
+  test.each([
+    ["one title isn't watched", { l1: 2, l2: 2 }, 3],
+    ["a library's titles couldn't be counted", { l1: 2, l2: 3 }, null],
+  ])("says what it did where %s", async (_, watched, works) => {
+    of(watched, [
+      { ...movies, works: 2 },
+      { ...shows, works },
+    ]);
+    start("/");
+    expect(await screen.findByRole("heading", { name: "Nothing here yet" })).toBeTruthy();
+    expect(screen.getByText("Titles appear as Bosh scans your libraries.")).toBeTruthy();
+    expect(screen.queryByText(TITLE)).toBeNull();
+  });
+
+  test("keeps what it says while that's asked, as a scan ends, and if it can't be read again", async () => {
+    const stream = events();
+    let works = 2;
+    let answer: () => Promise<{ status: number; body: unknown }> = async () => ({
+      status: 200,
+      body: { items: [], total: 2 },
+    });
+    signedIn({
+      "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works }] } }),
+      "GET /api/v1/libraries/l1/works": () => answer(),
+    });
+    start("/");
+    expect(await screen.findByRole("heading", { name: TITLE })).toBeTruthy();
+    // An answer that can't be read again is as it was.
+    let asked = 0;
+    answer = async () => ((asked += 1), { status: 500, body: { code: "internal", message: "No." } });
+    stream.send("works_changed", { libraries: ["l1"], library: "l1" });
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    await act(async () => {});
+    expect(screen.getByRole("heading", { name: TITLE })).toBeTruthy();
+    // Nor does it say otherwise while a count that changed is asked for.
+    works = 1;
+    asked = 0;
+    answer = () => ((asked += 1), new Promise(() => {}));
+    stream.send("library_changed", { library: "l1" });
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    expect(screen.getByRole("heading", { name: TITLE })).toBeTruthy();
+  });
+
+  test("keeps the button with focus as a scan ends", async () => {
+    const stream = events();
+    signedIn({
+      "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works: 2 }] } }),
+      "GET /api/v1/libraries/l1/works": () => new Promise(() => {}),
+      "GET /api/v1/libraries/l1/scan": () => scanStatus(),
+    });
+    start("/");
+    await waitFor(() => expect(document.querySelector("[data-start-wait]")).toBeTruthy());
+    stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+    const add = await screen.findByRole("button", { name: "Add a library" });
+    add.focus();
+    stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
+    await act(async () => {});
+    expect(document.activeElement).toBe(add);
+    expect(add.isConnected).toBe(true);
+  });
+
+  test("says nothing yet as a first scan ends, its line gone, until that's known", async () => {
+    const stream = events();
+    let scanning = true;
+    signedIn({
+      "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works: 2 }] } }),
+      "GET /api/v1/libraries/l1/works": () => new Promise(() => {}),
+      "GET /api/v1/libraries/l1/scan": () => scanStatus({ scanning, first: scanning }),
+    });
+    start("/");
+    await waitFor(() => expect(document.querySelector("[data-start-wait]")).toBeTruthy());
+    stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+    await waitFor(() => expect(document.querySelector(".getting-ready")).toBeTruthy());
+    expect(screen.queryByText("Nothing here yet")).toBeNull();
+    scanning = false;
+    stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
+    await waitFor(() => expect(document.querySelector("[data-start-wait]")).toBeTruthy());
+    expect(screen.queryByText("Nothing here yet")).toBeNull();
+  });
+
+  test("says what it did in empty libraries", async () => {
+    const sent = of({}, [{ ...movies, works: 0 }]);
+    start("/");
+    expect(await screen.findByRole("heading", { name: "Nothing here yet" })).toBeTruthy();
+    expect(sent.some(({ route }) => route.endsWith("/works"))).toBe(false);
+  });
 });
 
 test("a stream the browser gives up on is opened again from the last event seen", async () => {

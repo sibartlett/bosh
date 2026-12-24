@@ -109,7 +109,10 @@ function SignIn({ sd }: { sd?: Connection }) {
       <p className="text-base text-ink-soft">{t("sd.line")}</p>
       {sd && (
         <Notice tone="good" title={t("sd.already")} live={false}>
-          <Link to="/settings/live-tv/guides/sd/lineups" className="font-semibold text-primary-strong underline">
+          <Link
+            to="/settings/live-tv/guides/sd/lineups"
+            className="tap-line font-semibold text-primary-strong underline"
+          >
             {t("sd.toLineups")}
           </Link>
         </Notice>

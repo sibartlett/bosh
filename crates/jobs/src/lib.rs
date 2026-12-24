@@ -1129,16 +1129,13 @@ impl Jobs {
         if failed.is_empty() {
             return Ok(None);
         }
-        // Each one asked is marked, those done since or gone too (they're
-        // done with), so it isn't offered again; only those queued count.
+        // Only those queued are marked and counted: one done since, or
+        // gone, isn't tried again.
         let mut asked = Vec::with_capacity(failed.len());
-        let mut queued = 0u64;
         for i in failed {
             match handler.retry_item(self, i.id).await {
-                Ok(again) => {
-                    asked.push(i.id);
-                    queued += u64::from(again);
-                }
+                Ok(true) => asked.push(i.id),
+                Ok(false) => {}
                 Err(err) => {
                     // What was queued before it stays marked.
                     runs::retried(&self.inner.db, run, &asked).await?;
@@ -1147,7 +1144,7 @@ impl Jobs {
             }
         }
         runs::retried(&self.inner.db, run, &asked).await?;
-        Ok(Some(queued))
+        Ok(Some(u64::try_from(asked.len()).unwrap_or(u64::MAX)))
     }
 
     /// The minutes in which background work was going, in each bucket

@@ -326,7 +326,8 @@ function WhereToFind({ wrong }: { wrong: boolean }) {
             )}
           </>
         ) : way === "service" ? (
-          <>
+          // One item of the line's flex, so its words wrap as words do.
+          <span>
             <Trans
               t={t}
               i18nKey="account.inLogFile"
@@ -336,7 +337,7 @@ function WhereToFind({ wrong }: { wrong: boolean }) {
                 ),
               }}
             />
-          </>
+          </span>
         ) : (
           t("account.inTerminal")
         )}

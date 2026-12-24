@@ -387,7 +387,7 @@ function PlayControls(props: { target: Target; name: string; onProblem: (problem
     onProblem("");
     sendCommand(target.id, command).catch((failed: Error) => onProblem(failed.message));
   };
-  const round = "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint";
+  const round = "tap-room grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint";
   return (
     <>
       {target.can.includes("pause") && (
@@ -522,7 +522,7 @@ function CastQueue(props: { target: Target; onBack: () => void; onDone: () => vo
           aria-label={t("back")}
           title={t("back")}
           onClick={props.onBack}
-          className="-ml-1.5 grid size-9 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-well pointer-coarse:size-11"
+          className="tap-room -ml-1.5 grid size-9 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-well pointer-coarse:size-11"
         >
           <QIcon name="back" className="q-menu-icon size-5" />
         </button>

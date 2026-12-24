@@ -173,8 +173,10 @@ function On({ info, passkeys, onDo }: { info: TwoStep; passkeys: number; onDo: (
           ns="account"
           i18nKey="twoStep.appsOn"
           components={{
-            qc: <Link to="/account/quick-connect" className="font-medium text-primary-strong hover:underline" />,
-            apps: <Link to="/account/apps" className="font-medium text-primary-strong hover:underline" />,
+            qc: (
+              <Link to="/account/quick-connect" className="tap-line font-medium text-primary-strong hover:underline" />
+            ),
+            apps: <Link to="/account/apps" className="tap-line font-medium text-primary-strong hover:underline" />,
           }}
         />
       </p>

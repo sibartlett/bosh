@@ -44,7 +44,7 @@ export function AppKey({ app, keyLabel }: { app: NewApp; keyLabel: string }) {
         </p>
         <a
           href={app.uri}
-          className="hidden self-start text-sm font-medium text-primary-strong pointer-coarse:inline-block"
+          className="tap-room hidden self-start text-sm font-medium text-primary-strong pointer-coarse:inline-block"
         >
           {t("twoStep.openInApp")}
         </a>

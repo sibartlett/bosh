@@ -13,7 +13,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, type Me } from "../api";
-import { Lede, Title } from "../signin/Door";
+import { BackTo, Lede, Title } from "../signin/Door";
 import { OrRule } from "../sso/parts";
 import { useSignIn } from "../signin/session";
 import { Button, buttonClass, Icon, Notice, useUntil } from "../ui";
@@ -173,7 +173,7 @@ export function SecondStep(props: {
             {t("twoStep.useRecovery")}
           </button>
         </div>
-        <BackToSignIn onClick={props.onBack} />
+        <BackTo onClick={props.onBack}>{t("twoStep.back")}</BackTo>
       </>
     );
   return (
@@ -228,23 +228,8 @@ export function SecondStep(props: {
           <div className="mt-5">{passkeyPart}</div>
         </>
       )}
-      <BackToSignIn onClick={props.onBack} />
+      <BackTo onClick={props.onBack}>{t("twoStep.back")}</BackTo>
     </>
-  );
-}
-
-/** Back to the password, under a panel of the second step. */
-function BackToSignIn({ onClick }: { onClick: () => void }) {
-  const { t } = useTranslation("signin");
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="mt-8 inline-flex cursor-pointer items-center gap-1.5 text-base font-medium text-primary-strong hover:underline"
-    >
-      <Icon name="left" className="size-5" />
-      {t("twoStep.back")}
-    </button>
   );
 }
 

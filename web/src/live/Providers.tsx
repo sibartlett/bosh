@@ -286,7 +286,7 @@ function ProviderCard(props: {
               )}{" "}
           <button
             type="button"
-            className="relative cursor-pointer px-1 font-semibold text-primary-strong underline after:absolute after:-inset-x-1 after:-inset-y-3 after:content-['']"
+            className="tap-room cursor-pointer px-1 font-semibold text-primary-strong underline"
             onClick={() => setEditing(true)}
           >
             {t("providers.change")}
@@ -318,7 +318,7 @@ function ProviderCard(props: {
                 })}{" "}
                 <Link
                   to={`/settings/live-tv/providers/${p.id}/choose`}
-                  className="font-semibold text-primary-strong underline"
+                  className="tap-line font-semibold text-primary-strong underline"
                 >
                   {t("providers.chooseGroups")}
                 </Link>
@@ -330,7 +330,7 @@ function ProviderCard(props: {
             value: p.new_groups ? (
               <span>
                 {t("providers.newGroups", { count: p.new_groups, shown: count(p.new_groups) })}{" "}
-                <Link to="/settings/live-tv/groups" className="font-semibold text-primary-strong underline">
+                <Link to="/settings/live-tv/groups" className="tap-line font-semibold text-primary-strong underline">
                   {t("providers.lookOver", { count: p.new_groups })}
                 </Link>
               </span>

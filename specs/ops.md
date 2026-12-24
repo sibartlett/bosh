@@ -935,7 +935,8 @@ a few. So the server gathers them as upkeep, in a `db.statistics` job:
   rows, `PRAGMA analysis_limit`), so a run takes milliseconds. It holds
   the writer while it runs, never a request.
 
-Activity → Tasks lists a run that measured something, naming the tables.
+Activity → Tasks lists a run that measured something, with how many tables;
+the log names them.
 The queries are checked to stay quick with statistics and without, on a
 generated library (`crates/api/tests/it/bench.rs`, ignored by default:
 `cargo nextest run -p api --release --run-ignored only bench:: --no-capture`).

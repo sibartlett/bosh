@@ -293,7 +293,11 @@ function SigningIn({
           )}
           {own ? (
             // Your own password is changed with the old one, in Account, by the main profile.
-            ownMain && <Link to="/account/sign-in">{t("signing.own")}</Link>
+            ownMain && (
+              <Link to="/account/sign-in" className="tap-room">
+                {t("signing.own")}
+              </Link>
+            )
           ) : (
             <Button kind="secondary" onClick={() => setSetting(true)} disabled={!manage || Boolean(account.disabled)}>
               {account.password === false ? t("signIn.links.setFirst") : t("signing.setNew")}
@@ -322,7 +326,11 @@ function SigningIn({
                     />
                   </span>
                   {own
-                    ? ownMain && <Link to="/account/sign-in">{t("tailscaleFact.own")}</Link>
+                    ? ownMain && (
+                        <Link to="/account/sign-in" className="tap-room">
+                          {t("tailscaleFact.own")}
+                        </Link>
+                      )
                     : !account.disabled &&
                       link.can_unlink && <UnlinkFor account={account} link={link} providerName={providerName} />}
                 </>

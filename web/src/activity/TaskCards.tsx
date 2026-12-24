@@ -841,16 +841,12 @@ function Fails({
           className="act-small"
           data-action="retryFails"
           busy={retry.isPending && t("tasks.fails.trying")}
-          // Not disabled, which would let focus go.
-          aria-disabled={retry.isPending || undefined}
           aria-label={
             retry.isPending
               ? t("tasks.actLabel", { kind: name, action: t("tasks.fails.trying") })
               : t("tasks.fails.retryLabel", { kind: name })
           }
-          onClick={() => {
-            if (!retry.isPending) retry.mutate();
-          }}
+          onClick={() => retry.mutate()}
         >
           {fails.count === 1 ? t("tasks.fails.retryOne") : t("tasks.fails.retry")}
         </Button>

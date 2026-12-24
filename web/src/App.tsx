@@ -32,6 +32,7 @@ import { NotHerePage } from "./requests/NotHere";
 import { DiscoverGone, RequestsPage } from "./requests/RequestsPage";
 import { ResumeSetup } from "./setup/progress";
 import { Shell } from "./shell";
+import { DroppedRead } from "./shell/Dropped";
 import { Events } from "./shell/events";
 import { useTvFocus, useTvMode } from "./shell/tv";
 import { useBeforeProfile, useProfileLook } from "./shell/look";
@@ -71,6 +72,7 @@ export function App() {
       <Pages />
       {/* Beside the pages, so what plays carries on from page to page. */}
       <PlayerLayer />
+      <DroppedRead />
       {/* This browser as a player and a remote of the account, on every page. */}
       {usesServerTransport() && <RemoteLink />}
       {/* The password again, for any administration request refused until it's confirmed. */}

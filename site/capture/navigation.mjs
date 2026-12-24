@@ -161,7 +161,7 @@ async function accessibility(page) {
   });
 }
 
-async function journey(browser, scenario, path, tv, run) {
+async function journey(browser, scenario, path, tv, run, options = {}) {
   // `ONLY=appearance,settings` runs those alone, while working on one.
   if (process.env.ONLY && !process.env.ONLY.split(",").includes(scenario)) return;
   const page = await browser.newPage({
@@ -170,6 +170,7 @@ async function journey(browser, scenario, path, tv, run) {
     locale: "en-US",
     timezoneId: "UTC",
     reducedMotion: tv ? "reduce" : "no-preference",
+    ...options,
   });
   const errors = [];
   const said = [];
@@ -201,7 +202,7 @@ async function journey(browser, scenario, path, tv, run) {
     await run({ page, focus, key, pad, until });
     assert.deepEqual(errors, []);
     assert.deepEqual(await accessibility(page), []);
-    console.log(browser.browserType().name(), scenario, "passed");
+    console.log(browser.browserType().name(), scenario, path, "passed");
   } catch (error) {
     const stop = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 160));
     // What the page said went wrong (the player's error card), and what the console did.
@@ -209,7 +210,9 @@ async function journey(browser, scenario, path, tv, run) {
       [...document.querySelectorAll("[role=alert]")].map((el) => el.textContent?.trim()).join(" | "),
     );
     const told = [alert && "alert: " + alert, ...errors, ...said.slice(-8)].filter(Boolean).join("\n  ");
-    throw new Error(scenario + " failed with focus on " + stop + (told ? "\n  " + told : ""), { cause: error });
+    throw new Error(`${scenario} (${path || "home"}) failed with focus on ${stop}${told && "\n  " + told}`, {
+      cause: error,
+    });
   } finally {
     await page.close();
   }
@@ -318,6 +321,11 @@ async function guide({ page, focus, key, pad }) {
   if (await page.locator("html.tv").count()) await focus("a[aria-current]");
   else await key("ArrowDown", "a");
   await key("ArrowDown", "input");
+  // The box's own ring, and no second one round the input in it.
+  const rings = await page
+    .locator("input:focus")
+    .evaluate((input) => [input, input.parentElement].map((el) => getComputedStyle(el).outlineStyle));
+  assert.deepEqual(rings, ["none", "solid"]);
   await key("ArrowDown", ".lv-cell.is-now");
   const cell = page.locator(".lv-cell:focus");
   const id = await cell.getAttribute("data-key");
@@ -415,9 +423,85 @@ async function guideUnderPlayer(at) {
   await wholeRows(at, [911, 433], false);
 }
 
+/** Runs one look at each page, given what's there once it's ready, in a window of its own size. */
+async function look(browser, scenario, options, pages, run) {
+  for (const [path, ready] of pages) {
+    const at = async ({ page }) => {
+      await page.locator(ready).first().waitFor();
+      await run(page, path);
+    };
+    await journey(browser, scenario, path, false, at, { reducedMotion: "reduce", ...options });
+  }
+}
+
+/**
+ * On a phone, what a finger can hit of each icon button, tab and link in a note is 44px tall
+ * (DESIGN.md#buttons), however small it's drawn: as the page answers a tap, not as it measures.
+ */
+const touch = (browser) =>
+  look(
+    browser,
+    "touch",
+    { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+    [
+      ["settings/libraries", "main li button[title]"],
+      ["settings/live-tv", "main button[title]"],
+      ["settings/live-tv/channels", "main li button[title]"],
+      ["settings/live-tv/groups", "main li button[title]"],
+      ["settings/playback", "main button[title]"],
+      ["settings/server", "main a.tap-line"],
+      ["account/profile", "main li button[title]"],
+    ],
+    async (page, path) => {
+      const { looked, small } = await page.evaluate(() => {
+        const looked = [];
+        const small = [];
+        for (const el of document.querySelectorAll("main button[title], main .tap-line, main .tap-room")) {
+          if (el.matches(":disabled, [aria-disabled=true]")) continue;
+          el.scrollIntoView({ block: "center", behavior: "instant" });
+          const [box] = el.getClientRects();
+          if (!box) continue;
+          const x = box.left + box.width / 2;
+          const y = box.top + box.height / 2;
+          const name = el.ariaLabel || el.textContent;
+          looked.push(name);
+          if (![-21, 0, 21].every((by) => el.contains(document.elementFromPoint(x, y + by)))) small.push(name);
+        }
+        return { looked, small };
+      });
+      assert.ok(looked.length > 0, path + " has something to look at");
+      assert.deepEqual(small, [], path + ": under 44px to a finger");
+    },
+  );
+
+/** In the narrowest window with a sidebar, a page is no wider than the window, and a log's lines can be read. */
+const narrow = (browser) =>
+  look(
+    browser,
+    "narrow",
+    { viewport: { width: 683, height: 900 } },
+    [
+      ["account/profile", "main select"],
+      ["settings/backups", "main li button"],
+      ["settings/logs", ".lg-row"],
+      ["settings/logs/request/d2ef25c4-c46c-40c3-9c95-a985bc69fb00", ".lg-row"],
+      ["live/recordings/recorded", ".lv-srow"],
+    ],
+    async (page, path) => {
+      const { wide, message } = await page.evaluate(() => ({
+        wide: document.documentElement.scrollWidth - innerWidth,
+        message: document.querySelector(".lg-msg")?.clientWidth ?? null,
+      }));
+      assert.equal(wide, 0, path + ": wider than the window");
+      assert.ok(message === null || message > 200, path + ": no room for a log's message");
+    },
+  );
+
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch();
   try {
+    await touch(browser);
+    await narrow(browser);
     for (const tv of [false, true]) {
       const mode = tv ? "TV" : "desktop";
       await journey(browser, mode + " shelf", "", tv, shelf);

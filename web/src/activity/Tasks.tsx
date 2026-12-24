@@ -127,7 +127,7 @@ export function Tasks() {
 /**
  * Keeps focus in a row that moves to another group (a new list, so a new
  * row): the button that had it, found again by the row's name and its
- * action, else (gone, or still busy) the row's name. Focus moved elsewhere on purpose is left be.
+ * action, else (gone) the row's name. Focus moved elsewhere on purpose is left be.
  */
 function useKeptFocus() {
   const had = useRef<{ el: HTMLElement; name: string; action?: string } | null>(null);
@@ -135,9 +135,7 @@ function useKeptFocus() {
     const was = had.current;
     if (!was) return;
     if (was.el.isConnected) {
-      // A busy button, disabled, lets focus fall to the page: it's kept for when the row moves.
-      const dropped = (was.el as HTMLButtonElement).disabled && document.activeElement === document.body;
-      if (document.activeElement !== was.el && !dropped) had.current = null;
+      if (document.activeElement !== was.el) had.current = null;
       return;
     }
     if (document.activeElement && document.activeElement !== document.body) {
@@ -146,8 +144,7 @@ function useKeptFocus() {
     }
     const name = document.getElementById(was.name);
     const target =
-      (was.action && name?.closest("li")?.querySelector<HTMLElement>(`[data-action="${was.action}"]:not(:disabled)`)) ||
-      name;
+      (was.action && name?.closest("li")?.querySelector<HTMLElement>(`[data-action="${was.action}"]`)) || name;
     target?.focus({ preventScroll: true });
     had.current = target ? { el: target, name: was.name, action: target.dataset.action } : null;
   });
@@ -159,10 +156,10 @@ function useKeptFocus() {
     // Left for nothing in particular (a click on the page) while it's still there: let it go.
     // Not for another window, nor a row taken away (looked at once the removal is done).
     onBlur: (event: FocusEvent<HTMLElement>) => {
-      const el = event.target as HTMLButtonElement;
+      const el = event.target;
       if (event.relatedTarget) return;
       setTimeout(() => {
-        const away = document.hasFocus() && el.isConnected && !el.disabled && document.activeElement !== el;
+        const away = document.hasFocus() && el.isConnected && document.activeElement !== el;
         if (away && had.current?.el === el) had.current = null;
       }, 0);
     },

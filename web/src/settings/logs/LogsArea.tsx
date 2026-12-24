@@ -337,7 +337,8 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
 
   // A bar under the toolbar ("Can't reach the server") takes its height from
   // the lines' area, rather than push the area past the page's foot: the lines
-  // stay where they are on the screen, the newest or those being read.
+  // stay where they are on the screen, the newest or those being read. One in
+  // sight with focus, at the area's top or foot, which the bar would push out of it, stays in it.
   useEffect(() => {
     if (phone || typeof ResizeObserver === "undefined") return;
     const bars = [...document.querySelectorAll<HTMLElement>("[data-tv=bar]")];
@@ -350,9 +351,19 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
       const el = scrollRef.current;
       // Before the area grows, which can scroll lines near the end on its own.
       const top = el?.scrollTop ?? 0;
+      const here = document.activeElement;
+      const area = el?.getBoundingClientRect();
+      const line = el?.contains(here) && here?.getBoundingClientRect();
+      // The day's heading, which stays at the top, hides one behind it.
+      const heading = here?.closest(".lg-day")?.querySelector(".lg-day-h")?.getBoundingClientRect();
+      const seen =
+        !!area && !!line && line.bottom > Math.max(area.top, heading?.bottom ?? 0) + 1 && line.top < area.bottom - 1;
       size();
       if (followingRef.current) toBottom();
-      else if (el) scrollQuietly(el, top + grown);
+      else if (el) {
+        scrollQuietly(el, top + grown);
+        if (seen) here!.scrollIntoView({ block: "nearest" });
+      }
     });
     for (const bar of bars) observer.observe(bar);
     return () => observer.disconnect();

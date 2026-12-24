@@ -123,16 +123,26 @@ fn page_of(query: &WaitingQuery) -> Result<Page, Box<Response>> {
     Ok((usize::try_from(limit).unwrap_or(usize::MAX), after))
 }
 
+/// Whether `root` is a location's on Windows. Only one there starts with a
+/// drive or a share (`\\nas`, or `//nas` if typed so: elsewhere a root has
+/// one `/`), and only there does a backslash part names.
+fn on_windows(root: &str) -> bool {
+    !root.starts_with('/') || root.starts_with("//")
+}
+
 /// The whole path of a file, for showing: its location's `root` and its
-/// `path` there, written as the root's system writes paths. `path` has `/`
-/// between its names whatever the system. Only a root on Windows starts
-/// with a drive or a share (`\\nas`, or `//nas` if typed so: elsewhere a
-/// root has one `/`), and only there does a backslash part names.
+/// `path` there ([`path_in`]).
 pub(crate) fn whole_path(root: &str, path: &str) -> String {
-    if root.starts_with('/') && !root.starts_with("//") {
-        return format!("{}/{path}", root.trim_end_matches('/'));
+    if on_windows(root) {
+        return format!("{}\\{}", root.trim_end_matches(['\\', '/']), path_in(root, path));
     }
-    format!("{}\\{}", root.trim_end_matches(['\\', '/']), path.replace('/', "\\"))
+    format!("{}/{path}", root.trim_end_matches('/'))
+}
+
+/// A file's `path` in its location, for showing: it's kept with `/` between
+/// its names whatever the system, and written as the `root`'s writes paths.
+pub(crate) fn path_in(root: &str, path: &str) -> String {
+    if on_windows(root) { path.replace('/', "\\") } else { path.to_owned() }
 }
 
 fn info(state: &AppState, waiting: Waiting, waiting_for: Option<&'static str>) -> WaitingInfo {
@@ -496,6 +506,7 @@ mod tests {
         assert_eq!(whole_path("/", "Heat.mkv"), "/Heat.mkv");
         // A backslash is part of a name there.
         assert_eq!(whole_path(r"/media/odd\", r"a\b/Heat.mkv"), r"/media/odd\/a\b/Heat.mkv");
+        assert_eq!(path_in(r"/media/odd\", r"a\b/Heat.mkv"), r"a\b/Heat.mkv");
     }
 
     #[test]
@@ -509,6 +520,7 @@ mod tests {
             (r"//nas/films\", r"//nas/films\Heat (1995)\Heat.mkv"),
         ] {
             assert_eq!(whole_path(root, "Heat (1995)/Heat.mkv"), whole, "{root}");
+            assert_eq!(path_in(root, "Heat (1995)/Heat.mkv"), r"Heat (1995)\Heat.mkv", "{root}");
         }
         assert_eq!(whole_path(r"D:\", "Heat.mkv"), r"D:\Heat.mkv");
     }
