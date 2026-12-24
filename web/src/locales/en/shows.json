@@ -61,11 +61,7 @@
     "short": "{{show}} · {{line}}"
   },
   "card": {
-    "next": "Next episode",
-    "resumeWithoutTime": "Resume {{show}}, {{line}}",
-    "resume": "Resume {{show}}, {{line}}, {{detail}}",
-    "play": "Play {{show}}, {{line}}, {{detail}}",
-    "coming": "{{show}}, {{line}}, {{when}}"
+    "next": "Next episode"
   },
   "mark": {
     "allAsWatched": "Mark all as watched",

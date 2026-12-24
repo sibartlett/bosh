@@ -286,7 +286,7 @@ test("a collection card's Manage pins it to Home with a note and Undo, and delet
   });
   const user = userEvent.setup();
   start("/libraries/l1/collections");
-  fireEvent.keyDown(await screen.findByRole("link", { name: "Late Night, 2 movies" }), { key: "ContextMenu" });
+  fireEvent.keyDown(await screen.findByRole("link", { name: "Late Night 2 movies" }), { key: "ContextMenu" });
   const menu = await screen.findByRole("dialog", { name: "Late Night" });
   expect(itemNames(menu)).toEqual(["Play", "Shuffle", "Manage"]);
   await user.click(within(menu).getByRole("button", { name: "Manage" }));
@@ -315,8 +315,8 @@ test("a collection card's Manage pins it to Home with a note and Undo, and delet
   await user.click(within(level).getByRole("button", { name: /Delete the collection/ }));
   const ask = await screen.findByRole("dialog", { name: "Delete Late Night?" });
   await user.click(within(ask).getByRole("button", { name: "Delete the collection" }));
-  await waitFor(() => expect(screen.queryByRole("link", { name: "Late Night, 2 movies" })).toBeNull());
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: "Comfort, 2 movies" })));
+  await waitFor(() => expect(screen.queryByRole("link", { name: "Late Night 2 movies" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: "Comfort 2 movies" })));
 });
 
 test("a watcher's collection card has Play and Shuffle and no Manage; an empty one has no ⋯", async () => {
@@ -330,7 +330,7 @@ test("a watcher's collection card has Play and Shuffle and no Manage; an empty o
     member,
   );
   start("/libraries/l1/collections");
-  fireEvent.keyDown(await screen.findByRole("link", { name: "Late Night, 2 movies" }), { key: "ContextMenu" });
+  fireEvent.keyDown(await screen.findByRole("link", { name: "Late Night 2 movies" }), { key: "ContextMenu" });
   const menu = await screen.findByRole("dialog", { name: "Late Night" });
   expect(itemNames(menu)).toEqual(["Play", "Shuffle"]);
   expect(screen.queryByRole("button", { name: "More for Shelved" })).toBeNull();

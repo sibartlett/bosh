@@ -16,7 +16,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type { WorkDetail } from "../api";
 import { begunFor, movedOnFrom, noteIfMovedOn, profileNow } from "../askedAs";
-import { Icon, MenuButton } from "../ui";
+import { Icon, MenuButton, Unseen } from "../ui";
 import {
   followedByList,
   patchWork,
@@ -322,12 +322,12 @@ export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem:
         onOpenChange={setOpen}
         trigger={trigger}
         buttonClassName={["sheet-secondary rate-chip", rating && "is-rated"].filter(Boolean).join(" ")}
-        buttonLabel={t("rating.chip", { value: starWords(rating) })}
         buttonTitle={t("rating.name")}
         button={
           <>
             <Icon name="star" />
             {rating ? <b>{starShort(rating)}</b> : t("rating.rate")}
+            <Unseen>{t("rating.chip", { value: starWords(rating) })}</Unseen>
           </>
         }
         label={t("rating.for", { title: work.title })}

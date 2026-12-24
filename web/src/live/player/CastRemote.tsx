@@ -47,6 +47,7 @@ import {
 import { GuideBand } from "./GuideBand";
 import { Failure } from "../../api";
 import { usePageTitle } from "../../ui";
+import { giveBack } from "../../ui/modal";
 import { LiveHelp } from "./LiveHelp";
 import { useNotice } from "./notice";
 import { timeOfDay } from "../../format";
@@ -455,9 +456,8 @@ export default function CastRemote(props: {
     return () => document.removeEventListener("keydown", listener);
   }, [mini]);
   const closePanel = () => {
-    const was = panel;
+    giveBack([panel === "cast" ? castButton.current : guideButton.current], { preventScroll: true });
     setPanel(null);
-    (was === "cast" ? castButton.current : guideButton.current)?.focus({ preventScroll: true });
   };
   // A card has nothing playing on the device: leaving it closes the remote.
   const leave = () => (carded ? props.onClose() : props.onLeave());
@@ -554,6 +554,7 @@ export default function CastRemote(props: {
       ]
         .filter(Boolean)
         .join(" ")}
+      role={mini ? undefined : "main"}
       aria-labelledby="lv-p-title"
     >
       <div className="p-frame lv-castframe" onClick={() => mini && props.onExpand()}>
@@ -582,10 +583,10 @@ export default function CastRemote(props: {
             <div className="p-titles lv-ptitles">
               <ChannelLogo {...logo} className="lv-ptitle-logo" />
               <div>
-                <h2 id="lv-p-title">
+                <h1 id="lv-p-title">
                   <span className="lv-program-title">{programTitle ?? name}</span>
                   <RecordingPill channel={view} program={now.now} />
-                </h2>
+                </h1>
                 <p>
                   {[
                     label,

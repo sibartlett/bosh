@@ -241,12 +241,12 @@ test("a successful stop refreshes a fresh Home card without waiting for a progre
   const { client } = start("/");
   client.setQueryDefaults(["home"], { staleTime: Infinity });
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: /Resume Heat,/ }));
+  await user.click(await screen.findByRole("button", { name: /Resume Heat / }));
   await streaming();
   video().currentTime = 480;
   fireEvent.playing(video());
   await user.click(screen.getByRole("button", { name: "Stop and close the player" }));
-  expect(await screen.findByRole("button", { name: "Resume Heat, 2 min left" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Resume Heat 1995 2 min left" })).toBeTruthy();
 });
 
 test("the small player asks before it opens over changes not saved", async () => {
@@ -1346,7 +1346,8 @@ test("subtitles in picture in picture are sized from its window, and back after"
   signedIn({ "POST /api/v1/play": () => ({ status: 200, body: direct }) });
   start("/play/w1");
   await streaming();
-  const player = document.querySelector(".player") as HTMLElement;
+  const player = screen.getByRole("main");
+  expect(within(player).getByRole("heading", { level: 1 })).toBeTruthy();
   expect(player.style.getPropertyValue("--p-cue-size")).toBe("");
   // Each time a track is drawn anew, the size it's drawn at.
   const drawn: string[] = [];
@@ -1670,6 +1671,26 @@ test("the speed and the subtitles' look are set from their menus, and the look i
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog", { name: "Audio and subtitles" })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Audio and subtitles" }));
+  // Its button closes it too: Safari leaves focus in the panel at a click.
+  await user.keyboard("{Enter}");
+  screen.getByRole("button", { name: /^Subtitle style/ }).focus();
+  await act(async () => screen.getByRole("button", { name: "Audio and subtitles" }).click());
+  expect(screen.queryByRole("dialog", { name: "Audio and subtitles" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Audio and subtitles" }));
+  // ? from within a panel closes it: closing the keys gives focus back to its button.
+  await user.keyboard("{Enter}");
+  const style = screen.getByRole("button", { name: /^Subtitle style/ });
+  style.focus();
+  await user.keyboard("?");
+  expect(style.isConnected).toBe(false);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Audio and subtitles" }));
+  // From elsewhere with a panel open, to where it was.
+  await user.keyboard("{Enter}");
+  settings().focus();
+  await user.keyboard("?{Escape}");
+  expect(document.activeElement).toBe(settings());
 });
 
 test("the player's keys play, seek, change the volume and speed, and list themselves", async () => {

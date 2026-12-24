@@ -88,6 +88,7 @@ import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type
 import { episodeCode } from "./shows/episodes";
 import "./player/player.css";
 import { matches, usePageTitle } from "./ui";
+import { giveBack } from "./ui/modal";
 
 type Decision = components["schemas"]["Decision"];
 type CopyInfo = components["schemas"]["CopyInfo"];
@@ -778,16 +779,17 @@ export function PlayerPage(props: {
   const root = useRef<HTMLElement>(null);
   // The seek bar and buttons, which subtitles keep clear of while they show.
   const bottom = useRef<HTMLDivElement>(null);
+  const panelButton = (name: PanelName) => (name === "tracks" ? tracksButton : settingsButton).current;
   const closePanel = (focus = true) => {
     if (!panel) return;
-    const trigger = panel.name === "tracks" ? tracksButton : settingsButton;
+    if (focus) giveBack([panelButton(panel.name)], { preventScroll: true });
     setPanel(null);
-    if (focus) trigger.current?.focus({ preventScroll: true });
   };
   const togglePanel = (name: PanelName) => {
+    if (panel?.name === name) return closePanel();
     setDetails(false);
     setQueueOpen(false);
-    setPanel(panel?.name === name ? null : { name, view: "main" });
+    setPanel({ name, view: "main" });
   };
   // One panel at a time: the queue, the menus and How it plays close each other.
   const openQueue = (from?: HTMLElement | null) => {
@@ -798,18 +800,16 @@ export function PlayerPage(props: {
     setQueueOpen(true);
   };
   const closeQueue = (focus = true) => {
+    if (focus) giveBack([queueFrom.current, queueButton.current], { preventScroll: true });
     setQueueOpen(false);
-    if (!focus) return;
-    const back = queueFrom.current?.isConnected ? queueFrom.current : queueButton.current;
-    back?.focus({ preventScroll: true });
   };
   // How it plays opens from Settings or from the badge, and gives focus
   // back to the one it opened from.
   const modeButton = useRef<HTMLButtonElement>(null);
   const detailsFrom = useRef(settingsButton);
   const closeDetails = () => {
+    giveBack([detailsFrom.current.current, settingsButton.current], { preventScroll: true });
     setDetails(false);
-    (detailsFrom.current.current ?? settingsButton.current)?.focus({ preventScroll: true });
   };
 
   // ---- The work's timeline: its intro, credits and chapters, and the seek bar's pictures once made ----
@@ -1227,6 +1227,9 @@ export function PlayerPage(props: {
       slower: () => stepRate(-1),
       faster: () => stepRate(1),
       help: () => {
+        // Focus in a panel goes to what opened it first, for the keys to give it back to.
+        const from = panel ? panelButton(panel.name) : queueOpen ? queueFrom.current : null;
+        if (document.activeElement?.closest(".p-panel, .p-queue")) from?.focus({ preventScroll: true });
         setPanel(null);
         setQueueOpen(false);
         setHelp(true);
@@ -1501,6 +1504,7 @@ export function PlayerPage(props: {
         .filter(Boolean)
         .join(" ")}
       style={pipSize === null ? undefined : ({ "--p-cue-size": `${pipSize}px` } as CSSProperties)}
+      role={mini ? undefined : "main"}
       aria-labelledby="p-title"
       data-sub-size={style.size}
       data-sub-color={style.color}
@@ -1602,7 +1606,7 @@ export function PlayerPage(props: {
               <PIcon name="minimize" />
             </button>
             <div className="p-titles">
-              <h2 id="p-title">{place?.title ?? title ?? t("player:ui.playing")}</h2>
+              <h1 id="p-title">{place?.title ?? title ?? t("player:ui.playing")}</h1>
               {episodeLine && <p className="p-episode">{episodeLine}</p>}
               {part && <p>{t("player:ui.part", { n: part.index + 1, of: part.of })}</p>}
             </div>
@@ -1611,10 +1615,7 @@ export function PlayerPage(props: {
               className="p-button p-help-button"
               aria-label={t("player:help.title")}
               title={t("player:ui.withKey", { what: t("player:help.title"), key: "?" })}
-              onClick={() => {
-                setPanel(null);
-                setHelp(true);
-              }}
+              onClick={() => run("help")}
             >
               <PIcon name="keyboard" />
             </button>

@@ -17,6 +17,7 @@ import {
   IconButton,
   LoadBoundary,
   Menu,
+  MenuButton,
   Notice,
   NumberStepper,
   Problem,
@@ -314,6 +315,43 @@ test("a menu starts on the chosen choice, and Escape closes it back to its trigg
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog", { name: "Choices" })).toBeNull();
   expect(document.activeElement?.textContent).toBe("Open");
+});
+
+test("a menu closing leaves focus where the page has put it itself", async () => {
+  const user = userEvent.setup();
+  function Page() {
+    const [open, setOpen] = useState(false);
+    const next = useRef<HTMLButtonElement>(null);
+    const close = () => {
+      setOpen(false);
+      next.current?.focus();
+    };
+    return (
+      <>
+        <MenuButton
+          open={open}
+          onOpenChange={(to) => (to ? setOpen(true) : close())}
+          button="Open"
+          label="Choices"
+          title="Choices"
+        >
+          <button type="button">Chosen</button>
+        </MenuButton>
+        <button ref={next} type="button">
+          Next
+        </button>
+      </>
+    );
+  }
+  render(<Page />);
+  for (const leave of [
+    () => user.keyboard("{Escape}"),
+    () => user.click(screen.getByRole("button", { name: "Done" })),
+  ]) {
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    await leave();
+    expect(document.activeElement?.textContent).toBe("Next");
+  }
 });
 
 test("a press outside a menu closes it, and does nothing else", async () => {

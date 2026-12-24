@@ -24,6 +24,7 @@ import { SeekBar } from "../player/SeekBar";
 import { episodeCode } from "../shows/episodes";
 import { addCues, parseCues } from "../subtitles";
 import { usePageTitle } from "../ui";
+import { giveBack } from "../ui/modal";
 import { watchedHere } from "./collector";
 import { sizeWords } from "./data";
 import type { NextPlay } from "./playHere";
@@ -91,6 +92,14 @@ export function OfflinePlayer(props: {
   const [style, setStyleState] = useState(loadStyle);
   const [subtitles, setSubtitles] = useState<number | null>(null);
   const [panel, setPanel] = useState<{ name: "tracks" | "settings"; view: string } | null>(null);
+  const tracksButton = useRef<HTMLButtonElement>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const closePanel = () => {
+    giveBack([panel?.name === "tracks" ? tracksButton.current : settingsButton.current], { preventScroll: true });
+    setPanel(null);
+  };
+  const togglePanel = (name: "tracks" | "settings") =>
+    panel?.name === name ? closePanel() : setPanel({ name, view: "main" });
   const [idle, setIdle] = useState(false);
   const fullScreen = useFullScreen();
   const root = useRef<HTMLElement>(null);
@@ -333,7 +342,7 @@ export function OfflinePlayer(props: {
     const down = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === "Escape") {
-        if (panel) setPanel(null);
+        if (panel) closePanel();
         else back();
         return;
       }
@@ -388,6 +397,7 @@ export function OfflinePlayer(props: {
     <section
       ref={root}
       className={["player", media.paused && "is-paused", idle && "p-idle"].filter(Boolean).join(" ")}
+      role="main"
       aria-labelledby="p-title"
       data-sub-size={style.size}
       data-sub-color={style.color}
@@ -430,7 +440,7 @@ export function OfflinePlayer(props: {
           <PIcon name="close" />
         </button>
         <div className="p-titles">
-          <h2 id="p-title">{kept.title}</h2>
+          <h1 id="p-title">{kept.title}</h1>
           {episode && <p className="p-episode">{episode}</p>}
         </div>
       </div>
@@ -539,24 +549,26 @@ export function OfflinePlayer(props: {
               <span>{t("player:mode.downloaded", { size: sizeWords(kept.size) })}</span>
             </span>
             <button
+              ref={tracksButton}
               type="button"
               className="p-button"
               aria-label={t("player:panels.tracks")}
               title={t("player:panels.tracks")}
               aria-expanded={panel?.name === "tracks"}
               aria-controls="p-tracks"
-              onClick={() => setPanel(panel?.name === "tracks" ? null : { name: "tracks", view: "main" })}
+              onClick={() => togglePanel("tracks")}
             >
               <PIcon name="subtitles" />
             </button>
             <button
+              ref={settingsButton}
               type="button"
               className="p-button"
               aria-label={t("player:panels.settings")}
               title={t("player:panels.settings")}
               aria-expanded={panel?.name === "settings"}
               aria-controls="p-settings"
-              onClick={() => setPanel(panel?.name === "settings" ? null : { name: "settings", view: "main" })}
+              onClick={() => togglePanel("settings")}
             >
               <PIcon name="gear" />
             </button>
@@ -575,7 +587,7 @@ export function OfflinePlayer(props: {
         <TracksPanel
           view={panel.view}
           onView={(view) => setPanel({ name: "tracks", view })}
-          onClose={() => setPanel(null)}
+          onClose={closePanel}
           audio={audio}
           audioPlaying={0}
           onAudio={() => undefined}
@@ -598,7 +610,7 @@ export function OfflinePlayer(props: {
         <OfflineSettingsPanel
           view={panel.view}
           onView={(view) => setPanel({ name: "settings", view })}
-          onClose={() => setPanel(null)}
+          onClose={closePanel}
           size={sizeWords(kept.size)}
           rate={rate}
           onRate={setRate}

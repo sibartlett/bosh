@@ -19,7 +19,18 @@ import { isAdmin, type Me } from "../api";
 import { libraryKindOf, MissingArt, Picture, Shelf, ShelfSkeleton } from "../browse";
 import { ago, count } from "../format";
 import { NothingHere } from "../nothingHere";
-import { buttonClass, EmptyState, Icon, kindIcon, Problem, Skeleton, Spinner, Stale, usePageTitle } from "../ui";
+import {
+  buttonClass,
+  EmptyState,
+  Icon,
+  kindIcon,
+  Problem,
+  Skeleton,
+  Spinner,
+  Stale,
+  Unseen,
+  usePageTitle,
+} from "../ui";
 import {
   byReady,
   follows,
@@ -303,18 +314,18 @@ function RequestCard({
   const words = stateWords(r, { admin: isAdmin(me), library });
   const to = `/works/${r.work}`;
   const what = whatAsked(r);
-  const label = [r.title, r.year, what, words.head].filter((x) => x != null && x !== "").join(", ");
   return (
     <div className="rq-card" data-request={r.id}>
-      <Link className="entry" to={to} aria-label={label}>
+      <Link className="entry" to={to}>
         <span className="cover">
           <RequestPoster request={r} />
           <CardBar request={r} />
         </span>
         <strong>
           <bdi>{r.title}</bdi>
-        </strong>
+        </strong>{" "}
         <small>{[r.year, what].filter((x) => x != null && x !== "").join(" · ")}</small>
+        <Unseen>{words.head}</Unseen>
       </Link>
       {r.state === "available" ? (
         <Link className="rq-small" to={to} aria-label={t("card.play", { title: r.title })}>

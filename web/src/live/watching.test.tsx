@@ -158,10 +158,14 @@ test("a channel is watched, keeps playing small over the guide, and is stopped o
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(true));
   const asked = sent.find((s) => s.route === "POST /api/v1/live/channels/ch101/watch")!.body as Record<string, unknown>;
   expect(asked.take_over ?? null).toBeNull();
+  // Open, it's the page: its main landmark and its heading.
+  expect(screen.getByRole("main").matches("section.player")).toBe(true);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Show 101");
   // Leaving the player keeps it playing, small, over the guide.
   await userEvent.click(await screen.findByRole("button", { name: "Leave the player (it keeps playing)" }));
   await waitFor(() => expect(at.current).toBe("/live"));
   const stop = await screen.findByRole("button", { name: "Stop watching Seven" });
+  expect(screen.getByRole("main").localName).toBe("main");
   expect(stopped).toEqual([]);
   await userEvent.click(stop);
   await waitFor(() => expect(stopped).toEqual(["?on_purpose=true"]));
@@ -402,7 +406,8 @@ test("many groups: the picker chooses every channel, and 25,000 draw only what's
   });
   start("/live");
   // Opens on Your channels: the administrator's pick.
-  expect(await screen.findByRole("rowheader", { name: /Group 0/ })).toBeTruthy();
+  const section = await screen.findByRole("rowheader", { name: /Group 0/ });
+  expect(within(section).getByRole("heading", { level: 2, name: /Group 0/ })).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: /Groups/ }));
   const picker = await screen.findByRole("dialog", { name: "Groups" });
   expect(within(picker).getByText("United Kingdom")).toBeTruthy();
@@ -447,14 +452,16 @@ test("the channel grid: each channel once, a dozen a group with See all, then 60
   expect((await screen.findByRole("link", { name: "Channels" })).getAttribute("aria-current")).toBe("page");
   expect(screen.getByText(/^On now, /)).toBeTruthy();
   const favorites = await screen.findByRole("region", { name: "Favorites" });
-  expect(within(favorites).getByRole("link", { name: "Watch 1 Channel 1: Show 1, 50 minutes left" })).toBeTruthy();
+  expect(
+    within(favorites).getByRole("link", { name: /^Watch 1 Channel 1 Show 1 50 min left .+ Next 1$/ }),
+  ).toBeTruthy();
   expect(within(favorites).getByText("Next 1")).toBeTruthy();
   expect(within(favorites).getByRole("button", { name: "Remove Channel 1 from Favorites" })).toBeTruthy();
   // Group 0 leaves out the favorite: a dozen of its other 499.
   const first = await screen.findByRole("region", { name: /Group 0/ });
   await waitFor(() => expect(within(first).getAllByRole("link", { name: /^Watch / })).toHaveLength(12));
-  expect(within(first).queryByRole("link", { name: /^Watch 1 Channel 1:/ })).toBeNull();
-  expect(within(first).getByRole("link", { name: /^Watch 2 Channel 2:/ })).toBeTruthy();
+  expect(within(first).queryByRole("link", { name: /^Watch 1 Channel 1 / })).toBeNull();
+  expect(within(first).getByRole("link", { name: /^Watch 2 Channel 2 / })).toBeTruthy();
   await userEvent.click(within(first).getByRole("button", { name: "See all 499 in Group 0" }));
   // Group 0 alone: 60 at a time, and focus on the first of the next 60.
   const alone = await screen.findByRole("region", { name: /Group 0/ });
@@ -462,9 +469,7 @@ test("the channel grid: each channel once, a dozen a group with See all, then 60
   expect(within(alone).getByText("Showing 60 of 500")).toBeTruthy();
   await userEvent.click(within(alone).getByRole("button", { name: "Show 60 more" }));
   await waitFor(() => expect(within(alone).getAllByRole("link", { name: /^Watch / })).toHaveLength(120));
-  await waitFor(() =>
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Watch 61 Channel 61: Show 61, 50 minutes left"),
-  );
+  await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Watch 61 Channel 61 /));
 });
 
 test("a first look lists what the home watched most this week beside it", async () => {
@@ -509,6 +514,22 @@ test("the channel grid's first look doesn't say a number can be typed: it can't 
   expect(within(panel).queryByText(/Type it/)).toBeNull();
 });
 
+test("a run of short programs is named by what its cell shows, then by what it holds", async () => {
+  const now = Date.now() - 60_000;
+  const shorts = [0, 1, 2].map((i) => program(`Short ${i}`, now + i * 5 * 60_000, 5));
+  signedIn({
+    "GET /api/v1/live/guide": () => ({
+      status: 200,
+      body: { rows: [{ channel: channel(101), programs: shorts }], total: 1 },
+    }),
+  });
+  start("/live");
+  const run = await screen.findByRole("gridcell", { name: /short programs/ });
+  expect(run.textContent).toMatch(/^\+3 /);
+  expect(run.getAttribute("aria-label")).toMatch(/^\+3 .*, 3 short programs, .*: Short 0, Short 1, Short 2/);
+  expect(run.getAttribute("aria-label")!.startsWith(run.textContent!)).toBe(true);
+});
+
 test("a program matched to a work shows its picture: in a wide guide cell, on a card, else the channel's plate", async () => {
   const now = Date.now() - 10 * 60_000;
   signedIn({
@@ -530,7 +551,7 @@ test("a program matched to a work shows its picture: in a wide guide cell, on a 
   );
   expect(screen.getByRole("gridcell", { name: /^The News/ }).querySelector("img")).toBeNull();
   await userEvent.click(screen.getAllByRole("link", { name: "Channels" })[0]!);
-  const film = await screen.findByRole("link", { name: /^Watch 101 Seven: A Film/ });
+  const film = await screen.findByRole("link", { name: /^Watch 101 Seven A Film/ });
   expect(film.querySelector(".lv-card-pic")?.getAttribute("src")).toMatch(/w-film\/artwork\/backdrop/);
   expect(film.querySelector(".lv-logo.is-badge")).toBeTruthy();
   // A backdrop that won't load: the still, then the plate.
@@ -539,7 +560,7 @@ test("a program matched to a work shows its picture: in a wide guide cell, on a 
   fireEvent.error(film.querySelector(".lv-card-pic")!);
   expect(film.querySelector(".lv-card-pic")).toBeNull();
   expect(film.querySelector(".lv-logo.is-plate")).toBeTruthy();
-  const news = screen.getByRole("link", { name: /^Watch 102 Nine: The News/ });
+  const news = screen.getByRole("link", { name: /^Watch 102 Nine The News/ });
   expect(news.querySelector(".lv-logo.is-plate")).toBeTruthy();
 });
 

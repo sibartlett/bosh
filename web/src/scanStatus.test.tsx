@@ -79,7 +79,7 @@ test("a first scan shows above Home's rows: the files ready, the time left once 
   let status: Record<string, unknown> = { ...scanning, listed: false };
   signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: status }) });
   start("/");
-  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Heat 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   const panel = await screen.findByRole("region", { name: "Scanning Movies" });
   // One slim line: the files ready, briefly; said whole to screen readers.
@@ -110,7 +110,7 @@ test("once it ends, Home says the library is ready until it's dismissed", async 
   let status: Record<string, unknown> = scanning;
   signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: status }) });
   start("/");
-  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Heat 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   expect(await screen.findByRole("region", { name: "Scanning Movies" })).toBeTruthy();
   status = { ...idle, queued: true, files: 120 };
@@ -135,7 +135,7 @@ test("a member sees the first scan without a scan link", async () => {
   const stream = events();
   signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: scanning }) }, member);
   start("/");
-  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Heat 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   const panel = await screen.findByRole("region", { name: "Scanning Movies" });
   expect(within(panel).queryByRole("link")).toBeNull();
@@ -148,7 +148,7 @@ test("a later scan isn't said on Home", async () => {
     "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: { ...scanning, first: false } }),
   });
   start("/");
-  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Heat 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries/l1/scan")).toBe(true));
   expect(screen.queryByRole("region", { name: /Scanning|First scan/ })).toBeNull();
@@ -163,7 +163,7 @@ test("a scan still listing is asked for until it says whether it's a first", asy
   let status: Record<string, unknown> = { ...scanning, first: false, listed: false };
   const sent = signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: status }) });
   const { client } = start("/");
-  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Heat 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries/l1/scan")).toBe(true));
   await settled(client);
@@ -198,18 +198,18 @@ test("works a scan finds arrive marked as just found; those there before aren't"
     "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: scanning }),
   });
   start("/");
-  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Heat 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   // Not yet matched, as a work the scan has just let in is.
   items = [work("w2", "Ronin", 1998, { origin: "unidentified" }), work("w1", "Heat", 1995)];
   await vi.advanceTimersByTimeAsync(5000);
-  const ronin = await screen.findByRole("link", { name: "Ronin, 1998, just found" });
+  const ronin = await screen.findByRole("link", { name: "Ronin 1998 · Just found" });
   expect(ronin.classList.contains("arriving")).toBe(true);
   // Said under its title too, until its poster comes.
   expect(within(ronin).getByText("1998 · Just found")).toBeTruthy();
   // The ticket mark, until its poster comes.
   expect(ronin.querySelector("path")?.getAttribute("d")).toMatch(/^M3 6h18v3\.75/);
-  const heat = screen.getByRole("link", { name: "Heat, 1995" });
+  const heat = screen.getByRole("link", { name: "Heat 1995" });
   expect(heat.classList.contains("arriving")).toBe(false);
 });
 

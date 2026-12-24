@@ -38,7 +38,6 @@
   },
   "card": {
     "smart": "Smart · {{what}}",
-    "label": "{{title}}, {{line}}",
     "more": "More for {{title}}",
     "moreShort": "More",
     "menuFor": "{{title}}",
@@ -130,7 +129,7 @@
     "seasons_one": "{{shown}} season",
     "seasons_other": "{{shown}} seasons",
     "drag": "Drag to move",
-    "play": "Play {{title}}",
+    "play": "Play",
     "change": "Change {{title, possessive(mark: ’)}} place",
     "moveUp": "Move {{title}} up",
     "moveUpShort": "Move up",
@@ -173,8 +172,7 @@
     "new": "New playlist",
     "emptyTitle": "No playlists yet",
     "emptyBody": "A playlist is yours alone: films and episodes in the order you choose. Add to one from a title’s More, a poster’s ⋯ or the player’s queue.",
-    "updatesItself": "Updates itself · {{line}}",
-    "label": "{{title}}, {{line}}"
+    "updatesItself": "Updates itself · {{line}}"
   },
   "playlist": {
     "back": "Playlists",
@@ -510,8 +508,6 @@
     "films_other": "{{shown}} films",
     "filmsOf_one": "{{have}} of {{shown}} film",
     "filmsOf_other": "{{have}} of {{shown}} films",
-    "card": "{{name}}, {{line}}",
-    "cardHidden": "{{name}}, {{line}}, hidden",
     "empty": "No box sets in {{name}} yet",
     "emptyBody": "When {{name}} has two films of a series, they’re gathered here.",
     "browse": "Browse {{name}}",
@@ -529,9 +525,6 @@
     "notHereLabel": "{{title}}, {{year}}, not on this server",
     "notHereLabelNoYear": "{{title}}, not on this server",
     "watched": "Watched",
-    "filmLabel": "{{title}}, {{year}}",
-    "filmLabelWatched": "{{title}}, {{year}}, watched",
-    "filmLabelWatchedNoYear": "{{title}}, watched",
     "thisFilm": "This film",
     "partOf": "Part of <set>{{name}}</set>",
     "editor": {

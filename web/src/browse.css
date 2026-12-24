@@ -50,6 +50,7 @@
 
 /* ---- Posters, shelves and grids ---- */
 .entry {
+  position: relative;
   display: block;
   min-width: 0;
 }

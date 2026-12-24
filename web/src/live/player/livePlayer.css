@@ -15,7 +15,7 @@
 .lv-player .lv-ptitle-logo {
   --logo-w: 56px;
 }
-.lv-player .p-titles h2 {
+.lv-player .p-titles h1 {
   display: flex;
   align-items: center;
 }

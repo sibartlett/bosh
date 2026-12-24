@@ -2,7 +2,7 @@
 // way Play plays, what it says, what its ▾ offers, and what plays after an
 // episode played from the download.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
@@ -341,6 +341,23 @@ describe("what plays after an episode played from its download", () => {
     });
   });
 
+  it("gives focus back to a panel's button as it closes, by Escape or Done", async () => {
+    await player([one], { online: false });
+    for (const name of ["Audio and subtitles", "Settings"]) {
+      const button = screen.getByRole("button", { name });
+      fireEvent.click(button);
+      const panel = screen.getByRole("dialog", { name });
+      within(panel).getByRole("button", { name: "Done" }).focus();
+      await act(async () => void fireEvent.keyDown(document.activeElement!, { key: "Escape" }));
+      expect(document.activeElement).toBe(button);
+      fireEvent.click(button);
+      const done = within(screen.getByRole("dialog", { name })).getByRole("button", { name: "Done" });
+      done.focus();
+      await act(async () => void fireEvent.click(done));
+      expect(document.activeElement).toBe(button);
+    }
+  });
+
   it("plays the next episode's download, kept here", async () => {
     const { video } = await player([one, kept("e2", { title: "Two", show: slowHorses(1, 2) })], { online: false });
     fireEvent(video, new Event("ended"));
@@ -438,6 +455,7 @@ describe("what plays after an episode played from its download", () => {
       return new DOMRect(0, this.classList.contains("p-bottom") ? 780 : 0, 1600, 900);
     });
     const { video } = await player([one], { online: false });
+    expect(within(screen.getByRole("main")).getByRole("heading", { level: 1 })).toBeTruthy();
     const lift = () => video.style.getPropertyValue("--p-cue-lift");
     expect(lift()).toBe("128px");
     // They go back down as the controls hide while it plays, and up again as they come back.

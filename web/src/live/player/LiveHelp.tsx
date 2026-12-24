@@ -1,10 +1,10 @@
 // The live player's keys, listed with `?` (DESIGN.md#live-tv, "Keys"): the
 // player's own, with Live TV's beside them. A dialog that keeps the focus
 // on its Close and gives it back as it closes.
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
-import { markOpened } from "../../ui/modal";
+import { useOpenedOver } from "../../ui/modal";
 
 const KEYS = ["toggle", "seek", "live", "channel", "guide", "record", "volume", "fullScreen", "mute", "leave"] as const;
 
@@ -13,14 +13,11 @@ const REMOTE_KEYS = ["channel", "guide", "record", "mute", "leave"] as const;
 
 export function LiveHelp({ onClose, remote }: { onClose: () => void; remote?: { device: string; volume: boolean } }) {
   const { t } = useTranslation(["live", "player"]);
+  const box = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    close.current?.focus();
-    return () => before?.focus?.({ preventScroll: true });
-  }, []);
+  useOpenedOver(box, close);
   return (
-    <div ref={markOpened} className="p-help" role="dialog" aria-modal="true" aria-labelledby="lv-help-title">
+    <div ref={box} className="p-help" role="dialog" aria-modal="true" aria-labelledby="lv-help-title">
       <div className="p-help-card">
         <div className="p-view-head">
           <h3 id="lv-help-title">{t("player:help.title")}</h3>

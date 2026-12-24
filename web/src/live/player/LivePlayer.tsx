@@ -35,6 +35,7 @@ import { BusyCard, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton, CastPanel } from "./CastPanel";
 import { GuideBand } from "./GuideBand";
 import { usePageTitle } from "../../ui";
+import { giveBack } from "../../ui/modal";
 import { LiveHelp } from "./LiveHelp";
 import { useNotice } from "./notice";
 import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRecord";
@@ -497,9 +498,8 @@ export default function LivePlayer(props: {
   const playButton = useRef<HTMLButtonElement>(null);
   const castButton = useRef<HTMLButtonElement>(null);
   const closeGuide = () => {
-    const was = panel;
+    giveBack([panel === "cast" ? castButton.current : guideButton.current], { preventScroll: true });
     setPanel(null);
-    (was === "cast" ? castButton.current : guideButton.current)?.focus({ preventScroll: true });
   };
 
   // ---- Casting: a device chosen, here or in the cast menu, takes the channel ----
@@ -734,6 +734,7 @@ export default function LivePlayer(props: {
       ]
         .filter(Boolean)
         .join(" ")}
+      role={mini ? undefined : "main"}
       aria-labelledby="lv-p-title"
       onPointerMove={() => !mini && poke()}
     >
@@ -777,10 +778,10 @@ export default function LivePlayer(props: {
             <div className="p-titles lv-ptitles">
               <ChannelLogo {...logo} className="lv-ptitle-logo" />
               <div>
-                <h2 id="lv-p-title">
+                <h1 id="lv-p-title">
                   <span className="lv-program-title">{programTitle ?? name}</span>
                   <RecordingPill channel={view} program={now.now} />
-                </h2>
+                </h1>
                 <p>
                   <RegionTag region={view ? twinRegion(view) : null} className="lv-region lv-pregion" />
                   {[

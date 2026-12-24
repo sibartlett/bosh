@@ -1,19 +1,9 @@
 {
-  "resumeCard": {
-    "resumeWithoutTime": "Resume {{title}}",
-    "resume": "Resume {{title}}, {{detail}}",
-    "play": "Play {{title}}"
-  },
   "poster": {
     "notes": {
       "justFound": "Just found",
       "notMatchedYet": "Not matched yet",
       "onTheWay": "Waiting for its details"
-    },
-    "states": {
-      "justFound": "just found",
-      "notMatchedYet": "not matched yet",
-      "onTheWay": "waiting for its details"
     },
     "watched": "Watched",
     "left_one": "{{count, number}} episode left",

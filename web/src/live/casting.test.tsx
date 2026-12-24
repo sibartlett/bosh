@@ -398,6 +398,7 @@ test("the guide marks the channel playing on a device, and its Watch opens the r
   expect(cell.getAttribute("aria-label")).toContain("playing on Kitchen TV");
   await userEvent.click(link);
   expect(await screen.findByText("Playing on")).toBeTruthy();
+  expect(within(screen.getByRole("main")).getByRole("heading", { level: 1 }).textContent).toBe("Show 101");
   expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(false);
   expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(false);
 });

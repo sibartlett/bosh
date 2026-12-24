@@ -107,7 +107,7 @@ function watched(client: QueryClient) {
   const drawing = new MutationObserver(() => {
     const name = screen.queryByRole("button", { name: /^User menu for/ })?.getAttribute("aria-label");
     for (const of of ["Heat", "Bluey"])
-      if (screen.queryByRole("link", { name: `${of}, 1995` })) drawn.add(`${name}: ${of}`);
+      if (screen.queryByRole("link", { name: `${of} 1995` })) drawn.add(`${name}: ${of}`);
   });
   drawing.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
   const kept = new Set<string>();
@@ -141,12 +141,12 @@ describe("the page", () => {
   test("never holds the next profile's Home as the one before's, asked for again after another tab switched", async () => {
     const { session, refused } = household();
     const { client } = start("/");
-    expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Heat 1995" })).toBeTruthy();
     const seen = watched(client);
     session.who = kid;
     // The window's focus asks again, before this tab hears of the switch.
     act(() => void client.invalidateQueries({ queryKey: ["home"] }));
-    expect(await screen.findByRole("link", { name: "Bluey, 1995" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Bluey 1995" })).toBeTruthy();
     await settled(client);
     unmixed(seen);
     // Heard once: nothing's asked for again and again.
@@ -157,11 +157,11 @@ describe("the page", () => {
   test("nor the one before's as the next's, found switched by asking who's signed in", async () => {
     const { session } = household();
     const { client } = start("/");
-    expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Heat 1995" })).toBeTruthy();
     const seen = watched(client);
     session.who = kid;
     act(() => void client.invalidateQueries({ queryKey: ["me"] }));
-    expect(await screen.findByRole("link", { name: "Bluey, 1995" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Bluey 1995" })).toBeTruthy();
     unmixed(seen);
   });
 
@@ -659,7 +659,7 @@ describe("the player, as another tab switches profile", () => {
     await settled(client);
     expect(at.current).toBe(path);
     await switchTo(kid, client);
-    expect(await screen.findByRole("link", { name: "Bluey, 1995" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Bluey 1995" })).toBeTruthy();
     expect(at.current).toBe("/");
     // Nothing the person asked for was dropped.
     expect(screen.queryByText(DROPPED)).toBeNull();
@@ -677,7 +677,7 @@ describe("a change dropped by a switch in another tab", () => {
       "GET /api/v1/my-list": () => ({ status: 200, body: { items: [] } }),
     });
     start("/");
-    await screen.findByRole("link", { name: "Heat, 1995" });
+    await screen.findByRole("link", { name: "Heat 1995" });
     session.who = kid;
     const change = () => call(api.PUT("/api/v1/live/pins", { body: { groups: ["news"] } })).catch(() => undefined);
     await act(() => Promise.all([change(), change()]));
@@ -692,7 +692,7 @@ describe("a change dropped by a switch in another tab", () => {
   test("isn't said of a read, nor of what the page sends by itself", async () => {
     const { session, refused } = household();
     const { client } = start("/");
-    await screen.findByRole("link", { name: "Heat, 1995" });
+    await screen.findByRole("link", { name: "Heat 1995" });
     session.who = kid;
     await act(async () => {
       await call(api.GET("/api/v1/my-list")).catch(() => undefined);
@@ -730,7 +730,7 @@ describe("a change dropped by a switch in another tab", () => {
   test("a download removed on another device, its Undo still offered", async () => {
     const { switchTo, done } = household({ "DELETE /api/v1/conversions/d1": () => ({ status: 204 }) });
     const { client } = start("/");
-    await screen.findByRole("link", { name: "Heat, 1995" });
+    await screen.findByRole("link", { name: "Heat 1995" });
     const gone = renderHook(() => useGone()).result;
     act(() => gone.current[1]("d1", true));
     await switchTo(kid, client);

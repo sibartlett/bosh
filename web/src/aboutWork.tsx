@@ -373,16 +373,9 @@ export function CastRow({
       more={more ? { to: `/works/${work.id}/cast`, label: t("about.seeAll", { count: total }) } : undefined}
     >
       {row.map((face) => (
-        <Link
-          key={face.person}
-          className="face"
-          to={`/people/${face.person}`}
-          state={fromWork(work)}
-          aria-label={face.part ? t("about.face", { name: face.name, part: face.part }) : face.name}
-        >
+        <Link key={face.person} className="face" to={`/people/${face.person}`} state={fromWork(work)}>
           <Portrait name={face.name} photo={face.photo} className="face-photo" />
-          <strong aria-hidden="true">{face.name}</strong>
-          {face.part && <small aria-hidden="true">{face.part}</small>}
+          <strong>{face.name}</strong> {face.part && <small>{face.part}</small>}
         </Link>
       ))}
     </Shelf>

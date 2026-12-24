@@ -14,7 +14,7 @@ import { libraryKindOf, MissingArt, Picture } from "../browse";
 import { longDate } from "../format";
 import { NothingHere } from "../nothingHere";
 import { SearchBack } from "../SearchBack";
-import { announce, Icon, kindIcon, PHONE, Problem, Skeleton, useMediaQuery, usePageTitle } from "../ui";
+import { announce, Icon, kindIcon, PHONE, Problem, Skeleton, Unseen, useMediaQuery, usePageTitle } from "../ui";
 import { Sheet, WorkHero } from "../work";
 import {
   notHerePath,
@@ -64,35 +64,22 @@ export function NotHereCardView({
   // takes the focus it had (or lost while busy), so a remote stays here.
   const { asked, box, onClickCapture, ask } = useAskedHere(card.kind, card.tmdb, ".entry");
   const year = card.year ?? null;
-  const said = {
-    title: card.title,
-    year: year ?? "",
-    state: asked ? stateWords(asked, { admin: false }).short : "",
-    part,
-  };
-  const label = asked
-    ? t(year != null ? "card.labelState" : "card.labelStateNoYear", said)
-    : plain
-      ? t(
-          year != null ? (part ? "card.plainPart" : "card.plain") : part ? "card.plainPartNoYear" : "card.plainNoYear",
-          said,
-        )
-      : part
-        ? t(year != null ? "card.part" : "card.partNoYear", said)
-        : t(year != null ? "card.label" : "card.labelNoYear", said);
+  // Its state is under the card, and a part ("Out 12 March") takes Not here's place.
+  const unseen = asked ? stateWords(asked, { admin: false }).short : part != null && !plain && t("notHere");
   const to = asked ? `/works/${asked.work}` : notHerePath(card);
   const caption = [year, part ?? (asked || plain ? null : t("notHere"))].filter((x) => x != null && x !== "");
   return (
     <div className="rq-card" ref={box} onClickCapture={onClickCapture}>
-      <Link className="entry" to={to} state={searchFrom ? { searchFrom } : null} aria-label={label}>
+      <Link className="entry" to={to} state={searchFrom ? { searchFrom } : null}>
         <span className="cover">
           <NotHerePoster card={card} />
           <CardBar request={asked ?? undefined} />
         </span>
         <strong>
           <bdi>{card.title}</bdi>
-        </strong>
+        </strong>{" "}
         <small>{caption.join(" · ")}</small>
+        <Unseen>{unseen}</Unseen>
       </Link>
       {asked ? (
         <RequestLine request={asked} />
