@@ -40,7 +40,7 @@ use uuid::Uuid;
 use crate::browse;
 use crate::client::{Body, Q};
 use crate::ids::{hex, parse, same};
-use crate::items::{self, QueryResult, TICKS_PER_MS, check_user};
+use crate::items::{self, QueryResult, TICKS_PER_MS, Traits, check_user};
 use crate::profile::{self, AUDIO_CODECS, VIDEO_CODECS, device_profile};
 use crate::users::iso;
 use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller};
@@ -557,7 +557,7 @@ impl LiveItem {
 
 /// A channel's watch state, only whether it's a favorite; a program's,
 /// its matched work's.
-#[derive(Serialize, Debug, Clone)]
+#[derive(Serialize, Debug, Clone, Default)]
 #[serde(rename_all = "PascalCase")]
 struct LiveUserData {
     playback_position_ticks: i64,
@@ -758,9 +758,16 @@ pub(crate) fn series_timer(rule: Option<(Uuid, RuleKind)>) -> Option<String> {
 
 /// What `/Items` asks of the channels and programs it names by `Ids` or
 /// searches, judged by what each one's item says: a channel is of no kind,
-/// has no season, age rating or date, and no picture but its logo.
+/// is never watched, has no season, genre, year or age rating, and no
+/// picture but its logo; a program is no favorite.
 pub(crate) struct Asks<'a> {
     q: &'a Q,
+    favorite: Option<bool>,
+    played: Option<bool>,
+    resumable: bool,
+    genres: Vec<String>,
+    years: Vec<i64>,
+    ratings: Vec<String>,
     age_at_most: Option<u8>,
     age_at_least: Option<u8>,
     rated: Option<bool>,
@@ -778,7 +785,12 @@ impl<'a> Asks<'a> {
     pub(crate) async fn of(jellyfin: &Jellyfin, q: &'a Q) -> JfResult<Option<Self>> {
         // Nothing but Live TV's own view holds them.
         let elsewhere = q.get("ParentId").is_some_and(|parent| parse(parent) != Some(view_id(jellyfin)));
-        if elsewhere || items::of_works_only(q) {
+        // Nor are they rated, nor folders.
+        let Traits { played, resumable, favorite, likes, dislikes, favorite_or_likes } = Traits::of(q);
+        let never = likes || dislikes || items::of_folders(q) == Some(true);
+        let years: Vec<i64> = q.list("Years").iter().filter_map(|y| y.parse().ok()).collect();
+        let unread = years.is_empty() && !q.list("Years").is_empty();
+        if elsewhere || never || unread || items::of_works_only(q) {
             return Ok(None);
         }
         // Every field by name: one left out would list everything.
@@ -807,8 +819,22 @@ impl<'a> Asks<'a> {
         }
         let by_age = age_at_most.is_some() || age_at_least.is_some() || rated.is_some();
         let country = if by_age { Some(jellyfin.inner.catalog.defaults().await?.country) } else { None };
-        let except = crate::lists::ids_of(q, "ExcludeItemIds");
-        Ok(Some(Self { q, age_at_most, age_at_least, rated, season, pictured, except, country }))
+        Ok(Some(Self {
+            q,
+            favorite: if favorite_or_likes { Some(true) } else { favorite },
+            played,
+            resumable,
+            genres: q.names("Genres").iter().map(|g| catalog::alike(g)).collect(),
+            years,
+            ratings: q.names("OfficialRatings"),
+            age_at_most,
+            age_at_least,
+            rated,
+            season,
+            pictured,
+            except: crate::lists::ids_of(q, "ExcludeItemIds"),
+            country,
+        }))
     }
 
     /// Whether `item` is all it asks for. An age rating that can't be read
@@ -824,7 +850,15 @@ impl<'a> Asks<'a> {
         let kind = if item.is_movie == Some(true) { "movie" } else { "show" };
         let age = self.country.as_deref().zip(item.official_rating.as_deref());
         let age = age.and_then(|(country, rating)| catalog::ratings::age_of(rating, None, country, kind));
+        let data = item.user_data.as_ref();
+        let genre = |g: &String| self.genres.contains(&catalog::alike(g));
         flags.iter().all(|(name, is)| self.q.flag(name).is_none_or(|asked| is.unwrap_or(false) == asked))
+            && self.favorite.is_none_or(|asked| data.is_some_and(|d| d.is_favorite) == asked)
+            && self.played.is_none_or(|asked| data.is_some_and(|d| d.played) == asked)
+            && (!self.resumable || data.is_some_and(|d| d.playback_position_ticks > 0))
+            && (self.genres.is_empty() || item.genres.iter().flatten().any(genre))
+            && (self.years.is_empty() || item.production_year.is_some_and(|y| self.years.contains(&y)))
+            && (self.ratings.is_empty() || item.official_rating.as_ref().is_some_and(|r| self.ratings.contains(r)))
             && self.age_at_most.zip(age).is_none_or(|(most, age)| age <= most)
             && self.age_at_least.zip(age).is_none_or(|(least, age)| age >= least)
             && self.rated.is_none_or(|rated| age.is_some() == rated)
@@ -835,7 +869,17 @@ impl<'a> Asks<'a> {
 
     /// Whether it asks for more than kinds, which the guide is read by.
     fn beyond_kinds(&self) -> bool {
-        self.country.is_some() || self.season.is_some() || self.pictured || !self.except.is_empty()
+        self.of_works()
+            || self.favorite.is_some()
+            || self.country.is_some()
+            || self.season.is_some()
+            || !(self.genres.is_empty() && self.years.is_empty() && self.ratings.is_empty() && self.except.is_empty())
+    }
+
+    /// Whether it asks for what a program has from the work it was matched
+    /// to: its picture and watch state.
+    fn of_works(&self) -> bool {
+        self.pictured || self.resumable || self.played.is_some()
     }
 }
 
@@ -1196,13 +1240,13 @@ pub(crate) async fn search_programs(
         return answer_programs(jellyfin, caller, tuning, &seeing, &query).await;
     }
     let mut found = tuning.live().app_programs(&seeing, &query).await.map_err(failed)?.items;
-    // Their works' pictures are read for all of them only where asked for.
-    let pictures = if asks.pictured {
+    // Their works are read for all of them only where asked of.
+    let works = if asks.of_works() {
         extras(jellyfin, caller, &found.iter().collect::<Vec<_>>()).await?
     } else {
         Extras::default()
     };
-    found.retain(|p| asks.keep(&described(jellyfin, p, &pictures)));
+    found.retain(|p| asks.keep(&described(jellyfin, p, &works)));
     let total = found.len();
     let page: Vec<AppProgram> = found.into_iter().skip(start).take(limit as usize).collect();
     Ok(QueryResult::new(program_items(jellyfin, caller, &page).await?, total, start))
@@ -1218,14 +1262,19 @@ pub(crate) async fn search_channels(
 ) -> JfResult<QueryResult<LiveItem>> {
     let (offset, limit) = items::offset_and_limit(asks.q, items::LIMIT_AT_MOST);
     let start = usize::try_from(offset).unwrap_or(0);
-    // They differ only in their logos and ids, which the lineup is read by:
-    // for the rest, one stands for all.
-    let any = LiveItem { image_tags: BTreeMap::from([("Primary", String::new())]), ..LiveItem::default() };
+    // They differ only in being favorites, their logos and their ids, which
+    // the lineup is read by: for the rest, one stands for all.
+    let any = LiveItem {
+        user_data: Some(LiveUserData { is_favorite: asks.favorite == Some(true), ..LiveUserData::default() }),
+        image_tags: BTreeMap::from([("Primary", String::new())]),
+        ..LiveItem::default()
+    };
     let (Some(tuning), Some(seeing), true) = (jellyfin.tuning(), seeing(caller), asks.keep(&any)) else {
         return Ok(QueryResult::new(Vec::new(), 0, start));
     };
     let query = AppChannelQuery {
         chosen_only: chosen_only(tuning).await?,
+        favorites: asks.favorite,
         offset,
         limit,
         search: Some(term),

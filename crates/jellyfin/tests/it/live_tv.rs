@@ -1190,10 +1190,21 @@ async fn a_search_for_programs_keeps_to_its_filters() {
         ("hasParentalRating=true".to_owned(), &[]),
         ("imageTypes=Primary".to_owned(), &[]),
         (format!("excludeItemIds={bluey}"), &["Football Live", "EastEnders", "The Great Escape"]),
+        ("genres=drama".to_owned(), &["EastEnders"]),
+        ("genres=Drama|Movie".to_owned(), &["EastEnders", "The Great Escape"]),
+        ("years=1963,1964".to_owned(), &["The Great Escape"]),
+        ("years=1964".to_owned(), &[]),
+        ("years=soon".to_owned(), &[]),
+        ("officialRatings=PG".to_owned(), &[]),
         // What a program has none of finds none, never every one.
-        ("genres=Drama".to_owned(), &[]),
         ("isFavorite=true".to_owned(), &[]),
+        ("filters=IsFavoriteOrLikes".to_owned(), &[]),
         ("filters=IsPlayed".to_owned(), &[]),
+        ("filters=IsResumable".to_owned(), &[]),
+        ("filters=Likes".to_owned(), &[]),
+        ("filters=IsFolder".to_owned(), &[]),
+        ("nameStartsWith=E".to_owned(), &[]),
+        ("studios=BBC".to_owned(), &[]),
         ("audioLanguages=eng".to_owned(), &[]),
         ("hasThemeSong=true".to_owned(), &[]),
         ("isUnaired=true".to_owned(), &[]),
@@ -1202,6 +1213,8 @@ async fn a_search_for_programs_keeps_to_its_filters() {
         (format!("parentId={}", Uuid::from_u128(1).simple()), &[]),
         // And these ask nothing.
         ("isMissing=false&isHd=false&genres=&isFavorite=&parentId=".to_owned(), all),
+        ("isFavorite=false&isPlayed=false".to_owned(), all),
+        ("filters=IsUnplayed,IsNotFolder".to_owned(), all),
         (format!("parentId={live}"), all),
     ];
     s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{programs}&{asked}"), found))).await;
@@ -1234,6 +1247,19 @@ async fn a_search_for_programs_keeps_to_its_filters() {
     sqlx::query("UPDATE live_channels SET logo_url = NULL WHERE name = 'News 24'").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     s.finds(WEB, &token, &[(format!("{channels}&imageTypes=Primary"), &["BBC One"])]).await;
+    // One can be a favorite.
+    let seeing = Seeing { profile: Uuid::parse_str(&user).unwrap(), groups: None };
+    s.live.set_favorite(&seeing, Uuid::parse_str(&bbc).unwrap(), true).await.unwrap();
+    let table = [
+        ("isFavorite=true", &["BBC One"][..]),
+        ("filters=IsFavorite", &["BBC One"]),
+        ("isFavorite=false", &["News 24"]),
+        ("filters=IsUnplayed", &["BBC One", "News 24"]),
+        ("filters=IsPlayed", &[]),
+    ];
+    s.finds(WEB, &token, &table.map(|(asked, found)| (format!("{channels}&{asked}"), found))).await;
+    let table = [("isFavorite=true", &["BBC One"][..]), ("isFavorite=false", &[])];
+    s.finds(WEB, &token, &table.map(|(asked, found)| (format!("/Items?ids={bbc}&{asked}"), found))).await;
     // By id, in Live TV's view and in nothing else.
     let table = [(live, &["BBC One"][..]), (bluey, &[])];
     s.finds(WEB, &token, &table.map(|(parent, found)| (format!("/Items?ids={bbc}&parentId={parent}"), found))).await;

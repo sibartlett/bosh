@@ -41,23 +41,16 @@ pub(crate) const LIMIT_AT_MOST: usize = 2000;
 /// What `/Items` filters on that only works have: channels and programs
 /// never match it ([`of_works_only`]).
 const WORKS_ONLY: &[&str] = &[
-    "Filters",
-    "IsFavorite",
-    "IsPlayed",
-    "IsResumable",
     "NameStartsWith",
     "NameStartsWithOrGreater",
     "NameLessThan",
-    "Genres",
     "GenreIds",
-    "Years",
     "PersonIds",
     "Person",
     "PersonTypes",
     "Studios",
     "StudioIds",
     "Tags",
-    "OfficialRatings",
     "AlbumIds",
     "ArtistIds",
     "MinCommunityRating",
@@ -1239,7 +1232,7 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
 }
 
 /// Whether `q` asks for what only works have, which no channel or program
-/// does: a genre, a watch state, a language, a date.
+/// does: a person, a studio, a label, a language, a date.
 pub(crate) fn of_works_only(q: &Q) -> bool {
     // A flag asked false (`IsHd=false`) a channel meets.
     WORKS_ONLY.iter().any(|name| q.get(name).is_some_and(|v| !v.eq_ignore_ascii_case("false")))
@@ -1522,13 +1515,13 @@ pub(crate) struct Traits {
     pub(crate) played: Option<bool>,
     pub(crate) resumable: bool,
     /// In My List, or not.
-    favorite: Option<bool>,
+    pub(crate) favorite: Option<bool>,
     /// Rated as a like.
-    likes: bool,
+    pub(crate) likes: bool,
     /// Rated, but not as a like.
-    dislikes: bool,
+    pub(crate) dislikes: bool,
     /// In My List or rated as a like.
-    favorite_or_likes: bool,
+    pub(crate) favorite_or_likes: bool,
 }
 
 impl Traits {

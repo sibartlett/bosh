@@ -589,14 +589,17 @@ finds none.
   `SubtitleLanguages` isn't read).
 - **A channel or a program named by `Ids` or searched for** is kept by what
   its item says: `IsMovie`, `IsSeries`, `IsNews`, `IsKids` and `IsSports` by
-  the guide's flags, `ParentIndexNumber` by its season, `ImageTypes` by its
-  picture, and `MaxOfficialRating`, `MinOfficialRating` and
-  `HasParentalRating` by its age rating, read as one of the server's country.
-  A rating that can't be read is none, and stays within any limit, as a
-  title's does. A channel is none of these kinds and has no rating or
-  season. What only titles have (a genre, a watch state, a language, a date)
-  keeps neither, nor does a `ParentId` other than the Live TV view's. This
-  only narrows what the profile's own limits leave.
+  the guide's flags, `Genres`, `Years` and `OfficialRatings` by the guide's
+  own, `ParentIndexNumber` by its season, `ImageTypes` by its picture,
+  `IsFavorite`, `IsPlayed`, `IsResumable` and `Filters` by its user data, and
+  `MaxOfficialRating`, `MinOfficialRating` and `HasParentalRating` by its age
+  rating, read as one of the server's country. A rating that can't be read
+  is none, and stays within any limit, as a title's does. A channel is none
+  of these kinds, is never watched, and has no genre, year, rating or
+  season; only a channel is a favorite. What only titles have (a person, a
+  studio, a label, a language, a date, a sort title to go by its first
+  letters) keeps neither, nor does a `ParentId` other than the Live TV
+  view's. This only narrows what the profile's own limits leave.
 - **A filter never lists everything because it can't be met.**
   `HasTrailer`, `HasSpecialFeature`, `HasThemeSong`, `HasThemeVideo`, `Is3D`
   and `IsPlaceHolder` set true, `VideoTypes` without `VideoFile`,
@@ -681,7 +684,8 @@ finds none.
 - **Search** by `IncludeItemTypes`, as Swiftfin searches each type:
   movies, shows, episodes, and (for profiles that watch Live TV) channels
   and programs; `BoxSet` finds collections and box sets, and `Playlist`
-  the profile's playlists, by name. Programs are those on now or later. A
+  the profile's playlists, by name. Programs are those on now or later,
+  on the first 500 channels the profile lists (its Favorites first). A
   search for them that asks for more than their kinds looks through the
   first 20,000 whose names match.
 - **Not yet**: extras and trailers (`SpecialFeatures`, `LocalTrailers`,
