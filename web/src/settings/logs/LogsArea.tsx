@@ -332,6 +332,30 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
     return () => observer.disconnect();
   }, [scroller, size, toBottom, page]);
 
+  // A bar under the toolbar ("Can't reach the server") takes its height from
+  // the lines' area, rather than push the area past the page's foot: the lines
+  // stay where they are on the screen, the newest or those being read.
+  useEffect(() => {
+    if (phone || typeof ResizeObserver === "undefined") return;
+    const bars = [...document.querySelectorAll<HTMLElement>("[data-tv=bar]")];
+    const height = () => bars.reduce((all, bar) => all + bar.offsetHeight, 0);
+    let was = height();
+    const observer = new ResizeObserver(() => {
+      const grown = height() - was;
+      if (!grown) return;
+      was += grown;
+      size();
+      if (followingRef.current) return toBottom();
+      const el = scrollRef.current;
+      if (!el) return;
+      ignoreScroll.current = true;
+      el.scrollTop += grown;
+      requestAnimationFrame(() => (ignoreScroll.current = false));
+    });
+    for (const bar of bars) observer.observe(bar);
+    return () => observer.disconnect();
+  }, [phone, size, toBottom]);
+
   const leftLines = (event: FocusEvent<HTMLElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget)) size();
   };
