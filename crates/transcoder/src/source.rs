@@ -42,9 +42,68 @@ pub fn open_file(path: &Path) -> std::io::Result<File> {
     File::open(path)
 }
 
+/// A damaged spot of a disk, for tests: reading the bytes `at` of the file
+/// `path` fails for as long as this is kept.
+#[cfg(test)]
+pub struct Spot(std::sync::Arc<Damage>);
+
+#[cfg(test)]
+pub struct Damage {
+    path: std::path::PathBuf,
+    at: std::ops::Range<u64>,
+    /// The share drops rather: the first read there renames the file to this,
+    /// and later ones don't fail.
+    drops: Option<std::path::PathBuf>,
+    hits: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(test)]
+static SPOTS: parking_lot::Mutex<Vec<std::sync::Weak<Damage>>> = parking_lot::Mutex::new(Vec::new());
+
+#[cfg(test)]
+impl Spot {
+    pub fn at(path: &Path, at: std::ops::Range<u64>, drops: Option<std::path::PathBuf>) -> Self {
+        let spot = std::sync::Arc::new(Damage { path: path.to_owned(), at, drops, hits: Default::default() });
+        SPOTS.lock().push(std::sync::Arc::downgrade(&spot));
+        Self(spot)
+    }
+
+    /// The reads that failed.
+    pub fn hits(&self) -> usize {
+        self.0.hits.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn of(path: &Path) -> Option<std::sync::Arc<Damage>> {
+        SPOTS.lock().iter().filter_map(|spot| spot.upgrade()).find(|spot| spot.path == path)
+    }
+}
+
+#[cfg(test)]
+impl Damage {
+    /// Reads up to the spot, as a disk does, and fails on it.
+    fn read(&self, file: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let pos = file.stream_position()?;
+        let gone = self.drops.is_some() && self.hits.load(SeqCst) > 0;
+        if gone || pos >= self.at.end || pos + buf.len() as u64 <= self.at.start {
+            return file.read(buf);
+        }
+        if pos < self.at.start {
+            return file.read(&mut buf[..(self.at.start - pos) as usize]);
+        }
+        self.hits.fetch_add(1, SeqCst);
+        if let Some(away) = &self.drops {
+            std::fs::rename(&self.path, away)?;
+        }
+        Err(std::io::Error::other("Input/output error"))
+    }
+}
+
 /// A file or an address, read and sought alike.
 pub enum Source {
     File(File),
+    #[cfg(test)]
+    Damaged(File, std::sync::Arc<Damage>),
     Remote(Remote),
 }
 
@@ -52,6 +111,8 @@ impl Source {
     pub fn open(path: &Path) -> std::io::Result<Self> {
         match address(path) {
             Some(address) => Remote::open(address).map(Source::Remote),
+            #[cfg(test)]
+            None if let Some(spot) = Spot::of(path) => open_file(path).map(|file| Source::Damaged(file, spot)),
             None => open_file(path).map(Source::File),
         }
     }
@@ -59,6 +120,8 @@ impl Source {
     pub fn len(&self) -> std::io::Result<u64> {
         match self {
             Source::File(file) => file.metadata().map(|m| m.len()),
+            #[cfg(test)]
+            Source::Damaged(file, _) => file.metadata().map(|m| m.len()),
             Source::Remote(remote) => Ok(remote.len),
         }
     }
@@ -68,6 +131,8 @@ impl Read for Source {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         match self {
             Source::File(file) => file.read(buf),
+            #[cfg(test)]
+            Source::Damaged(file, spot) => spot.read(file, buf),
             Source::Remote(remote) => remote.read(buf),
         }
     }
@@ -77,6 +142,8 @@ impl Seek for Source {
     fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
         match self {
             Source::File(file) => file.seek(to),
+            #[cfg(test)]
+            Source::Damaged(file, _) => file.seek(to),
             Source::Remote(remote) => remote.seek(to),
         }
     }

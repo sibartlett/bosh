@@ -2020,8 +2020,13 @@ that went away, say), the frame is grabbed as it is.
   file's attachments while the track is extracted and kept in
   `subtitles/<file key>.fonts/` (256 MB at most per file). Subtitle files
   next to the video use the video's fonts too. Without them libass uses a
-  system font. A read that fails, or takes over 30 seconds, leaves this job
-  without them, and the next one tries again.
+  system font.
+  - A read that takes over 30 seconds, or fails because the file can't be
+    read now, leaves this job without them, and the next one tries again.
+  - A font on a damaged part of the disk is left out, with a warning in the
+    log, and the others are used. It is tried again after a day, or when the
+    file changes. To tell damage from a share that dropped, the
+    transcoder looks at the rest of the file and reads the fonts once more.
 
 ### Audio
 

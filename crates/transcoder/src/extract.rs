@@ -31,7 +31,7 @@ use crate::plan::{
 };
 use crate::probe::{ASKED_AT_ONCE, Asks, Drive, Found, Prober, Reads, Unread, Waiting, Waits, probe_error};
 use crate::source::Source;
-use crate::trickplay::{FILE_LOOK, bounded};
+use crate::trickplay::{FILE_LOOK, bounded, read_anywhere};
 use crate::util::{MEDIA_INPUT_OPTIONS, input_arg, input_options, secs, touch, write_atomically};
 use crate::webvtt::{self, Event, TextCodec};
 
@@ -111,6 +111,10 @@ const UNREADABLE_KEPT: usize = 1_000;
 const OUT_OF_TIME_KEPT: Duration = Duration::from_secs(10 * 60);
 /// How long a job waits for the fonts attached to its file.
 const FONTS_WAIT: Duration = Duration::from_secs(30);
+/// How long the fonts read of a file some of whose couldn't be are used
+/// before those are tried again: a disk may take half a minute to give up on a
+/// damaged spot, which each job would wait for.
+const FONTS_KEPT: Duration = Duration::from_secs(24 * 3600);
 /// How long FFmpeg may take to convert a track copied out of its film.
 const ALONE_TIME: Duration = Duration::from_secs(30);
 /// How long a track whose pass failed answers with that failure.
@@ -1254,22 +1258,25 @@ impl Extractor {
     /// `None` when it has none. Read once per file version, from the
     /// Attachments element alone (the seek head says where), into the
     /// subtitle cache; whatever goes wrong only means the system's fonts, for
-    /// this job alone when it's that the file can't be read now. Waited for
-    /// [`FONTS_WAIT`] at most: a read that takes longer is for the next.
+    /// this job alone when it's that the file can't be read now. Those on a
+    /// damaged spot are left out, and tried again after [`FONTS_KEPT`]. Waited
+    /// for [`FONTS_WAIT`] at most: a read that takes longer is for the next.
     pub async fn attached_fonts(&self, input: &Found) -> Option<PathBuf> {
         let dir = self.subs_dir.join(format!("{}.fonts", input.key));
-        let kept = {
+        let (kept, fresh) = {
             let dir = dir.clone();
-            tokio::task::spawn_blocking(move || kept_fonts(&dir)).await.ok()?
+            tokio::task::spawn_blocking(move || (kept_fonts(&dir), !unread_long_ago(&dir))).await.ok()?
         };
-        if let Some(fonts) = kept {
-            return fonts;
+        if let Some(fonts) = &kept
+            && fresh
+        {
+            return fonts.clone();
         }
         match self.small_read(input, Waits::Player, FONTS_WAIT, move |path| read_fonts(path, &dir)).await {
             Ok(fonts) => fonts,
             Err(err) => {
                 tracing::debug!("the fonts attached to {} not read: {err:?}", input.path.display());
-                None
+                kept.flatten()
             }
         }
     }
@@ -1292,14 +1299,68 @@ fn kept_fonts(dir: &Path) -> Option<Option<PathBuf>> {
     Some((!names.is_empty()).then(|| dir.join("fonts")))
 }
 
-/// Reads the fonts attached to `input` into `dir` ([`kept_fonts`]). Not when
-/// reading the file fails, which says nothing of its fonts: that is the error,
-/// and the next job tries again. Blocking.
+/// The file beside [`kept_fonts`]' index that says some of the file's fonts
+/// couldn't be read, and by its time when they were tried.
+const UNREAD: &str = "unread";
+
+/// Whether fonts kept in `dir` lack some that were tried [`FONTS_KEPT`] ago.
+/// Blocking.
+fn unread_long_ago(dir: &Path) -> bool {
+    let tried = std::fs::metadata(dir.join(UNREAD)).and_then(|tried| tried.modified());
+    tried.is_ok_and(|at| at.elapsed().is_ok_and(|since| since >= FONTS_KEPT))
+}
+
+/// The fonts attached to `input`, and whether they are all it has: those a
+/// damaged spot of the disk is in are left out. An error when the file can't
+/// be read now, which says nothing of its fonts. A share that drops fails a
+/// read as a damaged spot does, but the rest of the file then too, and one
+/// that reconnects fails only the reads under way: so the rest is looked at,
+/// and the fonts read once more. Blocking.
+fn fonts_of(input: &Path) -> std::io::Result<(Vec<matroska::Font>, bool)> {
+    let mut again = true;
+    loop {
+        let (fonts, whole) = matroska::attached_fonts(input, MAX_FONT_BYTES);
+        if whole {
+            return Ok((fonts, true));
+        }
+        // An address isn't looked at: it is tried again for the next job.
+        if crate::source::is_remote(input) {
+            return Err(std::io::Error::other("a read of the address failed"));
+        }
+        let mut file = crate::source::open_file(input)?;
+        let size = file.metadata()?.len();
+        read_anywhere(&mut file, size)?;
+        if !std::mem::take(&mut again) {
+            return Ok((fonts, false));
+        }
+    }
+}
+
+/// Reads the fonts attached to `input` into `dir` ([`kept_fonts`]), in place
+/// of those there. Not when the file can't be read now: that is the error, and
+/// the next job tries again. Blocking.
 fn read_fonts(input: &Path, dir: &Path) -> std::io::Result<Option<PathBuf>> {
-    let fonts = matroska::attached_fonts(input, MAX_FONT_BYTES)?;
+    let (fonts, whole) = fonts_of(input)?;
+    // Tried again: what is there stays where this read got no more.
+    let again = unread_long_ago(dir);
+    if again
+        && !whole
+        && std::fs::read_dir(dir.join("fonts")).is_ok_and(|kept| kept.count() >= fonts.len())
+        && std::fs::write(dir.join(UNREAD), b"").is_ok()
+    {
+        return Ok(kept_fonts(dir).flatten());
+    }
+    if !whole {
+        tracing::warn!(
+            "{}: some of its fonts are on a damaged part of the disk: subtitles are drawn with the other {}",
+            input.display(),
+            fonts.len()
+        );
+    }
     // Made whole beside it, then renamed into place: a reader never sees
     // half of it, and of two made at once, one stays.
-    let part = dir.with_file_name(format!(".{}.fonts.tmp", uuid::Uuid::new_v4().simple()));
+    let beside = || dir.with_file_name(format!(".{}.fonts.tmp", uuid::Uuid::new_v4().simple()));
+    let (part, old) = (beside(), beside());
     std::fs::create_dir_all(part.join("fonts"))?;
     let made = (|| {
         let mut names = Vec::new();
@@ -1312,8 +1373,20 @@ fn read_fonts(input: &Path, dir: &Path) -> std::io::Result<Option<PathBuf>> {
             names.push(name);
         }
         std::fs::write(part.join("index.json"), serde_json::to_vec(&names).unwrap_or_default())?;
+        if !whole {
+            std::fs::write(part.join(UNREAD), b"")?;
+        }
+        if again {
+            std::fs::rename(dir, &old)?;
+        }
         std::fs::rename(&part, dir)
     })();
+    if again {
+        if !dir.exists() {
+            let _ = std::fs::rename(&old, dir);
+        }
+        let _ = std::fs::remove_dir_all(&old);
+    }
     if made.is_err() {
         let _ = std::fs::remove_dir_all(&part);
         if !dir.join("index.json").exists() {
@@ -4165,6 +4238,89 @@ Hi
         let kept = dir.path().join("subtitles").join(format!("{}.fonts", found.key));
         eventually(|| kept.exists()).await;
         assert_eq!(extractor.attached_fonts(&found).await, Some(kept.join("fonts")));
+    }
+
+    /// Ages the mark of fonts that couldn't be read by a day.
+    fn a_day_later(kept: &Path) {
+        let unread = std::fs::File::options().write(true).open(kept.join(UNREAD)).unwrap();
+        unread.set_modified(SystemTime::now() - FONTS_KEPT).unwrap();
+    }
+
+    /// A font on a damaged spot is left out and the others are used, read
+    /// again after a day rather than for each job.
+    #[tokio::test]
+    async fn fonts_on_a_damaged_spot_are_left_out_for_a_day() {
+        let dir = crate::testing::tempdir();
+        let extractor = extractor_without_ffmpeg(dir.path());
+        let filler = vec![7; 200_000];
+        let fonts: [(&str, &str, &[u8]); 3] =
+            [("a.otf", "font/otf", &filler), ("b.otf", "font/otf", b"on the spot"), ("c.ttf", "font/ttf", &filler)];
+        let film = matroska::tests::with_attachments(&fonts);
+        let movie = dir.path().join("a.mkv");
+        std::fs::write(&movie, &film).unwrap();
+        let at = film.windows(11).position(|bytes| bytes == b"on the spot").unwrap() as u64;
+        let spot = crate::source::Spot::at(&movie, at..at + 4, None);
+        let file = Found::now(&movie);
+        let kept = dir.path().join("subtitles").join(format!("{}.fonts", file.key));
+        let names = || {
+            let mut names: Vec<_> =
+                std::fs::read_dir(kept.join("fonts")).unwrap().map(|font| font.unwrap().file_name()).collect();
+            names.sort();
+            names
+        };
+
+        assert_eq!(extractor.attached_fonts(&file).await, Some(kept.join("fonts")));
+        assert_eq!(names(), ["0.otf", "1.ttf"]);
+        let tried = spot.hits();
+        assert_eq!(tried, 2, "read once more, as a share that reconnects needs");
+        // Not for the next job.
+        assert_eq!(extractor.attached_fonts(&file).await, Some(kept.join("fonts")));
+        assert_eq!(spot.hits(), tried);
+
+        // A day later it is, and is still damaged; the share may be away then.
+        a_day_later(&kept);
+        let away = dir.path().join("away.mkv");
+        std::fs::rename(&movie, &away).unwrap();
+        assert_eq!(extractor.attached_fonts(&file).await, Some(kept.join("fonts")), "those there are used");
+        assert!(unread_long_ago(&kept), "and tried again for the next job");
+        std::fs::rename(&away, &movie).unwrap();
+        assert_eq!(extractor.attached_fonts(&file).await, Some(kept.join("fonts")));
+        assert!(spot.hits() > tried && !unread_long_ago(&kept));
+        assert_eq!(names(), ["0.otf", "1.ttf"]);
+
+        // The disk reads it after all.
+        a_day_later(&kept);
+        drop(spot);
+        assert_eq!(extractor.attached_fonts(&file).await, Some(kept.join("fonts")));
+        assert_eq!(names(), ["0.otf", "1.otf", "2.ttf"]);
+        assert!(!kept.join(UNREAD).exists());
+        assert_eq!(std::fs::read_dir(dir.path().join("subtitles")).unwrap().count(), 1, "nothing left beside them");
+    }
+
+    /// A share that goes away as a font is read isn't a damaged spot: nothing
+    /// is kept, and the next job has the fonts. Nor is one that reconnects.
+    #[tokio::test]
+    async fn fonts_a_share_that_drops_cut_short_are_not_taken_for_damaged() {
+        let dir = crate::testing::tempdir();
+        let extractor = extractor_without_ffmpeg(dir.path());
+        let film = matroska::tests::with_attachments(&[("a.otf", "font/otf", b"on the spot".as_slice())]);
+        let [movie, away] = ["a.mkv", "away.mkv"].map(|name| dir.path().join(name));
+        std::fs::write(&movie, &film).unwrap();
+        let file = Found::now(&movie);
+        let kept = dir.path().join("subtitles").join(format!("{}.fonts", file.key));
+
+        let spot = crate::source::Spot::at(&movie, film.len() as u64 - 4..film.len() as u64, Some(away.clone()));
+        assert_eq!(extractor.attached_fonts(&file).await, None);
+        assert_eq!(spot.hits(), 1, "it went away in the read");
+        assert!(!kept.exists());
+        drop(spot);
+        std::fs::rename(&away, &movie).unwrap();
+
+        // Back at once, under the same name: only the read under way failed.
+        let spot = crate::source::Spot::at(&movie, film.len() as u64 - 4..film.len() as u64, Some(movie.clone()));
+        assert_eq!(extractor.attached_fonts(&file).await, Some(kept.join("fonts")));
+        assert_eq!(spot.hits(), 1);
+        assert!(kept.join("fonts").join("0.otf").exists() && !kept.join(UNREAD).exists());
     }
 
     /// A film whose text tracks are a small part of it: `movie` with `filler`

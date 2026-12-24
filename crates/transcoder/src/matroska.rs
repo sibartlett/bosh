@@ -309,19 +309,17 @@ pub struct Font {
 pub const MAX_FONTS: usize = 1000;
 
 /// The fonts attached to a Matroska file, `max_bytes` of them and
-/// [`MAX_FONTS`] at most (in the order they come): only the Attachments element is read, which the
-/// seek head points to, or which comes before the first cluster (mkvmerge
-/// and FFmpeg write it there). An empty list when there are none, or the file
-/// isn't Matroska; an error when a read of it fails, which says nothing of
-/// what is attached. Blocking.
-pub fn attached_fonts(path: &Path, max_bytes: u64) -> std::io::Result<Vec<Font>> {
+/// [`MAX_FONTS`] at most (in the order they come), and whether every read of
+/// it went through: one that fails leaves out the font it is in, or those
+/// after it too where it says where they are. Only the Attachments element is
+/// read, which the seek head points to, or which comes before the first
+/// cluster (mkvmerge and FFmpeg write it there). An empty list when there are
+/// none, or the file isn't Matroska. Blocking.
+pub fn attached_fonts(path: &Path, max_bytes: u64) -> (Vec<Font>, bool) {
     // Only to note a read that fails: it counts no bytes or time here.
     let budget = Budget::new(0, Duration::ZERO);
-    let fonts = fonts_noting(path, max_bytes, &budget);
-    if budget.read_failed() {
-        return Err(std::io::Error::other(fonts.err().unwrap_or_else(|| "a read of the file failed".into())));
-    }
-    Ok(fonts.unwrap_or_default())
+    let fonts = fonts_noting(path, max_bytes, &budget).unwrap_or_default();
+    (fonts, !budget.read_failed())
 }
 
 /// [`attached_fonts`], or why there are none, the reads that fail noted in
@@ -1941,7 +1939,8 @@ pub(crate) mod tests {
             if let Some((cues, points)) = cue_index(&path) {
                 assert!(cues.end <= file.0.len() as u64 && points.is_sorted(), "{cues:?} {points:?}");
             }
-            if let Ok(fonts) = attached_fonts(&path, 1 << 20) {
+            let (fonts, _) = attached_fonts(&path, 1 << 20);
+            {
                 assert!(fonts.len() <= MAX_FONTS && fonts.iter().map(|f| f.data.len()).sum::<usize>() <= 1 << 20);
             }
             let budget = || Budget::new(16 << 20, Duration::from_secs(5));
@@ -1981,7 +1980,7 @@ pub(crate) mod tests {
             let path = dir.path().join("short.mkv");
             std::fs::write(&path, &file.0).unwrap();
             assert_eq!(cue_keyframes(&path), None);
-            assert_eq!(attached_fonts(&path, u64::MAX).unwrap(), Vec::new());
+            assert_eq!(attached_fonts(&path, u64::MAX).0, Vec::new());
         };
         fuzz::check("a short file's long element", 1, input, |_| 1 << 20, read);
     }
@@ -2061,11 +2060,11 @@ pub(crate) mod tests {
         // Before the first cluster, found by going through the elements.
         let segment = el(&[0x18, 0x53, 0x80, 0x67], &[info.clone(), attachments.clone(), cluster.clone()].concat());
         std::fs::write(&path, [ebml.clone(), segment].concat()).unwrap();
-        let fonts = attached_fonts(&path, u64::MAX).unwrap();
+        let fonts = attached_fonts(&path, u64::MAX).0;
         assert_eq!(names(fonts.clone()), ["Font One.ttf", "two.OTF", "three"]);
         assert_eq!(fonts[0].data, b"font one");
         // No more than the budget: the third doesn't fit after the first two.
-        assert_eq!(names(attached_fonts(&path, 20).unwrap()), ["Font One.ttf", "two.OTF"]);
+        assert_eq!(names(attached_fonts(&path, 20).0), ["Font One.ttf", "two.OTF"]);
 
         // After the clusters, where the seek head says.
         let seek =
@@ -2075,16 +2074,16 @@ pub(crate) mod tests {
         let seek_head = el(&[0x11, 0x4D, 0x9B, 0x74], &seek(&[0x19, 0x41, 0xA4, 0x69], at));
         let segment = el(&[0x18, 0x53, 0x80, 0x67], &[seek_head, info.clone(), cluster.clone(), attachments].concat());
         std::fs::write(&path, [ebml.clone(), segment].concat()).unwrap();
-        assert_eq!(names(attached_fonts(&path, u64::MAX).unwrap()), ["Font One.ttf", "two.OTF", "three"]);
+        assert_eq!(names(attached_fonts(&path, u64::MAX).0), ["Font One.ttf", "two.OTF", "three"]);
 
         // None attached; not Matroska.
         let segment = el(&[0x18, 0x53, 0x80, 0x67], &[info, cluster].concat());
         std::fs::write(&path, [ebml, segment].concat()).unwrap();
-        assert_eq!(attached_fonts(&path, u64::MAX).unwrap(), Vec::new());
+        assert_eq!(attached_fonts(&path, u64::MAX).0, Vec::new());
         std::fs::write(&path, b"not a matroska file").unwrap();
-        assert_eq!(attached_fonts(&path, u64::MAX).unwrap(), Vec::new());
+        assert_eq!(attached_fonts(&path, u64::MAX).0, Vec::new());
         // One that can't be read is neither.
-        assert!(attached_fonts(dir.path(), u64::MAX).is_err());
+        assert!(!attached_fonts(dir.path(), u64::MAX).1);
     }
 
     #[test]
@@ -2094,7 +2093,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("many.mkv");
         std::fs::write(&path, with_attachments(&files)).unwrap();
-        let fonts = attached_fonts(&path, u64::MAX).unwrap();
+        let fonts = attached_fonts(&path, u64::MAX).0;
         assert_eq!(fonts.len(), MAX_FONTS);
         assert_eq!(fonts[0].name, "0.ttf");
     }
