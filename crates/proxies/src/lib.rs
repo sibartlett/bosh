@@ -20,6 +20,7 @@
 //! address, shared by all such clients for the sign-in limits.
 
 pub mod check;
+mod https;
 mod store;
 
 use std::collections::HashMap;
@@ -62,6 +63,9 @@ const BARE_KEPT: usize = 8;
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
 const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
+/// Headers besides the chain in which a proxy names its client, which one
+/// after it may pass on as they are.
+const NAMES_A_CLIENT: [&str; 2] = ["x-real-ip", "cf-connecting-ip"];
 
 /// An address, or a network of them (`10.0.0.0/8`, `fd00::/8`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -201,6 +205,12 @@ impl Trusted {
         self.0.iter().any(|network| network.contains(ip))
     }
 
+    /// Whether `ip` itself is named, not just a network holding it, where a
+    /// configured list may have devices too.
+    fn names(&self, ip: IpAddr) -> bool {
+        self.0.contains(&Network::one(ip))
+    }
+
     /// Whether `ip` is a named proxy's without `network` on the list.
     fn contains_without(&self, network: &Network, ip: IpAddr) -> bool {
         self.0.iter().any(|other| other != network && other.contains(ip))
@@ -303,6 +313,10 @@ struct Inner {
     /// The nearby peer noticed sending forwarded headers while it wasn't
     /// named.
     noticed: Mutex<Option<Noticed>>,
+    /// Where pages on HTTPS came from with no client's address.
+    https: https::HttpsPeers,
+    /// Whether they couldn't be kept, the last time.
+    unkept: AtomicBool,
     /// Whether the log told of one this run.
     told: AtomicBool,
     /// Held while the list changes: one change at a time.
@@ -388,6 +402,8 @@ impl Default for Inner {
             set_by: None,
             listed: RwLock::default(),
             noticed: Mutex::default(),
+            https: https::HttpsPeers::default(),
+            unkept: AtomicBool::new(false),
             told: AtomicBool::new(false),
             changing: tokio::sync::Mutex::default(),
         }
@@ -462,6 +478,55 @@ impl Proxies {
         if noticed.is_none_or(|n| n.peer == peer || !self.still_noticed(&n)) {
             *noticed = Some(Noticed { peer, last: self.0.context.now_ms() });
         }
+    }
+
+    /// Notes that a page on HTTPS came from `peer` with no client's address.
+    /// It counts at once; writing it for the next start, when it's due, is
+    /// left to the background.
+    pub fn note_https(&self, peer: IpAddr) {
+        if self.0.https.note(peer.to_canonical(), self.0.context.now_ms()) {
+            let proxies = self.clone();
+            tokio::spawn(async move { proxies.keep_https().await });
+        }
+    }
+
+    /// Takes up where pages on HTTPS came from before this start, as `db`
+    /// has them, and keeps them there. Called before the first request.
+    /// Should they not be read, [`Proxies::hides_client`] is so of everyone
+    /// until they are, which [`Proxies::keep_https`] tries again.
+    pub async fn remember_https(&self, db: Db) -> Result<(), StoreError> {
+        self.0.https.remember(db).await
+    }
+
+    /// Clears the addresses pages on HTTPS came from too long ago, and
+    /// writes what's changed. Called each minute as well, so one that
+    /// couldn't be written is tried again, as are those that couldn't be
+    /// read.
+    pub async fn keep_https(&self) {
+        // Said as the server started.
+        if self.0.https.read().await.is_err() {
+            return;
+        }
+        match self.0.https.keep(self.0.context.now_ms()).await {
+            Ok(()) => self.0.unkept.store(false, Ordering::Relaxed),
+            // Said once, not each minute.
+            Err(err) if !self.0.unkept.swap(true, Ordering::Relaxed) => {
+                tracing::warn!("the addresses pages on HTTPS come from couldn't be kept for the next start: {err}");
+            }
+            Err(_) => {}
+        }
+    }
+
+    /// Whether one did in the last month from `client`'s address, so a proxy
+    /// is there, named or not, and requests from it may be anyone's. Or in
+    /// the last day from the named proxy it came through: one that doesn't
+    /// add its clients' addresses may pass on what a client wrote. Only a
+    /// day, so that one set to add them is soon believed.
+    pub fn hides_client(&self, client: &Client) -> bool {
+        let within = |ip: Option<IpAddr>, time| {
+            ip.is_some_and(|ip| self.0.https.within(ip.to_canonical(), time, self.0.context.now_ms()))
+        };
+        within(client.address, https::KEPT_FOR) || within(client.via, NOTICED_FOR)
     }
 
     /// Adds what `typed` names (addresses and networks separated by commas
@@ -625,6 +690,10 @@ pub struct Client {
     /// also recognize a direct Tailscale path at home. Otherwise use
     /// the address. This never establishes identity or proxy trust.
     pub path_home: Option<bool>,
+    /// Whether what a named proxy forwarded names another client than
+    /// `address`: something there passed the request on, or the client says
+    /// so itself. Also when `address` itself is named as a proxy.
+    pub passed_on: bool,
 }
 
 impl Client {
@@ -662,6 +731,7 @@ impl Client {
             None => true,
         });
         let address = chosen.and_then(|(_, hop)| hop.client).unwrap_or(UNKNOWN_CLIENT);
+        let before = chosen.map_or(&[][..], |(at, _)| &hops[..at]);
         // What it asked for, from the same family of headers as its address.
         let (proto, host) = match chosen {
             _ if x_forwarded => (first(headers, &X_FORWARDED_PROTO), first(headers, &X_FORWARDED_HOST)),
@@ -676,6 +746,7 @@ impl Client {
             https,
             host,
             path_home: None,
+            passed_on: trusted.names(address) || names_another(headers, before, address, trusted),
             address_outside: address != UNKNOWN_CLIENT && !nearby(address),
         }
     }
@@ -723,6 +794,12 @@ pub fn forwards(headers: &HeaderMap) -> bool {
         let name = name.as_str();
         name.starts_with("x-forwarded-") || matches!(name, "forwarded" | "x-real-ip" | "via")
     })
+}
+
+/// Whether `headers` hold one a named proxy gives its client's address in,
+/// whatever it says.
+pub fn has_chain(headers: &HeaderMap) -> bool {
+    headers.contains_key(X_FORWARDED_FOR) || headers.contains_key(header::FORWARDED)
 }
 
 /// Whether `ip` is this computer's, a local network's or a shared space's
@@ -786,6 +863,21 @@ fn forwarded_hops(headers: &HeaderMap) -> Vec<Hop<'_>> {
             hop
         })
         .collect()
+}
+
+/// Whether `headers` name another client than `address`: one `before` it in
+/// their chain, or one in another header that isn't a named proxy, as the
+/// one after that may name it there. One that can't be read is another: a
+/// client's odd bytes mustn't hide what a proxy added.
+fn names_another(headers: &HeaderMap, before: &[Hop<'_>], address: IpAddr, trusted: &Trusted) -> bool {
+    let another = |ip: Option<IpAddr>| ip != Some(address);
+    let mut beside = NAMES_A_CLIENT
+        .into_iter()
+        .flat_map(|name| headers.get_all(name))
+        .map(|value| value.to_str().ok().and_then(node_address))
+        .chain(forwarded_hops(headers).into_iter().map(|hop| hop.client));
+    before.iter().any(|hop| another(hop.client))
+        || beside.any(|ip| another(ip) && !ip.is_some_and(|ip| trusted.contains(ip)))
 }
 
 /// The first of a list header's values, if it's text.
@@ -1084,6 +1176,7 @@ mod tests {
                 https: false,
                 host: None,
                 path_home: None,
+                passed_on: true,
                 address_outside: true
             }
         );
@@ -1096,6 +1189,45 @@ mod tests {
         let mut forwarded = HeaderMap::new();
         forwarded.insert(header::FORWARDED, HeaderValue::from_bytes(b"for=\xff").unwrap());
         assert_eq!(Client::of(Some(ip("127.0.0.1")), &forwarded, &trusted("127.0.0.1")).address, Some(UNKNOWN_CLIENT));
+    }
+
+    #[test]
+    fn a_trusted_proxy_may_name_another_than_the_client() {
+        let passed_on = |list: &str, chain: &str, beside: Option<(&str, &str)>| {
+            let mut pairs = vec![("x-forwarded-for", chain)];
+            pairs.extend(beside);
+            client("192.168.1.2", list, &pairs).passed_on
+        };
+        let list = "192.168.1.2, 192.168.1.3";
+        // Past trusted proxies, and one that adds the client again.
+        for chain in ["192.168.1.5", "192.168.1.5, 192.168.1.3", "192.168.1.5, 192.168.1.5"] {
+            assert!(!passed_on(list, chain, None), "{chain}");
+        }
+        // Another before it, a trusted proxy too: that sent it nothing of
+        // its client. Or only a trusted proxy.
+        for chain in ["203.0.113.9, 192.168.1.5", "unknown, 192.168.1.5", "192.168.1.3, 192.168.1.5", "192.168.1.3"] {
+            assert!(passed_on(list, chain, None), "{chain}");
+        }
+        // A trusted network may hold devices, whatever it should.
+        for chain in ["192.168.1.5", "192.168.1.5, 192.168.1.3"] {
+            assert!(!passed_on("192.168.1.0/24", chain, None), "{chain}");
+        }
+        for (name, value, another) in [
+            ("x-real-ip", "192.168.1.5", false),
+            ("x-real-ip", "192.168.1.3", false),
+            ("x-real-ip", "203.0.113.9", true),
+            ("x-real-ip", "203.0.113.9, 192.168.1.5", true),
+            ("cf-connecting-ip", "2001:db8::9", true),
+            ("forwarded", "for=192.168.1.5;proto=https", false),
+            ("forwarded", "for=203.0.113.9, for=192.168.1.5", true),
+            ("forwarded", "for=unknown", true),
+            // It may be another proxy's, that doesn't say who asked it.
+            ("forwarded", "proto=https;host=bosh.example", true),
+            // A client's unclosed quote mustn't hide what's after it.
+            ("forwarded", "for=192.168.1.5;host=\", for=203.0.113.9", true),
+        ] {
+            assert_eq!(passed_on(list, "192.168.1.5", Some((name, value))), another, "{name}: {value}");
+        }
     }
 
     #[test]
@@ -1119,6 +1251,7 @@ mod tests {
                 https: false,
                 host: Some("media.example.org".into()),
                 path_home: None,
+                passed_on: false,
                 address_outside: true,
             }
         );
@@ -1177,6 +1310,176 @@ mod tests {
         let db = db::migrated(&dir.path().join("bosh.db")).await;
         let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(1)));
         (dir, Proxies::kept(context, db).await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_proxy_that_adds_nothing_hides_its_clients_for_a_day_once_it_does() {
+        let clock = Arc::new(ManualClock::at_unix_secs(1_000));
+        let (_dir, proxies) = kept_at(&clock).await;
+        let of = |peer: &str, list: &str, pairs: &[(&str, &str)]| client(peer, list, pairs);
+        let there = of("192.168.1.2", "", &[]);
+        let through = of("192.168.1.2", "192.168.1.2", &[("x-forwarded-for", "192.168.1.5")]);
+        assert!(!proxies.hides_client(&there) && !proxies.hides_client(&through), "nothing came from it yet");
+        proxies.note_https(ip("::ffff:192.168.1.2"));
+        assert!(proxies.hides_client(&there) && proxies.hides_client(&through));
+        assert!(!proxies.hides_client(&of("192.168.1.5", "", &[])), "another device");
+        run(&clock, &proxies, NOTICED_FOR).await;
+        assert!(proxies.hides_client(&there) && !proxies.hides_client(&through));
+        run(&clock, &proxies, https::KEPT_FOR).await;
+        assert!(!proxies.hides_client(&there));
+    }
+
+    /// A start of the server on `db`, whichever way it names its proxies.
+    async fn started(clock: &Arc<ManualClock>, db: &Db) -> Proxies {
+        let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(1)));
+        let proxies = Proxies::configured(context, Trusted::default(), SetBy::File);
+        proxies.remember_https(db.clone()).await.unwrap();
+        proxies
+    }
+
+    /// The times kept, by address.
+    async fn times(db: &Db) -> Vec<(String, i64)> {
+        sqlx::query_as("SELECT address, at FROM proxies_https ORDER BY address").fetch_all(db.read()).await.unwrap()
+    }
+
+    fn row(address: &str, at: i64) -> (String, i64) {
+        (address.to_owned(), at)
+    }
+
+    const HOUR: i64 = 3_600_000;
+
+    /// The server running for `time`.
+    async fn run(clock: &ManualClock, proxies: &Proxies, time: Duration) {
+        let (mut left, step) = (time, Duration::from_secs(1800));
+        proxies.keep_https().await;
+        while !left.is_zero() {
+            clock.advance(left.min(step));
+            left = left.saturating_sub(step);
+            proxies.keep_https().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn where_https_pages_came_from_is_known_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
+        let clock = Arc::new(ManualClock::at_unix_secs(0));
+        let there = [client("192.168.1.2", "", &[]), client("fe80::5", "", &[])];
+        let through = client("127.0.0.1", "127.0.0.1", &[("x-forwarded-for", "192.168.1.5")]);
+        let proxies = started(&clock, &db).await;
+        for peer in ["::ffff:192.168.1.2", "fe80::5", "127.0.0.1"] {
+            proxies.note_https(ip(peer));
+        }
+        // Waits for the writing begun, and does what's left of it.
+        proxies.keep_https().await;
+        assert_eq!(times(&db).await, [row("127.0.0.1", 0), row("192.168.1.2", 0), row("fe80::5", 0)]);
+
+        let proxies = started(&clock, &db).await;
+        assert!(there.iter().chain([&through]).all(|client| proxies.hides_client(client)));
+        assert!(!proxies.hides_client(&client("192.168.1.5", "", &[])), "another device");
+        clock.advance(NOTICED_FOR);
+        let proxies = started(&clock, &db).await;
+        assert!(proxies.hides_client(&there[0]) && !proxies.hides_client(&through), "the times go on");
+        // Too old to count, they're cleared.
+        run(&clock, &proxies, https::KEPT_FOR - NOTICED_FOR - Duration::from_millis(1)).await;
+        assert!(proxies.hides_client(&there[0]));
+        assert_eq!(times(&db).await.len(), 3);
+        run(&clock, &proxies, Duration::from_millis(1)).await;
+        assert!(times(&db).await.is_empty() && !proxies.hides_client(&there[0]));
+    }
+
+    #[tokio::test]
+    async fn an_address_is_written_again_only_once_an_hour() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
+        let clock = Arc::new(ManualClock::at_unix_secs(0));
+        let proxies = started(&clock, &db).await;
+        let peer = ip("192.168.1.2");
+        let note = || proxies.0.https.note(peer, proxies.0.context.now_ms());
+        assert!(note(), "new");
+        proxies.keep_https().await;
+        for _ in 0..59 {
+            clock.advance(Duration::from_secs(60));
+            assert!(!note());
+            proxies.keep_https().await;
+        }
+        assert_eq!(times(&db).await, [row("192.168.1.2", 0)]);
+        clock.advance(Duration::from_secs(60));
+        assert!(note());
+        assert!(!proxies.0.https.note(ip("192.168.1.3"), HOUR), "already asked for");
+        proxies.keep_https().await;
+        assert_eq!(times(&db).await, [row("192.168.1.2", HOUR), row("192.168.1.3", HOUR)]);
+    }
+
+    #[tokio::test]
+    async fn while_they_cant_be_read_a_proxy_may_be_anywhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
+        let sql = async |sql: &'static str| {
+            let mut tx = db.write().await.unwrap();
+            sqlx::query(sql).execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        sql("INSERT INTO proxies_https (address, at) VALUES ('192.168.1.2', 0), ('192.168.1.3', 0), ('?', 0)").await;
+        sql("ALTER TABLE proxies_https RENAME TO away").await;
+        let context = Context::new(Arc::new(ManualClock::at_unix_secs(5)), Arc::new(SeededRandom::new(1)));
+        let proxies = Proxies::configured(context, Trusted::default(), SetBy::File);
+        let device = client("192.168.1.5", "", &[]);
+        assert!(!proxies.hides_client(&device));
+        assert!(proxies.remember_https(db.clone()).await.is_err());
+        assert!(proxies.hides_client(&device));
+        proxies.note_https(ip("192.168.1.2"));
+        proxies.keep_https().await;
+        assert!(proxies.hides_client(&device));
+        sql("ALTER TABLE away RENAME TO proxies_https").await;
+        proxies.keep_https().await;
+        assert!(!proxies.hides_client(&device));
+        assert!(proxies.hides_client(&client("192.168.1.3", "", &[])));
+        assert_eq!(times(&db).await, [row("192.168.1.2", 5_000), row("192.168.1.3", 0)]);
+
+        // One that couldn't be written is, at the next look.
+        sql("ALTER TABLE proxies_https RENAME TO away").await;
+        proxies.note_https(ip("192.168.1.4"));
+        proxies.keep_https().await;
+        sql("ALTER TABLE away RENAME TO proxies_https").await;
+        proxies.keep_https().await;
+        assert_eq!(times(&db).await.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_clock_that_is_wrong_for_a_while_loses_no_address() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
+        let (start, year) = (std::time::UNIX_EPOCH, Duration::from_secs(365 * 24 * 3600));
+        let clock = Arc::new(ManualClock::new(start + year));
+        let (peer, there) = (ip("192.168.1.2"), client("192.168.1.2", "", &[]));
+        let proxies = started(&clock, &db).await;
+        proxies.note_https(peer);
+        proxies.keep_https().await;
+
+        // A computer that starts without the time, and a page that comes
+        // before it's learned.
+        clock.set(start);
+        let proxies = started(&clock, &db).await;
+        assert!(proxies.hides_client(&there), "a time ahead counts as now");
+        proxies.note_https(peer);
+        proxies.keep_https().await;
+        clock.set(start + year);
+        proxies.keep_https().await;
+        assert!(proxies.hides_client(&there));
+        // One ahead for some minutes.
+        clock.set(start + 2 * year);
+        run(&clock, &proxies, Duration::from_secs(600)).await;
+        clock.set(start + year);
+        proxies.keep_https().await;
+        assert!(proxies.hides_client(&there));
+        assert_eq!(times(&db).await, [row("192.168.1.2", context::ms(year))]);
+        // Set back for good, it ends like any other.
+        clock.set(start);
+        run(&clock, &proxies, Duration::from_secs(3600)).await;
+        assert_eq!(times(&db).await, [row("192.168.1.2", HOUR)]);
+        run(&clock, &proxies, https::KEPT_FOR).await;
+        assert!(times(&db).await.is_empty() && !proxies.hides_client(&there));
     }
 
     #[tokio::test]

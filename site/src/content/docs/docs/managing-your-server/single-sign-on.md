@@ -157,7 +157,8 @@ provider is enabled. Everyone else with an active account needs another
 way to sign in first.
 
 For owner recovery, Bosh needs to see a second device’s home network
-address. Use a local address or an HTTPS address that reaches Bosh
+address. The second device can’t be the computer that runs your proxy.
+Use a local address or an HTTPS address that reaches Bosh
 over your home network through a [trusted proxy](/docs/managing-your-server/away-from-home/#trust-the-proxy).
 Bosh won’t offer the owner’s password on `localhost`, through an
 untrusted proxy or through Tailscale Serve, even when playback counts

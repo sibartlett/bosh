@@ -432,6 +432,9 @@ keeps, with environment variables alone: no flag, nor a line in
   artwork, generated files, the cache, subtitles converted from the media,
   converted downloads, and browsers' push subscriptions (sent again by
   the web client; the server's push key is kept, so they still hold).
+  Nor the addresses [pages on HTTPS came from](accounts.md#password-sign-in),
+  which belong to the network the server is on: a server restored on
+  another has none of them, and one restored in place learns them again.
   Pushes, emails, ntfy and Discord messages waiting to go are left out
   too, so a restored server doesn't send them again. What waited for a
   daily summary is kept, and shows only in Bosh

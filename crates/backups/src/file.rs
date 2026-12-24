@@ -60,8 +60,10 @@ const SIGNED_IN: [&str; 4] = [
 /// (`account_devices`) are kept, with the names people gave them
 /// (playback.md#an-accounts-devices). Pushes, emails and
 /// messages waiting to go (`notification_push`, `notification_outbox`) were
-/// sent, or given up, by the server backed up.
-const DERIVED: [(&str, &str); 7] = [
+/// sent, or given up, by the server backed up. Where pages on HTTPS came
+/// from (`proxies_https`) belongs to the network the server is on: a
+/// restored one learns it again (accounts.md#password-sign-in).
+const DERIVED: [(&str, &str); 8] = [
     ("composed_covers", "DELETE FROM composed_covers"),
     ("pictures_waiting", "DELETE FROM pictures_waiting"),
     ("downloads", "DELETE FROM downloads"),
@@ -69,6 +71,7 @@ const DERIVED: [(&str, &str); 7] = [
     ("push_subscriptions", "DELETE FROM push_subscriptions"),
     ("notification_push", "DELETE FROM notification_push"),
     ("notification_outbox", "DELETE FROM notification_outbox"),
+    ("proxies_https", "DELETE FROM proxies_https"),
 ];
 /// How long opening a backup waits on a lock: no one else should hold one.
 const BUSY_WAIT: Duration = Duration::from_secs(5);

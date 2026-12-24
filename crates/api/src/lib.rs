@@ -927,6 +927,8 @@ impl Api {
         let router = router.layer(recognize);
         // And who reaches Bosh's address the long way (remote.md#from-home).
         let router = router.layer(axum::middleware::from_fn_with_state(self.state.clone(), address::note_arrivals));
+        // And where pages on HTTPS come from, for the owner's password at home.
+        let router = router.layer(axum::middleware::from_fn_with_state(self.state.clone(), two_step::note_https));
         // Outside that: who each request is from, as every route reads it.
         let proxies = self.state.proxies.get().cloned().unwrap_or_default();
         proxies::layer(router, proxies)
@@ -941,14 +943,20 @@ impl Api {
         // words are found as typed.
         tokio::spawn(keep_search(self.state.search.clone(), self.state.stopping.subscribe()));
         let accounts = self.state.accounts.clone();
+        let proxies = self.state.proxies.get().cloned();
         let mut stop = stopping.clone();
         tokio::spawn(async move {
             let mut minute = tokio::time::interval(Duration::from_secs(60));
             loop {
                 tokio::select! {
-                    _ = minute.tick() => if let Err(err) = accounts.forget_expired_recipients().await {
-                        tracing::warn!("could not clear expired invitation recipients: {err}");
-                    },
+                    _ = minute.tick() => {
+                        if let Err(err) = accounts.forget_expired_recipients().await {
+                            tracing::warn!("could not clear expired invitation recipients: {err}");
+                        }
+                        if let Some(proxies) = &proxies {
+                            proxies.keep_https().await;
+                        }
+                    }
                     _ = stop.changed() => return,
                 }
             }

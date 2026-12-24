@@ -1130,14 +1130,52 @@ step covers everyone:
   link-local address; in a container's bridge network, which can't see
   the home's, any private address outside the bridge. It's stricter than
   playing's home, as a proxy or tunnel that brings everyone from one
-  address mustn't make them home. Not home: an address that isn't known;
-  this computer's own (loopback among them); one on its bridges for
-  containers and virtual machines, or in its container's own bridge; and
-  a request through a proxy nobody named
-  ([remote.md](remote.md#setting-it-up)), seen by the headers it adds.
-  Behind a proxy, the owner names it for this to work. Away from home no
-  password is checked at all while it's off; at home, any other account's right password is
-  refused as off, a wrong one as wrong.
+  address mustn't make them home. Not home:
+  - an address that isn't known;
+  - this computer's own (loopback among them), one on its bridges for
+    containers and virtual machines, or in its container's own bridge;
+  - a request through a proxy nobody named
+    ([remote.md](remote.md#setting-it-up)), seen by the headers it adds;
+  - an address on the home network that pages on HTTPS came from in the
+    last 30 days with no forwarded header, or, for a named proxy's, neither
+    `X-Forwarded-For` nor `Forwarded`: Bosh speaks plain HTTP itself, so a
+    proxy is there. The browser says so, by `Sec-Fetch-Site: same-origin`
+    from a page on HTTPS;
+  - a client of a named proxy that such a page came from in the last day,
+    whatever headers the request has: they may be the client's own;
+  - a client of a named proxy, when the forwarded chain has another before
+    it; when `Forwarded`, `X-Real-IP` or `CF-Connecting-IP` names another
+    that isn't a named proxy, or one that can't be read; or when it's an
+    address named as a proxy itself (one in a named network may be a
+    device).
+
+  **The addresses such pages came from** are the connections' own, never one
+  a header names, and only a named proxy's or one on the home network. The
+  latest 256 are kept, in the database too, so they last over a restart
+  (their times to within the hour):
+
+  - A page counts at once. What counts is in memory: signing in neither
+    waits for the database nor reads it for this. An address is written, in
+    the background, when it's new and when its time has moved by an hour.
+    One that couldn't be written is tried again each minute.
+  - They're read before the server answers its first request. If they can't
+    be, no request counts as home until they can, tried again each minute,
+    and the log says so, without an address.
+  - Each minute those over 30 days old are cleared, and a time ahead of the
+    clock (since set back), which counts as now, becomes now, so it ends
+    too. Neither until the clock has run evenly for an hour, as it may be
+    wrong until it's set.
+  - They belong to the network the server is on, so they're
+    [not in a backup](ops.md#backups): a restored server learns them again.
+
+  Behind a proxy, the owner names it for this to work, or opens Bosh at its
+  address on the home network. A proxy named, and set to send its clients'
+  addresses, brings them home again a day after the last page without one.
+  A device whose own address is kept (it runs the proxy, or did) counts as
+  home again 30 days after the last such page. Nothing sooner clears it:
+  another device at home, at Bosh's address there, still works. Away from
+  home no password is checked at all while it's off; at home, any other
+  account's right password is refused as off, a wrong one as wrong.
 - **Accounts** can't be made with a password by an administrator while
   it's off, and a link that's an account's only way in besides its
   password can't be unlinked then. It's read as on whenever it couldn't

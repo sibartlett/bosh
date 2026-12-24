@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO proxies_https (address, at) VALUES (?1, ?2)\n             ON CONFLICT (address) DO UPDATE SET at = excluded.at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "87a369df1c9d2bc404de61229584119b612fae653469f88e7eeff47ef50a4a4f"
+}

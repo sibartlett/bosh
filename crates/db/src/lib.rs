@@ -789,6 +789,34 @@ mod tests {
         db.close().await;
     }
 
+    /// A server from before where HTTPS pages came from was kept
+    /// (accounts.md#password-sign-in) starts with none, its list as it was.
+    #[tokio::test]
+    async fn a_server_from_before_keeps_its_trusted_proxies_and_knows_no_https_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let older = before(&dir.path().join("older"), 20_270_645_000_000).await;
+        let db = Db::open_with(&dir.path().join("bosh.db"), 2, older).await.unwrap();
+        db.migrate().await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("INSERT INTO proxies_trusted (network, added) VALUES ('127.0.0.1', 1)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        db.close().await;
+
+        let db = open(&dir).await;
+        assert_eq!(db.schema().await.unwrap(), Schema::Older);
+        db.migrate().await.unwrap();
+        let counts: (i64, i64) =
+            sqlx::query_as("SELECT (SELECT COUNT(*) FROM proxies_trusted), (SELECT COUNT(*) FROM proxies_https)")
+                .fetch_one(db.read())
+                .await
+                .unwrap();
+        assert_eq!(counts, (1, 0));
+        db.close().await;
+    }
+
     /// Search needs FTS5, with its trigram tokenizer for Chinese and
     /// Japanese (catalog.md#search), in the SQLite sqlx builds in.
     #[tokio::test]
