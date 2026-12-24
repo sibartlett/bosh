@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  APPROVAL,
   changelogSections,
   checkErrors,
   CHECKS,
@@ -233,6 +234,12 @@ test("the environments must be there, limited to release branches, and publishin
   expect(environmentErrors("release-build", { deployment_branch_policy: branches, protection_rules: [] })).toEqual([]);
 });
 
+test("the job that waits for approval names the environment that was looked at", () => {
+  const workflow = Bun.YAML.parse(readFileSync(join(repository, ".github/workflows/release.yml"), "utf8"));
+  expect(workflow.jobs.attest.environment).toBe(APPROVAL);
+  expect(workflow.jobs.publish.needs).toContain("attest");
+});
+
 test("each check that hasn't passed on the commit is named, with how to run it", () => {
   const passed = Object.fromEntries(CHECKS.map((file) => [file, { status: "completed", conclusion: "success" }]));
   expect(checkErrors(passed, "release/0.1")).toEqual([]);
@@ -276,28 +283,25 @@ test("the notes end with the image and how to check a download, by the repositor
 
 // The Synology package's version, in numbers alone as DSM takes it, around
 // stand-ins for the programs.
-test.if(process.platform !== "win32")(
-  "a Synology package has a version DSM takes, and a release's file name has none of the build number",
-  () => {
-    const out = folder();
-    const build = (version, env = {}) => {
-      const release = join(folder(), `bosh-${version}-linux-x86_64-static`);
-      mkdirSync(release);
-      for (const file of ["bosh", "bosh-transcoder", "LICENSE.txt", "LICENSING.md", "README.md"])
-        writeFileSync(join(release, file), file);
-      const { BOSH_SPK_BUILD: _build, BOSH_SPK_RELEASE: _release, ...rest } = process.env;
-      return spawnSync(join(repository, "scripts/build-spk.sh"), [release, out], {
-        env: { ...rest, ...env },
-        encoding: "utf8",
-      });
-    };
-    const info = (file) => execFileSync("tar", ["-xOf", join(out, file), "INFO"], { encoding: "utf8" });
-    expect(build("0.0.0", { BOSH_SPK_BUILD: "123" }).status).toBe(0);
-    expect(info("bosh-0.0.0-123-synology-x86_64.spk")).toContain('version="0.0.0-123"');
-    expect(build("0.1.0", { BOSH_SPK_BUILD: "7", BOSH_SPK_RELEASE: "1" }).status).toBe(0);
-    expect(info("bosh-0.1.0-synology-x86_64.spk")).toContain('version="0.1.0-7"');
-    expect(build("0.2.0-beta.1", { BOSH_SPK_BUILD: "8", BOSH_SPK_RELEASE: "1" }).status).toBe(0);
-    expect(info("bosh-0.2.0-beta.1-synology-x86_64.spk")).toContain('version="0.2.0-8"');
-    expect(build("0.2.0-beta.1").stderr).toContain("needs a build number");
-  },
-);
+test.if(process.platform !== "win32")("a Synology package has a version DSM takes, and its file the release's", () => {
+  const out = folder();
+  const build = (version, env = {}) => {
+    const release = join(folder(), `bosh-${version}-linux-x86_64-static`);
+    mkdirSync(release);
+    for (const file of ["bosh", "bosh-transcoder", "LICENSE.txt", "LICENSING.md", "README.md"])
+      writeFileSync(join(release, file), file);
+    const { BOSH_SPK_BUILD: _build, ...rest } = process.env;
+    return spawnSync(join(repository, "scripts/build-spk.sh"), [release, out], {
+      env: { ...rest, ...env },
+      encoding: "utf8",
+    });
+  };
+  const info = (file) => execFileSync("tar", ["-xOf", join(out, file), "INFO"], { encoding: "utf8" });
+  expect(build("0.0.0", { BOSH_SPK_BUILD: "123" }).status).toBe(0);
+  expect(info("bosh-0.0.0-synology-x86_64.spk")).toContain('version="0.0.0-123"');
+  expect(build("0.1.0", { BOSH_SPK_BUILD: "7" }).status).toBe(0);
+  expect(info("bosh-0.1.0-synology-x86_64.spk")).toContain('version="0.1.0-7"');
+  expect(build("0.2.0-beta.1", { BOSH_SPK_BUILD: "8" }).status).toBe(0);
+  expect(info("bosh-0.2.0-beta.1-synology-x86_64.spk")).toContain('version="0.2.0-8"');
+  expect(build("0.2.0-beta.1").stderr).toContain("needs a build number");
+});

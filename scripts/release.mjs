@@ -284,7 +284,7 @@ export function checksums(version, files, built) {
 
 // ---- Commands --------------------------------------------------------------
 
-const run = (command, ...args) => execFileSync(command, args, { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
+const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
 
 /** GitHub's answer, or null when it has none by that address. */
 function github(path) {
@@ -298,7 +298,7 @@ function github(path) {
 
 /** GitHub creates no tag for a workflow's token on a commit whose workflows aren't the default branch's. */
 function workflowsDiffer(defaultBranch) {
-  return run("git", "diff", "--name-only", `origin/${defaultBranch}`, "HEAD", "--", ".github/workflows").trim() !== "";
+  return git("diff", "--name-only", `origin/${defaultBranch}`, "HEAD", "--", ".github/workflows").trim() !== "";
 }
 
 function plan(root, env) {
@@ -306,16 +306,10 @@ function plan(root, env) {
   const branch = env.GITHUB_REF.replace(/^refs\/heads\//, "");
   const trial = !branch.startsWith("release/");
   if (publish && trial) throw Error(`Releases are made from a release branch, such as release/0.1, not ${branch}`);
-  if (trial) {
-    const changelog = read(root, CHANGELOG);
-    // Just after a release there may be nothing under Unreleased yet.
-    if (!changelogSections(changelog)[0]?.body)
-      writeFileSync(join(root, CHANGELOG), changelog.replace(/^## \[Unreleased\]$/m, "$&\n\n- A dry run.\n"));
-    prepare(root, trialVersion(currentVersion(root)));
-  }
 
-  const version = parseVersion(currentVersion(root));
-  const tags = run("git", "for-each-ref", "refs/tags", "--format=%(refname:short) %(objectname) %(*objectname)");
+  const current = currentVersion(root);
+  const version = parseVersion(trial ? trialVersion(current) : current);
+  const tags = git("for-each-ref", "refs/tags", "--format=%(refname:short) %(objectname) %(*objectname)");
   const released = releasedVersions(
     tags
       .split("\n")
@@ -326,16 +320,19 @@ function plan(root, env) {
   const errors = versionErrors(root);
   let notes = "";
   try {
-    notes = releaseNotes(read(root, CHANGELOG), version);
+    const changelog = read(root, CHANGELOG);
+    // Just after a release, nothing is under Unreleased to try.
+    const empty = trial && changelogSections(changelog)[0]?.body === "";
+    notes = empty ? "- A dry run." : releaseNotes(changelog, version);
   } catch (error) {
     errors.push(error.message);
   }
-  if (!trial) errors.push(...releaseErrors({ version, branch, commit: env.GITHUB_SHA, released }));
 
-  // What only publishing needs is said in a dry run too, without stopping it.
-  const setup = [];
   let environment = "";
   if (!trial) {
+    errors.push(...releaseErrors({ version, branch, commit: env.GITHUB_SHA, released }));
+    // What only publishing needs. A dry run says it too, and goes on.
+    const setup = [];
     const repository = `repos/${env.GITHUB_REPOSITORY}`;
     for (const name of [APPROVAL, KEYS]) {
       const found = github(`${repository}/environments/${name}`);
@@ -350,13 +347,10 @@ function plan(root, env) {
         `The workflows here aren't ${env.DEFAULT_BRANCH}'s, so GitHub won't let this one make the tag. ` +
           `Push it first: git tag v${version.text} ${env.GITHUB_SHA} && git push origin v${version.text}`,
       );
+    if (publish) errors.push(...setup);
+    else for (const problem of setup) console.log(`::warning::${problem}`);
   }
-  for (const error of errors.concat(publish ? setup : [])) console.log(`::error::${error}`);
-  if (!publish) for (const problem of setup) console.log(`::warning::${problem}`);
-  if (errors.length || (publish && setup.length)) {
-    process.exitCode = 1;
-    return;
-  }
+  if (errors.length) throw Error(errors.join("\n"));
 
   const as = publishedAs(
     version,

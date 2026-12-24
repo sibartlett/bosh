@@ -77,15 +77,19 @@ This releases 0.1.0. Run the commands from the repository's root.
    for checks in server web repo; do gh workflow run $checks.yml --ref release/0.1; done
    ```
 
-4. **Try it.** Actions → Release → Run workflow, with **Use workflow from**
-   set to `release/0.1` and **Publish** left off. The run's summary shows the
-   tag, the image's tags, the files and the notes, and its warnings say what
-   would stop the real one. Its `release-files` artifact has the files, for
-   the [hand checks](../specs/hand-checks.md).
-5. **Release it.** Run the workflow again with **Publish** on. When the builds
-   and checks have passed, it waits under **Review deployments**. Approve
-   `release` there. The rest takes a few minutes.
-6. **Bring the version back to `main`**: a branch from `main` with the
+4. **Build it.** Actions → Release → Run workflow, with **Use workflow from**
+   set to `release/0.1` and **Publish** on. The run's summary shows the tag,
+   the image's tags, the files and the notes. With **Publish** off it's a dry
+   run, which does the same and stops there: its warnings say what would stop
+   the real one.
+5. **Check it on devices** ([practices.md](../specs/practices.md#devices))
+   while the run waits for approval, so what you check is what's released.
+   Its artifacts have the files (`release-files`) and, for 7 days, the images
+   (`image-amd64` and `image-arm64`, for `docker load --input image.tar`).
+   GitHub gives up on a run 30 days after it started waiting.
+6. **Release it.** On the run's page choose **Review deployments** and approve
+   `release`. The rest takes a few minutes. To stop instead, reject it.
+7. **Bring the version back to `main`**: a branch from `main` with the
    version's commit (`git cherry-pick`), and a pull request. Where `main` has
    new entries under Unreleased, keep them there.
 
@@ -180,7 +184,6 @@ it to that workflow, add
 - The owner's name comes from the repository, so moving it needs no change
   here. A few addresses elsewhere have it written out:
   `git grep -i "github.com.*/bosh"` finds them.
-- Synology's package manager takes only numbers in a version, so the package's
-  own version is `0.1.0-<the workflow's run number>`. A beta, the next one and
-  the final version then upgrade one another in the order they were made.
-  Renaming `release.yml` would start that number again.
+- The Synology package's [own version](../deploy/synology/README.md) ends in
+  the workflow's run number, which renaming `release.yml` would start again:
+  a newer package would then not upgrade an older one of the same version.

@@ -221,7 +221,6 @@ jobs:
           path: archive
       - name: Build the package
         env:
-          BOSH_SPK_RELEASE: ${{ inputs.release && '1' || '' }}
           CHECKSUM: ${{ needs.archive.outputs.x86_64-unknown-linux-musl }}
         run: |
           (cd archive && sha256sum --check --strict <<<"$CHECKSUM")
@@ -229,15 +228,12 @@ jobs:
           tar -xzf archive/bosh-*-linux-x86_64-static.tar.gz -C release
           BOSH_SPK_BUILD="$GITHUB_RUN_NUMBER" ./scripts/build-spk.sh release/bosh-*-linux-x86_64-static
       - name: Check the package
-        env:
-          RELEASE: ${{ inputs.release }}
         run: |
           fail() { echo "::error::$*"; exit 1; }
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
           # Without a pre-release's "-beta.1", which DSM doesn't take.
           spk_version="${version%%-*}-$GITHUB_RUN_NUMBER"
-          spk="dist/bosh-$spk_version-synology-x86_64.spk"
-          if [ "$RELEASE" = true ]; then spk="dist/bosh-$version-synology-x86_64.spk"; fi
+          spk="dist/bosh-$version-synology-x86_64.spk"
           test -f "$spk" || fail "no $spk"
           # Read once: grep -q stopping early under pipefail would fail a pipe.
           listing=$(tar -tvf "$spk")
@@ -558,6 +554,7 @@ jobs:
           docker rm -f as-root || true
       - name: Digest
         id: digest
+        shell: bash
         env:
           ARCH: ${{ matrix.arch }}
         run: echo "$ARCH=$(tar -xOf "$RUNNER_TEMP/image.tar" index.json | jq -r '.manifests[0].digest')" >> "$GITHUB_OUTPUT"
@@ -567,5 +564,6 @@ jobs:
           name: image-${{ matrix.arch }}
           path: ${{ runner.temp }}/image.tar
           compression-level: 0
-          retention-days: 1
+          # A release's can be tried on a device while it waits for approval.
+          retention-days: ${{ inputs.release && github.event_name != 'pull_request' && 7 || 1 }}
           if-no-files-found: error
