@@ -25,7 +25,7 @@ import { refreshWatchState } from "./watchState";
 import { audioLabel, clock, timeLeft } from "./format";
 import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
 import { Measurer } from "./measure";
-import { cuesOfPart, partAt, playsParts, type Part } from "./parts";
+import { cuesOfPart, outputAt, partAt, playsParts, type Part } from "./parts";
 import { Details, SettingsPanel, TracksPanel, type PanelName } from "./player/panels";
 import { modeWords, playsAs } from "./player/playbackWords";
 import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
@@ -1266,6 +1266,11 @@ export function PlayerPage(props: {
   const audioTracks = (copy?.audio_tracks ?? []).map((t) => ({ id: t.id, label: audioLabel(t) }));
   const audioPlaying = decision?.audio ?? copy?.audio ?? null;
   const subtitleTracks = textTracks.map((t) => ({ id: t.id, label: subtitleLabel(t) }));
+  // How it plays now: of several parts joined, the one playing says what it sends.
+  const plays = decision && {
+    ...decision,
+    output: outputAt(decision, media.known ? media.time : decision.start_ms),
+  };
   const playing = [decision, next].filter((d): d is Decision => d !== null);
   const paused = media.paused;
   const playLabel = paused ? t("player:ui.play") : t("player:ui.pause");
@@ -1720,12 +1725,12 @@ export function PlayerPage(props: {
                 </p>
               </div>
               <div className="p-group">
-                {decision && modeWords(decision) && (
+                {plays && modeWords(plays) && (
                   <button
                     ref={modeButton}
                     type="button"
                     className="p-mode"
-                    aria-label={t("player:mode.label", { mode: modeWords(decision) })}
+                    aria-label={t("player:mode.label", { mode: modeWords(plays) })}
                     title={t("player:panels.howItPlays")}
                     aria-expanded={details}
                     aria-controls="p-details"
@@ -1736,7 +1741,7 @@ export function PlayerPage(props: {
                       else setDetails(true);
                     }}
                   >
-                    <span>{modeWords(decision)}</span>
+                    <span>{modeWords(plays)}</span>
                   </button>
                 )}
                 <button
@@ -1885,9 +1890,9 @@ export function PlayerPage(props: {
               }}
             />
           )}
-          {details && decision && (
+          {details && plays && (
             <Details
-              decision={decision}
+              decision={plays}
               copy={copy}
               audio={audioTracks.find((t) => t.id === audioPlaying)?.label ?? null}
               subtitles={subtitleTracks.find((t) => t.id === decision.subtitles?.track)?.label ?? null}
