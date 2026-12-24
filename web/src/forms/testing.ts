@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, vi } from "vitest";
 import { forgetLabelsOpened } from "../limits/Labels";
 import { limitsServer } from "../limits/testing";
+import { forgetChoices } from "../movingIn/data";
 import { forgetSignInPage } from "../movingIn/SignIn";
 import { forgetShellShown } from "../shell/Shell";
 import { me, serve, type Handler, type Route } from "../testing";
@@ -116,8 +117,11 @@ export const press = async (name: string | RegExp, form?: HTMLElement) =>
 /** Before each test. */
 export function openForms() {
   vi.stubGlobal("scrollTo", vi.fn());
+  // Plex's window.
+  vi.stubGlobal("open", vi.fn());
   sessionStorage.clear();
   forgetLabelsOpened();
+  forgetChoices();
   forgetSignInPage();
 }
 

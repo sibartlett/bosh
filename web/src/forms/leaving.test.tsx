@@ -1,9 +1,10 @@
 // A form left while it saves (specs/web.md#administration): what was saved
 // is saved, and listed, but nobody is brought back to it.
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { closeForms, focused, held, ok, openForms, press, signedIn, type, type Answer } from "./testing";
+import { choicesFor } from "../movingIn/data";
 import { at, settled, start, type Route } from "../testing";
 
 beforeEach(openForms);
@@ -19,12 +20,22 @@ const smtp = {
 };
 const sd = { id: "c-sd", integration: "schedulesdirect", name: "Schedules Direct", config: {}, secrets_set: [] };
 const provider = { id: "c-xt", integration: "m3u", name: "Northwind", channels: 12, groups: 2, choosing: false };
+const uk = { id: "g1", name: "UK Sport", channels: 12, chosen: true, suggested: true };
+const tuner = { id: "t1", integration: "hdhomerun", name: "Den tuner", tuner: true, channels: 1, groups: 0 };
+const bbc = { id: "ch1", name: "BBC One", number: "1.1", group: null, guide: null, guide_channel: null, set: [] };
+const ntfy = { service: "ntfy", revision: 1, connected: false, configured: true, paused: false, audience: "off" };
+const plexServer = { id: "m1", name: "DS920", owned: true, reachable: false };
+const plexSignedIn = { signed_in: true, account: "sam@plex" };
 
 const mail = async () => {
   await type("SMTP server", "smtp.example.com");
   await type("From address", "library@example.com");
   await type("Username", "user");
   await type("Password", "pass");
+};
+const plexToken = async () => {
+  await type("Plex server address", "192.168.1.20:32400");
+  await type("Plex token", "token");
 };
 const library = async () => {
   await screen.findByLabelText("Country");
@@ -38,11 +49,15 @@ const saves: {
   form: string;
   path: string;
   fill: () => Promise<void>;
-  send: string;
+  send: string | RegExp;
   route: string;
+  /** What else its page asks for. */
+  has?: Record<string, Route>;
   answer: Answer;
-  /** What's read again; the mail server is put in its list as it's answered, tested below. */
+  /** What's read again on the page gone to; the mail server is put in its list as it's answered, tested below. */
   list?: string;
+  /** Nothing is typed in it, or, as the mail server's once it's saved, its page has no form. */
+  untyped?: boolean;
   after: string;
 }[] = [
   {
@@ -52,6 +67,7 @@ const saves: {
     send: "Test and save",
     route: "POST /api/v1/connections",
     answer: { status: 201, body: { connection: smtp, facts: [] } },
+    untyped: true,
     after: "/settings/connections/smtp",
   },
   {
@@ -87,12 +103,104 @@ const saves: {
     list: "GET /api/v1/live/groups",
     after: "/settings/live-tv/guides/sd/lineups",
   },
+  {
+    form: "a large source's channels",
+    path: "/settings/live-tv/providers/c-xt/choose",
+    fill: () => type("Find a region or group", "UK"),
+    send: "Show 12 channels",
+    route: "PUT /api/v1/live/providers/c-xt/choice",
+    has: {
+      "GET /api/v1/live/providers": ok({ items: [provider] }),
+      "GET /api/v1/live/providers/c-xt/choice": ok({ regions: [{ region: "GB", channels: 12, groups: [uk] }] }),
+    },
+    answer: { status: 204 },
+    list: "GET /api/v1/live/groups",
+    after: "/settings/live-tv",
+  },
+  {
+    form: "Schedules Direct's matching",
+    path: "/settings/live-tv/guides/sd/match",
+    fill: async () => void (await screen.findByText("1.1 BBC One")),
+    send: "Save and fetch the guide",
+    route: "POST /api/v1/live/guides/c-sd/refresh",
+    has: {
+      "GET /api/v1/connections": ok({ items: [sd] }),
+      "GET /api/v1/connections/c-sd/schedules-direct/stations": ok({ items: [] }),
+      "GET /api/v1/live/providers": ok({ items: [tuner] }),
+      "GET /api/v1/live/lineup": ok({ items: [bbc], total: 1 }),
+    },
+    answer: { status: 204 },
+    list: "GET /api/v1/live/groups",
+    untyped: true,
+    after: "/settings/live-tv/guides",
+  },
+  {
+    form: "Schedules Direct's guide, with no tuner to match",
+    path: "/settings/live-tv/guides/sd/match",
+    fill: async () => {},
+    send: "Fetch the guide",
+    route: "POST /api/v1/live/guides/c-sd/refresh",
+    has: {
+      "GET /api/v1/connections": ok({ items: [sd] }),
+      "GET /api/v1/connections/c-sd/schedules-direct/stations": ok({ items: [] }),
+    },
+    answer: { status: 204 },
+    list: "GET /api/v1/live/groups",
+    untyped: true,
+    after: "/settings/live-tv/guides",
+  },
+  {
+    form: "add a notification service",
+    path: "/settings/notifications/new/ntfy",
+    fill: () => type("ntfy server address (HTTPS)", "https://ntfy.example.com"),
+    send: "Add",
+    route: "PUT /api/v1/server/notifications",
+    has: { "GET /api/v1/server/notifications": ok([]) },
+    answer: { status: 200, body: ntfy },
+    after: "/settings/notifications",
+  },
+  {
+    form: "sign in to move in, in Plex's window",
+    path: "/settings/moving-in",
+    fill: async () => {},
+    send: "Sign in with Plex",
+    route: "POST /api/v1/moving-in/plex/sign-in",
+    answer: { status: 200, body: { url: "https://app.plex.tv/auth" } },
+    untyped: true,
+    after: "/settings/moving-in/connect",
+  },
+  {
+    form: "sign in to move in, with a token",
+    path: "/settings/moving-in/connect/token",
+    fill: plexToken,
+    send: "Connect",
+    route: "POST /api/v1/moving-in/plex/sign-in",
+    answer: { status: 200, body: plexSignedIn },
+    after: "/settings/moving-in/server",
+  },
+  {
+    form: "choose the server to move in",
+    path: "/settings/moving-in/server",
+    fill: () => type(/DS920.* address/, "192.168.1.20:32400"),
+    send: "Continue with DS920",
+    route: "POST /api/v1/moving-in/plex/server",
+    has: {
+      "GET /api/v1/moving-in/plex/sign-in": ok(plexSignedIn),
+      "GET /api/v1/moving-in/plex/plan": ok({ ready: false, checks: {} }),
+    },
+    answer: { status: 200, body: plexServer },
+    after: "/settings/moving-in/plan/libraries",
+  },
 ];
 
-/** The connections, with the one a save adds once it's answered. */
+/** The connections, with the one a save adds once it's answered, and Plex signed in to by then. */
 function listedOnce(it: ReturnType<typeof held>, answer: Answer): Record<string, Route> {
-  const { connection } = answer.body as { connection?: unknown };
+  const { connection, signed_in } = (answer.body ?? {}) as { connection?: unknown; signed_in?: true };
   return {
+    "GET /api/v1/moving-in/plex/sign-in": () => ({
+      status: 200,
+      body: signed_in && it.answered() ? answer.body : { signed_in: false },
+    }),
     "GET /api/v1/connections": () => ({
       status: 200,
       body: { items: connection && it.answered() ? [connection] : [] },
@@ -100,10 +208,10 @@ function listedOnce(it: ReturnType<typeof held>, answer: Answer): Record<string,
   };
 }
 
-describe.each(saves)("left while it saves: $form", ({ path, fill, send, route, answer, list }) => {
+describe.each(saves)("left while it saves: $form", ({ path, fill, send, route, has, answer, list }) => {
   const saving = async () => {
     const it = held();
-    const asked = signedIn({ [route]: it.route, ...listedOnce(it, answer) });
+    const asked = signedIn({ [route]: it.route, ...listedOnce(it, answer), ...has });
     const { client } = start("/settings/users");
     await screen.findByRole("heading", { level: 1, name: "Users" });
     act(() => at.navigate(path));
@@ -132,12 +240,21 @@ describe.each(saves)("left while it saves: $form", ({ path, fill, send, route, a
   });
 });
 
-// Not the mail server: once saved, its page has no form.
-test.each(saves.filter((s) => s.list))(
+test.each(saves)("stayed for, it goes on: $form", async ({ path, fill, send, route, has, answer, after }) => {
+  const it = held();
+  signedIn({ [route]: it.route, ...listedOnce(it, answer), ...has });
+  start(path);
+  await fill();
+  await press(send);
+  await it.answer(answer);
+  await waitFor(() => expect(at.current).toBe(after));
+});
+
+test.each(saves.filter((s) => !s.untyped))(
   "left and opened again, the first save leaves the new form alone: $form",
-  async ({ path, fill, send, route, answer, after }) => {
+  async ({ path, fill, send, route, has, answer, after }) => {
     const it = held();
-    signedIn({ [route]: it.route, "PATCH /api/v1/connections/c-sd": it.route, ...listedOnce(it, answer) });
+    signedIn({ [route]: it.route, "PATCH /api/v1/connections/c-sd": it.route, ...listedOnce(it, answer), ...has });
     const { client } = start(path);
     await fill();
     await press(send);
@@ -146,7 +263,8 @@ test.each(saves.filter((s) => s.list))(
     await screen.findByRole("heading", { level: 1, name: "Users" });
     act(() => at.go(-1));
     await fill();
-    const box = screen.getAllByRole<HTMLInputElement>("textbox").at(-1)!;
+    const page = within(screen.getByRole("main"));
+    const box = page.queryAllByRole<HTMLInputElement>("textbox").at(-1) ?? page.getByRole("searchbox");
     const typed = box.value;
     act(() => box.focus());
     await it.answer(answer);
@@ -260,4 +378,48 @@ test("another kind of source chosen while one is added keeps its form", async ()
   await settled(client);
   expect(at.current).toBe("/settings/live-tv/providers/new/xtream");
   expect(screen.getByLabelText<HTMLInputElement>("User name").value).toBe("sam");
+});
+
+test("a notification service listed before its save is answered still goes on to its list", async () => {
+  const it = held();
+  let listed: unknown[] = [];
+  signedIn({
+    "PUT /api/v1/server/notifications": it.route,
+    "GET /api/v1/server/notifications": () => ({ status: 200, body: listed }),
+  });
+  const { client } = start("/settings/notifications/new/ntfy");
+  await type("ntfy server address (HTTPS)", "https://ntfy.example.com");
+  await press("Add");
+  await it.sent();
+  listed = [ntfy];
+  // As the event stream does: the form goes, but the person hasn't.
+  await act(() => client.invalidateQueries({ queryKey: ["notification-services"] }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Add" })).toBeNull());
+  await it.answer({ status: 200, body: ntfy });
+  await waitFor(() => expect(at.current).toBe("/settings/notifications"));
+  expect(at.visited).toEqual(["/settings/notifications/new/ntfy", "/settings/notifications"]);
+});
+
+test("the server chosen to move in is known of, and the choices are its own, though its page was left", async () => {
+  const it = held();
+  choicesFor("before");
+  signedIn({
+    "POST /api/v1/moving-in/plex/server": it.route,
+    "GET /api/v1/moving-in/plex/sign-in": () => ({
+      status: 200,
+      body: { ...plexSignedIn, server: it.answered() ? plexServer : null },
+    }),
+  });
+  const { client } = start("/settings/moving-in/server");
+  await type(/DS920.* address/, "192.168.1.20:32400");
+  await press("Continue with DS920");
+  await it.sent();
+  act(() => at.navigate("/settings/moving-in"));
+  await screen.findByRole("button", { name: "Sign in with Plex" });
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  await it.answer({ status: 200, body: plexServer });
+  await settled(client);
+  expect(at.current).toBe("/settings/moving-in");
+  expect(screen.getByRole("link", { name: "Carry on choosing" })).toBeTruthy();
+  expect(JSON.parse(sessionStorage.getItem("bosh-moving-in")!)).toMatchObject({ server: "m1" });
 });

@@ -63,31 +63,22 @@ function Chooser(props: { id: string; name: string; choosing: boolean; choice: C
           body: { groups: [...chosen] },
         }),
       ),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: liveKey });
-      navigate("/settings/live-tv", {
-        state: {
-          flash: isNew
-            ? t("choose.addedFlash", {
-                name: props.name,
-                channels: count(chosenChannels),
-                groups: count(chosenGroups.length),
-                count: chosenGroups.length,
-                rest: count(total - chosenChannels),
-              })
-            : t("choose.savedFlash", {
-                channels: count(chosenChannels),
-                groups: count(chosenGroups.length),
-                count: chosenGroups.length,
-                rest: count(total - chosenChannels),
-              }),
-        },
-      });
-    },
+    onSuccess: () => void client.invalidateQueries({ queryKey: liveKey }),
   });
   const total = all.reduce((n, g) => n + g.channels, 0);
   const chosenGroups = all.filter((g) => chosen.has(g.id));
   const chosenChannels = chosenGroups.reduce((n, g) => n + g.channels, 0);
+  const saveAndGo = () => {
+    const sums = {
+      channels: count(chosenChannels),
+      groups: count(chosenGroups.length),
+      count: chosenGroups.length,
+      rest: count(total - chosenChannels),
+    };
+    const flash = isNew ? t("choose.addedFlash", { name: props.name, ...sums }) : t("choose.savedFlash", sums);
+    // Not once the page has been left.
+    save.mutate(undefined, { onSuccess: () => navigate("/settings/live-tv", { state: { flash } }) });
+  };
   const regionCount = props.choice.regions.filter((r) => r.region).length;
   const toggle = (ids: string[], on: boolean) => {
     const next = new Set(chosen);
@@ -286,7 +277,7 @@ function Chooser(props: { id: string; name: string; choosing: boolean; choice: C
               kind="primary"
               disabled={chosenGroups.length === 0}
               busy={save.isPending && t("saving")}
-              onClick={() => save.mutate()}
+              onClick={saveAndGo}
             >
               {t(isNew ? "choose.bringIn" : "choose.show", { count: chosenChannels, shown: count(chosenChannels) })}
             </Button>

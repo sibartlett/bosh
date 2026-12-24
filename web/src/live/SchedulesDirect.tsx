@@ -77,7 +77,6 @@ function SignIn({ sd }: { sd?: Connection }) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
   const navigate = useNavigate();
-  const say = useSay();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [empty, setEmpty] = useState(false);
@@ -101,10 +100,7 @@ function SignIn({ sd }: { sd?: Connection }) {
     if (signIn.isPending) return;
     signIn.mutate(undefined, {
       // Not once the page has been left.
-      onSuccess: () => {
-        say(t("sd.signedIn"));
-        navigate("/settings/live-tv/guides/sd/lineups");
-      },
+      onSuccess: () => navigate("/settings/live-tv/guides/sd/lineups", { state: { said: t("sd.signedIn") } }),
     });
   };
   const [form, toError] = useErrorFocus(signIn);
@@ -495,13 +491,16 @@ function Match({ sd }: { sd: Connection }) {
         r.how === "ask" ? Boolean(picks[r.channel.id] && picks[r.channel.id] !== NONE) : Boolean(r.station),
       ).length;
     },
-    onSuccess: (changed) => {
-      void client.invalidateQueries({ queryKey: liveKey });
-      navigate("/settings/live-tv/guides", {
-        state: { flash: t("sd.doneFlash", { count: changed, shown: count(changed) }) },
-      });
-    },
+    onSuccess: () => void client.invalidateQueries({ queryKey: liveKey }),
   });
+  const saveAndGo = () =>
+    save.mutate(undefined, {
+      // Not once the page has been left.
+      onSuccess: (changed) =>
+        navigate("/settings/live-tv/guides", {
+          state: { flash: t("sd.doneFlash", { count: changed, shown: count(changed) }) },
+        }),
+    });
   if (providers.error || stations.error || lineup.error) {
     const error = providers.error ?? stations.error ?? lineup.error;
     return (
@@ -518,7 +517,7 @@ function Match({ sd }: { sd: Connection }) {
       <div className="flex max-w-[44rem] flex-col gap-4">
         <p className="text-base text-ink-soft">{t("sd.noTuner")}</p>
         <div className="flex flex-wrap gap-3">
-          <Button kind="primary" busy={save.isPending && t("saving")} onClick={() => save.mutate()}>
+          <Button kind="primary" busy={save.isPending && t("saving")} onClick={saveAndGo}>
             {t("sd.fetch")}
           </Button>
           <Link className={buttonClass("quiet")} to="/settings/live-tv/providers/new/hdhomerun">
@@ -620,7 +619,7 @@ function Match({ sd }: { sd: Connection }) {
       )}
       {save.error != null && <Problem error={asError(save.error)} />}
       <div className="flex flex-wrap gap-3">
-        <Button kind="primary" disabled={reading} busy={save.isPending && t("saving")} onClick={() => save.mutate()}>
+        <Button kind="primary" disabled={reading} busy={save.isPending && t("saving")} onClick={saveAndGo}>
           {t("sd.save")}
         </Button>
         <Link className={buttonClass("quiet")} to="/settings/live-tv/guides">
