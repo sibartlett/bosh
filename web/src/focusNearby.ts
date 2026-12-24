@@ -70,8 +70,8 @@ export function useFocusNearby(asking: boolean, from?: RefObject<HTMLElement | n
         // It goes with any of what holds it.
         for (let el = opener.parentElement; el; el = el.parentElement) watch.observe(el, { childList: true });
         document.addEventListener("focusin", moved, { signal: watching.signal });
-        // Someone reading on elsewhere isn't brought back to it.
-        for (const by of ["wheel", "touchmove", "pointerdown"])
+        // Someone reading on elsewhere, whatever they scroll with, isn't brought back to it.
+        for (const by of ["wheel", "touchmove", "pointerdown", "keydown"])
           document.addEventListener(by, () => (scrolled = true), { signal: watching.signal, passive: true });
         gone();
       });

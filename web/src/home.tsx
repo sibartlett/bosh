@@ -239,6 +239,9 @@ function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived
 /** What taking a work off Continue Watching did, said under its heading. */
 type Removed = { work: string; title: string } | { undone: true } | { problem: string };
 
+/** Focus for what Continue Watching says, rather than a work's id. */
+const NOTE = "note";
+
 /** Whether Continue Watching stays to say something, with no works left: Undo or a problem, not "Put back". */
 const noting = (removed: Removed | null) => removed !== null && !("undone" in removed);
 
@@ -253,13 +256,14 @@ async function reread(client: QueryClient, work: string) {
   while (client.isFetching(home) > 0) await client.refetchQueries(home, { cancelRefetch: false });
 }
 
-/** Home as it's kept, with `work` off Continue Watching; not touched if it doesn't list it. */
+/** Home as it's kept, with `work` off Continue Watching: still to be read again, as it isn't the server's. */
 function dropFromHome(client: QueryClient, work: string) {
   client.setQueryData<{ rows: HomeRow[] }>(homeQuery.queryKey, (home) =>
     home?.rows.some((row) => row.kind === "continue_watching" && row.items.some(({ id }) => id === work))
       ? { ...home, rows: without(home.rows, new Set([work])) }
       : undefined,
   );
+  void client.invalidateQueries({ queryKey: homeQuery.queryKey, refetchType: "none" });
 }
 
 /** `rows` with the works in `off` taken off Continue Watching. */
@@ -292,7 +296,7 @@ function ContinueRow({
 }) {
   const client = useQueryClient();
   const { t } = useTranslation("home");
-  // Where focus goes once the row has drawn: a work, "" for Undo, or the note.
+  // Where focus goes once the row has drawn: a work, "" for Undo, or NOTE, as for a work that isn't there.
   const [focusNext, setFocusNext] = useState<string | null>(null);
   const shelf = useRef<HTMLDivElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
@@ -318,8 +322,8 @@ function ContinueRow({
       .then(() => reread(client, work))
       .then(() => {
         if (!last()) return;
-        // Home may be from before it was saved, if reading it again failed or gave way to another change.
-        if (hidden) dropFromHome(client, work);
+        // Reading Home again failed, or gave way to another ×: it may be from before this was saved.
+        if (hidden && client.getQueryState(homeQuery.queryKey)?.isInvalidated) dropFromHome(client, work);
         settle();
         done?.();
       })
@@ -332,7 +336,8 @@ function ContinueRow({
     // Home as the server has it, whatever else was taken off meanwhile.
     void client.invalidateQueries({ queryKey: homeQuery.queryKey });
     setRemoved({ problem: error instanceof Error ? error.message : String(error) });
-    setFocusNext(null);
+    // Undo goes: what had it is the problem's to say.
+    setFocusNext(document.activeElement === undoButton.current ? NOTE : null);
   };
   const takeOff = (work: WorkInfo, next: string) => {
     // Off at once; the server's Home follows.

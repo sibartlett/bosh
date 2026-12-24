@@ -229,6 +229,8 @@ function slowContinue(...titles: string[]) {
     work(`w${i + 1}`, title, 2020, { resume: { position_ms: 120_000, duration_ms: 600_000 } }),
   );
   const off = new Set<string>();
+  // Played on another device as its × is saved: on Home again.
+  const played = new Set<string>();
   const server = { hold: false, homes: [] as (() => void)[], saves: [] as (() => void)[] };
   const save = (id: string) => (body: unknown) =>
     new Promise<{ status: number; body: unknown }>((answer) => {
@@ -242,7 +244,7 @@ function slowContinue(...titles: string[]) {
     });
   const sent = signedIn({
     "GET /api/v1/home": async () => {
-      const items = works.filter((w) => !off.has(w.id));
+      const items = works.filter((w) => !off.has(w.id) || played.has(w.id));
       if (server.hold) await new Promise<void>((answer) => server.homes.push(answer));
       return { status: 200, body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items }] } };
     },
@@ -252,6 +254,7 @@ function slowContinue(...titles: string[]) {
   return {
     server,
     user,
+    play: (id: string) => void played.add(id),
     remove: async (title: string) =>
       user.click(await screen.findByRole("button", { name: `Remove ${title} from Continue Watching` })),
     undo: () => screen.getByRole("button", { name: "Undo" }),
@@ -299,6 +302,17 @@ test("a work taken off stays off when another's × stops Home being read again",
   await remove("Tenet");
   await act(() => new Promise((heard) => setTimeout(heard, 0)));
   expect(cards()).toHaveLength(0);
+});
+
+test("a work taken off, then played elsewhere, is on Home again once it's read", async () => {
+  const { server, remove, cards, play } = slowContinue("Ronin");
+  const { client } = start();
+  await remove("Ronin");
+  play("w1");
+  server.saves[0]!();
+  await vi.waitFor(() => expect(cards()).toHaveLength(1));
+  await settled(client);
+  expect(cards()).toHaveLength(1);
 });
 
 test("Undo pressed twice keeps its line, with focus, until the work is back", async () => {
@@ -460,4 +474,23 @@ test.each([
   if (season) client.setQueryData(["season", "s1", 1], season);
   await refreshWatchState(client, "e1");
   expect(client.getQueryState(["work", "s1"])?.isInvalidated).toBe(true);
+});
+
+test("the last work's × refused gives focus from its Undo to the reason", async () => {
+  const items = [work("w1", "Heat", 1995, { resume: { position_ms: 120_000, duration_ms: 600_000 } })];
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items }] },
+    }),
+    "PUT /api/v1/works/w1/hidden": () => ({
+      status: 500,
+      body: { code: "internal", message: "The mark couldn't be kept." },
+    }),
+  });
+  const user = userEvent.setup();
+  start();
+  await user.click(await screen.findByRole("button", { name: "Remove Heat from Continue Watching" }));
+  const reason = await screen.findByText("The mark couldn't be kept.");
+  await vi.waitFor(() => expect(document.activeElement).toBe(reason));
 });
