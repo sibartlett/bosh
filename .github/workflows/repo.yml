@@ -3,7 +3,7 @@ name: Repository
 # What belongs to no single part: the workflows themselves, the spelling
 # of the docs (specs/practices.md#from-pley), and Prettier's formatting
 # (specs/practices.md#the-repository). On pull requests and pushes to main
-# that change them, and by hand.
+# and release branches that change them, and by hand.
 on:
   pull_request:
     paths:
@@ -29,11 +29,14 @@ on:
       - "**/resource.language.en_gb/**"
       - "**/Localizable.xcstrings"
   push:
-    branches: [main]
+    branches: [main, "release/**"]
     paths:
       - .github/workflows/**
       - scripts/**
       - package.json
+      # Setting a version always changes it, and a release needs these checks
+      # on that commit (docs/RELEASING.md#making-a-release).
+      - Cargo.toml
       # What Prettier formats outside web/, which web.yml checks.
       - bun.lock
       - .prettierrc.json5
@@ -90,6 +93,10 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun scripts/check-spelling.mjs
+      # That the version's files, the changelog and the Dockerfile's images
+      # agree. Repository rules runs these everywhere else.
+      - if: startsWith(github.ref, 'refs/heads/release/')
+        run: bun test ./scripts
 
   formatting:
     name: Formatting

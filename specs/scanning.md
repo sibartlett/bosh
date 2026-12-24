@@ -896,13 +896,13 @@ budget ([integrations.md](integrations.md#budgets)). The built-in ones:
 
 | Provider | For | Key |
 |---|---|---|
-| **TMDB** | Movies, shows, seasons, episodes, people, collections (box sets), artwork | A project key in release builds, or the owner's own ([Project keys](#project-keys)) |
+| **TMDB** | Movies, shows, seasons, episodes, people, collections (box sets), artwork | The owner's key, free ([Project keys](#project-keys)) |
 | **TVmaze** | Shows and episodes, as TMDB's fallback for shows | None |
 | **TheTVDB** | Shows: DVD and absolute orders, anime | The owner's key (and PIN, for some keys); optional |
 | **MusicBrainz** with the **Cover Art Archive** | Artists, releases, tracks; album covers | None; one request a second, as MusicBrainz asks |
 | **Audnexus** | Audiobooks by ASIN: authors, narrators, series, chapters, covers | None |
 | **Open Library** | Books without an ASIN | None |
-| **fanart.tv** | Logos, banners, disc art, more backdrops | A project key in release builds, and the owner's own for fresher artwork; optional ([Project keys](#project-keys)) |
+| **fanart.tv** | Logos, banners, disc art, more backdrops | The owner's key; optional |
 
 - **Which provider** a kind uses is a library setting with these
   defaults: movies TMDB; shows TMDB, then TVmaze; music MusicBrainz; books
@@ -925,28 +925,24 @@ budget ([integrations.md](integrations.md#budgets)). The built-in ones:
 
 ### Project keys
 
-TMDB, fanart.tv and OpenSubtitles need an API key. Asking every owner
-for one puts people off, so the project's release builds carry its own
-keys, and any build can do without them. (OpenSubtitles' downloads
-also count against an account, which is the owner's own:
-[playback.md](playback.md#subtitles).)
+TMDB, fanart.tv and OpenSubtitles need an API key. The project's builds,
+releases included, carry none: each server's owner adds their own, which
+TMDB gives for free. (OpenSubtitles' downloads also count against an account,
+which is the owner's own: [playback.md](playback.md#subtitles).)
 
-- **Baked in at build time, never in the repository.** The build reads
-  `BOSH_TMDB_KEY` if it's set (`option_env!`), and will read
-  `BOSH_FANART_KEY` and `BOSH_OPENSUBTITLES_KEY` once Bosh uses those
-  services. The [release workflow](../docs/RELEASING.md#before-the-first-release)
-  sets the first two from the secrets of an environment only release
-  branches can use, and doesn't release without a TMDB key. The Docker
-  image's build takes them as build secrets, so they aren't in its
-  history. A build without them (from source, a fork, a distribution's
-  package) works the same, and simply has no project key.
+- **A build can carry a TMDB key**, so someone building their own copy, for a
+  household or a distribution, can save its users the step. The build reads
+  `BOSH_TMDB_KEY` if it's set (`option_env!`), and the Docker image's build
+  takes it as a build secret, so it isn't in the image's history. Below, that
+  is the project key. CI builds with a made-up one on pull requests that
+  change the release, and checks that it reaches the server and nothing else.
 - **Which key is used**: the owner's own key when the connection has
   one, else the project key, else none. The connection's settings say
   which is in use ("Using the project's key"), never showing the key.
 - **`BOSH_TMDB_API_KEY`** (or `BOSH_TMDB_API_KEY_FILE`), read as the server
   starts, sets the owner's TMDB key in place of the one saved, as
   [every setting from the environment](ops.md#settings-from-the-environment)
-  is: a key or a read access token. `BOSH_TMDB_KEY` is the project's, read
+  is: a key or a read access token. `BOSH_TMDB_KEY` is another, read
   only by the build. It's a connection with an id that's the same at every
   start, marked `set_by: "environment"`, and it can be tested (a `PATCH`
   with nothing to change) but not changed. A test that fails leaves an
@@ -957,7 +953,6 @@ also count against an account, which is the owner's own:
 - **When TMDB refuses the project key** (revoked, or rate limited for
   everyone), the connection goes offline with a translated reason and
   offers adding the owner's own key; scans keep going on what's cached.
-  A new release can carry a new key.
 - **Not secret**: a key in a binary can be read out of it. The project
   key gets the same care as an owner's at run time (never logged, never
   sent to apps or other servers), but it isn't counted on to stay
@@ -968,8 +963,6 @@ also count against an account, which is the owner's own:
   setup credit TMDB as its terms ask ("This product uses the TMDB API
   but is not endorsed or certified by TMDB", with its logo), and
   fanart.tv likewise.
-- **Registered** under the project's name, with TMDB's confirmation that
-  a key may ship in an open source project's builds.
 
 ## Fetching
 

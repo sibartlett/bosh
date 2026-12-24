@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   APPROVAL,
+  approvalErrors,
   changelogSections,
   checkErrors,
   CHECKS,
@@ -13,7 +14,6 @@ import {
   compareVersions,
   crates,
   currentVersion,
-  environmentErrors,
   imageName,
   moveUnreleased,
   newestRun,
@@ -33,6 +33,7 @@ import {
 
 const repository = fileURLToPath(new URL("..", import.meta.url));
 const versions = (...texts) => texts.map(parseVersion);
+const readWorkflow = (file) => Bun.YAML.parse(readFileSync(join(repository, ".github/workflows", file), "utf8"));
 
 const folders = [];
 function folder() {
@@ -181,8 +182,11 @@ test("the changelog must say what is released, and leave nothing out", () => {
 
 test("only the newest final version is latest, and versions 0 have no tag for all of 0.x", () => {
   const as = (text, ...released) => publishedAs(parseVersion(text), versions(...released));
-  expect(as("0.1.0", "0.1.0-beta.1")).toEqual({ latest: true, tags: ["0.1.0", "0.1", "latest"] });
-  expect(as("1.3.2", "0.9.0", "1.3.1", "1.2.9")).toEqual({ latest: true, tags: ["1.3.2", "1.3", "1", "latest"] });
+  expect(as("0.1.0", "0.1.0-beta.1")).toEqual({ latest: true, tags: ["0.1.0", "0.1", "latest", "beta"] });
+  expect(as("1.3.2", "0.9.0", "1.3.1", "1.2.9")).toEqual({
+    latest: true,
+    tags: ["1.3.2", "1.3", "1", "latest", "beta"],
+  });
   // A pre-release of the next version doesn't hold them back.
   expect(as("1.3.2", "1.3.1", "1.4.0-beta.1")).toEqual({ latest: true, tags: ["1.3.2", "1.3", "1", "latest"] });
 });
@@ -192,6 +196,16 @@ test("a fix to an older version moves only its own tags", () => {
   expect(as("0.1.5", "0.1.4", "0.2.0")).toEqual({ latest: false, tags: ["0.1.5", "0.1"] });
   expect(as("1.2.9", "1.2.8", "1.3.0")).toEqual({ latest: false, tags: ["1.2.9", "1.2"] });
   expect(as("1.9.1", "1.9.0", "2.0.0")).toEqual({ latest: false, tags: ["1.9.1", "1.9", "1"] });
+});
+
+test("a final version moves beta when it's the newest of all", () => {
+  const moves = (text, ...released) => publishedAs(parseVersion(text), versions(...released)).tags.includes("beta");
+  expect(moves("0.2.0", "0.1.0", "0.2.0-beta.1", "0.2.0-rc.1")).toBe(true);
+  expect(moves("0.2.1", "0.2.0", "0.2.0-beta.1")).toBe(true);
+  // The latest there is, but older than the next version's beta.
+  expect(moves("0.1.5", "0.1.4", "0.2.0-beta.1")).toBe(false);
+  // Newer than the last beta, which 0.2.0 has moved the tag past.
+  expect(moves("0.1.5", "0.1.4", "0.1.0-beta.1", "0.2.0")).toBe(false);
 });
 
 test("a pre-release moves only beta, and only forward", () => {
@@ -227,39 +241,40 @@ test("a dry run away from a release branch is of the next minor version", () => 
   expect(trialVersion("1.3.2")).toBe("1.4.0-beta.1");
 });
 
-test("the environments must be there, limited to release branches, and publishing approved", () => {
+test("the approval's environment must be there, limited to release branches, with reviewers", () => {
+  const environment = (policy, ...reviewers) => ({
+    deployment_branch_policy: policy,
+    protection_rules: reviewers.length ? [{ type: "required_reviewers", reviewers }] : [],
+  });
   const custom = { protected_branches: false, custom_branch_policies: true };
   const branches = (...names) => ({ branch_policies: names.map((name) => ({ name, type: "branch" })) });
-  const reviewed = { type: "required_reviewers", reviewers: [{ type: "User" }] };
-  expect(environmentErrors("release", null)).toEqual(["There is no environment named release"]);
-  expect(
-    environmentErrors("release", { deployment_branch_policy: null, protection_rules: [] }, branches()),
-  ).toHaveLength(2);
-  const keys = (policy, policies) =>
-    environmentErrors("release-build", { deployment_branch_policy: policy, protection_rules: [] }, policies);
-  expect(keys(custom, branches("release/*"))).toEqual([]);
-  expect(keys(custom, branches("release/*", "*"))).toHaveLength(1);
-  expect(keys(custom, branches())).toHaveLength(1);
-  expect(keys(custom, { branch_policies: [{ name: "release/*", type: "tag" }] })).toHaveLength(1);
-  expect(keys({ protected_branches: true, custom_branch_policies: false }, branches("release/*"))).toHaveLength(1);
-  expect(
-    environmentErrors(
-      "release",
-      { deployment_branch_policy: custom, protection_rules: [reviewed] },
-      branches("release/*"),
-    ),
-  ).toEqual([]);
+  expect(approvalErrors(null)).toEqual(["There is no environment named release"]);
+  expect(approvalErrors(environment(null), branches())).toHaveLength(2);
+  expect(approvalErrors(environment(custom), branches("release/*"))).toHaveLength(1);
+  const reviewed = (policy, policies) => approvalErrors(environment(policy, { type: "User" }), policies);
+  expect(reviewed(custom, branches("release/*"))).toEqual([]);
+  expect(reviewed(custom, branches("release/*", "*"))).toHaveLength(1);
+  expect(reviewed(custom, branches())).toHaveLength(1);
+  expect(reviewed(custom, { branch_policies: [{ name: "release/*", type: "tag" }] })).toHaveLength(1);
+  expect(reviewed({ protected_branches: true, custom_branch_policies: false }, branches("release/*"))).toHaveLength(1);
+});
+
+test("a release's builds are given no secrets", () => {
+  const { jobs } = readWorkflow("release.yml");
+  expect(jobs.build.secrets).toBeUndefined();
+  const builds = readFileSync(join(repository, ".github/workflows/build-packages.yml"), "utf8");
+  expect(builds).not.toContain("secrets.");
 });
 
 test("the job that waits for approval names the environment that was looked at", () => {
-  const workflow = Bun.YAML.parse(readFileSync(join(repository, ".github/workflows/release.yml"), "utf8"));
+  const workflow = readWorkflow("release.yml");
   expect(workflow.jobs.attest.environment).toBe(APPROVAL);
   expect(workflow.jobs.publish.needs).toEqual(expect.arrayContaining(["attest", "confirm"]));
   expect(workflow.jobs.confirm.needs).toContain("attest");
 });
 
 test("what is published as the latest is decided after the approval", () => {
-  const workflow = Bun.YAML.parse(readFileSync(join(repository, ".github/workflows/release.yml"), "utf8"));
+  const workflow = readWorkflow("release.yml");
   expect(Object.keys(workflow.jobs.plan.outputs)).not.toContain("latest");
   const env = Object.assign({}, ...workflow.jobs.publish.steps.map((step) => step.env ?? {}));
   expect(env.LATEST).toContain("needs.confirm.outputs.latest");
@@ -291,6 +306,16 @@ test("each check that hasn't passed on the commit is named, with how to run it",
     "server.yml hasn't passed on this commit (not run): gh workflow run server.yml --ref release/0.1",
     "web.yml hasn't passed on this commit (in_progress): gh workflow run web.yml --ref release/0.1",
   ]);
+});
+
+test("setting a version starts each of those checks when it's pushed to a release branch", () => {
+  // What setVersion writes. A pre-release leaves the changelog as it is.
+  const changed = ["Cargo.toml", "Cargo.lock", "crates/api/openapi.json"];
+  for (const file of CHECKS) {
+    const { push } = readWorkflow(file).on;
+    expect(push.branches).toEqual(["main", "release/**"]);
+    expect(changed.some((path) => push.paths.some((pattern) => new Bun.Glob(pattern).match(path)))).toBe(true);
+  }
 });
 
 test("the files are the release's, each as its build job made it", () => {

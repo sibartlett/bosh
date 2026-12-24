@@ -6,7 +6,7 @@ run-name: Release ${{ github.event_name == 'workflow_dispatch' && github.ref_nam
 # branch can have: everything is built and checked, and nothing leaves the
 # run. A pull request that changes the release's own files gets one too.
 #
-# The jobs that build can't publish. The ones that publish run none of the
+# The jobs that build can't publish, and are given no secrets. The ones that publish run none of the
 # repository's code, start once everything is built and checked, and wait for
 # the approval the `release` environment asks for.
 on:
@@ -47,7 +47,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: read # the environments, and the checks that ran on the commit
+      actions: read # the environment, and the checks that ran on the commit
     outputs:
       version: ${{ steps.plan.outputs.version }}
       trial-version: ${{ steps.plan.outputs.trial-version }}
@@ -56,7 +56,6 @@ jobs:
       image: ${{ steps.plan.outputs.image }}
       # Only for trying them. The ones published are the confirm job's.
       trial-tags: ${{ steps.plan.outputs.image-tags }}
-      environment: ${{ steps.plan.outputs.environment }}
       notes-digest: ${{ steps.plan.outputs.notes-digest }}
     steps:
       # With the tags, and the default branch to compare the workflows with.
@@ -79,44 +78,16 @@ jobs:
           path: notes.md
           if-no-files-found: error
 
-  # Apart from the builds, so a key that isn't there stops a release before
-  # they start.
-  keys:
-    name: The project's keys
-    needs: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    environment: ${{ needs.plan.outputs.environment }}
-    steps:
-      - env:
-          BOSH_TMDB_KEY: ${{ secrets.BOSH_TMDB_KEY }}
-          BOSH_FANART_KEY: ${{ secrets.BOSH_FANART_KEY }}
-          PUBLISH: ${{ inputs.publish }}
-        run: |
-          # Bosh doesn't use fanart.tv yet, so a release can go without its key.
-          [ -n "$BOSH_FANART_KEY" ] || echo "::notice::No BOSH_FANART_KEY"
-          if [ -z "$BOSH_TMDB_KEY" ]; then
-            if [ "$PUBLISH" = true ]; then
-              echo "::error::No BOSH_TMDB_KEY in the release-build environment's secrets (docs/RELEASING.md#before-the-first-release)"
-              exit 1
-            fi
-            echo "::notice::No BOSH_TMDB_KEY: this dry run's files have no project key"
-          fi
-
   build:
     name: Build
-    needs: [plan, keys]
+    needs: plan
     uses: ./.github/workflows/build-packages.yml
     permissions:
       contents: read
     with:
       release: true
       trial-version: ${{ needs.plan.outputs.trial-version }}
-      environment: ${{ needs.plan.outputs.environment }}
       images: true
-    # An environment's secrets reach a called workflow only this way. The
-    # builds name the project's keys and no others.
-    secrets: inherit
 
   check:
     name: Check what was built

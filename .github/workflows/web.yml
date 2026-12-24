@@ -6,9 +6,9 @@ name: Web
 # demo, as it runs the client: its types (not its tests', which have no Bun
 # types here) and its tests, which cover the site's Worker serving its media.
 # Then navigation in both builds, the site and its published guides.
-# On pull requests and pushes to main that change the client, the
-# document, the words the demo repeats, the names the client and the
-# server both test or the countries they share, and by hand.
+# On pull requests and pushes to main and release branches that change the
+# client, the document, the words the demo repeats, the names the client and
+# the server both test or the countries they share, and by hand.
 on:
   pull_request:
     paths:
@@ -25,7 +25,7 @@ on:
       - .prettierignore
       - .github/workflows/web.yml
   push:
-    branches: [main]
+    branches: [main, "release/**"]
     paths:
       - web/**
       - demo/**

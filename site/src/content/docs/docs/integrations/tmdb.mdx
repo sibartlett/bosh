@@ -8,9 +8,12 @@ import tmdbLogo from "../../../../../../web/src/settings/tmdb.svg";
 
 ## Get a key or read access token
 
-If you’ve already set up a [development build of Bosh](/docs/getting-started/install-bosh/),
-open **Settings → Connections** as an administrator. Some builds come
-with a key. If TMDB says **Working**, [try a lookup](#check-a-movie).
+Bosh doesn’t come with a TMDB key. To match movies, you need your own,
+which TMDB gives you for free. You can add it at any time. Until then,
+movies play under their file names and shows can still match through TVmaze.
+
+If someone may have added a key already, open **Settings → Connections**
+as an administrator. If TMDB says **Working**, [try a lookup](#check-a-movie).
 
 1. On a computer, sign in to TMDB or create an account. Open
    [API in your account settings](https://www.themoviedb.org/settings/api).
@@ -24,23 +27,21 @@ with a key. If TMDB says **Working**, [try a lookup](#check-a-movie).
 
 ## Add the key in Bosh
 
-You can skip this step and play movies under their file names.
-Shows can still match through TVmaze.
-
 - **During first setup**,
   paste it into **TMDB API key (optional)** on **Your server** and
-  choose **Continue**. If the field is missing, Bosh already has a key.
+  choose **Continue**. If the field is missing, Bosh already has a key,
+  such as one you saved earlier or [set in Compose](#use-docker-compose).
   On **How do you want to start?**, [finish setting up your first
   library](/docs/getting-started/first-library/#name-your-server)
   before checking the connection.
 - **After setup**, open **Settings → Connections**. Under **TMDB**,
-  paste it into **TMDB API key**, **Your own key** or **Replace your
-  key**, then choose **Save**. If the environment sets the key,
+  paste it into **TMDB API key** or **Replace your key**, then choose
+  **Save**. If the environment sets the key,
   [change it in Compose](#use-docker-compose) instead.
 
 Bosh checks with TMDB before saving. In **Settings → Connections**,
-look for **Working** and, if you supplied a key, its last four
-characters. Then [check a movie](#check-a-movie).
+look for **Working** and the last four characters of your key.
+Then [check a movie](#check-a-movie).
 
 ## Use Docker Compose
 
@@ -80,7 +81,7 @@ If you changed only the contents of `secrets/tmdb_key`, run
 Bosh so it reads the new key or token.
 
 Check **Settings → Connections** for **Working** and the note that
-the environment sets the key. To use the saved or built-in key again,
+the environment sets the key. To use the saved key again,
 remove the variable and any secret mount you added, then run
 `docker compose up -d`.
 
