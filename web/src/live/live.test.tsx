@@ -335,6 +335,18 @@ test("a large provider is chosen region by region before anything of it shows", 
   );
 });
 
+test.each([
+  [1, "1 new group to look over · Look them over"],
+  [3, "3 new groups to look over · Look them over"],
+])("a large provider's card says how many new groups there are to look over (%i)", async (n, words) => {
+  const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, groups: 2_048, new_groups: n });
+  signedIn({ "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [globe] } }) });
+  start("/settings/live-tv");
+  // One another provider lists too may still show, so it isn't said to be hidden.
+  const link = await screen.findByRole("link", { name: "Look them over" });
+  expect(link.parentElement!.textContent).toBe(words);
+});
+
 // A 25,000-channel lineup: a third hidden, every seventh without a guide.
 const REGIONS = ["UK", "US", "DE", "FR", "ES"];
 const CHANNELS = Array.from({ length: 25_000 }, (_, i) => ({
