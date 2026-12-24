@@ -315,3 +315,162 @@ test.each(["a desktop", "a TV"])("the last favorite taken away leaves focus amon
   await waitFor(() => expect(focused()).toBe("Remove Channel 1 from Favorites"));
   expect(document.activeElement).toBe(document.querySelector(".lv-guide .lv-star"));
 });
+
+// ---- The device changes time zone ----
+
+const HOUR = 60 * 60_000;
+/** How far across the guide a time is, on a desktop: 5.2 pixels a minute from the day's midnight. */
+const across = (at: number, midnight: number) => ((at - midnight) / 60_000) * 5.2;
+const guide = () => document.querySelector<HTMLElement>(".lv-guide-scroll")!;
+const dayName = () => document.querySelector(".lv-day-name")!.textContent;
+
+/** The guide with a program each hour of every day, on a device in `zone` at `now`; `asked`, the days it asked for. */
+async function guideIn(zone: string, now: number, run: (asked: number[]) => Promise<void>) {
+  vi.useFakeTimers({ shouldAdvanceTime: true, now });
+  vi.stubEnv("TZ", zone);
+  try {
+    const asked: number[] = [];
+    signedIn(3, {
+      "GET /api/v1/live/guide": (_, url) => {
+        const from = Number(url.searchParams.get("from"));
+        const to = Number(url.searchParams.get("to"));
+        asked.push(from);
+        const body = rows(url, 3);
+        const first = Math.floor(from / HOUR) * HOUR;
+        for (const [i, row] of body.rows.entries())
+          row.programs = Array.from({ length: Math.ceil((to - first) / HOUR) }, (_, h) => ({
+            ...row.programs[0]!,
+            title: `At ${new Date(first + h * HOUR).toISOString().slice(8, 13)} on ${i + 1}`,
+            start: first + h * HOUR,
+            stop: first + (h + 1) * HOUR,
+          }));
+        return { status: 200, body };
+      },
+    });
+    await run(asked);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  }
+}
+const moveTo = async (zone: string) => {
+  vi.stubEnv("TZ", zone);
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+};
+
+// 5 PM on Thursday, December 24 in New York, already 7 AM on Friday in Tokyo.
+const NOW = Date.UTC(2026, 11, 24, 22);
+const NEW_YORK = Date.UTC(2026, 11, 24, 5);
+const TOKYO = Date.UTC(2026, 11, 24, 15);
+
+test("the guide open on today is today where the device moves to, at the same time with focus on the same program", () =>
+  guideIn("America/New_York", NOW, async (asked) => {
+    (await labeled("At 24T23 on 2")).focus();
+    expect(dayName()).toBe("TodayDecember 24");
+    expect(guide().scrollLeft).toBeCloseTo(across(NOW - HOUR / 2, NEW_YORK));
+    await moveTo("Asia/Tokyo");
+    await waitFor(() => expect(dayName()).toBe("TodayDecember 25"));
+    expect(asked.at(-1)).toBe(TOKYO);
+    expect(guide().scrollLeft).toBeCloseTo(across(NOW - HOUR / 2, TOKYO));
+    await waitFor(() => expect(focused()).toBe("At 24T23 on 2"));
+  }));
+
+test("today without the time looked at, where the device moves to, keeps its hour, and focus with it", () =>
+  guideIn("Asia/Tokyo", NOW, async () => {
+    // 8 PM on Friday in Tokyo, 6 AM on Friday in New York, where it's still Thursday.
+    await labeled("At 24T22 on 2");
+    guide().scrollLeft = across(TOKYO + 20 * HOUR, TOKYO);
+    (await labeled("At 25T11 on 2")).focus();
+    await moveTo("America/New_York");
+    await waitFor(() => expect(dayName()).toBe("TodayDecember 24"));
+    expect(guide().scrollLeft).toBeCloseTo(20 * 60 * 5.2);
+    // 8 PM on Thursday in New York.
+    await waitFor(() => expect(focused()).toBe("At 25T01 on 2"));
+  }));
+
+test("a day chosen keeps its date and its hour where the device moves to", () =>
+  guideIn("America/New_York", NOW, async (asked) => {
+    await labeled("At 24T22 on 2");
+    const next = () => fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    next();
+    next();
+    expect(dayName()).toBe("SaturdayDecember 26");
+    guide().scrollLeft = across(NEW_YORK + 20 * HOUR, NEW_YORK);
+    // 8 PM on Saturday in New York, then in Tokyo.
+    (await labeled("At 27T01 on 2")).focus();
+    await moveTo("Asia/Tokyo");
+    await waitFor(() => expect(dayName()).toBe("TomorrowDecember 26"));
+    expect(asked.at(-1)).toBe(TOKYO + 24 * HOUR);
+    expect(guide().scrollLeft).toBeCloseTo(20 * 60 * 5.2);
+    await waitFor(() => expect(focused()).toBe("At 26T11 on 2"));
+    next();
+    expect(dayName()).toBe("SundayDecember 27");
+  }));
+
+test("today just past midnight, where the device moves to, starts at its midnight with focus on what's on", () =>
+  // 11:10 PM in New York, 12:10 AM the next day in Halifax: the guide's left edge is 10:30 PM, before that midnight.
+  guideIn("America/New_York", NEW_YORK + 23 * HOUR + 10 * 60_000, async () => {
+    (await labeled("At 25T04 on 2")).focus();
+    expect(guide().scrollLeft).toBeCloseTo(22.5 * 60 * 5.2);
+    await moveTo("America/Halifax");
+    await waitFor(() => expect(dayName()).toBe("TodayDecember 25"));
+    expect(guide().scrollLeft).toBe(0);
+    await waitFor(() => expect(focused()).toBe("At 25T04 on 2"));
+  }));
+
+test("a day chosen that is today where the device moves to keeps its hour too", () =>
+  guideIn("America/New_York", NOW, async () => {
+    await labeled("At 24T22 on 2");
+    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    guide().scrollLeft = 8 * 60 * 5.2;
+    // 8 AM on Friday in New York, then in Tokyo.
+    (await labeled("At 25T13 on 2")).focus();
+    await moveTo("Asia/Tokyo");
+    await waitFor(() => expect(dayName()).toBe("TodayDecember 25"));
+    expect(guide().scrollLeft).toBeCloseTo(8 * 60 * 5.2);
+    await waitFor(() => expect(focused()).toBe("At 24T23 on 2"));
+  }));
+
+test("Next day pressed before the guide has heard of the new time zone goes to the day after the one shown", () =>
+  guideIn("America/New_York", NOW, async () => {
+    await labeled("At 24T22 on 2");
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    expect(dayName()).toBe("TodayDecember 25");
+  }));
+
+test("a row scrolled away from isn't scrolled back to as the device changes time zone", () =>
+  guideIn("America/New_York", NOW, async () => {
+    (await labeled("Watch 1 Channel 1")).focus();
+    guide().scrollTop = 400;
+    fireEvent.scroll(guide());
+    await moveTo("Asia/Tokyo");
+    await waitFor(() => expect(focused()).toBe("Watch 1 Channel 1"));
+    expect(guide().scrollTop).toBe(400);
+  }));
+
+test("the clocks changing in the same time zone move nothing", () =>
+  // 12:30 AM on the Sunday New York's clocks go back at 2 AM.
+  guideIn("America/New_York", Date.UTC(2026, 10, 1, 4, 30), async (asked) => {
+    const cell = await labeled("At 01T04 on 2");
+    cell.focus();
+    guide().scrollLeft = 333;
+    const before = asked.length;
+    vi.setSystemTime(Date.UTC(2026, 10, 1, 7, 30));
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(guide().scrollLeft).toBe(333);
+    expect(document.activeElement).toBe(cell);
+    expect(asked.slice(before).every((from) => from === asked[0])).toBe(true);
+  }));
+
+test("a day after one whose clocks go forward at midnight starts at its own midnight, and stays where it is", () =>
+  // Noon on the Friday Cairo's clocks go from midnight to 1 AM.
+  guideIn("Africa/Cairo", Date.UTC(2026, 3, 24, 9), async (asked) => {
+    await labeled("At 24T09 on 2");
+    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    await waitFor(() => expect(asked.at(-1)).toBe(Date.UTC(2026, 3, 24, 21)));
+    guide().scrollLeft = 333;
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(guide().scrollLeft).toBe(333);
+    expect(dayName()).toBe("TomorrowApril 25");
+  }));

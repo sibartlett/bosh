@@ -1610,6 +1610,10 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - Today opens at the half hour at least 30 minutes before now; another
     day at 6 PM. A program begun before the left edge keeps its title in
     view.
+  - The days are the device's. When its time zone changes with the guide
+    open, Today is today there, at the same time and with focus on the same
+    program; a day chosen keeps its date and the hour of the day it was at,
+    as does Today when it hasn't got that time.
   - A program matched to a work shows the work's picture where the cell
     is wide enough; a program a rule will record has the recording mark
     (a red dot, [DESIGN.md](../DESIGN.md#live-tv)); New and Live as tags.

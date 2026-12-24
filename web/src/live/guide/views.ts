@@ -3,6 +3,7 @@
 // as a count, and the windows of rows the server is asked for as they're
 // reached. A lineup is never asked for whole (live.md#a-large-lineup).
 import { api, call } from "../../api";
+import { dayKey, daysFrom, startOfDay } from "../../format";
 import type { components } from "../../schema";
 
 export type Groups = components["schemas"]["Groups"];
@@ -144,16 +145,48 @@ export function pinsOf(start: Start | undefined): string[] {
   return start?.pinned ? start.groups : [];
 }
 
-/** The day `offset` days from today, from its midnight, and the guide's window across it (to 2 AM). */
-export function dayWindow(offset: number, now = Date.now()): { from: number; to: number; day: number } {
-  const day = new Date(now);
-  day.setHours(0, 0, 0, 0);
+/** A day the guide shows. */
+export interface Day {
+  /** How many days from today it was when it was chosen, or the device's time zone last changed. */
+  offset: number;
+  /** "2026-12-27". */
+  date: string;
+  /** The guide's window: from its midnight to 2 AM the next night. */
+  from: number;
+  to: number;
+  /** What it was before the device's time zone moved its midnight, while it was shown: the guide keeps its place. */
+  moved?: Pick<Day, "offset" | "from">;
+}
+
+/** The day `offset` days from today. */
+export function dayAt(offset: number): Day {
+  const day = new Date();
+  // Midnight last: today may have none, where the clocks go forward at it.
   day.setDate(day.getDate() + offset);
-  const from = day.getTime();
+  const from = startOfDay(day);
   const end = new Date(from);
   end.setDate(end.getDate() + 1);
   end.setHours(2, 0, 0, 0);
-  return { from, to: end.getTime(), day: from };
+  return { offset, date: dayKey(from), from, to: end.getTime() };
+}
+
+/** A date's noon: an hour every day has, wherever the device is. */
+export function noonOf(date: string): Date {
+  return new Date(`${date}T12:00`);
+}
+
+/** The day `by` days from `date`, as the guide shows it: by the dates, as today may have moved. Today if it's past. */
+export function dayOn(date: string, by = 0): Day {
+  return dayAt(Math.max(0, daysFrom(Date.now(), noonOf(date)) + by));
+}
+
+/**
+ * `day` where the device is now: itself, unless a change of time zone moved its midnight. Then today is today there,
+ * and another day keeps its date.
+ */
+export function dayHere(day: Day): Day {
+  if (startOfDay(noonOf(day.date)) === day.from) return day;
+  return { ...(day.offset === 0 ? dayAt(0) : dayOn(day.date)), moved: { offset: day.offset, from: day.from } };
 }
 
 /** A block of a section's rows, for a day. */
