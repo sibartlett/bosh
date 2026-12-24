@@ -413,7 +413,8 @@ function showWhole(el: HTMLElement) {
   const ring = ringOf(el);
   const below = Math.ceil(box.bottom + ring - window.innerHeight);
   const above = Math.floor(box.top - ring - topOfPage());
-  const by = Math.max(below, 0) || Math.min(above, 0);
+  // Its top, where it's taller than the room.
+  const by = above < 0 ? above : Math.max(0, Math.min(below, above));
   if (by) window.scrollBy?.({ top: by, behavior: "instant" });
 }
 
@@ -434,6 +435,19 @@ function clearTheBar(main: Element, start: HTMLElement) {
   }
   if (by && start.getBoundingClientRect().top - ringOf(start) - by >= bar)
     window.scrollBy?.({ top: by, behavior: "instant" });
+}
+
+/** Brings where a page starts into sight, with the row it sits in; again once its words have their own font. */
+function reveal(main: Element, start: HTMLElement) {
+  const row = startRow(start);
+  const show = () => {
+    if (document.activeElement !== start) return;
+    (row ?? start).scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "instant" });
+    showWhole(start);
+    clearTheBar(main, start);
+  };
+  show();
+  if (row) void document.fonts?.ready.then(show);
 }
 
 let following: (() => void) | undefined;
@@ -553,7 +567,7 @@ function focusFirst(key?: string) {
         if (!start) return;
         cancelPending();
         start.focus({ preventScroll: true });
-        showWhole(start);
+        reveal(main, start);
       });
       pending.observe(main, { childList: true, subtree: true });
     }
@@ -561,20 +575,7 @@ function focusFirst(key?: string) {
   }
   to.focus({ preventScroll: true });
   // Play may sit below a tall title: brought into sight from the top.
-  if (to === first && (play || window.scrollY === 0)) {
-    const reveal = () => {
-      if (document.activeElement !== to) return;
-      (startRow(to) ?? to).scrollIntoView?.({
-        block: "nearest",
-        inline: "nearest",
-        behavior: "instant",
-      });
-      showWhole(to);
-      clearTheBar(main, to);
-    };
-    reveal();
-    if (startRow(to)) void document.fonts?.ready.then(reveal);
-  }
+  if (to === first && (play || window.scrollY === 0)) reveal(main, to);
 }
 
 const backKeys = new Set(["GoBack", "BrowserBack"]);

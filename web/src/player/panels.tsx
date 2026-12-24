@@ -505,8 +505,8 @@ export function Details(props: {
   const { decision, copy } = props;
   const { t } = useTranslation(["player", "common"]);
   // Focus goes in as it opens (Player gives it back as it closes): a remote
-  // reads down from here. A stream asked for again draws the panel afresh, and
-  // takes no focus from a control in use meanwhile.
+  // reads down from here. Drawn afresh as a stream is asked for again, it takes
+  // no focus from a control in use.
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const at = document.activeElement;
