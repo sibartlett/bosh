@@ -31,10 +31,11 @@ use catalog::{NewLibrary, NewLocation, Probed};
 use context::{Clock, Context, ManualClock, SystemRandom};
 use http_body_util::BodyExt;
 use integrations::{Connections, Registry, Role, SecretKey};
-use live::recordings::{Asker, NewRule, RecordTimings, Recordings, RuleKind};
+use live::recordings::{Asker, NewRule, RecordTimings, RecordingChange, RecordingState, Recordings, RuleKind};
 use live::tuning::{Timings, Tuning};
 use live::{Live, ProviderChange, Seeing};
 use serde_json::{Value, json};
+use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
@@ -325,14 +326,50 @@ impl Server {
             .unwrap()
     }
 
-    async fn until_state(&self, id: &str, state: &str) {
+    async fn until_recording(&self, id: &str) {
         for _ in 0..500 {
-            if self.state_of(id).await == state {
+            if self.state_of(id).await == "recording" {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        panic!("never {state}, still {}", self.state_of(id).await);
+        panic!("never recording, still {}", self.state_of(id).await);
+    }
+
+    /// Records the timer `id`, on from `start` and over by `end`, in minutes
+    /// from 08:00, and waits until everyone was told it's recorded: a moment
+    /// after its state says so, and what the lists kept go by.
+    async fn record_whole(&self, id: &str, start: i64, end: i64) {
+        self.at(start).await;
+        self.until_recording(id).await;
+        let recording = Uuid::parse_str(id).unwrap();
+        // One that wrote nothing would fail.
+        let file = self._dir.path().join("recordings/.partial").join(format!("{recording}.ts"));
+        let written = async {
+            while std::fs::metadata(&file).map_or(0, |file| file.len()) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(30), written).await.unwrap_or_else(|_| panic!("nothing was written"));
+
+        let mut changes = self.recordings.changes();
+        self.at(end).await;
+        let told = async {
+            loop {
+                match changes.recv().await {
+                    Ok(RecordingChange::Changed { recording: told, state: RecordingState::Recorded, .. })
+                        if told == recording =>
+                    {
+                        return;
+                    }
+                    Ok(_) | Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Closed) => panic!("the changes ended"),
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(30), told)
+            .await
+            .unwrap_or_else(|_| panic!("never told it's recorded"));
     }
 
     /// Gives the two series called The Office their series ids, as a guide
@@ -540,7 +577,7 @@ async fn a_conflict_is_the_timers_status_and_a_timer_moved_or_missed_still_answe
 
     // The football records: active, in progress, and listed so.
     s.at(10).await;
-    s.until_state(&id(&named("Football Live")), "recording").await;
+    s.until_recording(&id(&named("Football Live"))).await;
     let active = s.timers(WEB, &token, "?IsActive=true").await;
     assert_eq!(active.len(), 1);
     assert_eq!(active[0]["Status"], "InProgress");
@@ -585,11 +622,7 @@ async fn a_finished_recording_is_listed_plays_like_any_item_and_is_deleted() {
     assert_eq!(s.status(SWIFTFIN, &token, Method::POST, "/LiveTv/Timers", Some(body)).await, StatusCode::NO_CONTENT);
     let timer = s.timers(SWIFTFIN, &token, "").await.remove(0);
 
-    s.at(10).await;
-    s.until_state(&id(&timer), "recording").await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    s.at(40).await;
-    s.until_state(&id(&timer), "recorded").await;
+    s.record_whole(&id(&timer), 10, 40).await;
     let done = s.get(SWIFTFIN, &token, &format!("/LiveTv/Timers/{}", id(&timer))).await;
     assert_eq!(done["Status"], "Completed");
     // The guide's own matching hasn't run since: its program carries the
@@ -962,11 +995,7 @@ async fn a_list_kept_for_next_pages_outlives_another_profiles_changes_but_not_it
     let episode = s.program(&token, &user, bbc, "EastEnders", 10).await;
     assert_eq!(s.record(&token, &id(&episode), false, json!({})).await, StatusCode::NO_CONTENT);
     let timer = s.timers(SWIFTFIN, &token, "").await.remove(0);
-    s.at(10).await;
-    s.until_state(&id(&timer), "recording").await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    s.at(40).await;
-    s.until_state(&id(&timer), "recorded").await;
+    s.record_whole(&id(&timer), 10, 40).await;
 
     // A first page lists, and keeps the list for the next.
     let page = |start: usize| format!("/LiveTv/Recordings?IsNews=false&StartIndex={start}&Limit=1");
@@ -1019,11 +1048,7 @@ async fn a_list_kept_goes_with_a_rule_removed_a_sign_in_ended_or_a_work_merged()
     assert_eq!(s.record(&token, &id(&third), false, json!({})).await, StatusCode::NO_CONTENT);
     let timers = s.timers(SWIFTFIN, &token, "").await;
     for (timer, start) in timers.iter().zip([10, 70]) {
-        s.at(start).await;
-        s.until_state(&id(timer), "recording").await;
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        s.at(start + 30).await;
-        s.until_state(&id(timer), "recorded").await;
+        s.record_whole(&id(timer), start, start + 30).await;
     }
     let total = |query: String| {
         let (s, token) = (&s, &token);

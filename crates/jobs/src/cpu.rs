@@ -81,8 +81,8 @@ impl CpuPool {
         rx.await.map_err(|_| CpuError)
     }
 
-    /// Runs `f`, short work someone's page waits for (a search, a library's
-    /// order, a picture's size), without waiting behind what the pool's threads do: on a
+    /// Runs `f`, short work someone waits for (a search, a library's order, a
+    /// picture's size), without waiting behind what the pool's threads do: on a
     /// background thread, as many at once as the pool has threads. Given up
     /// on while it waits its turn, `f` never runs; once it runs, it holds
     /// its turn to the end.

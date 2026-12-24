@@ -50,12 +50,28 @@ pub fn is_playlist(content_type: &str, url: &Url) -> bool {
 /// The provider's requests, as the follower makes them.
 pub(crate) struct Fetch {
     http: OutsideClient,
+    /// The connection's clock, where a test has what's waited go by at
+    /// once: [`Fetch::pause`] moves it on instead.
+    #[cfg(test)]
+    skips: Option<Arc<context::ManualClock>>,
 }
 
 impl Fetch {
     /// Time on the connection's clock, for deadlines.
     pub(crate) fn now(&self) -> Duration {
         self.http.context().clock().elapsed()
+    }
+
+    /// Waits before asking again.
+    async fn pause(&self, wait: Duration) {
+        #[cfg(test)]
+        if let Some(clock) = &self.skips {
+            clock.advance(wait);
+            // As a wait does, it lets the reader and a stream dropped go first.
+            tokio::task::yield_now().await;
+            return;
+        }
+        tokio::time::sleep(wait).await;
     }
 
     async fn get(&self, url: &Url, wait: Duration, limit: usize) -> Result<Vec<u8>, String> {
@@ -164,10 +180,18 @@ type Sender = tokio::sync::mpsc::Sender<Result<Sent, LiveError>>;
 /// MPEG-TS stream until the provider ends it or fails, or the stream is
 /// dropped.
 pub fn follow(http: OutsideClient, url: Url, text: String, place: &Place) -> ByteStream {
+    let fetch = Fetch {
+        http,
+        #[cfg(test)]
+        skips: None,
+    };
+    follow_with(fetch, url, text, place)
+}
+
+fn follow_with(fetch: Fetch, url: Url, text: String, place: &Place) -> ByteStream {
     let (tx, rx) = tokio::sync::mpsc::channel(AHEAD);
     let from = place.lock().clone();
     tokio::spawn(async move {
-        let fetch = Fetch { http };
         // A stream dropped ends its requests with it.
         let sent = tokio::select! {
             sent = pull(&fetch, url, text, from, &tx) => sent,
@@ -249,7 +273,7 @@ async fn pull(fetch: &Fetch, mut url: Url, mut text: String, mut at: At, tx: &Se
             // again): read again, a few times.
             Err(why) if why == NO_SEGMENTS && at.next.is_some() && empty < EMPTY_AT_MOST => {
                 empty += 1;
-                tokio::time::sleep(wait).await;
+                fetch.pause(wait).await;
                 let (got, ()) = tokio::join!(fetch.text(&url, PLAYLIST_WAIT), refresh(&mut sound, fetch));
                 text = got?;
                 if alive(last_new, target) {
@@ -330,7 +354,7 @@ async fn pull(fetch: &Fetch, mut url: Url, mut text: String, mut at: At, tx: &Se
             return Ok(());
         }
         wait = Duration::from_secs_f64((playlist.target_duration / 2.0).clamp(1.0, 5.0));
-        tokio::time::sleep(wait).await;
+        fetch.pause(wait).await;
         let (got, ()) = tokio::join!(fetch.text(&url, PLAYLIST_WAIT), refresh(&mut sound, fetch));
         text = got?;
         // A provider whose playlist stops moving on sends no more of them,
@@ -411,7 +435,7 @@ async fn read_segment(
                 break;
             }
             if !more {
-                tokio::time::sleep(Duration::from_millis(500)).await;
+                fetch.pause(Duration::from_millis(500)).await;
                 rendition.refresh(fetch, by).await;
             }
             heard = rendition.take(fetch, segment, behind, 0.0, by).await;
@@ -580,7 +604,7 @@ mod tests {
     use axum::extract::{Path, State};
     use axum::http::StatusCode;
     use axum::routing::get;
-    use context::Context;
+    use context::{Context, ManualClock, SystemRandom};
     use integrations::{Budget, Limits, Reach, Redactor};
 
     use super::*;
@@ -636,13 +660,25 @@ mod tests {
         }
     }
 
-    pub(super) fn client() -> OutsideClient {
+    fn client() -> OutsideClient {
         client_with(Context::system(), Limits::default())
     }
 
-    pub(super) fn client_with(context: Context, limits: Limits) -> OutsideClient {
+    fn client_with(context: Context, limits: Limits) -> OutsideClient {
         let budget = Budget::new(context.clone(), limits);
         OutsideClient::new(context, Reach::Local, budget, Redactor::default()).unwrap()
+    }
+
+    /// Requests by a clock that stands still, but for what a test and the
+    /// follower's waits move it on: these take no time, and a slow run
+    /// waits no longer than a quick one.
+    pub(super) fn by_a_still_clock() -> (Arc<ManualClock>, Fetch) {
+        let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
+        let context = Context::new(clock.clone(), Arc::new(SystemRandom));
+        // No request may wait for its turn, which wouldn't come.
+        let limits = Limits { per_window: 10_000, ..Limits::default() };
+        let fetch = Fetch { http: client_with(context, limits), skips: Some(clock.clone()) };
+        (clock, fetch)
     }
 
     /// What a connection hands on until it ends, and why it broke.
