@@ -13,40 +13,47 @@ import { cx, Icon, Menu } from "../ui";
  * leaves the tick until one does.
  */
 export function useTicks<T extends { id: string }>(options: {
+  /** The title they're for: the queue's picker goes on to the next one. */
+  work: string;
   held: (item: T) => boolean;
   /** When the server's answer `held` goes by was read (its query's `dataUpdatedAt`). */
   readAt: number;
   change: (item: T, to: boolean) => Promise<string>;
   settle: () => Promise<unknown>;
 }) {
-  /** Each tick, and once its change is done, the reading of the server's answer it holds over. */
+  /** Each tick, by title and list, and once its change is done, the reading of the server's answer it holds over. */
   const [ticked, setTicked] = useState<Record<string, { to: boolean; over?: number }>>({});
   const [said, setSaid] = useState("");
   const busy = useRef(new Set<string>());
   const readAt = useRef(options.readAt);
   readAt.current = options.readAt;
+  /** How often each was changed: only its last change settles it. */
+  const changes = useRef<Record<string, number>>({});
+  const keyOf = (item: T) => `${options.work} ${item.id}`;
   const isIn = (item: T) => {
-    const tick = ticked[item.id];
+    const tick = ticked[keyOf(item)];
     return tick && (tick.over ?? options.readAt) === options.readAt ? tick.to : options.held(item);
   };
   const toggle = async (item: T) => {
-    if (busy.current.has(item.id)) return;
-    busy.current.add(item.id);
+    const key = keyOf(item);
+    if (busy.current.has(key)) return;
+    busy.current.add(key);
+    const nth = (changes.current[key] = (changes.current[key] ?? 0) + 1);
     let to = !isIn(item);
-    setTicked((was) => ({ ...was, [item.id]: { to } }));
+    setTicked((was) => ({ ...was, [key]: { to } }));
     try {
       setSaid(await options.change(item, to));
     } catch (error) {
       to = !to;
-      setTicked((was) => ({ ...was, [item.id]: { to } }));
+      setTicked((was) => ({ ...was, [key]: { to } }));
       setSaid((error as Error).message);
     } finally {
-      busy.current.delete(item.id);
+      busy.current.delete(key);
       const over = readAt.current;
       await options.settle();
       // Changed again meanwhile: that one's to settle.
-      if (busy.current.has(item.id)) return;
-      setTicked((was) => ({ ...was, [item.id]: { to, over } }));
+      if (changes.current[key] !== nth) return;
+      setTicked((was) => ({ ...was, [key]: { to, over } }));
     }
   };
   return { isIn, toggle, said, setSaid };

@@ -130,6 +130,7 @@ function CollectionPicker(props: {
   const inThem = useQuery(workCollectionsQuery(props.work));
   const manual = (list.data?.items ?? []).filter((c) => c.made?.kind === "manual");
   const { isIn, toggle, said } = useTicks<Collection>({
+    work: props.work,
     held: (c) => inThem.data?.some((i) => i.id === c.id) ?? false,
     readAt: inThem.dataUpdatedAt,
     change: async (collection, to) => {
