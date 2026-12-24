@@ -23,13 +23,13 @@ import {
   SavedMark,
   Section,
   TEXT_LINK,
-  useKeptFocus,
+  useHeadingFocus,
   useSay,
 } from "../common";
-import { TrustNotice, type SuggestedProxy } from "../TrustNotice";
+import { TrustNotice } from "../TrustNotice";
 import { SetByEnvironment } from "../setBy";
 import { areaName } from "../areas";
-import { proxiesChanged, proxiesQuery } from "../proxies";
+import { placeIn, proxiesQuery, trustProxy } from "../proxies";
 import {
   AskFirst,
   Badge,
@@ -63,6 +63,7 @@ import {
   type AddressView,
   type AwayCheck,
   type HomeCheck,
+  type SuggestedProxy,
   type Way,
 } from "./data";
 import { bare } from "../../address/data";
@@ -582,7 +583,8 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
   const { t } = useTranslation("settings");
   const client = useQueryClient();
   const say = useSay();
-  const proxies = useQuery({ ...proxiesQuery, enabled: awayAsks(view) });
+  const asks = awayAsks(view);
+  const proxies = useQuery({ ...proxiesQuery, enabled: !!asks });
   const heading = `away-check`;
   const answer = (said?: (v: AddressView) => string | null) => ({
     onSuccess: (v: AddressView) => {
@@ -626,10 +628,7 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
   const trust = useMutation({
     mutationFn: async (address: string) => {
       const homeToo = view.home_proxy?.address === address;
-      proxiesChanged(
-        client,
-        await call(api.POST("/api/v1/network/proxies", { body: { add: address, internet: false } })),
-      );
+      await trustProxy(client, address);
       // Trusted now, whether or not a code can be shown.
       void client.cancelQueries({ queryKey: addressQuery.queryKey });
       try {
@@ -675,9 +674,7 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
   const standing = awayStanding(view);
   const report = view.away;
   const open = showing(view);
-  const asks = awayAsks(view) ? view.untrusted : null;
-  const focus = useKeptFocus(`${open?.phase} ${open?.id} ${report?.at} ${asks?.address}`);
-  const notChecked = <Badge tone="caution">{t("address.pill.notChecked")}</Badge>;
+  const focus = useHeadingFocus();
   const pill = open ? (
     <Badge>
       <span className="inline-flex items-center gap-1.5">
@@ -685,11 +682,9 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
         {t("address.pill.checking")}
       </span>
     </Badge>
-  ) : asks ? (
-    notChecked
-  ) : !report ? null : cantTell(report.outcome) || report.in_doubt ? (
-    notChecked
-  ) : report.outcome === "passed" ? (
+  ) : asks || (report && cantTell(report)) ? (
+    <Badge tone="caution">{t("address.pill.notChecked")}</Badge>
+  ) : !report ? null : report.outcome === "passed" ? (
     <Badge tone="ok">{t("address.pill.passed")}</Badge>
   ) : report.outcome === "slow" ? (
     <Badge tone="caution">{t("address.pill.slow")}</Badge>
@@ -732,10 +727,8 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
         <>
           {lastPassed}
           <Hidden
-            came={report?.outcome === "untrusted_proxy"}
-            silent={false}
             proxy={asks}
-            at={report?.at}
+            tried={report?.outcome === "untrusted_proxy" ? report.at : undefined}
             mayTrust={!!proxies.data?.changes}
             busy={start.isPending || codeAgain.isPending}
             onCheck={() => (report?.outcome === "untrusted_proxy" ? codeAgain.mutate() : start.mutate(false))}
@@ -753,12 +746,11 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
             )}
           </Hidden>
         </>
-      ) : report?.outcome === "proxy_silent" && report.proxy && report.proxy_place ? (
+      ) : report?.outcome === "proxy_silent" && view.away_proxy ? (
         <Hidden
-          came
           silent
-          proxy={{ address: report.proxy, place: report.proxy_place }}
-          at={report.at}
+          proxy={view.away_proxy}
+          tried={report.at}
           busy={codeAgain.isPending}
           onCheck={() => codeAgain.mutate()}
         >
@@ -766,7 +758,7 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
             <T k="address.away.silentDo" />
           </p>
         </Hidden>
-      ) : report && !cantTell(report.outcome) && !report.in_doubt ? (
+      ) : report && !cantTell(report) ? (
         <AwayReport view={view} report={report} starting={start.isPending} onStart={(force) => start.mutate(force)} />
       ) : (
         <>
@@ -793,12 +785,11 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
  * again, which is never the main button.
  */
 function Hidden(props: {
-  /** Whether a phone came through it, or requests seem to. */
-  came: boolean;
   /** Bosh trusts the proxy, which gave no address. */
-  silent: boolean;
-  proxy: Pick<SuggestedProxy, "address" | "place">;
-  at?: number;
+  silent?: boolean;
+  proxy: SuggestedProxy;
+  /** When a phone came through it; none while only requests seem to. */
+  tried?: number;
   /** Whether whoever's asking could trust it here, so was asked whose it is. */
   mayTrust?: boolean;
   busy: boolean;
@@ -806,10 +797,9 @@ function Hidden(props: {
   children: ReactNode;
 }) {
   const { t } = useTranslation("settings");
-  const where = {
-    address: props.proxy.address,
-    place: t(`network.proxies.placeIn.${props.proxy.place}`),
-  };
+  const { tried, proxy } = props;
+  const came = tried != null;
+  const where = { address: proxy.address, place: placeIn(proxy.place) };
   return (
     <>
       <Steps
@@ -818,21 +808,21 @@ function Hidden(props: {
           {
             state: "warn",
             title: t(
-              props.silent ? "address.away.silent" : props.came ? "address.away.proxyCame" : "address.away.proxyFirst",
+              props.silent ? "address.away.silent" : came ? "address.away.proxyCame" : "address.away.proxyFirst",
             ),
-            detail: <T k={props.came ? "address.away.proxyThrough" : "address.away.proxyFirstFrom"} values={where} />,
+            detail: <T k={came ? "address.away.proxyThrough" : "address.away.proxyFirstFrom"} values={where} />,
           },
         ]}
       />
       {props.children}
       <p className="text-sm text-muted">
-        {props.came
-          ? t("address.away.tried", { when: at(props.at ?? 0) })
+        {came
+          ? t("address.away.tried", { when: at(tried) })
           : t(props.mayTrust ? "address.away.stillCheck" : "address.away.stillCheckOnly")}
       </p>
       <div>
         <Button kind="secondary" busy={props.busy && t("address.away.starting")} onClick={props.onCheck}>
-          {props.came ? t("address.checkAgain") : t("address.away.start")}
+          {came ? t("address.checkAgain") : t("address.away.start")}
         </Button>
       </div>
     </>
@@ -1207,9 +1197,8 @@ function HomeSection({ view, changed, again }: { view: AddressView; changed: boo
     },
   });
   const trust = useMutation({
-    mutationFn: (proxy: string) => call(api.POST("/api/v1/network/proxies", { body: { add: proxy, internet: false } })),
-    onSuccess: (answer, proxy) => {
-      proxiesChanged(client, answer);
+    mutationFn: (proxy: string) => trustProxy(client, proxy),
+    onSuccess: (_, proxy) => {
       say(t("address.home.fix.trustedSaid", { proxy }));
       run.mutate();
     },
@@ -1243,7 +1232,7 @@ function HomeSection({ view, changed, again }: { view: AddressView; changed: boo
     <Badge tone="ok">{t("address.pill.passed")}</Badge>
   );
   const awayFirst = playsAway(view.way) && awayStanding(view) !== "passed";
-  const focus = useKeptFocus(`${run.isPending} ${report?.at} ${report?.outcome}`);
+  const focus = useHeadingFocus();
   return (
     <Section id="home-check" title={t("address.home.title")} badge={pill} focus={focus}>
       {run.isPending ? (
@@ -1285,7 +1274,7 @@ function HomeSection({ view, changed, again }: { view: AddressView; changed: boo
           report={report}
           onRun={() => run.mutate()}
           trust={
-            !view.home_proxy ? null : awayAsks(view) && view.untrusted?.address === view.home_proxy.address ? (
+            !view.home_proxy ? null : awayAsks(view)?.address === view.home_proxy.address ? (
               // Asked once on the page: trusting it there checks from home again too.
               <p className="text-base text-ink-soft">{t("address.home.fix.seeAway")}</p>
             ) : (
@@ -1381,10 +1370,7 @@ function HomeReport(props: {
         detail: view.home_proxy && (
           <T
             k="address.away.proxyThrough"
-            values={{
-              address: view.home_proxy.address,
-              place: t(`network.proxies.placeIn.${view.home_proxy.place}`),
-            }}
+            values={{ address: view.home_proxy.address, place: placeIn(view.home_proxy.place) }}
           />
         ),
       };

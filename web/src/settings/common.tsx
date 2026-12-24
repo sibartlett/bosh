@@ -159,25 +159,32 @@ export function AreaHead(props: {
 
 /**
  * Keeps focus in a part whose controls come and go by themselves: when the
- * one that had it is gone as `state` changes, its heading takes it, without
- * scrolling. For `Section`'s `focus`.
+ * one that had it is gone, its heading takes it, without scrolling. For
+ * `Section`'s `focus`.
  */
-export function useKeptFocus(state: unknown) {
+export function useHeadingFocus() {
   const heading = useRef<HTMLHeadingElement>(null);
   const last = useRef<Element | null>(null);
   useLayoutEffect(() => {
     const lost = last.current && !last.current.isConnected;
     if (lost && document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
     if (lost) last.current = null;
-  }, [state]);
+  });
   return {
     heading,
     onFocus: (event: FocusEvent) => {
       last.current = event.target;
     },
     onBlur: (event: FocusEvent) => {
-      // Moved to another control, not gone with this one.
+      // Moved to another control, or left for the page itself (a click on it) while still there: let go.
+      // Not for another window, nor a control taken away or disabled (looked at once that's done).
+      const el = event.target;
       if (event.relatedTarget) last.current = null;
+      else
+        setTimeout(() => {
+          const left = document.hasFocus() && el.isConnected && !el.matches(":disabled");
+          if (left && document.activeElement !== el && last.current === el) last.current = null;
+        }, 0);
     },
   };
 }
@@ -189,8 +196,8 @@ export function Section(props: {
   badge?: ReactNode;
   children: ReactNode;
   id: string;
-  /** From `useKeptFocus`: its heading can take focus. */
-  focus?: ReturnType<typeof useKeptFocus>;
+  /** From `useHeadingFocus`: its heading can take focus. */
+  focus?: ReturnType<typeof useHeadingFocus>;
 }) {
   const { heading, ...kept } = props.focus ?? {};
   return (

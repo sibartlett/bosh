@@ -10,11 +10,10 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { components } from "../schema";
 import { Button, Notice } from "../ui";
-import { guideUrl } from "./address/data";
+import { guideUrl, type SuggestedProxy } from "./address/data";
 import { TEXT_LINK } from "./common";
 import { mono } from "./setBy";
 
-export type SuggestedProxy = components["schemas"]["SuggestedProxy"];
 type Proxies = components["schemas"]["TrustedProxies"];
 
 /** The config file's key and name, and the environment variable and flag: the same in every language. */

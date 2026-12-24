@@ -9,18 +9,18 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
-import { proxiesChanged, useProxies } from "./proxies";
+import { placeIn, proxiesChanged, useProxies } from "./proxies";
 import { andList, count, date } from "../format";
 import { t as translate } from "../i18n";
 import type { components } from "../schema";
 import { AskFirst, Button, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import type { SuggestedProxy } from "./address/data";
 import { aboutFields, asError, fieldError, LockedLine, Section, useSay } from "./common";
 import { mono, SetByEnvironment } from "./setBy";
-import { AboutTrusting, AddWhereSet, SOURCE, VARIABLE, type SuggestedProxy } from "./TrustNotice";
+import { AboutTrusting, AddWhereSet, SOURCE, VARIABLE } from "./TrustNotice";
 
 type Proxies = components["schemas"]["TrustedProxies"];
 type Proxy = components["schemas"]["TrustedProxy"];
-type Place = components["schemas"]["ProxyPlace"];
 
 /** How long ago a time was, in a few words: "just now", "3 minutes ago", "on Dec 9". */
 function ago(at: number, now = Date.now()): string {
@@ -41,8 +41,6 @@ function what(proxy: Proxy): string {
     ? translate("settings:network.proxies.millions", { place, shown: count(Math.round(addresses / 1_000_000)) })
     : translate("settings:network.proxies.addresses", { place, count: addresses, shown: count(addresses) });
 }
-
-const placeIn = (place: Place) => translate(`settings:network.proxies.placeIn.${place}`);
 
 /** The networks on the internet a refusal named, from its details. */
 function onTheInternet(error: unknown): string[] | null {

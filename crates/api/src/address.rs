@@ -22,7 +22,7 @@ use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, admin_watching, invalid};
 use crate::places::PlaceView;
 use crate::set_by::SetBy;
-use crate::trusted_proxies::{ProxyPlace, SuggestedProxy, home_networks, place_of};
+use crate::trusted_proxies::SuggestedProxy;
 use crate::{AppState, Viewer};
 
 /// How long looking a name up may take.
@@ -96,8 +96,6 @@ pub(crate) struct AwayCheckView {
     report: away::AwayReport,
     /// What its speed is enough for.
     enough_for: Option<away::EnoughFor>,
-    /// Where `proxy` is.
-    proxy_place: Option<ProxyPlace>,
     /// A pass from before Bosh asked where a phone is, while there's a
     /// proxy it may have come through (`untrusted`), or once a trusted one
     /// gave no address (`doubted`): it proves nothing.
@@ -147,6 +145,9 @@ pub(crate) struct AddressView {
     /// through, the one Reverse proxies suggests: the checks can't tell
     /// where they are until it's trusted.
     untrusted: Option<SuggestedProxy>,
+    /// The proxy the last check from away names: one Bosh doesn't trust, or
+    /// for `proxy_silent` a trusted one that gave no address.
+    away_proxy: Option<SuggestedProxy>,
     /// The proxy that hid the browser from the last check from home, when
     /// that's what it found: one Bosh doesn't trust, or for `proxy_silent`
     /// a trusted one that gave no address.
@@ -181,7 +182,9 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
     };
     let browser = browser(state, client);
     let set_by = away.configured().then_some(SetBy::Environment);
-    let home_proxy = found.home.as_ref().and_then(away::HomeReport::hidden_by);
+    let named = |ip: Option<IpAddr>| ip.map(|ip| crate::trusted_proxies::to_ask(state, ip));
+    let away_proxy = named(found.away.as_ref().and_then(away::AwayReport::through));
+    let home_proxy = named(found.home.as_ref().and_then(away::HomeReport::through));
     Json(AddressView {
         daily: found.daily,
         way: found.address.way,
@@ -194,7 +197,6 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
         tailscale_name,
         away: found.away.map(|report| AwayCheckView {
             enough_for: report.mbps.map(away::enough_for),
-            proxy_place: report.through().map(|ip| place_of(ip, &home_networks(&crate::places::home(state)))),
             in_doubt: report.unplaced_pass() && (report.doubted || untrusted.is_some()),
             report,
         }),
@@ -203,7 +205,8 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
         open,
         home_address: found.home_public.last().map(ToString::to_string),
         untrusted,
-        home_proxy: home_proxy.map(|ip| crate::trusted_proxies::to_ask(state, ip)),
+        away_proxy,
+        home_proxy,
         browser,
     })
     .into_response()
@@ -662,6 +665,7 @@ pub(crate) fn host_asked(client: &Client, headers: &HeaderMap) -> Option<String>
 pub(crate) async fn note_arrivals(State(state): State<AppState>, request: Request, next: Next) -> Response {
     if let Some(away) = state.away.get()
         && let Some(client) = request.extensions().get::<Client>().filter(|client| client.gave_none().is_some())
+        && away.old_pass_stands()
         && host_asked(client, request.headers()).is_some_and(|host| away.address().is(&host))
         && let Err(err) = away.doubt_old_pass().await
     {

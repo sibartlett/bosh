@@ -163,7 +163,7 @@ pub(crate) async fn owners(state: &AppState, viewer: &Viewer) -> Result<bool, Bo
 /// networks, but its containers' and virtual machines' bridges. None when
 /// it runs in a container's bridge network, where the home can't be seen
 /// (and the proxy's address on a Docker network is what's trusted).
-pub(crate) fn home_networks(home: &places::Home) -> Vec<Network> {
+fn home_networks(home: &places::Home) -> Vec<Network> {
     if home.bridged {
         return Vec::new();
     }
@@ -195,7 +195,7 @@ fn place_of_network(network: &Network, home: &[Network]) -> ProxyPlace {
 }
 
 /// Where `ip` is, by the same rule.
-pub(crate) fn place_of(ip: IpAddr, home: &[Network]) -> ProxyPlace {
+fn place_of(ip: IpAddr, home: &[Network]) -> ProxyPlace {
     place_of_network(&Network::one(ip), home)
 }
 
@@ -227,10 +227,9 @@ fn suggested(state: &AppState, proxies: &Proxies, client: &Client, home: &[Netwo
 pub(crate) async fn to_trust(state: &AppState, client: &Client, owner: bool) -> Option<SuggestedProxy> {
     let proxies = state.proxies.get()?;
     let home = home_networks(&crate::places::home(state));
-    settle(state, proxies, None).await;
-    let ip = suggested(state, proxies, client, &home, owner)?;
-    settle(state, proxies, Some(ip)).await;
-    Some(to_ask(state, ip))
+    let ip = suggested(state, proxies, client, &home, owner);
+    settle(state, proxies, ip).await;
+    ip.map(|ip| to_ask(state, ip))
 }
 
 /// `ip` as a proxy to ask about: where it is, and whether it's Docker's gateway.

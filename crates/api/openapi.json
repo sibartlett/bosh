@@ -30804,6 +30804,17 @@
               }
             ]
           },
+          "away_proxy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuggestedProxy",
+                "description": "The proxy the last check from away names: one Bosh doesn't trust, or\nfor `proxy_silent` a trusted one that gave no address."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "browser": {
             "$ref": "#/components/schemas/BrowserView",
             "description": "This browser, as the server sees it."
@@ -31877,17 +31888,6 @@
               "in_doubt": {
                 "type": "boolean",
                 "description": "A pass from before Bosh asked where a phone is, while there's a\nproxy it may have come through (`untrusted`), or once a trusted one\ngave no address (`doubted`): it proves nothing."
-              },
-              "proxy_place": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ProxyPlace",
-                    "description": "Where `proxy` is."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
               }
             }
           }

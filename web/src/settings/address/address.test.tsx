@@ -240,7 +240,8 @@ test("a phone a proxy hid is read out as it comes, and a second one too", async 
   view = {
     ...hidden,
     untrusted: null,
-    away: { ...hidden.away, at: NOW + 1000, outcome: "proxy_silent", proxy_place: "home" },
+    away: { ...hidden.away, at: NOW + 1000, outcome: "proxy_silent" },
+    away_proxy: nearby,
   };
   await act(() => vi.advanceTimersByTimeAsync(2000));
   expect(
@@ -293,7 +294,8 @@ test("a trusted proxy that gave no address is said, with what to set, and nothin
   const view = {
     ...hidden,
     untrusted: null,
-    away: { ...hidden.away, outcome: "proxy_silent", proxy_place: "home" },
+    away: { ...hidden.away, outcome: "proxy_silent" },
+    away_proxy: nearby,
   };
   const sent = signedIn(() => ({ status: 200, body: view }), {
     "POST /api/v1/network/address/away-check/again": () => ({

@@ -587,7 +587,7 @@ async fn a_phone_through_a_proxy_nobody_named_neither_passes_nor_uses_up_the_cod
         (Some("untrusted_proxy"), Some("phone"))
     );
     assert_eq!(
-        (view["away"]["proxy"].as_str(), view["away"]["proxy_place"].as_str()),
+        (view["away"]["proxy"].as_str(), view["away_proxy"]["place"].as_str()),
         (Some("127.0.0.1"), Some("this_computer"))
     );
     assert_eq!(view["untrusted"], json!({ "address": "127.0.0.1", "place": "this_computer", "gateway": false }));
@@ -693,7 +693,7 @@ async fn a_trusted_proxy_that_gives_no_address_neither_passes_nor_uses_up_the_co
             let view = server.view(who, peer).await;
             assert_eq!(view["away"]["outcome"], "proxy_silent", "{forwarded:?} {who}");
             assert_eq!(
-                (view["away"]["proxy"].as_str(), view["away"]["proxy_place"].as_str()),
+                (view["away"]["proxy"].as_str(), view["away_proxy"]["place"].as_str()),
                 (Some("127.0.0.1"), Some("this_computer"))
             );
             assert_eq!(view["untrusted"], Value::Null, "it's trusted already");

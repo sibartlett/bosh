@@ -7,6 +7,7 @@ export type AddressView = components["schemas"]["AddressView"];
 export type Way = components["schemas"]["Way"];
 export type AwayCheck = components["schemas"]["AwayCheckView"];
 export type HomeCheck = components["schemas"]["HomeReport"];
+export type SuggestedProxy = components["schemas"]["SuggestedProxy"];
 
 export const addressQuery = {
   queryKey: ["settings", "network", "address"],
@@ -35,24 +36,25 @@ export const guideUrl = (anchor: string) => `https://bosh.media/docs/${anchor}`;
 /** Where each check stands, as Network's summary and the page's pills say it. */
 export type Standing = "passed" | "pending" | "failed";
 
-/** Outcomes that say only that Bosh can't tell where the phone was: neither passed nor failed. */
-export const cantTell = (outcome: AwayCheck["outcome"]) => outcome === "untrusted_proxy" || outcome === "proxy_silent";
+/** Whether a result says only that Bosh can't tell where the phone was: neither passed nor failed. */
+export const cantTell = (check: AwayCheck) =>
+  check.in_doubt || check.outcome === "untrusted_proxy" || check.outcome === "proxy_silent";
 
 /** The check open whose code shows: not one whose phone came through a proxy that hid it, which its result says. */
 export const showing = (view: AddressView) => (view.open?.phase === "through_proxy" ? null : (view.open ?? null));
 
-/** Whether the check from away asks about a proxy to trust: not over a pass that stands, or a failure and its fixes. */
-export const awayAsks = (view: AddressView) =>
-  playsAway(view.way) &&
-  !showing(view) &&
-  !!view.untrusted &&
-  (!view.away || view.away.in_doubt || view.away.outcome === "untrusted_proxy");
+/** The proxy the check from away asks about: none over a pass that stands, or a failure and its fixes. */
+export function awayAsks(view: AddressView): SuggestedProxy | null {
+  if (!playsAway(view.way) || showing(view)) return null;
+  const open = !view.away || view.away.in_doubt || view.away.outcome === "untrusted_proxy";
+  return (open && view.untrusted) || null;
+}
 
 export function awayStanding(view: AddressView): Standing {
   if (!playsAway(view.way)) return "passed";
-  const outcome = view.away?.outcome;
-  if (view.open || !outcome || outcome === "elsewhere" || cantTell(outcome) || view.away?.in_doubt) return "pending";
-  return outcome === "passed" || outcome === "slow" ? "passed" : "failed";
+  const check = view.away;
+  if (view.open || !check || check.outcome === "elsewhere" || cantTell(check)) return "pending";
+  return check.outcome === "passed" || check.outcome === "slow" ? "passed" : "failed";
 }
 
 export function homeStanding(view: AddressView): Standing {

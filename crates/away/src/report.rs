@@ -152,7 +152,7 @@ impl HomeOutcome {
 
 impl HomeReport {
     /// The proxy it names.
-    pub fn hidden_by(&self) -> Option<IpAddr> {
+    pub fn through(&self) -> Option<IpAddr> {
         self.proxy.as_deref()?.parse().ok()
     }
 }
