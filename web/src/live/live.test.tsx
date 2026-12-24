@@ -336,15 +336,15 @@ test("a large provider is chosen region by region before anything of it shows", 
 });
 
 test.each([
-  [1, "1 new group to look over · Look them over"],
-  [3, "3 new groups to look over · Look them over"],
-])("a large provider's card says how many new groups there are to look over (%i)", async (n, words) => {
+  [1, "1 new group to look over ·", "Look it over"],
+  [3, "3 new groups to look over ·", "Look them over"],
+])("a large provider's card says how many new groups there are to look over (%i)", async (n, words, look) => {
   const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, groups: 2_048, new_groups: n });
   signedIn({ "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [globe] } }) });
   start("/settings/live-tv");
   // One another provider lists too may still show, so it isn't said to be hidden.
-  const link = await screen.findByRole("link", { name: "Look them over" });
-  expect(link.parentElement!.textContent).toBe(words);
+  const link = await screen.findByRole("link", { name: look });
+  expect(link.parentElement!.textContent).toBe(`${words} ${look}`);
 });
 
 // A 25,000-channel lineup: a third hidden, every seventh without a guide.
@@ -825,7 +825,9 @@ test("groups are hidden by their switch and moved with the keyboard", async () =
   });
   start("/settings/live-tv/groups");
   // New groups are looked over in one call, not one each.
-  expect(await screen.findByText("Kids, Shopping. New groups from a large lineup arrive hidden.")).toBeTruthy();
+  expect(
+    await screen.findByText("Kids, Shopping. New groups from a large lineup wait here for you to look over."),
+  ).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Mark them seen" }));
   await waitFor(() =>
     expect(sent.filter((s) => s.route === "POST /api/v1/live/admin/groups/bulk").map((s) => s.body)).toEqual([
