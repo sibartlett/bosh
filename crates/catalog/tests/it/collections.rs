@@ -118,22 +118,11 @@ impl Fixture {
         tx.commit().await.unwrap();
     }
 
-    /// `change`, with `other` committed once `change` has read all it reads
-    /// before it writes: `other` holds the one writer until then.
-    async fn as_it_waits_to_write<T>(
-        &self,
-        change: impl Future<Output = T>,
-        other: sqlx::Transaction<'static, sqlx::Sqlite>,
-    ) -> T {
-        let (changed, ()) = tokio::join!(change, self.commit_after_reads(other));
-        changed
-    }
-
-    /// Commits `other` after as many reads as a change makes, several times
-    /// over.
-    async fn commit_after_reads(&self, other: sqlx::Transaction<'static, sqlx::Sqlite>) {
-        for _ in 0..10 {
-            self.found(&Access::everything(), family("is_not"), RuleScope::Everywhere).await;
+    /// Commits `other`, which holds the one writer, once `changes` changes
+    /// wait for it: they've read all they read before they write.
+    async fn commit_as_they_wait(&self, other: sqlx::Transaction<'static, sqlx::Sqlite>, changes: usize) {
+        while self.db.waiting_to_write() < changes {
+            tokio::task::yield_now().await;
         }
         other.commit().await.unwrap();
     }
@@ -818,10 +807,22 @@ async fn a_smart_collection_made_manual_keeps_what_its_rule_finds_then() {
         .await
         .unwrap();
     let by_hand = CollectionChange { sort: Some("title".into()), ..made_manual() };
-    let kept = f.as_it_waits_to_write(f.catalog.change_collection(made.id, by_hand), other).await;
+    let kept = done_during(f.catalog.change_collection(made.id, by_hand), f.commit_as_they_wait(other, 1)).await;
     let kept = kept.unwrap().unwrap();
     assert_eq!((kept.kind, kept.sort.as_str()), (CollectionKind::Manual, "title"));
     assert_eq!(holds(&kept).await, [heat, inception]);
+}
+
+/// What `change` returns, with `others` done while it runs. They're to be
+/// done before it is: it waits to write each time they commit.
+async fn done_during<T: std::fmt::Debug>(change: impl Future<Output = T>, others: impl Future<Output = ()>) -> T {
+    let mut change = std::pin::pin!(change);
+    tokio::select! {
+        biased;
+        early = &mut change => panic!("the change was done before the others were: {early:?}"),
+        () = others => {}
+    }
+    change.await
 }
 
 /// A rule of the movies whose genre `op` Family.
@@ -852,7 +853,7 @@ async fn a_smart_playlist_made_a_list_keeps_what_its_rule_finds_then() {
         .await
         .unwrap();
     let change = f.catalog.change_playlist(&all, PROFILE, made.id, None, Some(None));
-    let kept = f.as_it_waits_to_write(change, other).await.unwrap().unwrap();
+    let kept = done_during(change, f.commit_as_they_wait(other, 1)).await.unwrap().unwrap();
     assert_eq!(kept.rule, None);
     assert_eq!(f.playlist_works(made.id).await, [heat, inception]);
 
@@ -861,7 +862,7 @@ async fn a_smart_playlist_made_a_list_keeps_what_its_rule_finds_then() {
     let mut other = f.db.write().await.unwrap();
     sqlx::query("DELETE FROM playlists WHERE id = ?1").bind(made.id).execute(&mut *other).await.unwrap();
     let change = f.catalog.change_playlist(&all, PROFILE, made.id, None, Some(None));
-    assert_eq!(f.as_it_waits_to_write(change, other).await.unwrap(), None);
+    assert_eq!(done_during(change, f.commit_as_they_wait(other, 1)).await.unwrap(), None);
 }
 
 /// Asked twice at once to be a list, a smart playlist holds what it found
@@ -874,7 +875,8 @@ async fn a_smart_playlist_made_a_list_twice_at_once_holds_its_titles_once() {
     let made = f.catalog.add_playlist(&all, PROFILE, "Family", Some(&rule), &[]).await.unwrap();
     let ask = || f.catalog.change_playlist(&all, PROFILE, made.id, None, Some(None));
     let holding = f.db.write().await.unwrap();
-    let (first, second) = f.as_it_waits_to_write(async { tokio::join!(ask(), ask()) }, holding).await;
+    let both = async { tokio::join!(ask(), ask()) };
+    let (first, second) = done_during(both, f.commit_as_they_wait(holding, 2)).await;
     assert_eq!(first.unwrap().unwrap().rule, None);
     let second = second.unwrap().unwrap();
     assert_eq!(second.rule, None);
@@ -924,18 +926,17 @@ async fn made_manual_as(changes: &[(&'static str, [Uuid; 2])]) -> [Vec<Uuid>; 2]
                     None => f.db.write().await.unwrap(),
                 };
                 sqlx::query(*sql).bind(works[0]).bind(works[1]).execute(&mut *other).await.unwrap();
-                f.commit_after_reads(other).await;
+                f.commit_as_they_wait(other, 1).await;
             }
         };
         *held = if n == 0 {
-            let (kept, ()) = tokio::join!(f.catalog.change_collection(collection.id, made_manual()), others);
+            let kept = done_during(f.catalog.change_collection(collection.id, made_manual()), others).await;
             let kept = kept.unwrap().unwrap();
             assert_eq!(kept.kind, CollectionKind::Manual);
             f.catalog.collection_works(&all, PROFILE, &kept, None, 0, 10).await.unwrap().0
         } else {
             let change = f.catalog.change_playlist(&all, PROFILE, playlist.id, None, Some(None));
-            let (kept, ()) = tokio::join!(change, others);
-            assert_eq!(kept.unwrap().unwrap().rule, None);
+            assert_eq!(done_during(change, others).await.unwrap().unwrap().rule, None);
             // Its entries as they're kept, one that isn't shown too.
             sqlx::query_scalar("SELECT work_id FROM playlist_entries WHERE playlist_id = ?1 ORDER BY position")
                 .bind(playlist.id)
