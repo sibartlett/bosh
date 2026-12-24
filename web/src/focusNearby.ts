@@ -22,6 +22,8 @@ function lost(): boolean {
 export function useFocusNearby(asking: boolean, from?: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     if (!asking) return;
+    // A new page puts focus where it starts itself.
+    const page = location.pathname;
     // The dialog, opened after this, takes focus from it.
     const opener = from?.current ?? document.activeElement;
     const main = opener?.closest("main");
@@ -31,7 +33,7 @@ export function useFocusNearby(asking: boolean, from?: RefObject<HTMLElement | n
     const nearest = [...controls.slice(at + 1), ...controls.slice(0, at).reverse()];
     const around: Element[] = [];
     for (let el = opener.parentElement; el && main.contains(el); el = el.parentElement) around.push(el);
-    const moveOn = () => {
+    const moveOn = (preventScroll: boolean) => {
       const left = around
         .filter((part) => part.isConnected)
         // What's there now last, for a page drawn anew.
@@ -40,7 +42,7 @@ export function useFocusNearby(asking: boolean, from?: RefObject<HTMLElement | n
           ...part.querySelectorAll<HTMLElement>(focusable),
         ]);
       for (const el of left) {
-        el.focus();
+        el.focus({ preventScroll });
         if (document.activeElement === el) return;
       }
     };
@@ -50,12 +52,12 @@ export function useFocusNearby(asking: boolean, from?: RefObject<HTMLElement | n
         if (opener.isConnected && lost()) opener.focus();
         if (opener.isConnected && document.activeElement !== opener) return;
         // What it asked about may go only once the page has been read again.
-        // A new page puts focus where it starts itself.
-        const page = location.pathname;
+        const watching = new AbortController();
+        let scrolled = false;
         const gone = () => {
           if (opener.isConnected) return;
           stop();
-          if (lost() && location.pathname === page) moveOn();
+          if (lost() && location.pathname === page) moveOn(scrolled);
         };
         const moved = () => {
           if (opener.isConnected && document.activeElement !== opener) stop();
@@ -63,11 +65,14 @@ export function useFocusNearby(asking: boolean, from?: RefObject<HTMLElement | n
         const watch = new MutationObserver(gone);
         const stop = () => {
           watch.disconnect();
-          document.removeEventListener("focusin", moved);
+          watching.abort();
         };
         // It goes with any of what holds it.
         for (let el = opener.parentElement; el; el = el.parentElement) watch.observe(el, { childList: true });
-        document.addEventListener("focusin", moved);
+        document.addEventListener("focusin", moved, { signal: watching.signal });
+        // Someone reading on elsewhere isn't brought back to it.
+        for (const by of ["wheel", "touchmove", "pointerdown"])
+          document.addEventListener(by, () => (scrolled = true), { signal: watching.signal, passive: true });
         gone();
       });
     };

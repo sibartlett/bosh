@@ -1637,7 +1637,10 @@ test("a work whose files are missing says so, not that a folder is out of reach,
   expect(client.getQueryState(["season", "s1", 1])?.isInvalidated).toBe(true);
 });
 
-test("Forget confirmed leaves focus on the control nearest the button, which goes once the page is read again", async () => {
+test.each([
+  ["brings it into sight", false],
+  ["leaves the page where they scrolled it", true],
+])("Forget confirmed leaves focus on the control nearest the button, once it goes, and %s", async (_, scrolls) => {
   let forgotten = false;
   let answer = () => {};
   const again = new Promise<void>((resolve) => (answer = resolve));
@@ -1663,11 +1666,14 @@ test("Forget confirmed leaves focus on the control nearest the button, which goe
   // Still there until the page is read again: it has focus back.
   await waitFor(() => expect(document.activeElement).toBe(ask));
   await nextFrame();
+  if (scrolls) fireEvent.wheel(document.body);
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
   answer();
   await waitFor(() => expect(ask.isConnected).toBe(false));
   await waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole("link", { name: "See the location in Settings" })),
   );
+  expect(focus).toHaveBeenLastCalledWith({ preventScroll: scrolls });
 });
 
 test("a watcher is told a work's files are missing, with no Forget", async () => {

@@ -249,8 +249,17 @@ const noting = (removed: Removed | null) => removed !== null && !("undone" in re
  */
 async function reread(client: QueryClient, work: string) {
   await refreshWatchState(client, work);
-  while (client.isFetching({ queryKey: homeQuery.queryKey, exact: true }) > 0)
-    await client.fetchQuery({ ...homeQuery, staleTime: 0 }).catch(() => undefined);
+  const home = { queryKey: homeQuery.queryKey, exact: true };
+  while (client.isFetching(home) > 0) await client.refetchQueries(home, { cancelRefetch: false });
+}
+
+/** Home as it's kept, with `work` off Continue Watching; not touched if it doesn't list it. */
+function dropFromHome(client: QueryClient, work: string) {
+  client.setQueryData<{ rows: HomeRow[] }>(homeQuery.queryKey, (home) =>
+    home?.rows.some((row) => row.kind === "continue_watching" && row.items.some(({ id }) => id === work))
+      ? { ...home, rows: without(home.rows, new Set([work])) }
+      : undefined,
+  );
 }
 
 /** `rows` with the works in `off` taken off Continue Watching. */
@@ -278,7 +287,7 @@ function ContinueRow({
   items: WorkInfo[];
   arrived: (id: string) => boolean;
   removed: Removed | null;
-  setRemoved: (removed: Removed | null) => void;
+  setRemoved: Dispatch<SetStateAction<Removed | null>>;
   setOff: Dispatch<SetStateAction<ReadonlySet<string>>>;
 }) {
   const client = useQueryClient();
@@ -290,18 +299,27 @@ function ContinueRow({
   const noteRef = useRef<HTMLParagraphElement>(null);
   // Each work's last request, so Undo goes after the × it undoes.
   const pending = useRef(new Map<string, Promise<unknown>>());
-  /** Takes `work` off Continue Watching, or puts it back; `done` once Home has been read again. */
+  // The work Undo is putting back, while its line still says so.
+  const undoing = useRef<string | null>(null);
+  /**
+   * Takes `work` off Continue Watching, or puts it back. Once Home has been
+   * read again, unless another request for it followed, `done`.
+   */
   const send = (work: string, hidden: boolean, done?: () => void) => {
     const after = (pending.current.get(work) ?? Promise.resolve()).catch(() => undefined);
     const request = after.then(() => hideFromContinue(work, hidden));
     pending.current.set(work, request);
-    // Home says whether it's there again, unless another request for it followed.
+    const last = () => pending.current.get(work) === request;
+    // Home says whether it's there from here on.
     const settle = () => {
-      if (pending.current.get(work) === request) setOff((was) => new Set([...was].filter((id) => id !== work)));
+      if (last()) setOff((was) => new Set([...was].filter((id) => id !== work)));
     };
     void request
       .then(() => reread(client, work))
       .then(() => {
+        if (!last()) return;
+        // Home may be from before it was saved, if reading it again failed or gave way to another change.
+        if (hidden) dropFromHome(client, work);
         settle();
         done?.();
       })
@@ -319,21 +337,24 @@ function ContinueRow({
   const takeOff = (work: WorkInfo, next: string) => {
     // Off at once; the server's Home follows.
     void client.cancelQueries({ queryKey: homeQuery.queryKey });
-    client.setQueryData<{ rows: HomeRow[] }>(
-      homeQuery.queryKey,
-      (before) => before && { ...before, rows: without(before.rows, new Set([work.id])) },
-    );
+    dropFromHome(client, work.id);
+    undoing.current = null;
     setOff((was) => new Set(was).add(work.id));
     setRemoved({ work: work.id, title: work.title });
     setFocusNext(next);
     send(work.id, true);
   };
-  const putBack = (work: string) =>
+  const putBack = (work: string) => {
+    undoing.current = work;
     send(work, false, () => {
+      // Another work was taken off meanwhile: the line and focus are about that one.
+      if (undoing.current !== work) return;
+      const at = document.activeElement;
       setRemoved({ undone: true });
-      // On the work once Home has it again; else the note.
-      setFocusNext(work);
+      // On the work once Home has it again, else the note; where it is, if the viewer moved it on.
+      if (!at || at === document.body || at === undoButton.current) setFocusNext(work);
     });
+  };
   useEffect(() => {
     if (focusNext === null) return;
     setFocusNext(null);

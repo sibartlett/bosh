@@ -220,62 +220,125 @@ test("the last work taken off leaves its Undo, which focus goes to", async () =>
   expect(document.activeElement).toBe(undo);
 });
 
-test("works taken off one after another stay off while the server is slow, and focus stays in the row", async () => {
-  const resume = { position_ms: 120_000, duration_ms: 600_000 };
-  const works = [
-    work("w1", "Heat", 1995, { resume }),
-    work("w2", "Ronin", 1998, { resume }),
-    work("w3", "Tenet", 2020, { resume }),
-  ];
-  const hidden = new Set<string>();
-  // Each hide waits for the test to answer it, and is saved only then.
-  const answers = new Map<string, () => void>();
-  const hide = (id: string) => () =>
+/**
+ * Home with `titles` to go on with (`w1`, `w2`…), on a slow server: each ×
+ * and Undo is saved once the test answers it, and Home too while it holds.
+ */
+function slowContinue(...titles: string[]) {
+  const works = titles.map((title, i) =>
+    work(`w${i + 1}`, title, 2020, { resume: { position_ms: 120_000, duration_ms: 600_000 } }),
+  );
+  const off = new Set<string>();
+  const server = { hold: false, homes: [] as (() => void)[], saves: [] as (() => void)[] };
+  const save = (id: string) => (body: unknown) =>
     new Promise<{ status: number; body: unknown }>((answer) => {
-      answers.set(id, () => {
-        hidden.add(id);
-        answer({ status: 200, body: { hidden: true, was_hidden: false } });
+      const { hidden } = body as { hidden: boolean };
+      server.saves.push(() => {
+        const was = off.has(id);
+        if (hidden) off.add(id);
+        else off.delete(id);
+        answer({ status: 200, body: { hidden, was_hidden: was } });
       });
     });
   const sent = signedIn({
-    "GET /api/v1/home": () => ({
-      status: 200,
-      body: {
-        rows: [
-          { kind: "continue_watching", title: "Continue Watching", items: works.filter((w) => !hidden.has(w.id)) },
-        ],
-      },
-    }),
-    "PUT /api/v1/works/w1/hidden": hide("w1"),
-    "PUT /api/v1/works/w2/hidden": hide("w2"),
-    "PUT /api/v1/works/w3/hidden": hide("w3"),
+    "GET /api/v1/home": async () => {
+      const items = works.filter((w) => !off.has(w.id));
+      if (server.hold) await new Promise<void>((answer) => server.homes.push(answer));
+      return { status: 200, body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items }] } };
+    },
+    ...Object.fromEntries(works.map((w) => [`PUT /api/v1/works/${w.id}/hidden`, save(w.id)])),
   });
-  const home = () => sent.filter((s) => s.route === "GET /api/v1/home").length;
   const user = userEvent.setup();
-  const { client } = start();
-  const row = await screen.findByRole("region", { name: "Continue Watching" });
-  const remove = (title: string) =>
-    user.click(within(row).getByRole("button", { name: `Remove ${title} from Continue Watching` }));
-  const left = () => within(row).queryAllByRole("button", { name: /^Resume / });
+  return {
+    server,
+    user,
+    remove: async (title: string) =>
+      user.click(await screen.findByRole("button", { name: `Remove ${title} from Continue Watching` })),
+    undo: () => screen.getByRole("button", { name: "Undo" }),
+    cards: () => screen.queryAllByRole("button", { name: /^Resume / }).map((card) => card.getAttribute("aria-label")),
+    homes: () => sent.filter((s) => s.route === "GET /api/v1/home").length,
+  };
+}
 
+test("works taken off one after another stay off while the server is slow, and focus stays in the row", async () => {
+  const { server, remove, undo, cards, homes } = slowContinue("Heat", "Ronin", "Tenet");
+  const { client } = start();
   await remove("Heat");
   await remove("Ronin");
-  expect(document.activeElement).toBe(within(row).getByRole("button", { name: /^Resume Tenet, / }));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Tenet, / }));
   // Heat's is saved: Home is read again, and still lists Ronin.
-  const before = home();
-  answers.get("w1")!();
-  await vi.waitFor(() => expect(home()).toBe(before + 1));
+  const before = homes();
+  server.saves[0]!();
+  await vi.waitFor(() => expect(homes()).toBe(before + 1));
   await settled(client);
-  expect(left()).toHaveLength(1);
+  expect(cards()).toHaveLength(1);
 
   await remove("Tenet");
-  expect(document.activeElement).toBe(within(row).getByRole("button", { name: "Undo" }));
-  answers.get("w2")!();
-  answers.get("w3")!();
-  await vi.waitFor(() => expect(home()).toBeGreaterThan(before + 1));
+  expect(document.activeElement).toBe(undo());
+  server.saves[1]!();
+  server.saves[2]!();
+  await vi.waitFor(() => expect(homes()).toBeGreaterThan(before + 1));
   await settled(client);
-  expect(left()).toHaveLength(0);
-  expect(document.activeElement).toBe(within(row).getByRole("button", { name: "Undo" }));
+  expect(cards()).toHaveLength(0);
+  expect(document.activeElement).toBe(undo());
+});
+
+test("a work taken off stays off when another's × stops Home being read again", async () => {
+  const { server, remove, cards, homes } = slowContinue("Heat", "Ronin", "Tenet");
+  const { client } = start();
+  await remove("Heat");
+  await remove("Ronin");
+  const before = homes();
+  server.saves[0]!();
+  await vi.waitFor(() => expect(homes()).toBe(before + 1));
+  await settled(client);
+  // What's kept of Home lists Ronin, whose own reading of it Tenet's × stops.
+  server.hold = true;
+  server.saves[1]!();
+  await vi.waitFor(() => expect(server.homes).toHaveLength(1));
+  await remove("Tenet");
+  await act(() => new Promise((heard) => setTimeout(heard, 0)));
+  expect(cards()).toHaveLength(0);
+});
+
+test("Undo pressed twice keeps its line, with focus, until the work is back", async () => {
+  const { server, user, remove, undo } = slowContinue("Ronin");
+  const { client } = start();
+  await remove("Ronin");
+  server.saves[0]!();
+  await settled(client);
+  await user.dblClick(undo());
+  await vi.waitFor(() => expect(server.saves).toHaveLength(2));
+  server.saves[1]!();
+  await vi.waitFor(() => expect(server.saves).toHaveLength(3));
+  await act(() => new Promise((heard) => setTimeout(heard, 0)));
+  expect(document.activeElement).toBe(undo());
+  server.saves[2]!();
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Ronin, / })));
+});
+
+test("a work put back takes neither the next one's Undo nor focus the viewer moved on", async () => {
+  const { server, user, remove, undo, cards } = slowContinue("Heat", "Ronin");
+  const { client } = start();
+  await remove("Heat");
+  server.saves[0]!();
+  await settled(client);
+  await user.click(undo());
+  await remove("Ronin");
+  server.saves[1]!();
+  await vi.waitFor(() => expect(cards()).toHaveLength(1));
+  await settled(client);
+  expect(screen.getByText("Ronin", { selector: ".row-note bdi" })).toBeTruthy();
+  server.saves[2]!();
+  await settled(client);
+
+  await user.click(undo());
+  const link = screen.getByRole("link", { name: "Movies" });
+  link.focus();
+  server.saves[3]!();
+  await vi.waitFor(() => expect(cards()).toHaveLength(2));
+  await settled(client);
+  expect(document.activeElement).toBe(link);
 });
 
 test("Undo puts the last work back, with focus on it, though other refreshes overtake its own", async () => {
