@@ -57,6 +57,7 @@ jobs:
       # Only for trying them. The ones published are the confirm job's.
       trial-tags: ${{ steps.plan.outputs.image-tags }}
       environment: ${{ steps.plan.outputs.environment }}
+      notes-digest: ${{ steps.plan.outputs.notes-digest }}
     steps:
       # With the tags, and the default branch to compare the workflows with.
       - &history
@@ -281,7 +282,9 @@ jobs:
       - name: Check the files against what was attested
         env:
           CHECKSUMS: ${{ needs.check.outputs.checksums }}
+          NOTES_DIGEST: ${{ needs.plan.outputs.notes-digest }}
         run: |
+          sha256sum --check --strict <<<"$NOTES_DIGEST  release-notes/notes.md"
           cd release-files
           printf '%s\n' "$CHECKSUMS" | diff - SHA256SUMS
           sha256sum --check --strict SHA256SUMS

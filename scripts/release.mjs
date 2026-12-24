@@ -381,6 +381,7 @@ function plan(root, env) {
     version,
     released.filter((other) => other.text !== version.text),
   );
+  const page = notesPage(notes, version.text, env.GITHUB_REPOSITORY);
   const outputs = {
     version: version.text,
     "trial-version": trial ? version.text : "",
@@ -392,11 +393,12 @@ function plan(root, env) {
     // The publish job stops when there are others by then.
     "other-tags": otherTags(tagged, `v${version.text}`),
     environment,
+    // So the publish job knows the notes that were shown for approval.
+    "notes-digest": createHash("sha256").update(page).digest("hex"),
   };
   const lines = Object.entries(outputs).map(([key, value]) => `${key}=${value}\n`);
   if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, lines.join(""));
   console.log(lines.join(""));
-  const page = notesPage(notes, version.text, env.GITHUB_REPOSITORY);
   writeFileSync(join(root, "notes.md"), page);
   writeFileSync(
     join(root, "summary.md"),

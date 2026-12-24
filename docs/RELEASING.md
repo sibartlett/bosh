@@ -41,7 +41,9 @@ of the first two is missing.
 
 Recommended: a ruleset for tags matching `v*` that restricts updates and
 deletions (Settings → Rules → Rulesets), so a released tag can't be moved.
-Leave creations alone, since the workflow makes the tag.
+Leave creations alone, since the workflow makes the tag. Before giving anyone
+else write access, add a ruleset for branches matching `release/*` too: who
+can push to one can use the project's keys.
 
 ## Making a release
 
@@ -125,8 +127,8 @@ with `git cherry-pick`, add its changelog line, and go on from
   Publish because several releases were publishing at once. If that job says
   the version comes before one that's already a tag, it can't be released any
   more: give it up, as below. If it says the version is already released, only
-  its image has no tag: give it its own by the digest **Check what was built** wrote in the run's summary, and any other that
-  still belongs to it:
+  its image has no tag. Give it its own, and any other that still belongs to
+  it, by the digest that **Check what was built** wrote in the run's summary:
 
   ```sh
   docker buildx imagetools create -t ghcr.io/<owner>/bosh:0.1.1 ghcr.io/<owner>/bosh@sha256:…
@@ -177,9 +179,10 @@ gh attestation verify bosh-0.1.0-linux-x86_64.tar.gz --repo <owner>/bosh
 gh attestation verify oci://ghcr.io/<owner>/bosh:0.1.0 --repo <owner>/bosh
 ```
 
-It ends with "Verification succeeded" and names the release workflow. To hold
-it to that workflow, add
-`--signer-workflow <owner>/bosh/.github/workflows/release.yml`.
+It ends with "Verification succeeded" and names the release workflow. To
+accept only that workflow on this release's branch, add
+`--signer-workflow <owner>/bosh/.github/workflows/release.yml --source-ref
+refs/heads/release/0.1`.
 
 ## How it works
 
@@ -191,7 +194,7 @@ it to that workflow, add
 | Check what was built | Compares the files with those checksums, writes `SHA256SUMS`, joins the two images into one and tries publishing it to a registry on the runner | Read the code |
 | Approve and attest | Waits for the approval, then signs the checksums and the image's digest | Sign and store attestations |
 | Plan again, now it's approved | The first job's work once more, since the approval may come weeks later | Read the code and the Actions runs |
-| Publish | Compares everything with what was signed, then publishes | Write releases, tags and packages |
+| Publish | Compares the files, the image and the notes with what was approved, then publishes | Write releases, tags and packages |
 
 - The jobs that sign and publish run none of the repository's code.
 - Any branch can have a dry run. Away from a release branch, the files are
