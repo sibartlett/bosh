@@ -1609,9 +1609,9 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   kbit/s) together; and each copy lists the languages a download of it
   can have subtitles in, with whether they'd be burned in
   (`download_subtitles`), and the subtitles it has when none are asked
-  for (`download_usual`): their language, absent where the file names
+  for (`download_usual`): their language, null where the file names
   none, and whether they'd be burned in, over the usual audio (`audio`
-  absent) and over each language of audio that can be asked for, those
+  null) and over each language of audio that can be asked for, those
   with none left out. For several works asked for at once, `GET
   /conversions/usual` (`works`, `size`, `audio`) gives the usual
   subtitles of the first whose download has any, or null where none

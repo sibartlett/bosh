@@ -606,10 +606,9 @@
       ? `<a href="#downloads" data-destination="downloads"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${P.download}"/></svg><span class="rail-name">Downloads</span></a>`
       : "";
 
-  // Each device's share of a season: the profile's own, one per episode, none
-  // failed; this device's first. Asked for (`ended`), those where every one
-  // failed too, last: their `ds` are the failed ones.
-  function shares(key, ended = false) {
+  // Each device's share of a season: the profile's own, one per episode, this
+  // device's first. Failed ones count only where every one did (`failed`).
+  function shares(key) {
     const of = downloads.filter((d) => own(d) && !d.gone && d.key.startsWith(key + "/"));
     const by = new Map();
     const group = (d) => {
@@ -618,10 +617,8 @@
       if (!by.get(to).some((x) => x.key === d.key)) by.get(to).push(d);
     };
     of.filter((d) => d.state !== "failed").forEach(group);
-    if (ended) {
-      const live = new Set(by.keys());
-      of.filter((d) => d.state === "failed" && !live.has(target(d))).forEach(group);
-    }
+    const live = new Set(by.keys());
+    of.filter((d) => d.state === "failed" && !live.has(target(d))).forEach(group);
     const list = [...by].map(([device, ds]) => ({
       device,
       ds,
@@ -639,7 +636,7 @@
     const keys = eps.map((e) => `${showObj.id}/${number}/${e[0]}`);
     if (!keys.length) return "";
     const key = `${showObj.id}/${number}`;
-    const all_ = shares(key);
+    const all_ = shares(key).filter((x) => !x.failed);
     const name = `season ${number}`;
     if (!all_.length)
       return `<button type="button" class="sheet-secondary dl-control dl-season" data-dl-open="${key}" aria-haspopup="dialog" aria-label="Download ${name}">${ic("download")}<span>Download ${name}</span></button>`;
@@ -905,7 +902,7 @@
   function seasonStatus(key) {
     const s = subject(key);
     const total = s.keys.length;
-    const list = shares(key, true);
+    const list = shares(key);
     const rows = list
       .map((x) => {
         const size = x.ds.filter((d) => d.state === "on_device").reduce((n, d) => n + sizeOf(d), 0);
@@ -961,7 +958,7 @@
     const m = menu();
     const parts = key.split("/");
     const isSeason = parts.length === 2;
-    const any = isSeason ? shares(key, true).length : entries(key).length;
+    const any = isSeason ? shares(key).length : entries(key).length;
     const label = btn.getAttribute("aria-label").replace(/^(.*?): /, "");
     choice = null;
     refusal = "";
@@ -1039,7 +1036,7 @@
     if (failedSeason) {
       const retry = failedSeason.dataset.dlAgainSeason;
       const key = retry || failedSeason.dataset.dlClearSeason;
-      const share = shares(key, true).find((x) => x.device === failedSeason.dataset.dlTo);
+      const share = shares(key).find((x) => x.device === failedSeason.dataset.dlTo);
       if (!share?.failed || (retry && !askableTo(share.device))) return;
       for (const d of share.ds)
         if (retry) Object.assign(d, { state: "queued", pct: null, reason: null });
@@ -1053,7 +1050,7 @@
       const m = menu();
       const key = m.dataset.key;
       // The usual chooser, in the menu's place, without the devices it's on or coming to.
-      skipping = key.split("/").length === 2 ? shares(key, true).map((x) => x.device) : entries(key).map(target);
+      skipping = key.split("/").length === 2 ? shares(key).map((x) => x.device) : entries(key).map(target);
       m.innerHTML = chooser(key);
       place();
       m.querySelector(".dl-opt input:checked")?.focus();
@@ -1065,7 +1062,7 @@
       // The rest of the season, to the device whose share it is.
       const to = rest.dataset.dlTo;
       if (!askableTo(to)) return;
-      const share = shares(key, true).find((x) => x.device === to);
+      const share = shares(key).find((x) => x.device === to);
       const device = to === here() ? "here" : to;
       subject(key)
         .keys.filter((k) => !share?.ds.some((d) => d.key === k))

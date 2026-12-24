@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { me, serve, start, type Handler, type Route } from "../testing";
-import { forgetCollecting, readHere, type Here } from "./collector";
+import { askAgain, forgetCollecting, readHere, type Here } from "./collector";
 import { controlWords, downloadsOf, goneOf, menuTitle, seasonShares, seasonWords } from "./Control";
 import { seen, type Download, type AccountDevice } from "./data";
 import { deviceId } from "../profile";
@@ -229,7 +229,7 @@ describe("a season's shares", () => {
     expect(done(some)).toBe(1);
     // It's among the rest to download, its old record replaced then, as a failed one's.
     const share = seasonShares(eps, list, some, true)[0]!;
-    expect([share.downloads, share.failed].map((of) => of.map((d) => d.work))).toEqual([["e1"], ["e2"]]);
+    expect([share.downloads, share.cleared].map((of) => of.map((d) => d.work))).toEqual([["e1"], ["e2"]]);
     // Until what's here is read, the server's word stands.
     expect(done({ ...nothingHere, read: false })).toBe(2);
   });
@@ -720,6 +720,23 @@ describe("the Download menu's Subtitles", () => {
   });
 });
 
+describe("asking again for a failed download", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test("keeps the subtitles it had, but leaves those with no language to the server", async () => {
+    const english = { track: 1, language: "eng", title: null, forced: false, hearing_impaired: false };
+    const asked = async (subtitles: (typeof english | (Omit<typeof english, "language"> & { language: null }))[]) => {
+      const sent = signedIn([], { "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }) });
+      await askAgain(download("x1", MAC, "failed"), keptDownload({ id: "x1", subtitles }));
+      return sent.find((s) => s.route === "POST /api/v1/conversions")!.body as { subtitles?: string[] };
+    };
+    expect((await asked([english])).subtitles).toEqual(["eng"]);
+    expect((await asked([])).subtitles).toEqual([]);
+    // Said to be none, they'd go: the server knows them by the profile's choice.
+    expect("subtitles" in (await asked([{ ...english, language: null }]))).toBe(false);
+  });
+});
+
 // ---- A season ----
 
 const shows = { id: "l2", name: "TV Shows", kind: "shows" };
@@ -929,8 +946,8 @@ describe("a season's Download menu", () => {
     );
   });
 
-  test("says Off only where no episode's download would have subtitles, and Off turns them all off", async () => {
-    let usual: unknown = { language: "eng", burned: false };
+  /** The season's chooser, whose first episode has no usual subtitles; `usual`, the others' as the server says. */
+  async function choosingSeason(usual: { language: string; burned: boolean } | null) {
     const sent = signedIn([], {
       ...seasonRoutes,
       "GET /api/v1/works/e1": () => ({
@@ -943,35 +960,30 @@ describe("a season's Download menu", () => {
     const user = userEvent.setup();
     start("/works/s1/season-1");
     await user.click(await screen.findByRole("button", { name: "Download season 1" }));
-    const choose = await screen.findByRole("group", { name: "Download season 1" });
-    const subtitles = within(choose).getByLabelText<HTMLSelectElement>("Subtitles");
-    // The first episode has none; the second's download would.
-    await vi.waitFor(() => expect(subtitles.selectedOptions[0]!.textContent).toBe("English"));
+    const subtitles = await screen.findByLabelText<HTMLSelectElement>("Subtitles");
+    // Not before the server has said.
+    const go = screen.getByRole("button", { name: /^Download 2 episodes/ });
+    await vi.waitFor(() => expect(go.hasAttribute("disabled")).toBe(false));
+    return { user, sent, subtitles, go, shown: () => subtitles.selectedOptions[0]!.textContent };
+  }
+
+  test("shows a later episode's usual subtitles where the first has none, and Off turns them all off", async () => {
+    const { user, sent, subtitles, go, shown } = await choosingSeason({ language: "eng", burned: false });
+    expect(shown()).toBe("English");
+    const asked = sent.find((s) => s.route === "GET /api/v1/conversions/usual")!;
+    expect(Object.fromEntries(asked.url.searchParams)).toEqual({ works: "e1,e2", size: "1080p" });
     await user.selectOptions(subtitles, "Off");
-    await user.click(within(choose).getByRole("button", { name: /^Download 2 episodes/ }));
+    await user.click(go);
     await vi.waitFor(() =>
       expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({
         works: ["e1", "e2"],
         subtitles: [],
       }),
     );
-    cleanup();
-    usual = null;
-    signedIn([], {
-      ...seasonRoutes,
-      "GET /api/v1/works/e1": () => ({
-        status: 200,
-        body: { ...tenet, id: "e1", kind: "episode", title: "Episode 1" },
-      }),
-      "GET /api/v1/conversions/usual": () => ({ status: 200, body: { subtitles: usual } }),
-    });
-    start("/works/s1/season-1");
-    await user.click(await screen.findByRole("button", { name: "Download season 1" }));
-    const none = await screen.findByLabelText<HTMLSelectElement>("Subtitles");
-    await vi.waitFor(() =>
-      expect(screen.getByRole("button", { name: /^Download 2 episodes/ }).hasAttribute("disabled")).toBe(false),
-    );
-    expect(none.selectedOptions[0]!.textContent).toBe("Off");
+  });
+
+  test("says Off where no episode's download would have subtitles", async () => {
+    expect((await choosingSeason(null)).shown()).toBe("Off");
   });
 
   test("removing a season here never shows the chooser on the way", async () => {

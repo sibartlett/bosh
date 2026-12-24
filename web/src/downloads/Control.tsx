@@ -42,6 +42,7 @@ import {
   whereElse,
   type Download,
   type AccountDevice,
+  cancelDownload,
   usualOfSeveralQuery,
   usualSubtitles,
   type Seen,
@@ -405,8 +406,9 @@ export interface SeasonShare {
   /** For this device. */
   mine: boolean;
   downloads: Download[];
-  /** Its failed ones, and those the browser cleared, of episodes with none under way or done there, in the season's order. */
+  /** Its failed ones, and those the browser cleared, of episodes with none under way or done there. */
   failed: Download[];
+  cleared: Download[];
   /** How many are on the device, and how many still coming. */
   done: number;
   coming: number;
@@ -425,7 +427,7 @@ export const goneOf = (list: Download[] | undefined, works: string[], here: Here
  * them, then as the server lists them, those where every one failed last.
  */
 export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, here: Here, keeps: boolean) {
-  const works = new Map(eps.map((e, at) => [e.id, at]));
+  const works = new Set(eps.map((e) => e.id));
   // Each episode's best on each device, as a title's menu has it.
   const best = bestOf(
     (list ?? []).filter((d) => works.has(d.work)),
@@ -435,7 +437,7 @@ export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, h
   const gone = isGone(here);
   const shares = new Map<string, SeasonShare>();
   const shareOf = ({ download: { device }, mine }: Seen) => {
-    const share = shares.get(device) ?? { device, mine, downloads: [], failed: [], done: 0, coming: 0 };
+    const share = shares.get(device) ?? { device, mine, downloads: [], failed: [], cleared: [], done: 0, coming: 0 };
     shares.set(device, share);
     return share;
   };
@@ -446,10 +448,10 @@ export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, h
     if (s.shown === "on_device") share.done++;
     else share.coming++;
   }
-  // Those with none better on their device. Only what the browser cleared there: as if never asked for.
-  const ended = best.filter(gone).sort((a, b) => works.get(a.download.work)! - works.get(b.download.work)!);
-  for (const s of ended) if (s.shown === "failed") shareOf(s);
-  for (const s of ended) shares.get(s.download.device)?.failed.push(s.download);
+  // Those with none better on their device.
+  for (const s of best) if (s.shown === "failed") shareOf(s).failed.push(s.download);
+  // With only what the browser cleared there, it's as if never asked for.
+  for (const s of best) if (gone(s) && s.shown !== "failed") shares.get(s.download.device)?.cleared.push(s.download);
   return hereFirst([...shares.values()], (x) => x.mine, keeps);
 }
 
@@ -776,15 +778,14 @@ function Chooser(props: {
   // The languages picked: each copy's own usual ones where it has none of them.
   const [pickedAudio, setAudio] = useState<string | null>(null);
   const [pickedSubs, setSubs] = useState<string | null>(null);
-  const subsOn = (copy: CopyInfo | null) =>
-    pickedSubs ? spokenAs(pickedSubs, copy?.download_subtitles ?? []) : pickedSubs;
+  const subsOn = (copy: CopyInfo | null) => pickedSubs && spokenAs(pickedSubs, copy?.download_subtitles ?? []);
   const audioOn = (copy: CopyInfo | null) => pickedAudio && spokenAs(pickedAudio, copy?.audio_tracks ?? []);
   // The copy's own video first, where it can be copied as it is: never suggested. Not while the subtitles
-  // it would have are pictures in it: what was picked of a size chosen since, whose copy has none of it, counts for nothing.
+  // it would have are pictures in it. A pick the size shown doesn't have counts for nothing.
   const originalCopy = copyFor("original");
-  const picked = (on: (copy: CopyInfo | null) => string | null) =>
-    pickedSize === "original" || on(copyFor(pickedSize ?? suggested)) !== null ? on(originalCopy) : null;
-  const original = originalCopy !== null && !burnsIn(originalCopy, picked(subsOn), picked(audioOn));
+  const shownCopy = copyFor(pickedSize ?? suggested);
+  const onOriginal = (on: typeof subsOn) => (on(shownCopy) === null ? null : on(originalCopy));
+  const original = originalCopy !== null && !burnsIn(originalCopy, onOriginal(subsOn), onOriginal(audioOn));
   const offered = original ? sizes : sizes.filter(({ size }) => size !== "original");
   const chosen = pickedSize && offered.some(({ size }) => size === pickedSize) ? pickedSize : suggested;
   // The tracks are those of the copy the size chosen is made of.
@@ -806,6 +807,10 @@ function Chooser(props: {
   });
   const usualSubs = firstSubs ?? others.data?.subtitles ?? null;
   const usualNamed = usualSubs?.language ? spokenAs(usualSubs.language, best?.download_subtitles ?? []) : null;
+  // Pictures come with what's picked, so no longer the original: a size chosen after it, not it again.
+  const leaveOriginal = (language: string | null, over: string | null) => {
+    if (chosen === "original" && best && burnsIn(best, language, over)) setPicked(null);
+  };
   const [problem, setProblem] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
@@ -1057,8 +1062,7 @@ function Chooser(props: {
               : [{ value: "", label: t("usualAudio") }],
             (language) => {
               setAudio(language);
-              // Its usual subtitles are pictures: as when they're picked, below.
-              if (chosen === "original" && best && burnsIn(best, subs, language)) setPicked(null);
+              leaveOriginal(subs, language);
             },
           )}
           {select(
@@ -1078,8 +1082,7 @@ function Chooser(props: {
             (value) => {
               const language = value === USUAL ? null : value;
               setSubs(language);
-              // Pictures, so no longer the original: a size chosen after it, not it again.
-              if (chosen === "original" && best && burnsIn(best, language, audio)) setPicked(null);
+              leaveOriginal(language, audio);
             },
           )}
         </div>
@@ -1322,9 +1325,38 @@ export function EndButton(props: {
   );
 }
 
-/** Cancels a download, or clears a failed one. */
-const cancelDownload = (d: Download) =>
-  call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }));
+/** A failed download's end buttons: Try again, where it could be asked for now, then ×. */
+function FailedEnd(props: {
+  named: { title: string; device: string };
+  askable: boolean;
+  busy: boolean;
+  onAgain: () => void;
+  onClear: () => void;
+}) {
+  const { t } = useTranslation("downloads");
+  return (
+    <>
+      {props.askable && (
+        <button
+          type="button"
+          className="dl-small-button"
+          aria-label={t("end.againFor", props.named)}
+          disabled={props.busy}
+          onClick={props.onAgain}
+        >
+          {t("tryAgain")}
+        </button>
+      )}
+      <EndButton
+        icon="close"
+        title={t("row.clear")}
+        label={t("end.clearFor", props.named)}
+        busy={props.busy}
+        onClick={props.onClear}
+      />
+    </>
+  );
+}
 
 /** Acting on a row: busy meanwhile, the menu closed and what happened said once done, the problem kept if not. */
 function useAct(onClose: () => void) {
@@ -1340,12 +1372,12 @@ function useAct(onClose: () => void) {
       // Closed first: the list refreshed under an open menu would draw the chooser for a moment.
       onClose();
       if (!movedOnFrom(by)) announce(said);
-      await client.invalidateQueries({ queryKey: ["downloads"] });
     } catch (error) {
       setProblem(error as Error);
-    } finally {
-      setBusy(false);
     }
+    // Refused too: of a season's, some may have gone through.
+    await client.invalidateQueries({ queryKey: ["downloads"] });
+    setBusy(false);
   };
   return { problem, busy, act };
 }
@@ -1393,31 +1425,18 @@ function Entry(props: {
         }
       />,
     );
-  else if (s.shown === "failed") {
-    if (props.askable)
-      end.push(
-        <button
-          key="again"
-          type="button"
-          className="dl-small-button"
-          aria-label={t("end.againFor", { title, device })}
-          disabled={busy}
-          onClick={() => void act(() => askAgain(d, s.kept), t("said.again", { title }))}
-        >
-          {t("tryAgain")}
-        </button>,
-      );
+  else if (s.shown === "failed")
     end.push(
-      <EndButton
-        key="clear"
-        icon="close"
-        title={t("row.clear")}
-        label={t("end.clearFor", { title, device })}
+      <FailedEnd
+        key="failed"
+        named={{ title, device }}
+        askable={props.askable}
         busy={busy}
-        onClick={() => void act(cancel, t("said.cleared", { title }))}
+        onAgain={() => void act(() => askAgain(d, s.kept), t("said.again", { title }))}
+        onClear={() => void act(cancel, t("said.cleared", { title }))}
       />,
     );
-  } else
+  else
     end.push(
       <EndButton
         key="cancel"
@@ -1510,10 +1529,9 @@ function SeasonEntry(props: {
   const { t } = useTranslation("downloads");
   const { subject, share } = props;
   const { problem, busy, act } = useAct(props.onClose);
-  const client = useQueryClient();
   const total = props.eps.length;
   // Nothing of it there nor coming: what failed is asked for again by itself, apart from the rest.
-  const failed = isLive(share) ? [] : share.failed.filter((d) => d.state === "failed");
+  const failed = isLive(share) ? [] : props.eps.flatMap((e) => share.failed.filter((d) => d.work === e.id));
   const here = share.downloads.flatMap((d) => seen(d, props.here).kept ?? []).filter((k) => k.state === "on_device");
   const bytes = share.mine
     ? here.reduce((sum, k) => sum + k.bytes, 0)
@@ -1549,7 +1567,7 @@ function SeasonEntry(props: {
         body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId() },
       }),
     );
-    await clearReplaced(share.failed.filter((d) => rest.some((e) => e.id === d.work)));
+    await clearReplaced([...share.failed, ...share.cleared].filter((d) => rest.some((e) => e.id === d.work)));
     if (share.device === deviceId()) void checkIn();
   };
   // Each by itself, as on the Downloads page: one refused stays as it was, and why is said, the others going on.
@@ -1560,9 +1578,7 @@ function SeasonEntry(props: {
       if (movedOnFrom(by)) return noteIfMovedOn(by);
       await what(d).catch((error: unknown) => refused.push(error));
     }
-    if (!refused.length) return;
-    await client.invalidateQueries({ queryKey: ["downloads"] });
-    throw refused[0];
+    if (refused.length) throw refused[0];
   };
   const named = {
     title: subject.title,

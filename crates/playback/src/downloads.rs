@@ -992,6 +992,11 @@ impl Downloads {
         let settings = catalog.tracks_wanted(asker.profile).await;
         let kept = crate::subtitles::chosen_of(catalog, asker.profile, works).await;
         for work in works {
+            let wanted = Wanted::kept(kept.get(work).cloned(), settings.subtitles.clone());
+            // Turned off for it: none, whatever its file has.
+            if matches!(wanted, Wanted::Off) {
+                continue;
+            }
             let Some(found) = catalog.work_to_play(&asker.access, *work).await? else { continue };
             let addressed = self.at_an_address(&found).await?;
             let original = found.original_language.as_deref();
@@ -1000,7 +1005,6 @@ impl Downloads {
             else {
                 continue;
             };
-            let wanted = Wanted::kept(kept.get(work).cloned(), settings.subtitles.clone());
             let languages = settings.audio.languages(original);
             if let Some(usual) = crate::offered::usual_subtitles(&media, &wanted, &languages, audio) {
                 return Ok(Some(usual));

@@ -84,11 +84,8 @@ pub(crate) fn usual_subtitles(
     audio_languages: &[String],
     asked: Option<&str>,
 ) -> Option<UsualSubtitles> {
-    let audio = asked
-        .and_then(|asked| crate::decide::audio_of_language(media, asked))
-        .or_else(|| crate::decide::audio_plays(media, audio_languages));
-    let heard = audio.and_then(subtitles::language);
-    let shown = subtitles::choose(media, wanted, heard.as_deref()).filter(|track| !track.external)?;
+    let (_, shown) = defaults_over(media, wanted, audio_languages, asked);
+    let shown = shown.map(|chosen| chosen.track).filter(|track| !track.external)?;
     Some(UsualSubtitles { language: SubtitleTrack::of(shown).language, burned: !subtitles::is_text(shown) })
 }
 
@@ -246,7 +243,20 @@ pub fn defaults<'a>(
     wanted: &Wanted,
     audio_languages: &[String],
 ) -> (Option<&'a MediaStream>, Option<subtitles::Chosen<'a>>) {
-    let audio = crate::decide::audio_plays(media, audio_languages);
+    defaults_over(media, wanted, audio_languages, None)
+}
+
+/// [`defaults`], over the audio of the language asked for in `asked`, where
+/// there's one.
+fn defaults_over<'a>(
+    media: &'a MediaInfo,
+    wanted: &Wanted,
+    audio_languages: &[String],
+    asked: Option<&str>,
+) -> (Option<&'a MediaStream>, Option<subtitles::Chosen<'a>>) {
+    let audio = asked
+        .and_then(|asked| crate::decide::audio_of_language(media, asked))
+        .or_else(|| crate::decide::audio_plays(media, audio_languages));
     let language = audio.and_then(subtitles::language);
     (audio, subtitles::chosen(media, wanted, language.as_deref()))
 }

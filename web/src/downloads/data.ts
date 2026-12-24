@@ -53,6 +53,10 @@ export const usualOfSeveralQuery = (works: string[], size: Size, audio: string |
     ),
 });
 
+/** Cancels a download, asks its device to remove it, or clears a failed one. */
+export const cancelDownload = (d: Pick<Download, "id">) =>
+  call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }));
+
 /**
  * This browser's record among the account's devices, with the name given it:
  * null until the server has it (it's recorded as the browser connects), and
