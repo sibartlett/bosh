@@ -102,8 +102,7 @@ pub fn script_to_webvtt(script: &str) -> String {
             in_event = true;
             events.push(script_event(event));
         } else {
-            let section = said.starts_with('[') && after_blank || matches!(said, "[Fonts]" | "[Graphics]");
-            in_event &= !section && !said.starts_with("Comment: ");
+            in_event &= !(said.starts_with('[') && after_blank || SCRIPT_LINES.iter().any(|it| said.starts_with(it)));
             if !in_event {
                 header.push_str(line);
             } else if let Some(Some(event)) = events.last_mut()
@@ -120,6 +119,25 @@ pub fn script_to_webvtt(script: &str) -> String {
     // With more styles than are read here: its words, in none.
     convert(&header).or_else(|_| convert("")).unwrap_or_default()
 }
+
+/// How the lines of a script begin that aren't an event's text, where they come
+/// after one: its other sections, and what else is among the events.
+const SCRIPT_LINES: [&str; 14] = [
+    "[Script Info]",
+    "[V4",
+    "[Events]",
+    "[Fonts]",
+    "[Graphics]",
+    "[Aegisub ",
+    ";",
+    "!:",
+    "Format:",
+    "Comment:",
+    "Picture:",
+    "Sound:",
+    "Movie:",
+    "Command:",
+];
 
 /// `Layer,Start,End,` and the rest of an event, as a Matroska block has it. One
 /// from before the film is there from its start, if it lasts till then.
@@ -1201,8 +1219,9 @@ mod tests {
         let script = "[Events]\nDialogue: 0,0:00:-3.00,0:00:02.00,Default,,0,0,0,,There already\r\n\
                       Dialogue: 0,0:00:-3.00,0:00:-2.00,Default,,0,0,0,,Gone\nand its rest\n\
                       Dialogue: 0,0:00:03.00,0:00:04.05,Default,,0,0,0,,One line\n[door slams]\nand another\r\n\
-                      Comment: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,Unsaid\n\
-                      Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Last\n[a sigh]\n\n[Fonts]\nfontname: a.ttf\n";
+                      Comment: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,Unsaid\n; a note\n\
+                      Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Last\n[a sigh]\n\
+                      Picture: 0,0:00:07.00,0:00:08.00,Default,,0,0,0,,x.bmp\n[Fonts]\nfontname: a.ttf\n\n[Other]\nx\n";
         let words = [
             (0, 2_000, "There already"),
             (3_000, 4_050, "One line\n[door slams]\nand another"),

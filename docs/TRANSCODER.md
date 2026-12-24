@@ -2291,8 +2291,8 @@ FFmpeg's passes:
   of time. A track whose pass failed answers with that error for 30 minutes.
 - An ASS track comes out as a script, whose tags say what is drawn, and the
   transcoder makes the WebVTT of it. A script's times are in hundredths of a
-  second, and end at 10 hours: FFmpeg makes the WebVTT itself for a longer film,
-  shapes included.
+  second, and end at 10 hours: FFmpeg makes the WebVTT itself for a longer film
+  (or subtitle file), shapes included.
 - Where a read error cuts a pass short, FFmpeg exits as if all were well, and only
   its log says so. What it read of text, picture and burned-in tracks isn't kept,
   nor is it when the log can't be read to its end. Players are served it for want

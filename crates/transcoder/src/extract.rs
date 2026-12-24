@@ -885,23 +885,30 @@ impl Extractor {
         if let Some(text) = cached_vtt(&cached).await {
             return Ok(text);
         }
-        let mut cmd = self.ff.command();
-        cmd.args(["-loglevel", "error"]);
-        if let Some(charset) = guess_charset(&head) {
-            cmd.args(["-sub_charenc", charset]);
-        }
-        cmd.args(MEDIA_INPUT_OPTIONS).arg("-i").arg(input_arg(path)).args(["-map", "0:s:0"]);
-        cmd.args(text_output(&ext)).arg("pipe:1");
-        let run = async {
-            let _turn = self.limiter.take(&file.drive, waits).await.map_err(closed)?;
-            run_capture(cmd, Duration::from_secs(60)).await
+        let charset = guess_charset(&head);
+        let convert = async |codec: &str| {
+            let mut cmd = self.ff.command();
+            cmd.args(["-loglevel", "error"]);
+            if let Some(charset) = charset {
+                cmd.args(["-sub_charenc", charset]);
+            }
+            cmd.args(MEDIA_INPUT_OPTIONS).arg("-i").arg(input_arg(path)).args(["-map", "0:s:0"]);
+            cmd.args(text_output(codec)).arg("pipe:1");
+            let run = async {
+                let _turn = self.limiter.take(&file.drive, waits).await.map_err(closed)?;
+                run_capture(cmd, Duration::from_secs(60)).await
+            };
+            let (out, log) = self.prober.unless_unread(file, &Waiting::new(waits), run).await?;
+            if out.is_empty() {
+                return Err(ApiError::Failed("subtitle conversion produced no output".into()));
+            }
+            let converted = tokio::task::spawn_blocking(move || as_vtt(out)).await;
+            Ok((converted.map_err(|err| ApiError::Internal(err.into()))?, log))
         };
-        let (out, log) = self.prober.unless_unread(file, &Waiting::new(waits), run).await?;
-        if out.is_empty() {
-            return Err(ApiError::Failed("subtitle conversion produced no output".into()));
+        let (mut text, mut log) = convert(&ext).await?;
+        if text.contains(SCRIPT_ENDED) {
+            (text, log) = convert("webvtt").await?;
         }
-        let converted = tokio::task::spawn_blocking(move || as_vtt(out)).await;
-        let text = converted.map_err(|err| ApiError::Internal(err.into()))?;
         // It is small, and asked for once: read again then.
         if !read_to_the_end(path, log.as_deref()) {
             return Ok(text);
@@ -1834,7 +1841,8 @@ struct WholeTrack {
 impl WholeTrack {
     /// Whether more of the track is here than in `other`, from another read.
     fn is_more_than(&self, other: &Self) -> bool {
-        let read = |track: &Self| (track.whole, std::fs::metadata(&track.path).map_or(0, |file| file.len()));
+        // None where it is gone, as what is set aside is after some hours.
+        let read = |track: &Self| std::fs::metadata(&track.path).ok().map(|file| (track.whole, file.len()));
         read(self) > read(other)
     }
 }
@@ -1891,6 +1899,8 @@ fn read_to_the_end(path: &Path, log: Option<&str>) -> bool {
 /// How long a film may be for its tracks to be read as scripts: FFmpeg writes no
 /// later time in one.
 const SCRIPT_ENDS_MS: i64 = 10 * 3_600_000;
+/// A cue of a subtitle file from past that.
+const SCRIPT_ENDED: &str = "\n09:59:59.990 --> ";
 
 /// FFmpeg's options for a text track of `codec` that [`as_vtt`] reads: a script
 /// is kept as one, in the order of its times, as what it draws can't be told from
@@ -5551,6 +5561,11 @@ Hi
         // Without the line being written, which stops at its `\N`.
         let begun = format!("{head}{}{}{}", lines[1], lines[0], &lines[3][..60]);
         assert_eq!(whole_cues(&as_vtt(begun.into_bytes())), "WEBVTT\n\n00:01.000 --> 00:02.050\nBeside it\n\n");
+
+        // Later than FFmpeg writes a script's times.
+        std::fs::write(&script, format!("{head}{}", lines[0].replace("0:00:0", "11:00:0"))).unwrap();
+        let late = extractor.subtitle(&script.to_string_lossy(), None, Waits::Player).await.unwrap();
+        assert_eq!(late, "WEBVTT\n\n11:00:07.000 --> 11:00:08.500\n<i>Last, said</i>\n");
     }
 
     /// Asked for as the transcoder stops, a track is refused rather than waited
