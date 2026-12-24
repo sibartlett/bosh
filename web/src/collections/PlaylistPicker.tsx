@@ -38,7 +38,9 @@ export function PlaylistPicker(props: {
   const nameId = useId();
   const lists = (playlists.data?.items ?? []).filter((p) => !p.smart);
   const { isIn, toggle, said, setSaid } = useTicks<Playlist>({
+    work: props.work,
     held: (p) => holding.data?.playlists.includes(p.id) ?? false,
+    readAt: holding.dataUpdatedAt,
     change: async (playlist, to) => {
       if (to) {
         const answer = await change.addEntries(playlist.id, [props.work]);

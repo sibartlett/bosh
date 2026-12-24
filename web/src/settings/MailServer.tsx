@@ -296,13 +296,7 @@ function Saved({ saved, focused, state }: { saved: Connection; focused: boolean;
             <Link className={buttonClass("quiet")} to={path + "/edit"} state={state}>
               {t("mail.replace")}
             </Link>
-            <Button
-              ref={trigger}
-              disabled={test.isPending}
-              kind="quiet"
-              className="text-danger hover:text-danger"
-              onClick={() => setAsking(true)}
-            >
+            <Button ref={trigger} disabled={test.isPending} kind="quiet-danger" onClick={() => setAsking(true)}>
               {t("mail.disconnect")}
             </Button>
           </>

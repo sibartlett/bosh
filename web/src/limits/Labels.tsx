@@ -109,7 +109,7 @@ export function Labels(props: {
           aria-expanded={open}
           aria-controls={`${id}-body`}
           onClick={toggle}
-          className="inline-flex min-h-9 cursor-pointer items-center rounded-md border border-line-control px-3 text-sm font-semibold text-ink hover:bg-well pointer-coarse:min-h-11"
+          className="inline-flex min-h-9 cursor-pointer items-center rounded-md border border-line-control px-3 text-sm font-semibold text-ink hover:bg-well pointer-coarse:min-h-[44px]"
         >
           {open ? t("labels.done") : anySet ? t("labels.change") : t("labels.add")}
         </button>
@@ -177,7 +177,7 @@ export function Labels(props: {
                   <button
                     type="button"
                     onClick={() => props.onChange({ ...value, show: "instead" })}
-                    className="cursor-pointer font-semibold text-primary-strong underline pointer-coarse:min-h-11"
+                    className="tap-line cursor-pointer font-semibold text-primary-strong underline"
                   >
                     {t("labels.idleOnly")}
                   </button>

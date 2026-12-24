@@ -15,7 +15,7 @@ import { t } from "../i18n";
 import { useSay } from "../settings/common";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { setupQuery, useSignIn } from "../signin/session";
-import { Button, cx, Field, Icon, Notice, useUntil, WindowTitle } from "../ui";
+import { Button, cx, Field, Icon, Notice, Segmented, useUntil, WindowTitle } from "../ui";
 import { startSetup } from "./progress";
 import { Steps } from "./Steps";
 
@@ -268,7 +268,6 @@ function WhereToFind({ wrong }: { wrong: boolean }) {
   // Only where the browser lets a page copy (a secure address).
   const clipboard = globalThis.navigator?.clipboard;
 
-  const name = useId();
   useEffect(() => {
     if (!copied) return;
     const back = setTimeout(() => setCopied(false), 2000);
@@ -287,33 +286,14 @@ function WhereToFind({ wrong }: { wrong: boolean }) {
       <summary className="cursor-pointer font-sans text-md font-semibold tracking-normal pointer-coarse:min-h-[44px] pointer-coarse:py-3">
         {t("account.whereTitle")}
       </summary>
-      <fieldset className="mt-3.5 min-w-0 border-0 p-0">
-        <legend className="mb-2 p-0 text-sm font-medium text-ink-soft">{t("account.howRun")}</legend>
-        <div className="inline-grid max-w-full auto-cols-fr grid-flow-col gap-0.5 rounded-md bg-well p-1">
-          {ways.map((w) => (
-            <label
-              key={w}
-              className={cx(
-                "flex min-h-9 min-w-0 cursor-pointer items-center justify-center rounded-sm px-3.5 py-1.5 text-center text-sm font-medium",
-                "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-focus",
-                way === w
-                  ? "border border-line-control bg-raised text-primary-strong shadow-xs"
-                  : "text-ink-soft hover:text-ink",
-              )}
-            >
-              <input
-                type="radio"
-                name={name}
-                value={w}
-                checked={way === w}
-                className="sr-only"
-                onChange={() => choose(w)}
-              />
-              {t(`account.ways.${w}`)}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <div className="mt-3.5">
+        <Segmented
+          legend={t("account.howRun")}
+          value={way}
+          choices={ways.map((w) => ({ value: w, label: t(`account.ways.${w}`) }))}
+          onChange={choose}
+        />
+      </div>
       <p className="mt-3 flex flex-wrap items-center gap-2 text-base">
         {way === "docker" ? (
           <>

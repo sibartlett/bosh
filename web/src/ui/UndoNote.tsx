@@ -4,6 +4,7 @@
 // it is heard by screen readers when something is.
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { cx } from "./cx";
 
 /** What's said, and how to take it back. */
 export interface Note {
@@ -23,7 +24,7 @@ export function UndoNote(props: {
   const { t } = useTranslation("ui");
   const { note } = props;
   return (
-    <p className={props.className} role="status">
+    <p className={cx("status-line", props.className)} role="status">
       {note?.text}
       {note?.undo && (
         <button type="button" className={props.undoClassName ?? "link-button"} onClick={note.undo}>

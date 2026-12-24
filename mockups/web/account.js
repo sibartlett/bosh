@@ -253,6 +253,30 @@
   }
   // A little page in the theme: the sidebar, a title, two lines, a button and where you are.
   const swatchPage = `<span class="lk-rail"><i></i><i class="on"></i><i></i></span><span class="lk-body"><i class="lk-title"></i><i class="lk-text"></i><i class="lk-text short"></i><span class="lk-row"><i class="lk-btn"></i><i class="lk-chip"></i></span></span>`;
+  // As the client's (web/src/account/AppearancePart.tsx).
+  /** Before its full stop, a word that's cut short, not a sentence's last: "Dr", "Mrs", "J", "U.S", "vs", or German's "3". */
+  const CUT_SHORT =
+    /(?:^|[^\p{L}\p{N}])(?:\p{Lu}|Mrs?|Ms|Drs?|Dra|St|Lt|Sgt|Cpl|Maj|Col|Gen|Adm|Capt|Cmdr|Insp|Supt|Brig|Gov|Sen|Rep|Rev|Prof|Hr|Fr|Sra?|Srta|Jr|Mt|Bros|No|Sept|vs|\p{N}{1,2}|[^\s.]+\.\S*)$/u;
+  /** After a stop, what doesn't start a sentence: a small letter, past any number. Georgian has no other kind. */
+  const GOES_ON = /^[\s\p{N}\p{P}]*(?!\p{Script=Georgian})\p{Ll}/u;
+
+  /**
+   * A summary's first sentence. Our own rule in every browser: older TVs have no
+   * `Intl.Segmenter`, and the others' ends one at "Dr." too. Unsure, it reads on:
+   * three lines show at most.
+   */
+  function firstSentence(summary) {
+    const [text] = summary.trim().split("\n", 1);
+    const stops = /([.!?…؟۔।]+)(?:["'“”‘’»)\]]|\s»)*(?=\s)|[。！？]+[」』”’）]*/gu;
+    for (let stop = stops.exec(text); stop; stop = stops.exec(text)) {
+      const [whole, mark] = stop;
+      const after = text.slice(stop.index + whole.length);
+      if (mark && GOES_ON.test(after)) continue;
+      if (mark === "." && CUT_SHORT.test(text.slice(0, stop.index))) continue;
+      return text.slice(0, stop.index + whole.length);
+    }
+    return text;
+  }
   function appearance(p) {
     // A name this client doesn't know is drawn, named and checked as Bosh's.
     const stored = window.boshTheme.look(mock.profile.id),
@@ -303,7 +327,7 @@
             <div class="look-prev-body">
               <p class="look-prev-title">${esc(f[1])}</p>
               <p class="look-prev-meta">${esc(meta)}</p>
-              <p class="look-prev-text">${esc((f[4] || "").split(/(?<=\.)\s/)[0])}</p>
+              <p class="look-prev-text">${esc(firstSentence(f[4] || ""))}</p>
               <span class="look-prev-actions"><span class="look-prev-btn primary"><svg class="adm-icon" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>Resume</span><span class="look-prev-btn">My List</span></span>
               ${credit.director ? `<span class="look-prev-link">${esc(credit.director)}</span>` : ""}
             </div>

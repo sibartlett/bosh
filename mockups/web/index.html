@@ -989,6 +989,22 @@
     .section-links a:hover {
       background: var(--color-sunken);
     }
+    @media (pointer: coarse) {
+      /* Extend the tabs into the strip's padding without moving the labels. */
+      .section-links a {
+        position: relative;
+      }
+      .section-links a::before {
+        position: absolute;
+        inset: -4px 0;
+        content: "";
+      }
+      /* A link in a note keeps its line and grows around it. */
+      :where(html:not(.tv) main p > a:not(.btn)) {
+        padding-block: calc((44px - 1em) / 2);
+        margin-block: calc((1em - 44px) / 2);
+      }
+    }
     .jump-bar {
       display: flex;
       gap: 2px;
@@ -3091,17 +3107,6 @@
     .library-sections a {
       flex: none;
       white-space: nowrap;
-    }
-    @media (pointer: coarse) {
-      /* Extend the 40px tabs into the strip's padding without moving the labels. */
-      .library-sections a {
-        position: relative;
-      }
-      .library-sections a::before {
-        position: absolute;
-        inset: -2px 0;
-        content: "";
-      }
     }
     @media (max-width: 680px) {
       .library-sections {

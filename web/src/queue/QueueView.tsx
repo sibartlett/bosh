@@ -331,13 +331,11 @@ export function QueueView(props: {
   const nothing = !entries.length && !sourceNext.length;
   return (
     <div ref={root} className="q-view">
-      {note && (
-        <UndoNote
-          className="q-note"
-          note={{ text: note.text, undo: note.undo && undo }}
-          undoClassName="q-link q-undo"
-        />
-      )}
+      <UndoNote
+        className="q-note"
+        note={note && { text: note.text, undo: note.undo && undo }}
+        undoClassName="q-link q-undo"
+      />
       <div className="q-body">
         {now && (
           <section className="q-section" aria-labelledby={`${id}-now`}>

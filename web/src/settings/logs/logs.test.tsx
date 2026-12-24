@@ -1,6 +1,6 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { forgetShellShown } from "../../shell/Shell";
 import { setTvMode, startTv, stopTv } from "../../shell/tv";
 import { at, me, serve, start, type Handler } from "../../testing";
@@ -320,4 +320,53 @@ test("on a small TV the newest line stays above the screen's foot until the line
     delete HTMLElement.prototype.scrollIntoView;
     vi.restoreAllMocks();
   }
+});
+
+test("a bar over the page takes its height from the lines' area, and the lines being read stay where they are (#491)", async () => {
+  let bar = 0;
+  const resized: (() => void)[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private changed: () => void) {}
+      observe(el: Element) {
+        if (el.matches("[data-tv=bar]")) resized.push(this.changed);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return this.matches("[role=status][data-tv=bar]") ? bar : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.matches(".lg-pane") ? new DOMRect(0, 200 + bar, 600, 500) : new DOMRect();
+  });
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(3000);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(500);
+  onTestFinished(() => void vi.restoreAllMocks());
+  vi.stubGlobal("innerHeight", 900);
+  const shown = (height: number) => {
+    bar = height;
+    act(() => resized.forEach((changed) => changed()));
+  };
+  signedIn();
+  start("/settings/logs");
+  const newest = await screen.findByRole("button", { name: /The stream stopped/ });
+  const lines = newest.closest<HTMLElement>(".lg-scroll")!;
+  const pane = newest.closest<HTMLElement>(".lg-pane")!;
+  expect(pane.style.height).toBe("676px");
+  shown(50);
+  expect(pane.style.height).toBe("626px");
+  // Following: on the newest still.
+  expect(lines.scrollTop).toBe(3000);
+  // Reading earlier lines, they keep their place on the screen.
+  await new Promise(requestAnimationFrame);
+  lines.scrollTop = 1000;
+  fireEvent.scroll(lines);
+  expect(await screen.findByText("Reading earlier lines")).toBeTruthy();
+  shown(0);
+  expect([pane.style.height, lines.scrollTop]).toEqual(["676px", 950]);
+  shown(50);
+  expect([pane.style.height, lines.scrollTop]).toEqual(["626px", 1000]);
 });

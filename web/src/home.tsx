@@ -29,7 +29,7 @@ import { NotHereCardView } from "./requests/NotHere";
 import { scanKinds } from "./scanKinds";
 import { HomeStatus } from "./homeStatus";
 import { useArrivals } from "./scanStatus";
-import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale, usePageTitle } from "./ui";
+import { buttonClass, EmptyState, Icon, matches, PHONE, Problem, Skeleton, Stale, usePageTitle } from "./ui";
 import { hideFromContinue, refreshWatchState } from "./watchState";
 import { ComingCard, EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
@@ -398,13 +398,24 @@ function ContinueRow({
     const preventScroll = window.scrollY !== pressedAt.current;
     const find = () =>
       focusNext ? shelf.current?.querySelector<HTMLElement>(`[data-work="${focusNext}"] :is(a, .resume-card)`) : null;
+    const goTo = (next: HTMLElement) => {
+      next.focus({ preventScroll });
+      // On a phone a card fills the row, which snaps to none while focus is
+      // in it: left where the last swipe ended, a sliver of the card before
+      // would show beside this one (#491).
+      if (!preventScroll && matches(PHONE))
+        next.closest(".resume-item")?.scrollIntoView({ block: "nearest", inline: "start", behavior: "instant" });
+    };
     const next = find();
-    if (next) return next.focus({ preventScroll });
+    if (next) return goTo(next);
     if (focusNext === "") return undoButton.current?.focus();
     // Home drawn again may be a moment behind the answer. Not undone by
     // `focusNext` going back to null, which is this effect's own doing.
     setTimeout(() => {
-      if (shelf.current) (find() ?? noteRef.current)?.focus({ preventScroll });
+      if (!shelf.current) return;
+      const late = find();
+      if (late) goTo(late);
+      else noteRef.current?.focus({ preventScroll });
     }, 0);
   }, [focusNext]);
   if (items.length === 0 && !noting(removed, readAt)) return null;

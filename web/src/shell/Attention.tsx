@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { failedQuery, whoAndWhen } from "../requests/data";
 import { proxiesInBarQuery } from "../settings/proxies";
 import { isOwner } from "../users/data";
+import { leaveThen } from "../collections/leaving";
 import { BAR_BUTTON } from "./barButton";
 
 /** What was last read, kept through a failed refresh; nothing once the server refuses it. */
@@ -227,7 +228,7 @@ export function Attention({ me }: { me: Me }) {
         aria-label={label}
         title={label}
         aria-expanded={phone || tv ? undefined : open}
-        onClick={() => (phone || tv ? void navigate("/notifications") : setOpen(!open))}
+        onClick={() => (phone || tv ? leaveThen(() => void navigate("/notifications")) : setOpen(!open))}
         className={BAR_BUTTON}
       >
         <Icon name="bell" className={tasks.length ? "size-6 fill-caution! text-caution" : "size-6"} />

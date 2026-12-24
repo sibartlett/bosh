@@ -22,11 +22,12 @@ import {
   awayQualities,
   BORN_SINCE,
   hasLabel,
-  sameLabel,
   clampTo,
+  countriesWithin,
   countryInWords,
   labelsQuery,
   limitsQuery,
+  listedRating,
   qualityRank,
   ratingChoice,
   ratedAt,
@@ -569,7 +570,11 @@ function AgePart(props: {
     if (next === "none") return set(null);
     if (next === "age") return set({ how: "age", age: base });
     if (next === "rating") {
-      const country = startingCountry(systems, limits.age?.how === "rating" ? limits.age.country : null, server);
+      const country = startingCountry(
+        countriesWithin(systems, topAge),
+        limits.age?.how === "rating" ? limits.age.country : null,
+        server,
+      );
       return rate(ratedAt(systems, country, base));
     }
     return set({ how: "birthday", ...birthdayFor(base, now) });
@@ -661,7 +666,10 @@ function RatingPick(props: {
   onChange: (value: RatingPicked) => void;
 }) {
   const { t } = useTranslation(["limits", "common"]);
-  const countries = [...props.systems].sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)));
+  const within = countriesWithin(props.systems, props.most);
+  // One a limit is already in stays, so the choice can say it.
+  const offered = props.systems.filter((s) => within.includes(s) || s.country === props.value.country);
+  const countries = offered.sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)));
   const system = props.systems.find((s) => s.country === props.value.country);
   const change = useRatingChange(props.systems, props.value, props.age, props.most ?? AGE_AT_MOST);
   return (
@@ -698,8 +706,7 @@ function RatingSelect(props: {
   const { t } = useTranslation(["limits", "common"]);
   const id = useId();
   const ratings = props.system?.ratings ?? [];
-  // The table's own spelling of it, as the server matches: in any case.
-  const current = ratings.find((r) => sameLabel(r.rating, props.value))?.rating;
+  const current = listedRating(props.system, props.value)?.rating;
   const known = current !== undefined;
   return (
     <>

@@ -38,10 +38,6 @@
   cursor: pointer;
   touch-action: manipulation;
 }
-.my-stars:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 1px;
-}
 /* 32px drawn in 44px targets; 40px in 56px on phones. */
 .star {
   --d: 32px;

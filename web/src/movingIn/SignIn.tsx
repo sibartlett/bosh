@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
-import { Button, cx, Field, Icon, Notice, Problem, Skeleton, Spinner } from "../ui";
+import { Badge, Button, cx, Field, Icon, Notice, Problem, Skeleton, Spinner } from "../ui";
 import { codeOf, serversQuery, signInEvery, signInQuery, type ServerInfo, type SignInState } from "./data";
 
 /** Plex's sign-in page, once asked for: opened again from here. */
@@ -282,9 +282,7 @@ export function ServerChoice(props: {
                 </small>
               )}
             </span>
-            <span className="inline-flex items-center rounded-full bg-tint-soft px-2 py-0.5 text-2xs font-bold text-primary-strong">
-              {t("server.yours")}
-            </span>
+            <Badge tone="tint-soft">{t("server.yours")}</Badge>
           </label>
         ))}
         {shared.map((s) => (
@@ -326,9 +324,7 @@ function SharedServer({ server }: { server: ServerInfo }) {
         <strong className="font-semibold">{server.name}</strong>
         <small className="text-sm text-muted">{t("server.sharedLine")}</small>
       </span>
-      <span className="inline-flex items-center rounded-full bg-well px-2 py-0.5 text-2xs font-bold text-ink-soft">
-        {t("server.shared")}
-      </span>
+      <Badge>{t("server.shared")}</Badge>
     </div>
   );
 }

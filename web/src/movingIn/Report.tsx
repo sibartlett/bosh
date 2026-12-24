@@ -346,7 +346,7 @@ function Libraries({ report }: { report: Report }) {
             <p className="mt-3">
               <button
                 type="button"
-                className="cursor-pointer text-sm font-semibold text-ink-soft underline hover:text-ink"
+                className="tap-line cursor-pointer text-sm font-semibold text-ink-soft underline hover:text-ink"
                 onClick={() => void copy()}
               >
                 {copied ? t("report.libs.copied") : t("report.libs.copy")}

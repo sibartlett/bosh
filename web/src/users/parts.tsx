@@ -85,18 +85,9 @@ export function RolePill({ role, always }: { role: Role; always?: boolean }) {
   const { t } = useTranslation("common");
   if (role === "member" && !always) return null;
   return (
-    <span
-      className={cx(
-        "inline-flex items-center rounded-full px-2 py-0.5 text-2xs leading-4 font-bold",
-        role === "owner"
-          ? "bg-tint text-primary-strong"
-          : role === "administrator"
-            ? "bg-tint-soft text-primary-strong"
-            : "bg-well text-ink-soft",
-      )}
-    >
+    <Badge tone={role === "owner" ? "tint" : role === "administrator" ? "tint-soft" : "state"}>
       {t(`roles.${role}`)}
-    </span>
+    </Badge>
   );
 }
 

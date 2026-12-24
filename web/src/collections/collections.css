@@ -187,9 +187,6 @@
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
 }
-.cl-note:empty {
-  display: none;
-}
 .more-menu .cl-danger,
 .more-menu .cl-danger > svg {
   color: var(--color-danger);
@@ -1054,6 +1051,10 @@
   outline: 3px solid var(--color-focus);
   outline-offset: -3px;
 }
+.pick-art {
+  width: 40px;
+  flex: none;
+}
 .pick-row > span:not(.cover):not(.pl-cover) {
   display: grid;
   min-width: 0;
@@ -1124,9 +1125,6 @@
   margin: 6px 10px 2px;
   font-size: var(--text-sm);
   color: var(--color-primary-strong);
-}
-.pick-said:empty {
-  display: none;
 }
 /* Opened from the player: on night, like its menus. */
 .pl-pick.on-night {
@@ -1331,9 +1329,6 @@
   padding: 0 10px;
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
-}
-.card-note:empty {
-  display: none;
 }
 .card-note .link-button {
   margin-left: 6px;
@@ -1980,17 +1975,6 @@
 .section-links.library-sections a {
   flex: none;
   white-space: nowrap;
-}
-@media (pointer: coarse) {
-  /* Extend the 40px tabs into the strip's padding without moving the labels. */
-  .library-sections a {
-    position: relative;
-  }
-  .library-sections a::before {
-    position: absolute;
-    inset: -2px 0;
-    content: "";
-  }
 }
 @media (max-width: 680px) {
   .library-sections {

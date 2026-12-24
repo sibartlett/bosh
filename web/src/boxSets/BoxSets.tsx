@@ -422,7 +422,7 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
               </Link>
             )}
           </div>
-          <p className="cl-note" role="status">
+          <p className="status-line cl-note" role="status">
             {note}
           </p>
         </div>

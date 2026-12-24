@@ -113,8 +113,12 @@
     const choice = e.target.closest("[data-switch]");
     if (choice) {
       const id = choice.dataset.switch;
-      if (asksPin(id)) pinView(sampleProfiles[id]);
-      else switchTo(id);
+      window.boshLeaveThen(() => {
+        if (!asksPin(id)) return switchTo(id);
+        // The question closed the menu.
+        if (!panel.matches(":popover-open")) panel.showPopover();
+        pinView(sampleProfiles[id]);
+      });
       return;
     }
     if (e.target.closest("[data-switch-back]")) {
