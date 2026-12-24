@@ -581,6 +581,25 @@ test("the row leaving with focus on what it says gives it to what the page has",
   expect(document.activeElement).not.toBe(document.body);
 });
 
+test("focus goes to Put back, not to another title's refusal, while Home can't be read", async () => {
+  const { server, user, remove, undo, refuse } = slowContinue("Heat", "Ronin");
+  const { client } = start();
+  await remove("Heat");
+  await remove("Ronin");
+  refuse("w1");
+  server.saves[0]!();
+  await screen.findByText("Not w1.");
+  server.saves[1]!();
+  await settled(client);
+  await user.click(undo());
+  await vi.waitFor(() => expect(server.saves).toHaveLength(3));
+  server.down = true;
+  server.saves[2]!();
+  const note = await screen.findByText("Put back.");
+  await vi.waitFor(() => expect(document.activeElement).toBe(note));
+  expect(screen.getByText("Not w1.")).toBeTruthy();
+});
+
 test("Undo pressed twice keeps its line, with focus, until the work is back", async () => {
   const { server, user, remove, undo } = slowContinue("Ronin");
   const { client } = start();

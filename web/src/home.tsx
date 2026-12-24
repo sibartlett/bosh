@@ -456,16 +456,17 @@ function ContinueRow({
     const next = find();
     if (next) return goTo(next);
     if (focusNext === "") return undoButton.current?.focus();
-    const toNote = () =>
-      [refusedRef.current, doneRef.current].find((line) => line?.textContent)?.focus({ preventScroll });
-    if (focusNext === NOTE) return toNote();
+    // The first of the lines that says something.
+    const toNote = (...lines: RefObject<HTMLElement | null>[]) =>
+      lines.find((line) => line.current?.textContent)?.current?.focus({ preventScroll });
+    if (focusNext === NOTE) return toNote(refusedRef, doneRef);
     // Home drawn again may be a moment behind the answer. Not undone by
     // `focusNext` going back to null, which is this effect's own doing.
     setTimeout(() => {
       if (!shelf.current) return;
       const late = find();
       if (late) goTo(late);
-      else toNote();
+      else toNote(doneRef, refusedRef);
     }, 0);
   }, [focusNext]);
   const { done, refused } = said;

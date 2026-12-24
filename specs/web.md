@@ -985,9 +985,9 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   title can't be taken off or put back, the reason is said in place of its own
   Undo, and under another title's, which stays. It goes once it's no longer so:
   the title is taken off again, or leaves or comes back to the row.
-- **When the carousel's last title leaves** with focus in it, focus goes to the
-  first card of the rows below, else to Continue Watching's, else to the page's
-  first control or its heading.
+- **When Continue Watching or the carousel leaves** with focus in it, focus goes
+  to the first card of the rows below, else to Continue Watching's, else to the
+  page's first control or its heading.
 - **Status** in one place above the rows. A move from Plex leads with
   its step and the first scan it waits on as its progress
   ([moving-in.md](moving-in.md#progress-and-the-report)). Otherwise
