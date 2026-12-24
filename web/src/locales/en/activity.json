@@ -494,7 +494,7 @@
       "whichMore": "And {{n}} more",
       "whichUnread": "Which couldn't be read.",
       "whichNone": "None are named.",
-      "itemFailed": "{{what}}: {{why}}",
+      "itemFailed": "{{what}}: {{why, lowercase}}",
       "itemTried": "{{what}}: tried again",
       "tryThemAgain": "Try them again",
       "tryThemAgainLabel": "Try the files that failed again: {{what}}",
