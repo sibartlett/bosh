@@ -318,6 +318,11 @@ async function guide({ page, focus, key, pad }) {
   if (await page.locator("html.tv").count()) await focus("a[aria-current]");
   else await key("ArrowDown", "a");
   await key("ArrowDown", "input");
+  // The box's own ring, and no second one round the input in it.
+  const rings = await page
+    .locator("input:focus")
+    .evaluate((input) => [input, input.parentElement].map((el) => getComputedStyle(el).outlineStyle));
+  assert.deepEqual(rings, ["none", "solid"]);
   await key("ArrowDown", ".lv-cell.is-now");
   const cell = page.locator(".lv-cell:focus");
   const id = await cell.getAttribute("data-key");
