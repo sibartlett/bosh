@@ -127,7 +127,9 @@ This releases 0.1.0. Run the commands from the repository's root.
 with `bun scripts/release.mjs prepare 0.1.0-beta.1`. The changelog stays as it
 is: a pre-release's notes are what's under Unreleased, so 0.1.0's own notes
 have everything since the version before it. A pre-release is never the
-repository's latest release, and moves only the image's `:beta` tag.
+repository's latest release, and of the image's shared tags moves only
+`:beta`. A final version moves `:beta` too when it's newer than every other
+version, so whoever follows `:beta` gets it.
 
 ## Fixing an older version
 
@@ -135,7 +137,9 @@ Once 0.2.0 is out, 0.1.5 still comes from `release/0.1`: bring the fix there
 with `git cherry-pick`, add its changelog line, run
 `bun scripts/pin-images.mjs` there and commit what it moved, then go on from
 [step 3](#making-a-release). It moves the image's `:0.1`, and leaves
-`:latest`, `:beta` and the repository's latest release on 0.2.0.
+`:latest`, `:beta` and the repository's latest release on 0.2.0. While 0.2.0
+has only betas, 0.1.5 is still the latest and moves `:latest` too, but
+`:beta` stays on 0.2.0's.
 
 ## When it fails
 

@@ -157,22 +157,23 @@ export function prepare(root, text, date) {
 
 /**
  * What a version is published as, given the versions there are. A pre-release
- * never moves `latest`, nor does a fix to an older version, and a version 0
- * has no tag for the whole of 0.x, where a minor version can change anything.
+ * never moves `latest`, nor does a fix to an older version. `beta` is the
+ * newest of all, so whoever follows it gets the final version after the last
+ * beta. A version 0 has no tag for the whole of 0.x, where a minor version can
+ * change anything.
  */
 export function publishedAs(version, released) {
   const newest = (others) => others.every((other) => compareVersions(other, version) < 0);
   const finals = released.filter((other) => !other.pre);
   const latest = !version.pre && newest(finals);
   const tags = [version.text];
-  if (version.pre) {
-    if (newest(released)) tags.push("beta");
-  } else {
+  if (!version.pre) {
     const major = finals.filter((other) => other.major === version.major);
     if (newest(major.filter((other) => other.minor === version.minor))) tags.push(`${version.major}.${version.minor}`);
     if (version.major > 0 && newest(major)) tags.push(String(version.major));
     if (latest) tags.push("latest");
   }
+  if (newest(released)) tags.push("beta");
   return { latest, tags };
 }
 

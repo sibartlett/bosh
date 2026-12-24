@@ -384,7 +384,7 @@ transcoder and the web app it embeds:
   `bun scripts/release.mjs set <version>` sets all three, and a test fails
   when they differ.
 - **Pre-releases**: `1.3.0-beta.1`, then `1.3.0-rc.1`, on a beta channel:
-  the Docker image's `:beta`.
+  the Docker image's `:beta`, which takes the final version too.
 - **Native apps** (phase 6) each have their own version and changelog, as
   Pley's do; only the server's says anything about compatibility.
 
@@ -407,7 +407,8 @@ transcoder and the web app it embeds:
 - **Docker images** for x86-64 and ARM64, tagged `:1.3.2`, `:1.3`, `:1`
   and `:latest`. A pre-release has its own tag and `:beta`. Each tag
   moves only to a newer version, so a fix to an older line leaves
-  `:latest` alone, and so does a pre-release. There is no `:0`: while it's
+  `:latest` alone, and so does a pre-release. A final version newer than
+  every other moves `:beta` too, so those who follow it don't miss it. There is no `:0`: while it's
   0.x, a minor version can change anything.
 - **Built** with the release profile, which leaves out the debug info but
   keeps the symbol table, so the files stay a fraction of the size: a

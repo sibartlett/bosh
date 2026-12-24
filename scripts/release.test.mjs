@@ -182,8 +182,11 @@ test("the changelog must say what is released, and leave nothing out", () => {
 
 test("only the newest final version is latest, and versions 0 have no tag for all of 0.x", () => {
   const as = (text, ...released) => publishedAs(parseVersion(text), versions(...released));
-  expect(as("0.1.0", "0.1.0-beta.1")).toEqual({ latest: true, tags: ["0.1.0", "0.1", "latest"] });
-  expect(as("1.3.2", "0.9.0", "1.3.1", "1.2.9")).toEqual({ latest: true, tags: ["1.3.2", "1.3", "1", "latest"] });
+  expect(as("0.1.0", "0.1.0-beta.1")).toEqual({ latest: true, tags: ["0.1.0", "0.1", "latest", "beta"] });
+  expect(as("1.3.2", "0.9.0", "1.3.1", "1.2.9")).toEqual({
+    latest: true,
+    tags: ["1.3.2", "1.3", "1", "latest", "beta"],
+  });
   // A pre-release of the next version doesn't hold them back.
   expect(as("1.3.2", "1.3.1", "1.4.0-beta.1")).toEqual({ latest: true, tags: ["1.3.2", "1.3", "1", "latest"] });
 });
@@ -193,6 +196,16 @@ test("a fix to an older version moves only its own tags", () => {
   expect(as("0.1.5", "0.1.4", "0.2.0")).toEqual({ latest: false, tags: ["0.1.5", "0.1"] });
   expect(as("1.2.9", "1.2.8", "1.3.0")).toEqual({ latest: false, tags: ["1.2.9", "1.2"] });
   expect(as("1.9.1", "1.9.0", "2.0.0")).toEqual({ latest: false, tags: ["1.9.1", "1.9", "1"] });
+});
+
+test("a final version moves beta when it's the newest of all", () => {
+  const moves = (text, ...released) => publishedAs(parseVersion(text), versions(...released)).tags.includes("beta");
+  expect(moves("0.2.0", "0.1.0", "0.2.0-beta.1", "0.2.0-rc.1")).toBe(true);
+  expect(moves("0.2.1", "0.2.0", "0.2.0-beta.1")).toBe(true);
+  // The latest there is, but older than the next version's beta.
+  expect(moves("0.1.5", "0.1.4", "0.2.0-beta.1")).toBe(false);
+  // Newer than the last beta, which 0.2.0 has moved the tag past.
+  expect(moves("0.1.5", "0.1.4", "0.1.0-beta.1", "0.2.0")).toBe(false);
 });
 
 test("a pre-release moves only beta, and only forward", () => {
