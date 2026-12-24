@@ -293,8 +293,6 @@ function Targets({ connections, libraries }: { connections: Connection[]; librar
       {changing && (
         <ChangeTarget
           library={changing}
-          target={targets[taking.indexOf(changing)]?.data}
-          loading={targets[taking.indexOf(changing)]?.isPending ?? false}
           choices={connections.filter((c) => c.integration === serviceFor(changing.kind))}
           onClose={() => setChanging(null)}
         />
@@ -320,27 +318,16 @@ function folderLabel(folder: { path: string; free_bytes?: number | null; accessi
   return `${folder.path} · ${t("settings:automation.free", { size: size(folder.free_bytes) })}`;
 }
 
-function ChangeTarget({
-  library,
-  target,
-  loading,
-  choices,
-  onClose,
-}: {
-  library: Library;
-  /** Where they go now; undefined while it loads, or when that failed. */
-  target: Target | undefined;
-  loading: boolean;
-  choices: Connection[];
-  onClose: () => void;
-}) {
+function ChangeTarget({ library, choices, onClose }: { library: Library; choices: Connection[]; onClose: () => void }) {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
   const say = useSay();
-  // Where they go now may load only once it's open: shown until another is chosen.
+  // Where they go now may load only once it's open: shown until another is
+  // chosen. Undefined while it loads, or when that failed.
+  const { data: target, isPending: loading } = useQuery(targetQuery(library.id));
   const from = { connection: target?.connection ?? "", root: target?.root_folder ?? "" };
-  const [chosen, setChosen] = useState<Partial<typeof from>>({});
-  const { connection, root } = { ...from, ...chosen };
+  const [chosen, setChosen] = useState<typeof from | null>(null);
+  const { connection, root } = chosen ?? from;
   // Choosing a connection sets its folder too, which the form's own controls don't tell of.
   const dirty = connection !== from.connection || root !== from.root;
   const folders = useQuery(choicesQuery(connection));
@@ -411,7 +398,7 @@ function ChangeTarget({
               <select
                 {...control}
                 value={root}
-                onChange={(event) => setChosen({ ...chosen, root: event.target.value })}
+                onChange={(event) => setChosen({ connection, root: event.target.value })}
               >
                 <option value="">
                   {t("automation.connectionsOwn", {

@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, me, serve, settled, start, type Route } from "../testing";
@@ -947,5 +947,43 @@ test("where requests go shows once it's known, and can be set to nowhere when it
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(sent.filter((s) => !s.route.startsWith("GET")).map((s) => s.route)).toEqual([
     "DELETE /api/v1/libraries/l1/import-target",
+  ]);
+});
+
+test("a dialog of where requests go keeps its library as a scan adds to it, and a folder chosen its connection", async () => {
+  let works = 1;
+  let connection = "c1";
+  const folders = { root_folders: [{ path: "/films", accessible: true }], quality_profiles: [] };
+  const sent = signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works }] } }),
+    "GET /api/v1/connections": () => ({
+      status: 200,
+      body: { items: [radarr("c1", "Radarr"), radarr("c2", "Radarr 4K")] },
+    }),
+    "GET /api/v1/libraries/l1/import-target": () => ({
+      status: 200,
+      body: { import_target: { connection, root_folder: null } },
+    }),
+    "GET /api/v1/connections/c1/fulfiller": () => ({ status: 200, body: folders }),
+    "GET /api/v1/connections/c2/fulfiller": () => ({ status: 200, body: folders }),
+    "PUT /api/v1/libraries/l1/import-target": () => ({ status: 200, body: { connection: "c1" } }),
+  });
+  const { client } = start("/settings/automation");
+  await screen.findAllByText("/movies");
+  await userEvent.click(screen.getByRole("button", { name: /Movies/ }));
+  const [to, folder] = screen.getAllByRole<HTMLSelectElement>("combobox");
+  expect(to!.value).toBe("c1");
+  works = 2;
+  await act(() => client.refetchQueries({ queryKey: ["libraries"] }));
+  expect(to!.value).toBe("c1");
+  expect(screen.getByRole("button", { name: "Save" }).getAttribute("aria-disabled")).toBe("true");
+  await within(folder!).findByRole("option", { name: "/films" });
+  await userEvent.selectOptions(folder!, "/films");
+  connection = "c2";
+  await act(() => client.refetchQueries({ queryKey: ["settings", "import-target"] }));
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(sent.filter((s) => s.route.startsWith("PUT")).map((s) => s.body)).toEqual([
+    { connection: "c1", root_folder: "/films" },
   ]);
 });
