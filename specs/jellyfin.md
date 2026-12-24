@@ -1108,7 +1108,8 @@ Jellyfin's Live TV API, over the server's one Live TV area
     large provider's groups that weren't chosen are hidden, and never
     sent.
   - It honors `StartIndex`, `Limit` and `TotalRecordCount`, and pages at
-    most 500 at a time. It also honors `IsFavorite`, and
+    most 500 at a time; `Limit=0` gives none and the total, for
+    `/LiveTv/Programs` and finished recordings too. It also honors `IsFavorite`, and
     `EnableFavoriteSorting` (favorites first).
   - `IsSports`, `IsNews`, `IsKids` and `IsMovie` are read from the
     channel's group: its kind from the provider's name ("UK| Sport" is

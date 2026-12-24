@@ -1145,8 +1145,9 @@ impl Asked<'_> {
         self.number("StartIndex").and_then(|n| u32::try_from(n).ok()).unwrap_or(0)
     }
 
-    pub(crate) fn limit(&self, at_most: u32) -> u32 {
-        self.number("Limit").and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).unwrap_or(at_most).min(at_most)
+    /// The `Limit` asked for: `0` gives none and the total.
+    pub(crate) fn limit(&self, unsaid: u32, at_most: u32) -> u32 {
+        self.number("Limit").and_then(|n| u32::try_from(n).ok()).unwrap_or(unsaid).min(at_most)
     }
 }
 
@@ -1187,7 +1188,7 @@ async fn channels(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
         favorites_first: asked.flag("EnableFavoriteSorting") == Some(true),
         kinds: kinds(&asked),
         offset,
-        limit: asked.limit(live::APP_CHANNELS_AT_MOST),
+        limit: asked.limit(live::APP_CHANNELS_AT_MOST, live::APP_CHANNELS_AT_MOST),
         ..AppChannelQuery::default()
     };
     let with_now = asked.flag("AddCurrentProgram") != Some(false);
@@ -1508,7 +1509,7 @@ async fn programs_of(jellyfin: &Jellyfin, caller: &Caller, asked: &Asked<'_>) ->
     let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(caller)) else { return empty() };
     // A series timer's programs: those it records.
     if let Some(rule) = asked.str("SeriesTimerId") {
-        let limit = asked.limit(live::APP_PROGRAMS_AT_MOST);
+        let limit = asked.limit(live::APP_PROGRAMS_AT_MOST, live::APP_PROGRAMS_AT_MOST);
         return crate::recordings::programs_of_rule(jellyfin, caller, &rule, offset, limit).await;
     }
     // A library series' programs aren't matched here.
@@ -1527,7 +1528,7 @@ async fn programs_of(jellyfin: &Jellyfin, caller: &Caller, asked: &Asked<'_>) ->
         by_channel: false,
         uncounted: asked.flag("EnableTotalRecordCount") == Some(false),
         offset,
-        limit: asked.limit(live::APP_PROGRAMS_AT_MOST),
+        limit: asked.limit(live::APP_PROGRAMS_AT_MOST, live::APP_PROGRAMS_AT_MOST),
         ..ProgramQuery::default()
     };
     answer_programs(jellyfin, caller, tuning, &seeing, &query).await.map(Json)
@@ -1588,12 +1589,11 @@ async fn recommended(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> 
         by_channel: airing == Some(true),
         uncounted: asked.flag("EnableTotalRecordCount") == Some(false),
         offset: asked.offset(),
-        limit: asked
-            .number("Limit")
-            .and_then(|n| u32::try_from(n).ok())
-            .filter(|n| *n > 0)
-            .unwrap_or(RECOMMENDED)
-            .min(live::APP_CHANNELS_AT_MOST),
+        // For what's on now, Jellyfin reads a 0 as no limit said.
+        limit: match asked.limit(RECOMMENDED, live::APP_CHANNELS_AT_MOST) {
+            0 if airing == Some(true) => RECOMMENDED,
+            limit => limit,
+        },
         ..ProgramQuery::default()
     };
     answer_programs(&jellyfin, &caller, tuning, &seeing, &query).await.map(Json)
