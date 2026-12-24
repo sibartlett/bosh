@@ -1,6 +1,8 @@
 //! What each check found, as it's kept and shown
 //! ([remote.md](../../../specs/remote.md#the-check)).
 
+use std::net::IpAddr;
+
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -26,6 +28,12 @@ pub enum AwayOutcome {
     OtherServer,
     /// The phone was taken for a device at home.
     TakenForHome,
+    /// The phone came through a proxy Bosh doesn't trust, so it looks the
+    /// same at home as away: neither passed nor failed.
+    UntrustedProxy,
+    /// The phone came through a trusted proxy that gave no address for it,
+    /// so it can't be told either: neither passed nor failed.
+    ProxySilent,
 }
 
 impl AwayOutcome {
@@ -69,6 +77,53 @@ pub struct AwayReport {
     /// The addresses the name leads to, when they aren't the home's.
     #[serde(default)]
     pub leads_to: Vec<String>,
+    /// The proxy the phone came through, when that's what stopped the check.
+    #[serde(default)]
+    pub proxy: Option<String>,
+    /// Whether Bosh could tell where the phone was: a pass kept from before
+    /// it asked (false) may be of a phone at home, behind a proxy.
+    #[serde(default)]
+    pub placed: bool,
+    /// On a pass from before, that a trusted proxy has since been seen at
+    /// Bosh's address giving no address for who it passes on: the phone
+    /// may have come through it.
+    #[serde(default)]
+    pub doubted: bool,
+    /// On a pass from before, the proxies Bosh didn't trust that have put
+    /// it in doubt since: trusting any of them drops it.
+    #[serde(default)]
+    pub doubts: Vec<String>,
+}
+
+impl AwayReport {
+    /// A result found now, with nothing measured.
+    pub(crate) fn new(outcome: AwayOutcome, by: FoundBy, at: i64, name: String) -> Self {
+        Self {
+            outcome,
+            by,
+            at,
+            name,
+            round_trip_ms: None,
+            mbps: None,
+            signed: None,
+            seen: None,
+            leads_to: Vec::new(),
+            proxy: None,
+            placed: true,
+            doubted: false,
+            doubts: Vec::new(),
+        }
+    }
+
+    /// The proxy it names.
+    pub fn through(&self) -> Option<IpAddr> {
+        self.proxy.as_deref()?.parse().ok()
+    }
+
+    /// Whether it's a pass from before Bosh asked where its phone was.
+    pub fn unplaced_pass(&self) -> bool {
+        self.outcome.passed() && !self.placed
+    }
 }
 
 /// How the check from home ended.
@@ -83,6 +138,9 @@ pub enum HomeOutcome {
     LongWay,
     /// It came through a proxy Bosh doesn't trust.
     Proxy,
+    /// It came through a trusted proxy that gave no address for it: Bosh
+    /// can't tell whether it was at home. Neither passed nor failed.
+    ProxySilent,
     /// It couldn't open the name.
     Unreachable,
     /// It came from a private network that isn't the home's, which counts as away.
@@ -92,6 +150,13 @@ pub enum HomeOutcome {
 impl HomeOutcome {
     pub fn passed(self) -> bool {
         matches!(self, Self::Passed | Self::Tailscale)
+    }
+}
+
+impl HomeReport {
+    /// The proxy it names.
+    pub fn through(&self) -> Option<IpAddr> {
+        self.proxy.as_deref()?.parse().ok()
     }
 }
 
@@ -116,7 +181,8 @@ pub struct HomeReport {
     pub from: Option<String>,
     /// The named proxy it came through.
     pub via: Option<String>,
-    /// The proxy Bosh doesn't trust that it came through.
+    /// The proxy that hid it: one Bosh doesn't trust, or a trusted one that
+    /// gave no address.
     pub proxy: Option<String>,
     /// Devices that came the long way this week, the latest first.
     #[serde(default)]

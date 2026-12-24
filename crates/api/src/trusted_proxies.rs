@@ -50,6 +50,17 @@ pub(crate) struct ProxyAddress {
     place: ProxyPlace,
 }
 
+/// A proxy to trust, once the owner knows it's theirs.
+#[derive(Serialize, ToSchema, Debug, PartialEq, Eq)]
+pub(crate) struct SuggestedProxy {
+    #[serde(flatten)]
+    at: ProxyAddress,
+    /// Bosh runs in a container and this is its own default gateway, or
+    /// Docker Desktop's (or Podman's) address, which other connections come from too:
+    /// not to be trusted with one press.
+    gateway: bool,
+}
+
 /// Who confirmed trusting one on the internet.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ProxyConfirmed {
@@ -99,9 +110,10 @@ pub(crate) struct TrustedProxies {
     /// The owner's name, who changes the list.
     owner: Option<String>,
     proxies: Vec<TrustedProxy>,
-    /// A nearby address that sent forwarded headers in the last day while
-    /// not on the list: a proxy, most likely, to trust.
-    suggested: Option<ProxyAddress>,
+    /// An address that sent forwarded headers in the last day while not on
+    /// the list: a proxy, most likely, to trust. The one a phone checking
+    /// from away came through first, else a nearby one.
+    suggested: Option<SuggestedProxy>,
     /// How this request reached the server.
     you: Option<ProxiedRequest>,
 }
@@ -183,24 +195,59 @@ fn place_of_network(network: &Network, home: &[Network]) -> ProxyPlace {
     }
 }
 
-fn address(ip: IpAddr, home: &[Network]) -> ProxyAddress {
-    ProxyAddress { address: ip.to_string(), place: place_of_network(&Network::one(ip), home) }
+/// Where `ip` is, by the same rule.
+fn place_of(ip: IpAddr, home: &[Network]) -> ProxyPlace {
+    place_of_network(&Network::one(ip), home)
 }
 
-/// The proxy to suggest: the one this request came through, when it's
+fn address(ip: IpAddr, home: &[Network]) -> ProxyAddress {
+    ProxyAddress { address: ip.to_string(), place: place_of(ip, home) }
+}
+
+/// The proxy to ask about, here and beside the checks of Bosh's address, so
+/// that no two places name different ones. The one the last phone checking
+/// from away came through is first, wherever it is: that phone had the
+/// check's code. Next is the one this request came through, when it's
 /// nearby (or, for the `owner`, on the `home` networks, which may be
-/// public, as its global IPv6 prefix is), not named and sent forwarded headers (the owner's own
-/// proxy, surely); else the one noticed lately, which only a nearby one
-/// may be: a stranger sharing a hosting provider's /64 mustn't take it.
-fn suggested(proxies: &Proxies, client: &Client, home: &[Network], owner: bool) -> Option<IpAddr> {
-    let own = client
-        .address
-        .filter(|ip| {
-            client.forwarded_unnamed()
-                && (proxies::nearby(*ip) || (owner && home.iter().any(|network| network.contains(*ip))))
-        })
-        .filter(|ip| !proxies.trusted().contains(*ip));
-    own.or_else(|| proxies.noticed())
+/// public, as its global IPv6 prefix is) and not named but sent forwarded
+/// headers (the owner's own proxy, surely); else the one noticed lately,
+/// which only a nearby one may be: a stranger sharing a hosting provider's
+/// /64 mustn't take it.
+fn suggested(state: &AppState, proxies: &Proxies, client: &Client, home: &[Network], owner: bool) -> Option<IpAddr> {
+    let trusted = proxies.trusted();
+    let phones = state.away.get().and_then(away::Away::untrusted);
+    let own = client.address.filter(|ip| {
+        client.forwarded_unnamed()
+            && (proxies::nearby(*ip) || (owner && home.iter().any(|network| network.contains(*ip))))
+    });
+    phones.filter(|ip| !trusted.contains(*ip)).or(own.filter(|ip| !trusted.contains(*ip))).or_else(|| proxies.noticed())
+}
+
+/// The proxy to ask about, as [`suggested`] finds it, once the results of
+/// the checks of Bosh's address that what's trusted now ends are dropped.
+pub(crate) async fn to_trust(state: &AppState, client: &Client, owner: bool) -> Option<SuggestedProxy> {
+    let proxies = state.proxies.get()?;
+    let home = home_networks(&crate::places::home(state));
+    let ip = suggested(state, proxies, client, &home, owner);
+    settle(state, proxies, ip).await;
+    ip.map(|ip| to_ask(state, ip))
+}
+
+/// `ip` as a proxy to ask about: where it is, and whether it's Docker's gateway.
+pub(crate) fn to_ask(state: &AppState, ip: IpAddr) -> SuggestedProxy {
+    let home = crate::places::home(state);
+    SuggestedProxy { at: address(ip, &home_networks(&home)), gateway: home.gateways.contains(&ip) }
+}
+
+/// Drops the checks' results that the proxies trusted now end; `noticed`
+/// puts an old pass in doubt.
+async fn settle(state: &AppState, proxies: &Proxies, noticed: Option<IpAddr>) {
+    let trusted = proxies.trusted();
+    if let Some(away) = state.away.get()
+        && let Err(err) = away.settle(|ip| trusted.contains(ip), noticed).await
+    {
+        tracing::warn!("the checks of Bosh's address couldn't be brought up to date: {err}");
+    }
 }
 
 /// The list as `owner` (whether the one asking is the owner) sees it, for
@@ -247,7 +294,7 @@ async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client)
         changes: owner && set_by.is_none(),
         owner: owner_name,
         proxies: listed,
-        suggested: suggested(proxies, client, &home, owner).map(|ip| address(ip, &home)),
+        suggested: to_trust(state, client, owner).await,
         you,
     })
     .into_response()
@@ -311,6 +358,14 @@ pub(crate) async fn add_proxies(
     match proxies.add(&body.add, &home, internet, state.context.now_ms()).await {
         Ok(added) => {
             changed(&viewer, &client, "added", &added, &proxies);
+            // Only here, where the owner trusted it: the phone that came
+            // through it gets its check's time again.
+            if let Some(away) = state.away.get() {
+                away.proxy_trusted(|ip| added.iter().any(|network| network.contains(ip)));
+                if let Err(err) = away.forget_old_pass().await {
+                    tracing::warn!("an earlier check from away can't be forgotten: {err}");
+                }
+            }
             // Seen again as the list now names proxies.
             let client = proxies.client_again(client.peer(), &headers);
             view(&state, &proxies, true, &client).await

@@ -22,6 +22,7 @@ use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, admin_watching, invalid};
 use crate::places::PlaceView;
 use crate::set_by::SetBy;
+use crate::trusted_proxies::SuggestedProxy;
 use crate::{AppState, Viewer};
 
 /// How long looking a name up may take.
@@ -73,6 +74,9 @@ pub(crate) enum BrowserAt {
     Tailscale,
     /// Away: the check from home can't run from here.
     Away,
+    /// Behind a trusted proxy that gave no address for it, at home or away:
+    /// the check runs, and says so.
+    Hidden,
 }
 
 /// This browser, as the server sees the request.
@@ -92,6 +96,10 @@ pub(crate) struct AwayCheckView {
     report: away::AwayReport,
     /// What its speed is enough for.
     enough_for: Option<away::EnoughFor>,
+    /// A pass from before Bosh asked where a phone is, while there's a
+    /// proxy it may have come through (`untrusted`), or once a trusted one
+    /// gave no address (`doubted`): it proves nothing.
+    in_doubt: bool,
 }
 
 /// The check from away open now.
@@ -133,11 +141,24 @@ pub(crate) struct AddressView {
     open: Option<OpenCheckView>,
     /// The home's public address, as the check from home found it.
     home_address: Option<String>,
+    /// A proxy Bosh doesn't trust that phones or browsers seem to come
+    /// through, the one Reverse proxies suggests: the checks can't tell
+    /// where they are until it's trusted.
+    untrusted: Option<SuggestedProxy>,
+    /// The proxy the last check from away names: one Bosh doesn't trust, or
+    /// for `proxy_silent` a trusted one that gave no address.
+    away_proxy: Option<SuggestedProxy>,
+    /// The proxy that hid the browser from the last check from home, when
+    /// that's what it found: one Bosh doesn't trust, or for `proxy_silent`
+    /// a trusted one that gave no address.
+    home_proxy: Option<SuggestedProxy>,
     /// This browser, as the server sees it.
     browser: BrowserView,
 }
 
 async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Response {
+    // First, as it drops the results that what's trusted now ends.
+    let untrusted = crate::trusted_proxies::to_trust(state, client, owner).await;
     let found = away.view();
     let tailscale_name = async {
         let local = state.tailscale.get()?;
@@ -161,6 +182,9 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
     };
     let browser = browser(state, client);
     let set_by = away.configured().then_some(SetBy::Environment);
+    let named = |ip: Option<IpAddr>| ip.map(|ip| crate::trusted_proxies::to_ask(state, ip));
+    let away_proxy = named(found.away.as_ref().and_then(away::AwayReport::through));
+    let home_proxy = named(found.home.as_ref().and_then(away::HomeReport::through));
     Json(AddressView {
         daily: found.daily,
         way: found.address.way,
@@ -171,11 +195,18 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
         changes: owner && set_by.is_none(),
         owner: owner_name,
         tailscale_name,
-        away: found.away.map(|report| AwayCheckView { enough_for: report.mbps.map(away::enough_for), report }),
+        away: found.away.map(|report| AwayCheckView {
+            enough_for: report.mbps.map(away::enough_for),
+            in_doubt: report.unplaced_pass() && (report.doubted || untrusted.is_some()),
+            report,
+        }),
         // The devices that came the long way since, too, not only those at the check.
         home: found.home.map(|home| away::HomeReport { long_way: away.long_way_with(&home.long_way), ..home }),
         open,
         home_address: found.home_public.last().map(ToString::to_string),
+        untrusted,
+        away_proxy,
+        home_proxy,
         browser,
     })
     .into_response()
@@ -187,6 +218,8 @@ fn browser(state: &AppState, client: &Client) -> BrowserView {
     // A nearby proxy must still be able to run the diagnostic that offers to trust it.
     let at = if client.path_home == Some(true) {
         BrowserAt::Home
+    } else if client.gave_none().is_some() {
+        return BrowserView { at: BrowserAt::Hidden, address: None, place: None };
     } else if addresses::tailscale(ip) {
         BrowserAt::Tailscale
     } else if places::network::at_home(ip, &home) {
@@ -548,7 +581,7 @@ pub(crate) async fn start_home_check(State(state): State<AppState>, headers: Hea
         return ApiError::new(ErrorCode::Conflict, "address.notAtHome").into_response();
     }
     let Some(name) = away.address().name else { return away_error(AwayError::NotSet) };
-    match away.start_home() {
+    match away.start_home(client.gave_none()) {
         Ok(nonce) => {
             let url = format!("https://{name}/.well-known/away-check?nonce={nonce}");
             Json(HomeCheckStarted { nonce, url }).into_response()
@@ -616,7 +649,7 @@ pub(crate) fn arrival(state: &AppState, client: &Client) -> Arrival {
         _ => ArrivalNetwork::Private,
     };
     let learnable = client.address.is_some_and(|ip| ip != proxies::UNKNOWN_CLIENT) && !forwarded_unnamed;
-    Arrival { client: client.address, via: client.via, untrusted, network, learnable }
+    Arrival { client: client.address, via: client.via, untrusted, silent: client.gave_none(), network, learnable }
 }
 
 /// The host a request asked for: a named proxy's word for it, else its own.
@@ -627,7 +660,17 @@ pub(crate) fn host_asked(client: &Client, headers: &HeaderMap) -> Option<String>
 /// Notes a device that reached Bosh's address from one of the home's
 /// public addresses: it came the long way (remote.md#from-home). A
 /// Jellyfin app by the device it names, a browser as History names it.
-pub(crate) async fn note_long_way(State(state): State<AppState>, request: Request, next: Next) -> Response {
+/// And sets an earlier pass from away aside once a trusted proxy there
+/// gives no address (remote.md#through-a-trusted-proxy-that-sends-no-address).
+pub(crate) async fn note_arrivals(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    if let Some(away) = state.away.get()
+        && let Some(client) = request.extensions().get::<Client>().filter(|client| client.gave_none().is_some())
+        && away.old_pass_stands()
+        && host_asked(client, request.headers()).is_some_and(|host| away.address().is(&host))
+        && let Err(err) = away.doubt_old_pass().await
+    {
+        tracing::warn!("an earlier check from away can't be set aside: {err}");
+    }
     if let Some(away) = state.away.get()
         // The check from home's own request is its report, not a device's.
         && request.uri().path() != "/.well-known/away-check"

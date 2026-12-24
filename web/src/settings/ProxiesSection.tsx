@@ -14,27 +14,13 @@ import { andList, count, date } from "../format";
 import { t as translate } from "../i18n";
 import type { components } from "../schema";
 import { AskFirst, Button, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import type { SuggestedProxy } from "./address/data";
 import { aboutFields, asError, fieldError, LockedLine, Section, useSay } from "./common";
 import { mono, SetByEnvironment } from "./setBy";
+import { AboutTrusting, AddWhereSet, placeIn, SOURCE, VARIABLE } from "./TrustNotice";
 
 type Proxies = components["schemas"]["TrustedProxies"];
 type Proxy = components["schemas"]["TrustedProxy"];
-export type ProxiesSetBy = NonNullable<Proxies["set_by"]>;
-type Place = components["schemas"]["ProxyPlace"];
-type Address = components["schemas"]["ProxyAddress"];
-
-/** The config file's key and name, and the environment variable and flag: the same in every language. */
-const KEY = "trusted_proxies";
-const FILE = "bosh.toml";
-const VARIABLE = "BOSH_TRUSTED_PROXIES";
-const FLAG = "--trusted-proxies";
-
-/** What names each place the list can be set, for the lines that point there. */
-const SOURCE = {
-  file: { file: mono(FILE), key: mono(KEY) },
-  environment: { key: mono(VARIABLE) },
-  flag: { key: mono(FLAG) },
-};
 
 /** How long ago a time was, in a few words: "just now", "3 minutes ago", "on Dec 9". */
 function ago(at: number, now = Date.now()): string {
@@ -55,8 +41,6 @@ function what(proxy: Proxy): string {
     ? translate("settings:network.proxies.millions", { place, shown: count(Math.round(addresses / 1_000_000)) })
     : translate("settings:network.proxies.addresses", { place, count: addresses, shown: count(addresses) });
 }
-
-const placeIn = (place: Place) => translate(`settings:network.proxies.placeIn.${place}`);
 
 /** The networks on the internet a refusal named, from its details. */
 function onTheInternet(error: unknown): string[] | null {
@@ -325,44 +309,18 @@ function You({ you }: { you: NonNullable<Proxies["you"]> }) {
   );
 }
 
-/** Where to add a proxy to trust, when the list is set outside Settings. */
-export function AddWhereSet({ setBy }: { setBy: ProxiesSetBy }) {
-  const { t } = useTranslation("settings");
-  return {
-    file: <Trans t={t} i18nKey="network.proxies.addToFile" components={SOURCE.file} />,
-    environment: <Trans t={t} i18nKey="network.proxies.addToEnvironment" components={SOURCE.environment} />,
-    flag: <Trans t={t} i18nKey="network.proxies.addToFlag" components={SOURCE.flag} />,
-  }[setBy];
-}
-
 function Suggestion(props: {
   proxies: Proxies;
-  suggested: Address;
+  suggested: SuggestedProxy;
   busy: boolean;
   onTrust: (address: string) => void;
 }) {
   const { t } = useTranslation("settings");
   const { proxies, suggested } = props;
-  let more: ReactNode;
-  let action: ReactNode = null;
-  if (proxies.set_by) {
-    more = <AddWhereSet setBy={proxies.set_by} />;
-  } else if (!proxies.changes) {
-    more = proxies.owner
-      ? t("network.proxies.ownerTrusts", { owner: proxies.owner })
-      : t("network.proxies.theOwnerTrusts");
-  } else {
-    more = t("network.proxies.trustIt");
-    action = (
-      <Button
-        kind="secondary"
-        busy={props.busy && t("network.proxies.adding")}
-        onClick={() => props.onTrust(suggested.address)}
-      >
-        {t("network.proxies.trust", { address: suggested.address })}
-      </Button>
-    );
-  }
+  // Another administrator can't answer for the owner, so isn't told what to weigh.
+  const theirs = !proxies.set_by && !proxies.changes;
+  // Other connections can come from Docker's gateway too, so it isn't trusted with one press.
+  const press = proxies.changes && !suggested.gateway;
   return (
     <Notice
       tone="question"
@@ -376,9 +334,32 @@ function Suggestion(props: {
           components={{ address: mono(suggested.address) }}
         />
       }
-      action={action}
+      action={
+        press && (
+          <Button
+            kind="secondary"
+            busy={props.busy && t("network.proxies.adding")}
+            onClick={() => props.onTrust(suggested.address)}
+          >
+            {t("network.proxies.trust", { address: suggested.address })}
+          </Button>
+        )
+      }
     >
-      <p>{more}</p>
+      {theirs ? (
+        <p>
+          {proxies.owner
+            ? t("network.proxies.ownerTrusts", { owner: proxies.owner })
+            : t("network.proxies.theOwnerTrusts")}
+        </p>
+      ) : (
+        <AboutTrusting proxy={suggested} />
+      )}
+      {proxies.set_by && (
+        <p>
+          <AddWhereSet setBy={proxies.set_by} />
+        </p>
+      )}
     </Notice>
   );
 }

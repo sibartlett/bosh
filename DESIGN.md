@@ -5747,8 +5747,8 @@ reverse proxy) whose forwarded headers it believes
 putting a proxy in front of Bosh and seeing everyone as one address.
 `proxies.js` and `proxies.css`; the mock's **Reverse proxies** group picks
 the scene, and `?proxies=` opens each (`empty`, `list`, `adding`, `bad`,
-`catchall`, `wide`, `home`, `public`, `internet`, `suggest`, `file`,
-`filesuggest`, `env`, `flag`, `admin`).
+`catchall`, `wide`, `home`, `public`, `internet`, `suggest`, `docker`,
+`file`, `filesuggest`, `env`, `flag`, `admin`).
 
 **Settings → Network** opens with it, after the address's summary
 ([Bosh's address](#boshs-address)), as a section headed **Reverse
@@ -5811,7 +5811,13 @@ own address through the proxies listed here, and through no others."
   address not on the list (the server has noticed one in the last day),
   a notice on `tint-soft` with the proxy icon follows the
   list: **"Requests from 127.0.0.1 (this computer) look like they come
-  through a proxy."** Trust it? and one button, **Trust 127.0.0.1**. The
+  through a proxy."** What trusting it means follows, in the check's words
+  ([the notice](#checking-through-a-proxy-bosh-doesnt-trust)): "Trust it
+  only if you run a proxy there.", what Bosh then believes, and "Not sure,
+  or Bosh runs in Docker?" with the guide's link; for one on the internet
+  (a phone's check came through it), "Trust it only if it's a proxy you run,
+  or a service you've put in front of Bosh." Then one button, **Trust
+  127.0.0.1**. The
   owner's [Needs attention section](#needs-attention) lists it too
   ("Requests come through a proxy Bosh doesn't trust", "From 127.0.0.1,
   so everyone through it counts as away"), linking here. Until it's
@@ -5820,6 +5826,11 @@ own address through the proxies listed here, and through no others."
   through 127.0.0.1 (this computer), a proxy Bosh doesn't trust, so you
   count as away." Bosh's address's checks offer the same trust
   ([Bosh's address](#boshs-address)).
+- **Docker's gateway** (`docker`): when Bosh runs in a container and the
+  address is its own default gateway, or Docker Desktop's or Podman's,
+  other connections can arrive from it too, so one press doesn't trust it.
+  There's no button: the words end at the guide's link. The field still
+  takes it.
 - **Set by the server's configuration** (`bosh.toml`,
   `BOSH_TRUSTED_PROXIES` or `--trusted-proxies`): the rows without
   Remove, no field, and a `muted` line with a lock naming where it's set
@@ -5827,7 +5838,7 @@ own address through the proxies listed here, and through no others."
   BOSH_TRUSTED_PROXIES in the server's environment.", "Set by
   --trusted-proxies where Bosh is started."). The suggestion stays, and
   says where to add it ("To trust it, add it to trusted_proxies in
-  bosh.toml."); so does the item under Needs attention.
+  bosh.toml. Then restart Bosh."); so does the item under Needs attention.
 - **Another administrator** sees the list read-only, with "Only Simon,
   the owner, changes these." in the lock's place, and the suggestion
   without its button ("Simon, the owner, can trust it here."). The
@@ -5851,12 +5862,12 @@ home. Designed in SEC5. `address.js` and `address.css`, with
 `choose-proxy`, `choose-tailscale`, `saved`, `pass`, `away-waiting`,
 `away-running`, `away-noshow`, `away-dns`, `away-elsewhere`,
 `away-unreach`, `away-cert`, `away-other`, `away-slow`, `away-home`,
-`away-wifi`, `home-running`, `home-long`, `home-proxy`, `home-unreach`,
+`away-wifi`, `home-running`, `home-long`, `home-proxy`, `home-silent`, `home-unreach`,
 `home-away`, `funnel-long`, `lan`, `lan-proxy`, `admin`, `environment`,
 `environment-proxy`; and for [a proxy Bosh doesn't trust](#checking-through-a-proxy-bosh-doesnt-trust),
 `away-proxy-first`, `away-proxy-other`, `away-proxy`, `away-proxy-trusted`,
-`away-proxy-old`, `away-proxy-another`, `away-proxy-internet`,
-`away-proxy-admin`, `away-proxy-file`; and `away-proxy-silent` for
+`away-proxy-old`, `away-proxy-another`, `away-proxy-internet`, `away-proxy-docker`,
+`away-proxy-admin`, `away-proxy-file`; `away-proxy-silent` and `away-silent-old` for
 [a trusted proxy that doesn't say where the phone is](#a-trusted-proxy-that-doesnt-say-where-the-phone-is)).
 
 **On this network**: the server's own address at home
@@ -6020,12 +6031,12 @@ website's away-from-home guide. Three sections:
     confirm one, the pill says **Over Tailscale** (`late`) and the browser
     counts as away.
   - **Through a proxy Bosh doesn't trust**: that browser's request came
-    through 127.0.0.1, and Reverse proxies' suggestion in its place,
+    through 127.0.0.1, and the notice below,
     "Is 127.0.0.1 your proxy?", that until it's trusted everyone through
     it counts as away and shares one address, and **Trust 127.0.0.1**,
     which checks again. When the list is set outside Settings, it says
-    where to add it in the button's place, as Reverse proxies does. SEC5d
-    changes its words and asks once for both checks
+    where to add it in the button's place, as Reverse proxies does. Both
+    checks use the same notice, and ask once
     ([below](#checking-through-a-proxy-bosh-doesnt-trust)).
   - **The name doesn't work at home**: this browser couldn't open it, and
     the long way's fixes.
@@ -6053,7 +6064,7 @@ website's away-from-home guide. Three sections:
 
 #### Checking through a proxy Bosh doesn't trust
 
-Designed in SEC5d, not built. Through such a proxy a phone at home looks
+Designed in SEC5d. Through such a proxy a phone at home looks
 the same as one away, so the check from away can't pass
 ([remote.md](specs/remote.md#from-away)). Nothing is broken, so it's a
 caution: the pill says **Not checked** (`late`), and Network's summary
@@ -6095,6 +6106,10 @@ a `muted` line and a secondary button:
   "To trust it, add it in Reverse proxies. A service in front of Bosh has
   many addresses, so add them all." [Reverse proxies](#reverse-proxies)
   asks again there.
+- **Docker's gateway** (`away-proxy-docker`), when Bosh runs in a container
+  and the address is its own default gateway, or Docker Desktop's: other
+  connections can arrive from it too, so there's no button. "To trust it, add it in Reverse
+  proxies." follows the guide's link.
 - **Several proxies** (`away-proxy-another`): one at a time. The one the
   phone came through comes before this browser's own, and that before the
   one noticed lately.
@@ -6119,7 +6134,8 @@ its notice's place while both ask about the same proxy (`home-proxy`), so
 the page asks once. Trusting it there runs a failed check from home again
 too. Alone (`lan-proxy`), the check from home keeps the notice, with its
 own reason: everyone who comes through it counts as away, and shares one
-address for sign-in limits.
+address for sign-in limits. Where trusting it shows this browser is away,
+neither runs it: the part says so instead.
 
 **The phone's page** (`?scene=proxy`): "Bosh can't tell where this phone
 is", "It came through a proxy Bosh doesn't trust, so it looks the same at
@@ -6134,18 +6150,29 @@ Its fixes have no **Trust** button.
 
 #### A trusted proxy that doesn't say where the phone is
 
-Designed in SEC5d, not built. The proxy is on the list but sends no
+Designed in SEC5d. The proxy is on the list but sends no
 address for the phone, so again Bosh can't tell a phone at home from one
 away ([remote.md](specs/remote.md#through-a-trusted-proxy-that-sends-no-address)).
 In Settings (`away-proxy-silent`) it's a caution of the same form: the
 pill **Not checked**, one step with a caution mark, "Your proxy didn't say
 where the phone is", "Through 127.0.0.1 (this computer)", then "Set it to
-send `X-Forwarded-For`, then check again." (the header in mono), "A phone tried today at 9:14
+send the phone's address in `X-Forwarded-For`, then check again." (the
+header in mono), whether it sends none or one with no address in it, "A phone tried today at 9:14
 AM." and **Check again** (secondary). There's no trust notice, since it's
 trusted already. The code isn't used up. It's the same for every
 administrator, and wherever the list is set. It ends as
 [remote.md](specs/remote.md#through-a-trusted-proxy-that-sends-no-address)
 says.
+
+**An earlier pass** (`away-silent-old`) from before Bosh told these apart
+is set aside once such a proxy is seen: "Last passed Dec 12 at 9:14 AM, but
+that phone may have been at home.", the pill **Not checked**, and **Check
+from a phone**. Nothing is asked until a phone comes.
+
+**The check from home** (`home-silent`) says the same about this browser:
+"Your proxy didn't say where this browser is", "Set it to send this
+browser's address in `X-Forwarded-For`, then check again.", with the same
+pill and secondary button, never "This browser is away from home".
 
 The phone's page (`?scene=proxy-silent`) is the one above without its
 sentence about a proxy Bosh doesn't trust.

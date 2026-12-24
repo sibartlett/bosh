@@ -5,7 +5,17 @@
 // (web/src/ui).
 import { useMutation, type UseMutationOptions } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode,
+} from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
 import { cx, Field, Icon } from "../ui";
@@ -21,6 +31,9 @@ export function LockedLine({ children }: { children: ReactNode }) {
     </p>
   );
 }
+
+/** A link among words: underlined, so it doesn't go by its color alone. */
+export const TEXT_LINK = "font-semibold text-primary-strong underline underline-offset-3";
 
 /** The failure as an `Error`, for the shared `Problem` (the shared components' own). */
 export { asError } from "../ui";
@@ -76,14 +89,14 @@ export function useSaving<Answer, Sent>(
   return { ...mutation, saved: saved && !mutation.isPending };
 }
 
-/** "Saved", quietly, beside what saved; the live region reads it out. */
-export function SavedMark({ shown }: { shown: boolean }) {
+/** "Saved" (or other words), quietly, beside what saved; the live region reads it out. */
+export function SavedMark({ shown, children }: { shown: boolean; children?: ReactNode }) {
   const { t } = useTranslation(["common", "settings"]);
   if (!shown) return null;
   return (
     <span className="inline-flex items-center gap-1 text-sm text-primary-strong" aria-hidden="true">
       <Icon name="check" className="size-4" />
-      {t("settings:saved")}
+      {children ?? t("settings:saved")}
     </span>
   );
 }
@@ -144,12 +157,62 @@ export function AreaHead(props: {
   );
 }
 
+/**
+ * Keeps focus in a part whose controls come and go by themselves: when the
+ * one that had it is gone, its heading takes it, without scrolling. For
+ * `Section`'s `focus`.
+ */
+export function useHeadingFocus() {
+  const heading = useRef<HTMLHeadingElement>(null);
+  const last = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const lost = last.current && !last.current.isConnected;
+    if (lost && document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
+    if (lost) last.current = null;
+  });
+  return {
+    heading,
+    onFocus: (event: FocusEvent) => {
+      last.current = event.target;
+    },
+    onBlur: (event: FocusEvent) => {
+      // Moved to another control, or left for the page itself (a click on it) while still there: let go.
+      // Not for another window, nor a control taken away or disabled (looked at once that's done).
+      const el = event.target;
+      if (event.relatedTarget) last.current = null;
+      else
+        setTimeout(() => {
+          const left = document.hasFocus() && el.isConnected && !el.matches(":disabled");
+          if (left && document.activeElement !== el && last.current === el) last.current = null;
+        }, 0);
+    },
+  };
+}
+
 /** A part of an area: its heading, the "Saved" mark beside it, and what's in it. */
-export function Section(props: { title: string; saved?: boolean; badge?: ReactNode; children: ReactNode; id: string }) {
+export function Section(props: {
+  title: string;
+  saved?: boolean;
+  badge?: ReactNode;
+  children: ReactNode;
+  id: string;
+  /** From `useHeadingFocus`: its heading can take focus. */
+  focus?: ReturnType<typeof useHeadingFocus>;
+}) {
+  const { heading, ...kept } = props.focus ?? {};
   return (
-    <section aria-labelledby={props.id} className="flex max-w-[44rem] flex-col gap-4 border-t border-line pt-6">
+    <section
+      {...kept}
+      aria-labelledby={props.id}
+      className="flex max-w-[44rem] flex-col gap-4 border-t border-line pt-6"
+    >
       <div className="flex flex-wrap items-center gap-3">
-        <h2 id={props.id} className="scroll-mt-24 font-display text-subheading">
+        <h2
+          ref={heading}
+          id={props.id}
+          tabIndex={props.focus ? -1 : undefined}
+          className="scroll-mt-24 font-display text-subheading"
+        >
           {props.title}
         </h2>
         {props.badge}

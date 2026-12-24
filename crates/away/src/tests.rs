@@ -145,6 +145,59 @@ async fn a_phone_at_home_tries_again_and_one_taken_for_home_ends_the_check() {
 }
 
 #[tokio::test]
+async fn a_phone_a_proxy_hides_may_try_again_with_its_counts_kept() {
+    let (away, clock, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    // The home's own public address says nothing of a phone behind a proxy there.
+    let home = ip("203.0.113.7");
+    let nonce = away.start_home(None).unwrap();
+    let network = ArrivalNetwork::Public;
+    away.arrived(
+        &nonce,
+        Arrival { client: Some(home), via: None, untrusted: None, silent: None, network, learnable: true },
+    );
+    away.finish_home(&nonce, true).await.unwrap();
+    assert!(away.is_home_public(home));
+
+    let open = away.start_away(Lookup::Skipped, false).await.unwrap().open.unwrap();
+    let wrong = if open.code == "AAA-AAA" { "CCC-CCC" } else { "AAA-AAA" };
+    for _ in 1..WRONG_CODES_AT_MOST {
+        assert!(away.phone_start(wrong, home, PhoneAt::Untrusted(home)).await.is_err());
+    }
+    let told = away.phone_start(&open.id, home, PhoneAt::Untrusted(home)).await.unwrap();
+    assert_eq!(told, PhoneStarted::ThroughProxy { name: "bosh.example.com".into() });
+    assert_eq!(away.untrusted(), Some(home));
+    assert_eq!(away.view().open.unwrap().phase, Phase::ThroughProxy);
+    clock.advance(Duration::from_secs(300));
+    away.proxy_trusted(|ip| ip == home);
+    let again = away.view().open.unwrap();
+    assert_eq!((again.opened_at, again.until), (open.opened_at + 300_000, open.until + 300_000));
+    assert!(away.phone_start(wrong, home, PhoneAt::Away).await.is_err());
+    assert!(away.view().open.is_none(), "one wrong code more closes it, as before");
+
+    // One that ran out isn't opened again.
+    let open = away.start_away(Lookup::Skipped, false).await.unwrap().open.unwrap();
+    away.phone_start(&open.id, home, PhoneAt::Untrusted(home)).await.unwrap();
+    clock.advance(Duration::from_secs(600));
+    away.proxy_trusted(|_| true);
+    assert!(away.view().open.is_none());
+}
+
+#[tokio::test]
+async fn a_result_that_says_a_proxy_hid_the_phone_raises_no_alert() {
+    let (away, _, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    away.checked(&away.view(), Lookup::Found(vec![ip("203.0.113.7")])).await.unwrap();
+    let through = ip("127.0.0.1");
+    for at in [PhoneAt::Untrusted(through), PhoneAt::Silent(through)] {
+        let open = away.start_away(Lookup::Skipped, false).await.unwrap().open.unwrap();
+        away.phone_start(&open.id, through, at).await.unwrap();
+        assert!(!away.view().away.unwrap().outcome.passed());
+        assert_eq!(away.incident(), Some(None), "{at:?}");
+    }
+}
+
+#[tokio::test]
 async fn a_check_runs_out_and_guessed_codes_close_it() {
     let (away, clock, _dir) = away().await;
     away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
@@ -180,10 +233,16 @@ async fn the_name_is_looked_up_first() {
 async fn the_long_way_is_learned_from_the_check_from_home() {
     let (away, _, _dir) = away().await;
     away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
-    let nonce = away.start_home().unwrap();
+    let nonce = away.start_home(None).unwrap();
     let home = ip("203.0.113.7");
-    let arrival =
-        Arrival { client: Some(home), via: None, untrusted: None, network: ArrivalNetwork::Public, learnable: true };
+    let arrival = Arrival {
+        client: Some(home),
+        via: None,
+        untrusted: None,
+        silent: None,
+        network: ArrivalNetwork::Public,
+        learnable: true,
+    };
     away.arrived(&nonce, arrival);
     away.note_long_way("Living room TV".into());
     let report = away.finish_home(&nonce, true).await.unwrap();
@@ -216,10 +275,16 @@ async fn the_check_from_home_says_how_the_browser_came() {
         (Some((Some("192.168.1.20"), None, ArrivalNetwork::Home)), false, HomeOutcome::Unreachable),
         (None, true, HomeOutcome::Unreachable),
     ] {
-        let nonce = away.start_home().unwrap();
+        let nonce = away.start_home(None).unwrap();
         if let Some((client, untrusted, network)) = arrival {
-            let arrival =
-                Arrival { client: client.map(ip), via: None, untrusted: untrusted.map(ip), network, learnable: true };
+            let arrival = Arrival {
+                client: client.map(ip),
+                via: None,
+                untrusted: untrusted.map(ip),
+                silent: None,
+                network,
+                learnable: true,
+            };
             away.arrived(&nonce, arrival);
         }
         assert_eq!(away.finish_home(&nonce, reached).await.unwrap().outcome, outcome);
@@ -243,7 +308,7 @@ async fn home_https_has_no_check_from_away() {
     let (away, _, _dir) = away().await;
     away.set(Address { way: Way::HomeHttps, name: Some("bosh.example.com".into()) }, OWNER).await.unwrap();
     assert!(matches!(away.start_away(Lookup::Skipped, false).await, Err(AwayError::NotAway)));
-    assert!(away.start_home().is_ok());
+    assert!(away.start_home(None).is_ok());
 }
 
 #[tokio::test]
@@ -280,11 +345,18 @@ fn an_address_is_matched_as_asked_for() {
 async fn an_address_a_proxy_hides_is_not_learned() {
     let (away, _, _dir) = away().await;
     away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
-    let nonce = away.start_home().unwrap();
+    let nonce = away.start_home(None).unwrap();
     let edge = ip("198.51.100.9");
     away.arrived(
         &nonce,
-        Arrival { client: Some(edge), via: None, untrusted: None, network: ArrivalNetwork::Public, learnable: false },
+        Arrival {
+            client: Some(edge),
+            via: None,
+            untrusted: None,
+            silent: None,
+            network: ArrivalNetwork::Public,
+            learnable: false,
+        },
     );
     assert_eq!(away.finish_home(&nonce, true).await.unwrap().outcome, HomeOutcome::LongWay);
     assert!(!away.is_home_public(edge));
@@ -384,10 +456,10 @@ async fn failures_alert_after_a_day_and_recovery_shows_sooner() {
 async fn a_name_leading_elsewhere_is_a_caution_and_never_an_alert() {
     let (away, clock, _dir) = away().await;
     away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
-    let nonce = away.start_home().unwrap();
+    let nonce = away.start_home(None).unwrap();
     let client = Some(ip("203.0.113.7"));
     let network = ArrivalNetwork::Public;
-    away.arrived(&nonce, Arrival { client, via: None, untrusted: None, network, learnable: true });
+    away.arrived(&nonce, Arrival { client, via: None, untrusted: None, silent: None, network, learnable: true });
     away.finish_home(&nonce, true).await.unwrap();
     let elsewhere = || Lookup::Found(vec![ip("198.51.100.24")]);
     // A day of failures, then a name that's found: the alert is over.

@@ -3,7 +3,7 @@
 // front of Bosh, whose forwarded headers it believes. The owner edits it;
 // other administrators read it; the config file, when it sets the list, wins.
 // Loaded after places.js, whose Network page draws this section first.
-// ?proxies=empty|list|adding|bad|catchall|wide|home|public|internet|suggest|file|filesuggest|env|flag|admin picks the scene.
+// ?proxies=empty|list|adding|bad|catchall|wide|home|public|internet|suggest|docker|file|filesuggest|env|flag|admin picks the scene.
 (() => {
   const A = window.boshAdmin;
   const { svg } = A,
@@ -21,6 +21,7 @@
     ["public", "An internet address, asked again"],
     ["internet", "An internet address, trusted"],
     ["suggest", "The suggestion"],
+    ["docker", "The suggestion, Docker’s gateway"],
     ["file", "Set in bosh.toml"],
     ["filesuggest", "Set in bosh.toml, a proxy missing"],
     ["env", "Set by the environment"],
@@ -37,6 +38,8 @@
     ["::1", ""],
     ["172.18.0.0/16", "3 minutes ago"],
   ];
+  // A container's own default gateway: other connections can arrive from it as well as a proxy's.
+  const GATEWAY = "172.18.0.1";
   const typed = {
     adding: "192.168.1.2",
     bad: "caddy.local",
@@ -47,7 +50,7 @@
   };
   const RP = {
     scene,
-    list: ["empty", "suggest"].includes(scene)
+    list: ["empty", "suggest", "docker"].includes(scene)
       ? []
       : [
           ...SAMPLE.map((e) => [...e]),
@@ -57,11 +60,13 @@
     error: "",
     saved: false,
     // Forwarded requests seen from an address not on the list (in the last day, from nearby peers only).
-    seen: scene === "suggest" ? "127.0.0.1" : ["filesuggest", "admin"].includes(scene) ? "192.168.1.2" : "",
+    seen: { suggest: "127.0.0.1", docker: GATEWAY, filesuggest: "192.168.1.2", admin: "192.168.1.2" }[scene] || "",
     // This browser's own request: it reaches Bosh through the proxy at 127.0.0.1, which
     // forwards 192.168.1.20; the server believes that only while 127.0.0.1 is on the list.
     // With nothing on the list, the empty scene's browser comes directly.
-    you: scene === "empty" ? { peer: "192.168.1.20", forwarded: "" } : { peer: "127.0.0.1", forwarded: "192.168.1.20" },
+    you: ["empty", "docker"].includes(scene)
+      ? { peer: "192.168.1.20", forwarded: "" }
+      : { peer: "127.0.0.1", forwarded: "192.168.1.20" },
   };
   // The source that sets the list, when the server's configuration does.
   const SOURCES = {
@@ -216,12 +221,14 @@
     if (!ip) return "";
     const where = kind(ip).toLowerCase();
     const ask = `<strong>Requests from <span class="mono">${esc(ip)}</span> (${where}) look like they come through a proxy.</strong>`;
+    const notice = (more) => `<div class="notice rp-suggest">${svg("proxy")}<div><p>${ask}</p>${more}</div></div>`;
     // Another administrator is told who can act on it; the config file says where.
-    if (fromConfig())
-      return `<div class="notice rp-suggest">${svg("proxy")}<p>${ask} To trust it, add it to ${WHERE[RP.scene]}.</p></div>`;
-    if (!isOwner())
-      return `<div class="notice rp-suggest">${svg("proxy")}<p>${ask} Simon, the owner, can trust it here.</p></div>`;
-    return `<div class="notice rp-suggest">${svg("proxy")}<div><p>${ask} Trust it?</p><button type="button" class="btn secondary small" data-rp-trust>Trust ${esc(ip)}</button></div></div>`;
+    if (!fromConfig() && !isOwner()) return notice("<p>Simon, the owner, can trust it here.</p>");
+    const about = window.boshAddress.aboutTrusting(ip);
+    if (fromConfig()) return notice(`${about}<p>To trust it, add it to ${WHERE[RP.scene]}. Then restart Bosh.</p>`);
+    // Docker's gateway can stand for other connections too, so one press doesn't trust it.
+    if (ip === GATEWAY) return notice(about);
+    return notice(`${about}<button type="button" class="btn secondary small" data-rp-trust>Trust ${esc(ip)}</button>`);
   }
 
   function form() {
@@ -391,6 +398,7 @@
     yours,
     noticed,
     place: (addr) => kind(addr).toLowerCase(),
+    isGateway: (addr) => addr === GATEWAY,
     onInternet: (addr) => isPublic(parse(addr)),
     // Who can trust one: this person, or where the server's configuration sets the list.
     canEdit,

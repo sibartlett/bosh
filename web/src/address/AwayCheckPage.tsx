@@ -76,6 +76,8 @@ type Stage =
   | { kind: "done"; ms: number; signed: boolean | null; mbps: number; outcome: Outcome; enough: EnoughFor | null }
   | { kind: "home"; seen: string | null }
   | { kind: "wifi" }
+  // Bosh can't tell where the phone is: through a proxy it doesn't trust, or a silent one.
+  | { kind: "hidden"; silent: boolean; again: () => void }
   | { kind: "unknown" }
   | { kind: "elsewhere"; to: string }
   | { kind: "expired" }
@@ -88,12 +90,28 @@ export function AwayCheckPage() {
   const [fragment] = useState(fromFragment);
   const [stage, setStage] = useState<Stage>(fragment ? { kind: "starting" } : { kind: "code" });
   const started = useRef(false);
+  // Check again goes with what it was asked beside: the heading takes its focus.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (refocus.current) document.querySelector<HTMLElement>("main h1")?.focus();
+    if (stage.kind !== "starting" && stage.kind !== "running") refocus.current = false;
+  }, [stage.kind]);
   const run = async (check: string, key: string | null) => {
     setStage({ kind: "starting" });
     let id: string;
     try {
       const answer = await call(api.POST("/api/v1/away-check/start", { body: { check } }));
       if (answer.result === "at_home") return setStage({ kind: "wifi" });
+      // The check isn't used up, so it's tried again here with the same id or code.
+      if (answer.result === "through_proxy" || answer.result === "proxy_silent")
+        return setStage({
+          kind: "hidden",
+          silent: answer.result === "proxy_silent",
+          again: () => {
+            refocus.current = true;
+            void run(check, key);
+          },
+        });
       if (answer.result === "taken_for_home") return setStage({ kind: "home", seen: answer.seen ?? null });
       id = answer.id ?? "";
     } catch (error) {
@@ -292,6 +310,21 @@ function Body({ stage, name, onCode }: { stage: Stage; name: string; onCode: (co
           </Result>
         </>
       );
+    case "hidden":
+      return (
+        <>
+          <Head title={t("awayCheck.proxyTitle")} />
+          <Result tone="warn" live>
+            {!stage.silent && <p>{t("awayCheck.proxyMore")}</p>}
+            <p>
+              <strong>{t("awayCheck.proxyDo")}</strong>
+            </p>
+          </Result>
+          <Button kind="primary" className="mt-5" onClick={stage.again}>
+            {t("awayCheck.again")}
+          </Button>
+        </>
+      );
     case "unknown":
       return (
         <>
@@ -401,15 +434,18 @@ function CodeForm({ name, error, onCode }: { name: string; error?: string; onCod
 function Head({ title, lede }: { title: ReactNode; lede?: string }) {
   return (
     <>
-      <h1 className="mt-6 text-subheading font-semibold text-balance [overflow-wrap:anywhere]">{title}</h1>
+      <h1 tabIndex={-1} className="mt-6 text-subheading font-semibold text-balance [overflow-wrap:anywhere]">
+        {title}
+      </h1>
       {lede && <p className="mt-2 text-pretty text-ink-soft">{lede}</p>}
     </>
   );
 }
 
-function Result({ tone, children }: { tone: "ok" | "warn" | "bad"; children: ReactNode }) {
+function Result({ tone, live, children }: { tone: "ok" | "warn" | "bad"; live?: boolean; children: ReactNode }) {
   return (
     <div
+      role={live ? "status" : undefined}
       className={cx(
         "mt-5 flex flex-col gap-1.5 rounded-md px-4 py-3.5 text-pretty",
         tone === "ok" && "bg-tint-soft",

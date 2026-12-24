@@ -184,8 +184,9 @@ before opening Bosh on another device.
 1. Open the new HTTPS address as the owner. In **Settings → Network →
    Reverse proxies**, [verify the proxy](/docs/managing-your-server/away-from-home/#trust-the-proxy)
    before choosing **Trust 127.0.0.1**. If Bosh runs in Docker, it
-   may see the host’s gateway instead. Trust that address only if Bosh
-   is published on loopback alone and you trust the software on the host.
+   may see Docker’s gateway instead, which has no Trust button. Enter
+   that address under **Add an address or network** only if Bosh is
+   published on loopback alone and you trust the software on the host.
 2. Check that Bosh shows your device’s address through the proxy.
    Caddy’s [reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults)
    sets `X-Forwarded-For` and ignores incoming values by default.

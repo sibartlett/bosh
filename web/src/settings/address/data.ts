@@ -1,5 +1,6 @@
 // What Settings → Network → Address asks the server (specs/remote.md#one-address),
 // and where its checks stand.
+import type { QueryClient } from "@tanstack/react-query";
 import { api, call } from "../../api";
 import type { components } from "../../schema";
 
@@ -7,11 +8,18 @@ export type AddressView = components["schemas"]["AddressView"];
 export type Way = components["schemas"]["Way"];
 export type AwayCheck = components["schemas"]["AwayCheckView"];
 export type HomeCheck = components["schemas"]["HomeReport"];
+export type SuggestedProxy = components["schemas"]["SuggestedProxy"];
 
 export const addressQuery = {
   queryKey: ["settings", "network", "address"],
   queryFn: () => call(api.GET("/api/v1/network/address")),
 };
+
+/** Keeps what a change or a check answered. A read begun before it would put the last one back. */
+export function keepAddress(client: QueryClient, view: AddressView) {
+  void client.cancelQueries({ queryKey: addressQuery.queryKey });
+  client.setQueryData(addressQuery.queryKey, view);
+}
 
 /** The ways, in the order they're offered. The away relay isn't, until it's built. */
 export const WAYS: Way[] = ["home", "home_https", "tailscale", "funnel", "proxy"];
@@ -35,11 +43,25 @@ export const guideUrl = (anchor: string) => `https://bosh.media/docs/${anchor}`;
 /** Where each check stands, as Network's summary and the page's pills say it. */
 export type Standing = "passed" | "pending" | "failed";
 
+/** Whether a result says only that Bosh can't tell where the phone was: neither passed nor failed. */
+export const cantTell = (check: AwayCheck) =>
+  check.in_doubt || check.outcome === "untrusted_proxy" || check.outcome === "proxy_silent";
+
+/** The check open whose code shows: not one whose phone came through a proxy that hid it, which its result says. */
+export const showing = (view: AddressView) => (view.open?.phase === "through_proxy" ? null : (view.open ?? null));
+
+/** The proxy the check from away asks about: none over a pass that stands, or a failure and its fixes. */
+export function awayAsks(view: AddressView): SuggestedProxy | null {
+  if (!playsAway(view.way) || showing(view)) return null;
+  const open = !view.away || view.away.in_doubt || view.away.outcome === "untrusted_proxy";
+  return (open && view.untrusted) || null;
+}
+
 export function awayStanding(view: AddressView): Standing {
   if (!playsAway(view.way)) return "passed";
-  const outcome = view.away?.outcome;
-  if (view.open || !outcome || outcome === "elsewhere") return "pending";
-  return outcome === "passed" || outcome === "slow" ? "passed" : "failed";
+  const check = view.away;
+  if (view.open || !check || check.outcome === "elsewhere" || cantTell(check)) return "pending";
+  return check.outcome === "passed" || check.outcome === "slow" ? "passed" : "failed";
 }
 
 export function homeStanding(view: AddressView): Standing {
@@ -47,6 +69,7 @@ export function homeStanding(view: AddressView): Standing {
   if (!outcome) return "pending";
   // Devices at home that came the long way this week fail it, though this browser came directly.
   if (view.home?.long_way?.length) return "failed";
+  if (outcome === "proxy_silent") return "pending";
   return outcome === "passed" || outcome === "tailscale" ? "passed" : "failed";
 }
 

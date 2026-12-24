@@ -194,7 +194,7 @@ async fn the_owner_trusts_a_proxy_and_the_next_request_is_seen_through_it() {
         empty["you"],
         json!({ "client": { "address": "127.0.0.1", "place": "this_computer" }, "through": null, "untrusted": true })
     );
-    assert_eq!(empty["suggested"], json!({ "address": "127.0.0.1", "place": "this_computer" }));
+    assert_eq!(empty["suggested"], json!({ "address": "127.0.0.1", "place": "this_computer", "gateway": false }));
 
     let (status, added) = server.add("owner", &format!("127.0.0.1/32, {wide}"), false).await;
     assert_eq!(status, StatusCode::OK, "{added}");
@@ -327,7 +327,7 @@ async fn a_proxy_on_the_homes_global_ipv6_prefix_is_suggested_to_the_owner_comin
     let server = server_on(None, Some(home.clone())).await;
     let (status, body) = server.send("owner", "2001:db8:1::5", Method::GET, list, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["suggested"], json!({ "address": "2001:db8:1::5", "place": "home" }));
+    assert_eq!(body["suggested"], json!({ "address": "2001:db8:1::5", "place": "home", "gateway": false }));
     // Another's request through it isn't noticed for the run: the prefix
     // may be a hosting provider's, shared with strangers.
     let server = server_on(None, Some(home.clone())).await;
@@ -336,8 +336,24 @@ async fn a_proxy_on_the_homes_global_ipv6_prefix_is_suggested_to_the_owner_comin
     assert_eq!(body["suggested"], Value::Null, "the owner's alone");
     let (_, body) = server.send("owner", "2001:db8:2::9", Method::GET, list, None).await;
     assert_eq!(body["suggested"], Value::Null, "nothing noticed");
-    // Off the home's prefix, a public peer is never suggested.
+    // Off the home's prefix, a public peer is never suggested for its headers alone.
     let server = server_on(None, Some(home)).await;
     let (_, body) = server.send("owner", "2001:db8:2::5", Method::GET, list, None).await;
     assert_eq!(body["suggested"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_containers_own_gateway_is_suggested_as_one() {
+    let home = places::Home {
+        subnets: vec![places::Subnet { address: "172.17.0.2".parse().unwrap(), prefix: 16 }],
+        bridged: true,
+        gateways: vec!["172.17.0.1".parse().unwrap()],
+        ..places::Home::default()
+    };
+    let list = "/api/v1/network/proxies";
+    for (peer, gateway) in [("172.17.0.1", true), ("172.17.0.5", false)] {
+        let server = server_on(None, Some(home.clone())).await;
+        let (_, body) = server.send("owner", peer, Method::GET, list, None).await;
+        assert_eq!(body["suggested"], json!({ "address": peer, "place": "private", "gateway": gateway }));
+    }
 }

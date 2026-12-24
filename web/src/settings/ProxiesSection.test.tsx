@@ -120,6 +120,9 @@ test("the suggestion is trusted with its button, and the browser is then seen th
   expect(rp.getByText(/look like they come through a proxy/).textContent).toBe(
     "Requests from 127.0.0.1 (this computer) look like they come through a proxy.",
   );
+  // What trusting it means is said beside it.
+  expect(rp.getByText(/^Trust it only if you run a proxy there\. Bosh believes/)).toBeTruthy();
+  expect(rp.getByRole("link", { name: /how to tell if it’s yours/ })).toBeTruthy();
   await userEvent.click(rp.getByRole("button", { name: "Trust 127.0.0.1" }));
   await waitFor(() =>
     expect(sent.filter((s) => s.route === "POST /api/v1/network/proxies").map((s) => s.body)).toEqual([
@@ -135,6 +138,36 @@ test("the suggestion is trusted with its button, and the browser is then seen th
   expect(rp.queryByRole("button", { name: /^Trust/ })).toBeNull();
   expect(rp.getByText(/This computer · Last request just now/)).toBeTruthy();
   expect(await screen.findByText(/Trusted 127\.0\.0\.1\. Requests through it now show/)).toBeTruthy();
+});
+
+test("a suggestion on the internet may be a service the owner put in front of Bosh", async () => {
+  signedIn(() => ({
+    status: 200,
+    body: { ...base, suggested: { address: "203.0.113.20", place: "internet", gateway: false } },
+  }));
+  start("/settings/network");
+  const rp = await section();
+  expect(
+    rp.getByText(/^Trust it only if it’s a proxy you run, or a service you’ve put in front of Bosh\. Bosh believes/),
+  ).toBeTruthy();
+  expect(rp.queryByText(/Bosh runs in Docker/)).toBeNull();
+  expect(rp.getByRole("button", { name: "Trust 203.0.113.20" })).toBeTruthy();
+});
+
+test("Docker's gateway isn't trusted with one press: the guide says how to tell", async () => {
+  signedIn(() => ({
+    status: 200,
+    body: { ...base, suggested: { address: "172.18.0.1", place: "private", gateway: true } },
+  }));
+  start("/settings/network");
+  const rp = await section();
+  expect(rp.getByText(/look like they come through a proxy/)).toBeTruthy();
+  expect(rp.getByRole("link", { name: /how to tell if it’s yours/ }).getAttribute("href")).toBe(
+    "https://bosh.media/docs/managing-your-server/away-from-home/#trust-the-proxy",
+  );
+  expect(rp.queryByRole("button", { name: /^Trust/ })).toBeNull();
+  // It can still be added by someone who knows it's theirs.
+  expect(rp.getByLabelText("Add an address or network")).toBeTruthy();
 });
 
 test("a refusal of the suggestion says why beside it", async () => {
@@ -241,10 +274,10 @@ test("a proxy in use asks before it's removed; an unused one goes at once", asyn
 });
 
 test("set by the configuration, the list is read-only and names where", async () => {
-  for (const [set_by, line] of [
-    ["file", "Set in bosh.toml, as trusted_proxies."],
-    ["environment", "Set by BOSH_TRUSTED_PROXIES in the server’s environment."],
-    ["flag", "Set by --trusted-proxies where Bosh is started."],
+  for (const [set_by, line, where] of [
+    ["file", "Set in bosh.toml, as trusted_proxies.", "trusted_proxies in bosh.toml"],
+    ["environment", "Set by BOSH_TRUSTED_PROXIES in the server’s environment.", "BOSH_TRUSTED_PROXIES"],
+    ["flag", "Set by --trusted-proxies where Bosh is started.", "--trusted-proxies"],
   ] as const) {
     signedIn(() => ({
       status: 200,
@@ -262,7 +295,9 @@ test("set by the configuration, the list is read-only and names where", async ()
     expect(rp.queryByRole("button", { name: /Remove/ })).toBeNull();
     expect(rp.queryByLabelText("Add an address or network")).toBeNull();
     expect(rp.queryByRole("button", { name: /^Trust/ })).toBeNull();
-    expect(rp.getByText(/To trust it, add it to/)).toBeTruthy();
+    expect(rp.getByText(/To trust it, add it to/).textContent).toBe(
+      `To trust it, add it to ${where}. Then restart Bosh.`,
+    );
     cleanup();
     forgetShellShown();
   }
@@ -281,6 +316,7 @@ test("another administrator reads the list, and is told who changes it", async (
   expect(screen.queryByRole("button", { name: /needs an administrator/ })).toBeNull();
   expect(rp.getByText("Only Sam, the owner, changes these.")).toBeTruthy();
   expect(rp.getByText("Sam, the owner, can trust it here.")).toBeTruthy();
+  expect(rp.queryByText(/Trust it only if/)).toBeNull();
   expect(rp.queryByRole("button", { name: /Remove|^Trust/ })).toBeNull();
   expect(rp.queryByLabelText("Add an address or network")).toBeNull();
 });

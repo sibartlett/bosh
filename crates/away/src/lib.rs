@@ -7,8 +7,10 @@
 //!   another clears both checks' results.
 //! - **The check from away** is one check open at a time, in memory: an id
 //!   for the QR code, a short code to type instead, each working once, for
-//!   10 minutes. A phone at home doesn't use it up; one taken for a device
-//!   at home, or a report, ends it. The result is kept.
+//!   10 minutes. A phone at home doesn't use it up, nor one through a proxy
+//!   that hides where it is; one taken for a device at home, or a report,
+//!   ends it. The result is kept, but one that only says a proxy hid the
+//!   phone ends with what's wrong, or after a day.
 //! - **The check from home** is a nonce the browser fetches the signed
 //!   answer with at Bosh's address, so the server sees how that request
 //!   arrived. A request from the internet when the browser is at home came
@@ -48,6 +50,10 @@ const HOME_CHECK_FOR_MS: i64 = 2 * 60 * 1000;
 const WRONG_CODES_AT_MOST: u32 = 50;
 /// Downloads of the 10 MB a check allows: a phone may try again.
 const DOWNLOADS_AT_MOST: u32 = 3;
+/// How long a result that only says a proxy hid the phone is kept.
+const HIDDEN_FOR_MS: i64 = 24 * 60 * 60 * 1000;
+/// Proxies remembered as putting an old pass in doubt, at most.
+const DOUBTS_AT_MOST: usize = 8;
 /// How long a device that came the long way is remembered.
 const LONG_WAY_FOR_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// Devices remembered as coming the long way, at most.
@@ -168,6 +174,9 @@ pub enum Phase {
     Waiting,
     /// A phone reached Bosh from home: it's to turn Wi-Fi off and try again.
     AtHome,
+    /// A phone came through a proxy that hides where it is: the result says
+    /// so, and the phone may try again.
+    ThroughProxy,
     /// A phone is checking.
     Running,
 }
@@ -179,11 +188,15 @@ pub struct OpenCheck {
     pub id: String,
     /// The short code to type instead: `KQ7-4F2`.
     pub code: String,
-    /// When it opened, in milliseconds since 1970.
+    /// When its code was shown, or last shown again, in milliseconds since
+    /// 1970: how long no phone has come is counted from here.
     pub opened_at: i64,
     /// When its id and code stop working.
     pub until: i64,
     pub phase: Phase,
+    /// A phone that came through a proxy has its page open: it can check
+    /// again there, without scanning.
+    pub again: bool,
 }
 
 /// Everything Settings shows.
@@ -219,6 +232,11 @@ pub enum PhoneAt {
     Lan,
     /// Not on it, but counted as home: outside taken for home.
     CountsHome,
+    /// Not known: it came through this proxy, which Bosh doesn't trust.
+    Untrusted(IpAddr),
+    /// Not known: it came through this trusted proxy, which gave no address
+    /// for it.
+    Silent(IpAddr),
     /// Away.
     Away,
 }
@@ -244,6 +262,11 @@ pub enum PhoneStarted {
     AtHome { name: String },
     /// It was taken for a device at home: the check is done.
     TakenForHome { name: String, seen: IpAddr },
+    /// It came through a proxy Bosh doesn't trust. The check stays open.
+    ThroughProxy { name: String },
+    /// It came through a trusted proxy that gave no address for it. The
+    /// check stays open.
+    ProxySilent { name: String },
 }
 
 /// Why a phone's page was refused.
@@ -281,6 +304,8 @@ pub struct Arrival {
     pub via: Option<IpAddr>,
     /// A nearby peer that isn't named but sent forwarded headers.
     pub untrusted: Option<IpAddr>,
+    /// The named proxy it came through, when it gave no address for it.
+    pub silent: Option<IpAddr>,
     pub network: ArrivalNetwork,
     /// Whether `client` is the home's own address if it came the long way:
     /// false when a named proxy gave no address, or a peer Bosh doesn't
@@ -339,6 +364,9 @@ pub enum AwayError {
 
 struct Open {
     check: OpenCheck,
+    /// The proxy Bosh doesn't trust that a phone came through with it:
+    /// trusting that one, once, starts its time again.
+    untrusted: Option<IpAddr>,
     wrong_codes: u32,
     downloads: u32,
 }
@@ -347,6 +375,8 @@ struct HomeCheck {
     nonce: String,
     name: String,
     started: i64,
+    /// The trusted proxy that gave no address for the browser that started it.
+    hidden_by: Option<IpAddr>,
     arrival: Option<Arrival>,
 }
 
@@ -370,6 +400,12 @@ struct Inner {
 /// Bosh's address and its checks. Cheap to clone.
 #[derive(Clone)]
 pub struct Away(Arc<Inner>);
+
+/// Whether a result found `at` is less than `HIDDEN_FOR_MS` old. One in
+/// the future was before the clock was set back.
+fn lately(at: i64, now: i64) -> bool {
+    (0..HIDDEN_FOR_MS).contains(&(now - at))
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -558,17 +594,7 @@ impl Away {
             };
             if let Some((outcome, leads_to)) = found {
                 *lock(&self.0.open) = None;
-                let report = AwayReport {
-                    outcome,
-                    by: FoundBy::Lookup,
-                    at: self.now(),
-                    name,
-                    round_trip_ms: None,
-                    mbps: None,
-                    signed: None,
-                    seen: None,
-                    leads_to,
-                };
+                let report = AwayReport { leads_to, ..AwayReport::new(outcome, FoundBy::Lookup, self.now(), name) };
                 self.change(|kept| kept.away = Some(report)).await?;
                 return Ok(self.view());
             }
@@ -580,8 +606,9 @@ impl Away {
             opened_at: now,
             until: now + CHECK_FOR_MS,
             phase: Phase::Waiting,
+            again: false,
         };
-        *lock(&self.0.open) = Some(Open { check, wrong_codes: 0, downloads: 0 });
+        *lock(&self.0.open) = Some(Open { check, untrusted: None, wrong_codes: 0, downloads: 0 });
         Ok(self.view())
     }
 
@@ -590,14 +617,116 @@ impl Away {
         *lock(&self.0.open) = None;
     }
 
-    /// Puts the check that a phone reached from home back to waiting, to
-    /// show its code again.
+    /// Puts the check that a phone reached from home, or through a proxy
+    /// that hid it, back to waiting, to show its code again. Its time isn't
+    /// started again.
     pub fn show_again(&self) {
+        let now = self.now();
         if let Some(open) = lock(&self.0.open).as_mut()
-            && open.check.phase == Phase::AtHome
+            && matches!(open.check.phase, Phase::AtHome | Phase::ThroughProxy)
         {
             open.check.phase = Phase::Waiting;
+            open.check.opened_at = now;
         }
+    }
+
+    /// The owner just trusted proxies, those `trusted` holds: when the open
+    /// check's phone came through one of them, its 10 minutes start again,
+    /// once, as the phone is to try again. Its counts of wrong codes and
+    /// downloads go on.
+    pub fn proxy_trusted(&self, trusted: impl Fn(IpAddr) -> bool) {
+        let now = self.now();
+        if let Some(open) = lock(&self.0.open).as_mut()
+            && open.check.until > now
+            && open.check.phase == Phase::ThroughProxy
+            && open.untrusted.take_if(|proxy| trusted(*proxy)).is_some()
+        {
+            (open.check.opened_at, open.check.until) = (now, now + CHECK_FOR_MS);
+        }
+    }
+
+    /// Drops the results a proxy's trust ends, going by the proxies
+    /// `trusted` now: that a phone or this browser came through one Bosh
+    /// didn't trust, once it does; that a trusted one hid the phone, once
+    /// it isn't trusted; either of the phone's after a day; and a pass that
+    /// was in doubt for a proxy, once that's trusted. Such a pass is put in
+    /// doubt for the one `noticed`.
+    pub async fn settle(&self, trusted: impl Fn(IpAddr) -> bool, noticed: Option<IpAddr>) -> Result<(), StoreError> {
+        let now = self.now();
+        let settled = |kept: &mut store::Kept| {
+            kept.away.take_if(|away| match away.outcome {
+                AwayOutcome::UntrustedProxy | AwayOutcome::ProxySilent => {
+                    let silent = away.outcome == AwayOutcome::ProxySilent;
+                    let stands = away.through().is_some_and(|proxy| trusted(proxy) == silent);
+                    !stands || !lately(away.at, now)
+                }
+                _ if away.unplaced_pass() => {
+                    if away.doubts.iter().any(|proxy| proxy.parse().is_ok_and(&trusted)) {
+                        return true;
+                    }
+                    if let Some(noticed) = noticed.map(|ip| ip.to_string())
+                        && !away.doubts.contains(&noticed)
+                    {
+                        away.doubts.push(noticed);
+                        let over = away.doubts.len().saturating_sub(DOUBTS_AT_MOST);
+                        away.doubts.drain(..over);
+                    }
+                    false
+                }
+                _ => false,
+            });
+            kept.home.take_if(|home| match home.outcome {
+                HomeOutcome::Proxy => home.through().is_some_and(&trusted),
+                HomeOutcome::ProxySilent => !home.through().is_some_and(&trusted) || !lately(home.at, now),
+                _ => false,
+            });
+        };
+        let before = self.kept();
+        let mut after = before.clone();
+        settled(&mut after);
+        if (&after.away, &after.home) != (&before.away, &before.home) {
+            self.change(settled).await?;
+        }
+        Ok(())
+    }
+
+    /// A request at Bosh's address came through a trusted proxy that gave
+    /// no address for it: a pass from before Bosh asked where its phone was
+    /// is set aside, until the next check's result.
+    pub async fn doubt_old_pass(&self) -> Result<(), StoreError> {
+        self.change(|kept| {
+            if let Some(away) = kept.away.as_mut().filter(|away| away.unplaced_pass()) {
+                away.doubted = true;
+            }
+        })
+        .await?;
+        Ok(())
+    }
+
+    /// The owner trusted a proxy: a pass from before Bosh asked where its
+    /// phone was may have come through it, noticed or not, so it goes.
+    pub async fn forget_old_pass(&self) -> Result<(), StoreError> {
+        let kept = self.kept();
+        if kept.away.is_some_and(|away| away.unplaced_pass()) {
+            self.change(|kept| drop(kept.away.take_if(|away| away.unplaced_pass()))).await?;
+        }
+        Ok(())
+    }
+
+    /// Whether there's such a pass, not set aside yet: asked of every
+    /// request through a trusted proxy that gives no address.
+    pub fn old_pass_stands(&self) -> bool {
+        let kept = self.0.kept.read().unwrap_or_else(PoisonError::into_inner);
+        kept.away.as_ref().is_some_and(|away| away.unplaced_pass() && !away.doubted)
+    }
+
+    /// The proxy Bosh doesn't trust that the last phone came through, while
+    /// that result is kept.
+    pub fn untrusted(&self) -> Option<IpAddr> {
+        let now = self.now();
+        let kept = self.0.kept.read().unwrap_or_else(PoisonError::into_inner);
+        let came = |away: &&AwayReport| away.outcome == AwayOutcome::UntrustedProxy && lately(away.at, now);
+        kept.away.as_ref().filter(came)?.through()
     }
 
     /// The owner says what the phone showed, as no phone got through: the
@@ -611,29 +740,25 @@ impl Away {
             Told::Certificate => AwayOutcome::Certificate,
             Told::OtherServer => AwayOutcome::OtherServer,
         };
-        let report = AwayReport {
-            outcome,
-            by: FoundBy::Told,
-            at: self.now(),
-            name,
-            round_trip_ms: None,
-            mbps: None,
-            signed: None,
-            seen: None,
-            leads_to: Vec::new(),
-        };
+        let report = AwayReport::new(outcome, FoundBy::Told, self.now(), name);
         self.change(|kept| kept.away = Some(report)).await?;
         Ok(self.view())
     }
 
     /// A phone opened the check page with `key`, the check's id or its
     /// short code, from `at`. At home it's told so, and the check stays
-    /// open; taken for a device at home, the check ends; away, it checks.
+    /// open, as it does through a proxy that hides where the phone is;
+    /// taken for a device at home, the check ends; away, it checks.
     pub async fn phone_start(&self, key: &str, ip: IpAddr, at: PhoneAt) -> Result<PhoneStarted, PhoneRefused> {
         let name = self.address().name.ok_or(PhoneRefused::Unknown)?;
-        let at = if self.is_home_public(ip) { PhoneAt::Lan } else { at };
+        // Through a proxy that hides the phone, `ip` isn't the phone's.
+        let hidden = matches!(at, PhoneAt::Untrusted(_) | PhoneAt::Silent(_));
+        let at = if !hidden && self.is_home_public(ip) { PhoneAt::Lan } else { at };
         let now = self.now();
-        {
+        let found = |outcome| AwayReport::new(outcome, FoundBy::Phone, now, name.clone());
+        let through = |outcome, proxy: IpAddr| AwayReport { proxy: Some(proxy.to_string()), ..found(outcome) };
+        let was;
+        let (id, report, started) = {
             let mut guard = lock(&self.0.open);
             names_open(&mut guard, key)?;
             let Some(open) = guard.as_mut() else { return Err(PhoneRefused::Unknown) };
@@ -644,6 +769,12 @@ impl Away {
                 }
                 return Err(PhoneRefused::Expired);
             }
+            if !hidden {
+                open.check.again = false;
+                open.untrusted = None;
+            }
+            let id = open.check.id.clone();
+            was = (open.check.opened_at, open.check.phase);
             match at {
                 PhoneAt::Lan => {
                     open.check.phase = Phase::AtHome;
@@ -651,26 +782,36 @@ impl Away {
                 }
                 PhoneAt::Away => {
                     open.check.phase = Phase::Running;
-                    return Ok(PhoneStarted::Check { id: open.check.id.clone(), name });
+                    return Ok(PhoneStarted::Check { id, name });
                 }
-                PhoneAt::CountsHome => *guard = None,
+                PhoneAt::CountsHome => {
+                    *guard = None;
+                    let seen = ip.to_canonical();
+                    let report = AwayReport { seen: Some(seen.to_string()), ..found(AwayOutcome::TakenForHome) };
+                    (id, report, PhoneStarted::TakenForHome { name: name.clone(), seen })
+                }
+                // The code hides once the result that says why is kept, below.
+                PhoneAt::Untrusted(proxy) => {
+                    let started = PhoneStarted::ThroughProxy { name: name.clone() };
+                    (id, through(AwayOutcome::UntrustedProxy, proxy), started)
+                }
+                PhoneAt::Silent(proxy) => {
+                    (id, through(AwayOutcome::ProxySilent, proxy), PhoneStarted::ProxySilent { name: name.clone() })
+                }
             }
-        }
-        let report = AwayReport {
-            outcome: AwayOutcome::TakenForHome,
-            by: FoundBy::Phone,
-            at: now,
-            name: name.clone(),
-            round_trip_ms: None,
-            mbps: None,
-            signed: None,
-            seen: Some(ip.to_canonical().to_string()),
-            leads_to: Vec::new(),
         };
         if let Err(err) = self.change(|kept| kept.away = Some(report)).await {
             tracing::error!("the check from away's result can't be kept: {err}");
+        } else if hidden && let Some(open) = lock(&self.0.open).as_mut().filter(|open| open.check.id == id) {
+            // Another phone may have started the check meanwhile, or the owner shown its code again: that stands.
+            // One hidden too leaves the last result kept, so its proxy.
+            if open.check.opened_at == was.0 && [was.1, Phase::ThroughProxy].contains(&open.check.phase) {
+                open.check.phase = Phase::ThroughProxy;
+                open.check.again = true;
+                open.untrusted = if let PhoneAt::Untrusted(proxy) = at { Some(proxy) } else { None };
+            }
         }
-        Ok(PhoneStarted::TakenForHome { name, seen: ip.to_canonical() })
+        Ok(started)
     }
 
     /// Whether the phone checking with `id` may download the 10 MB now:
@@ -726,15 +867,10 @@ impl Away {
             AwayOutcome::Passed
         };
         let report = AwayReport {
-            outcome,
-            by: FoundBy::Phone,
-            at: self.now(),
-            name,
             round_trip_ms: Some(found.round_trip_ms.min(600_000)),
             mbps: Some((mbps * 10.0).round() / 10.0),
             signed: found.signed,
-            seen: None,
-            leads_to: Vec::new(),
+            ..AwayReport::new(outcome, FoundBy::Phone, self.now(), name)
         };
         let kept = report.clone();
         if let Err(err) = self.change(|k| k.away = Some(kept)).await {
@@ -746,8 +882,9 @@ impl Away {
     // The check from home ---------------------------------------------------
 
     /// Starts a check from home: the nonce the browser fetches the signed
-    /// answer at Bosh's address with.
-    pub fn start_home(&self) -> Result<String, AwayError> {
+    /// answer at Bosh's address with. `hidden_by` is the trusted proxy that gave no address for the browser
+    /// asking, which may then be away.
+    pub fn start_home(&self, hidden_by: Option<IpAddr>) -> Result<String, AwayError> {
         let Some(name) = self.address().name else { return Err(AwayError::NotSet) };
         let nonce = self.random_id();
         let now = self.now();
@@ -757,7 +894,7 @@ impl Away {
         if homes.len() >= 8 {
             homes.remove(0);
         }
-        homes.push(HomeCheck { nonce: nonce.clone(), name, started: now, arrival: None });
+        homes.push(HomeCheck { nonce: nonce.clone(), name, started: now, hidden_by, arrival: None });
         Ok(nonce)
     }
 
@@ -786,7 +923,14 @@ impl Away {
             return Err(AwayError::Gone);
         }
         let arrival = home.arrival.filter(|_| reached);
+        // The trusted proxy that hid this browser: from the answer's own
+        // request, else from the one that started the check when the answer's
+        // came from the internet, which is then no sign of the long way.
+        let silent = arrival
+            .filter(|a| a.untrusted.is_none())
+            .and_then(|a| a.silent.or(home.hidden_by.filter(|_| a.network == ArrivalNetwork::Public)));
         let outcome = match arrival {
+            _ if silent.is_some() => HomeOutcome::ProxySilent,
             None => HomeOutcome::Unreachable,
             Some(a) if a.untrusted.is_some() => HomeOutcome::Proxy,
             Some(a) => match a.network {
@@ -806,9 +950,9 @@ impl Away {
             outcome,
             at: self.now(),
             name: home.name,
-            from: arrival.and_then(|a| a.client).map(|ip| ip.to_string()),
+            from: arrival.filter(|_| silent.is_none()).and_then(|a| a.client).map(|ip| ip.to_string()),
             via: arrival.and_then(|a| a.via).map(|ip| ip.to_string()),
-            proxy: arrival.and_then(|a| a.untrusted).map(|ip| ip.to_string()),
+            proxy: arrival.and_then(|a| a.untrusted).or(silent).map(|ip| ip.to_string()),
             long_way: self.long_way(),
         };
         let kept = report.clone();
