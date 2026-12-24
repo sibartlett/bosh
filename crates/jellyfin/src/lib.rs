@@ -567,6 +567,9 @@ pub(crate) struct Caller {
     /// it.
     pub(crate) address: Option<std::net::IpAddr>,
     pub(crate) path_home: Option<bool>,
+    /// Whether it's a Google Cast receiver, handed its app's token: what it
+    /// plays isn't what its app does ([`sessions::handed_on`]).
+    pub(crate) receiver: bool,
 }
 
 impl Caller {
@@ -727,8 +730,9 @@ impl FromRequestParts<Jellyfin> for Caller {
         });
         let app_device = jellyfin.app_device(&token);
         jellyfin.app_device_seen(&token, app_device).await;
+        let receiver = sessions::handed_on(&token, &client);
         let client = proxies::Client::of_request(&parts.extensions);
-        Ok(Self { token, limits, app_device, address: client.address, path_home: client.path_home })
+        Ok(Self { token, limits, app_device, address: client.address, path_home: client.path_home, receiver })
     }
 }
 

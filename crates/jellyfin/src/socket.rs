@@ -499,6 +499,7 @@ impl Socket {
                         // Read only: nothing plays.
                         path_home: None,
                         address: None,
+                        receiver: false,
                     };
                     match crate::items::item_user_data(&self.jellyfin, &caller, work).await {
                         Ok(data) => list.push(data),

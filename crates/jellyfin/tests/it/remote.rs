@@ -393,6 +393,55 @@ async fn moonfin(s: &Server) -> (String, Socket, String) {
     (token, socket, as_target(&id))
 }
 
+/// A Google Cast receiver plays with its app's token: what it plays isn't
+/// the app's, whose pause and seek would reach the phone (#482).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cast_receivers_play_isnt_shown_as_its_apps() {
+    let s = server().await;
+    let (token, mut app, _) = moonfin(&s).await;
+    let receiver = r#"MediaBrowser Client="Chromecast", Device="Living Room TV", DeviceId="cast-1", Version="3.0.0""#;
+    let report = |ms: i64| json!({ "ItemId": s.id(), "PositionTicks": ms * TICKS_PER_MS, "IsPaused": false });
+    let info = format!("/Items/{}/PlaybackInfo", s.id());
+    let playing = async || {
+        let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions?DeviceId=pixel-1", None).await).await;
+        let plays = sessions[0]["NowPlayingItem"]["Id"] == s.id();
+        let queued = sessions[0]["NowPlayingQueue"].as_array().is_some_and(|q| !q.is_empty());
+        assert!(plays || !queued, "nor what the receiver's queue holds: {sessions}");
+        plays
+    };
+    for (by, shown) in [(receiver, false), (MOONFIN, true)] {
+        s.app(by, &token, Method::POST, &info, Some(json!({}))).await;
+        for (uri, ms) in [("/Sessions/Playing", 0), ("/Sessions/Playing/Progress", 60_000)] {
+            let taken = s.app(by, &token, Method::POST, uri, Some(report(ms))).await;
+            assert_eq!(taken.status(), StatusCode::NO_CONTENT);
+            assert_eq!(playing().await, shown, "{uri}");
+        }
+        // Its place is kept as any play's.
+        assert_eq!(
+            s.app(by, &token, Method::POST, "/Sessions/Playing/Stopped", Some(report(90_000))).await.status(),
+            204
+        );
+        let item = json(s.app(MOONFIN, &token, Method::GET, &format!("/Items/{}", s.id()), None).await).await;
+        assert_eq!(item["UserData"]["PlaybackPositionTicks"], 90_000 * TICKS_PER_MS, "{item}");
+        assert!(!playing().await);
+    }
+    // One that hands over what it plays without saying it stopped plays
+    // nothing once its receiver starts it, whatever report of its comes
+    // late, until it starts something itself.
+    let (start, progress) = ("/Sessions/Playing", "/Sessions/Playing/Progress");
+    for (by, uri, ms, shown) in [
+        (MOONFIN, start, 0, true),
+        (receiver, start, 1_000, false),
+        (MOONFIN, progress, 2_000, false),
+        (receiver, progress, 3_000, false),
+        (MOONFIN, start, 4_000, true),
+    ] {
+        s.app(by, &token, Method::POST, uri, Some(report(ms))).await;
+        assert_eq!(playing().await, shown, "{uri} at {ms}");
+    }
+    let _ = app.close(None).await;
+}
+
 /// An app connected keeps its device's record, however long unseen, as
 /// others' come past the most an account keeps.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

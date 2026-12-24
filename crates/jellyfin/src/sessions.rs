@@ -423,11 +423,27 @@ impl Plays {
             self.stopped = None;
         }
         if let Some(before) = self.started.replace(work).filter(|w| *w != work) {
-            if self.replaced.len() >= REPLACED_AT_MOST {
-                self.replaced.remove(0);
-            }
-            self.replaced.push(before);
+            self.over(before);
         }
+    }
+
+    /// Notes that its cast receiver started something: what it played last
+    /// is over, wherever a late report says it was, until it starts it
+    /// again.
+    fn handed_over(&mut self) {
+        if let Some((_, at)) = &mut self.stopped {
+            *at = None;
+        }
+        if let Some(work) = self.started.take() {
+            self.over(work);
+        }
+    }
+
+    fn over(&mut self, work: Uuid) {
+        if self.replaced.len() >= REPLACED_AT_MOST {
+            self.replaced.remove(0);
+        }
+        self.replaced.push(work);
     }
 
     /// Notes a stop that was taken.
@@ -555,6 +571,12 @@ impl AppTarget {
         }
         *held = state;
         true
+    }
+
+    /// Its cast receiver plays in its place: whether its state changed.
+    fn handed_over(&self) -> bool {
+        lock(&self.plays).handed_over();
+        std::mem::take(&mut *lock(&self.state)).playing != Playing::Idle
     }
 
     /// Whether a report would be taken, as [`AppTarget::reported`] takes
@@ -708,6 +730,11 @@ impl targets::Target for AppTarget {
     }
 
     fn session(&self) -> Option<Uuid> {
+        // While it plays nothing, one there is its cast receiver's, which
+        // plays with its token.
+        if lock(&self.state).playing == Playing::Idle {
+            return None;
+        }
         self.inner.upgrade()?.playback.live_session(self.who.profile, self.device)
     }
 
@@ -1067,7 +1094,9 @@ impl Jellyfin {
 
     /// A report from `caller`'s app, for its state as a target. `copy`: the
     /// copy it plays, where its play is known; `order`, the order of the
-    /// play it named, where it named one known.
+    /// play it named, where it named one known. Not a cast receiver's with
+    /// the app's token: the app plays nothing then, and would be the one
+    /// paused.
     pub(crate) async fn app_reported(
         &self,
         caller: &Caller,
@@ -1075,6 +1104,17 @@ impl Jellyfin {
         order: Option<u64>,
         reported: AppReported,
     ) {
+        if caller.receiver {
+            // A sign-in's device plays one thing at a time: what the app
+            // played there is over, whether or not it says so.
+            if matches!(reported, AppReported::Started(_))
+                && let Some(target) = self.apps().target(caller.token.id)
+                && target.handed_over()
+            {
+                self.targets().changed(target.id);
+            }
+            return;
+        }
         let Some(target) = self.apps().target(caller.token.id) else { return };
         // A start is noted though what it plays can't be read: what it
         // replaced is over all the same.
@@ -1161,7 +1201,7 @@ async fn capabilities_full(
 /// that signed in with `token`: a cast receiver, handed its app's
 /// (Jellyfin's and Streamyfin's name themselves `Chromecast`). An app
 /// that only changed its name or its device's id is still itself.
-fn handed_on(token: &accounts::TokenViewer, client: &Client) -> bool {
+pub(crate) fn handed_on(token: &accounts::TokenViewer, client: &Client) -> bool {
     let differs = |said: &Option<String>, signed_in: &str| {
         !signed_in.is_empty() && said.as_deref().is_some_and(|said| !said.eq_ignore_ascii_case(signed_in))
     };
@@ -1174,12 +1214,11 @@ fn handed_on(token: &accounts::TokenViewer, client: &Client) -> bool {
 /// kept in memory all the same. A cast receiver says its own with its
 /// app's token: taken, but the app's stay as they were.
 async fn said(jellyfin: &Jellyfin, caller: &Caller, headers: &HeaderMap, capabilities: Capabilities) -> StatusCode {
-    let client = Client::of(headers);
-    if handed_on(&caller.token, &client) {
+    if caller.receiver {
         jellyfin.app_known(&caller.token);
         return StatusCode::NO_CONTENT;
     }
-    jellyfin.said_capabilities(&caller.token, &client, capabilities);
+    jellyfin.said_capabilities(&caller.token, &Client::of(headers), capabilities);
     jellyfin.app_device_named(&caller.token).await;
     let _one_at_a_time = jellyfin.inner.capabilities_written.lock().await;
     let held = jellyfin.apps().by_token.get(&caller.token.id).and_then(|a| a.capabilities.clone());

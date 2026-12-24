@@ -1362,6 +1362,11 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   in, it's answered 204 and nothing it said is kept, so the app stays as it
   was, or, not heard from since a restart, is known by the name it signed
   in with. So is what plays in Activity for any app not heard from since.
+  What a receiver plays isn't its app's either: its reports keep its place
+  and show it in Activity, but the app is listed playing nothing, as a
+  pause or a seek sent to it would reach the phone; what the app played
+  itself is over once its receiver starts something, as one thing plays at
+  a time for a sign-in.
 - **The web client controls Jellyfin apps**: an app that said
   `SupportsMediaControl`, while its socket is open, is a target
   ([api.md](api.md#remote-control)) of kind `jellyfin_app`, a player of
