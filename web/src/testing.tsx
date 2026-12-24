@@ -13,7 +13,7 @@ import { Changes } from "./queries";
 import { forgetRemote } from "./remote/socket";
 import { forgetTakenUp, PROFILE, SWITCHED } from "./askedAs";
 
-type Answer = { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
+export type Answer = { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
 
 export type Handler = (body: unknown, url: URL) => Answer;
 

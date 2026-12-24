@@ -1818,9 +1818,12 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   live session it plays as, asked for every 5 seconds, has ended; listed, it
   closes when its device is gone or plays no channel of the profile's. It
   knows the session from the cast's answer or the devices' list. Stop closes
-  the remote of a channel that plays once the server has it; when it can't
-  be reached within 10 seconds, or refuses, the remote stays and says why, a
-  small one opening to say it.
+  the remote once the server has it, also while the channel starts or the
+  device changes channel, which it gives up; Watch here plays the channel
+  here only then. When the server can't be reached within 10 seconds, or
+  refuses, the remote stays and says why, a small one opening to say it.
+  Pressed before the devices are listed, when the remote has cast nothing,
+  both go ahead.
   Show channel casting controls when the server lists a reachable Google
   Cast or AirPlay device, including in TV layout.
 - **Recording**: from a program, record this or the series, with padding
