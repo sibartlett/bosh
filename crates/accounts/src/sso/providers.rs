@@ -432,7 +432,6 @@ impl Accounts {
             .find(|row| !row.in_use && row.kind == form.kind && kind.same_provider(&row.settings, &settings))
             .map(|row| row.id);
         let mut tx = self.inner.db.write().await?;
-        let mut replaced = None;
         let id = match &existing {
             Some(old) if same => old.id,
             old => {
@@ -483,7 +482,7 @@ impl Accounts {
                     .execute(&mut *tx)
                     .await?;
                     sqlx::query!("DELETE FROM sign_in_providers WHERE id = ?1", old.id).execute(&mut *tx).await?;
-                    replaced = Some((old.id, linked));
+                    audit(old.id, None, &format!("a new issuer replaced the provider, unlinking {linked} accounts"));
                 }
                 id
             }
@@ -505,9 +504,6 @@ impl Accounts {
         .await?;
         crate::two_step::password_sign_in_holds(&mut tx).await?;
         tx.commit().await?;
-        if let Some((old, linked)) = replaced {
-            audit(old, None, &format!("a new issuer replaced the provider, unlinking {linked} accounts"));
-        }
         tracing::info!(provider = %id, by = %viewer.account, "a sign-in provider was saved");
         let row = self.provider_row(id).await?.ok_or(AccountsError::NotFound)?;
         self.provider_view(row).await
