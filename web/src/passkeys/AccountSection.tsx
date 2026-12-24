@@ -40,6 +40,7 @@ import {
   Problem,
   Skeleton,
   Spinner,
+  useErrorFocus,
 } from "../ui";
 import { ownPasskeysQuery, PASSKEYS_AT_MOST, usePasskeysWhere, working, type Passkey } from "./data";
 import { makePasskey } from "./webauthn";
@@ -412,12 +413,16 @@ function NameForm(props: {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (add.isPending) return;
-    if (!name.trim()) return setProblem(t("passkeys.giveName"));
+    if (!name.trim()) {
+      setProblem(t("passkeys.giveName"));
+      return toError();
+    }
     add.mutate(name.trim());
   };
+  const [form, toError] = useErrorFocus(add);
   const other = add.error && !(add.error instanceof Failure && add.error.fields.name) ? add.error : null;
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+    <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-4">
       <Field
         label={t("passkeys.name")}
         name="passkey-name"

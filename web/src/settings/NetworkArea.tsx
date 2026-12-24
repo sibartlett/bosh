@@ -12,7 +12,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { date } from "../format";
 import type { components } from "../schema";
-import { AskFirst, Badge, Button, Field, Notice, Problem, Skeleton, Switch } from "../ui";
+import { AskFirst, Badge, Button, Field, Notice, Problem, Skeleton, Switch, useErrorFocus } from "../ui";
 import { AddressSummary } from "./address/AddressSummary";
 import { PlacesSection } from "./PlacesSection";
 import { ProxiesSection, retryNetwork } from "./ProxiesSection";
@@ -151,8 +151,10 @@ function AddedDevices() {
     event.preventDefault();
     const address = typed.trim();
     setEmpty(!address);
-    if (address && !add.isPending) add.mutate(address);
+    if (!address) return toError();
+    if (!add.isPending) add.mutate(address);
   };
+  const [form, toError] = useErrorFocus(add);
   const error = empty ? t("network.addressEmpty") : fieldError(add.error, "address");
   return (
     <Section id="added-devices" title={t("network.addedTitle")}>
@@ -180,7 +182,7 @@ function AddedDevices() {
           ))}
         </ul>
       )}
-      <form onSubmit={submit} noValidate data-nav-row="" className="flex flex-wrap items-end gap-3">
+      <form ref={form} onSubmit={submit} noValidate data-nav-row="" className="flex flex-wrap items-end gap-3">
         <Field
           label={t("network.address")}
           value={typed}

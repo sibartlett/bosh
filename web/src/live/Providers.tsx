@@ -32,6 +32,7 @@ import {
   NumberStepper,
   Problem,
   Skeleton,
+  useErrorFocus,
 } from "../ui";
 import {
   adminGroupsQuery,
@@ -687,6 +688,7 @@ function PauseBuffer() {
     save.isPending ? (save.variables.body.recordings_folder ?? undefined) : undefined,
   );
   const folderError = fieldError(save.error, "recordings_folder");
+  const [folderForm] = useErrorFocus(save);
   const saveFolder = (event: FormEvent) => {
     event.preventDefault();
     const text = folder.trim();
@@ -749,7 +751,7 @@ function PauseBuffer() {
         </fieldset>
       )}
       {settings.data && (
-        <form className="flex flex-wrap items-start gap-3" onSubmit={saveFolder} noValidate>
+        <form ref={folderForm} className="flex flex-wrap items-start gap-3" onSubmit={saveFolder} noValidate>
           <Field
             label={t("providers.folderLabel")}
             error={folderError}

@@ -11,7 +11,20 @@ import { useLocation, useNavigate } from "react-router";
 import { api, call } from "../api";
 import { daysFrom, size, timeOfDay, when } from "../format";
 import { locale, t as translate } from "../i18n";
-import { Badge, Button, cx, Dialog, DialogCancel, DialogSave, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import {
+  Badge,
+  Button,
+  cx,
+  Dialog,
+  DialogCancel,
+  DialogSave,
+  Field,
+  Icon,
+  Notice,
+  Problem,
+  Skeleton,
+  useErrorFocus,
+} from "../ui";
 import {
   backupsQuery,
   madeAt,
@@ -559,12 +572,14 @@ function WhereForm({ data }: { data: BackupsPage }) {
         ? t("where.fullPath")
         : undefined;
     setProblem(now);
-    if (!now && !save.isPending) save.mutate(folder);
+    if (now) return toError();
+    if (!save.isPending) save.mutate(folder);
   };
+  const [form, toError] = useErrorFocus(save);
   const error = problem ?? fieldError(save.error, "folder");
   return (
     <Section id="backups-where" title={t("where.title")} saved={save.saved}>
-      <form onSubmit={submit} noValidate className="flex flex-wrap items-end gap-3">
+      <form ref={form} onSubmit={submit} noValidate className="flex flex-wrap items-end gap-3">
         <Field
           label={t("where.label")}
           value={typed}
