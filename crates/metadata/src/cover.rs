@@ -23,14 +23,20 @@
 //! like any picture, under a key ([`catalog::CoverShape::key`]: the shape,
 //! the layout's version and the posters' hashes in order), so it's remade only when one of them or
 //! the layout changes.
+//!
+//! However many ask at once for one not made yet, it's made once, by a task of
+//! its own ([`Making`]): begun, it's finished and kept, though every request
+//! for it goes away.
 
+use std::collections::HashMap;
 use std::io;
-use std::sync::LazyLock;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use fast_image_resize as fir;
 use image::codecs::jpeg::JpegEncoder;
 use image::{ColorType, DynamicImage, ImageDecoder, Rgb, RgbImage};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, watch};
+use tracing::Instrument;
 
 use catalog::{Catalog, ComposedCover, Cover, CoverShape, Picture};
 
@@ -66,7 +72,87 @@ const CARD_WIDTH: u32 = 480;
 const QUALITY: u8 = 85;
 
 /// Covers made at once.
-static MAKING: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
+const AT_ONCE: usize = 2;
+
+/// The covers being made, or waiting their turn, by key, each with where its
+/// answer goes. Shared by every copy of a blob store.
+#[derive(Debug, Clone)]
+pub(crate) struct Making {
+    covers: Arc<Mutex<HashMap<String, watch::Sender<Option<Answer>>>>>,
+    turns: Arc<Semaphore>,
+}
+
+/// The hash of a cover made, none if it can't be; the same for all who asked.
+type Answer = Result<Option<String>, Arc<io::Error>>;
+
+impl Default for Making {
+    fn default() -> Self {
+        Self { covers: Arc::default(), turns: Arc::new(Semaphore::new(AT_ONCE)) }
+    }
+}
+
+impl Making {
+    fn lock(&self) -> MutexGuard<'_, HashMap<String, watch::Sender<Option<Answer>>>> {
+        self.covers.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What `make` answers for the cover `key`, or what's answered the request
+    /// already waiting for it. `make` runs in one of [`AT_ONCE`] turns, to its
+    /// end even if every request goes away; not at all if they do before its
+    /// turn comes. Nothing is remembered once it's answered.
+    async fn once<F>(&self, key: &str, make: F) -> io::Result<Option<String>>
+    where
+        F: Future<Output = io::Result<Option<String>>> + Send + 'static,
+    {
+        let mut answered = {
+            let mut covers = self.lock();
+            match covers.get(key) {
+                Some(answer) => answer.subscribe(),
+                None => {
+                    let (answer, answered) = watch::channel(None);
+                    covers.insert(key.to_owned(), answer.clone());
+                    tokio::spawn(self.clone().make(key.to_owned(), answer, make).in_current_span());
+                    answered
+                }
+            }
+        };
+        match answered.wait_for(Option::is_some).await.as_deref() {
+            Ok(Some(Ok(hash))) => Ok(hash.clone()),
+            Ok(Some(Err(err))) => Err(io::Error::new(err.kind(), err.clone())),
+            Ok(None) | Err(_) => Err(io::Error::other("the server is stopping")),
+        }
+    }
+
+    /// Runs `make` in its turn, and gives its answer to all who wait for it.
+    /// Only this takes `key` out again.
+    async fn make<F>(self, key: String, answer: watch::Sender<Option<Answer>>, make: F)
+    where
+        F: Future<Output = io::Result<Option<String>>> + Send + 'static,
+    {
+        let turn = loop {
+            tokio::select! {
+                biased;
+                turn = self.turns.acquire() => break turn,
+                () = answer.closed() => {
+                    let mut covers = self.lock();
+                    // Another may have asked since.
+                    if answer.receiver_count() == 0 {
+                        covers.remove(&key);
+                        return;
+                    }
+                }
+            }
+        };
+        let made = match turn {
+            // A task of its own, so a panic is an answer too.
+            Ok(_turn) => tokio::spawn(make.in_current_span()).await.map_err(io::Error::other).flatten(),
+            Err(err) => Err(io::Error::other(err)),
+        };
+        // First, so none asks for it here once it's been answered.
+        self.lock().remove(&key);
+        answer.send_replace(Some(made.map_err(Arc::new)));
+    }
+}
 
 /// Makes `cover` from its posters (one to four, in order) and keeps it in
 /// `blobs`: its hash. `None` when a poster isn't in the blob store, or can't
@@ -74,11 +160,6 @@ static MAKING: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
 async fn compose(blobs: &Blobs, cover: &ComposedCover) -> io::Result<Option<String>> {
     let (shape, hashes) = (cover.shape, &cover.posters);
     if hashes.is_empty() || hashes.len() > AT_MOST || blobs.resizer().has_failed(&cover.key) {
-        return Ok(None);
-    }
-    let turn = MAKING.acquire().await.map_err(io::Error::other)?;
-    // Tried by another request while this one waited.
-    if blobs.resizer().has_failed(&cover.key) {
         return Ok(None);
     }
     // A collection's four fill cells as wide as a card's copy; the rest are
@@ -94,23 +175,15 @@ async fn compose(blobs: &Blobs, cover: &ComposedCover) -> io::Result<Option<Stri
         let Some(bytes) = bytes else { return Ok(None) };
         posters.push(bytes);
     }
-    // It holds its turn to the end, and is remembered if it can't be made,
-    // even if the request goes away.
-    let (resizer, wanted) = (blobs.resizer().clone(), cover.clone());
-    let made = blobs.resizer().run(move || {
-        let _turn = turn;
-        let made = caught(|| draw(shape, &posters)).flatten();
-        if made.is_none() {
-            resizer.failed(&wanted.key);
-            let posters = &wanted.posters;
-            tracing::warn!(key = wanted.key, ?posters, "a cover can't be made: one of its posters can't be read");
-        }
-        made
-    });
-    match made.await? {
-        Some(made) => Ok(Some(blobs.put(made).await?)),
-        None => Ok(None),
-    }
+    #[cfg(test)]
+    tests::drawn(&cover.key);
+    let Some(made) = blobs.resizer().run(move || caught(|| draw(shape, &posters)).flatten()).await? else {
+        blobs.resizer().failed(&cover.key);
+        let (key, posters) = (&cover.key, &cover.posters);
+        tracing::warn!(key, ?posters, "a cover can't be made: one of its posters can't be read");
+        return Ok(None);
+    };
+    Ok(Some(blobs.put(made).await?))
 }
 
 /// The cover of `posters`, as a JPEG; `None` if one can't be read. Each is
@@ -275,22 +348,39 @@ pub async fn hash(catalog: &Catalog, blobs: &Blobs, cover: &Cover) -> io::Result
 /// poster can't be read. Each cover made is kept as its key, so the next
 /// request is served it.
 async fn picture(catalog: &Catalog, blobs: &Blobs, cover: &ComposedCover) -> io::Result<Option<String>> {
-    let kept = catalog.composed_cover(&cover.key).await.map_err(io::Error::other)?;
-    if let Some((_, Some(hash))) = &kept {
-        // Served, so seen: kept from being forgotten while it's shown. Only
-        // for the cleaning, so a failure to note it serves it all the same.
-        if let Err(err) = catalog.remember_covers(&[cover]).await {
-            tracing::warn!("a cover served can't be noted as seen: {err}");
-        }
-        // Looked for after it's noted, so one forgotten meanwhile is made
-        // again rather than served gone.
-        if blobs.read_exists(hash).await {
-            return Ok(Some(hash.clone()));
-        }
+    if let Some(hash) = kept(catalog, blobs, cover).await? {
+        return Ok(Some(hash));
     }
-    let Some(hash) = compose(blobs, cover).await? else { return Ok(None) };
-    catalog.cover_made(cover, Some(&hash)).await.map_err(io::Error::other)?;
-    Ok(Some(hash))
+    // Known not to be: no turn is waited for to say so.
+    if blobs.resizer().has_failed(&cover.key) {
+        return Ok(None);
+    }
+    let (catalog, store, wanted) = (catalog.clone(), blobs.clone(), cover.clone());
+    let make = async move {
+        // Another request's may have been finished since this one looked.
+        if let Some(hash) = kept(&catalog, &store, &wanted).await? {
+            return Ok(Some(hash));
+        }
+        let Some(hash) = compose(&store, &wanted).await? else { return Ok(None) };
+        catalog.cover_made(&wanted, Some(&hash)).await.map_err(io::Error::other)?;
+        Ok(Some(hash))
+    };
+    blobs.covers.once(&cover.key, make).await
+}
+
+/// The picture of `cover` made before, if it's still in the blob store.
+async fn kept(catalog: &Catalog, blobs: &Blobs, cover: &ComposedCover) -> io::Result<Option<String>> {
+    let Some((_, Some(hash))) = catalog.composed_cover(&cover.key).await.map_err(io::Error::other)? else {
+        return Ok(None);
+    };
+    // Served, so seen: kept from being forgotten while it's shown. Only
+    // for the cleaning, so a failure to note it serves it all the same.
+    if let Err(err) = catalog.remember_covers(&[cover]).await {
+        tracing::warn!("a cover served can't be noted as seen: {err}");
+    }
+    // Looked for after it's noted, so one forgotten meanwhile is made
+    // again rather than served gone.
+    Ok(blobs.read_exists(&hash).await.then_some(hash))
 }
 
 #[cfg(test)]
@@ -347,50 +437,149 @@ mod tests {
         assert_eq!(decode(&small).map(|picture| picture.dimensions()), Some((400, 600)));
     }
 
+    /// The covers drawn, by key.
+    static DRAWN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    /// `key`'s cover is about to be drawn.
+    pub(super) fn drawn(key: &str) {
+        DRAWN.lock().expect("no test panics with it").push(key.to_owned());
+    }
+
+    fn draws(key: &str) -> usize {
+        DRAWN.lock().expect("no test panics with it").iter().filter(|drawn| *drawn == key).count()
+    }
+
+    struct Setup {
+        _dir: tempfile::TempDir,
+        catalog: Catalog,
+        blobs: Blobs,
+    }
+
+    async fn setup() -> Setup {
+        let dir = tempfile::tempdir().expect("a folder");
+        let db = db::Db::open(&dir.path().join("bosh.db")).await.expect("opened");
+        db.migrate().await.expect("migrated");
+        let blobs = Blobs::new(dir.path().join("blobs"));
+        Setup { catalog: Catalog::new(context::Context::system(), db), blobs, _dir: dir }
+    }
+
+    impl Setup {
+        /// The cover of one `poster`, stored.
+        async fn cover_of(&self, poster: &[u8]) -> ComposedCover {
+            let hash = self.blobs.put(poster.to_vec()).await.expect("stored");
+            ComposedCover::new(CoverShape::Poster, vec![hash])
+        }
+
+        async fn ask(&self, cover: &ComposedCover) -> Option<String> {
+            picture(&self.catalog, &self.blobs, cover).await.expect("answered")
+        }
+    }
+
+    /// Asks `request` on until `done`, or fails if it isn't in a while.
+    async fn until(done: impl Fn() -> bool, mut request: std::pin::Pin<Box<impl Future>>) {
+        let asked = std::future::poll_fn(|cx| {
+            if done() {
+                return std::task::Poll::Ready(());
+            }
+            cx.waker().wake_by_ref();
+            let _ = request.as_mut().poll(cx);
+            std::task::Poll::Pending
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(20), asked).await.expect("it wasn't");
+    }
+
+    #[tokio::test]
+    async fn a_cover_is_drawn_once_however_many_ask() {
+        let s = setup().await;
+        let cover = s.cover_of(&jpeg(303, 450, 10)).await;
+        let asked = futures_util::future::join_all((0..8).map(|_| s.ask(&cover))).await;
+        assert!(asked[0].is_some());
+        assert!(asked.iter().all(|hash| *hash == asked[0]), "{asked:?}");
+        assert_eq!(draws(&cover.key), 1);
+        assert!(s.blobs.covers.lock().is_empty(), "nothing is remembered");
+        // Gone from the store, it's drawn again.
+        let hash = asked[0].as_deref().expect("made");
+        std::fs::remove_file(s._dir.path().join("blobs").join(&hash[..2]).join(hash)).expect("there");
+        assert_eq!(s.ask(&cover).await, asked[0]);
+        assert_eq!(draws(&cover.key), 2);
+    }
+
+    #[tokio::test]
+    async fn a_cover_is_finished_and_kept_though_its_request_went_away() {
+        let s = setup().await;
+        let cover = s.cover_of(&jpeg(304, 450, 10)).await;
+        until(|| draws(&cover.key) > 0, Box::pin(s.ask(&cover))).await;
+        let kept = async {
+            loop {
+                if let Some(hash) = kept(&s.catalog, &s.blobs, &cover).await.expect("read") {
+                    return hash;
+                }
+                tokio::task::yield_now().await;
+            }
+        };
+        let hash = tokio::time::timeout(std::time::Duration::from_secs(20), kept).await.expect("kept");
+        assert_eq!(s.ask(&cover).await, Some(hash));
+        assert_eq!(draws(&cover.key), 1);
+    }
+
+    #[tokio::test]
+    async fn a_cover_nobody_waits_for_any_more_isnt_begun() {
+        let making = Making::default();
+        // Both turns are taken.
+        let turns = making.turns.acquire_many(2).await.expect("they're free");
+        let mut given_up = Box::pin(making.once("a", async { panic!("nobody waits for it") }));
+        let mut stays = Box::pin(making.once("b", async { Ok(Some("made".to_owned())) }));
+        let mut leaves = Box::pin(making.once("b", async { panic!("it's being made") }));
+        futures_util::future::poll_fn(|cx| {
+            assert!(given_up.as_mut().poll(cx).is_pending());
+            assert!(stays.as_mut().poll(cx).is_pending());
+            assert!(leaves.as_mut().poll(cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+        drop((given_up, leaves));
+        until(|| !making.lock().contains_key("a"), Box::pin(std::future::pending::<()>())).await;
+        drop(turns);
+        assert_eq!(stays.await.expect("made"), Some("made".to_owned()));
+        // Asked for again, it's begun again.
+        let again = making.once("a", async { Ok(Some("again".to_owned())) }).await;
+        assert_eq!(again.expect("made"), Some("again".to_owned()));
+    }
+
+    #[tokio::test]
+    async fn a_cover_that_fails_is_told_to_all_who_wait_and_not_remembered() {
+        let making = Making::default();
+        let fails = || making.once("a", async { Err(io::Error::new(io::ErrorKind::StorageFull, "full")) });
+        for failed in futures_util::future::join_all([fails(), fails()]).await {
+            assert_eq!(failed.expect_err("it failed").kind(), io::ErrorKind::StorageFull);
+        }
+        assert!(making.once("a", async { panic!("on purpose") }).await.is_err());
+        assert_eq!(making.once("a", async { Ok(None) }).await.expect("made"), None);
+    }
+
     #[tokio::test]
     async fn a_cover_that_cant_be_made_is_remembered_though_its_request_went_away() {
         use crate::resize::tests::{panicking, panics};
 
-        let dir = tempfile::tempdir().expect("a folder");
-        let blobs = Blobs::new(dir.path());
+        let s = setup().await;
         let poster = panicking(302, 450);
-        let hash = blobs.put(poster.clone()).await.expect("stored");
-        let cover = ComposedCover { shape: CoverShape::Poster, key: "gone".to_owned(), posters: vec![hash] };
-        let mut request = Box::pin(compose(&blobs, &cover));
-        let begun = std::future::poll_fn(|cx| {
-            if panics(&poster) > 0 {
-                return std::task::Poll::Ready(());
-            }
-            cx.waker().wake_by_ref();
-            request.as_mut().poll(cx).map(|_| ())
-        });
-        tokio::time::timeout(std::time::Duration::from_secs(20), begun).await.expect("it's drawn");
-        drop(request);
-        let remembered = async {
-            while !blobs.resizer().has_failed(&cover.key) {
-                tokio::task::yield_now().await;
-            }
-        };
-        tokio::time::timeout(std::time::Duration::from_secs(20), remembered).await.expect("remembered");
+        let cover = s.cover_of(&poster).await;
+        until(|| panics(&poster) > 0, Box::pin(s.ask(&cover))).await;
+        until(|| s.blobs.resizer().has_failed(&cover.key), Box::pin(std::future::pending::<()>())).await;
     }
 
     #[tokio::test]
     async fn a_poster_whose_decoder_panics_makes_no_cover_and_isnt_tried_again() {
         use crate::resize::tests::{panicking, panics};
 
-        let dir = tempfile::tempdir().expect("a folder");
-        let blobs = Blobs::new(dir.path());
+        let s = setup().await;
         let poster = panicking(301, 450);
-        let hash = blobs.put(poster.clone()).await.expect("stored");
-        let cover = ComposedCover { shape: CoverShape::Poster, key: "key".to_owned(), posters: vec![hash] };
-        let asked = futures_util::future::join_all((0..6).map(|_| compose(&blobs, &cover))).await;
-        for made in asked {
-            assert_eq!(made.expect("as a poster that can't be read"), None);
-        }
-        let tried = panics(&poster);
-        assert!((1..=2).contains(&tried), "{tried}: once for each cover made at once");
-        assert_eq!(compose(&blobs, &cover).await.expect("as before"), None);
-        assert_eq!(panics(&poster), tried, "not tried again");
+        let cover = s.cover_of(&poster).await;
+        let asked = futures_util::future::join_all((0..6).map(|_| s.ask(&cover))).await;
+        assert!(asked.iter().all(Option::is_none), "as a poster that can't be read");
+        assert_eq!(panics(&poster), 1);
+        assert_eq!(s.ask(&cover).await, None);
+        assert_eq!(panics(&poster), 1, "not tried again");
     }
 
     #[test]

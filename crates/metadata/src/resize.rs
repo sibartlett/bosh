@@ -61,6 +61,7 @@ use image::{
 };
 use jobs::CpuPool;
 use tokio::sync::Semaphore;
+use tracing::Instrument;
 
 use crate::blobs::{hash_of, is_hash};
 use crate::picture::{self, Format};
@@ -501,7 +502,7 @@ impl Resizer {
         // `_waiting`, dropped), it's never made; once its turn comes, it's
         // made and kept.
         let (_waiting, given_up) = tokio::sync::oneshot::channel::<()>();
-        let task = tokio::spawn(async move {
+        let work = async move {
             let _making = making;
             let turn = tokio::select! {
                 biased;
@@ -520,7 +521,8 @@ impl Resizer {
                 Err(_) => resizer.failed(&task_name),
             }
             Ok::<_, io::Error>(made)
-        });
+        };
+        let task = tokio::spawn(work.in_current_span());
         // Not made, it's served as it's stored.
         match task.await.map_err(io::Error::other).flatten() {
             Ok(Ok((made, format))) => {

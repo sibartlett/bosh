@@ -1008,10 +1008,12 @@ client still draws the same one itself, from the posters its listing gives.
   records each composed cover's key and posters; the first request for
   its picture makes it on the processor pool, at most two at once beside
   resizes, and waits for it (tens of milliseconds), so no stand-in is
-  ever served. Made with the crates resizing already
-  uses (`image` to decode, place and encode; `fast_image_resize` to scale,
-  as `metadata::resize` does), from a copy of each poster at least as wide
-  as its place: with four works, a collection's cells are 479 pixels wide,
+  ever served. However many ask for one at once, it's made once and each
+  is given it. Once begun it's finished and kept, though every request for
+  it goes away; it isn't begun if they all go before its turn comes. Made
+  with the crates resizing already uses (`image` to decode, place and
+  encode; `fast_image_resize` to scale, as `metadata::resize` does), from a
+  copy of each poster at least as wide as its place: with four works, a collection's cells are 479 pixels wide,
   so its posters' 480-pixel card copies serve as they are (four small
   decodes); the wider places, the third work across the foot (960), two
   works' full-height strips (cut from 960-wide), a lone work (730) and a
