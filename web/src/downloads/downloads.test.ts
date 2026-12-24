@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PROFILE, SWITCHED } from "../askedAs";
+import { forgetTakenUp, isDropped, onSwitchedElsewhere, PROFILE, SWITCHED, takeUp } from "../askedAs";
 import { serve } from "../testing";
 import type { Here } from "./collector";
 import type { Download } from "./data";
@@ -15,7 +15,8 @@ vi.mock("./background", () => ({
 }));
 
 const { collectChunks, Gone, Mismatch, sha256, span } = await import("./chunks");
-const { checkIn, forgetCollecting, leaveHere, removeHere, startCollecting } = await import("./collector");
+const { checkIn, forgetCollecting, leaveHere, removeHere, startCollecting, TELL_AGAIN_MS } =
+  await import("./collector");
 const { estimate, forHere, likeMade, originalOffered, seen, sizesFor, sizeWords, suggest } = await import("./data");
 const { locked } = await import("./kept");
 const { playableHere } = await import("../downloads/OfflinePlayer");
@@ -341,6 +342,214 @@ describe("checking in", () => {
     expect(routes.indexOf("DELETE /api/v1/conversions/d1")).toBeLessThan(
       routes.indexOf(`PUT /api/v1/devices/${deviceId()}/downloads/d1`),
     );
+  });
+
+  describe("a removal here the server doesn't hear of", () => {
+    const device = `/api/v1/devices/${deviceId()}`;
+    const cancel = "DELETE /api/v1/conversions/d1";
+    /** The server, with d1 on this device, answering the first cancel as `first` says. */
+    const house = (first: () => { status: number; body?: unknown }, more: Parameters<typeof serve>[0] = {}) => {
+      let there = true;
+      let cancels = 0;
+      return serveMe({
+        [`PUT ${device}`]: () => ({ status: 200, body: {} }),
+        [`GET ${device}/downloads`]: () => ({
+          status: 200,
+          body: {
+            downloads: there ? [{ download: download({ state: "on_device" }), action: "keep" }] : [],
+            others: [],
+          },
+        }),
+        [cancel]: () => {
+          cancels += 1;
+          if (cancels === 1) return first();
+          there = false;
+          return { status: 204 };
+        },
+        [`PUT ${device}/downloads/d1`]: () => ({ status: 204 }),
+        ...more,
+      });
+    };
+    const unheard = {
+      "a dropped connection": () => {
+        throw new TypeError("Failed to fetch");
+      },
+      "a server error": () => ({ status: 500, body: { code: "internal", message: "Something went wrong." } }),
+    };
+    afterEach(() => {
+      vi.useRealTimers();
+      forgetTakenUp();
+    });
+
+    it.each(Object.entries(unheard))("by %s, is told at the next check-in, once, though reloaded", async (_, first) => {
+      store.kept.set("d1", kept());
+      const sent = house(first);
+      await removeHere(kept(), true);
+      expect(store.kept.get("d1")?.state).toBe("removed");
+      // The page loaded again: nothing in memory.
+      forgetCollecting();
+      const stop = startCollecting(me);
+      await vi.waitFor(() => expect(store.kept.has("d1")).toBe(false));
+      await checkIn();
+      stop();
+      expect(sent.filter((s) => s.route === cancel)).toHaveLength(2);
+      expect(sent.filter((s) => s.route === `PUT ${device}/downloads/d1`).map((s) => s.body)).toEqual([
+        { state: "removed" },
+      ]);
+    });
+
+    it("is told again by itself, the page still open", async () => {
+      vi.useFakeTimers();
+      const sent = house(unheard["a server error"]);
+      const stop = startCollecting(me);
+      await vi.waitFor(() => expect(sent.some((s) => s.route === `GET ${device}/downloads`)).toBe(true));
+      await checkIn();
+      store.kept.set("d1", kept());
+      await removeHere(kept(), true);
+      expect(store.kept.get("d1")?.state).toBe("removed");
+      await vi.advanceTimersByTimeAsync(TELL_AGAIN_MS);
+      await vi.waitFor(() => expect(store.kept.has("d1")).toBe(false));
+      stop();
+      expect(sent.filter((s) => s.route === cancel)).toHaveLength(2);
+    });
+
+    it("is told once the server answers, when the page was loaded again meanwhile", async () => {
+      vi.useFakeTimers();
+      store.kept.set("d1", kept({ state: "removed" }));
+      const sent = house(unheard["a server error"], { [`PUT ${device}`]: unheard["a server error"] });
+      const stop = startCollecting(me);
+      await vi.advanceTimersByTimeAsync(TELL_AGAIN_MS);
+      expect(store.kept.has("d1")).toBe(true);
+      await vi.advanceTimersByTimeAsync(TELL_AGAIN_MS);
+      stop();
+      expect(store.kept.has("d1")).toBe(false);
+      expect(sent.filter((s) => s.route === cancel)).toHaveLength(2);
+    });
+
+    it("of another profile's by one that manages, collected for it here, is told again too", async () => {
+      vi.useFakeTimers();
+      // Its copy isn't told to who collected it.
+      const theirs = kept({ id: "d9", profile: "p2", copy: "" });
+      store.kept.set("d9", theirs);
+      let cancels = 0;
+      serveMe({
+        [`PUT ${device}`]: () => ({ status: 200, body: {} }),
+        [`GET ${device}/downloads`]: () => ({
+          status: 200,
+          body: { downloads: [], others: [{ id: "d9", profile: "p2", work: "w1", size: "720p", action: "keep" }] },
+        }),
+        "DELETE /api/v1/conversions/d9": () => (++cancels === 1 ? unheard["a server error"]() : { status: 204 }),
+        [`PUT ${device}/downloads/d9`]: () => ({ status: 403, body: { code: "not_yours", message: "" } }),
+      });
+      const stop = startCollecting(me);
+      await removeHere(theirs, true, "p1");
+      expect(store.kept.get("d9")?.state).toBe("removed");
+      await vi.advanceTimersByTimeAsync(TELL_AGAIN_MS);
+      stop();
+      expect(store.kept.has("d9")).toBe(false);
+      expect(cancels).toBe(2);
+    });
+
+    it("ends where the server doesn't know the download", async () => {
+      store.kept.set("d1", kept());
+      house(() => ({ status: 404, body: { code: "not_found", message: "There's nothing here." } }));
+      await removeHere(kept(), true);
+      expect(store.kept.has("d1")).toBe(false);
+    });
+
+    it("as another tab switched, waits for its own profile, and isn't said to be lost", async () => {
+      store.kept.set("d1", kept());
+      const sent = house(() => ({ status: 409, body: { code: SWITCHED, message: "" } }));
+      takeUp("p1");
+      const heard = onSwitchedElsewhere(async () => takeUp("p2", true));
+      await removeHere(kept(), true);
+      heard();
+      expect(store.kept.get("d1")?.state).toBe("removed");
+      expect(isDropped()).toBe(false);
+      expect(sent.map((s) => s.headers.get(PROFILE))).toEqual(["p1"]);
+    });
+
+    it("isn't undone, nor told twice, by a check-in under way", async () => {
+      store.kept.set("d1", kept());
+      let answer!: () => void;
+      const slow = new Promise<void>((resolve) => (answer = resolve));
+      const cancelled = vi.fn(async () => {
+        // The check-in, begun before, reads what's here and what the server says meanwhile.
+        await checkIn();
+        answer();
+        return { status: 204 };
+      });
+      const sent = house(() => ({ status: 204 }), { [cancel]: cancelled });
+      const stop = startCollecting(me);
+      await vi.waitFor(() => expect(sent.some((s) => s.route === `GET ${device}/downloads`)).toBe(true));
+      await removeHere(kept(), true);
+      await slow;
+      stop();
+      expect(store.kept.has("d1")).toBe(false);
+      expect(cancelled).toHaveBeenCalledTimes(1);
+      expect(sent.some((s) => JSON.stringify(s.body) === JSON.stringify({ state: "failed" }))).toBe(false);
+    });
+
+    it("is told again while another file is still coming, which can take hours", async () => {
+      vi.useFakeTimers();
+      store.kept.set("d1", kept());
+      const film = { bytes: 4, chunk_bytes: 4, chunks: ["00"], url: "/api/v1/downloads/key/file", subtitles: [] };
+      const sent = house(unheard["a server error"], {
+        [`GET ${device}/downloads`]: () => ({
+          status: 200,
+          body: {
+            downloads: [
+              { download: download({ state: "on_device" }), action: "keep" },
+              {
+                download: download({ id: "d2", work: "w2", state: "ready" }),
+                action: "collect",
+                file: film,
+                about: {},
+              },
+            ],
+            others: [],
+          },
+        }),
+        "GET /api/v1/downloads/key/file": () => new Promise(() => {}),
+      });
+      const stop = startCollecting(me);
+      await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/downloads/key/file")).toBe(true));
+      await removeHere(kept(), true);
+      expect(store.kept.get("d1")?.state).toBe("removed");
+      await vi.advanceTimersByTimeAsync(TELL_AGAIN_MS);
+      stop();
+      expect(store.kept.has("d1")).toBe(false);
+    });
+
+    it("of another profile's by one that may no longer manage it, stays for one that may", async () => {
+      const theirs = kept({ id: "d9", profile: "p2" });
+      store.kept.set("d9", theirs);
+      serveMe({
+        "DELETE /api/v1/conversions/d9": () => ({ status: 404, body: { code: "not_found", message: "" } }),
+      });
+      await removeHere(theirs, true, "p1");
+      expect(store.kept.get("d9")?.state).toBe("removed");
+    });
+
+    it("of another profile's by one that may not manage it now, stays for one that may", async () => {
+      vi.useFakeTimers();
+      store.kept.set("d9", kept({ id: "d9", profile: "p2", state: "removed" }));
+      const sent = serveMe({
+        [`PUT ${device}`]: () => ({ status: 200, body: {} }),
+        [`GET ${device}/downloads`]: () => ({
+          status: 200,
+          body: { downloads: [], others: [{ id: "d9", profile: "p2", work: "w1", size: "720p", action: "keep" }] },
+        }),
+      });
+      const stop = startCollecting(me);
+      await vi.waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/conversions/d9")).toBe(true));
+      await checkIn();
+      const asked = sent.length;
+      await vi.advanceTimersByTimeAsync(TELL_AGAIN_MS);
+      stop();
+      expect(sent).toHaveLength(asked);
+      expect(store.kept.get("d9")?.state).toBe("removed");
+    });
   });
 
   it("keeps what was played offline for its own profile when the session is another's", async () => {

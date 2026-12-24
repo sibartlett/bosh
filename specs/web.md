@@ -601,10 +601,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   control's menu. Online it goes from here, is canceled on the server
   and reported removed; offline its files go at once, after asking, and
   the server is told at the next check-in. Where the server can't be
-  reached or fails as it's told, the removal is kept on the device, as the
-  profile's that made it, and told again every 30 seconds while Bosh is
-  open there and at that profile's next check-in, also after a reload,
-  until the server has it or knows no such download. Another device's
+  reached or fails as it's told, the removal is kept on the device and told
+  again every 30 seconds while Bosh is open there, also after a reload,
+  until the server has it or knows no such download: as the download's own
+  profile, or as one that manages the account's. Another device's
   download is removed when that device next checks in.
 - **Signing out** sends what was played offline, while the session
   lasts, then removes the account's downloads from the browser, and the

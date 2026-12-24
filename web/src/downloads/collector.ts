@@ -8,8 +8,8 @@
 // browser has it (background.ts).
 import { useEffect, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
-import { api, call, Failure, type Me } from "../api";
-import { begunFor, profileNow, SWITCHED } from "../askedAs";
+import { api, BACKGROUND, call, Failure, type Me } from "../api";
+import { begunFor, profileNow } from "../askedAs";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
 import { sayWhatItIs, type Download } from "./data";
@@ -110,6 +110,15 @@ interface Who {
 let who: Who | null = null;
 let running: Promise<void> | null = null;
 let again = false;
+/** Downloads removed on this device by this page: a check-in begun before doesn't keep them again. */
+const removedHere = new Set<string>();
+/** Those of them the server is being told of now. */
+const telling = new Set<string>();
+/** Another profile's removed here, that the server isn't to hear of from the one here now. */
+const notTheirs = new Set<string>();
+let retry: ReturnType<typeof setTimeout> | undefined;
+/** How long until the server is told again of a removal it hasn't heard of. */
+export const TELL_AGAIN_MS = 30_000;
 /** Downloads handed to the browser to fetch in the background, this session. */
 const handedOver = new Set<string>();
 
@@ -153,6 +162,7 @@ function usedBy(all: Kept[]): { used: number; byProfile: Map<string, number> } {
  */
 export function startCollecting(me: Me): () => void {
   who = { account: me.account.id, profile: me.profile.id };
+  notTheirs.clear();
   // Opened offline later, these are the downloads to show, and whose server it is.
   noteLastHere({ account: me.account.id, profile: me.profile.id, owner: me.server.owner ?? null });
   here = empty;
@@ -171,7 +181,7 @@ export function startCollecting(me: Me): () => void {
     void registered.then((ok) => {
       if (!ok) {
         registered = null;
-        return;
+        return tellAgainLater();
       }
       // Nudges, subscribed again should they have lapsed: once a start, now the server knows the device.
       if (!subscribed) {
@@ -233,8 +243,40 @@ export function checkIn(): Promise<void> {
     } while (again && who);
   })().finally(() => {
     running = null;
+    void tellAgainLater();
   });
   return running;
+}
+
+/**
+ * After a while, tells the server again of what was removed here and it
+ * hasn't heard of, those it may take from this profile: by itself, as a
+ * check-in collecting files can last hours.
+ */
+async function tellAgainLater() {
+  const mine = who;
+  if (!mine) return;
+  const kept = await keptOfAccount(mine.account).catch(() => [] as Kept[]);
+  if (who !== mine) return;
+  clearTimeout(retry);
+  const untold = kept.filter((k) => k.state === "removed" && !notTheirs.has(k.id));
+  if (!untold.length) return;
+  retry = setTimeout(() => {
+    void (async () => {
+      for (const k of untold) if (who === mine && !(await awaitsCopy(k))) await tellRemoved(mine.profile, k);
+      await tellAgainLater();
+    })().catch(() => undefined);
+  }, TELL_AGAIN_MS);
+}
+
+/** Whether `k`, removed here, was played offline before its copy was told: only its own profile's check-in tells it. */
+async function awaitsCopy(k: Kept): Promise<boolean> {
+  return !k.copy && (await playedOf(k.profile)).some((p) => p.work === k.work && !p.copy);
+}
+
+/** Keeps what's changed of a download here, unless it was removed since it was read. */
+async function keepStill(k: Kept) {
+  if (!removedHere.has(k.id)) await keep(k);
 }
 
 /**
@@ -274,14 +316,13 @@ async function checkInOnce() {
     const id = entry.download.id;
     told.add(id);
     const mineHere = kept.get(id);
-    // Removed here while Bosh couldn't be reached: told now.
+    // Removed here, and the server not told yet: told now.
     if (mineHere?.state === "removed") {
       // Collected from another profile's session and played here before its copy was told: told
       // its copy now, so the play's sent at the next check-in though the download's gone.
       if (!mineHere.copy) await tellPlayedCopy(mine.profile, mineHere.work, entry.download.copy);
-      // Not heard as the session switched since: still told at the profile's next check-in.
-      await removedEverywhere(mine.profile, id);
-      await forget(id);
+      await tellRemoved(mine.profile, mineHere);
+      if (who !== mine) return;
       continue;
     }
     switch (entry.action) {
@@ -304,8 +345,8 @@ async function checkInOnce() {
           mineHere.watchedFrom = entry.watched_from ?? null;
           // Collected for it from another profile's session, which isn't told its title or copy: told now.
           if (!mineHere.title || !mineHere.copy) await describeAgain(mineHere, entry.download);
-          await keep(mineHere);
-        } else if (!mineHere) {
+          await keepStill(mineHere);
+        } else if (!mineHere && !removedHere.has(id)) {
           // The server thinks it's here, but it isn't (the browser cleared the storage).
           await report(mine.profile, id, "failed");
         }
@@ -327,6 +368,13 @@ async function checkInOnce() {
   for (const other of answer.others) {
     const there = theirs.get(other.id);
     const theirLimit = limitOf(other.play_until ?? null, other.offline_days ?? null);
+    // Removed here by one that manages, and the server not told yet: canceled for its profile now.
+    // One played before its copy was told waits for its own profile, whose check-in tells it.
+    if (there?.state === "removed" && other.action !== "remove") {
+      if (!(await awaitsCopy(there))) await tellRemoved(mine.profile, there);
+      if (who !== mine) return;
+      continue;
+    }
     switch (other.action) {
       case "collect":
         toCollect.push({
@@ -340,21 +388,11 @@ async function checkInOnce() {
         });
         break;
       case "keep":
-        // Removed here offline by one that manages: canceled for its profile now. One with no copy
-        // yet (played before it was told) waits for its own profile, whose check-in tells it.
-        if (there?.state === "removed" && there.copy) {
-          // Forgotten once the server took it; refused (this profile doesn't manage), kept for one that does.
-          const done = await begunFor(mine.profile, () =>
-            api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: other.id } } }),
-          )
-            .then((answer) => answer.response.ok || answer.response.status === 404)
-            .catch(() => false);
-          if (done) await forget(other.id);
-        } else if (there?.state === "on_device") {
+        if (there?.state === "on_device") {
           there.keepUntil = theirLimit.until;
           there.limitDays = theirLimit.days;
           there.watchedFrom = other.watched_from ?? null;
-          await keep(there);
+          await keepStill(there);
         }
         break;
       case "remove":
@@ -374,6 +412,7 @@ async function checkInOnce() {
   // The profile's own first, then the others', each the oldest asked first: one file at a time.
   for (const entry of toCollect) {
     if (who !== mine) return;
+    if (removedHere.has(entry.download.id)) continue;
     await collect(mine, entry, (entry.own ? kept : theirs).get(entry.download.id));
   }
   if (who !== mine) return;
@@ -452,7 +491,7 @@ async function sendPlayed(profile: string) {
   const last = new Map(plays.map((p) => [p.work, p.positionMs]));
   for (const k of await keptOf(profile)) {
     const at = last.get(k.work);
-    if (at !== undefined && k.resumeMs !== at) await keep({ ...k, resumeMs: at });
+    if (at !== undefined && k.resumeMs !== at) await keepStill({ ...k, resumeMs: at });
   }
   await sentPlayed(plays);
 }
@@ -570,7 +609,7 @@ async function collect(mine: Who, entry: Collecting, known: Kept | undefined) {
       progress: (now) => {
         if (who === mine) drawCollecting(now);
       },
-      stopped: () => who !== mine,
+      stopped: () => who !== mine || removedHere.has(d.id),
     });
     if (result === "stopped") return;
     await finish(mine.profile, k, file);
@@ -712,15 +751,30 @@ async function keepPicture(id: string, name: string, address: string | null): Pr
 }
 
 /**
- * The person removed a download: canceled on the server (so it isn't
- * made again), then reported gone from here.
+ * Tells the server, for `profile`, that the person removed `k`: canceled
+ * (so it isn't made again), then reported gone from here. Forgotten here
+ * once the server knows, or says it doesn't know the download. Else it's
+ * kept, to be told again; another profile's that it doesn't take from this
+ * one, for one that manages the account's.
  */
-async function removedEverywhere(profile: string, id: string) {
-  const cancel = () => call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id } } }));
-  await begunFor(profile, cancel).catch((error: unknown) => {
-    if (error instanceof Failure && error.code === SWITCHED) throw error;
-  });
-  await report(profile, id, "removed");
+async function tellRemoved(profile: string, k: Kept): Promise<void> {
+  if (telling.has(k.id)) return;
+  telling.add(k.id);
+  try {
+    // Kept to be told again, so it isn't a change lost should the session have switched.
+    const headers = { [BACKGROUND]: "1" };
+    const { response } = await begunFor(profile, () =>
+      api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: k.id } }, headers }),
+    );
+    if (response.ok) await report(profile, k.id, "removed");
+    else if (response.status !== 404) return;
+    else if (k.profile !== profile) return void notTheirs.add(k.id);
+    await forget(k.id);
+  } catch {
+    // Not reached: told again later.
+  } finally {
+    telling.delete(k.id);
+  }
 }
 
 /**
@@ -757,19 +811,18 @@ export async function askAgain(d: components["schemas"]["DownloadView"], kept: K
 
 /**
  * Removed on this device by the person: its files go at once; the server
- * is told now, for the profile that removed it (`by`), or at the next
- * check-in when it can't be reached.
+ * is told now, for the profile that removed it (`by`), or, when it can't
+ * be reached or doesn't take it, at a later check-in, however long that is
+ * and though the page is loaded again meanwhile.
  */
 export async function removeHere(k: Kept, reachable: boolean, by = profileNow() ?? k.profile): Promise<void> {
-  if (reachable) {
-    await forget(k.id);
-    // Not heard, as the session switched meanwhile: told at the next check-in, as one removed offline is.
-    await removedEverywhere(by, k.id).catch(() => keep({ ...k, state: "removed", have: 0 }));
-  } else {
-    await removeFiles(k.id);
-    await keep({ ...k, state: "removed", have: 0 });
-  }
+  removedHere.add(k.id);
+  await removeFiles(k.id);
+  // Noted before it's told, so it's known here until the server has it.
+  await keep({ ...k, state: "removed", have: 0 });
+  if (reachable) await tellRemoved(by, k);
   await readHere(here.profile ?? k.profile, k.account);
+  void tellAgainLater();
 }
 
 /**
@@ -798,4 +851,8 @@ export function forgetCollecting() {
   running = null;
   again = false;
   here = empty;
+  removedHere.clear();
+  telling.clear();
+  notTheirs.clear();
+  clearTimeout(retry);
 }

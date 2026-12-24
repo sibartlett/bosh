@@ -3,10 +3,11 @@
 // kept here, away from home too.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { MemoryRouter } from "react-router";
-import { forgetTakenUp, PROFILE, takeUp } from "../askedAs";
+import { forgetTakenUp, onSwitchedElsewhere, PROFILE, SWITCHED, takeUp } from "../askedAs";
+import { deviceId } from "../profile";
 import { meQuery } from "../signin/session";
 import * as push from "./push";
 import { me, serve, type Route } from "../testing";
@@ -29,12 +30,12 @@ afterEach(() => {
 /** Where Heat's row plays, kept here, with the server saying whether this device is at home. */
 async function rowPlays(home: boolean, routes: Record<string, Route> = {}): Promise<string | null> {
   serve({
-    ...routes,
     "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: [], others: [] } }),
     "GET /api/v1/devices": () => ({
       status: 200,
       body: { devices: [], may_send: false, may_manage: false, chosen: [] },
     }),
+    ...routes,
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(meQuery.queryKey, { ...me, server: { home } });
@@ -103,4 +104,32 @@ test("several removed are told as the profile that removed them, or not until it
   await waitFor(() => expect(done).toHaveBeenCalled());
   expect(sent.map((s) => [s.route, s.headers.get(PROFILE)])).toEqual([["DELETE /api/v1/conversions/d1", "p"]]);
   expect(stored.kept.get("d2")?.state).toBe("removed");
+});
+
+test("a removal that finds another tab switched profile isn't announced to the next one", async () => {
+  takeUp(me.profile.id);
+  const heard = onSwitchedElsewhere(async () => takeUp("kid", true));
+  let asked = false;
+  await rowPlays(true, {
+    "DELETE /api/v1/conversions/d1": () => {
+      asked = true;
+      return { status: 409, body: { code: SWITCHED, message: "" } };
+    },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Remove Heat from this device" }));
+  await waitFor(() => expect(asked).toBe(true));
+  await act(() => new Promise((done) => setTimeout(done, 50)));
+  expect(document.body.textContent).not.toContain("Removed");
+  heard();
+});
+
+test("one removed here that the server hasn't heard of isn't listed as coming", async () => {
+  const removed = keptDownload({ id: "d2", work: "w2", title: "Ronin", state: "removed", have: 0 });
+  storeKept(removed);
+  const download = { ...removed, device: deviceId(), size: "720p", state: "ready", removing: false };
+  await rowPlays(true, {
+    "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: [download], others: [] } }),
+  });
+  await screen.findByRole("link", { name: /Heat/ });
+  expect(screen.queryByText("Ronin")).toBeNull();
 });
