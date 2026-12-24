@@ -202,7 +202,6 @@ html:is([data-pad-focus], [data-arrow-focus]) :is(.episode-still, .dl-main):hove
     padding: 16px 8px var(--space-section);
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-color: var(--color-line-strong) transparent;
     scrollbar-width: thin;
   }
 }
