@@ -268,8 +268,19 @@
   // The control to go to, null to stay, undefined to leave the rows.
   function alongRows(from, key) {
     const area = rowsArea(from);
-    if (!area || !from.matches(focusable)) return undefined;
+    if (!area) return undefined;
     const dialog = area.matches("dialog");
+    // From a part's heading, where focus goes when what it had is gone: into the row below it, or above.
+    if (!from.matches(focusable)) {
+      if (dialog || across(key) || !from.matches("h2")) return undefined;
+      const top = from.getBoundingClientRect().top;
+      const all = rowsOf(area, from);
+      const to =
+        key === "ArrowDown"
+          ? all.find((row) => row[0].r.top >= top - 1)
+          : all.findLast((row) => row[0].r.bottom <= top + 1);
+      return to?.[0].el;
+    }
     const all = rowsOf(area, from);
     const at = all.findIndex((row) => row.some((box) => box.el === from));
     const i = all[at].findIndex((box) => box.el === from);
