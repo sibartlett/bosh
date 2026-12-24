@@ -52,10 +52,15 @@ pub struct Area {
     pub targets: &'static [&'static str],
 }
 
-/// The server's areas, in the page's order; the last takes the rest.
+/// The server's areas, in the page's order; the last takes the rest. Every
+/// crate of the server's is named, as a level reaches only what's named:
+/// libraries in no area stay at the level for everything.
 pub const SERVER: &[Area] = &[
     Area { id: "requests", targets: &["api", "jellyfin", "tower_http", "hyper", "axum"] },
-    Area { id: "signin", targets: &["accounts", "api::auth", "api::gate", "api::invitations", "api::quick_connect"] },
+    Area {
+        id: "signin",
+        targets: &["accounts", "audit", "api::auth", "api::gate", "api::invitations", "api::quick_connect"],
+    },
     Area { id: "scan", targets: &["scan", "sources_api", "sources_local", "catalog", "disks"] },
     Area { id: "metadata", targets: &["metadata", "metadata_api", "metadata_tmdb", "targets"] },
     Area { id: "playback", targets: &["playback", "cast", "limits", "transcoder_api"] },
@@ -68,7 +73,28 @@ pub const SERVER: &[Area] = &[
     Area { id: "connections", targets: &["integrations", "moving_in", "reqwest", "hyper_util"] },
     Area { id: "database", targets: &["db", "sqlx"] },
     Area { id: "settings", targets: &["settings", "proxies"] },
-    Area { id: "server", targets: &["bosh", "context", "i18n"] },
+    Area {
+        id: "server",
+        targets: &[
+            "bosh",
+            "addresses",
+            "automation",
+            "automation_api",
+            "away",
+            "context",
+            "i18n",
+            "logs",
+            "notifications",
+            "oidc",
+            "places",
+            "radarr",
+            "seal",
+            "servarr",
+            "smtp",
+            "sonarr",
+            "tailscale",
+        ],
+    },
 ];
 
 /// The transcoder's areas; the first takes the rest.
@@ -134,5 +160,27 @@ mod tests {
         assert_eq!(area_of(Log::Transcoder, "bosh_transcoder::probe"), "probing");
         assert_eq!(area_of(Log::Transcoder, "bosh_transcoder::hls"), "streams");
         assert_eq!(area_of(Log::Transcoder, "elsewhere"), "streams");
+    }
+
+    /// Raising "The server", or its level in the config, reaches the crates
+    /// it names: one named nowhere would show as its, and stay as it was.
+    #[test]
+    fn every_crate_of_the_servers_is_in_an_area() {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let named = |target: &str| SERVER.iter().any(|area| area.targets.contains(&target));
+        let mut found = 0;
+        for entry in std::fs::read_dir(crates).unwrap() {
+            let dir = entry.unwrap().path();
+            let name = dir.file_name().unwrap().to_str().unwrap().replace('-', "_");
+            // The transcoder writes a log of its own.
+            if name == "transcoder" || !dir.join("Cargo.toml").exists() {
+                continue;
+            }
+            found += 1;
+            assert!(named(&name), "add `{name}` to an area");
+        }
+        assert!(found > 30, "{found} crates found");
+        // Single sign-on's lines have a target of their own.
+        assert_eq!(area_of(Log::Server, "audit"), "signin");
     }
 }

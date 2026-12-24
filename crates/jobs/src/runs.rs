@@ -10,7 +10,7 @@
 //! it made seek previews for, those it couldn't), [`ITEMS_KEPT`] of each
 //! at most: what Tasks lists under a run, and what it tries again.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
 use db::{Db, DbError};
@@ -553,6 +553,89 @@ pub(crate) async fn between(db: &Db, from: i64, to: i64) -> Result<Vec<Run>, DbE
     Ok(rows.into_iter().map(Run::from).collect())
 }
 
+/// Of what a run did, and couldn't, the items a later run of its job
+/// named again the same night: what a night's count leaves out, to count
+/// each item once, as the last run to name it had it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Again {
+    pub done: u64,
+    pub failed: u64,
+}
+
+/// What each of `runs` named that was named again the same night (noon to
+/// noon in `zone`); runs with nothing named again aren't there. Runs that
+/// failed, and those that only tried an item again, are left out of it both
+/// ways, as Tasks has rows of their own for them: what they named isn't
+/// taken from earlier runs, nor from them. Only the items kept
+/// ([`ITEMS_KEPT`]) are known.
+pub(crate) async fn again<'a>(
+    db: &Db,
+    zone: &context::Zone,
+    runs: impl IntoIterator<Item = &'a Run>,
+) -> Result<HashMap<Uuid, Again>, DbError> {
+    let counting: Vec<&Run> = runs.into_iter().filter(|r| r.done + r.failed > 0).collect();
+    let nights: HashSet<(Uuid, i64)> = counting.iter().map(|r| (r.job, night_of(zone, r.started))).collect();
+    let (Some(from), Some(to)) = (nights.iter().map(|n| n.1).min(), counting.iter().map(|r| r.started).max()) else {
+        return Ok(HashMap::new());
+    };
+    let kinds: HashSet<&str> = counting.iter().map(|r| r.kind.as_str()).collect();
+    let kinds = serde_json::to_string(&kinds).unwrap_or_default();
+    // To the end of the last one's night, a day and an hour at most.
+    let to = to.saturating_add(25 * 60 * MINUTE_MS);
+    let mut by_night: HashMap<(Uuid, i64), Vec<Uuid>> = HashMap::new();
+    for run in sqlx::query!(
+        r#"SELECT id AS "id: Uuid", job_id AS "job: Uuid", started FROM job_runs
+           WHERE kind IN (SELECT value FROM json_each(?1)) AND ended >= ?2 AND started BETWEEN ?2 AND ?3
+             AND done + failed > 0 AND outcome NOT IN ('failed', 'gave_up') AND tried_again = 0
+           ORDER BY started DESC, id DESC"#,
+        kinds,
+        from,
+        to,
+    )
+    .fetch_all(db.read())
+    .await?
+    {
+        let night = (run.job, night_of(zone, run.started));
+        if nights.contains(&night) {
+            by_night.entry(night).or_default().push(run.id);
+        }
+    }
+    by_night.retain(|_, runs| runs.len() > 1);
+    let wanted: Vec<String> = by_night.values().flatten().map(|id| id.simple().to_string()).collect();
+    if wanted.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let wanted = serde_json::to_string(&wanted).unwrap_or_default();
+    let mut items: HashMap<Uuid, Vec<(Uuid, bool)>> = HashMap::new();
+    for row in sqlx::query!(
+        r#"SELECT run_id AS "run: Uuid", item AS "item: Uuid", error IS NOT NULL AS "failed!: bool" FROM job_run_items
+           WHERE run_id IN (SELECT unhex(value) FROM json_each(?1))"#,
+        wanted
+    )
+    .fetch_all(db.read())
+    .await?
+    {
+        items.entry(row.run).or_default().push((row.item, row.failed));
+    }
+    let mut found = HashMap::new();
+    for runs in by_night.values() {
+        // The latest first: an item seen already was named again.
+        let mut seen = HashSet::new();
+        for run in runs {
+            let mut again = Again::default();
+            for &(item, failed) in items.get(run).into_iter().flatten() {
+                if !seen.insert(item) {
+                    *(if failed { &mut again.failed } else { &mut again.done }) += 1;
+                }
+            }
+            if again != Again::default() {
+                found.insert(*run, again);
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// What a kind did in a day or a night.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Bucket {
@@ -584,7 +667,9 @@ impl Bucket {
 pub struct KindStats {
     pub kind: String,
     /// Runs, and of them those that failed (once or for good) or had
-    /// items that failed.
+    /// items that failed; not counting one that only tried an item again,
+    /// nor a backlog's whose failed items a later one named again the same
+    /// night.
     pub runs: u64,
     pub failed_runs: u64,
     /// Items done, failed and left for later.
@@ -603,7 +688,8 @@ pub struct KindStats {
     /// For work that waits for quiet hours (the Idle class): the last
     /// [`NIGHTS`] nights, noon to noon, the oldest first, counting only
     /// its Idle runs (the backlog's, not what was made at once for a
-    /// title opened).
+    /// title opened), and an item that several of a job's runs named once,
+    /// as the last had it.
     pub nights: Option<Vec<Bucket>>,
 }
 
@@ -619,11 +705,17 @@ pub(crate) fn day_starts(zone: &context::Zone, now: i64, days: u32) -> Vec<i64> 
         .collect()
 }
 
+/// The start of the night `at` is in: the noon before it, in `zone`.
+fn night_of(zone: &context::Zone, at: i64) -> i64 {
+    let day = zone.date_at(at);
+    let noon = zone.at(day, NIGHT_STARTS_AT);
+    if noon <= at { noon } else { zone.at(day.yesterday().unwrap_or(day), NIGHT_STARTS_AT) }
+}
+
 /// The starts of the last [`NIGHTS`] nights in `zone`, the one going on
 /// (or last ended, before noon) last.
 pub(crate) fn night_starts(zone: &context::Zone, now: i64) -> Vec<i64> {
-    let today = zone.date_at(now);
-    let anchor = if zone.at(today, NIGHT_STARTS_AT) <= now { today } else { today.yesterday().unwrap_or(today) };
+    let anchor = zone.date_at(night_of(zone, now));
     (0..i64::try_from(NIGHTS).unwrap_or(7))
         .rev()
         .map(|n| {
@@ -635,10 +727,12 @@ pub(crate) fn night_starts(zone: &context::Zone, now: i64) -> Vec<i64> {
 
 /// Each kind's numbers from `runs`, over the days starting at `days` (to
 /// `now`) and the nights starting at `nights`. A run counts in the bucket
-/// it started in. `checks` are the kinds' checks that found nothing, by
-/// the day they were in.
+/// it started in; a night's leave out what a later run did `again` in it.
+/// `checks` are the kinds' checks that found nothing, by the day they were
+/// in.
 pub(crate) fn stats(
     runs: &[Run],
+    again: &HashMap<Uuid, Again>,
     checks: &[(String, i64, u64)],
     days: &[i64],
     nights: &[i64],
@@ -663,6 +757,7 @@ pub(crate) fn stats(
         stats.checks += n;
     }
     for run in runs {
+        let again = again.get(&run.id).copied().unwrap_or_default();
         let (stats, item_ms, items, idle) = kinds.entry(run.kind.as_str()).or_insert_with(|| fresh(&run.kind));
         if run.class == Class::Idle
             && let Some(i) = index(nights, run.started)
@@ -670,6 +765,8 @@ pub(crate) fn stats(
         {
             *idle = true;
             night.add(run);
+            night.done = night.done.saturating_sub(again.done);
+            night.failed = night.failed.saturating_sub(again.failed);
         }
         if run.started < from || run.started > now {
             continue;
@@ -680,8 +777,11 @@ pub(crate) fn stats(
         let took = run.ended.saturating_sub(run.started).max(0);
         stats.runs += 1;
         // A run that only tried an item again isn't listed: the item's row
-        // says what came of it, so the list's Failed count leaves it out.
-        stats.failed_runs += u64::from(run.has_failures() && !run.tried_again);
+        // says what came of it, so the list's Failed count leaves it out. It
+        // leaves out one whose failures a later run named again too: that
+        // run has those that failed again.
+        let elsewhere = run.tried_again || (run.failed > 0 && again.failed >= run.failed);
+        stats.failed_runs += u64::from(run.has_failures() && !elsewhere);
         stats.done += run.done;
         stats.failed += run.failed;
         stats.skipped += run.skipped;
@@ -782,7 +882,7 @@ mod tests {
             Run { tried_again: true, ..run("m", Class::Waiting, now - HOUR, 1_000, 0, Outcome::Failed) },
         ];
         let checks = [("m".to_owned(), days[1], 3), ("m".to_owned(), days[0] - 24 * HOUR, 9)];
-        let stats = stats(&runs, &checks, &days, &nights, now);
+        let stats = stats(&runs, &HashMap::new(), &checks, &days, &nights, now);
         assert_eq!(stats.len(), 2);
         let m = &stats[0];
         assert_eq!((m.kind.as_str(), m.runs, m.failed_runs, m.per_item_ms), ("m", 2, 1, None));

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
-import { at, me, serve, start, type Handler } from "../testing";
+import { at, me, serve, start, type Route } from "../testing";
 import { comingTime, nextWords, nightState, quietShort, ranAt, runWords, settle, spanWords } from "./work";
 
 type Kind = components["schemas"]["BackgroundKind"];
@@ -75,7 +75,7 @@ const kinds = (more: Summary[] = []) => {
 };
 const queue = { running: [], waiting: [], kind: null, retrying: [], retrying_total: 0, coming: [] };
 
-function signedIn(more: Record<string, Handler> = {}) {
+function signedIn(more: Record<string, Route> = {}) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
@@ -447,6 +447,30 @@ test("failures put an up-to-date kind under Needs attention, with Try them again
   expect(await screen.findByRole("button", { name: "Try again: /media/Movies/a.mkv" })).toBeTruthy();
 });
 
+test("what went wrong trying failures again isn't said of the ones that fail after", async () => {
+  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 1 });
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: { total: 1, items: [failure("a")] },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/a/retry": () => {
+      // It got there all the same.
+      answer = { ...answer, failed: 0, retrying: [{ file: "a", making: false, title: "Heat" }] };
+      return { status: 503, body: { code: "unavailable", message: "The transcoder isn't answering." } };
+    },
+  });
+  start("/activity/tasks");
+  await userEvent.click(
+    within(await card("Seek previews")).getByRole("button", { name: "Seek previews: try the failures again" }),
+  );
+  await screen.findByText(/^Trying it again|^Trying 1 video again|^Trying the video again/);
+  answer = { ...answer, failed: 1, retrying: [] };
+  await screen.findByRole("button", { name: "Seek previews: try the failures again" }, { timeout: 8_000 });
+  expect(screen.queryByText("The transcoder isn't answering.")).toBeNull();
+}, 15_000);
+
 test("the video being made says how far it's got, after its name, and when asked", async () => {
   const making = [
     { file: "f", since: ago(1000), title: "The X-Files S06E14", why: "quiet_hours" as const, progress: 38 },
@@ -658,8 +682,16 @@ test("History: a row per run by day, a night of seek previews as one row, failur
   // 3 AM in New York, the server's zone: both runs are in last night, noon to noon.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-27T08:00:00Z"));
-  const night = (id: string, started: number, ended: number, done: number, stopped: "playback" | "quiet_hours") =>
+  const night = (
+    id: string,
+    started: number,
+    ended: number,
+    done: number,
+    stopped: "playback" | "quiet_hours",
+    more: Partial<Run> = {},
+  ) =>
     run("playback.previews", {
+      ...more,
       id,
       job: "backlog",
       started: ago(started),
@@ -669,12 +701,12 @@ test("History: a row per run by day, a night of seek previews as one row, failur
       stopped_for: stopped,
     });
   const asked: string[] = [];
-  const item = (n: number) => ({
+  const item = (n: number, error: string | null = null) => ({
     item: `v${n}`,
     title: `Video ${n}`,
     library: "Movies",
     path: null,
-    error: null,
+    error,
     retried: false,
   });
   const items = (id: string, list: ReturnType<typeof item>[]) => () => ({
@@ -682,9 +714,9 @@ test("History: a row per run by day, a night of seek previews as one row, failur
     body: { run: run("playback.previews", { id }), retries: true, items: list },
   });
   signedIn({
-    "GET /api/v1/jobs/runs/n1/items": items("n1", [item(1), item(2)]),
-    // Video 2 given way to, and made again by the night's second run.
-    "GET /api/v1/jobs/runs/n2/items": items("n2", [item(2), item(3)]),
+    "GET /api/v1/jobs/runs/n1/items": items("n1", [item(1), item(2), item(4), item(5, "unreadable")]),
+    // Video 2 given way to, and made again by the night's second run; which couldn't make 4, and made 5.
+    "GET /api/v1/jobs/runs/n2/items": items("n2", [item(2), item(3), item(4, "unreadable"), item(5)]),
     "GET /api/v1/jobs/runs": (_, url) => {
       asked.push(url.search);
       return {
@@ -698,8 +730,8 @@ test("History: a row per run by day, a night of seek previews as one row, failur
               subject: { library: "Movies", path: "/media/Movies/Fall 2.mkv" },
               ended: ago(HOUR),
             }),
-            night("n2", 2.5 * HOUR, 2 * HOUR, 92, "quiet_hours"),
-            night("n1", 4 * HOUR, 3 * HOUR, 40, "playback"),
+            night("n2", 2.5 * HOUR, 2 * HOUR, 92, "quiet_hours", { failed: 1 }),
+            night("n1", 4 * HOUR, 3 * HOUR, 40, "playback", { failed: 1, done_again: 2, failed_again: 1 }),
           ],
         },
       };
@@ -709,8 +741,9 @@ test("History: a row per run by day, a night of seek previews as one row, failur
   const history = (await screen.findByRole("heading", { name: "Past runs", level: 2 })).closest(
     "section",
   ) as HTMLElement;
-  expect(await within(history).findByText("132 videos")).toBeTruthy();
-  expect(within(history).getByText(/^Made, giving way once at/)).toBeTruthy();
+  // Each file once: of 132 made and 2 not, the second run did 2 and 1 of the first's again.
+  expect(await within(history).findByText("130 videos")).toBeTruthy();
+  expect(within(history).getByText(/^Made, giving way once at.*1 /)).toBeTruthy();
   const which = within(history).getByRole("button", { name: "Which" });
   await userEvent.click(which);
   expect(which.getAttribute("aria-expanded")).toBe("true");
@@ -721,7 +754,7 @@ test("History: a row per run by day, a night of seek previews as one row, failur
     within(list)
       .getAllByRole("listitem")
       .map((li) => li.textContent),
-  ).toEqual(["Video 1", "Video 2", "Video 3", "And 129 more"]);
+  ).toEqual(["Video 1", "Video 2", "Video 5", "Video 3", "And 126 more"]);
   expect(within(history).getByText("The disk reported an error while reading it.")).toBeTruthy();
   expect(within(history).getByText("/media/Movies/Fall 2.mkv")).toBeTruthy();
 
@@ -801,6 +834,201 @@ test("History: checks that found nothing at a day's foot; a run's failed files o
   await userEvent.click(within(history).getByRole("radio", { name: /^Failed/ }));
   await waitFor(() => expect(within(history).queryByText(/checks that found nothing new/)).toBeNull());
 });
+
+test("Past runs: a day with nothing but checks shows them, once its runs would have been read", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-27T17:00:00Z"));
+  const day = (start: string, checks: number) => ({
+    start,
+    runs: 0,
+    done: 0,
+    failed: 0,
+    skipped: 0,
+    busy_ms: 0,
+    checks,
+  });
+  const scan = (id: string, ended: string) => run("scan.location", { id, started: ended, ended, done: 2 });
+  signedIn({
+    "GET /api/v1/jobs/stats": () => ({
+      status: 200,
+      body: {
+        days: 30,
+        time_zone: "America/New_York",
+        items: [
+          {
+            kind: "scan.walks",
+            runs: 0,
+            failed_runs: 0,
+            done: 0,
+            failed: 0,
+            skipped: 0,
+            busy_ms: 0,
+            checks: 27,
+            per_item_ms: null,
+            days: [
+              day("2026-11-24T05:00:00Z", 7),
+              day("2026-11-26T05:00:00Z", 11),
+              // Nothing at all, not even a check.
+              day("2026-11-25T05:00:00Z", 0),
+              day("2026-11-27T05:00:00Z", 9),
+            ],
+            nights: null,
+          },
+        ],
+      },
+    }),
+    "GET /api/v1/jobs/runs": (_, url) => ({
+      status: 200,
+      body: url.searchParams.get("after")
+        ? { items: [scan("old", "2026-11-23T15:00:00Z")] }
+        : { items: [scan("new", "2026-11-27T15:00:00Z"), scan("mid", "2026-11-25T15:00:00Z")], next: "more" },
+    }),
+  });
+  start("/activity/tasks");
+  const history = (await screen.findByRole("heading", { name: "Past runs", level: 2 })).closest(
+    "section",
+  ) as HTMLElement;
+  const days = () =>
+    within(history)
+      .getAllByRole("region")
+      .filter((r) => r !== history)
+      .map((r) => [
+        within(r).getByRole("heading", { level: 3 }).textContent,
+        within(r).queryAllByRole("listitem").length,
+        within(r).queryByText(/checks that found nothing new/)?.textContent ?? null,
+      ]);
+  await within(history).findByText("And 11 checks that found nothing new.");
+  // November 24's runs may be on the next page: it waits for them.
+  expect(days()).toEqual([
+    ["Today", 1, "And 9 checks that found nothing new."],
+    ["Yesterday", 0, "And 11 checks that found nothing new."],
+    ["Wednesday, November 25", 1, null],
+  ]);
+  await userEvent.click(within(history).getByRole("button", { name: "Show earlier" }));
+  await within(history).findByText("And 7 checks that found nothing new.");
+  expect(days().slice(3)).toEqual([
+    ["Tuesday, November 24", 0, "And 7 checks that found nothing new."],
+    ["Monday, November 23", 1, null],
+  ]);
+});
+
+test("a kind that has only checked is up to date, with no word that it hasn't run", async () => {
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [previews({ state: "done", to_go: 0, done: 7162 })] },
+    }),
+  });
+  start("/activity/tasks");
+  // Metadata with no provider: its runs only waited, and are folded into the checks.
+  const identifying = await card("Identifying");
+  expect(within(identifying).getByText("Up to date")).toBeTruthy();
+  const seek = await card("Seek previews");
+  expect(within(seek).getByText("Up to date")).toBeTruthy();
+  for (const row of [identifying, seek]) expect(within(row).queryByText("Hasn't run yet")).toBeNull();
+});
+
+test("a kind that has only checked doesn't say it hasn't run while it's paused or waiting either", async () => {
+  signedIn({
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: kinds([summary("metadata.match", { state: "paused" }), summary("scan.location", { state: "waiting" })]),
+    }),
+  });
+  start("/activity/tasks");
+  for (const row of [await card("Identifying"), await card("Scans")]) {
+    expect(within(row).queryByText("Hasn't run yet")).toBeNull();
+  }
+});
+
+test("Past runs: a kind that has only checked shows its days of checks", async () => {
+  const day = new Date();
+  day.setHours(0, 0, 0, 0);
+  const counts = { runs: 0, done: 0, failed: 0, skipped: 0, busy_ms: 0, checks: 9 };
+  signedIn({
+    "GET /api/v1/jobs/stats": () => ({
+      status: 200,
+      body: {
+        days: 30,
+        items: [
+          {
+            ...counts,
+            kind: "metadata.match",
+            failed_runs: 0,
+            per_item_ms: null,
+            days: [{ ...counts, start: day.toISOString() }],
+            nights: null,
+          },
+        ],
+      },
+    }),
+  });
+  start("/activity/tasks?kind=identifying");
+  expect(await screen.findByText("And 9 checks that found nothing new.")).toBeTruthy();
+  expect(screen.queryByText("Nothing here yet.")).toBeNull();
+});
+
+test("Past runs: with failures only, a page of nights whose failures were made since goes on to the next", async () => {
+  const made = run("playback.previews", { id: "made", done: 3, failed: 1, failed_again: 1 });
+  let earlier: Run[] = [run("playback.probe", { id: "bad", outcome: "gave_up", error: "It isn't a video." })];
+  signedIn({
+    "GET /api/v1/jobs/runs": (_, url) => ({
+      status: 200,
+      body: url.searchParams.get("after") ? { items: earlier } : { items: [made], next: "more" },
+    }),
+  });
+  start("/activity/tasks?show=failed");
+  expect(await screen.findByText("It isn't a video.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show earlier" })).toBeNull();
+  cleanup();
+
+  earlier = [];
+  start("/activity/tasks?show=failed");
+  expect(await screen.findByText("Nothing failed.")).toBeTruthy();
+});
+
+test("Past runs: nothing isn't said to have failed when the earlier ones can't be read", async () => {
+  const made = run("playback.previews", { done: 3, failed: 1, failed_again: 1 });
+  signedIn({
+    "GET /api/v1/jobs/runs": (_, url) =>
+      url.searchParams.get("after")
+        ? { status: 400, body: { code: "bad_request", message: "That page is gone." } }
+        : { status: 200, body: { items: [made], next: "more" } },
+  });
+  start("/activity/tasks?show=failed");
+  expect(await screen.findByText("That page is gone.", {}, { timeout: 8_000 })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Show earlier" })).toBeTruthy();
+  expect(screen.queryByText("Nothing failed.")).toBeNull();
+}, 15_000);
+
+test("a row that moves group stays busy, keeps focus, and says what went wrong in its new place", async () => {
+  let answer = previews();
+  let refuse = () => {};
+  const refused = new Promise<{ status: number; body: unknown }>((resolve) => {
+    refuse = () => resolve({ status: 503, body: { code: "unavailable", message: "The transcoder isn't answering." } });
+  });
+  const sent = signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+    "POST /api/v1/jobs/kinds/playback.previews/pause": () => refused,
+  });
+  start("/activity/tasks");
+  const before = await card("Seek previews");
+  expect(groupOf(before)).toBe("Scheduled");
+  await userEvent.click(within(before).getByRole("button", { name: "Pause Seek previews" }));
+  expect(await within(before).findByRole("button", { name: "Seek previews: asking…" })).toBeTruthy();
+  // Quiet hours start while the server is still being asked.
+  answer = previews({ state: "making", waiting: null });
+  await waitFor(async () => expect(groupOf(await card("Seek previews"))).toBe("Working"), { timeout: 8_000 });
+  const after = await card("Seek previews");
+  const busy = within(after).getByRole("button", { name: "Seek previews: asking…" }) as HTMLButtonElement;
+  expect(busy.disabled).toBe(true);
+  // A busy button takes no focus: the row's name has it.
+  expect(document.activeElement?.textContent).toBe("Seek previews");
+  refuse();
+  expect(await within(after).findByText("The transcoder isn't answering.")).toBeTruthy();
+  expect(within(after).getByRole("button", { name: "Pause Seek previews" })).toBeTruthy();
+  expect(sent.filter((s) => s.route.endsWith("/pause"))).toHaveLength(1);
+}, 15_000);
 
 test("Update now asks once for every guide, and Back up now isn't offered while a backup waits", async () => {
   const sent = signedIn({

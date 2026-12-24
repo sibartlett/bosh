@@ -194,6 +194,60 @@ async fn history_shows_the_owner_everyone_and_another_administrator_members_and_
 }
 
 #[tokio::test]
+async fn an_episode_played_says_where_it_is_in_its_shows_own_order() {
+    let s = server().await;
+    let (sam, sam_id) = owner(&s).await;
+    play(&s, sam_id, 1, "TV").await;
+    // The show goes by its discs: what aired as season 1, episode 9 is season 2, episode 3 there.
+    let (show, season, episode) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+    let mut tx = s.db.write().await.unwrap();
+    for (id, kind, parent, index, title) in [
+        (show, "show", None, None, "Firefly"),
+        (season, "season", Some(show), Some(2), "Season 2"),
+        (episode, "episode", Some(season), Some(3), "Bushwhacked"),
+    ] {
+        sqlx::query(
+            "INSERT INTO works (id, kind, root_id, parent_id, \"index\", language, title, sort_title, origin, seq)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'en', ?6, ?6, 'provider', 1)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(show)
+        .bind(parent)
+        .bind(index)
+        .bind(title)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    sqlx::query("INSERT INTO episode_numbers (work_id, \"order\", season, number) VALUES (?1, 'aired', 1, 9)")
+        .bind(episode)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO history (id, profile_id, work_id, device_kind, app, started, played, ended, updated, method)
+                 VALUES (?1, ?2, ?3, 'browser', 'Bosh', ?4, 1000, ?4, ?4, 'direct')",
+    )
+    .bind(Uuid::from_u128(5))
+    .bind(sam_id)
+    .bind(episode)
+    .bind(NOW_MS)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let (status, page) = call(&s, Method::GET, "/api/v1/activity/history", Some(&sam), None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let work = &page["items"][0]["work"];
+    assert_eq!((&work["season"], &work["episode"]), (&json!(1), &json!(9.0)), "{work}");
+    assert_eq!(work["place"], json!({ "season": 2, "number": 3 }));
+    // A film has none.
+    assert!(page["items"][1]["work"].get("place").is_none(), "{page}");
+}
+
+#[tokio::test]
 async fn how_long_plays_are_kept_is_asked_about_before_it_shortens() {
     let s = server().await;
     let (sam, sam_id) = owner(&s).await;

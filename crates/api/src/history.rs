@@ -15,6 +15,7 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
+use catalog::{Access, EpisodePlace};
 use context::time::rfc3339;
 use playback::{HistoryFilter, Keep, Play};
 use serde::{Deserialize, Serialize};
@@ -75,9 +76,22 @@ pub(crate) struct PlayedWork {
     season: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     episode: Option<f64>,
+    /// Where an episode is on its show's page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    place: Option<PlayedPlace>,
     /// A still or backdrop, once fetched.
     #[serde(skip_serializing_if = "Option::is_none")]
     picture: Option<PictureInfo>,
+}
+
+/// An episode's season and number in its show's own order, which its show's
+/// page goes by: not always those it aired as.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct PlayedPlace {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    season: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    number: Option<i64>,
 }
 
 /// The device it played on, as its app named it then.
@@ -190,9 +204,9 @@ pub(crate) async fn list(
         Ok(read) => read,
         Err(err) => return unreadable(&err),
     };
-    let pictures = pictures(&state, &page.plays).await;
+    let (pictures, places) = tokio::join!(pictures(&state, &page.plays), places(&state, &page.plays));
     Json(HistoryView {
-        items: page.plays.into_iter().map(|play| play_view(play, &pictures)).collect(),
+        items: page.plays.into_iter().map(|play| play_view(play, &pictures, &places)).collect(),
         next: page.next.map(|(at, id)| paging::write_keys(id, &at)),
         choices: HistoryChoicesView {
             profiles: choices.profiles.into_iter().map(|(id, name)| NamedRef { id, name }).collect(),
@@ -237,7 +251,18 @@ async fn pictures(state: &AppState, plays: &[Play]) -> HashMap<Uuid, PictureInfo
     found
 }
 
-fn play_view(play: Play, pictures: &HashMap<Uuid, PictureInfo>) -> PlayView {
+/// Where each episode played is on its show's page; those not read are
+/// left out, and open the show.
+async fn places(state: &AppState, plays: &[Play]) -> HashMap<Uuid, EpisodePlace> {
+    let episodes: Vec<Uuid> = plays.iter().filter(|p| p.show.is_some()).map(|p| p.work).collect();
+    if episodes.is_empty() {
+        return HashMap::new();
+    }
+    // The caller sees the play and its show's name already.
+    state.catalog.episode_places(&Access::everything(), &episodes).await.unwrap_or_default()
+}
+
+fn play_view(play: Play, pictures: &HashMap<Uuid, PictureInfo>, places: &HashMap<Uuid, EpisodePlace>) -> PlayView {
     PlayView {
         id: play.id,
         profile: PlayProfile {
@@ -253,6 +278,7 @@ fn play_view(play: Play, pictures: &HashMap<Uuid, PictureInfo>) -> PlayView {
             show: play.show.map(|(id, name)| NamedRef { id, name }),
             season: play.season,
             episode: play.episode,
+            place: places.get(&play.work).map(|p| PlayedPlace { season: p.season, number: p.number }),
             picture: pictures.get(&play.work).cloned(),
         },
         library: play.library.map(|(id, name)| NamedRef { id, name }),

@@ -8,9 +8,10 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
-use ::logs::read::{self, Filters, Pos, Shown, Tail};
+use ::logs::read::{self, Counted, Filters, Pos, Shown, Tail};
 use ::logs::{Level, Levels, Log};
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
@@ -46,6 +47,7 @@ const CHECK_EVERY: Duration = Duration::from_secs(30);
 pub(crate) struct LogsState {
     pub(crate) data_dir: PathBuf,
     pub(crate) levels: Levels,
+    pub(crate) counted: Arc<Counted>,
 }
 
 /// One line of a log.
@@ -297,7 +299,7 @@ pub(crate) async fn page(
     if support {
         let lines = blocking(move || match from {
             Some(from) => read::range(&path, log, &filters, from, to, COPY_AT_MOST),
-            None => read::page(&path, log, &filters, before, limit, false).map(|page| page.lines),
+            None => read::page(&path, log, &filters, before, limit, None).map(|page| page.lines),
         })
         .await;
         return match lines {
@@ -306,8 +308,8 @@ pub(crate) async fn page(
         };
     }
     let exists = read::exists(&path);
-    let first = before.is_none();
-    let page = take!(blocking(move || read::page(&path, log, &filters, before, limit, first)).await);
+    let counted = before.is_none().then(|| logs.counted.clone());
+    let page = take!(blocking(move || read::page(&path, log, &filters, before, limit, counted.as_deref())).await);
     let transcoder_connected =
         (log == Log::Transcoder).then(|| state.playback.get().is_some_and(|p| p.transcoder().is_some()));
     Json(LogPage {

@@ -1162,6 +1162,9 @@
   .wl-fail {
     grid-column: 2;
   }
+  .wl-last:empty {
+    display: none;
+  }
   .wl-acts {
     justify-content: flex-start;
     margin: 0 0 -6px -10px;
@@ -1195,6 +1198,9 @@
   .wl-acts,
   .wl-fail {
     grid-column: 2;
+  }
+  .wl-last:empty {
+    display: none;
   }
   .wl-acts {
     justify-content: flex-start;
@@ -1418,7 +1424,8 @@
 }
 .tk-row {
   display: grid;
-  grid-template-columns: 136px minmax(0, 1fr) minmax(0, 1fr) auto;
+  /* The last has room for Try again or Which in every row, so outcomes line up down the list. */
+  grid-template-columns: var(--tk-time, 136px) minmax(0, 1fr) minmax(0, 1fr) minmax(92px, auto);
   gap: 4px 20px;
   align-items: center;
   padding: 10px 0;
@@ -1460,6 +1467,9 @@
   text-wrap: pretty;
   overflow-wrap: anywhere;
 }
+.tk-out.is-wide {
+  grid-column: 3 / -1;
+}
 .tk-out svg {
   flex: none;
   width: 16px;
@@ -1485,8 +1495,6 @@
 .tk-act {
   display: flex;
   justify-content: flex-end;
-  /* Room for Try again or Which in every row, so outcomes line up down the list. */
-  min-width: 92px;
 }
 .tk-act .chev {
   width: 14px;
@@ -1636,8 +1644,10 @@
   .tk-out {
     grid-column: 1;
   }
+  .tk-out.is-wide {
+    grid-column: 1 / -1;
+  }
   .tk-act {
-    min-width: 0;
     grid-column: 2;
     grid-row: 1 / 4;
     align-self: center;
@@ -1664,6 +1674,10 @@
   box-shadow:
     0 0 0 4px var(--color-paper),
     0 0 0 8px var(--color-focus);
+}
+/* Room for the longest span at TV's type, "10:44 AM–10:48 AM". */
+.tv .tk-row {
+  --tk-time: 16ch;
 }
 .tv .wl-row:focus-within {
   box-shadow:

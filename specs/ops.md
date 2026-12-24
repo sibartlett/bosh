@@ -681,6 +681,8 @@ Then:
   each covering parts of the code (`crates/logs/src/areas.rs`). The
   server's: requests, signin, scan, metadata, playback, live, jobs,
   backups, connections, database, settings, and server for the rest.
+  Every part of Bosh is in one, so its level reaches it; a library in
+  none shows under server and stays at the level for everything.
   Settings holds a line for each change to a server setting that decides
   who's believed: so far the trusted proxies ("trusted proxies changed",
   with the account's id, the address the change came from, what was
@@ -827,7 +829,8 @@ Docker's image and the Synology package use `/health/ready`, through
   hour; `/api/v1/activity/dashboard` over 24 hours, 7 or 30 days), so it
   works without Prometheus. Free space comes from [Disk space](#disk-space)'s
   checks, a row per disk naming the folders on it, with the libraries'
-  locations on local disks added. A folder that doesn't answer within 5
+  locations on local disks added. Btrfs subvolumes (a Synology's shared
+  folders) are one disk when Linux's mounts say they're on one volume. A folder that doesn't answer within 5
   seconds (a share that hangs) is left out until it does.
 
 

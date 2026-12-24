@@ -26,7 +26,7 @@ use crate::folders;
 use crate::plex::{self, Item, PlexError, PlexServer, legacy_episode};
 use crate::store::{self, Run, State, Title};
 use crate::types::{
-    Becomes, LibraryProgress, MoveStateName, PersonProgress, PersonState, PinOutcome, Progress, StepProgress,
+    Becomes, Bring, LibraryProgress, MoveStateName, PersonProgress, PersonState, PinOutcome, Progress, StepProgress,
 };
 use crate::{MOVE, MovingIn, STEPS, find};
 
@@ -104,11 +104,25 @@ impl Handler for Mover {
     }
 }
 
-/// How far a run has got: its step, and what it has read, found and
+/// Whether `bring` leaves `step` out: nothing it brings was chosen, so the
+/// run goes past it.
+fn left_out(step: &str, bring: Bring) -> bool {
+    match step {
+        "plays" => !bring.watch_history,
+        "collections" | "playlists" => !bring.collections_and_playlists,
+        // Edits bring labels and ratings whatever was chosen.
+        "artwork" => !bring.matches_and_edits,
+        "recordings" => !bring.recording_rules,
+        _ => false,
+    }
+}
+
+/// How far a run has got: the steps done, and what it has read, found and
 /// brought.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Mark {
-    step: usize,
+    /// Those left out aren't counted.
+    steps: usize,
     read: u64,
     found: u64,
     brought: usize,
@@ -117,7 +131,9 @@ struct Mark {
 }
 
 impl Mark {
-    fn of(step: usize, progress: &Progress) -> Self {
+    /// At the step at `index`, not yet done.
+    fn of(index: usize, bring: Bring, progress: &Progress) -> Self {
+        let steps = STEPS.iter().take(index).filter(|step| !left_out(step, bring)).count();
         let brought = progress.libraries.len()
             + progress.people.len()
             + progress.people.iter().map(|p| p.sections_read.len()).sum::<usize>()
@@ -125,14 +141,14 @@ impl Mark {
             + progress.plays_read.len()
             + progress.care.done.len();
         let states = progress.people.iter().map(|p| p.watched + p.resume_points + p.ratings).sum();
-        Self { step, read: progress.titles.read, found: progress.titles.found, brought, states }
+        Self { steps, read: progress.titles.read, found: progress.titles.found, brought, states }
     }
 
     /// What was done since `self`, in a short line: "1 step done, 240
     /// titles read"; `None` if nothing was.
     fn did(&self, now: &Self) -> Option<String> {
         let mut parts = Vec::new();
-        let steps = now.step.saturating_sub(self.step);
+        let steps = now.steps.saturating_sub(self.steps);
         if steps > 0 {
             parts.push(if steps == 1 { "1 step done".to_owned() } else { format!("{steps} steps done") });
         }
@@ -178,12 +194,13 @@ impl MovingIn {
             let Some(index) = STEPS.iter().position(|s| *s == run.step) else {
                 return Err(JobError::give_up(format!("moving in from Plex: no step {}", run.step)));
             };
-            let began = *began.get_or_insert_with(|| Mark::of(index, &run.progress));
+            let began = *began.get_or_insert_with(|| Mark::of(index, run.choices.bring, &run.progress));
             started(&mut run, self.now());
             if run.progress.pictures_again {
                 self.pictures_again(&mut run).await?;
             }
             let step = match run.step.as_str() {
+                step if left_out(step, run.choices.bring) => Step::Next,
                 "backup" => self.backup(&mut run).await?,
                 "libraries" => self.libraries(&mut run).await?,
                 "people" => self.people(&mut run).await?,
@@ -217,7 +234,7 @@ impl MovingIn {
                         job.waiting_for(reason);
                     }
                     // A wait that got nothing done is counted, not listed.
-                    if let Some(did) = began.did(&Mark::of(index, &run.progress)) {
+                    if let Some(did) = began.did(&Mark::of(index, run.choices.bring, &run.progress)) {
                         job.summary(did);
                     }
                     if waiting == Some("sign_in") {
@@ -1423,9 +1440,6 @@ impl MovingIn {
     /// History keeps plays, isn't brought. Each is named by its history id,
     /// so a stop, or moving in again, brings none twice.
     async fn plays(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
-        if !run.choices.bring.watch_history {
-            return Ok(Step::Next);
-        }
         let (server, token) = match self.server_for(run).await? {
             Reached::Server(reached) => *reached,
             Reached::NeedsSignIn => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
@@ -1820,13 +1834,39 @@ mod tests {
     #[test]
     fn a_wait_says_what_the_run_did_or_nothing() {
         let mut progress = Progress::default();
-        let began = Mark::of(3, &progress);
-        assert_eq!(began.did(&Mark::of(3, &progress)), None, "a wait that did nothing is only counted");
+        let all = Bring::default();
+        let began = Mark::of(3, all, &progress);
+        assert_eq!(began.did(&Mark::of(3, all, &progress)), None, "a wait that did nothing is only counted");
         progress.titles.read = 240;
         progress.titles.found = 1;
-        assert_eq!(began.did(&Mark::of(4, &progress)).as_deref(), Some("1 step done, 240 titles read, 1 title found"));
+        assert_eq!(
+            began.did(&Mark::of(4, all, &progress)).as_deref(),
+            Some("1 step done, 240 titles read, 1 title found")
+        );
         let mut cared = Progress::default();
         cared.care.done.push("collections:1".to_owned());
-        assert_eq!(began.did(&Mark::of(3, &cared)).as_deref(), Some("part of a step done"));
+        assert_eq!(began.did(&Mark::of(3, all, &cared)).as_deref(), Some("part of a step done"));
+    }
+
+    #[test]
+    fn steps_left_out_arent_counted_as_done() {
+        let progress = Progress::default();
+        let at = |step: &str| STEPS.iter().position(|s| *s == step).unwrap();
+        let did = |from: &str, to: &str, bring: Bring| {
+            Mark::of(at(from), bring, &progress).did(&Mark::of(at(to), bring, &progress))
+        };
+        let all = Bring::default();
+        assert_eq!(did("plays", "markers", all).as_deref(), Some("5 steps done"));
+        // Edits are done whatever was chosen: they bring labels too.
+        let none = Bring {
+            watch_history: false,
+            collections_and_playlists: false,
+            matches_and_edits: false,
+            recording_rules: false,
+        };
+        assert_eq!(did("plays", "markers", none).as_deref(), Some("1 step done"));
+        assert_eq!(did("plays", "edits", none), None, "only steps left out: nothing was done");
+        let no_lists = Bring { collections_and_playlists: false, ..all };
+        assert_eq!(did("plays", "edits", no_lists).as_deref(), Some("1 step done"));
     }
 }

@@ -3,7 +3,7 @@
 // progress as a thin bar, what happened last, its failures and its
 // actions. Rows are grouped by state: working, needing attention, waiting
 // for a time, up to date, then paused.
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQueryClient, type UseMutationOptions } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -159,9 +159,10 @@ function lastRun(summaries: KindSummary[]): Run | null {
     .reduce<Run | null>((latest, r) => (!latest || r.ended > latest.ended ? r : latest), null);
 }
 
-function lastWords(run: Run | null, now: Date, zone?: string): string {
-  if (!run) return tr("tasks.hasntRun");
-  return tr("tasks.lastRan", { when: ranAt(new Date(run.ended), now, zone), what: runWords(run) });
+/** What came of the last run; nothing for a kind that checked and found nothing to do: that isn't "Hasn't run yet". */
+function lastWords(run: Run | null, summaries: KindSummary[], { now, zone }: CardData): string | undefined {
+  if (run) return tr("tasks.lastRan", { when: ranAt(new Date(run.ended), now, zone), what: runWords(run) });
+  return summaries.some((k) => k.last_checked) ? undefined : tr("tasks.hasntRun");
 }
 
 /** A key of the page's words, outside a component. */
@@ -179,7 +180,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   const summaries = summariesOf(id, data);
   const jobKinds = jobsOf(id);
   const run = lastRun(summaries);
-  const last = lastWords(run, data.now, data.zone);
+  const last = lastWords(run, summaries, data);
   const state = (s: KindSummary["state"]) => summaries.some((k) => k.state === s);
   const scheduled = !BACKLOG.has(id);
   const next = soonest(summaries);
@@ -360,7 +361,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
   const b: Previews | undefined = data.background?.kinds.find((k) => k.kind === "previews");
   const hours = data.background?.quiet_hours;
   const quiet = hours ? quietShort(hours.from, hours.to) : "";
-  const last = lastWords(run, data.now, data.zone);
+  const last = lastWords(run, summaries, data);
   const night = lastNight(data.previewStats, hours, data.now);
   // A backlog's last line is what last night made, not its last run's part of it.
   const madeLastNight = night ? tr("tasks.previews.lastNight", { quiet, count: night, shown: count(night) }) : last;
@@ -512,7 +513,8 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
             })
           : tr("tasks.state.upToDate"),
       line: tr("tasks.previews.all", { count: b.files, shown: count(b.files) }),
-      last,
+      // Made longer ago than runs are kept, say.
+      last: run ? last : undefined,
       fails,
       trying,
       actions: [],
@@ -613,12 +615,19 @@ export function useRetriesSaid(background: Background | null | undefined) {
  * A row: the kind with its state's icon | what it's doing now, with a thin bar when there's a
  * count | its last run | its actions. Its failures sit under it, across the last three.
  */
-export function TaskRow(props: { card: CardModel; onHistory: (id: WorkId, failed?: boolean) => void }) {
-  const { card, onHistory } = props;
+export function TaskRow(props: {
+  card: CardModel;
+  /** The visit to the page the row is on: what was pressed on an earlier one is over. */
+  visit: number;
+  onHistory: (id: WorkId, failed?: boolean) => void;
+}) {
+  const { card, visit, onHistory } = props;
   const { t } = useTranslation("activity");
   const name = workName(card.id);
   const nameId = `wl-${card.id}`;
   const progress = card.progress;
+  // The failures it was about are being tried again, or gone.
+  useForgotten(visit, card.id, "retry", !!card.trying || !card.fails);
   return (
     <li className={`wl-row is-${card.tone}`} aria-labelledby={nameId}>
       <p className="wl-who">
@@ -655,11 +664,11 @@ export function TaskRow(props: { card: CardModel; onHistory: (id: WorkId, failed
         )}
       </div>
       <p className="wl-last">{card.last}</p>
-      <Actions card={card} name={name} onHistory={onHistory} />
+      <Actions card={card} name={name} visit={visit} onHistory={onHistory} />
       {card.trying ? (
         <Trying card={card} name={name} onHistory={onHistory} />
       ) : (
-        card.fails && <Fails card={card} name={name} onHistory={onHistory} />
+        card.fails && <Fails card={card} name={name} visit={visit} onHistory={onHistory} />
       )}
     </li>
   );
@@ -677,6 +686,27 @@ function focusAfter(id: WorkId, action: Action | "which") {
     name?.closest("li")?.querySelector<HTMLElement>(`[data-action="${action}"]`)?.focus();
     if (!name?.closest("li")?.contains(document.activeElement)) name?.focus();
   }, 0);
+}
+
+/**
+ * What a row's button asked for, how it's going kept beside the row rather than in it: a row that
+ * moves to another group is a new one, and stays busy, or says what went wrong, all the same.
+ */
+function useAsked<T, V = void>(visit: number, id: WorkId, what: string, options: UseMutationOptions<T, Error, V>) {
+  const mutationKey = ["tasks", visit, id, what];
+  const { mutate } = useMutation({ ...options, mutationKey });
+  const last = useMutationState({ filters: { mutationKey, exact: true }, select: (m) => m.state }).at(-1);
+  return { mutate, isPending: last?.status === "pending", error: last?.error ?? null };
+}
+
+/** Lets go of what went wrong when a row's button was pressed, once what it was about has passed. */
+function useForgotten(visit: number, id: WorkId, what: string, passed: boolean) {
+  const cache = useQueryClient().getMutationCache();
+  const filters = { mutationKey: ["tasks", visit, id, what], exact: true, status: "error" as const };
+  const errors = useMutationState({ filters, select: (m) => m.mutationId }).length;
+  useEffect(() => {
+    if (passed && errors > 0) for (const m of cache.findAll(filters)) cache.remove(m);
+  });
 }
 
 /** Asks the rows' sources again after a change. */
@@ -732,10 +762,12 @@ function Trying({
 function Fails({
   card,
   name,
+  visit,
   onHistory,
 }: {
   card: CardModel;
   name: string;
+  visit: number;
   onHistory: (id: WorkId, failed?: boolean) => void;
 }) {
   const { t } = useTranslation("activity");
@@ -743,7 +775,7 @@ function Fails({
   const changed = useChanged();
   const client = useQueryClient();
   const fails = card.fails!;
-  const retry = useMutation({
+  const retry = useAsked(visit, card.id, "retry", {
     mutationFn: async () => {
       if (card.id === "previews") {
         const list = await client.fetchQuery({ ...previewFailuresQuery, staleTime: 0 });
@@ -809,10 +841,12 @@ function Fails({
 function Actions({
   card,
   name,
+  visit,
   onHistory,
 }: {
   card: CardModel;
   name: string;
+  visit: number;
   onHistory: (id: WorkId, failed?: boolean) => void;
 }) {
   const { t } = useTranslation("activity");
@@ -820,7 +854,7 @@ function Actions({
   const changed = useChanged();
   const client = useQueryClient();
   const jobs = jobsOf(card.id);
-  const pause = useMutation({
+  const pause = useAsked(visit, card.id, "pause", {
     mutationFn: async (paused: boolean) => {
       await settle(
         jobs.map((kind) =>
@@ -847,7 +881,7 @@ function Actions({
       changed();
     },
   });
-  const now = useMutation({
+  const now = useAsked(visit, card.id, "now", {
     mutationFn: (asked: boolean) =>
       call(
         asked
@@ -863,7 +897,7 @@ function Actions({
     },
   });
   // Each stays busy until the card shows the work it asked for, so it isn't asked twice.
-  const backup = useMutation({
+  const backup = useAsked(visit, card.id, "backup", {
     mutationFn: async () => {
       await call(api.POST("/api/v1/server/backups"));
       await client.refetchQueries({ queryKey: kindsQuery.queryKey, exact: true });
@@ -874,7 +908,7 @@ function Actions({
       changed();
     },
   });
-  const guide = useMutation({
+  const guide = useAsked(visit, card.id, "guide", {
     mutationFn: async () => {
       await call(api.POST("/api/v1/live/guides/refresh"));
       await client.refetchQueries({ queryKey: kindsQuery.queryKey, exact: true });

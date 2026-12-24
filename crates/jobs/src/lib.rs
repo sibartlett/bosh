@@ -37,7 +37,7 @@ use uuid::Uuid;
 pub use cpu::{CpuError, CpuPool};
 use pick::{Candidate, Gates, pick};
 use runs::Report;
-pub use runs::{Bucket, ITEMS_KEPT, Item, KindStats, Outcome, RUNS_KEPT, Run, RunFilter, StopWhy};
+pub use runs::{Again, Bucket, ITEMS_KEPT, Item, KindStats, Outcome, RUNS_KEPT, Run, RunFilter, StopWhy};
 use schedule::Plan;
 pub use schedule::{MISSED_RUN_DELAY, Schedule};
 pub use store::{JobInfo, Paused};
@@ -1017,6 +1017,16 @@ impl Jobs {
         runs::page(&self.inner.db, filter, i64::from(limit)).await
     }
 
+    /// Of what each of `runs` did, and couldn't, what a later run of its
+    /// job named again the same night; those with nothing named again
+    /// aren't there.
+    pub async fn named_again<'a>(
+        &self,
+        runs: impl IntoIterator<Item = &'a Run>,
+    ) -> Result<HashMap<Uuid, Again>, DbError> {
+        runs::again(&self.inner.db, &self.inner.context.zone(), runs).await
+    }
+
     /// Removes runs that ended longer ago than [`RUNS_KEPT`]: how many
     /// went. History's daily prune does it.
     pub async fn prune_runs(&self) -> Result<u64, DbError> {
@@ -1038,8 +1048,12 @@ impl Jobs {
         // Running ones count once they've done something: a check may yet
         // find nothing, and isn't a run then.
         kept.extend(self.running_runs(now).into_iter().filter(|r| r.done + r.failed + r.skipped > 0));
+        let first = nights.first().copied().unwrap_or(now);
+        // Older nights aren't counted, only whether their failures were made since.
+        let idle = kept.iter().filter(|r| r.class == Class::Idle && (r.started >= first || r.failed > 0));
+        let again = self.named_again(idle).await?;
         let checks = runs::check_days(&self.inner.db, days.first().copied().unwrap_or(now)).await?;
-        Ok(runs::stats(&kept, &checks, &days, &nights, now))
+        Ok(runs::stats(&kept, &again, &checks, &days, &nights, now))
     }
 
     /// The jobs running now, as runs that end now: what each has counted

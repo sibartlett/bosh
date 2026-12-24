@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", job_id AS \"job: Uuid\", started FROM job_runs\n           WHERE kind IN (SELECT value FROM json_each(?1)) AND ended >= ?2 AND started BETWEEN ?2 AND ?3\n             AND done + failed > 0 AND outcome NOT IN ('failed', 'gave_up') AND tried_again = 0\n           ORDER BY started DESC, id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "job: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "job_id"
+          }
+        }
+      },
+      {
+        "name": "started",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "started"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "dc97fb41678f638b80395ff00189cec5a8253d53579d2578c98a58c7b77f258a"
+}

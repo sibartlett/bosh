@@ -219,6 +219,13 @@ impl Setup {
         }
     }
 
+    /// Limits the owner's profile to `streams` streams at once.
+    async fn streams_at_most(&self, streams: u32) {
+        let limits = limits::ProfileLimits::new(self.casting.inner.context.clone(), self.db.clone());
+        let limited = limits::Limits { streams, ..limits::Limits::default() };
+        limits.set(SAM.profile, limited).await.unwrap();
+    }
+
     async fn resume_point(&self) -> Option<i64> {
         self.catalog.progress(SAM.profile, self.work, "").await.unwrap().map(|p| p.position)
     }
@@ -436,14 +443,36 @@ async fn the_same_title_cast_again_is_the_same_play_where_the_first_cast_must_en
     cast_again_is_the_same_play(1).await;
 }
 
+#[tokio::test]
+async fn the_same_title_cast_again_is_the_same_play_for_a_profile_limited_to_one_stream() {
+    let s = setup().await;
+    s.streams_at_most(1).await;
+    casts_again_are_the_same_play(s, "Chromecast", 0).await;
+}
+
+/// The first try ends the cast playing to make room; the device refuses
+/// it, and the basic one carries the same play on.
+#[tokio::test]
+async fn a_second_try_after_the_first_made_room_is_the_same_play_too() {
+    let s = setup().await;
+    s.streams_at_most(1).await;
+    casts_again_are_the_same_play(s, "Chromecast Ultra", 1).await;
+}
+
 /// The same title cast again to the device it plays on, on a server
 /// converting `videos` videos at once: one play in History, carried on.
 async fn cast_again_is_the_same_play(videos: u32) {
     let s = setup().await;
     let settings = playback::Settings { video_conversions: Some(videos), ..playback::Settings::default() };
     s.playback.set_settings(settings).await.unwrap();
-    let (address, mut sent, say, _) = fake_device().await;
-    let tv = cast_device(address, "Chromecast");
+    casts_again_are_the_same_play(s, "Chromecast", 0).await;
+}
+
+/// The same, to a device of `model` that refuses the next `refuses` streams
+/// sent to it.
+async fn casts_again_are_the_same_play(s: Setup, model: &str, refuses: usize) {
+    let (address, mut sent, say, knobs) = fake_device().await;
+    let tv = cast_device(address, model);
     s.sees(vec![tv.clone()]);
     let plays = async || -> Vec<(Uuid, i64, Option<i64>)> {
         s.playback.tick().await;
@@ -468,8 +497,11 @@ async fn cast_again_is_the_same_play(videos: u32) {
     assert_eq!(first.len(), 1, "{first:?}");
 
     // Sent again from where it is: the same play, carried on.
+    knobs.refuse.store(refuses, Ordering::SeqCst);
     let again = s.casting.cast(SAM, Cast { start_ms: Some(60_000), ..s.cast(&tv) }).await.unwrap();
-    next(&mut sent, "LOAD").await;
+    for _ in 0..=refuses {
+        next(&mut sent, "LOAD").await;
+    }
     assert_eq!(s.casting.sessions(SAM.account)[0].session, again.session);
     s.clock.advance(Duration::from_secs(5));
     at(65_000).await;
@@ -999,6 +1031,47 @@ async fn play_from_a_list_sent_to_a_cast_carries_on_through_the_list() {
     let source = queue.source.expect("the playlist is the queue's source");
     assert_eq!((source.kind, source.id), (playback::SourceKind::Playlist, list.id));
     // Played from its first place: its second comes next.
+    assert_eq!(source.next.iter().map(|e| e.work).collect::<Vec<_>>(), [s.work]);
+}
+
+/// The first try takes the queue; the basic one, once the device refuses
+/// that, takes it on.
+#[tokio::test]
+async fn a_queue_moved_to_a_cast_stays_with_it_when_the_first_stream_is_refused() {
+    let s = setup().await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast Ultra");
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    let list = s
+        .catalog
+        .add_playlist(&catalog::Access::everything(), SAM.profile, "Mine", None, &[s.work, s.work])
+        .await
+        .unwrap();
+    let from = targets::PlayedFrom { kind: targets::FromKind::Playlist, id: list.id, at: Some(0) };
+    let play = |queue_from, from| targets::Command::Play {
+        work: s.work,
+        start_ms: Some(0),
+        title: None,
+        copy: None,
+        audio: None,
+        subtitles: None,
+        queue_from,
+        from,
+    };
+    let id = crate::menu::target_id(&tv.key());
+    s.targets.send(&who(SAM), id, play(None, Some(from))).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let first = s.casting.sessions(SAM.account)[0].session;
+
+    knobs.refuse.store(1, Ordering::SeqCst);
+    s.targets.send(&who(SAM), id, play(Some(first), None)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    next(&mut sent, "LOAD").await;
+    let second = s.casting.sessions(SAM.account)[0].session;
+    assert_ne!(second, first);
+    let queue = s.playback.queue(second).await.unwrap();
+    let source = queue.source.expect("the playlist is still the queue's source");
     assert_eq!(source.next.iter().map(|e| e.work).collect::<Vec<_>>(), [s.work]);
 }
 

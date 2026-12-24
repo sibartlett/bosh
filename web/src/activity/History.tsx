@@ -10,6 +10,7 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import { date, dayKey, duration, timeOfDay } from "../format";
+import { episodePath } from "../shows/episodes";
 import { Face } from "../signin/Face";
 import { sized } from "../pictures";
 import { Button, controlClass, EmptyState, Field, LoadMore, Problem, Skeleton, VirtualList } from "../ui";
@@ -193,6 +194,13 @@ function Row({ play }: { play: Play }) {
   const { t } = useTranslation("activity");
   const work = play.work;
   const episode = work.show != null && work.season != null && work.episode != null;
+  // An episode's row on its show's page, by the show's own order; its show, for one that has no place there.
+  const place = work.place;
+  const to = !work.show
+    ? `/works/${work.id}`
+    : place
+      ? episodePath(work.show.id, place.season ?? 1, place.number)
+      : `/works/${work.show.id}`;
   const title = episode ? (work.show?.name ?? work.title) : work.title;
   const about = [
     episode
@@ -233,9 +241,8 @@ function Row({ play }: { play: Play }) {
         <span className="hist-thumb" aria-hidden="true" />
       )}
       <span className="hist-what">
-        {/* The work's page; an episode's opens its row on its show's page, in the show's order. */}
         <strong>
-          <Link className="hist-title" to={`/works/${work.id}`}>
+          <Link className="hist-title" to={to}>
             {title}
           </Link>
         </strong>
