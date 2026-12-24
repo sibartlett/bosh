@@ -7,7 +7,7 @@ import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "./cx";
 import { drawnScale, remote, topOfPage } from "./focusable";
-import { lastOpened, markOpened } from "./modal";
+import { giveBack, lastOpened, markOpened } from "./modal";
 
 /**
  * The click the press under way makes does nothing, wherever it lands, not
@@ -114,8 +114,8 @@ export function Menu(props: {
   const { t } = useTranslation("ui");
   const panel = useRef<HTMLDivElement>(null);
   useDismiss(props.open, [panel, props.trigger], (escape) => {
+    if (escape) giveBack([props.trigger.current]);
     props.onClose();
-    if (escape) props.trigger.current?.focus();
   });
   useEffect(() => {
     const menu = panel.current;
@@ -179,8 +179,8 @@ export function Menu(props: {
             type="button"
             className="menu-done min-h-11 min-w-11 cursor-pointer rounded-md px-2 text-sm font-semibold text-primary-strong"
             onClick={() => {
+              giveBack([props.trigger.current]);
               props.onClose();
-              props.trigger.current?.focus();
             }}
           >
             {t("menu.done")}
@@ -230,8 +230,8 @@ export function MenuButton(props: {
         aria-haspopup="dialog"
         onClick={() => {
           if (!props.open) return props.onOpenChange(true);
+          giveBack([trigger.current]);
           props.onOpenChange(false);
-          trigger.current?.focus();
         }}
       >
         {props.button}
