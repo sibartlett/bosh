@@ -337,8 +337,11 @@ its settings. These are saved, as the profile's own:
   (`fre`) with no region, and "Your language" as the language it is. These
   change nothing: no language ("Any language"), the modes `Default` (by the
   file's flags) and `None` (not even forced ones), which Bosh doesn't have,
-  and any value sent back as it was read. So saving another setting keeps a
-  language's region, and doesn't turn "Your language" into a choice of one.
+  and any value sent back as the app last read or sent it. So saving another
+  setting keeps a language's region, doesn't turn "Your language" into a
+  choice of one, and doesn't undo what was changed in Bosh since the app read
+  them. What each app read is remembered until the server restarts; after
+  that, what it sends is compared with the settings as they are.
 
 The rest is accepted and not kept. `PlayDefaultAudioTrack`, the default track
 "regardless of language", always reads false, as Bosh looks for the profile's
@@ -740,7 +743,8 @@ finds none.
   asks (with movies, shows, episodes, music and lists) and jellyfin-web (with
   those, photos and books): the titles as they'd be found alone, then the
   channels, paged and counted as one list. Apps sort what's found into rows by
-  type. Otherwise Live TV is listed only by its own type: with no `SearchTerm`,
+  type. Collections, box sets and playlists are found only when nothing else is
+  asked for with them. Otherwise Live TV is listed only by its own type: with no `SearchTerm`,
   `IncludeItemTypes=Movie,TvChannel` finds the movies alone, programs come with
   no other type, and a request with no types finds no Live TV, though Jellyfin
   has them in each. `Limit=0` gives none and the total.
@@ -1135,8 +1139,10 @@ Jellyfin's Live TV API, over the server's one Live TV area
     large provider's groups that weren't chosen are hidden, and never
     sent.
   - It honors `StartIndex`, `Limit` and `TotalRecordCount`, and pages at
-    most 500 at a time; `Limit=0` gives none and the total, for
-    `/LiveTv/Programs` and finished recordings too. It also honors `IsFavorite`, and
+    most 500 at a time. `Limit=0` gives none and the total, as it does for
+    `/LiveTv/Programs`, `/LiveTv/Programs/Recommended` and finished
+    recordings. As in Jellyfin, a recommended list of what's on now
+    (`IsAiring=true`) takes it as no limit. It also honors `IsFavorite`, and
     `EnableFavoriteSorting` (favorites first).
   - `IsSports`, `IsNews`, `IsKids` and `IsMovie` are read from the
     channel's group: its kind from the provider's name ("UK| Sport" is

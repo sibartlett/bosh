@@ -3,6 +3,8 @@
 //! names in any case, lists repeated or joined by commas, numbers sent as
 //! text.
 
+use std::sync::OnceLock;
+
 use axum::extract::{FromRequest, FromRequestParts, Request};
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
@@ -139,15 +141,22 @@ pub(crate) fn query_value(query: Option<&str>, names: &[&str]) -> Option<String>
     })
 }
 
-/// Query parameters, their names in any case (`parentId`, `ParentId`).
+/// Query parameters, their names in any case (`parentId`, `ParentId`), and
+/// the seed its answer is shuffled by, once drawn
+/// ([`crate::browse::seed_for`]).
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Q(Vec<(String, String)>);
+pub(crate) struct Q(Vec<(String, String)>, OnceLock<u64>);
 
 impl Q {
     /// A query of these pairs, as an address would give them.
     #[cfg(test)]
     pub(crate) fn from_pairs(pairs: &[(&str, &str)]) -> Self {
-        Self(pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect())
+        Self(pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(), OnceLock::new())
+    }
+
+    /// The seed this request shuffles by: `drawn` the first time it's asked.
+    pub(crate) fn seed(&self, drawn: impl FnOnce() -> u64) -> u64 {
+        *self.1.get_or_init(drawn)
     }
 
     pub(crate) fn get(&self, name: &str) -> Option<&str> {
@@ -214,7 +223,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Q {
         if pairs.len() > PARAMS_AT_MOST || pairs.iter().any(|(k, v)| k.len() + v.len() > PARAM_AT_MOST) {
             return Err(JfError::BadRequest("jellyfin.tooManyParameters"));
         }
-        Ok(Self(pairs))
+        Ok(Self(pairs, OnceLock::new()))
     }
 }
 
@@ -306,7 +315,7 @@ mod tests {
         assert_eq!(body.str("Username"), Some("sam"));
         assert_eq!(body.number("positionticks"), Some(42));
         assert_eq!(body.flag("isPaused"), Some(true));
-        let q = Q(vec![("ids".into(), "a,b".into()), ("Ids".into(), "c".into()), ("Limit".into(), "5".into())]);
+        let q = Q::from_pairs(&[("ids", "a,b"), ("Ids", "c"), ("Limit", "5")]);
         assert_eq!(q.list("IDS"), ["a", "b", "c"]);
         assert_eq!(q.number("limit"), Some(5));
     }

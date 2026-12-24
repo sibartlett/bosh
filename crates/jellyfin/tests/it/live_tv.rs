@@ -1643,6 +1643,18 @@ async fn a_search_for_titles_and_channels_finds_both() {
         }
     }
 
+    // Shuffled, both by one shuffle, which the next pages go on with.
+    for _ in 0..8 {
+        let mut shuffled = Vec::new();
+        for start in 0..5 {
+            shuffled.extend(s.items(WEB, &token, &format!("{both}&sortBy=Random&startIndex={start}&limit=1")).await);
+        }
+        let mut shuffled = names(&shuffled);
+        shuffled[..3].sort_unstable();
+        shuffled[3..].sort_unstable();
+        assert_eq!(shuffled, all);
+    }
+
     // Channels as in their own search: a favorite, those the profile's
     // groups let it see, those of the setting, and none without Live TV.
     let seeing = Seeing { profile, groups: None };

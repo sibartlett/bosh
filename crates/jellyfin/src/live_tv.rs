@@ -19,7 +19,6 @@
 //! it's listed, so an app can ask for one again; one listed before a
 //! restart is listed again under the same id.
 
-use std::cell::LazyCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use axum::body::Body as HttpBody;
@@ -1236,8 +1235,6 @@ async fn channel_items(
 /// The sorts of a list of channels, as Jellyfin's `OrderMapper` reads each
 /// of a channel: those channels have something to sort by.
 fn channel_sorts(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> Vec<Sorted<ChannelSort>> {
-    // Once: each asking on a first page is a new shuffle.
-    let seed = LazyCell::new(|| browse::seed_for(jellyfin, caller, q));
     browse::sorts_by(q, |name| {
         let sort = match name.to_ascii_lowercase().as_str() {
             "sortname" | "airtime" => ChannelSort::Number,
@@ -1245,7 +1242,7 @@ fn channel_sorts(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> Vec<Sorted<Chan
             "dateplayed" => ChannelSort::Watched,
             "isfavoriteorliked" => ChannelSort::Favorite,
             "datecreated" => ChannelSort::Created,
-            "random" => ChannelSort::Random(*seed),
+            "random" => ChannelSort::Random(browse::seed_for(jellyfin, caller, q)),
             _ => return None,
         };
         Some((sort, false))
@@ -1591,10 +1588,10 @@ async fn recommended(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> 
         uncounted: asked.flag("EnableTotalRecordCount") == Some(false),
         offset: asked.offset(),
         // For what's on now, Jellyfin reads a 0 as no limit said.
-        limit: match asked.number("Limit") {
+        limit: match asked.number("Limit").and_then(|n| u32::try_from(n).ok()) {
             None => RECOMMENDED,
             Some(0) if airing == Some(true) => RECOMMENDED,
-            Some(_) => asked.limit(live::APP_CHANNELS_AT_MOST),
+            Some(limit) => limit.min(live::APP_CHANNELS_AT_MOST),
         },
         ..ProgramQuery::default()
     };

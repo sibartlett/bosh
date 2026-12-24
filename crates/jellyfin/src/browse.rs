@@ -207,10 +207,10 @@ pub(crate) fn page_of<T>(
     (page, total)
 }
 
-/// The token's shuffle seed for a request: a new shuffle on a first page.
+/// The token's shuffle seed for a request: a new shuffle on a first page,
+/// the same for every list its answer holds.
 pub(crate) fn seed_for(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> u64 {
-    let asked = q.identity(LISTING);
-    jellyfin.seed(caller.token.id, asked, q.number("StartIndex").unwrap_or(0) <= 0)
+    q.seed(|| jellyfin.seed(caller.token.id, q.identity(LISTING), q.number("StartIndex").unwrap_or(0) <= 0))
 }
 
 /// The sort the catalog has for one of `SortBy`'s, and whether it runs the

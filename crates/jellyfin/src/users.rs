@@ -3,7 +3,9 @@
 //! which makes a Jellyfin token through the server's own checks; and the
 //! signed-in user, who is the token's profile (jellyfin.md#profiles-and-users).
 
+use std::collections::HashMap;
 use std::convert::Infallible;
+use std::sync::{MutexGuard, PoisonError};
 
 use accounts::household::{Subtitles, TracksChange};
 use accounts::{AccountsError, AppDevice, Device, Forbid, JellyfinSignedIn, Me, TokenViewer};
@@ -279,11 +281,18 @@ const SUBTITLE_MODES: [(&str, SubtitlesShow, Subtitles); 3] = [
     ("Always", SubtitlesShow::Always, Subtitles::Always),
 ];
 
+/// The subtitle mode that leaves it to the file's flags, which Bosh hasn't.
+const BY_FLAGS: &str = "Default";
+
+/// How many apps' [`TrackSettings`] are remembered. Past it all are
+/// forgotten, and what an app sends is compared with what's set alone.
+const TOLD_AT_MOST: usize = 4096;
+
 /// The profile's audio and subtitle settings, as Jellyfin's apps have them
 /// (jellyfin.md#settings-apps-save).
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "PascalCase")]
-struct TrackSettings {
+pub(crate) struct TrackSettings {
     /// A language by the code `/Localization/Cultures` lists it by, the
     /// profile's own where it set none; [`ORIGINAL_LANGUAGE`]; or empty,
     /// "any language", where it isn't known.
@@ -306,33 +315,65 @@ impl TrackSettings {
             // Not known: the file's flags choose.
             subtitle_mode: subtitles
                 .and_then(|s| SUBTITLE_MODES.iter().find(|(_, show, _)| *show == s.show))
-                .map_or("Default", |(name, ..)| *name),
+                .map_or(BY_FLAGS, |(name, ..)| *name),
         }
     }
 
-    /// What `sent`, a whole `UserConfiguration`, changes of these: what
-    /// differs from what an app is told and has an equal in Bosh. An app
-    /// sends back what it read, where a language set with its region, or
-    /// the profile's own, is only a language.
-    fn changed(&self, sent: &Body) -> TracksChange {
-        let said = |name: &str| sent.get(name).and_then(serde_json::Value::as_str);
-        let language = |code: &str, told: &str| {
-            let tag = languages::tag_of(code).filter(|_| languages::code_told(code) != told);
-            tag.map(str::to_owned)
+    /// These as `body`, a `UserConfiguration`, has them: what it leaves out
+    /// as it was, and what has no equal in Bosh as not known.
+    fn sent(&self, body: &Body) -> Self {
+        let said = |name: &str, was: &str, read: &dyn Fn(&str) -> Option<String>| match body.get(name) {
+            None => was.to_owned(),
+            Some(value) => value.as_str().and_then(read).unwrap_or_default(),
         };
-        let mode = said("SubtitleMode").filter(|mode| !mode.eq_ignore_ascii_case(self.subtitle_mode));
-        TracksChange {
-            audio_language: said("AudioLanguagePreference").and_then(|code| match code {
-                ORIGINAL_LANGUAGE => (self.audio_language_preference != ORIGINAL_LANGUAGE)
-                    .then(|| accounts::household::ORIGINAL_LANGUAGE.to_owned()),
-                _ => language(code, &self.audio_language_preference),
+        let language = |code: &str| languages::tag_of(code).map(languages::code_told);
+        let audio = |code: &str| if code == ORIGINAL_LANGUAGE { Some(code.to_owned()) } else { language(code) };
+        Self {
+            audio_language_preference: said("AudioLanguagePreference", &self.audio_language_preference, &audio),
+            subtitle_language_preference: said(
+                "SubtitleLanguagePreference",
+                &self.subtitle_language_preference,
+                &language,
+            ),
+            subtitle_mode: body.get("SubtitleMode").map_or(self.subtitle_mode, |mode| {
+                let named = |(name, ..): &&(&str, _, _)| mode.as_str().is_some_and(|m| name.eq_ignore_ascii_case(m));
+                SUBTITLE_MODES.iter().find(named).map_or(BY_FLAGS, |(name, ..)| *name)
             }),
-            subtitle_language: said("SubtitleLanguagePreference")
-                .and_then(|code| language(code, &self.subtitle_language_preference)),
-            subtitles: mode
-                .and_then(|mode| SUBTITLE_MODES.iter().find(|(name, ..)| name.eq_ignore_ascii_case(mode)))
-                .map(|(.., subtitles)| *subtitles),
         }
+    }
+
+    /// What these, sent by an app, change: what is neither as the app was
+    /// told, which it sends back with any other setting, nor as it is
+    /// `now`, where a language set with its region, or the profile's own,
+    /// is only a language.
+    fn changed(&self, told: &Self, now: &Self) -> TracksChange {
+        let chosen = |of: fn(&Self) -> &str| Some(of(self)).filter(|sent| ![of(told), of(now)].contains(sent));
+        let mode = chosen(|s| s.subtitle_mode);
+        TracksChange {
+            audio_language: chosen(|s| &s.audio_language_preference).and_then(|code| match code {
+                ORIGINAL_LANGUAGE => Some(accounts::household::ORIGINAL_LANGUAGE.to_owned()),
+                _ => languages::tag_of(code).map(str::to_owned),
+            }),
+            subtitle_language: chosen(|s| &s.subtitle_language_preference)
+                .and_then(languages::tag_of)
+                .map(str::to_owned),
+            subtitles: SUBTITLE_MODES.iter().find(|(name, ..)| Some(*name) == mode).map(|(.., subtitles)| *subtitles),
+        }
+    }
+}
+
+impl Jellyfin {
+    pub(crate) fn tracks_told(&self) -> MutexGuard<'_, HashMap<uuid::Uuid, TrackSettings>> {
+        self.inner.tracks_told.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Remembers that `token`'s app has `tracks` as the profile's.
+    fn tell_tracks(&self, token: uuid::Uuid, tracks: TrackSettings) {
+        let mut told = self.tracks_told();
+        if told.len() >= TOLD_AT_MOST && !told.contains_key(&token) {
+            told.clear();
+        }
+        told.insert(token, tracks);
     }
 }
 
@@ -387,6 +428,7 @@ fn user_dto(
     tracks: TrackSettings,
 ) -> UserDto {
     let now = iso(jellyfin.inner.context.now_ms());
+    jellyfin.tell_tracks(token, tracks.clone());
     UserDto {
         name: user_name(me).to_owned(),
         server_id: jellyfin.server_id(),
@@ -688,16 +730,23 @@ async fn user(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
 /// subtitle languages and when subtitles show are saved, as the profile's
 /// own (jellyfin.md#settings-apps-save). Apps send every setting back each
 /// time, so one that has no place here is taken and dropped, and one sent
-/// back as it was read changes nothing.
+/// back as the app last read or sent it changes nothing.
 async fn configure(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, body: Body) -> JfResult<StatusCode> {
     if let Some(user) = q.get("userId") {
         crate::items::check_user(&caller, user)?;
     }
-    // Settings that can't be read aren't written over.
-    let wanted = jellyfin.inner.catalog.read_tracks_wanted(caller.token.profile).await?;
-    let change = TrackSettings::of(&wanted).changed(&body);
-    if change != TracksChange::default() {
-        jellyfin.inner.accounts.jellyfin_change_tracks(&caller.token, change).await?;
+    if ["AudioLanguagePreference", "SubtitleLanguagePreference", "SubtitleMode"].iter().any(|n| body.get(n).is_some()) {
+        // Settings that can't be read aren't written over.
+        let now = TrackSettings::of(&jellyfin.inner.catalog.read_tracks_wanted(caller.token.profile).await?);
+        // Some apps send back what they read as they started, with a
+        // setting changed in Bosh since as it was.
+        let told = jellyfin.tracks_told().get(&caller.token.id).cloned().unwrap_or_else(|| now.clone());
+        let sent = told.sent(&body);
+        let change = sent.changed(&told, &now);
+        if change != TracksChange::default() {
+            jellyfin.inner.accounts.jellyfin_change_tracks(&caller.token, change).await?;
+        }
+        jellyfin.tell_tracks(caller.token.id, sent);
     }
     let views = body.get("OrderedViews").and_then(serde_json::Value::as_array);
     // The Collections view and the like, no libraries, are passed over.

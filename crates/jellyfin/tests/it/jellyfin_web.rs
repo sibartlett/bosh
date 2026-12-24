@@ -418,6 +418,34 @@ async fn languages_and_subtitles_set_in_an_app_are_the_profiles_own() {
     save(json!({ "AudioLanguagePreference": "eng", "SubtitleLanguagePreference": "eng" })).await;
     assert_eq!(kept().await, row(None, None, "foreign"));
 
+    // An app that keeps what it read as it started, and sends it back with
+    // one setting of its own changed (as Streamyfin does), undoes nothing
+    // set in Bosh since.
+    let send = async |configuration: &Value| {
+        let answer = s.send(Method::POST, &named, Some(configuration.clone()), Some(&token)).await;
+        assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    };
+    let mut started = read().await;
+    let since =
+        "UPDATE profiles SET audio_language = 'ja', subtitle_language = 'pt-BR', subtitles = 'off' WHERE id = ?1";
+    run(&s.db, since, profile).await;
+    started["RememberAudioSelections"] = json!(false);
+    send(&started).await;
+    assert_eq!(kept().await, row(Some("ja"), Some("pt-BR"), "off"));
+    started["AudioLanguagePreference"] = json!("ger");
+    send(&started).await;
+    assert_eq!(kept().await, row(Some("de"), Some("pt-BR"), "off"));
+    // What it sent is what it has from then on: sent again it's no choice,
+    // and the first is one again.
+    run(&s.db, since, profile).await;
+    send(&started).await;
+    assert_eq!(kept().await, row(Some("ja"), Some("pt-BR"), "off"));
+    started["AudioLanguagePreference"] = json!("eng");
+    send(&started).await;
+    assert_eq!(kept().await, row(Some("en"), Some("pt-BR"), "off"));
+    run(&s.db, "UPDATE profiles SET audio_language = NULL, subtitle_language = NULL WHERE id = ?1", profile).await;
+    save(json!({ "SubtitleMode": "Smart" })).await;
+
     // Only the profile's own, whatever its limits; and by the token alone.
     limit(&s, &user, hiding("Gore")).await;
     save(json!({ "SubtitleLanguagePreference": "spa" })).await;
