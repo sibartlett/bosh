@@ -8,7 +8,7 @@ import { Component, useCallback, useEffect, useLayoutEffect, useRef } from "reac
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Problem } from "./Notice";
-import { focusable, shown } from "./focusable";
+import { focusable, inSight, shown } from "./focusable";
 import { Spinner } from "./Spinner";
 
 /** What a list's infinite query says, as Load more reads it. */
@@ -32,11 +32,6 @@ function before(end: Element): HTMLElement[] {
   return [...page.querySelectorAll<HTMLElement>(focusable)].filter(
     (el) => !!(el.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING),
   );
-}
-
-function inSight(el: Element): boolean {
-  const r = el.getBoundingClientRect();
-  return r.bottom > 0 && r.top < window.innerHeight;
 }
 
 /** Where Show more was reached from: the entry above it, and all there was then. */

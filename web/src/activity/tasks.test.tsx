@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
-import { at, DROPPED, me, serve, start, twoTabs, type Route } from "../testing";
+import { at, DROPPED, me, serve, settled, start, twoTabs, type Route } from "../testing";
 import { comingTime, nextWords, nightState, quietShort, ranAt, runWords, settle, spanWords } from "./work";
 
 type Kind = components["schemas"]["BackgroundKind"];
@@ -504,6 +504,9 @@ test("the video being made says how far it's got, after its name, and when asked
   ).toBeTruthy();
 });
 
+/** A run that failed for good some hours ago, its error naming it. */
+const failed = (id: string, hours: number) =>
+  run("playback.probe", { id, outcome: "gave_up", error: `${id} isn't a video.`, ended: ago(hours * HOUR) });
 const failure = (file: string, more: Record<string, unknown> = {}) => ({
   file,
   failed: ago(HOUR),
@@ -1121,8 +1124,6 @@ test("Past runs: a video two runs of a night made is listed once, though only on
 });
 
 test("Past runs: Show earlier reads on past pages that add no row, and stops at the last", async () => {
-  const failed = (id: string, hours: number) =>
-    run("playback.probe", { id, outcome: "gave_up", error: `${id} isn't a video.`, ended: ago(hours * HOUR) });
   const pages: Record<string, { items: Run[]; next?: string }> = {
     "": { items: [failed("A", 1)], next: "2" },
     // The most the server reads at once had nothing to list.
@@ -1146,6 +1147,373 @@ test("Past runs: Show earlier reads on past pages that add no row, and stops at 
   await userEvent.click(await screen.findByRole("button", { name: "Show earlier" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: /^(Show earlier|Loading…)$/ })).toBeNull());
   expect(asked() - before).toBe(5);
+});
+
+test("Past runs: Show earlier keeps its place while it reads, then gives it to the first row it brought", async () => {
+  let refuse = false;
+  const pages: Record<string, { items: Run[]; next?: string }> = {
+    "": { items: [failed("A", 1)], next: "2" },
+    "2": { items: [failed("B", 2), failed("C", 3)], next: "3" },
+    "3": { items: [failed("D", 4)], next: "4" },
+    "4": { items: [] },
+  };
+  const busy = held();
+  signedIn({
+    "GET /api/v1/jobs/runs": async (_, url) => {
+      const after = url.searchParams.get("after") ?? "";
+      if (after) await busy.pressed();
+      if (after && refuse) return { status: 400, body: { code: "bad_request", message: "That page is gone." } };
+      return { status: 200, body: pages[after] };
+    },
+  });
+  start("/activity/tasks?show=failed");
+  const row = async (id: string) => (await screen.findByText(`${id} isn't a video.`)).closest("li");
+  await row("A");
+  const press = async () => busy.press(await screen.findByRole<HTMLButtonElement>("button", { name: "Show earlier" }));
+  await press();
+  const b = await row("B");
+  await waitFor(() => expect(document.activeElement).toBe(b));
+  // One it can't read leaves it on the button, to press again.
+  refuse = true;
+  await press();
+  expect(await screen.findByText("That page is gone.")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show earlier" }));
+  refuse = false;
+  // The notice's own Try again reads them too, and goes.
+  await busy.press(screen.getByRole<HTMLButtonElement>("button", { name: "Try again" }));
+  const d = await row("D");
+  await waitFor(() => expect(document.activeElement).toBe(d));
+  // Nothing more, and the button gone: the row that was above it.
+  await press();
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^(Show earlier|Loading…)$/ })).toBeNull());
+  expect(document.activeElement).toBe(d);
+});
+
+test("Past runs: Show earlier leaves focus where it was moved to meanwhile", async () => {
+  const busy = held();
+  signedIn({
+    "GET /api/v1/jobs/runs": async (_, url) => {
+      if (!url.searchParams.get("after")) return { status: 200, body: { items: [failed("A", 1)], next: "2" } };
+      await busy.pressed();
+      return { status: 200, body: { items: [failed("B", 2)] } };
+    },
+  });
+  start("/activity/tasks?show=failed");
+  const kind = await screen.findByRole("combobox", { name: "Kind" });
+  await busy.press(await screen.findByRole<HTMLButtonElement>("button", { name: "Show earlier" }), () => kind.focus());
+  expect(await screen.findByText("B isn't a video.")).toBeTruthy();
+  expect(document.activeElement).toBe(kind);
+});
+
+test("Past runs: Show earlier with nothing to give focus to gives it to the heading", async () => {
+  let refuse = true;
+  const busy = held();
+  signedIn({
+    "GET /api/v1/jobs/runs": async (_, url) => {
+      if (!url.searchParams.get("after")) return { status: 200, body: { items: [], next: "2" } };
+      await busy.pressed();
+      if (refuse) return { status: 400, body: { code: "bad_request", message: "That page is gone." } };
+      return { status: 200, body: { items: [] } };
+    },
+  });
+  start("/activity/tasks?show=failed");
+  const more = await screen.findByRole<HTMLButtonElement>("button", { name: "Show earlier" });
+  refuse = false;
+  await busy.press(more);
+  expect(await screen.findByText("Nothing failed.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Past runs" })));
+});
+
+test("Past runs: Show earlier leaves the page where it was scrolled to while it read", async () => {
+  // The rows, scrolled out of sight.
+  let away = false;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+    () => new DOMRect(0, away ? 5000 : 100, 9, 9),
+  );
+  const scrolled = vi.fn();
+  Element.prototype.scrollIntoView = scrolled;
+  const pages: Record<string, { items: Run[]; next?: string }> = {
+    "": { items: [failed("A", 1)], next: "2" },
+    "2": { items: [failed("B", 2)], next: "3" },
+    "3": { items: [failed("C", 3)] },
+  };
+  const busy = held();
+  signedIn({
+    "GET /api/v1/jobs/runs": async (_, url) => {
+      const after = url.searchParams.get("after") ?? "";
+      if (after) await busy.pressed();
+      return { status: 200, body: pages[after] };
+    },
+  });
+  try {
+    start("/activity/tasks?show=failed");
+    const more = () => screen.findByRole<HTMLButtonElement>("button", { name: "Show earlier" });
+    const row = async (id: string) => (await screen.findByText(`${id} isn't a video.`)).closest("li");
+    await busy.press(await more());
+    const b = await row("B");
+    await waitFor(() => expect(document.activeElement).toBe(b));
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    await busy.press(await more(), () => (away = true));
+    const c = await row("C");
+    await waitFor(() => expect(document.activeElement).toBe(c));
+    expect(scrolled).toHaveBeenCalledTimes(1);
+  } finally {
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    vi.restoreAllMocks();
+  }
+});
+
+test("Past runs: with a remote, Show earlier gives focus to the new row's own button", async () => {
+  document.documentElement.setAttribute("data-pad-focus", "");
+  const waiting = {
+    id: "j1",
+    kind: "playback.probe",
+    class: "new",
+    queued: ago(HOUR),
+    attempts: 1,
+    error: "It broke.",
+  };
+  signedIn({
+    "GET /api/v1/jobs/runs": (_, url) => ({
+      status: 200,
+      body: url.searchParams.get("after")
+        ? {
+            items: [
+              run("playback.probe", { id: "B", job: "j1", outcome: "failed", error: "B.", ended: ago(2 * HOUR) }),
+            ],
+          }
+        : { items: [failed("A", 1)], next: "2" },
+    }),
+    "GET /api/v1/jobs": () => ({ status: 200, body: { ...queue, retrying: [waiting], retrying_total: 1 } }),
+  });
+  try {
+    start("/activity/tasks?show=failed");
+    const more = await screen.findByRole("button", { name: "Show earlier" });
+    more.focus();
+    await userEvent.keyboard("{Enter}");
+    const again = await screen.findByRole("button", { name: "Try again: Reading files" });
+    await waitFor(() => expect(document.activeElement).toBe(again));
+  } finally {
+    document.documentElement.removeAttribute("data-pad-focus");
+  }
+});
+
+test("Past runs: Try again on a file keeps its place when the list says it's being tried before the answer does", async () => {
+  const busy = held();
+  let asked = false;
+  let reading = Promise.resolve();
+  signedIn({
+    "GET /api/v1/libraries/background/previews/failed": async () => {
+      await reading;
+      return {
+        status: 200,
+        // One being tried has the list read again every couple of seconds.
+        body: {
+          total: 2,
+          items: [
+            failure("other", { retry: { state: "waiting", same_way: false } }),
+            failure("fresh", asked ? { retry: { state: "making", same_way: false } } : {}),
+          ],
+        },
+      };
+    },
+    "POST /api/v1/libraries/background/previews/failed/fresh/retry": async () => {
+      asked = true;
+      await answered;
+      return { status: 202, body: {} };
+    },
+  });
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  const { client } = start("/activity/tasks?kind=previews");
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Try again: /media/Movies/fresh.mkv" });
+  const row = button.closest("li") as HTMLElement;
+  await busy.press(button);
+  const words = await within(row).findByText("Trying again", {}, { timeout: 4000 });
+  expect(document.activeElement).toBe(words.closest(".tk-out"));
+  // The answer, older news, doesn't put it back in line till the list is read again.
+  let read = () => {};
+  reading = new Promise((resolve) => (read = resolve));
+  answer();
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  await act(() => new Promise((heard) => setTimeout(heard, 0)));
+  expect(within(row).queryByText("Trying again: next in line")).toBeNull();
+  read();
+  await settled(client);
+  expect(document.activeElement).toBe(words.closest(".tk-out"));
+});
+
+test("Past runs: Try again on a run keeps its place in the row, whether it's accepted or not", async () => {
+  let refuse = true;
+  const busy = held();
+  const waiting = {
+    id: "j1",
+    kind: "playback.probe",
+    class: "new",
+    queued: ago(HOUR),
+    attempts: 1,
+    error: "It broke.",
+  };
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({
+      status: 200,
+      body: { items: [run("playback.probe", { id: "r", job: "j1", outcome: "failed", error: "It broke." })] },
+    }),
+    "GET /api/v1/jobs": () => ({ status: 200, body: { ...queue, retrying: [waiting], retrying_total: 1 } }),
+    "POST /api/v1/jobs/j1/run-now": async () => {
+      await busy.pressed();
+      return refuse ? { status: 503, body: { code: "unavailable", message: "Try again soon." } } : { status: 204 };
+    },
+  });
+  start("/activity/tasks");
+  const name = "Try again: Reading files";
+  const press = async () => busy.press(await screen.findByRole<HTMLButtonElement>("button", { name }));
+  await press();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name })));
+  refuse = false;
+  await press();
+  await waitFor(() => expect(screen.queryByRole("button", { name })).toBeNull());
+  // Heard once: as focus comes to it, not from the live region too.
+  expect(document.activeElement?.textContent).toBe("Trying again…");
+  await new Promise(requestAnimationFrame);
+  expect(screen.queryByText("It runs next.")).toBeNull();
+});
+
+test("Past runs: Try again on a run keeps its place when its job starts before the answer comes", async () => {
+  const waiting = {
+    id: "j1",
+    kind: "playback.probe",
+    class: "new",
+    queued: ago(HOUR),
+    attempts: 1,
+    error: "It broke.",
+  };
+  const busy = held();
+  let started = false;
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({
+      status: 200,
+      body: { items: [run("playback.probe", { id: "r", job: "j1", outcome: "failed", error: "It broke." })] },
+    }),
+    "GET /api/v1/jobs": () => ({
+      status: 200,
+      body: started ? queue : { ...queue, retrying: [waiting], retrying_total: 1 },
+    }),
+    "POST /api/v1/jobs/j1/run-now": async () => {
+      started = true;
+      await answered;
+      return { status: 204 };
+    },
+  });
+  const { client } = start("/activity/tasks");
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Try again: Reading files" });
+  await busy.press(button);
+  await waitFor(() => expect(started).toBe(true));
+  await act(async () => {
+    await client.refetchQueries({ queryKey: ["activity", "jobs"] });
+    // The page hears of it from a timer of no length.
+    await new Promise((heard) => setTimeout(heard, 0));
+  });
+  expect(document.activeElement).toBe(button);
+  answer();
+  await waitFor(() => expect(document.activeElement?.className).toBe("tk-tried"));
+});
+
+test("Past runs: with Failed chosen, a file made when tried again hands its place to the next row", async () => {
+  let made = false;
+  signedIn({
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: {
+        total: 3,
+        items: [
+          failure("above", { failed: ago(HOUR) }),
+          failure("fresh", {
+            failed: ago(2 * HOUR),
+            retry: made ? { state: "made", ended: ago(0), same_way: false } : { state: "making", same_way: false },
+          }),
+          failure("below", { failed: ago(3 * HOUR) }),
+        ],
+      },
+    }),
+  });
+  const { client } = start("/activity/tasks?kind=previews&show=failed");
+  const words = (await screen.findByText("Trying again")).closest<HTMLElement>(".tk-out")!;
+  act(() => words.focus());
+  made = true;
+  await waitFor(() => expect(words.isConnected).toBe(false), { timeout: 4000 });
+  await settled(client);
+  expect(document.activeElement?.closest<HTMLElement>("[data-row]")?.dataset.row).toBe("file-below");
+});
+
+test("Past runs: Try again on a run refused as it's no longer waiting leaves its place on the row", async () => {
+  const waiting = {
+    id: "j1",
+    kind: "playback.probe",
+    class: "new",
+    queued: ago(HOUR),
+    attempts: 1,
+    error: "It broke.",
+  };
+  let gone = false;
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({
+      status: 200,
+      body: { items: [run("playback.probe", { id: "r", job: "j1", outcome: "failed", error: "It broke." })] },
+    }),
+    "GET /api/v1/jobs": () => ({
+      status: 200,
+      body: gone ? queue : { ...queue, retrying: [waiting], retrying_total: 1 },
+    }),
+    "POST /api/v1/jobs/j1/run-now": async () => {
+      gone = true;
+      await answered;
+      return { status: 404, body: { code: "not_found", message: "It isn't waiting." } };
+    },
+  });
+  const { client } = start("/activity/tasks");
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Try again: Reading files" });
+  await held().press(button);
+  await waitFor(() => expect(gone).toBe(true));
+  await act(async () => {
+    await client.refetchQueries({ queryKey: ["activity", "jobs"] });
+    await new Promise((heard) => setTimeout(heard, 0));
+  });
+  answer();
+  await waitFor(() => expect(button.isConnected).toBe(false));
+  expect((document.activeElement as HTMLElement).dataset.row).toBe("r");
+});
+
+test("Past runs: Try again on a file refused stays on its button, and moved on from, takes nothing back", async () => {
+  let refuse = true;
+  const busy = held();
+  signedIn({
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: { total: 1, items: [failure("fresh", refuse ? {} : { retry: { state: "waiting", same_way: false } })] },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/fresh/retry": async () => {
+      await busy.pressed();
+      return refuse
+        ? { status: 503, body: { code: "unavailable", message: "Try again soon." } }
+        : { status: 202, body: {} };
+    },
+  });
+  start("/activity/tasks?kind=previews");
+  const name = "Try again: /media/Movies/fresh.mkv";
+  const button = () => screen.findByRole<HTMLButtonElement>("button", { name });
+  await busy.press(await button());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name })));
+  refuse = false;
+  const kind = screen.getByRole("combobox", { name: "Kind" });
+  const row = (await button()).closest("li") as HTMLElement;
+  await busy.press(await button(), () => kind.focus());
+  expect(await within(row).findByText("Trying again: next in line")).toBeTruthy();
+  expect(document.activeElement).toBe(kind);
 });
 
 test("Try them again with only some accepted keeps its place: See which, or the button when none were", async () => {

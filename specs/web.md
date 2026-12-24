@@ -2399,21 +2399,27 @@ as an unknown one does.
     newest first by day, filtered by kind and by Everything or Failed (the
     address keeps both: `?kind=previews&show=failed`). A night of a
     backlog's runs is one row, each file counted once however many of them
-    named it (of the 500 made and 500 failed each run keeps; a run still
-    going is matched once it ends), Which opening
+    named it, asked to run now or not (of the 500 made and 500 failed
+    each run keeps; a run still going is matched once it ends), Which opening
     the videos the row counts ("And 129 more" past those kept). Failed
     leaves out a run whose failures a later run of the night all named
     again, as its count does, and Show earlier shows only while there's
-    more to list, reading on until it brings a row; a run that failed
+    more to list, reading on until it brings a row. It keeps focus while
+    it reads and when it can't, then gives it to the first row it
+    brought (to its button, if it has one, with a remote or arrow keys),
+    to the last row if it brought none, or to the heading with no row at
+    all; a page scrolled elsewhere meanwhile stays there. A run that failed
     shows its subject's path
-    and why, with Try again while its job waits to try again; a run some
+    and why, with Try again while its job waits to try again, which gives
+    way to "Trying again…" and hands focus to it; a run some
     of whose files failed (reading) opens to them with why, and Try them
     again; seek previews that couldn't be made show as rows of their own,
     each with Try again, which gives way in the row to how it's going
-    ("Trying again: next in line", "Trying again · 38 %", focus staying
-    on the row) and then what came of it in place: "Made when tried
+    ("Trying again: next in line", "Trying again · 38 %", the button's
+    focus going to it) and then what came of it in place: "Made when tried
     again, 9:02 PM", or "Failed again at 9:02 PM, the same way." with Try
-    again back. Checks that found nothing, and runs that only waited,
+    again back. A row that leaves the list with focus in it (one made,
+    with Failed chosen) hands it to the next row. Checks that found nothing, and runs that only waited,
     fold into a line at the foot of each day shown ("And 118 checks that
     found nothing new."), a day with nothing else too, but not with
     Failed. Try them again keeps focus in its row: on See which (Which, in
