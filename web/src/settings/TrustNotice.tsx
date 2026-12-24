@@ -8,6 +8,7 @@
 import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { t as translate } from "../i18n";
 import type { components } from "../schema";
 import { Button, Notice } from "../ui";
 import { guideUrl, type SuggestedProxy } from "./address/data";
@@ -38,6 +39,10 @@ export function AddWhereSet({ setBy }: { setBy: NonNullable<Proxies["set_by"]> }
     flag: <Trans t={t} i18nKey="network.proxies.addToFlag" components={SOURCE.flag} />,
   }[setBy];
 }
+
+/** Where an address is, inside a sentence: "on this network". */
+export const placeIn = (place: components["schemas"]["ProxyPlace"]) =>
+  translate(`settings:network.proxies.placeIn.${place}`);
 
 /** The guide's part on telling a proxy of one's own, Docker's gateway among them. */
 const HOW_TO_TELL = guideUrl("managing-your-server/away-from-home/#trust-the-proxy");

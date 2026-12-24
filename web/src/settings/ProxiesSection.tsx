@@ -9,7 +9,7 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
-import { placeIn, proxiesChanged, useProxies } from "./proxies";
+import { proxiesChanged, useProxies } from "./proxies";
 import { andList, count, date } from "../format";
 import { t as translate } from "../i18n";
 import type { components } from "../schema";
@@ -17,7 +17,7 @@ import { AskFirst, Button, Field, Icon, Notice, Problem, Skeleton } from "../ui"
 import type { SuggestedProxy } from "./address/data";
 import { aboutFields, asError, fieldError, LockedLine, Section, useSay } from "./common";
 import { mono, SetByEnvironment } from "./setBy";
-import { AboutTrusting, AddWhereSet, SOURCE, VARIABLE } from "./TrustNotice";
+import { AboutTrusting, AddWhereSet, placeIn, SOURCE, VARIABLE } from "./TrustNotice";
 
 type Proxies = components["schemas"]["TrustedProxies"];
 type Proxy = components["schemas"]["TrustedProxy"];

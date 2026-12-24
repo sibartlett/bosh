@@ -406,6 +406,74 @@ test("one proxy that hides both checks is asked about once, and trusting it chec
   expect(await home.findByText("Passed")).toBeTruthy();
 });
 
+test("trusted in Reverse proxies, checking shows the code still open, which the phone has", async () => {
+  const sent = signedIn(() => ({ status: 200, body: { ...hidden, untrusted: null, away: null } }), {
+    "POST /api/v1/network/address/away-check/again": () => ({
+      status: 200,
+      body: { ...proxy, open: { ...code, again: true } },
+    }),
+  });
+  start("/settings/network/address");
+  const away = await awaySection();
+  await userEvent.click(away.getByRole("button", { name: "Check from a phone" }));
+  expect(await away.findByText("KQ7-4F2")).toBeTruthy();
+  expect(sent.some((s) => s.route === "POST /api/v1/network/address/away-check")).toBe(false);
+});
+
+test("trusting a proxy over an old pass looks the name up again before a phone's asked for", async () => {
+  const passed = { outcome: "passed", by: "phone", at: NOW, name: proxy.name, mbps: 41, in_doubt: true };
+  const sent = signedIn(() => ({ status: 200, body: { ...proxy, untrusted: nearby, away: passed } }), {
+    "POST /api/v1/network/proxies": () => ({ status: 200, body: list }),
+    "POST /api/v1/network/address/away-check": () => ({ status: 200, body: { ...proxy, open: code } }),
+  });
+  start("/settings/network/address");
+  await userEvent.click(await screen.findByRole("button", { name: "Trust 192.168.1.5" }));
+  expect(await screen.findByText("KQ7-4F2")).toBeTruthy();
+  expect(sent.find((s) => s.route === "POST /api/v1/network/address/away-check")?.body).toEqual({ force: false });
+});
+
+test("a browser that trusting the proxy shows is away isn't checked from home again", async () => {
+  let view: object = {
+    ...proxy,
+    home: { outcome: "proxy", at: NOW, name: proxy.name, proxy: nearby.address, long_way: [] },
+    home_proxy: nearby,
+  };
+  const sent = signedIn(() => ({ status: 200, body: view }), {
+    "POST /api/v1/network/proxies": () => {
+      view = { ...proxy, browser: { at: "away", address: "198.51.100.9", place: null } };
+      return { status: 200, body: list };
+    },
+  });
+  start("/settings/network/address");
+  const home = await homeSection();
+  expect(
+    home.getByText((_, el) => el?.tagName === "SMALL" && /^Through 192\.168\.1\.5 \(/.test(el.textContent)),
+  ).toBeTruthy();
+  await userEvent.click(await home.findByRole("button", { name: "Trust 192.168.1.5" }));
+  expect(await screen.findByText("Trusted 192.168.1.5.")).toBeTruthy();
+  expect(home.getByText(/198\.51\.100\.9/)).toBeTruthy();
+  expect(sent.some((s) => s.route.includes("home-check"))).toBe(false);
+});
+
+test("a failure goes once a later press works", async () => {
+  signedIn(() => ({ status: 200, body: hidden }), {
+    "POST /api/v1/network/proxies": () => ({
+      status: 409,
+      body: { code: "conflict", message: "The list changed. Look again." },
+    }),
+    "POST /api/v1/network/address/away-check/again": () => ({
+      status: 200,
+      body: { ...proxy, open: { ...code, again: true } },
+    }),
+  });
+  start("/settings/network/address");
+  await userEvent.click(await screen.findByRole("button", { name: "Trust 192.168.1.5" }));
+  await screen.findByText("The list changed. Look again.");
+  await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+  expect(await screen.findByText("KQ7-4F2")).toBeTruthy();
+  expect(screen.queryByText("The list changed. Look again.")).toBeNull();
+});
+
 test("a proxy that couldn't be trusted says why, and the question stays", async () => {
   signedIn(() => ({ status: 200, body: hidden }), {
     "POST /api/v1/network/proxies": () => ({

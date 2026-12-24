@@ -1274,7 +1274,6 @@
         "longWay": "This browser came the long way",
         "longWayMore": "It reached Bosh from <mono>{{from}}</mono>, your home’s own address: out to the internet and back",
         "proxy": "This browser came through a proxy Bosh doesn’t trust",
-        "proxyMore": "Through <mono>{{proxy}}</mono>, which says it’s passing on <mono>{{from}}</mono>",
         "silent": "Your proxy didn’t say where this browser is",
         "unreachable": "This browser couldn’t open <mono>{{name}}</mono>",
         "unreachableMore": "At home, the name leads nowhere",

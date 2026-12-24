@@ -2,7 +2,6 @@ import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type { components } from "../schema";
 import { api, BACKGROUND, call } from "../api";
 import { addressQuery } from "./address/data";
-import { t as translate } from "../i18n";
 import { useFollowed } from "./followed";
 
 export const proxiesQuery = {
@@ -27,10 +26,6 @@ export function useProxies() {
   useFollowed(proxiesQuery, proxiesInBarQuery);
   return useQuery(proxiesQuery);
 }
-
-/** Where an address is, inside a sentence: "on this network". */
-export const placeIn = (place: components["schemas"]["ProxyPlace"]) =>
-  translate(`settings:network.proxies.placeIn.${place}`);
 
 /** Trusts the one proxy at `address`, as the checks of Bosh's address ask: never one on the internet. */
 export async function trustProxy(client: QueryClient, address: string) {

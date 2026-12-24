@@ -554,7 +554,7 @@
         [
           "bad",
           "This browser came through a proxy Bosh doesn’t trust",
-          `Through ${mono(window.boshProxies.yours())} (${window.boshProxies.place(window.boshProxies.yours())}), which says it’s passing on ${mono("192.168.1.20")}`,
+          `Through ${mono(window.boshProxies.yours())} (${window.boshProxies.place(window.boshProxies.yours())})`,
         ],
       ];
     if (r === "silent")
