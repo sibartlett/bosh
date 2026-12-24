@@ -283,6 +283,37 @@ test("the small player asks before it opens over changes not saved", async () =>
   await waitFor(() => expect(at.current).toBe("/play/w1"));
 });
 
+test("the system's Next, with a film small over an editor with unsaved changes, asks before it opens", async () => {
+  const handlers = new Map<string, (() => void) | null>();
+  const session = { setActionHandler: (name: string, act: (() => void) | null) => handlers.set(name, act) };
+  vi.stubGlobal("navigator", { ...navigator, mediaSession: session });
+  const alien = { id: "e2", work: "w3", kind: "film", title: "Alien", duration_ms: 7_020_000 };
+  const sent = signedIn({
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+    "GET /api/v1/playback/s1/queue": () => ({
+      status: 200,
+      body: { version: 1, now: { ...alien, id: "e1", work: "w1", title: "Heat" }, next: [alien], source: null },
+    }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await streaming();
+  await screen.findByRole("button", { name: "Next: Alien" });
+  await user.click(screen.getByRole("button", { name: "Leave the player (it keeps playing)" }));
+  act(() => at.navigate("/playlists/new"));
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  act(() => handlers.get("nexttrack")?.());
+  const question = await screen.findByRole("dialog", { name: "Leave without saving?" });
+  expect(at.current).toBe("/playlists/new");
+  await user.click(within(question).getByRole("button", { name: "Cancel" }));
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Picks");
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")).toHaveLength(1);
+  act(() => handlers.get("nexttrack")?.());
+  await user.click(await screen.findByRole("button", { name: "Leave without saving" }));
+  await waitFor(() => expect(at.current).toBe("/play/w3"));
+});
+
 test("leaving the player keeps it playing in a corner, until it's closed", async () => {
   const sent = signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),

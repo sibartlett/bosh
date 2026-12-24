@@ -1472,9 +1472,9 @@ has the room it needs and a phone gets the whole screen. Its title at
   as checkboxes with where each goes.
 - The foot: **Make the collection** (or Save) and Cancel.
 - **Unsaved changes**: Cancel and the way back leave as they say. Any
-  other link away, the browser's Back, searching from the top bar,
-  switching profile or Sign out, with something changed, asks first in the usual
-  question ([Confirming before what can't be undone](#confirming-before-what-cant-be-undone)):
+  other link away, the browser's Back, searching from the top bar, the bell,
+  opening the small player, switching profile or Sign out, with something changed,
+  asks first in the usual question ([Confirming before what can't be undone](#confirming-before-what-cant-be-undone)):
   "Leave without saving?", "Your changes to Late Night aren’t saved." (or
   "The new collection isn’t made yet."), **Leave without saving** in
   `danger` and Cancel, which has focus and stays. Closing or reloading the

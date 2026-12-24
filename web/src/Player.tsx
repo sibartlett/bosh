@@ -78,6 +78,7 @@ import { PREVIEWS_EVENT, STOPPED_EVENT, type PreviewsNote, type StoppedNote } fr
 import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
+import { leaveThen } from "./collections/leaving";
 import { keptBy } from "./downloads/collector";
 import { givenName, thisDeviceQuery } from "./downloads/data";
 import { downloadedPath, keptFor, useAway } from "./downloads/playHere";
@@ -1317,7 +1318,8 @@ export function PlayerPage(props: {
     pause: () => (!blocked || starting) && handle?.video.pause(),
     seekbackward: () => seekBy(-10_000),
     seekforward: () => seekBy(10_000),
-    nexttrack: () => !blocked && coming && playEntry(coming.entry),
+    // Small, it opens whole over a page that may ask before it's left.
+    nexttrack: () => !blocked && coming && leaveThen(() => playEntry(coming.entry)),
   };
   const artwork = info.data?.backdrop?.address ?? info.data?.poster?.address ?? null;
   useEffect(() => {
