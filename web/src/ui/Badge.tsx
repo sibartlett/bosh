@@ -3,14 +3,17 @@ import { cx } from "./cx";
 
 /**
  * A badge's kind (DESIGN.md#badges-and-pills): a count, a count needing
- * someone, or a state; a state with its dot, on (`ok`), away, or failed (`bad`).
+ * someone, or a state, plain or on a tint; a state with its dot, on (`ok`),
+ * away, or failed (`bad`).
  */
-export type BadgeTone = "count" | "danger" | "state" | "ok" | "away" | "bad" | "caution";
+export type BadgeTone = "count" | "danger" | "state" | "tint" | "tint-soft" | "ok" | "away" | "bad" | "caution";
 
 const tones: Record<BadgeTone, string> = {
   count: "bg-spring-soft text-on-spring",
   danger: "bg-danger text-paper",
   state: "bg-well text-ink-soft",
+  tint: "bg-tint text-primary-strong",
+  "tint-soft": "bg-tint-soft text-primary-strong",
   ok: "bg-tint-soft text-primary-strong",
   away: "bg-well text-ink-soft",
   bad: "bg-danger-soft text-danger",
