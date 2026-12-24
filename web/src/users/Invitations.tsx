@@ -19,12 +19,14 @@ import {
   shownApply,
   labelsQuery,
   ratingChoice,
-  ratingFor,
+  ratedAt,
+  ratingAge,
   ratingsQuery,
   startingCountry,
   useRatingChange,
   useServerCountry,
   type Month,
+  type RatingPicked,
   type RatingSystem,
   type ShowMode,
 } from "../limits/data";
@@ -314,7 +316,9 @@ type Draft = {
   libraries: string[];
   how: "none" | "rating" | "age" | "birthday";
   country: string;
+  /** None ("") until one is chosen. */
   rating: string;
+  /** The age the limit holds to, however it's set, so another way of setting it starts there. */
   age: number;
   month: number;
   year: number;
@@ -335,7 +339,10 @@ export function ageLimit(draft: AgeDraft): InvitationLimits["age_limit"] {
     case "birthday":
       return { kind: "birthday", month: draft.month, year: draft.year };
     case "rating":
-      return { kind: "rating", country: draft.country, rating: draft.rating };
+      // None picked, where the country has none within the age: that stays.
+      return draft.rating
+        ? { kind: "rating", country: draft.country, rating: draft.rating }
+        : { kind: "age", age: draft.age };
   }
 }
 
@@ -406,11 +413,7 @@ function Form(props: {
     libraries: props.libraries.map((l) => l.id),
     how: "none",
     country,
-    rating:
-      ratingFor(
-        props.systems.find((s) => s.country === country),
-        12,
-      ) ?? "",
+    rating: "",
     age: 12,
     // Twelve years ago this month, as a profile's birthday starts.
     month: invitationMonth().month,
@@ -697,14 +700,27 @@ export function InviteAge(props: {
   const { t } = useTranslation(["users", "common", "limits"]);
   const say = useSay();
   const { draft, systems } = props;
-  const system = systems.find((s) => s.country === draft.country);
-  const change = useRatingChange(systems, draft);
+  const now = invitationMonth();
+  const rate = ({ country, rating }: RatingPicked) => ({
+    country,
+    rating,
+    age: ratingAge(systems, country, rating) ?? draft.age,
+  });
+  const bornAge = (month: number, year: number) => birthdayAge(month, year, now) ?? AGE_AT_MOST;
+  // Another way of setting it holds to the same age, as in a profile's limits: what it had, if that does.
+  const setBy = (how: Draft["how"]) => {
+    if (how === "rating" && ratingAge(systems, draft.country, draft.rating) !== draft.age)
+      return props.onChange({ how, ...rate(ratedAt(systems, draft.country, draft.age)) });
+    if (how === "birthday" && bornAge(draft.month, draft.year) !== draft.age)
+      return props.onChange({ how, month: now.month, year: now.year - draft.age });
+    props.onChange({ how });
+  };
   return (
     <div className="flex flex-col gap-3">
       <Segmented<Draft["how"]>
         legend={t("new.age")}
         value={draft.how}
-        onChange={(how) => props.onChange({ how })}
+        onChange={setBy}
         choices={[
           { value: "none", label: t("limits:age.none"), disabled: props.disabled },
           { value: "rating", label: t("limits:age.rating"), disabled: props.disabled },
@@ -715,24 +731,12 @@ export function InviteAge(props: {
         ]}
       />
       {draft.how === "rating" && (
-        <div className="flex flex-wrap gap-4">
-          <Choose
-            label={t("limits:age.country")}
-            value={draft.country}
-            choices={[...systems]
-              .sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)))
-              .map((s) => ({ value: s.country, label: countryName(s.country) }))}
-            disabled={props.disabled}
-            onChange={(country) => props.onChange(change.toCountry(country))}
-          />
-          <Choose
-            label={t("limits:age.upTo")}
-            value={draft.rating}
-            choices={(system?.ratings ?? []).map((r) => ({ value: r.rating, label: ratingChoice(r) }))}
-            onChange={(rating) => props.onChange(change.toRating(rating))}
-            disabled={props.disabled}
-          />
-        </div>
+        <InviteRating
+          draft={draft}
+          systems={systems}
+          disabled={props.disabled}
+          onChange={(picked) => props.onChange(rate(picked))}
+        />
       )}
       {draft.how === "age" && (
         <NumberStepper
@@ -751,10 +755,10 @@ export function InviteAge(props: {
           means={t("new.birthdayMeans")}
           above={() => false}
           main={null}
-          now={invitationMonth()}
+          now={now}
           onChange={(value, words) => {
             if (value.how !== "birthday") return;
-            props.onChange({ month: value.month, year: value.year });
+            props.onChange({ month: value.month, year: value.year, age: bornAge(value.month, value.year) });
             // BirthdayPick moves the year only for a month still to come
             // here (nothing above it): said in words for a form not yet saved.
             if (words && value.year !== draft.year)
@@ -773,6 +777,43 @@ export function InviteAge(props: {
           {props.error}
         </p>
       )}
+    </div>
+  );
+}
+
+/** The country and rating of a limit set by one. */
+function InviteRating(props: {
+  draft: AgeDraft;
+  systems: RatingSystem[];
+  disabled?: boolean;
+  onChange: (picked: RatingPicked) => void;
+}) {
+  const { t } = useTranslation("limits");
+  const { draft, systems } = props;
+  const change = useRatingChange(systems, draft, draft.age);
+  const ratings = systems.find((s) => s.country === draft.country)?.ratings ?? [];
+  const listed = ratings.some((r) => r.rating === draft.rating);
+  return (
+    <div className="flex flex-wrap gap-4">
+      <Choose
+        label={t("age.country")}
+        value={draft.country}
+        choices={[...systems]
+          .sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)))
+          .map((s) => ({ value: s.country, label: countryName(s.country) }))}
+        disabled={props.disabled}
+        onChange={(country) => props.onChange(change.toCountry(country))}
+      />
+      <Choose
+        label={t("age.upTo")}
+        value={draft.rating}
+        choices={[
+          ...(listed ? [] : [{ value: draft.rating, label: draft.rating || t("age.choose") }]),
+          ...ratings.map((r) => ({ value: r.rating, label: ratingChoice(r) })),
+        ]}
+        onChange={(rating) => props.onChange(change.toRating(rating))}
+        disabled={props.disabled}
+      />
     </div>
   );
 }

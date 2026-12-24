@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { limitsServer } from "../limits/testing";
+import { limitsServer, ratings } from "../limits/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { setTvMode, stopTv } from "../shell/tv";
 import { at, events, serve, settled, start, type Handler } from "../testing";
@@ -652,10 +652,12 @@ test("a new invitation's rating starts in the server's country, each rating with
   ).toEqual(["U: Suitable for all", "12A: Suitable for 12 and over"]);
 });
 
-test("an invitation's rating keeps its age when its country changes, and comes back with it (#491)", async () => {
+test("an invitation's limit keeps its age when its country or its kind changes (#491)", async () => {
+  const portugal = { country: "PT", ratings: [3, 12, 18].map((age) => ({ rating: `M/${age}`, age })) };
   const sent = signedIn(
     {
       ...limitsServer("none").routes,
+      "GET /api/v1/limits/ratings": () => ({ status: 200, body: { items: [...ratings.items, portugal] } }),
       "POST /api/v1/invitations": (body) => ({
         status: 201,
         body: {
@@ -683,16 +685,22 @@ test("an invitation's rating keeps its age when its country changes, and comes b
     expect(await inCountry("GB")).toBe(gb);
     expect(await inCountry("US")).toBe(us);
   }
-  // The age beside it is its own choice, neither read nor changed.
-  await inCountry("GB");
+  // Set by an age or a birthday, it holds to the same.
+  await userEvent.selectOptions(screen.getByLabelText("Up to"), "R");
   await userEvent.click(within(age).getByLabelText("An age"));
-  expect((screen.getByLabelText("Age") as HTMLInputElement).value).toBe("12");
+  expect(screen.getByLabelText<HTMLInputElement>("Age").value).toBe("17");
+  await userEvent.click(within(age).getByLabelText("A birthday"));
+  expect(screen.getByLabelText<HTMLSelectElement>("Year").value).toBe(String(new Date().getFullYear() - 17));
   await userEvent.click(within(age).getByLabelText("A rating"));
-  expect(rating()).toBe("U");
+  expect(rating()).toBe("R");
+  // Portugal's youngest is past G: none is chosen, and the age stays.
+  await userEvent.selectOptions(screen.getByLabelText("Up to"), "G");
+  expect(await inCountry("PT")).toBe("");
+  expect(screen.getByLabelText<HTMLSelectElement>("Up to").selectedOptions[0]?.textContent).toBe("Choose…");
   await userEvent.click(screen.getByRole("button", { name: "Make the invitation" }));
   await waitFor(() =>
     expect(sentTo(sent, "POST /api/v1/invitations")[0]?.body).toMatchObject({
-      limits: { age_limit: { kind: "rating", country: "GB", rating: "U" } },
+      limits: { age_limit: { kind: "age", age: 0 } },
     }),
   );
 });

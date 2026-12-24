@@ -888,20 +888,29 @@ test("the starting limit keeps its age when its rating's country changes, and co
   });
   const sent = settings(start_, {
     "PATCH /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: start_ }),
+    "GET /api/v1/limits/ratings": () => ({
+      status: 200,
+      body: { items: [...ratings.items, { country: "PT", ratings: [{ rating: "M/3", age: 3 }] }] },
+    }),
   });
   start("/settings/users/sign-in");
   const saves = async (field: string, value: string, age_limit: object) => {
     await userEvent.selectOptions(await screen.findByLabelText(field), value);
     await waitFor(() =>
       expect(sentTo(sent, "PATCH /api/v1/sign-in/providers/oidc").at(-1)?.body).toMatchObject({
-        new_accounts: { starting: { age_limit: { kind: "rating", ...age_limit } } },
+        new_accounts: { starting: { age_limit } },
       }),
     );
   };
-  await saves("Ratings of", "GB", { country: "GB", rating: "U" });
-  await saves("Ratings of", "US", { country: "US", rating: "G" });
-  await saves("Up to", "R", { country: "US", rating: "R" });
-  await saves("Ratings of", "GB", { country: "GB", rating: "15" });
+  await saves("Ratings of", "GB", { kind: "rating", country: "GB", rating: "U" });
+  await saves("Ratings of", "US", { kind: "rating", country: "US", rating: "G" });
+  await saves("Up to", "R", { kind: "rating", country: "US", rating: "R" });
+  await saves("Ratings of", "GB", { kind: "rating", country: "GB", rating: "15" });
+  // Portugal's youngest is past U: none is chosen, and the age stays.
+  await saves("Up to", "U", { kind: "rating", country: "GB", rating: "U" });
+  await saves("Ratings of", "PT", { kind: "age", age: 0 });
+  expect(screen.getByLabelText<HTMLSelectElement>("Up to").value).toBe("");
+  await saves("Up to", "M/3", { kind: "rating", country: "PT", rating: "M/3" });
 });
 
 test("a starting limit that couldn't be saved says so once, for the whole of New accounts", async () => {

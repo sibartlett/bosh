@@ -492,16 +492,20 @@
     return (at.find((r) => namesAge(r[0], r[1])) ?? at[0])[0];
   }
   // Moves a rating limit (or an invitation's draft) to another country's
-  // ratings, within the same age. It starts from the rating last picked, so
-  // going back to a country gives what was there; picking one forgets it.
+  // ratings: the one within its age, or the one it had there since a rating
+  // was last picked.
+  const had = new WeakMap();
   function toCountry(limit, country, most = 21) {
-    const from = (limit.picked ??= { country: limit.country, rating: limit.rating });
-    const age = ratingAge(from);
+    const ratings = had.get(limit) ?? {};
+    ratings[limit.country] = limit.rating;
+    had.set(limit, ratings);
+    const age = ratingAge(limit) ?? 0;
     limit.country = country;
-    limit.rating = country === from.country && age <= most ? from.rating : ratingAt(Math.min(age ?? 0, most), country);
+    limit.rating = ratings[country];
+    if (!(ratingAge(limit) <= most)) limit.rating = ratingAt(Math.min(age, most), country);
   }
   function toRating(limit, rating) {
-    delete limit.picked;
+    had.delete(limit);
     limit.rating = rating;
   }
   // It in words, to say an age plainly: "PG in the UK".
@@ -662,7 +666,7 @@
         sees: true,
         why: [
           ...why,
-          ["for", `It's rated ${r} (${ra ? `${ra} and over` : "all ages"}), within ${possessive(name)} ${age}.`],
+          ["for", `It's rated ${r}, for ${ra ? `${ra} and over` : "all ages"}, within ${possessive(name)} ${age}.`],
         ],
       };
     if (shown.length)
@@ -675,7 +679,7 @@
       };
     return {
       sees: false,
-      why: [...why, ["against", `It's rated ${r} (${ra} and over), above ${possessive(name)} ${age}.`]],
+      why: [...why, ["against", `It's rated ${r}, for ${ra} and over, above ${possessive(name)} ${age}.`]],
     };
   }
 
@@ -1776,6 +1780,8 @@
     labels,
     systems,
     ageOf,
+    ratingAge,
+    ratingAt,
     ratingFor,
     toCountry,
     toRating,

@@ -627,7 +627,12 @@
         d.libs = t.checked ? [...new Set([...d.libs, t.dataset.invLib])] : d.libs.filter((x) => x !== t.dataset.invLib);
         d.libraries = d.libs;
       }
-      if (t.name === "inv-age") d.ageHow = t.value;
+      if (t.name === "inv-age") {
+        // Set another way, it holds to the same age.
+        if (d.ageHow === "rating") d.age = H.ratingAge(d);
+        if (d.ageHow === "age" && H.ratingAge(d) !== d.age) H.toRating(d, H.ratingAt(d.age, d.country));
+        d.ageHow = t.value;
+      }
       if (t.id === "inv-country") H.toCountry(d, t.value);
       if (t.id === "inv-rating") H.toRating(d, t.value);
       if (t.id === "inv-agen") d.age = Math.max(0, Math.min(21, Number(t.value) || 0));

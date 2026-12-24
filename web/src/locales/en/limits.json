@@ -54,6 +54,7 @@
     "ratingMeans": "The rating a work was given where it was rated counts: an “A” means all ages in Denmark and adults in India.",
     "country": "Ratings of",
     "upTo": "Up to",
+    "choose": "Choose…",
     "ratingAll": "{{rating}}: all ages",
     "ratingAge": "{{rating}}: {{age}} and over",
     "ratingMeaning": "{{rating}}: {{meaning}}",

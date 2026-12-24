@@ -28,7 +28,7 @@ import {
   limitsQuery,
   qualityRank,
   ratingChoice,
-  ratingFor,
+  ratedAt,
   ratingWithin,
   ratingsQuery,
   startingCountry,
@@ -38,6 +38,7 @@ import {
   type AgeLimit,
   type Limits,
   type LimitsInfo,
+  type RatingPicked,
   type RatingSystem,
   useRatingChange,
   useServerCountry,
@@ -544,24 +545,34 @@ function AgePart(props: {
   const { limits, systems, topAge, name, now } = props;
   const server = useServerCountry();
   const age = ageOf(limits.age, systems, now);
-  const how: AgeHow = limits.age?.how ?? "none";
+  // The country of a rating not picked yet, where none is within the age in force: that stays, and nothing is saved, until one is.
+  const [unpicked, setUnpicked] = useState<string | null>(null);
+  const picked: RatingPicked | null =
+    unpicked !== null ? { country: unpicked, rating: "" } : limits.age?.how === "rating" ? limits.age : null;
+  const how: AgeHow = picked ? "rating" : (limits.age?.how ?? "none");
   const most = topAge ?? AGE_AT_MOST;
   const set = (next: AgeLimit | null, words?: string) => props.onChange({ ...limits, age: next }, words);
+  const rate = (next: RatingPicked) => {
+    setUnpicked(next.rating ? null : next.country);
+    if (next.rating) set({ how: "rating", ...next });
+  };
   const choose = (next: AgeHow) => {
     if (next === how) return;
+    setUnpicked(null);
+    // Back from a rating never picked.
+    if (next === limits.age?.how) return;
     const base = Math.min(age ?? topAge ?? 12, most);
     if (next === "none") return set(null);
     if (next === "age") return set({ how: "age", age: base });
     if (next === "rating") {
       const country = startingCountry(systems, limits.age?.how === "rating" ? limits.age.country : null, server);
-      const system = systems.find((s) => s.country === country);
-      return set({ how: "rating", country, rating: ratingFor(system, base) ?? "" });
+      return rate(ratedAt(systems, country, base));
     }
     return set({ how: "birthday", month: now.month, year: now.year - base });
   };
   const above = props.main ? (n: number) => topAge !== null && n > topAge : () => false;
   return (
-    <Section id={props.id} title={t("age.title")} saved={props.saved}>
+    <Section id={props.id} title={t("age.title")} saved={props.saved && unpicked === null}>
       <Segmented<AgeHow>
         legend={t("age.setBy")}
         value={how}
@@ -576,16 +587,17 @@ function AgePart(props: {
       {topAge !== null && how === "none" && (
         <p className="text-sm text-muted">{t("age.noneCapped", { main: props.main })}</p>
       )}
-      {limits.age?.how === "rating" && (
+      {picked && (
         <RatingPick
-          value={limits.age}
+          value={picked}
+          age={age ?? most}
           systems={systems}
           most={topAge}
           main={props.main}
-          onChange={(value) => set(value)}
+          onChange={rate}
         />
       )}
-      {limits.age?.how === "age" && (
+      {how === "age" && limits.age?.how === "age" && (
         <NumberStepper
           label={t("age.ageLabel")}
           value={limits.age.age}
@@ -595,7 +607,7 @@ function AgePart(props: {
           onChange={(n) => set({ how: "age", age: n })}
         />
       )}
-      {limits.age?.how === "birthday" && (
+      {how === "birthday" && limits.age?.how === "birthday" && (
         <BirthdayPick
           value={limits.age}
           name={name}
@@ -627,16 +639,18 @@ function AgePart(props: {
 }
 
 function RatingPick(props: {
-  value: Extract<AgeLimit, { how: "rating" }>;
+  value: RatingPicked;
+  /** The age in force, whichever rating is chosen. */
+  age: number;
   systems: RatingSystem[];
   most: number | null;
   main: string | null;
-  onChange: (value: AgeLimit) => void;
+  onChange: (value: RatingPicked) => void;
 }) {
   const { t } = useTranslation(["limits", "common"]);
   const countries = [...props.systems].sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)));
   const system = props.systems.find((s) => s.country === props.value.country);
-  const change = useRatingChange(props.systems, props.value, props.most ?? AGE_AT_MOST);
+  const change = useRatingChange(props.systems, props.value, props.age, props.most ?? AGE_AT_MOST);
   return (
     <>
       <p className="text-sm text-muted">{t("age.ratingMeans")}</p>
@@ -645,7 +659,7 @@ function RatingPick(props: {
           label={t("age.country")}
           value={props.value.country}
           choices={countries.map((s) => ({ value: s.country, label: countryName(s.country) }))}
-          onChange={(country) => props.onChange({ how: "rating", ...change.toCountry(country) })}
+          onChange={(country) => props.onChange(change.toCountry(country))}
         />
         <div className="flex min-w-[14rem] flex-1 flex-col gap-1.5">
           <RatingSelect
@@ -653,7 +667,7 @@ function RatingPick(props: {
             value={props.value.rating}
             most={props.most}
             main={props.main}
-            onChange={(rating) => props.onChange({ how: "rating", ...change.toRating(rating) })}
+            onChange={(rating) => props.onChange(change.toRating(rating))}
           />
         </div>
       </div>
@@ -685,7 +699,7 @@ function RatingSelect(props: {
         onChange={(event) => props.onChange(event.target.value)}
         className="block h-12 w-full rounded-sm border border-line-control bg-raised px-3 text-md text-ink"
       >
-        {!known && <option value={props.value}>{props.value}</option>}
+        {!known && <option value={props.value}>{props.value || t("age.choose")}</option>}
         {ratings.map((r) => {
           const past = props.most !== null && r.age > props.most;
           return (
