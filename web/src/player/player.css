@@ -162,10 +162,13 @@
 }
 /* A TV's page is zoomed (tv.css), and Safari zooms its text-track box twice, which puts subtitles off the
    picture. The video fills its frame at any zoom, so its own is undone, and what's set in px here is drawn as
-   much larger instead. */
+   much larger instead: not in the picture-in-picture window, whose size theirs is already from. */
 .player video {
   --p-cue-zoom: var(--tv-zoom, 1);
-  zoom: calc(1 / var(--p-cue-zoom));
+  zoom: calc(1 / var(--tv-zoom, 1));
+}
+.player.p-in-pip video {
+  --p-cue-zoom: 1;
 }
 /* The text-track box rises clear of the controls (cueLift.ts), in browsers that have one (Chrome, Safari) */
 .player video::-webkit-media-text-track-container {

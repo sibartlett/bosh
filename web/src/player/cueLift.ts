@@ -30,6 +30,19 @@ const AT_MOST = 0.9;
 /** Said on the video when its tracks' cues are added or move, so they're placed before they show. */
 export const CUES_CHANGED = "bosh-cues-changed";
 
+/**
+ * Draws the cues showing over `video` again. Safari draws a picture of
+ * them for its picture-in-picture window, and a change of style alone
+ * leaves it as it was until the next cue.
+ */
+export function redrawCues(video: HTMLVideoElement) {
+  for (const track of Array.from(video.textTracks ?? [])) {
+    if (track.mode !== "showing") continue;
+    track.mode = "hidden";
+    track.mode = "showing";
+  }
+}
+
 /** Whether the browser placed each cue: those a file placed are left alone. */
 const placedByBrowser = new WeakMap<object, boolean>();
 

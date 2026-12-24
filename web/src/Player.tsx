@@ -44,7 +44,7 @@ import {
   type Previews,
 } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
-import { CUES_CHANGED, keepCuesClear } from "./player/cueLift";
+import { CUES_CHANGED, keepCuesClear, redrawCues } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
 import { loadStyle, pipCueSize, saveStyle, SPEEDS, speedLabel, type SubtitleStyle } from "./player/prefs";
 import { useFullScreen, useVolume } from "./player/hooks";
@@ -1143,6 +1143,11 @@ export function PlayerPage(props: {
       if (window) leave();
     };
   }, [handle]);
+  const pipSize = pipHeight === null ? null : pipCueSize(style.size, pipHeight);
+  // The subtitle already showing takes its size there, and a style chosen meanwhile, at once.
+  useEffect(() => {
+    if (pipSize !== null && handle) redrawCues(handle.video);
+  }, [handle, pipSize, style]);
   const togglePip = () => {
     if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => undefined);
     else void handle?.video.requestPictureInPicture?.().catch(() => undefined);
@@ -1455,13 +1460,11 @@ export function PlayerPage(props: {
         paused && "is-paused",
         blocked && "is-blocked",
         idle && !mini && "p-idle",
-        pipHeight !== null && "p-in-pip",
+        pipSize !== null && "p-in-pip",
       ]
         .filter(Boolean)
         .join(" ")}
-      style={
-        pipHeight === null ? undefined : ({ "--p-cue-size": `${pipCueSize(style.size, pipHeight)}px` } as CSSProperties)
-      }
+      style={pipSize === null ? undefined : ({ "--p-cue-size": `${pipSize}px` } as CSSProperties)}
       aria-labelledby="p-title"
       data-sub-size={style.size}
       data-sub-color={style.color}
