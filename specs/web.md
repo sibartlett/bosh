@@ -1221,6 +1221,8 @@ What it shows and in what order comes with the work from the server:
 - **Waiting for a match**: a work titled as its files' names say tells
   administrators it isn't matched yet, named from its file (or folder),
   with the way to Needs a match; to others its details are on the way.
+  A show's facts then give administrators its folder, as the server says
+  (`folder`).
   Of the administrators' ways to put a title right, its More and its
   card's Manage then hold only Choose the match and Scan its folder, not
   Edit details or Choose artwork. Choose the match is also there when Needs a match can't say:
@@ -1278,7 +1280,8 @@ What it shows and in what order comes with the work from the server:
 /works/{id}/fields`, or `PATCH /works/{id}/artwork` for both kinds of
   picture), written all or none, and then the dialog closes, focus goes
   back to More and the change is said quietly ("Saved: Tenet's title and
-  genres."). An empty title, or a value the server refuses, is said by its
+  genres."). A show's date is First aired in Edit details, and the date
+  given there is the one its page shows. An empty title, or a value the server refuses, is said by its
   field and nothing is saved. Enter in a one-line field is Save (not
   while composing text); while it saves, the fields are read-only. A
   field's Use TMDB's only puts the value it

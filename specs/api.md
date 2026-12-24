@@ -36,7 +36,8 @@ null, "backdrop": …, "logo": id | null | "none" } }`, where `"none"`
 shows no logo, the title as text (the listing says so with `none`, and
 gives each logo its `tone`); and scanning its folder,
 `POST /works/{id}/scan`), a show with its facts, credits, order, air
-dates and seasons counted (`/api/v1/shows/{id}`; it and `/works/{id}`
+dates and seasons counted (`/api/v1/shows/{id}`, with its `folder` for
+administrators while it isn't matched; it and `/works/{id}`
 give the facts a page shows below its hero: the `tagline`, `studios` (a
 show's networks), `countries`, `original_language`, and the outside score,
 `audience_rating` with its `audience_votes` and the `audience_provider` it's

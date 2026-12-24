@@ -19,7 +19,8 @@ pub struct ShowOwnFacts {
     pub episode_order: String,
     /// `continuing`, `ended` or `canceled`, once matched.
     pub status: Option<String>,
-    /// Its first and last episodes' air dates, specials aside.
+    /// Its first and last episodes' air dates, specials aside: the first is
+    /// the owner's own date for the show where they gave it one.
     pub first_aired: Option<String>,
     pub last_aired: Option<String>,
     /// Its next episode to air, after today, with its date.
@@ -92,8 +93,9 @@ impl Catalog {
         let today = self.context.today();
         let Some(row) = sqlx::query!(
             r#"SELECT w.episode_order, w.status,
-                      (SELECT MIN(e.date) FROM works e JOIN works s ON s.id = e.parent_id
-                         WHERE e.root_id = w.id AND e.kind = 'episode' AND s."index" <> 0) AS "first_aired?: String",
+                      CASE WHEN json_extract(w.field_sources, '$.date') = 'owner' THEN w.date ELSE
+                        (SELECT MIN(e.date) FROM works e JOIN works s ON s.id = e.parent_id
+                         WHERE e.root_id = w.id AND e.kind = 'episode' AND s."index" <> 0) END AS "first_aired?: String",
                       (SELECT MAX(e.date) FROM works e JOIN works s ON s.id = e.parent_id
                          WHERE e.root_id = w.id AND e.kind = 'episode' AND s."index" <> 0
                            AND e.date <= ?2) AS "last_aired?: String",
@@ -125,6 +127,25 @@ impl Catalog {
             last_aired: row.last_aired,
             next_aired: row.next_aired,
         }))
+    }
+
+    /// The first of `show`'s files `access` sees, as its location's root
+    /// and its path there.
+    pub async fn show_first_file(&self, access: &Access, show: Uuid) -> Result<Option<(String, String)>, CatalogError> {
+        let libraries = access.libraries_json();
+        Ok(sqlx::query!(
+            r#"SELECT l.root, f.path
+               FROM works w JOIN visible_copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id
+               JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
+               WHERE w.root_id = ?1 AND w.kind = 'episode'
+                 AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))
+               ORDER BY c.added, c.id, p.position LIMIT 1"#,
+            show,
+            libraries
+        )
+        .fetch_optional(self.db.read())
+        .await?
+        .map(|r| (r.root, r.path)))
     }
 
     /// `show`'s seasons in order, specials last, with their episodes

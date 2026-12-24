@@ -21,6 +21,7 @@ use crate::AppState;
 use crate::artwork::{LogoTone, PictureInfo, logo_of};
 use crate::error::ApiError;
 use crate::libraries::{ProviderId, ResumeInfo};
+use crate::needs_match::whole_path;
 use crate::people::CreditInfo;
 use crate::works::{FormatsInfo, PageFactsInfo, WorkLibrary, internal};
 
@@ -59,6 +60,10 @@ pub(crate) struct ShowDetail {
     /// `provider` once matched online, `unidentified` while it's titled
     /// as its folders' names say, or `owners_own`.
     origin: String,
+    /// Its folder on the server, while it's `unidentified`: for
+    /// administrators only. Its location's root, where that's the show's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder: Option<String>,
     /// `continuing`, `ended` or `canceled`, once matched.
     #[serde(skip_serializing_if = "Option::is_none")]
     status: Option<String>,
@@ -69,7 +74,8 @@ pub(crate) struct ShowDetail {
     /// administrator may choose among, where there's more than one.
     episode_orders: Vec<String>,
     /// Its first episode's air date and its last aired so far, specials
-    /// aside, `YYYY-MM-DD`.
+    /// aside, `YYYY-MM-DD`. The first is the owner's own date for the show,
+    /// where they gave it one.
     #[serde(skip_serializing_if = "Option::is_none")]
     first_aired: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -293,7 +299,7 @@ pub(crate) async fn get(
     };
     let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     let labels = take!(crate::profile_limits::sees_labels(&state, &viewer).await);
-    match show(&state, viewer.profile, labels, &effective.access, id).await {
+    match show(&state, viewer.profile, viewer.admin, labels, &effective.access, id).await {
         Ok(Some(detail)) => Json(detail).into_response(),
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => internal(&err),
@@ -305,9 +311,21 @@ async fn sees_show(state: &AppState, access: &Access, show: Uuid) -> Result<bool
     Ok(state.catalog.work_summaries(access, &[show]).await?.get(&show).is_some_and(|w| w.kind == "show"))
 }
 
+/// The folder of `show`, not yet matched: its first file's, as the scanner
+/// names a show's.
+async fn folder_of(state: &AppState, access: &Access, show: Uuid) -> Result<Option<String>, CatalogError> {
+    let Some((root, path)) = state.catalog.show_first_file(access, show).await? else {
+        return Ok(None);
+    };
+    let name = scan::episodes::parse_episode(&path, context::time::max_year(state.context.clock().now()));
+    // Without a folder of its own, the location is the show.
+    Ok(Some(if name.show_folder.is_empty() { root } else { whole_path(&root, &name.show_folder) }))
+}
+
 async fn show(
     state: &AppState,
     profile: Uuid,
+    admin: bool,
     with_labels: bool,
     access: &Access,
     id: Uuid,
@@ -350,6 +368,7 @@ async fn show(
         None => None,
     };
     let (logo, logo_tone) = logo_of(catalog, id).await?;
+    let folder = if admin && facts.origin == "unidentified" { folder_of(state, access, id).await? } else { None };
     let formats = FormatsInfo::of_show(catalog.show_formats(access, id).await?, page.original_language.as_deref());
     Ok(Some(ShowDetail {
         following: catalog.follows_show(profile, id).await?,
@@ -369,6 +388,7 @@ async fn show(
         ids: facts.ids.into_iter().map(|(provider, value)| ProviderId { provider, value }).collect(),
         credits,
         origin: facts.origin,
+        folder,
         status: own.status,
         episode_order: own.episode_order,
         episode_orders: own.episode_orders,
