@@ -572,15 +572,6 @@ async fn a_large_lineup_is_chosen_from_and_paged() {
     assert_eq!(all.counts.hidden, 25_000 - shown, "what isn't chosen is hidden, and kept");
     let hidden = EditorFilter { state: Some(ChannelState::Hidden), region: Some("US".into()), ..Default::default() };
     assert_eq!(setup.live.lineup(&hidden, None, 10).await.unwrap().total, 67 * 25, "filtered by region and state");
-
-    // A group added later comes in hidden, and new.
-    let mut more = entries.clone();
-    more.push(("UK Late", Some("late"), "UK| Late Additions"));
-    setup.serve("world", &more);
-    setup.live.refresh(world).await.unwrap();
-    assert_eq!(setup.live.provider(world).await.unwrap().new_groups, 1);
-    let found = Filter { q: Some("UK Late".into()), ..Filter::default() };
-    assert!(setup.names(&everyone(), &found).await.is_empty());
 }
 
 #[tokio::test]
@@ -832,13 +823,15 @@ async fn a_shared_group_left_out_of_a_large_choice_hides_only_that_providers_fee
     assert!(!chosen, "the choice says so");
 
     // A refresh keeps it left out; a group the other provider has that it
-    // starts listing comes in left out too.
+    // starts listing comes in left out too, and so does one only it has.
     entries.push(("Big News", None, "News"));
+    entries.push(("UK Late", Some("late"), "UK| Late Additions"));
     setup.serve("big", &entries);
     setup.live.refresh(big).await.unwrap();
     let shown = setup.names(&everyone(), &Filter::default()).await;
     assert!(!shown.contains(&"Big Sport".to_owned()));
     assert!(!shown.contains(&"Big News".to_owned()), "chosen by no one: {shown:?}");
+    assert!(!shown.contains(&"UK Late".to_owned()), "nor this one: {shown:?}");
     assert!(shown.contains(&"Small News".to_owned()));
     // It's new, to look over, for the large provider only; the group it
     // already left out isn't.
@@ -846,12 +839,15 @@ async fn a_shared_group_left_out_of_a_large_choice_hides_only_that_providers_fee
     let news = groups.iter().find(|g| g.name == "News").unwrap();
     assert!(news.is_new && !news.hidden, "flagged, and still shown for the other provider");
     assert!(!groups.iter().find(|g| g.id == sport).unwrap().is_new);
-    assert_eq!(setup.live.provider(big).await.unwrap().new_groups, 1);
+    let late = groups.iter().find(|g| g.name == "Late Additions").unwrap();
+    assert!(late.is_new && late.hidden, "flagged, and hidden, as no other provider has it");
+    assert_eq!(setup.live.provider(big).await.unwrap().new_groups, 2);
     assert_eq!(setup.live.provider(small).await.unwrap().new_groups, 0, "a small provider has none");
     // Looked over, it stays as it is: left out.
-    setup.live.change_groups(&[news.id], None, true).await.unwrap();
+    setup.live.change_groups(&[news.id, late.id], None, true).await.unwrap();
     assert_eq!(setup.live.provider(big).await.unwrap().new_groups, 0);
-    assert!(!setup.names(&everyone(), &Filter::default()).await.contains(&"Big News".to_owned()));
+    let shown = setup.names(&everyone(), &Filter::default()).await;
+    assert!(!shown.contains(&"Big News".to_owned()) && !shown.contains(&"UK Late".to_owned()), "{shown:?}");
 
     // Merged by hand, a group keeps what the large provider chose in it.
     let groups = setup.live.groups().await.unwrap();

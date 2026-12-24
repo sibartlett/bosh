@@ -173,8 +173,7 @@ fn day(offset: i64) -> String {
 
 async fn setup() -> (tempfile::TempDir, db::Db, Catalog, Arc<ManualClock>) {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(START));
     let catalog = Catalog::new(Context::new(clock.clone(), Arc::new(SeededRandom::new(7))), db.clone());
     library(&db, L1, 0).await;
@@ -404,8 +403,10 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
     let mut compared = 0;
     // Days gone by since the start, so dates ahead stay ahead.
     let mut gone = 0i64;
-    // More with BOSH_WATCH_STEPS, for a longer search.
-    let steps: usize = std::env::var("BOSH_WATCH_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(240);
+    // Enough to notice any one of the triggers that remove kept states gone
+    // that 400 would: the last is noticed at step 154. More with
+    // BOSH_WATCH_STEPS, for a longer search.
+    let steps: usize = std::env::var("BOSH_WATCH_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(160);
     for step in 0..steps {
         // Kept before the change, each profile for one of the accesses (a
         // reader with another works it out), so the change meets kept

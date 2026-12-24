@@ -176,7 +176,7 @@ fn check_vapid(pushed: &Pushed, public_key: &str) {
     assert_eq!(pushed.headers["content-encoding"], "aes128gcm");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_device_is_told_once_its_downloads_are_ready_nudged_once_and_stopped_by_its_check_in() {
     let (s, fake) = pushing().await;
     ask(&s, "1080p", json!(SAMS_PHONE)).await;
@@ -229,7 +229,7 @@ async fn a_device_is_told_once_its_downloads_are_ready_nudged_once_and_stopped_b
     assert!(fake.take().is_empty());
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn whoever_is_subscribed_on_a_device_is_told_of_its_downloads_and_any_profiles_check_in_stops_them() {
     let (s, fake) = pushing().await;
     // Robin, another of Sam's profiles, subscribed on the laptop too.
@@ -258,7 +258,7 @@ async fn whoever_is_subscribed_on_a_device_is_told_of_its_downloads_and_any_prof
     assert!(fake.take().is_empty());
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_stalled_collection_is_nudged_and_a_check_in_stops_it() {
     let (s, fake) = pushing().await;
     ask(&s, "720p", json!(SAMS_PHONE)).await;
@@ -283,7 +283,7 @@ async fn a_stalled_collection_is_nudged_and_a_check_in_stops_it() {
     assert_eq!(s.api.nudge().await, 0, "it checked in");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_subscription_the_push_service_refuses_is_dropped() {
     let (s, fake) = pushing().await;
     fake.answer(PHONE, 410);
@@ -314,7 +314,7 @@ async fn a_subscription_the_push_service_refuses_is_dropped() {
     assert_eq!(fake.take()[0].endpoint, LAPTOP);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn only_the_accounts_own_devices_take_a_subscription_and_only_push_services() {
     let (s, fake) = pushing().await;
     let post = |who: &'static str, body: Value| {
@@ -367,7 +367,7 @@ async fn only_the_accounts_own_devices_take_a_subscription_and_only_push_service
     assert_eq!(subscribed(&s, "sam", SAMS_PHONE).await["subscribed"], false);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_key_sealed_with_another_secret_key_is_made_again_and_browsers_subscribe_again() {
     let (s, fake) = pushing().await;
     let before = subscribed(&s, "sam", SAMS_PHONE).await["public_key"].as_str().unwrap().to_owned();
@@ -385,7 +385,7 @@ async fn a_key_sealed_with_another_secret_key_is_made_again_and_browsers_subscri
     assert!(other.all().await.unwrap().is_empty());
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_profile_that_no_longer_downloads_is_still_told_of_its_devices_downloads() {
     let (s, fake) = pushing().await;
     s.add_kid().await;
@@ -408,7 +408,7 @@ async fn a_profile_that_no_longer_downloads_is_still_told_of_its_devices_downloa
     assert_eq!(endpoints, [ROBINS.to_owned(), PHONE.to_owned()]);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn another_profiles_check_in_on_the_same_browser_doesnt_stop_this_ones() {
     let (s, fake) = pushing().await;
     // Robin, another profile of Sam's account, on the same phone.
@@ -473,7 +473,7 @@ async fn end_session(s: &Server, id: Uuid) {
     tx.commit().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_subscription_ends_with_the_sign_in_it_was_made_or_last_checked_in_with() {
     let (s, fake) = pushing().await;
     let (first, second) = (Uuid::from_u128(0x51), Uuid::from_u128(0x52));
@@ -494,7 +494,7 @@ async fn a_subscription_ends_with_the_sign_in_it_was_made_or_last_checked_in_wit
     assert_eq!(subscribed(&s, "sam", SAMS_LAPTOP).await["subscribed"], true, "one made with no session stays");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_browser_whose_sign_in_expired_is_told_nothing_before_the_session_goes() {
     let (s, fake) = pushing().await;
     let session = Uuid::from_u128(0x53);
@@ -511,7 +511,7 @@ async fn a_browser_whose_sign_in_expired_is_told_nothing_before_the_session_goes
     assert_eq!(s.api.nudge().await, 1, "used again, it's told");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_subscription_whose_sign_in_ended_holds_no_place() {
     let (s, fake) = pushing().await;
     let push = notifications::Push::new(
@@ -535,7 +535,7 @@ async fn a_subscription_whose_sign_in_ended_holds_no_place() {
     assert!(!push.subscribed(crate::downloads::SAM.profile, rest[0]).await.unwrap(), "the ended ones went");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn notifications_recheck_access_for_history_and_each_browser_retry() {
     let (s, fake) = pushing().await;
     let profile = crate::downloads::SAM.profile;
@@ -562,7 +562,7 @@ async fn notifications_recheck_access_for_history_and_each_browser_retry() {
     assert!(fake.take().is_empty());
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn notifications_during_quiet_hours_hold_push_except_account_security() {
     let (s, fake) = pushing().await;
     let profile = crate::downloads::SAM.profile;
@@ -593,7 +593,7 @@ async fn notifications_during_quiet_hours_hold_push_except_account_security() {
     assert_eq!(json(s.send("sam", Method::GET, history, None, None).await).await["unread"], 1);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn notification_incidents_repeat_daily_and_recover_once() {
     let s = server().await;
     let profile = crate::downloads::SAM.profile;
@@ -621,7 +621,7 @@ async fn notification_incidents_repeat_daily_and_recover_once() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn notification_grouping_retention_and_budgets_are_independent() {
     use notifications::inbox::{self, Channels, DAY, Incoming};
     let s = server().await;
@@ -654,7 +654,7 @@ async fn notification_grouping_retention_and_budgets_are_independent() {
     assert!(inbox::reserve(&s.db, profile, now + 3_600_000, false).await.unwrap());
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn notifications_held_for_even_one_poll_are_grouped_per_browser() {
     let (s, fake) = pushing().await;
     let profile = crate::downloads::SAM.profile;
@@ -680,7 +680,7 @@ async fn notifications_held_for_even_one_poll_are_grouped_per_browser() {
     assert!(messages.iter().all(|p| p.message["link"] == "/notifications"));
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_revoked_session_cannot_replace_a_browser_subscription() {
     let (s, fake) = pushing().await;
     let ended = Uuid::from_u128(0x55);
@@ -691,7 +691,7 @@ async fn a_revoked_session_cannot_replace_a_browser_subscription() {
     assert_eq!(answer.status(), StatusCode::NOT_FOUND);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn sign_in_alerts_reach_only_the_account_and_admins_get_no_sign_in_details() {
     use crate::downloads::{ALEX, SAM};
     let (s, fake) = pushing().await;
@@ -817,7 +817,7 @@ async fn kinds_told(s: &Server) -> Vec<String> {
     stories.into_iter().map(|story| story.kind).collect()
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_story_waiting_at_the_push_service_isnt_replaced_by_another() {
     let (s, fake) = pushing().await;
     as_administrator(&s, &[]).await;
@@ -830,7 +830,7 @@ async fn a_story_waiting_at_the_push_service_isnt_replaced_by_another() {
     assert_ne!(to_phone[0].headers["topic"], to_phone[1].headers["topic"]);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn security_is_pushed_past_the_hours_limit() {
     let (s, fake) = pushing().await;
     let now = s.context.now_ms();
@@ -843,7 +843,7 @@ async fn security_is_pushed_past_the_hours_limit() {
     assert!(sent.iter().all(|p| p.message["kind"] == "security"));
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_failure_that_comes_and_goes_ends_with_the_right_word() {
     let s = server().await;
     as_administrator(&s, &["UPDATE locations SET offline_since=1"]).await;
@@ -878,7 +878,7 @@ async fn a_failure_that_comes_and_goes_ends_with_the_right_word() {
     assert_eq!(details().await, ["", "recovered"]);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_connection_not_used_now_leaves_no_alert_open() {
     let s = server().await;
     let failing = "INSERT INTO notification_failures(kind,subject,since,told) VALUES
@@ -894,7 +894,7 @@ async fn a_connection_not_used_now_leaves_no_alert_open() {
     assert_eq!(told("location_offline", other).await, Some(1), "a location's, not a connection's");
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn a_location_taken_away_while_offline_isnt_said_to_have_recovered() {
     let s = server().await;
     let gone = "INSERT INTO notification_failures(kind,subject,since,told) VALUES('location_offline',x'00000000000000000000000000000099',1,1)";
@@ -907,7 +907,7 @@ async fn a_location_taken_away_while_offline_isnt_said_to_have_recovered() {
     assert_eq!(sqlx::query_scalar::<_, i64>(left).fetch_one(s.db.read()).await.unwrap(), 0);
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test]
 async fn the_daily_summary_leaves_out_scan_problems_that_went_away() {
     let s = server().await;
     as_administrator(&s, &[]).await;
