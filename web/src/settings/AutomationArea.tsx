@@ -628,6 +628,11 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     error: refused,
     isPending: test.isPending || save.isPending,
   });
+  // Its address or key changed: what the last Test said is of what was there before.
+  const untested = () => {
+    if (failed) setRefused(null);
+    if (!saved) setFound(null);
+  };
   const removed = () => {
     afterChange();
     void client.invalidateQueries({ queryKey: ["settings", "import-target"] });
@@ -674,7 +679,10 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           label={t("automation.name")}
           value={label}
           error={nameRefused}
-          onChange={(e) => setTyped(e.target.value)}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            if (nameRefused) setRefused(null);
+          }}
           autoComplete="off"
         />
         <Field
@@ -683,7 +691,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           value={address}
           onChange={(e) => {
             setAddress(e.target.value);
-            if (!saved) setFound(null);
+            untested();
           }}
           placeholder={t("automation.addressExample", { port: service === "radarr" ? 7878 : 8989 })}
           autoComplete="off"
@@ -700,7 +708,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           hint={t("automation.keyHint", { name })}
           onChange={(e) => {
             setKey(e.target.value);
-            if (!saved) setFound(null);
+            untested();
           }}
           autoComplete="off"
           spellCheck={false}

@@ -1885,7 +1885,11 @@
     };
     // As the form draws itself untested: no answer, no Quality or Root folder, no Save.
     form.querySelector(".rq-test")?.remove();
-    form.querySelectorAll("[aria-invalid]").forEach((x) => x.removeAttribute("aria-invalid"));
+    form.querySelectorAll("[aria-invalid]").forEach((x) => {
+      x.removeAttribute("aria-invalid");
+      if (x.id === "rq-key") x.setAttribute("aria-describedby", "rq-key-hint");
+      else x.removeAttribute("aria-describedby");
+    });
     form.querySelectorAll("#rq-profile, #rq-root").forEach((x) => x.closest(".field").remove());
     form.querySelector(".rq-form-end .primary").disabled = true;
   });

@@ -678,6 +678,19 @@ describe("adding a tuner while Bosh looks for them", () => {
     expect(posted()[0]!.body).toMatchObject({ settings: { address: "192.168.1.52" } });
   });
 
+  test("none found and the address folded away by hand, it's opened again to ask for it", async () => {
+    const { address, answer, client, details } = await looking();
+    await answer(found());
+    await settled(client);
+    await waitFor(() => expect(details.open).toBe(true));
+    await userEvent.click(within(details).getByText("Not listed? Enter its address"));
+    await waitFor(() => expect(details.open).toBe(false));
+    await press("Add the tuner");
+    await waitFor(() => expect(focused()).toBe(address));
+    expect(details.open).toBe(true);
+    expect(describedAs()).toMatch(/Needed/);
+  });
+
   test("none found leaves the address asked for", async () => {
     const { address, answer, client, details } = await looking();
     await press("Add the tuner");
@@ -758,6 +771,19 @@ describe("why an automation service didn't answer marks the field it's about", (
     await press("Test");
     await sent();
     expect(invalid()).toEqual([]);
+  });
+
+  test.each([
+    ["the address", "Address"],
+    ["the key", "API key"],
+  ])("%s changed since, neither is marked and nothing is said", async (_, label) => {
+    const { tested } = await adding();
+    await tested(because("fulfiller.key_refused"));
+    expect(invalid()).toEqual([screen.getByLabelText("API key")]);
+    await type(label, "1");
+    expect(invalid()).toEqual([]);
+    expect(screen.queryByText(/refused the key/)).toBeNull();
+    expect(focused()).toBe(screen.getByLabelText(label));
   });
 
   test("one saved with a key it refuses, by Save", async () => {

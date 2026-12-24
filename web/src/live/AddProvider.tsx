@@ -51,7 +51,8 @@ export function AddProvider() {
   const [source, setSource] = useState<Source>("address");
   const [limit, setLimit] = useState(1);
   const [tuner, setTuner] = useState<string | null>(null);
-  const [manual, setManual] = useState(false);
+  // The address's part, opened (true) or folded (false) by hand: until then it's open only where none is found.
+  const [manual, setManual] = useState<boolean | null>(null);
   const [missing, setMissing] = useState<string[]>([]);
   const connections = useQuery(connectionsQuery);
   const found = useQuery({ ...discoverQuery, enabled: kind === "hdhomerun" });
@@ -356,7 +357,7 @@ export function AddProvider() {
               )}
             </div>
             <details
-              open={manual || asked || (found.data !== undefined && tuners.length === 0)}
+              open={asked || (manual ?? (found.data !== undefined && tuners.length === 0))}
               onToggle={(e) => {
                 const { open } = e.currentTarget as HTMLDetailsElement;
                 // Opened by asking: a tuner found is still the one chosen, until an address is typed.

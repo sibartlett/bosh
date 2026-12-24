@@ -38,6 +38,7 @@ export default function SetUpPasskey(props: { className?: string; onSet: (codes:
       setProblem(t("account:passkeys.giveName"));
       return toError();
     }
+    setProblem(undefined);
     add.mutate(name.trim());
   };
   const [form, toError] = useErrorFocus(add);

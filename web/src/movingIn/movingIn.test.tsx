@@ -1384,3 +1384,60 @@ describe("the Plex server chosen again as another tab switches profile", () => {
     expect(refused).toContain(CHOOSE);
   });
 });
+
+describe("a server chosen, or signed in to with a token, while another's plan is open", () => {
+  const attic = { ...server, id: "m2", name: "Attic" };
+  const sending = (path: string, fill: () => Promise<void>, answer: object) => ({ path, fill, answer });
+  test.each([
+    sending("server", () => press("Continue with DS920"), server),
+    sending(
+      "connect/token",
+      async () => {
+        await type("Plex server address", "192.168.1.20:32400");
+        await type("Plex token", "token");
+        await press("Connect");
+      },
+      { signed_in: true, server },
+    ),
+  ])("$path, left: the plan is asked for again, and is the new one's", async ({ path, fill, answer }) => {
+    const it = held();
+    let now = attic;
+    choosing({
+      "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, server: now } }),
+      "GET /api/v1/moving-in/plex/servers": () => ({ status: 200, body: [server, attic] }),
+      "GET /api/v1/moving-in/plex/plan": () => ({ status: 200, body: plan({ server: now }) }),
+      "POST /api/v1/moving-in/plex/server": it.route,
+      "POST /api/v1/moving-in/plex/sign-in": it.route,
+    });
+    const { client } = start(`/settings/moving-in/${path}`);
+    await fill();
+    await it.sent();
+    act(() => at.navigate("/settings/moving-in/plan/libraries"));
+    expect(await screen.findByRole("heading", { level: 1, name: /Attic/ })).toBeTruthy();
+    now = server;
+    await it.answer({ status: 200, body: answer });
+    await settled(client);
+    expect(await screen.findByRole("heading", { level: 1, name: /DS920/ })).toBeTruthy();
+    expect(at.current).toBe("/settings/moving-in/plan/libraries");
+  });
+});
+
+test("signed in again to go on, the choices are as they were, whichever server the token is for", async () => {
+  const it = held();
+  choosing({
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: move({ state: "finished", signed_in: true, run: run({ step: "report", ended: minutes(40) }) }),
+    }),
+    "POST /api/v1/moving-in/plex/sign-in": it.route,
+  });
+  choicesFor("m2");
+  const { client } = start("/settings/moving-in/connect/token", { state: { after: "again" } });
+  await type("Plex server address", "192.168.1.20:32400");
+  await type("Plex token", "token");
+  await press("Connect");
+  await it.answer({ status: 200, body: { signed_in: true, server } });
+  await settled(client);
+  expect(at.current).toBe("/settings/moving-in/again");
+  expect(JSON.parse(sessionStorage.getItem("bosh-moving-in")!)).toMatchObject({ server: "m2" });
+});

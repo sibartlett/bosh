@@ -417,6 +417,7 @@ function NameForm(props: {
       setProblem(t("passkeys.giveName"));
       return toError();
     }
+    setProblem(undefined);
     add.mutate(name.trim());
   };
   const [form, toError] = useErrorFocus(add);
@@ -474,6 +475,7 @@ function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (sai
     event.preventDefault();
     if (rename.isPending) return;
     if (!name.trim()) return setProblem(t("passkeys.giveName"));
+    setProblem(undefined);
     rename.mutate(name.trim());
   };
   const other = rename.error && !(rename.error instanceof Failure && rename.error.fields.name) ? rename.error : null;

@@ -9,7 +9,16 @@ import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
 import { fieldError } from "../settings/common";
 import { asError, Badge, Button, cx, Field, Icon, Notice, Problem, Skeleton, Spinner, useErrorFocus } from "../ui";
-import { choicesFor, codeOf, serversQuery, signInEvery, signInQuery, type ServerInfo, type SignInState } from "./data";
+import {
+  choicesFor,
+  codeOf,
+  planQuery,
+  serversQuery,
+  signInEvery,
+  signInQuery,
+  type ServerInfo,
+  type SignInState,
+} from "./data";
 
 /** Plex's sign-in page, once asked for: opened again from here. */
 let signInPage: string | null = null;
@@ -42,6 +51,8 @@ export function PlexWaiting(props: {
   onSignedIn: (state: SignInState) => void;
   onCancel: () => void;
   tokenLink: ReactNode;
+  /** Signing in again to go on: the choices made stay as they are. */
+  keepChoices?: boolean;
   className?: string;
 }) {
   const { t } = useTranslation("movingIn");
@@ -52,14 +63,14 @@ export function PlexWaiting(props: {
   // Only an answer since this began counts: a sign-in before holds until
   // Plex allows the new one (`waiting`), and the cache may still have it.
   const [since] = useState(() => Date.now());
-  const { onSignedIn } = props;
+  const { onSignedIn, keepChoices } = props;
   useEffect(() => {
     if (sign.data?.signed_in && !sign.data.waiting && sign.dataUpdatedAt > since && !done.current) {
       done.current = true;
-      if (sign.data.server) choicesFor(sign.data.server.id);
+      if (sign.data.server && !keepChoices) choicesFor(sign.data.server.id);
       onSignedIn(sign.data);
     }
-  }, [sign.data, sign.dataUpdatedAt, since, onSignedIn]);
+  }, [sign.data, sign.dataUpdatedAt, since, onSignedIn, keepChoices]);
   const reopen = async () => {
     setAsking(null);
     if (signInPage) {
@@ -112,6 +123,8 @@ export function TokenForm(props: {
   /** Signed in, with the form still open: where to go on to. */
   onSignedIn: (state: SignInState) => void;
   cancel: ReactNode;
+  /** Signing in again to go on: the choices made stay as they are. */
+  keepChoices?: boolean;
   submit?: string;
 }) {
   const { t } = useTranslation("movingIn");
@@ -125,8 +138,10 @@ export function TokenForm(props: {
     onSuccess: (state) => {
       if (!("signed_in" in state)) return;
       client.setQueryData(signInQuery.queryKey, state);
-      // They choose the server too: its choices start over, though the form was left.
-      if (state.server) choicesFor(state.server.id);
+      if (!state.server) return;
+      // They choose the server too: it's looked through anew, and its choices start over, though the form was left.
+      if (!props.keepChoices) choicesFor(state.server.id);
+      void client.invalidateQueries({ queryKey: planQuery.queryKey });
     },
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -212,10 +227,11 @@ export function ServerChoice(props: {
           body: chosen && !chosen.reachable ? { address: address.trim() } : { id },
         }),
       ),
-    // The server's as it's answered, though the form was left: its choices start over.
+    // The server's as it's answered, though the form was left: it's looked through anew, and its choices start over.
     onSuccess: (server) => {
       choicesFor(server.id);
       void client.invalidateQueries({ queryKey: signInQuery.queryKey });
+      void client.invalidateQueries({ queryKey: planQuery.queryKey });
     },
   });
   // Of the server it was sent for: not said of another picked since.

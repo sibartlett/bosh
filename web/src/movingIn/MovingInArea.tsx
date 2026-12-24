@@ -214,6 +214,7 @@ function Connect() {
       <AreaHead area="moving-in" title={t("signIn.title")} back={useBack()} />
       <PlexWaiting
         onSignedIn={(state) => onward(state, after)}
+        keepChoices={after !== "plan"}
         onCancel={() => navigate(area)}
         tokenLink={
           <Trans
@@ -246,6 +247,7 @@ function TokenPage() {
       <AreaHead area="moving-in" title={t("token.title")} back={useBack()} line={t("token.lede")} />
       <TokenForm
         onSignedIn={(state) => onward(state, after)}
+        keepChoices={after !== "plan"}
         cancel={
           <Link className={buttonClass("quiet")} to={area}>
             {t("cancel")}

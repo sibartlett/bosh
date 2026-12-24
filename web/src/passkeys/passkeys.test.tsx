@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { forgetTakenUp, isDropped, takeUp } from "../askedAs";
-import { describedAs, focused, held, press, refused, type } from "../forms/testing";
+import { broken, describedAs, focused, held, press, refused, type } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
 import { at, serve, settled, start, twoTabs, type Handler, type Route } from "../testing";
 
@@ -429,6 +429,12 @@ describe("a passkey's name that's missing or refused takes focus, read with what
       expect(focused()).toBe(field());
       expect(describedAs()).toMatch(/That can't be used\./);
     }
+    // Failed for something else, the name isn't blamed again.
+    await press(save);
+    await it.answer(broken);
+    await settled(client);
+    expect(field().getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByText("That can't be used.")).toBeNull();
   }
 
   test("adding one", async () => {
