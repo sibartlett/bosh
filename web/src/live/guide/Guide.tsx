@@ -66,6 +66,9 @@ export function clockCenter(now: number, left: number, right: number, width: num
   return Math.max(left + width / 2, Math.min(now, right - width / 2));
 }
 
+/** How much of the window's foot a phone's bottom bar covers. */
+const barHeight = () => (onPhone() ? (document.querySelector<HTMLElement>(".tabbar")?.offsetHeight ?? 0) : 0);
+
 /** Pixels a minute: 5.2 on a desktop, 5 on a phone (a half hour holds a two-line title), 6 on a TV. */
 function pixelsAMinute(): number {
   if (onTv()) return 6;
@@ -145,9 +148,9 @@ function cellOf(key: string): Active {
 
 /**
  * Scrolls no further than shows the row of `cell`, which has focus, whole: the
- * page where the window's edge or the top bar cuts it, as the panel can be
- * taller than what's left of a zoomed window, then the rows, where a small
- * player covers the cell from the corner it has gone to.
+ * page where the window's edge, the top bar or a phone's bottom bar cuts it, as
+ * the panel can be taller than what's left of a zoomed window, then the rows,
+ * where a small player covers the cell from the corner it has gone to.
  */
 function showRow(scroll: HTMLElement, cell: HTMLElement) {
   const row = cell.closest<HTMLElement>("[role=row]") ?? cell;
@@ -155,7 +158,8 @@ function showRow(scroll: HTMLElement, cell: HTMLElement) {
   const panel = scroll.getBoundingClientRect();
   // The rows were scrolled on while this one loaded: it isn't in sight, and nor is it brought back.
   if (held.bottom <= panel.top || held.top >= panel.bottom) return;
-  showWhole(row);
+  const foot = globalThis.innerHeight - barHeight();
+  showWhole(row, foot);
   if (!document.body.classList.contains("has-mini")) return;
   for (const player of document.querySelectorAll(".player.mini:not([hidden])")) {
     const over = player.getBoundingClientRect();
@@ -182,7 +186,7 @@ function showRow(scroll: HTMLElement, cell: HTMLElement) {
     const rest = by - (scroll.scrollTop - was) * scale;
     if (Math.abs(rest) < 1) continue;
     globalThis.scrollBy?.({ top: rest, behavior: "instant" });
-    showWhole(row);
+    showWhole(row, foot);
   }
 }
 
@@ -305,10 +309,13 @@ export function Guide(props: {
         scroll.style.height = `${Math.max(240, Math.floor(available / scale) - 8)}px`;
         element.style.removeProperty("--mini-room");
       } else if (filling()) {
-        const bar = onPhone() ? (document.querySelector<HTMLElement>(".tabbar")?.offsetHeight ?? 0) : 0;
+        const bar = barHeight();
         const top = scroll.getBoundingClientRect().top + globalThis.scrollY;
-        const height = Math.max(200, globalThis.innerHeight - top - bar);
+        const room = globalThis.innerHeight - top - bar;
+        const height = Math.max(200, room);
         scroll.style.height = `${height}px`;
+        // Taller than its room, it goes behind the bottom bar: the page scrolls on until it's clear.
+        element.style.setProperty("--bar-room", `${height > room ? bar : 0}px`);
         // The small players sit over the panel's foot: the rows scroll clear of the highest.
         const bottom = top - globalThis.scrollY + height;
         const highest = Math.min(Infinity, ...players.map((p) => p.getBoundingClientRect().top));

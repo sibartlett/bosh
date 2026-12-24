@@ -2169,6 +2169,10 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
     max-height: none;
     min-height: 200px;
   }
+  /* Unless the window is too short for its least height (Guide.tsx). */
+  html:not(.tv) .lv-guide {
+    margin-bottom: var(--bar-room, 0px);
+  }
   html:not(.tv) .lv-guide-foot.is-inside {
     display: block;
     position: sticky;

@@ -338,7 +338,8 @@ async function guide({ page, focus, key, pad }) {
 
 // A browser's zoom is a narrower, shorter window. The guide is then taller than
 // what's left of it, and the row with focus stays whole: in the window, under the
-// top bar and the guide's times, and clear of a small player where there's room.
+// top bar and the guide's times, above a phone's bottom bar, and clear of a small
+// player where there's room.
 async function wholeRows({ page, focus, key }, [width, height], room = true) {
   await page.setViewportSize({ width, height });
   // The guide has laid itself out for the new size once its rows hold still for a few frames.
@@ -369,9 +370,12 @@ async function wholeRows({ page, focus, key }, [width, height], room = true) {
       const player = document.querySelector(".player.mini")?.getBoundingClientRect();
       const over = [...document.querySelectorAll("[data-tv=bar], .lv-times")];
       const top = Math.max(...over.map((el) => el.getBoundingClientRect().bottom));
+      // Drawn only in a phone's layout: nothing of its size elsewhere.
+      const bar = document.querySelector(".tabbar").getBoundingClientRect();
+      const foot = bar.height ? bar.top : innerHeight;
       const beside = !player || cell.left >= player.right || Math.min(cell.right, panel.right) <= player.left;
       return {
-        cut: Math.max(top - row.top, row.bottom - Math.min(innerHeight, panel.bottom)),
+        cut: Math.max(top - row.top, row.bottom - Math.min(foot, panel.bottom)),
         under: beside ? 0 : Math.min(cell.bottom - player.top, player.bottom - cell.top),
       };
     });
@@ -387,6 +391,8 @@ async function zoomedGuide(at) {
   await wholeRows(at, [1093, 664]);
   await wholeRows(at, [911, 553]);
   await wholeRows(at, [683, 415]);
+  // Narrow as well as short: a phone's layout, with its bottom bar.
+  await wholeRows(at, [640, 330]);
 }
 
 async function guideUnderPlayer(at) {
