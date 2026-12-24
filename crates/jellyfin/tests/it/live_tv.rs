@@ -1671,6 +1671,12 @@ async fn a_search_for_titles_and_channels_finds_both() {
     let chosen = SettingsChange { jellyfin_channels: Some(AppChannels::FavoritesAndPins), ..SettingsChange::default() };
     s.live.set_settings(chosen).await.unwrap();
     s.finds(WEB, &token, &[(both.to_owned(), &["Anchorman", "Network", "Newsies", "BBC One"])]).await;
+
+    // Live TV that can't be read doesn't lose the titles.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("ALTER TABLE live_favorites RENAME TO live_favorites_aside").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.finds(WEB, &token, &[(both.to_owned(), films)]).await;
 }
 
 /// A search looks at the guide of every channel the profile is listed, past

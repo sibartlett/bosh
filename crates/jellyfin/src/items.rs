@@ -1152,27 +1152,33 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     if browse::searches_channels_too(&q)
         && let Some(asks) = Asks::of(&jellyfin, &q).await?
     {
-        found = with_channels(&jellyfin, &caller, &q, &asks, found).await?;
+        found = with_channels(&jellyfin, &caller, &q, &asks, found).await;
     }
     Ok(Json(found).into_response())
 }
 
 /// The page of `titles` with the channels found after them: Roku's app and
-/// jellyfin-web sort what they find into rows by its type.
+/// jellyfin-web sort what they find into rows by its type. Live TV that
+/// can't be read leaves the titles as they are.
 async fn with_channels(
     jellyfin: &Jellyfin,
     caller: &Caller,
     q: &Q,
     asks: &Asks<'_>,
-    titles: QueryResult<Listing>,
-) -> JfResult<QueryResult<Listing>> {
-    let QueryResult { mut items, total_record_count: before, start_index: start } = titles;
+    mut titles: QueryResult<Listing>,
+) -> QueryResult<Listing> {
+    let (before, start) = (titles.total_record_count, titles.start_index);
     // The page's part past the last of the titles.
     let past = |place: usize| u32::try_from(place.saturating_sub(before)).unwrap_or(u32::MAX);
     let (from, to) = (past(start), past(start.saturating_add(page_limit(q))));
-    let channels = crate::live_tv::list_channels(jellyfin, caller, asks, (from, to - from)).await?;
-    items.extend(channels.items.into_iter().map(|c| Listing::Live(Box::new(c))));
-    Ok(QueryResult::new(items, before + channels.total_record_count, start))
+    match crate::live_tv::list_channels(jellyfin, caller, asks, (from, to - from)).await {
+        Ok(channels) => {
+            titles.items.extend(channels.items.into_iter().map(|c| Listing::Live(Box::new(c))));
+            titles.total_record_count += channels.total_record_count;
+        }
+        Err(err) => tracing::warn!("a search's channels can't be read, so only its titles are found: {err:?}"),
+    }
+    titles
 }
 
 /// What [`items`] finds but Live TV's lists and collections, box sets and
