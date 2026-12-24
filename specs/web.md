@@ -2247,6 +2247,13 @@ typed when moving in. When the server refuses one, focus stays with someone
 who has gone on to something else meanwhile, and a failure of no field
 moves nothing.
 
+An answer is about what was sent. In Radarr's and Sonarr's forms, and a
+passkey's name, what is typed while Bosh asks stays as it is: the answer
+doesn't clear it or mark it, though why it was refused is still said, and
+Radarr or Sonarr is still to be tested. A Plex server picked while another
+is connected stays picked, and **Continue** connects it; an address typed
+for one is never sent for another.
+
 When Radarr or Sonarr doesn't open, the reason the server gives says which
 field to mark: the API key it refused, or an address where nothing, or
 something else, answered. The words stay under Test and describe the
@@ -2255,16 +2262,23 @@ neither, marks none.
 
 Add or Test pressed while Bosh still looks for tuners opens **Not listed?
 Enter its address** and asks for it. A tuner found after that is chosen,
-unless that part was opened by hand or an address has been typed.
+even by a later search, unless a tuner was picked, that part was opened or
+folded by hand, or an address has been typed. When the address typed there
+is what doesn't open, by Add or by Test, the part opens, the address is
+marked and it takes focus, unless a tuner was chosen instead meanwhile.
 
 Leaving the mail server's form, Schedules Direct's sign-in or matching, a
 large source's channels, or adding a library, a Live TV source or a
 notification service while it saves (Cancel, Back or another page)
 doesn't undo the save: what was saved is listed, and nobody is brought
 back or told, except that setup says which library it added. The same goes
-for signing in with Plex and choosing the server to move in: the server
-chosen is kept, for the page to carry on from, and a plan already open
-becomes that server's.
+for signing in with Plex, choosing the server to move in, starting the move
+and moving in again: the server chosen is kept, for the page to carry on
+from, a plan already open becomes that server's, and the move starts.
+
+Signing in with Plex again keeps the choices made for a move only for the
+server they were made for. Signed in to another, its own start over at
+Libraries.
 
 A confirmed administrator starts ntfy or Discord from **Connections**.
 In **Connections → Mail server**, an administrator can test and save
