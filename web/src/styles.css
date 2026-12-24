@@ -133,6 +133,18 @@
     font-size: var(--text-base);
   }
 
+  /* Focus goes to the first field in error (DESIGN.md#form-fields-and-errors):
+     room for the page's bars, the field's label and its error, so all of it
+     comes into view, whether the form or the browser found it. Not one that
+     stays put in a bar itself, which would only scroll the page. A long
+     form's other fields get the same (bar-room), for going back through it
+     by keyboard. Less below on a screen too short for it all, as a phone on
+     its side: it would push the field up under the bar. */
+  :is([aria-invalid="true"], :user-invalid):not([data-tv="bar"] *, [role="search"] *),
+  .bar-room :is(input, select, textarea) {
+    scroll-margin-block: 96px clamp(0px, 100vh - 200px, 256px);
+  }
+
   /* Headings in the display face, at the font set's weight and with as
      much of the tight tracking as it keeps (tokens.css, "Font sets"); the
      pages size their h2s. */

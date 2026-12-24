@@ -39,6 +39,8 @@ function TailscaleSection({ owner }: { owner: boolean }) {
   const { t } = useTranslation("users");
   const client = useQueryClient();
   const settings = useQuery(tailscaleSettingsQuery);
+  // Who the single sign-on provider is the only way in for depends on whether Tailscale works.
+  const whoItLetsIn = () => void client.invalidateQueries({ queryKey: strandedQuery.queryKey });
   const change = useSaving({
     mutationFn: (enabled: boolean) => call(api.PATCH("/api/v1/sign-in/providers/tailscale", { body: { enabled } })),
     said: (answer) => {
@@ -46,8 +48,7 @@ function TailscaleSection({ owner }: { owner: boolean }) {
       // Turned off, password sign-in may be on again for someone who signed in only with it.
       void client.invalidateQueries({ queryKey: signInSettingsQuery.queryKey });
       void client.invalidateQueries({ queryKey: signInOptionsQuery.queryKey });
-      // Who it leaves unable to sign in, or lets in again.
-      void client.invalidateQueries({ queryKey: strandedQuery.queryKey });
+      whoItLetsIn();
       return answer.enabled ? t("tailscale.onSaid") : t("tailscale.offSaid");
     },
   });
@@ -95,7 +96,10 @@ function TailscaleSection({ owner }: { owner: boolean }) {
               <Button
                 kind="secondary"
                 busy={settings.isFetching && t("tailscale.checking")}
-                onClick={() => void settings.refetch()}
+                onClick={() => {
+                  void settings.refetch();
+                  whoItLetsIn();
+                }}
               >
                 {t("tailscale.checkAgain")}
               </Button>

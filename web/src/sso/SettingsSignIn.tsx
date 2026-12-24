@@ -261,7 +261,7 @@ function Trouble({ provider, owner }: { provider: Provider; owner: boolean }) {
   const name = provider.name;
   const host = hostOf(provider.issuer);
   if (!provider.enabled) {
-    const stuck = provider.without_password;
+    const stuck = provider.only_way_in_for;
     if (!stuck.length) return null;
     return (
       <Notice
@@ -506,7 +506,7 @@ function Remove({ provider, onClose }: { provider: Provider; onClose: () => void
       onClose();
     },
   });
-  const stuck = provider.without_password;
+  const stuck = provider.only_way_in_for;
   return (
     <AskFirst
       title={t("signIn.removeTitle", { name })}
