@@ -171,7 +171,7 @@ function NewGroups({ groups }: { groups: GroupEdit[] }) {
             busy={change.isPending && t("saving")}
             onClick={() => change.mutate({ ids: fresh.map((g) => g.id), seen: true })}
           >
-            {t("groups.seen")}
+            {t("groups.seen", { count: fresh.length })}
           </Button>
         }
       >

@@ -347,6 +347,30 @@ test.each([
   expect(link.parentElement!.textContent).toBe(`${words} ${look}`);
 });
 
+test("the button for new groups looked over counts them", async () => {
+  let fresh = ["Kids", "Shopping"];
+  signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [provider()] } }),
+    "GET /api/v1/live/admin/groups": () => ({
+      status: 200,
+      body: { items: fresh.map((name) => group(`g-${name}`, name, { is_new: true })) },
+    }),
+  });
+  const { client } = start("/settings/live-tv/groups");
+  expect(await screen.findByRole("button", { name: "Mark them seen" })).toBeTruthy();
+  fresh = ["Kids"];
+  await act(() => client.invalidateQueries({ queryKey: ["live"] }));
+  expect(await screen.findByRole("button", { name: "Mark it seen" })).toBeTruthy();
+});
+
+test("a large provider's card says where new groups will wait while there are none", async () => {
+  const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, groups: 2_048, new_groups: 0 });
+  signedIn({ "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [globe] } }) });
+  start("/settings/live-tv");
+  const line = await screen.findByText(/^Wait for you in Groups/);
+  expect(line.textContent).toBe("Wait for you in Groups · it's a large lineup");
+});
+
 // A 25,000-channel lineup: a third hidden, every seventh without a guide.
 const REGIONS = ["UK", "US", "DE", "FR", "ES"];
 const CHANNELS = Array.from({ length: 25_000 }, (_, i) => ({

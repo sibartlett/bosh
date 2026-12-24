@@ -334,7 +334,7 @@ function ProviderCard(props: {
               </span>
             ) : (
               <span>
-                {t("providers.arriveHidden")} <span className="text-muted">{t("providers.arriveHiddenLine")}</span>
+                {t("providers.newGroupsWait")} <span className="text-muted">{t("providers.newGroupsWaitLine")}</span>
               </span>
             ),
           },
