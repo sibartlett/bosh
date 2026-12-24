@@ -38,7 +38,7 @@ const FILE_TIMEOUT: Duration = Duration::from_secs(60);
 /// file's drive doesn't answer.
 const SUBTITLES_TIMEOUT: Duration = ANSWER_WAIT;
 /// How long a whole text subtitle track may take to read out of its file.
-const WHOLE_SUBTITLES_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+pub(crate) const WHOLE_SUBTITLES_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// A whole text subtitle track's WebVTT, at most.
 const WHOLE_SUBTITLES_AT_MOST: usize = 16 * 1024 * 1024;
 /// How long a set of seek previews may take to make: the transcoder's own
@@ -101,6 +101,12 @@ impl TranscoderError {
             Self::Refused { code, .. } => Some(code),
             _ => None,
         }
+    }
+
+    /// Whether the transcoder couldn't take the request: it wasn't there, or
+    /// was full or stopping.
+    pub fn is_away(&self) -> bool {
+        matches!(self, Self::Unreachable(_)) || self.code() == Some("busy")
     }
 
     /// Whether the file couldn't be read, or not to its end: it may be later.

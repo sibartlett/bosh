@@ -1427,7 +1427,7 @@ mod tests {
 
     /// The server waits as long for a job as for a conversion or a player's
     /// subtitles: one whose file's drive stops answering after the file was
-    /// looked up says so (`internal`, for the server to try another copy)
+    /// looked up says so (`unread`, for the server to try another copy)
     /// before then.
     #[tokio::test]
     async fn a_share_that_hangs_in_a_read_is_told_of_before_the_server_gives_up() {

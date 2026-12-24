@@ -1727,7 +1727,8 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   download, so that a share that is gone doesn't put all of theirs in line at
   once. A file that is read but ends
   early, or that the transcoder can't convert, fails at once (`conversion`). A
-  subtitle track that can't be made for another reason is left out.
+  subtitle track that can't be made for another reason is left out, unless
+  the transcoder was away: that is tried again too.
 - **Collecting**: a device checks in
   (`GET /api/v1/devices/{id}/downloads`) and is told, for each of its
   downloads, to collect it, wait, keep it (until when), remove it, or

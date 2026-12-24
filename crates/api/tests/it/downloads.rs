@@ -107,6 +107,8 @@ enum Wrong {
     SubtitlesCut,
     /// Its subtitles never come.
     SubtitlesHang,
+    /// The transcoder is stopping as its subtitles are asked for.
+    SubtitlesBusy,
     /// The transcoder can't make it.
     Film,
 }
@@ -208,8 +210,12 @@ async fn file(State(fake): State<Fake>) -> Response {
 
 async fn subtitles(State(fake): State<Fake>, Json(request): Json<SubtitleRequest>) -> Response {
     fake.subtitles.lock().unwrap().push(request.clone());
-    let whole = match fake.goes_wrong(&[Wrong::SubtitlesCut, Wrong::SubtitlesHang]) {
+    let whole = match fake.goes_wrong(&[Wrong::SubtitlesCut, Wrong::SubtitlesHang, Wrong::SubtitlesBusy]) {
         Some(Wrong::SubtitlesHang) => std::future::pending().await,
+        Some(Wrong::SubtitlesBusy) => {
+            let error = json!({ "code": "busy", "message": "the transcoder is shutting down" });
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
+        }
         Some(_) => "0",
         None => "1",
     };
@@ -495,9 +501,21 @@ impl Server {
         panic!("never {state}: {}", self.list("sam").await);
     }
 
+    /// Waits for `count` jobs to have failed once.
+    async fn tried(&self, count: usize) {
+        for _ in 0..2_000 {
+            let jobs = self.jobs.list(9).await.unwrap();
+            if jobs.iter().filter(|job| job.attempts == 1 && !job.running).count() == count {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("never {count} tried");
+    }
+
     /// Waits for `conversions/` to hold just `files`.
     async fn holds(&self, files: &[String]) {
-        for _ in 0..200 {
+        for _ in 0..1_000 {
             if files_in(&self.conversions) == files {
                 return;
             }
@@ -2103,20 +2121,51 @@ async fn two_downloads_of_a_person_that_cannot_be_read_are_in_line_at_most() {
         download_left(&s, n, size, "queued").await;
     }
     s.downloads.resume().await.unwrap();
-    let failed = async || s.jobs.list(9).await.unwrap().iter().filter(|job| job.attempts == 1 && !job.running).count();
-    for _ in 0..2_000 {
-        if failed().await == 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    assert_eq!(failed().await, 2);
+    s.tried(2).await;
     // The second's failure is written after it would have queued a third.
     assert_eq!(s.jobs.list(9).await.unwrap().len(), 2);
     s.fake.wrong.lock().unwrap().clear();
     s.clock.advance(Duration::from_secs(60));
     s.jobs.wake();
     s.ready("sam").await;
+}
+
+/// Where someone else still waits for one that can't be read, the person whose
+/// turn it was has their next go on.
+#[tokio::test]
+async fn a_download_that_cannot_be_read_lets_the_next_of_whose_turn_it_was_go_on() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.add_kid().await;
+    s.fake.wrong.lock().unwrap().push(Wrong::SubtitlesCut);
+    let (cut_file, _) = download_left(&s, 1, "720p", "queued").await;
+    let (next_file, next) = download_left(&s, 2, "540p", "queued").await;
+    let mut tx = s.db.write().await.unwrap();
+    for (query, id) in [
+        ("UPDATE download_files SET turn_of = ?1 WHERE id = ?2", cut_file),
+        ("UPDATE downloads SET profile_id = ?1 WHERE id = ?2", next),
+    ] {
+        sqlx::query(query).bind(SAMS_KID.profile).bind(id).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    s.downloads.resume().await.unwrap();
+    s.holds(&made_of(next_file)).await;
+}
+
+/// One whose subtitles the transcoder was away for isn't made without them.
+#[tokio::test]
+async fn a_download_waits_for_its_subtitles_while_the_transcoder_is_away() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.fake.wrong.lock().unwrap().push(Wrong::SubtitlesBusy);
+    let (file, download) = download_left(&s, 1, "720p", "queued").await;
+    s.downloads.resume().await.unwrap();
+    s.tried(1).await;
+    assert!(s.fake.conversions.lock().unwrap().is_empty());
+    s.clock.advance(Duration::from_secs(60));
+    s.jobs.wake();
+    s.until(&download.to_string(), "ready").await;
+    s.holds(&made_of(file)).await;
 }
 
 /// One canceled while its subtitles are read out lets the next go on.

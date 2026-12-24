@@ -30,7 +30,7 @@ use uuid::Uuid;
 use super::clear::{Room, estimate};
 use super::{DOWNLOADS, Downloads, SUBTITLES_AT_MOST, Size, State, TRANSCODER_SLOT, why};
 use crate::sidecars;
-use crate::transcoder::{Transcoder, TranscoderError, Unlocated};
+use crate::transcoder::{Transcoder, TranscoderError, Unlocated, WHOLE_SUBTITLES_TIMEOUT};
 
 /// How often a conversion is asked how far it has come.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
@@ -565,7 +565,8 @@ impl Downloads {
     /// Reads the copy's text subtitles out as WebVTT, each as streaming makes
     /// them, for the file about to be made; or how it stopped, as a conversion
     /// does ([`Downloads::follow`]). One that can't be made is left out; a file
-    /// that can't be read to its end now is an error.
+    /// that can't be read to its end now, or a transcoder that is away, is an
+    /// error.
     async fn read_out_subtitles(
         &self,
         job: &JobCx,
@@ -583,6 +584,7 @@ impl Downloads {
                 ..SubtitleRequest::default()
             };
             // The transcoder goes on reading for whoever asks next.
+            let asked = tokio::time::Instant::now();
             let answer = transcoder.whole_subtitles(&request);
             tokio::pin!(answer);
             let answer = loop {
@@ -600,6 +602,10 @@ impl Downloads {
             let text = match answer {
                 Ok(text) => text,
                 Err(err) if err.is_unread() => return Err(self.unread(file, err).await),
+                // Not one that took too long, which would again.
+                Err(err) if err.is_away() && asked.elapsed() < WHOLE_SUBTITLES_TIMEOUT => {
+                    return Err(JobError::retry(err.to_string()));
+                }
                 Err(err) => {
                     tracing::warn!(%file, track = track.index, "a converted download's subtitles can't be read out: {err}");
                     continue;
@@ -746,14 +752,15 @@ impl Downloads {
     }
 
     /// Queues the next turn of each person with a download of `file`, and
-    /// of the one whose turn it was.
+    /// of the one whose turn it was, or is while it can't be read.
     async fn after(&self, file: Uuid) -> Result<(), db::DbError> {
         let mut profiles: Vec<Uuid> =
             sqlx::query_scalar!(r#"SELECT DISTINCT profile_id AS "id!: Uuid" FROM downloads WHERE file_id = ?1"#, file)
                 .fetch_all(self.db().read())
                 .await?;
         let turn: Option<Uuid> = sqlx::query_scalar!(
-            r#"SELECT turn_of AS "turn?: Uuid" FROM download_files WHERE id = ?1 AND state IN ('ready', 'failed')"#,
+            r#"SELECT turn_of AS "turn?: Uuid" FROM download_files
+               WHERE id = ?1 AND (state IN ('ready', 'failed') OR error IS NOT NULL)"#,
             file
         )
         .fetch_optional(self.db().read())

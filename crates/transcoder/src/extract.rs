@@ -1119,6 +1119,7 @@ impl Extractor {
     async fn keep_windows(&self, track: &str, from_ms: i64, seek: Option<Seek>) {
         let key = failed_pictures(track);
         let copied_ms = match self.unkept(&key) {
+            Some((copy, _)) if copy.whole => Some(i64::MAX),
             Some((copy, _)) => readable_mks(&copy.path).await.and_then(|(_, until_ms)| until_ms),
             None => None,
         };
@@ -1990,9 +1991,10 @@ impl FailedPass {
         self.at.elapsed() < self.held
     }
 
-    /// Whether no more of the track is to be had for now.
+    /// Whether no more of the track is to be had for now: it is all here, though
+    /// the cache couldn't have it, or was cut short too often.
     fn is_last_for_now(&self) -> bool {
-        self.held > UNREAD_PASS_KEPT
+        self.held > UNREAD_PASS_KEPT || self.read.as_ref().is_some_and(|read| read.whole)
     }
 
     /// Of its windows, the one for a player at `at_ms` that goes on the longest.
@@ -5688,6 +5690,16 @@ Hi
             assert_eq!(parts(dir.path()), 1);
         }
         assert_eq!(extractor.unkept_pictures("film_3", 1_000, false).await, None);
+
+        // Nor is any once the whole track is there, though it isn't in the cache.
+        let block = mks::Block { time_ms: 2_999_000, duration_ms: 500, data: vec![0x16, 0, 3] };
+        let copy = mks::to_bytes("S_HDMV/PGS", &[], &[block]);
+        let path = extractor.subs_dir.join("whole.part");
+        std::fs::write(&path, &copy).unwrap();
+        extractor.remember_failed_pass("film_3.mks", failed(), Some(WholeTrack { path, whole: true, kept: false }));
+        extractor.keep_windows("film_3", 0, None).await;
+        assert_eq!(extractor.unkept_pictures("film_3", 3_001_000, false).await, Some((copy, true)));
+        assert_eq!(parts(dir.path()), 1);
     }
 
     /// The most that was read of a track is served, though the next pass was cut
