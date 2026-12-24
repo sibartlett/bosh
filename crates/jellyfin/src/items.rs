@@ -130,12 +130,6 @@ impl<T> QueryResult<T> {
     }
 }
 
-impl<T> Default for QueryResult<T> {
-    fn default() -> Self {
-        Self::all(Vec::new())
-    }
-}
-
 /// What the profile's watch state on an item is, as apps read it.
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "PascalCase")]

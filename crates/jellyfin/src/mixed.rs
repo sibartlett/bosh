@@ -14,7 +14,8 @@ use catalog::WorksSort;
 
 use crate::browse;
 use crate::client::Q;
-use crate::items::{self, Listing, QueryResult};
+use crate::items::{self, Item, Listing, QueryResult};
+use crate::lists::{self, Listed};
 use crate::live_tv::{self, Asks};
 use crate::{Caller, Jellyfin, JfResult};
 
@@ -57,7 +58,7 @@ fn held(runs: &[Run], part: usize) -> usize {
 
 /// What `found` is, or nothing where it can't be read: one type's trouble
 /// leaves the others found.
-pub(crate) fn or_none<T: Default>(what: &str, found: JfResult<T>) -> T {
+fn or_none<T: Default>(what: &str, found: JfResult<T>) -> T {
     found.unwrap_or_else(|err| {
         tracing::warn!("a search's {what} can't be read, so only the rest is found: {err:?}");
         T::default()
@@ -68,10 +69,9 @@ pub(crate) fn or_none<T: Default>(what: &str, found: JfResult<T>) -> T {
 /// them `BoxSet`, `Playlist` or `TvChannel`: `None` for anything else.
 pub(crate) async fn search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<Option<QueryResult<Listing>>> {
     let types = q.list("IncludeItemTypes");
-    let asks = |name: &str| types.iter().any(|t| t.eq_ignore_ascii_case(name));
-    let (box_sets, playlists) = (asks("BoxSet"), asks("Playlist"));
-    let channels = types.iter().any(|t| items::live_kind(t) == Some("tvchannel"));
-    let several = types.len() > 1 && (box_sets || playlists || channels);
+    let live = types.iter().any(|t| items::live_kind(t) == Some("tvchannel"));
+    let lists = types.iter().any(|t| ["BoxSet", "Playlist"].iter().any(|list| t.eq_ignore_ascii_case(list)));
+    let several = types.len() > 1 && (live || lists);
     if !several || items::search_term(q).is_none() || !q.list("Ids").is_empty() {
         return Ok(None);
     }
@@ -80,40 +80,43 @@ pub(crate) async fn search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfRes
         // it does in each.
         browse::seed_for(jellyfin, caller, q);
     }
-    let (sets, lists) = crate::lists::searched(jellyfin, caller, q, box_sets, playlists).await;
-    let asked = if channels { or_none("channels", Asks::of(jellyfin, q).await) } else { None };
+    let asked = if live { or_none("channels", Asks::of(jellyfin, q).await) } else { None };
     let channels_from = async |first: usize, many: usize| {
-        let Some(asked) = &asked else { return QueryResult::default() };
+        let Some(asked) = &asked else { return (Vec::new(), 0) };
         let page = (u32::try_from(first).unwrap_or(u32::MAX), u32::try_from(many).unwrap_or(u32::MAX));
-        or_none("channels", live_tv::list_channels(jellyfin, caller, asked, page).await)
+        let found = live_tv::list_channels(jellyfin, caller, asked, page).await;
+        or_none("channels", found.map(QueryResult::into_parts))
     };
-    let (_, channels) = channels_from(0, 0).await.into_parts();
+    let ([collections, box_sets, playlists], (_, channels)) =
+        tokio::join!(lists::of_types(jellyfin, caller, q), channels_from(0, 0));
+    let mut sets = or_none("collections", collections);
+    sets.extend(or_none("box sets", box_sets));
+    let sets = Listed::of(jellyfin, caller, sets, q);
+    let playlists = Listed::of(jellyfin, caller, or_none("playlists", playlists), q);
 
     // How many titles there are is known once they're read. Until there are
     // no more of them the pages are the same however many that is, and past
     // that none are found.
     let (start, limit) = (items::start_index(q), items::page_limit(q));
-    let (before, runs) = page([usize::MAX, sets.total(), lists.total(), channels], start, limit);
+    let (before, runs) = page([usize::MAX, sets.total(), playlists.total(), channels], start, limit);
     let titles = items::found(jellyfin, caller, &q.paged(before[0], held(&runs, 0))).await?;
-    let (mut titles, titles_total) = titles.into_parts();
+    let (titles, titles_total) = titles.into_parts();
 
-    let totals = [titles_total, sets.total(), lists.total(), channels];
+    let totals = [titles_total, sets.total(), playlists.total(), channels];
     let (before, runs) = page(totals, start, limit);
-    let mut sets = sets.page(before[1], held(&runs, 1)).0;
-    let mut lists = lists.page(before[2], held(&runs, 2)).0;
-    let mut live = match held(&runs, 3) {
+    let live = match held(&runs, 3) {
         0 => Vec::new(),
-        many => channels_from(before[3], many).await.into_parts().0,
+        many => channels_from(before[3], many).await.0,
     };
-    let mut items = Vec::with_capacity(limit.min(totals.iter().sum()));
-    for (part, many) in runs {
-        match part {
-            0 => items.extend(titles.drain(..many.min(titles.len()))),
-            1 => items.extend(sets.drain(..many.min(sets.len())).map(Listing::work)),
-            2 => items.extend(lists.drain(..many.min(lists.len())).map(Listing::work)),
-            _ => items.extend(live.drain(..many.min(live.len())).map(|c| Listing::Live(Box::new(c)))),
-        }
-    }
+    let listed = |items: Vec<Item>| items.into_iter().map(Listing::work).collect();
+    let mut parts = [
+        titles,
+        listed(sets.page(before[1], held(&runs, 1)).0),
+        listed(playlists.page(before[2], held(&runs, 2)).0),
+        live.into_iter().map(|channel| Listing::Live(Box::new(channel))).collect(),
+    ]
+    .map(Vec::into_iter);
+    let items = runs.into_iter().flat_map(|(part, many)| parts[part].by_ref().take(many).collect::<Vec<_>>()).collect();
     Ok(Some(QueryResult::new(items, totals.iter().sum(), start)))
 }
 

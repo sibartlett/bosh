@@ -17,6 +17,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::shapes;
+use crate::swiftfin::hiding;
 
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -1747,18 +1748,20 @@ async fn a_search_for_titles_finds_the_collections_box_sets_and_playlists_asked_
         (of("Movie,BoxSet,Playlist", &format!("&parentId={}", movies.simple())), &all[..4]),
         (of("Movie,BoxSet,Playlist", "&isMovie=true"), titles),
         (of("Movie,BoxSet,Playlist", "&nameStartsWith=n"), &["Network", "Newsies", "Newsroom", "Nightly"]),
-        (of("Movie,BoxSet,Playlist", &format!("&excludeItemIds={},{}", id(9001), id(77))), &{
-            ["Network", "Newsies", "Newsroom", "Nightly"]
-        }),
+        (
+            of("Movie,BoxSet,Playlist", &format!("&excludeItemIds={},{}", id(9001), id(77))),
+            &["Network", "Newsies", "Newsroom", "Nightly"],
+        ),
         // Each type sorted as asked.
         (
             of("Movie,BoxSet", "&sortBy=SortName&sortOrder=Descending"),
             &["Newsies", "Network", "Anchorman", "Newsroom", "The Anchors"],
         ),
         // Nothing searched for: the titles alone.
-        ("/Items?recursive=true&includeItemTypes=Movie,BoxSet,Playlist".to_owned(), &{
-            ["Anchorman", "Heat", "Network", "Newsies"]
-        }),
+        (
+            "/Items?recursive=true&includeItemTypes=Movie,BoxSet,Playlist".to_owned(),
+            &["Anchorman", "Heat", "Network", "Newsies"],
+        ),
     ];
     s.finds(WEB, &token, &table).await;
     let found = s.items(WEB, &token, &mixed).await;
@@ -1787,16 +1790,11 @@ async fn a_search_for_titles_finds_the_collections_box_sets_and_playlists_asked_
     // nothing else isn't there: but its own playlist is, empty.
     s.sql("INSERT INTO work_tags (work_id, kind, value) SELECT id, 'label', 'Gore' FROM works WHERE title = 'Newsies'")
         .await;
-    let hiding = |labels: &[&str]| limits::Limits {
-        hidden: labels.iter().map(|l| (*l).to_owned()).collect(),
-        ..limits::Limits::default()
-    };
-    s.limits.set(profile, hiding(&["Gore"])).await.unwrap();
+    s.limits.set(profile, hiding("Gore")).await.unwrap();
     let left = &["Anchorman", "Network", "The Anchors", "Nightly", "BBC One", "News 24"][..];
     s.finds(WEB, &token, &[(mixed.clone(), left)]).await;
-    s.sql("INSERT INTO work_tags (work_id, kind, value) SELECT id, 'label', 'Dull' FROM works WHERE title = 'Network'")
+    s.sql("INSERT INTO work_tags (work_id, kind, value) SELECT id, 'label', 'Gore' FROM works WHERE title = 'Network'")
         .await;
-    s.limits.set(profile, hiding(&["Gore", "Dull"])).await.unwrap();
     s.finds(WEB, &token, &[(mixed.clone(), &["Anchorman", "Nightly", "BBC One", "News 24"])]).await;
     let nowhere = limits::Limits { libraries: Some(Vec::new()), ..limits::Limits::default() };
     s.limits.set(profile, nowhere).await.unwrap();
@@ -1834,8 +1832,8 @@ async fn a_search_that_finds_a_page_of_titles_leaves_room_for_each_other_type() 
     let (whole, total) = (whole["Items"].as_array().unwrap(), &whole["TotalRecordCount"]);
     assert_eq!((whole.len(), total), (138, &json!(138)));
     assert_eq!(names(&whole[..100]), names(&page));
-    for (kind, uri) in [("Movie", "Movie"), ("Playlist", "Playlist"), ("TvChannel", "TvChannel")] {
-        let alone = s.items(WEB, &token, &format!("/Items?recursive=true&searchTerm=n&includeItemTypes={uri}")).await;
+    for kind in ["Movie", "Playlist", "TvChannel"] {
+        let alone = s.items(WEB, &token, &format!("/Items?recursive=true&searchTerm=n&includeItemTypes={kind}")).await;
         assert_eq!(of_type(whole, kind), names(&alone), "{kind}");
     }
     let paged = async |uri: &str, limit: usize| {

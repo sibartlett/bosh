@@ -44,7 +44,6 @@ use crate::items::{
     kinds_of_media, listed_kinds, name_bounds, named, of_folders, offset_and_limit, page_limit, search_term,
     start_index, wants_media,
 };
-use crate::mixed::or_none;
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
 /// The most works a box set or a playlist lists through here.
@@ -94,7 +93,7 @@ async fn box_sets(
 /// Whether a collection, a box set or a playlist called `name` is found by
 /// `term` ([`search_term`]): each is, without one.
 fn names(name: &str, term: Option<&str>) -> bool {
-    term.is_none_or(|term| catalog::alike(name).contains(term))
+    term.is_none_or(|term| catalog::has_in_it(name, term))
 }
 
 /// Those of `collections`, all in libraries the caller sees, that it's
@@ -554,39 +553,28 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
     let views = [keys.collections_view(), keys.playlists_view(), keys.box_sets_view()];
     // No collection, box set or playlist has what a filter asks of titles:
     // a genre, a year, a rating, a place in My List. None need be read.
-    if (by_type || parent.is_some_and(|parent| views.contains(&parent))) && browse::asks_of_titles(q) {
+    if parent.is_some_and(|parent| views.contains(&parent)) && browse::asks_of_titles(q) {
         return Ok(Some(lists_kept(jellyfin, caller, Vec::new(), q).into_response()));
     }
     if by_type {
-        let mut items = Vec::new();
-        if asked.iter().any(|t| t == "boxset") {
-            items.extend(box_set_items(jellyfin, caller, library, q).await?);
-            // Collections first, then box sets; a library's Collections tab
-            // has collections only.
-            if library.is_none() {
-                items.extend(tmdb_box_set_items(jellyfin, caller, q).await?);
-            }
-        }
-        if library.is_none() && asked.iter().any(|t| t == "playlist") {
-            items.extend(playlist_items_of(jellyfin, caller, q).await?);
-        }
+        let [collections, box_sets, playlists] = of_types(jellyfin, caller, q).await;
+        let mut items = collections?;
+        items.extend(box_sets?);
+        items.extend(playlists?);
         return Ok(Some(lists_kept(jellyfin, caller, items, q).into_response()));
     }
     let Some(parent) = parent else { return Ok(None) };
-    if parent == keys.collections_view() {
-        return Ok(Some(
-            lists_kept(jellyfin, caller, box_set_items(jellyfin, caller, None, q).await?, q).into_response(),
-        ));
-    }
-    if parent == keys.playlists_view() {
-        return Ok(Some(
-            lists_kept(jellyfin, caller, playlist_items_of(jellyfin, caller, q).await?, q).into_response(),
-        ));
-    }
-    if parent == keys.box_sets_view() {
-        return Ok(Some(
-            lists_kept(jellyfin, caller, tmdb_box_set_items(jellyfin, caller, q).await?, q).into_response(),
-        ));
+    let of_view = if parent == keys.collections_view() {
+        Some(box_set_items(jellyfin, caller, None, q).await?)
+    } else if parent == keys.playlists_view() {
+        Some(playlist_items_of(jellyfin, caller, q).await?)
+    } else if parent == keys.box_sets_view() {
+        Some(tmdb_box_set_items(jellyfin, caller, q).await?)
+    } else {
+        None
+    };
+    if let Some(items) = of_view {
+        return Ok(Some(lists_kept(jellyfin, caller, items, q).into_response()));
     }
     if let Some(view) = tmdb_box_set(jellyfin, caller, parent).await? {
         // The films it may see, in release order: never one the server
@@ -628,32 +616,23 @@ async fn playlist_items_of(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfRes
     as_items(jellyfin, caller, &playlists).await
 }
 
-/// What a search for titles too ([`crate::mixed`]) finds of collections and
-/// box sets, and of playlists, where it asks for them: as a search for them
-/// alone does, so a library as `ParentId` has its collections, and any other
-/// parent none. What can't be read is left out.
-pub(crate) async fn searched(
-    jellyfin: &Jellyfin,
-    caller: &Caller,
-    q: &Q,
-    box_sets: bool,
-    playlists: bool,
-) -> (Listed, Listed) {
-    let (mut sets, mut lists) = (Vec::new(), Vec::new());
-    let parent = q.get("ParentId");
-    let library = parent.and_then(parse);
-    if !browse::asks_of_titles(q) {
-        if box_sets && parent.is_some() == library.is_some() {
-            sets.extend(or_none("collections", box_set_items(jellyfin, caller, library, q).await));
-        }
-        if box_sets && parent.is_none() {
-            sets.extend(or_none("box sets", tmdb_box_set_items(jellyfin, caller, q).await));
-        }
-        if playlists && parent.is_none() {
-            lists = or_none("playlists", playlist_items_of(jellyfin, caller, q).await);
-        }
-    }
-    (Listed::of(jellyfin, caller, sets, q), Listed::of(jellyfin, caller, lists, q))
+/// The collections, the box sets and the playlists `IncludeItemTypes` asks
+/// for, titles with them or not: every one the caller sees, or with a library
+/// as `ParentId` its collections alone, as its Collections tab asks, and none
+/// with any other parent. None either where a filter asks for what only
+/// titles have ([`browse::asks_of_titles`]).
+pub(crate) async fn of_types(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> [JfResult<Vec<Item>>; 3] {
+    let types = q.list("IncludeItemTypes");
+    let asks = |name: &str| !browse::asks_of_titles(q) && types.iter().any(|t| t.eq_ignore_ascii_case(name));
+    let library = q.get("ParentId").and_then(parse);
+    let (sets, playlists) = (asks("BoxSet"), library.is_none() && asks("Playlist"));
+    let none = || Ok(Vec::new());
+    let (collections, box_sets, playlists) = tokio::join!(
+        async { if sets { box_set_items(jellyfin, caller, library, q).await } else { none() } },
+        async { if sets && library.is_none() { tmdb_box_set_items(jellyfin, caller, q).await } else { none() } },
+        async { if playlists { playlist_items_of(jellyfin, caller, q).await } else { none() } },
+    );
+    [collections, box_sets, playlists]
 }
 
 /// Collections, box sets and playlists as `/Items` lists them, to be paged.
@@ -670,7 +649,7 @@ impl Listed {
     /// or not left out by id. By each of `SortBy`'s sorts in turn, whichever
     /// of the three each is, and those alike by name; in their order without
     /// one.
-    fn of(jellyfin: &Jellyfin, caller: &Caller, mut items: Vec<Item>, q: &Q) -> Self {
+    pub(crate) fn of(jellyfin: &Jellyfin, caller: &Caller, mut items: Vec<Item>, q: &Q) -> Self {
         items.retain(|i| wants_media(q, i.media_type()));
         let pictures = browse::having_of(q).map(|having| having.pictures).unwrap_or_default();
         items.retain(|i| pictures.is_empty() || i.has_picture(&pictures));

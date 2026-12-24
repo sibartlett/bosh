@@ -82,9 +82,7 @@ fn codes_of(code: &str) -> Vec<String> {
     let codes = codes(base);
     let mut every: Vec<String> = codes.iter().map(|c| format!("{c}{region}")).collect();
     for (language, _) in GROUPED.iter().filter(|(_, group)| codes.contains(group)) {
-        // Its two letters too, where it has them.
-        let two = LANGUAGES.iter().find(|(.., terminology)| terminology == language).map(|(two, ..)| two);
-        every.extend(two.into_iter().chain([language]).map(|c| format!("{c}{region}")));
+        every.extend(codes_of(&format!("{language}{region}")));
     }
     if codes.is_empty() {
         every.push(code);
@@ -668,6 +666,35 @@ mod tests {
             for code in [two, bibliographic, terminology] {
                 assert!(codes(two).contains(code) && codes(code) == codes(two), "{code} is one language's");
             }
+        }
+    }
+
+    /// How a query looks a track's language up among [`every_code`]'s, and a
+    /// subtitle file's beside a video, both as
+    /// [`crate::sql_copies::unnumbered`] has them.
+    const LOOKUPS: [&str; 2] = [
+        "lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?R)) \
+         OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1)) \
+         IN (SELECT value FROM json_each(?R))",
+        "json_extract(b.value, '$.kind') = 'subtitle' \
+         AND (lower(json_extract(b.value, '$.language')) IN (SELECT value FROM json_each(?R)) \
+         OR lower(substr(json_extract(b.value, '$.language'), 1, \
+         instr(json_extract(b.value, '$.language') || '-', '-') - 1)) IN (SELECT value FROM json_each(?R)))",
+    ];
+
+    #[test]
+    fn every_query_looks_languages_up_alike() {
+        // Smart rules and listings' filters find the same titles.
+        let starts = ["lower(replace(ft.language,", "lower(json_extract(b.value, '$.language')) IN"];
+        for ((lookup, start), at_least) in LOOKUPS.into_iter().zip(starts).zip([5, 3]) {
+            let mut looked = 0;
+            for (name, source) in crate::sql_copies::sources().into_iter().filter(|(name, _)| name != "language.rs") {
+                let source = crate::sql_copies::unnumbered(&source);
+                let found = source.matches(start).count();
+                assert_eq!(source.matches(lookup).count(), found, "a query in {name} looks a language up differently");
+                looked += found;
+            }
+            assert!(looked >= at_least, "{looked} found: {lookup}");
         }
     }
 

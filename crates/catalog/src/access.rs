@@ -271,30 +271,14 @@ mod tests {
         }
     }
 
-    /// `sql` with each run of white space as one space, and each numbered
-    /// parameter as `?R`.
-    fn unnumbered(sql: &str) -> String {
-        let sql = crate::sql_copies::squashed(sql);
-        let mut out = String::new();
-        let mut chars = sql.chars().peekable();
-        while let Some(c) = chars.next() {
-            out.push(c);
-            if c == '?' && chars.peek().is_some_and(char::is_ascii_digit) {
-                while chars.next_if(char::is_ascii_digit).is_some() {}
-                out.push('R');
-            }
-        }
-        out
-    }
-
     #[test]
     fn every_query_checks_the_rules_alike() {
-        let canonical = unnumbered(RULES_SQL);
+        let canonical = crate::sql_copies::unnumbered(RULES_SQL);
         let start = "IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (";
         let (mut checks, mut alike) = (0, 0);
         // This file's constant is what the others are checked against.
         for (name, source) in crate::sql_copies::sources().into_iter().filter(|(name, _)| name != "access.rs") {
-            let source = unnumbered(&source);
+            let source = crate::sql_copies::unnumbered(&source);
             let (found, same) = (source.matches(start).count(), source.matches(canonical.as_str()).count());
             assert_eq!(same, found, "a query in {name} checks the rules differently from RULES_SQL");
             (checks, alike) = (checks + found, alike + same);
