@@ -34,6 +34,7 @@ mod passkeys;
 mod people;
 mod places;
 mod play;
+mod profile_named;
 mod proxies_setting;
 mod push;
 mod queue;

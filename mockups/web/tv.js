@@ -550,6 +550,25 @@
     return document.querySelector("main .search-head ~ .movie-shelf a[href]");
   }
 
+  // On a TV the list of areas stays put and scrolls on its own (tv.css), so the page opens at its top:
+  // with its group's name above a group's first, some of the next one under it, and to the list's own ends from its first and last.
+  let listAt = 0;
+  function showInList(link) {
+    const list = link.closest(".settings-nav");
+    const group = link.closest("ul");
+    const links = [...list.querySelectorAll("a")];
+    const top = group.querySelector("a") === link ? group.previousElementSibling : link;
+    const box = list.getBoundingClientRect();
+    const zoom = box.height / list.offsetHeight || 1;
+    const above = (top.getBoundingClientRect().top - box.top) / zoom - 12;
+    const below =
+      (link.getBoundingClientRect().bottom - box.bottom) / zoom + parseFloat(getComputedStyle(list).paddingBottom);
+    if (link === links[0]) list.scrollTop = 0;
+    else if (link === links.at(-1)) list.scrollTop = list.scrollHeight;
+    else list.scrollTop += Math.min(0, above) || Math.max(0, below);
+    listAt = list.scrollTop;
+  }
+
   function move(el, key) {
     const previous = document.activeElement;
     if (previous instanceof HTMLElement && previous.matches("main .search-head ~ .movie-shelf a[href]")) {
@@ -564,6 +583,13 @@
     else if (part(el) === "list" && previous && part(previous) === "page") listReturn = previous;
     el.focus({ preventScroll: true });
     rememberField(previous);
+    // Out of the list with nothing chosen: back to the area you're in.
+    if (on && previous && part(previous) === "list" && part(el) !== "list") showInList(currentArea() || previous);
+    // Logs fits the screen: out of its lines, the page stays at its top.
+    const fits = on && el.closest(".settings-page:has(.lg-pane)") && !el.closest(".lg-pane");
+    if (fits) scrollTo({ top: 0, behavior: "instant" });
+    if (on && part(el) === "list") return showInList(el);
+    if (fits) return el.scrollIntoView({ block: "nearest", behavior: "instant" });
     el.scrollIntoView({
       // Logs' lines scroll in an area that fits the screen.
       block: vertical(key) && !el.closest(".lg-scroll") ? "center" : "nearest",
@@ -926,8 +952,12 @@
       reveal();
       document.fonts.ready.then(reveal);
     }
-    // A long list's last areas start below the screen: scrolled up, with room for the ring.
-    if (first.closest(".settings-nav")) {
+    // Drawn anew, the list keeps its place.
+    if (on && part(first) === "list") {
+      first.closest(".settings-nav").scrollTop = listAt;
+      showInList(first);
+    } else if (first.closest(".settings-nav")) {
+      // A long list's last areas start below the screen: scrolled up, with room for the ring.
       const below = Math.ceil(first.getBoundingClientRect().bottom + 12 - innerHeight);
       if (below > 0) scrollBy({ top: below, behavior: "instant" });
     }

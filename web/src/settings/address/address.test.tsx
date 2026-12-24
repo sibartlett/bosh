@@ -3,6 +3,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { takeUp } from "../../askedAs";
 import { forgetShellShown } from "../../shell/Shell";
 import { me, serve, start, type Handler } from "../../testing";
 
@@ -210,6 +211,24 @@ test("the check from home fetches the signed answer, and the long way gets its f
   expect(await screen.findByText("This browser came the long way")).toBeTruthy();
   expect(screen.getByText(/Turn on NAT loopback on your router/)).toBeTruthy();
   expect(sent.find((s) => s.route === "POST /api/v1/network/address/home-check/n1")?.body).toEqual({ reached: true });
+});
+
+test("the check from home isn't told as the next profile's, switched in another tab while it ran", async () => {
+  const sent = signedIn(() => ({ status: 200, body: proxy }), {
+    "POST /api/v1/network/address/home-check": () => ({
+      status: 200,
+      body: { nonce: "n1", url: "https://bosh.example.com/.well-known/away-check?nonce=n1" },
+    }),
+    "GET /.well-known/away-check": () => {
+      takeUp("another");
+      return { status: 200, body: { address: "bosh.example.com", signature: "x" } };
+    },
+  });
+  start("/settings/network/address");
+  await userEvent.click(await screen.findByRole("button", { name: "Check from this browser" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /.well-known/away-check")).toBe(true));
+  expect(await screen.findByRole("button", { name: "Check from this browser" })).toBeTruthy();
+  expect(sent.some((s) => s.route.endsWith("/home-check/n1"))).toBe(false);
 });
 
 test("a browser away from home can't run the check from home", async () => {

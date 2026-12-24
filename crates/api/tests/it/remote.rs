@@ -443,6 +443,32 @@ async fn a_socket_switches_profile_with_its_session_in_place() {
 }
 
 #[tokio::test]
+async fn a_command_that_finds_its_session_switched_is_the_one_befores() {
+    // Not checked by itself here: the command is the first to find out.
+    let server = server_checking(Duration::from_secs(600)).await;
+    let mut kitchen = connect(&server, "child").await;
+    next(&mut kitchen).await;
+    let id = hello(&mut kitchen, "Safari on iPad").await;
+    let mut laptop = connect(&server, "sam-too").await;
+    next(&mut laptop).await;
+
+    server.auth.sign_in("sam-too", SAMS_CHILD);
+    let pause = |n: u32| json!({ "type": "command", "id": n, "target": id, "command": { "type": "pause" } });
+    say(&mut laptop, pause(1)).await;
+    let refused = next_of(&mut laptop, "error").await;
+    assert_eq!((refused["id"].as_u64(), refused["code"].as_str()), (Some(1), Some("profile_switched")));
+    // Told of the switch, what it sends next is the child's; not what it
+    // sent as Sam before it heard.
+    let mut late = pause(2);
+    late["profile"] = json!(SAM.profile);
+    say(&mut laptop, late).await;
+    let refused = next_of(&mut laptop, "error").await;
+    assert_eq!((refused["id"].as_u64(), refused["code"].as_str()), (Some(2), Some("profile_switched")));
+    say(&mut laptop, pause(3)).await;
+    assert_eq!(next_of(&mut kitchen, "command").await["command"]["type"], "pause");
+}
+
+#[tokio::test]
 async fn a_tabs_player_keeps_its_id_and_its_last_socket_is_replaced() {
     let server = server().await;
     let mut phone = connect(&server, "sam").await;

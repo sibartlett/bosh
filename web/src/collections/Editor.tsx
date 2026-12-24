@@ -16,6 +16,7 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "rea
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, call, Failure, isAdmin, usesServerTransport, type Me } from "../api";
+import { movedOnFrom, profileNow } from "../askedAs";
 import { libraryKindOf, MissingArt, Picture } from "../browse";
 import { CollectionArtworkDialog, collectionArtworkQuery, savedPick, type ArtworkDraft } from "./artwork";
 import { CollectionCover } from "./covers";
@@ -304,6 +305,11 @@ function Editor(props: {
     if (incomplete) return firstProblem();
     const written = writeRule(rule);
     setSaving(true);
+    // What was saved, unless the page is another profile's by then.
+    const whose = profileNow();
+    const open = (path: string) => {
+      if (!whose || !movedOnFrom(whose)) void navigate(path, { replace: true });
+    };
     try {
       if (target.kind === "collection") {
         if (!target.id) {
@@ -315,7 +321,7 @@ function Editor(props: {
             on_library_home: onLibrary,
           });
           await refreshCollections(client);
-          void navigate(`/collections/${made.id}`, { replace: true });
+          open(`/collections/${made.id}`);
         } else {
           const wasSmart = !!existingRule;
           await change.collection(target.id, {
@@ -332,7 +338,7 @@ function Editor(props: {
             void client.invalidateQueries({ queryKey: collectionArtworkQuery(target.id).queryKey });
           }
           await refreshCollections(client);
-          void navigate(`/collections/${target.id}`, { replace: true });
+          open(`/collections/${target.id}`);
         }
       } else if (!target.id) {
         const made = await change.newPlaylist({
@@ -340,14 +346,14 @@ function Editor(props: {
           ...(usingRule ? { rule: written.json as never } : { works: [] }),
         });
         await refreshPlaylists(client);
-        void navigate(`/playlists/${made.id}`, { replace: true });
+        open(`/playlists/${made.id}`);
       } else {
         await change.playlist(target.id, {
           title,
           ...(usingRule ? { rule: written.json as never } : props.playlist?.smart ? { rule: null } : {}),
         });
         await refreshPlaylists(client);
-        void navigate(`/playlists/${target.id}`, { replace: true });
+        open(`/playlists/${target.id}`);
       }
     } catch (error) {
       if (error instanceof Failure && error.status === 422 && error.details.part) {

@@ -51,6 +51,7 @@ afterEach(() => {
   stopTv();
   sessionStorage.clear();
   localStorage.removeItem("bosh-tv");
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -130,6 +131,31 @@ test("a tab chosen keeps focus on it; the page Back returns to starts as any doe
   // The current tab isn't the one focus was on: this page wasn't its choice.
   choose("b-two", page("c", "one"));
   expect(focused()).toBe("c-play");
+});
+
+test("on a TV a tab that keeps focus is measured itself, not the page's heading, and scrolled to", () => {
+  const page = (key: string, current: string) => (
+    <main>
+      <h1>Title</h1>
+      {play(key)}
+      {tabs(key, current)}
+    </main>
+  );
+  let at = 700;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.matches("nav a") ? new DOMRect(0, at, 80, 40) : new DOMRect(0, -300, 80, 40);
+  });
+  vi.stubGlobal("innerHeight", 540);
+  const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+  start(page("a", "one"));
+  choose("a-two", page("b", "two"));
+  expect(focused()).toBe("b-two");
+  expect(scrollBy).toHaveBeenCalledWith(expect.objectContaining({ top: 200 }));
+  // On a page that's scrolled, its heading out of sight.
+  at = 300;
+  vi.stubGlobal("scrollY", 400);
+  choose("b-one", page("c", "one"));
+  expect(focused()).toBe("c-one");
 });
 
 test("a choice keeps focus on its own set's current one, among several", () => {

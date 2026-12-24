@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
+import { forNow, SWITCHED } from "../askedAs";
 import { change as lists, refreshPlaylists } from "../collections/data";
 import { PlaylistPicker } from "../collections/PlaylistPicker";
 import { duration } from "../format";
@@ -50,6 +51,9 @@ class PartlyUndone extends Error {
     super(why instanceof Error ? why.message : String(why));
   }
 }
+
+/** Whether a change was refused as the queue had changed, not as the session had switched profile. */
+const changed = (error: unknown) => error instanceof Failure && error.status === 409 && error.code !== SWITCHED;
 
 /** An entry's still, the other picture failing that, else the empty frame. */
 function Art({ entry }: { entry: Entry }) {
@@ -144,10 +148,10 @@ export function QueueView(props: {
       // Changed elsewhere meanwhile (an entry gone): shown as it is now.
       if (error instanceof PartlyUndone)
         setNote({
-          text: error.why instanceof Failure && error.why.status === 409 ? t("changedElsewhere") : error.message,
+          text: changed(error.why) ? t("changedElsewhere") : error.message,
           undo: error.rest,
         });
-      else if (error instanceof Failure && error.status === 409) setNote({ text: t("changedElsewhere") });
+      else if (changed(error)) setNote({ text: t("changedElsewhere") });
       else setNote({ text: error instanceof Error ? error.message : String(error) });
       void client.invalidateQueries({ queryKey: queueKey(queue.session) });
     } finally {
@@ -196,10 +200,11 @@ export function QueueView(props: {
   /** Adds `works` back last, at most ADD_AT_ONCE a request; stopped partway, Undo stays for the rest. */
   const addBack = async (works: string[]): Promise<Queue> => {
     let answer: Queue | null = null;
+    const add = forNow(change.add);
     for (let at = 0, sent = 0; at < works.length; at += ADD_AT_ONCE, sent += 1) {
       if (sent > 0 && sent % CHANGES_AT_ONCE === 0) await wait(PACE_MS);
       try {
-        answer = await change.add(session, works.slice(at, at + ADD_AT_ONCE), "last");
+        answer = await add(session, works.slice(at, at + ADD_AT_ONCE), "last");
       } catch (error) {
         if (answer) keep(answer);
         const rest = works.slice(at);
@@ -236,10 +241,11 @@ export function QueueView(props: {
             let current = client.getQueryData<Queue>(queueKey(session)) ?? queue;
             let after: string | null = null;
             let sent = 0;
+            const move = forNow(change.move);
             for (const key of was) {
               if (!current.next.some((e) => e.id === key)) continue;
               if (sent > 0 && sent % CHANGES_AT_ONCE === 0) await wait(PACE_MS);
-              current = await change.move(session, key, after);
+              current = await move(session, key, after);
               sent += 1;
               after = key;
             }

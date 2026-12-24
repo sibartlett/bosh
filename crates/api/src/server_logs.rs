@@ -25,10 +25,10 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use utoipa::{IntoParams, ToSchema};
 
-use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, admin_watching};
 use crate::places::{PlaceView, place_of_ip};
+use crate::{AppState, Viewer};
 
 /// Lines in a page, unless asked for fewer.
 const PAGE: usize = 200;
@@ -348,18 +348,23 @@ pub(crate) struct TranscoderReached {
 /// each a line as a page has them; and on the transcoder's log,
 /// `transcoder` when the server reaches it or stops reaching it. A comment
 /// line comes every 30 seconds. The stream ends when the server stops, or
-/// within 30 seconds of the administrator's confirmation ending.
+/// within 30 seconds of the administrator's confirmation ending or their
+/// session switching profile.
 #[utoipa::path(
     get,
     path = "/server/logs/follow",
     operation_id = "follow_server_logs",
     tag = "server",
-    params(FollowQuery),
+    params(
+        FollowQuery,
+        ("for_profile" = Option<Uuid>, Query, description = "The profile it's asked as: `profile_switched` when the session is on another (api.md#the-profile-a-request-is-for)"),
+    ),
     responses(
         (status = 200, description = "The stream", content_type = "text/event-stream", body = String),
         (status = 400, description = "A filter or place can't be read", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+        (status = 409, description = "The session is on another profile than `for_profile` (`profile_switched`)", body = ApiError),
         (status = 503, description = "The server keeps no log files", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -369,9 +374,7 @@ pub(crate) async fn follow(
     headers: HeaderMap,
     query: Result<Query<FollowQuery>, QueryRejection>,
 ) -> Response {
-    if let Err(response) = admin_watching(&state, &headers).await {
-        return *response;
-    }
+    let viewer = take!(admin_watching(&state, &headers).await);
     let logs = take!(logs_of(&state));
     let Ok(Query(query)) = query else { return bad("errors.unreadableRequest") };
     let Asked { log, filters } = take!(asked(
@@ -400,6 +403,7 @@ pub(crate) async fn follow(
         stopping: state.stopping.subscribe(),
         checked: state.context.clock().elapsed(),
         connected: None,
+        viewer,
         headers,
         state,
     };
@@ -421,6 +425,9 @@ struct Following {
     checked: Duration,
     /// Whether the transcoder was reached, as last sent.
     connected: Option<bool>,
+    /// Who began it: it's theirs alone, so it ends once the session is on
+    /// another profile, an administrator's too.
+    viewer: Viewer,
     headers: HeaderMap,
     state: AppState,
 }
@@ -441,7 +448,7 @@ fn lines(following: Following) -> impl Stream<Item = Result<SseEvent, Infallible
             let now = f.state.context.clock().elapsed();
             if now.saturating_sub(f.checked) >= CHECK_EVERY {
                 f.checked = now;
-                if admin_watching(&f.state, &f.headers).await.is_err() {
+                if !admin_watching(&f.state, &f.headers).await.is_ok_and(|now| now == f.viewer) {
                     return None;
                 }
             }

@@ -2,6 +2,8 @@
 // behind them share.
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, call, Failure, type Me } from "../api";
+import { profileTakenUp, takeUp, takingUp } from "../askedAs";
+import { carryOutFirst } from "../downloads/gone";
 import { settleWatching } from "../live/watch";
 import { deviceId } from "../profile";
 import { closeLive, closePlayer, lastPosition } from "../player/store";
@@ -15,9 +17,27 @@ export const setupQuery = {
 
 export const meQuery = {
   queryKey: ["me"],
-  queryFn: () => call(api.GET("/api/v1/me")),
+  queryFn: ({ client }: { client: QueryClient }) => askWho(client),
   retry: false,
 };
+
+/**
+ * Who's signed in now, taken up before anything shows them: the first a
+ * page hears of, or, switched to in another tab, as a switch here would
+ * be. An answer from before a switch made here meanwhile isn't who it is
+ * now, so it's asked again.
+ */
+export async function askWho(client: QueryClient): Promise<Me> {
+  for (;;) {
+    const round = takingUp();
+    const me = await call(api.GET("/api/v1/me"));
+    const taken = profileTakenUp();
+    if (round !== takingUp() && taken !== me.profile.id) continue;
+    if (taken === null) takeUp(me.profile.id);
+    else if (taken !== me.profile.id) nowWatching(client, me);
+    return me;
+  }
+}
 
 /** What the server is (public): its name, once setup or Settings names it. */
 export const serverQuery = {
@@ -42,7 +62,7 @@ export function useSignIn<T>(send: (fields: T) => Promise<Me>, done: (me: Me) =>
   return useMutation({
     mutationFn: send,
     onSuccess: (me) => {
-      takenUp = me.profile.id;
+      takeUp(me.profile.id);
       client.setQueryData(setupQuery.queryKey, { needed: false });
       client.setQueryData(meQuery.queryKey, me);
       return done(me);
@@ -109,42 +129,25 @@ export function usedHere(profile: string) {
 export function useSwitchProfile(done?: (me: Me) => void) {
   const client = useQueryClient();
   return useMutation({
+    onMutate: takingUp,
     mutationFn: async ({ profile, pin }: { profile: string; pin?: string }) => {
       // The server stops this device's channel once switched, as the
       // profile that watched it; refused (a wrong PIN), it plays on.
-      await settleWatching();
+      // What was removed on Downloads goes first, as the one who removed it.
+      await Promise.all([settleWatching(), carryOutFirst(client)]);
       return call(
         api.POST("/api/v1/auth/switch", {
           body: { profile, pin: pin || null, playback: lastPosition(), device: deviceId() },
         }),
       );
     },
-    onSuccess: (me) => {
+    onSuccess: (me, _, round) => {
       usedHere(me.profile.id);
-      nowWatching(client, me);
+      // Taken up already where another request was refused before this was answered.
+      if (round === takingUp() || profileTakenUp() !== me.profile.id) nowWatching(client, me);
       done?.(me);
     },
   });
-}
-
-/**
- * The profile this page took up last: the first it was shown, then each
- * one signed in or switched to here (`nowWatching`). One asked again that
- * differs was switched to elsewhere (another tab): RemoteLink takes it up.
- */
-let takenUp: string | null = null;
-
-export function profileTakenUp(): string | null {
-  return takenUp;
-}
-
-export function takeUp(profile: string) {
-  takenUp = profile;
-}
-
-/** For tests: a page just loaded, which has taken up no profile yet. */
-export function forgetTakenUp() {
-  takenUp = null;
 }
 
 /**
@@ -153,7 +156,7 @@ export function forgetTakenUp() {
  * nothing it saw shows to the one now.
  */
 export function nowWatching(client: QueryClient, me: Me) {
-  takenUp = me.profile.id;
+  takeUp(me.profile.id);
   closePlayer();
   closeLive();
   forgetCastStops();

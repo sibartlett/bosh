@@ -11,6 +11,7 @@ import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useRef,
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, type HomeRow, isAdmin, type Me, type WorkInfo } from "./api";
+import { forNow } from "./askedAs";
 import { AddLibrary } from "./addLibrary";
 import { librariesQuery, useScanning } from "./shell";
 import {
@@ -311,7 +312,7 @@ function ContinueRow({
    */
   const send = (work: string, hidden: boolean, done?: () => void) => {
     const after = (pending.current.get(work) ?? Promise.resolve()).catch(() => undefined);
-    const request = after.then(() => hideFromContinue(work, hidden));
+    const request = after.then(forNow(() => hideFromContinue(work, hidden)));
     pending.current.set(work, request);
     const last = () => pending.current.get(work) === request;
     // Home says whether it's there from here on.

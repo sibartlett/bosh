@@ -429,7 +429,8 @@ async fn a_nights_count_has_an_item_several_of_its_runs_named_once_as_the_last_h
     let runs = all_runs(&jobs).await;
     let again = jobs.named_again(&runs).await.unwrap();
     assert_eq!(again.len(), 1, "{again:?}");
-    assert_eq!(again[&uuid::Uuid::from_u128(1)], jobs::Again { done: 2, failed: 2 });
+    let items = [1, 2, 3, 4].map(uuid::Uuid::from_u128).into();
+    assert_eq!(again[&uuid::Uuid::from_u128(1)], jobs::Again { done: 2, failed: 2, items });
     // Known of the first run without the later one being asked about: they can be on two pages.
     let first: Vec<_> = runs.into_iter().filter(|r| r.id == uuid::Uuid::from_u128(1)).collect();
     assert_eq!(jobs.named_again(&first).await.unwrap(), again);

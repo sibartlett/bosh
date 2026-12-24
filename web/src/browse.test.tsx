@@ -1438,7 +1438,7 @@ test("a stream that starts afresh says which scans are running, and reset reload
   });
   start("/");
   expect(await screen.findByRole("heading", { name: "Recently Added in Movies" })).toBeTruthy();
-  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events"]);
+  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events?for_profile=p"]);
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   // `reset` forgets the scans, reloads, and the server says again which run.
   stream.send("reset");
@@ -1458,7 +1458,10 @@ test("a stream the browser gives up on is opened again from the last event seen"
   stream.giveUp();
   expect(stream.opened).toHaveLength(1);
   await vi.advanceTimersByTimeAsync(reopenAfter);
-  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events", `/api/v1/events?after=${last}`]);
+  expect(stream.opened.map((s) => s.url)).toEqual([
+    "/api/v1/events?for_profile=p",
+    `/api/v1/events?after=${last}&for_profile=p`,
+  ]);
 });
 
 test("the stream is opened again from the last event of any kind, waiting longer each time it's refused", async () => {
@@ -1474,7 +1477,7 @@ test("the stream is opened again from the last event of any kind, waiting longer
   // Dropped after it opened: tried again soon, from the last event.
   stream.giveUp();
   await vi.advanceTimersByTimeAsync(reopenAfter);
-  expect(stream.opened.at(-1)?.url).toBe(`/api/v1/events?after=${last}`);
+  expect(stream.opened.at(-1)?.url).toBe(`/api/v1/events?after=${last}&for_profile=p`);
   // Refused before it opens, again and again: each wait is twice the last.
   stream.giveUp();
   await vi.advanceTimersByTimeAsync(reopenAfter * 2 - 100);
@@ -1486,7 +1489,7 @@ test("the stream is opened again from the last event of any kind, waiting longer
   expect(stream.opened).toHaveLength(3);
   await vi.advanceTimersByTimeAsync(100);
   expect(stream.opened).toHaveLength(4);
-  expect(stream.opened.at(-1)?.url).toBe(`/api/v1/events?after=${last}`);
+  expect(stream.opened.at(-1)?.url).toBe(`/api/v1/events?after=${last}&for_profile=p`);
 });
 
 test("a stream refused because the session ended leads to sign-in", async () => {
@@ -1519,7 +1522,10 @@ test("a hidden page lets its stream go, and opens it again from where it was whe
   expect(stream.opened[0]!.readyState).toBe(2);
   hidden = false;
   act(() => void document.dispatchEvent(new Event("visibilitychange")));
-  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events", `/api/v1/events?after=${stream.seq}`]);
+  expect(stream.opened.map((s) => s.url)).toEqual([
+    "/api/v1/events?for_profile=p",
+    `/api/v1/events?after=${stream.seq}&for_profile=p`,
+  ]);
 });
 
 test("a page left for another address lets its stream go, and opens it again from where it was if it's shown again", async () => {
@@ -1533,7 +1539,10 @@ test("a page left for another address lets its stream go, and opens it again fro
   expect(stream.opened[0]!.readyState).toBe(2);
   expect(stream.opened).toHaveLength(1);
   act(() => void globalThis.dispatchEvent(new Event("pageshow")));
-  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events", `/api/v1/events?after=${stream.seq}`]);
+  expect(stream.opened.map((s) => s.url)).toEqual([
+    "/api/v1/events?for_profile=p",
+    `/api/v1/events?after=${stream.seq}&for_profile=p`,
+  ]);
 });
 
 test("a page left before its stream said anything asks again for what it shows when it's shown again", async () => {
@@ -1553,7 +1562,7 @@ test("a page left before its stream said anything asks again for what it shows w
     globalThis.dispatchEvent(new Event("pageshow"));
   });
   // Afresh, as it can't say what it missed: what's shown is asked for again.
-  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events", "/api/v1/events"]);
+  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events?for_profile=p", "/api/v1/events?for_profile=p"]);
   await vi.waitFor(() => expect(asked).toBe(2));
 });
 
@@ -1599,7 +1608,10 @@ test("a page left and shown again without pageshow opens its stream all the same
   });
   hidden = false;
   act(() => void document.dispatchEvent(new Event("visibilitychange")));
-  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events", `/api/v1/events?after=${stream.seq}`]);
+  expect(stream.opened.map((s) => s.url)).toEqual([
+    "/api/v1/events?for_profile=p",
+    `/api/v1/events?after=${stream.seq}&for_profile=p`,
+  ]);
   // A late pageshow opens no second one.
   act(() => void globalThis.dispatchEvent(new Event("pageshow")));
   expect(stream.opened).toHaveLength(2);

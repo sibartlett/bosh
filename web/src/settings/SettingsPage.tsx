@@ -26,6 +26,7 @@ import { OtherAppsArea } from "./OtherAppsArea";
 import { PlaybackArea } from "./PlaybackArea";
 import { ServerArea } from "./ServerArea";
 import { UsersArea } from "./UsersArea";
+import { useAreaList } from "../shell/areaList";
 import { connectionsQuery } from "./tmdb";
 import { LiveSettings } from "../live/LiveSettings";
 import { MovingInArea } from "../movingIn/MovingInArea";
@@ -234,12 +235,18 @@ function Nav({ current }: { current: AreaId | null }) {
   // Automation is listed once Radarr or Sonarr is connected (Connections offers the first), or while it's open.
   const connections = useQuery(connectionsQuery);
   const services = useQuery(policies);
+  const list = useAreaList();
   const listed = (id: AreaId) =>
     id === "notifications"
       ? current === id || services.data?.some((v) => v.configured || v.audience !== "off")
       : id !== "automation" || current === "automation" || fulfillers(connections.data?.items).length > 0;
   return (
-    <nav aria-label={t("title")} data-tv={current === null ? undefined : "list"} className="flex flex-col gap-5">
+    <nav
+      ref={list}
+      aria-label={t("title")}
+      data-tv={current === null ? undefined : "list"}
+      className="flex flex-col gap-5"
+    >
       {groups.map((group, n) => (
         <div key={group.id} className="flex flex-col gap-1">
           <p id={`settings-group-${n}`} className="px-3 text-sm text-muted">

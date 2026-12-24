@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetTakenUp, takeUp } from "../askedAs";
 import { serve } from "../testing";
 
 // The device kept for the worker, in memory rather than IndexedDB.
@@ -57,6 +58,20 @@ afterEach(() => {
 });
 
 describe("nudges, from the page", () => {
+  it("Allow answered once another tab switched profile subscribes no one", async () => {
+    browser();
+    const requestPermission = async () => {
+      takeUp("kid");
+      return "granted";
+    };
+    vi.stubGlobal("Notification", { permission: "granted", requestPermission });
+    const sent = server();
+    takeUp("p");
+    await allowPush();
+    expect(sent).toEqual([]);
+    forgetTakenUp();
+  });
+
   it("Allow subscribes this browser for the profile on this device", async () => {
     const { pushManager } = browser();
     const sent = server();

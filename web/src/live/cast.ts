@@ -6,6 +6,7 @@
 // guide, the cast menu and the event stream can use it.
 import { useEffect, useSyncExternalStore } from "react";
 import { api, streamsEvents } from "../api";
+import { profileTakenUp, streamFor } from "../askedAs";
 import { i18n } from "../i18n";
 import { playsOn, sendCommand, useRemote, type Remote, type Target } from "../remote/socket";
 import type { Busy } from "./watch";
@@ -210,7 +211,7 @@ export function noteCastStopped(stopped: CastStopped) {
 export function useCastStopsWhileAlone(listening: boolean) {
   useEffect(() => {
     if (!listening || !streamsEvents()) return;
-    const stream = new EventSource("/api/v1/events");
+    const stream = new EventSource(streamFor(profileTakenUp(), "/api/v1/events"));
     stream.addEventListener("cast_stopped", (event) => {
       try {
         const data = JSON.parse((event as MessageEvent<string>).data) as CastStopped;

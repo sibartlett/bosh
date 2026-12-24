@@ -1033,8 +1033,7 @@ async fn play_from_a_list_sent_to_a_cast_carries_on_through_the_list() {
     assert_eq!(source.next.iter().map(|e| e.work).collect::<Vec<_>>(), [s.work]);
 }
 
-/// The first try takes the queue; the basic one, once the device refuses
-/// that, takes it on.
+/// The basic one takes the queue, once the device refuses the first try.
 #[tokio::test]
 async fn a_queue_moved_to_a_cast_stays_with_it_when_the_first_stream_is_refused() {
     let s = setup().await;
@@ -1072,6 +1071,68 @@ async fn a_queue_moved_to_a_cast_stays_with_it_when_the_first_stream_is_refused(
     let queue = s.playback.queue(second).await.unwrap();
     let source = queue.source.expect("the playlist is still the queue's source");
     assert_eq!(source.next.iter().map(|e| e.work).collect::<Vec<_>>(), [s.work]);
+}
+
+/// A cast the device refuses in every stream takes nothing from the one still
+/// playing there: its queue is as it was, while the tries go on and after.
+#[tokio::test]
+async fn a_cast_refused_in_every_stream_leaves_the_one_playing_its_queue() {
+    let s = setup().await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast Ultra");
+    s.sees(vec![tv.clone()]);
+    let list = s
+        .catalog
+        .add_playlist(&catalog::Access::everything(), SAM.profile, "Mine", None, &[s.work, s.work])
+        .await
+        .unwrap();
+    let from = playback::SourceRef { kind: playback::SourceKind::Playlist, id: list.id, at: Some(0) };
+    let first = s.casting.cast(SAM, Cast { from: Some(from), ..s.cast(&tv) }).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let sam = playback::Changer::Own { device: "Laptop".into() };
+    s.playback.queue_add(first.session, &sam, &[s.work], playback::At::Last).await.unwrap();
+    let before = s.playback.queue(first.session).await.unwrap();
+    assert_eq!((before.next.len(), before.source.is_some()), (1, true), "{before:?}");
+
+    // The same profile's, its own stream and the basic one refused.
+    knobs.refuse.store(2, Ordering::SeqCst);
+    let refused = s.casting.cast(SAM, Cast { start_ms: Some(0), ..s.cast(&tv) }).await;
+    assert!(matches!(refused, Err(CastError::Failed(_))), "{refused:?}");
+    assert_eq!(knobs.refuse.load(Ordering::SeqCst), 0, "both streams were refused");
+    assert_eq!(s.casting.sessions(SAM.account)[0].session, first.session, "the first plays on");
+    assert_eq!(s.playback.queue(first.session).await.unwrap(), before);
+
+    // Changed since, it goes as it is with the next cast that plays.
+    s.playback.queue_add(first.session, &sam, &[s.work], playback::At::Last).await.unwrap();
+    let second = s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+    let after = s.playback.queue(second.session).await.unwrap();
+    assert_eq!((after.next.len(), after.source.map(|s| s.id)), (2, Some(list.id)));
+    assert!(matches!(s.playback.queue(first.session).await, Err(playback::QueueError::NotFound)));
+}
+
+/// Another account's cast to the device, refused or not, takes nothing of the
+/// queue of the one playing there, though it names it.
+#[tokio::test]
+async fn anothers_cast_never_takes_the_queue_of_the_one_playing() {
+    let s = setup().await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast Ultra");
+    s.sees(vec![tv.clone()]);
+    let first = s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let sam = playback::Changer::Own { device: "Laptop".into() };
+    s.playback.queue_add(first.session, &sam, &[s.work], playback::At::Last).await.unwrap();
+    let before = s.playback.queue(first.session).await.unwrap();
+
+    let theirs = || Cast { queue_from: Some(first.session), ..s.cast(&tv) };
+    knobs.refuse.store(2, Ordering::SeqCst);
+    assert!(s.casting.cast(FRIEND, theirs()).await.is_err());
+    assert_eq!(s.playback.queue(first.session).await.unwrap(), before);
+    assert_eq!(s.playback.queue_owner(first.session), Some(SAM.profile));
+
+    let taken = s.casting.cast(FRIEND, theirs()).await.unwrap();
+    assert_eq!(s.playback.queue_owner(taken.session), Some(FRIEND.profile));
+    assert!(s.playback.queue(taken.session).await.unwrap().next.is_empty());
 }
 
 /// With the catalog's own rule and real limits: a kid whose age limit hides

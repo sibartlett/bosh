@@ -115,12 +115,19 @@ const MINUTE = 60_000;
 /** A program shows its work's still where its cell is at least this wide (47 minutes on the desktop), so a half hour keeps its words. */
 const STILL_FROM = 240;
 /**
- * How far the guide scrolls across before the cells near its left edge are
- * marked again. Those from two steps behind to three ahead are marked, so a
- * cell's words are sticky a step or more before they're needed, whichever way
- * and however fast it's swiped.
+ * How far the guide scrolls across before a row's cells near its left edge are
+ * marked again. Those from three steps behind to four ahead are marked, so a
+ * cell's words are sticky before they're needed, whichever way it's swiped.
+ * (With a row up to half a step late, that leaves a step and a half to spare
+ * going back: a fling of more than that in one frame can reach a cell not yet
+ * marked, whose words scroll with it until the next frame.)
  */
-const STICK_STEP = 300;
+const STICK_STEP = 150;
+/**
+ * Rows due to be marked again are over this many frames, so no frame has them
+ * all, and at once when they're half a step late.
+ */
+const STICK_FRAMES = 6;
 
 /** The one cell that holds the guide's tab stop, and the time it's at (null: the channel; "star": the channel's star). */
 interface Active {
@@ -391,29 +398,33 @@ export function Guide(props: {
   // (guide.css: they're sticky), so scrolling lays nothing out. Only cells
   // near the left edge are marked to stick (data-edge, an attribute React
   // leaves alone): each sticky title is a layer, and a thousand of them slow
-  // every frame. The mark moves each STICK_STEP scrolled across, not each
-  // frame, so a cell is sticky well before it reaches the edge; each render
-  // checks the cells against it too, as rows are drawn and cells reused.
-  // (A fling of more than two steps while the page is too busy to draw a
-  // frame can reach a cell not yet marked: its words scroll with it until
-  // the next frame.)
-  const markedAt = useRef<number | null>(null);
-  const markEdge = (scrolled: boolean) => {
-    const scroll = scroller.current;
-    const box = rowsBox.current;
-    if (!scroll || !box) return;
-    const x0 = scroll.scrollLeft;
-    if (markedAt.current === null || Math.abs(x0 - markedAt.current) >= STICK_STEP) markedAt.current = x0;
-    else if (scrolled) return;
-    const at = markedAt.current;
-    for (const cell of box.querySelectorAll<HTMLElement>(".lv-cell")) {
+  // every frame. A row marks its own cells as it's drawn, and again each
+  // STICK_STEP scrolled across, not each frame.
+  const markedAt = useRef(new WeakMap<Element, number>());
+  /** How far across the guide was when last looked at: asking again would lay out what was just drawn. */
+  const across = useRef(0);
+  const markRow = useCallback((row: Element) => {
+    const at = across.current;
+    markedAt.current.set(row, at);
+    for (const cell of row.querySelectorAll<HTMLElement>(".lv-cell")) {
       // A short cell has no words to hold, and may have had them before the scale changed.
       const x = Number(cell.dataset.x);
       const edge =
         !cell.classList.contains("is-short") &&
-        x < at + 3 * STICK_STEP &&
-        x + Number(cell.dataset.w) > at - 2 * STICK_STEP;
+        x < at + 4 * STICK_STEP &&
+        x + Number(cell.dataset.w) > at - 3 * STICK_STEP;
       if (cell.hasAttribute("data-edge") !== edge) cell.toggleAttribute("data-edge", edge);
+    }
+  }, []);
+  /** Marks the rows that are due. */
+  const markRows = () => {
+    const rows = rowsBox.current?.children;
+    if (!scroller.current || !rows) return;
+    across.current = scroller.current.scrollLeft;
+    let share = Math.ceil(rows.length / STICK_FRAMES);
+    for (const row of rows) {
+      const moved = Math.abs(across.current - (markedAt.current.get(row) ?? across.current));
+      if (moved >= 1.5 * STICK_STEP || (moved >= STICK_STEP && share-- > 0)) markRow(row);
     }
   };
   useEffect(() => {
@@ -431,8 +442,8 @@ export function Guide(props: {
         );
         if (scroll.scrollLeft !== left) {
           left = scroll.scrollLeft;
-          markEdge(true);
           placeClock();
+          markRows();
         }
       });
     };
@@ -461,12 +472,9 @@ export function Guide(props: {
     const scroll = scroller.current;
     if (scroll) scroll.scrollLeft = openingLeft();
   }, [props.window.from, ppm]);
-  // Cells move when the scale or the day does: the mark starts again, after
-  // the opening place above is set, so the first frame holds the right words.
-  useLayoutEffect(() => {
-    markedAt.current = null;
-  }, [ppm, props.window.from]);
-  useLayoutEffect(() => markEdge(false));
+  // The rows marked themselves as they were drawn; the opening place above
+  // may be further across than that.
+  useLayoutEffect(markRows, [ppm, props.window.from]);
 
   // ---- The tab stop, and moving it ----
   const [active, setActive] = useState<Active | null>(null);
@@ -547,6 +555,7 @@ export function Guide(props: {
       }
     } else scroll.scrollLeft = scroll.scrollLeft;
     setView({ top: scroll.scrollTop, height: scroll.clientHeight || view.height });
+    markRows();
   };
   const moveTo = (next: Active, center = false, back = false) => {
     waiting.current = { row: next.row, from: document.activeElement ?? document.body, back };
@@ -702,7 +711,8 @@ export function Guide(props: {
       tick.classList.toggle("is-covered", covered);
     }
   }
-  useLayoutEffect(placeClock);
+  // Again as the time, the scale or the day changes, not each time rows are drawn: it measures.
+  useLayoutEffect(placeClock, [now, ppm, props.window.from, props.window.to, props.today]);
   useLayoutEffect(() => {
     const scroll = scroller.current;
     if (!scroll || typeof ResizeObserver === "undefined") return;
@@ -764,11 +774,11 @@ export function Guide(props: {
           </div>
           <div
             ref={rowsBox}
-            className="lv-rows"
+            className={nowX === null ? "lv-rows" : "lv-rows has-now"}
             role="grid"
             aria-label={props.label}
             aria-rowcount={l.rows}
-            style={{ height: l.height }}
+            style={{ height: l.height, "--now": nowX === null ? undefined : `${nowX}px` } as CSSProperties}
             onBlur={onBlur}
           >
             {items.map((item) => {
@@ -817,12 +827,10 @@ export function Guide(props: {
                   onRun={onRun}
                   onWatch={watch}
                   onFocusKey={onFocusKey}
+                  onDrawn={markRow}
                 />
               );
             })}
-            {nowX !== null && (
-              <span className="lv-now-line" style={{ left: `calc(var(--chw) + ${nowX}px)` }} aria-hidden="true" />
-            )}
           </div>
           <p className="lv-guide-foot is-inside">{props.foot}</p>
         </div>
@@ -854,6 +862,8 @@ const Row = memo(function Row(props: {
   onRun: (channel: ChannelView, programs: ProgramView[]) => void;
   onWatch: (channel: ChannelView) => void;
   onFocusKey: (key: string) => void;
+  /** The row was drawn, or drawn again: its cells near the edge are marked. */
+  onDrawn: (row: Element) => void;
   /** The device this channel plays on for this profile, by its name. */
   castOn: string | null;
   /** The device Watch goes to, by its name; null for this browser. */
@@ -861,6 +871,10 @@ const Row = memo(function Row(props: {
 }) {
   const { t } = useTranslation("live");
   const { data, window, ppm } = props;
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (box.current) props.onDrawn(box.current);
+  });
   if (!data)
     return (
       <div className="lv-item" role="none" style={{ top: props.top }}>
@@ -884,7 +898,7 @@ const Row = memo(function Row(props: {
   const spoken = spokenName(channel, props.under);
   const label = channel.number ? `${channel.number} ${spoken}` : spoken;
   return (
-    <div className="lv-item" role="none" style={{ top: props.top }}>
+    <div ref={box} className="lv-item" role="none" style={{ top: props.top }}>
       <div className={channel.offline ? "lv-row is-offline" : "lv-row"} role="row" aria-rowindex={props.row + 1}>
         <div className="lv-chan" role="rowheader">
           <a

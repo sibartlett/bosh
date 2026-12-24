@@ -5,6 +5,7 @@
 // restored backup, and the note the sign-in page reads to say it was
 // restored.
 import { api, call, confirming, Failure, fetchApi } from "../api";
+import { forNow } from "../askedAs";
 import { date, daysFrom, timeOfDay } from "../format";
 import { locale, t } from "../i18n";
 import type { components } from "../schema";
@@ -33,7 +34,8 @@ export function codeOf(error: unknown) {
  */
 export async function uploadBackup(file: Blob, setupCode?: string): Promise<Uploaded> {
   const path = setupCode === undefined ? "/api/v1/server/backups/uploads" : "/api/v1/auth/setup/backups";
-  const send = () => {
+  // Read again after the password's asked for, it's still sent for the profile that chose it.
+  const send = forNow(() => {
     const headers = new Headers({
       "X-Requested-With": "web",
       "Accept-Language": locale(),
@@ -48,7 +50,7 @@ export async function uploadBackup(file: Blob, setupCode?: string): Promise<Uplo
         credentials: "same-origin",
       }),
     );
-  };
+  });
   const answered = async (): Promise<{ data?: Uploaded; error?: unknown; response: Response }> => {
     // A new server's upload has the setup code, and no administration to confirm.
     const response = setupCode === undefined ? await confirming(send) : await send();

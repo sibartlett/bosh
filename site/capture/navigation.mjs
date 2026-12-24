@@ -454,6 +454,85 @@ for (const engine of [chromium, webkit]) {
       await page.keyboard.press("Enter");
       await focus(`[data-tv=list] a[href="${href}"][aria-current=page]`);
     });
+    // The last page listed, on a screen too short for the list: the list scrolls, and the page stays at its top.
+    await journey(browser, "settings list", "settings/logs", true, async ({ page, focus, key, until }) => {
+      await page.setViewportSize({ width: 960, height: 540 });
+      await focus('[data-tv=list] a[href$="/settings/logs"]');
+      await page.locator(".lg-row").last().waitFor();
+      const seen = () =>
+        page.evaluate(() => {
+          const list = document.querySelector("[data-tv=list]").getBoundingClientRect();
+          const link = document.activeElement.getBoundingClientRect();
+          const bar = document.querySelector("header[data-tv=bar]").getBoundingClientRect().bottom;
+          const whole = (box, top, bottom) => box.top >= top && box.bottom <= bottom;
+          return {
+            page: window.scrollY,
+            heading: whole(document.querySelector("main h1").getBoundingClientRect(), bar, innerHeight),
+            // Its ring reaches 8px past it.
+            link: whole(link, list.top + 7, list.bottom - 7) && list.bottom <= innerHeight,
+          };
+        });
+      const top = { page: 0, heading: true, link: true };
+      await page.waitForFunction(() => document.querySelector("[data-tv=list]").scrollTop > 0);
+      assert.deepEqual(await seen(), top);
+      const newest = () =>
+        page.evaluate(() => [...document.querySelectorAll(".lg-row")].at(-1).getBoundingClientRect().bottom);
+      assert.ok((await newest()) <= 540, "the newest line is on the screen");
+      const links = await page.locator("[data-tv=list] a").count();
+      for (let i = 1; i < links; i++) {
+        await key("ArrowUp", "[data-tv=list] a");
+        assert.deepEqual(await seen(), top, "after Up " + i);
+      }
+      assert.equal(
+        await page.evaluate(() => document.querySelector("[data-tv=list]").scrollTop),
+        0,
+        "back to its start",
+      );
+      // In the filters the newest line is still in sight.
+      await key("ArrowRight", "[data-nav-rows] :is(a, button)");
+      for (let i = 0; i < 3; i++) {
+        await key("ArrowDown", "[data-nav-rows] :is(a, button, select, input)");
+        assert.ok((await newest()) <= 540, "the newest line is on the screen from the filters");
+      }
+      // Left from an earlier line and Right again: on that line, still in sight.
+      await until("ArrowDown", ".lg-row");
+      await key("ArrowUp", ".lg-row");
+      await key("ArrowUp", ".lg-row");
+      const line = await page.evaluateHandle(() => document.activeElement);
+      await key("ArrowLeft", "[data-tv=list] a");
+      assert.equal(await page.evaluate(() => window.scrollY), 0, "out of the lines, the page is at its top");
+      await key("ArrowRight", ".lg-row");
+      await page.waitForFunction((line) => {
+        const lines = line.closest(".lg-scroll").getBoundingClientRect();
+        const box = line.getBoundingClientRect();
+        return line === document.activeElement && box.top >= lines.top - 1 && box.bottom <= lines.bottom + 1;
+      }, line);
+      const jump = await page.locator(".lg-jump").boundingBox();
+      assert.ok(jump.y + jump.height <= 541, "Jump to newest is on the screen with the lines");
+      // Followed again, the newest is on the screen from the list. A pointer's press on it opens it, where it is.
+      await page.locator(".lg-jump").evaluate((button) => button.click());
+      await key("ArrowLeft", "[data-tv=list] a");
+      await page.waitForFunction(
+        () => [...document.querySelectorAll(".lg-row")].at(-1).getBoundingClientRect().bottom <= 540,
+      );
+      const last = await page.locator(".lg-row").last().boundingBox();
+      await page.mouse.click(last.x + last.width / 2, last.y + last.height / 2);
+      await page.locator(".lg-row[aria-expanded=true]").waitFor();
+      // Back to the page a link was chosen on: that link is in sight in the list.
+      await page.goto(new URL("settings/libraries", base).href);
+      await focus('[data-tv=list] a[href$="/settings/libraries"]');
+      await until("ArrowDown", '[data-tv=list] a[href$="/settings/logs"]');
+      await page.keyboard.press("Enter");
+      await page.locator(".lg-row").last().waitFor();
+      await page.goBack();
+      await page.locator('[data-tv=list] a[href$="/settings/libraries"][aria-current]').waitFor();
+      await focus('[data-tv=list] a[href$="/settings/logs"]');
+      await page.waitForFunction(() => {
+        const list = document.querySelector("[data-tv=list]").getBoundingClientRect();
+        const link = document.activeElement.getBoundingClientRect();
+        return link.top >= list.top + 7 && link.bottom <= list.bottom - 7;
+      });
+    });
     await journey(browser, "settings dialog", "settings/users", true, async ({ page, focus, key }) => {
       await page.locator('a[href$="/settings/users/a/demo-guest"]').waitFor();
       await focus('[data-tv=list] a[href$="/settings/users"]');
