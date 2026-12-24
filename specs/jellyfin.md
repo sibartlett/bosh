@@ -737,9 +737,14 @@ finds none.
   looks through the first 20,000 found by those, in the order asked for. With no
   `SearchTerm`, every channel or program is listed, as Roku's channel grid and
   guide and Jellyfin web's favorite channels ask, at most 2,000 to an answer.
-  They're listed only by their own type: `IncludeItemTypes=Movie,TvChannel`
-  finds the movies alone, and a request with no types finds no Live TV, though
-  Jellyfin has them in both. `Limit=0` gives none and the total.
+  A search for channels together with other types finds both, as Roku's app
+  asks (with movies, shows, episodes, music and lists) and jellyfin-web (with
+  those, photos and books): the titles as they'd be found alone, then the
+  channels, paged and counted as one list. Apps sort what's found into rows by
+  type. Otherwise Live TV is listed only by its own type: with no `SearchTerm`,
+  `IncludeItemTypes=Movie,TvChannel` finds the movies alone, programs come with
+  no other type, and a request with no types finds no Live TV, though Jellyfin
+  has them in each. `Limit=0` gives none and the total.
   `EnableTotalRecordCount=false` spares counting programs: the total is then
   those up to the page's last.
 - **Not yet**: extras and trailers (`SpecialFeatures`, `LocalTrailers`,

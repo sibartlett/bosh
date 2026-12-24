@@ -1316,13 +1316,14 @@ pub(crate) async fn list_programs(
 }
 
 /// Channels that have what's searched for in their name, or as their
-/// number, as [`list_programs`] lists programs.
+/// number, as [`list_programs`] lists programs: `limit` of them from
+/// `offset`.
 pub(crate) async fn list_channels(
     jellyfin: &Jellyfin,
     caller: &Caller,
     asks: &Asks<'_>,
+    (offset, limit): (u32, u32),
 ) -> JfResult<QueryResult<LiveItem>> {
-    let (offset, limit) = items::offset_and_limit(asks.q, items::LIMIT_AT_MOST);
     let start = usize::try_from(offset).unwrap_or(0);
     // They differ only in being favorites, their logos, their ids and their
     // names, which the lineup is read by: for the rest, one stands for all.
