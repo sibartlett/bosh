@@ -339,128 +339,124 @@
    text moves to a system face that has them, rather than mixing faces
    inside a word. The lists name Apple's face, then Windows', then Noto
    (Android, TVs, Linux). Chinese, Japanese and Korean keep Newsreader and
-   Figtree for the Latin letters and digits among them. */
-:lang(ja) {
-  --font-display:
-    var(--face-display), "Hiragino Mincho ProN", "Yu Mincho", YuMincho, "Noto Serif JP", "Noto Serif CJK JP", serif;
-  --font-sans:
-    var(--face-sans), "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans JP",
-    "Noto Sans CJK JP", sans-serif;
-}
-:lang(zh) {
-  --font-display: var(--face-display), "Songti SC", STSong, SimSun, "Noto Serif SC", "Noto Serif CJK SC", serif;
-  --font-sans: var(--face-sans), "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
-}
-:lang(zh-Hant),
-:lang(zh-TW),
-:lang(zh-HK),
-:lang(zh-MO) {
-  --font-display: var(--face-display), "Songti TC", PMingLiU, "Noto Serif TC", "Noto Serif CJK TC", serif;
-  --font-sans: var(--face-sans), "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", "Noto Sans CJK TC", sans-serif;
-}
-:lang(ko) {
-  --font-display: var(--face-display), AppleMyungjo, Batang, "Noto Serif KR", "Noto Serif CJK KR", serif;
-  --font-sans: var(--face-sans), "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
-  word-break: keep-all; /* Korean breaks between words, not syllables */
-}
-/* Cyrillic and Greek: neither face has them. */
-:lang(ru),
-:lang(uk),
-:lang(be),
-:lang(bg),
-:lang(mk),
-:lang(kk),
-:lang(ky),
-:lang(mn),
-:lang(tg),
-:lang(el) {
-  --font-display: Georgia, "Noto Serif", serif;
-  --font-sans: "Helvetica Neue", Arial, "Noto Sans", sans-serif;
-}
-/* Vietnamese: Newsreader has it; Figtree lacks its stacked accents, and
+   Figtree for the Latin letters and digits among them.
+
+   Tokens are inherited, so they're set only where they can change: where a
+   language, a font set or a text size is given, and on what's directly
+   inside, which the set's own title list (Font sets, below) doesn't reach.
+   A bare :lang() is worked out for every element drawn, from its ancestors,
+   which took most of the time of scrolling the guide on a phone. For the
+   same reason [lang] comes before any :lang() beside it. */
+:where([lang], [data-fonts], [data-size], [lang] > *, [data-fonts] > *, [data-size] > *) {
+  &:lang(ja) {
+    --font-display:
+      var(--face-display), "Hiragino Mincho ProN", "Yu Mincho", YuMincho, "Noto Serif JP", "Noto Serif CJK JP", serif;
+    --font-sans:
+      var(--face-sans), "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo,
+      "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
+  }
+  &:lang(zh) {
+    --font-display: var(--face-display), "Songti SC", STSong, SimSun, "Noto Serif SC", "Noto Serif CJK SC", serif;
+    --font-sans: var(--face-sans), "PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+  }
+  &:is(:lang(zh-Hant), :lang(zh-TW), :lang(zh-HK), :lang(zh-MO)) {
+    --font-display: var(--face-display), "Songti TC", PMingLiU, "Noto Serif TC", "Noto Serif CJK TC", serif;
+    --font-sans: var(--face-sans), "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", "Noto Sans CJK TC", sans-serif;
+  }
+  &:lang(ko) {
+    --font-display: var(--face-display), AppleMyungjo, Batang, "Noto Serif KR", "Noto Serif CJK KR", serif;
+    --font-sans:
+      var(--face-sans), "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
+  }
+  /* Cyrillic and Greek: neither face has them. */
+  &:is(:lang(ru), :lang(uk), :lang(be), :lang(bg), :lang(mk), :lang(kk), :lang(ky), :lang(mn), :lang(tg), :lang(el)) {
+    --font-display: Georgia, "Noto Serif", serif;
+    --font-sans: "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  }
+  /* Vietnamese: Newsreader has it; Figtree lacks its stacked accents, and
    titles need room above for them. */
-:lang(vi) {
-  --font-sans: "Helvetica Neue", Arial, "Noto Sans", sans-serif;
-  --text-display--line-height: 1.14;
-  --text-title--line-height: 1.14;
-  --text-heading--line-height: 1.2;
-}
-/* Scripts with few good serifs on any system: titles in the sans as well,
+  &:lang(vi) {
+    --font-sans: "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+    --text-display--line-height: 1.14;
+    --text-title--line-height: 1.14;
+    --text-heading--line-height: 1.2;
+  }
+  /* Scripts with few good serifs on any system: titles in the sans as well,
    and taller lines for their marks above and below. */
-:lang(ar),
-:lang(fa),
-:lang(ur),
-:lang(ps),
-:lang(ckb),
-:lang(ug),
-:lang(sd) {
-  --font-sans:
-    var(--face-sans), "SF Arabic", "Geeza Pro", "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic", sans-serif;
+  &:is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd)) {
+    --font-sans:
+      var(--face-sans), "SF Arabic", "Geeza Pro", "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic",
+      sans-serif;
+  }
+  &:is(:lang(he), :lang(yi)) {
+    --font-sans: var(--face-sans), "SF Hebrew", "Arial Hebrew", "Segoe UI", Arial, "Noto Sans Hebrew", sans-serif;
+  }
+  &:lang(th) {
+    --font-sans: var(--face-sans), Thonburi, "Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif;
+  }
+  &:is(:lang(hi), :lang(mr), :lang(ne), :lang(sa)) {
+    --font-sans:
+      var(--face-sans), "Kohinoor Devanagari", "Devanagari Sangam MN", "Nirmala UI", Mangal, "Noto Sans Devanagari",
+      sans-serif;
+  }
+  &:is(
+    :lang(bn),
+    :lang(as),
+    :lang(pa),
+    :lang(gu),
+    :lang(or),
+    :lang(ta),
+    :lang(te),
+    :lang(kn),
+    :lang(ml),
+    :lang(si),
+    :lang(my),
+    :lang(km),
+    :lang(lo),
+    :lang(am)
+  ) {
+    --font-sans: var(--face-sans), "Nirmala UI", "Noto Sans", sans-serif;
+  }
+  &:is(
+    :lang(ar),
+    :lang(fa),
+    :lang(ur),
+    :lang(ps),
+    :lang(ckb),
+    :lang(ug),
+    :lang(sd),
+    :lang(he),
+    :lang(yi),
+    :lang(th),
+    :lang(hi),
+    :lang(mr),
+    :lang(ne),
+    :lang(sa),
+    :lang(bn),
+    :lang(as),
+    :lang(pa),
+    :lang(gu),
+    :lang(or),
+    :lang(ta),
+    :lang(te),
+    :lang(kn),
+    :lang(ml),
+    :lang(si),
+    :lang(my),
+    :lang(km),
+    :lang(lo),
+    :lang(am)
+  ) {
+    --font-display: var(--font-sans);
+    --text-display--line-height: 1.3;
+    --text-title--line-height: 1.3;
+    --text-heading--line-height: 1.35;
+    --text-subheading--line-height: 1.45;
+  }
 }
-:lang(he),
-:lang(yi) {
-  --font-sans: var(--face-sans), "SF Hebrew", "Arial Hebrew", "Segoe UI", Arial, "Noto Sans Hebrew", sans-serif;
-}
-:lang(th) {
-  --font-sans: var(--face-sans), Thonburi, "Leelawadee UI", Tahoma, "Noto Sans Thai", sans-serif;
-}
-:lang(hi),
-:lang(mr),
-:lang(ne),
-:lang(sa) {
-  --font-sans:
-    var(--face-sans), "Kohinoor Devanagari", "Devanagari Sangam MN", "Nirmala UI", Mangal, "Noto Sans Devanagari",
-    sans-serif;
-}
-:lang(bn),
-:lang(as),
-:lang(pa),
-:lang(gu),
-:lang(or),
-:lang(ta),
-:lang(te),
-:lang(kn),
-:lang(ml),
-:lang(si),
-:lang(my),
-:lang(km),
-:lang(lo),
-:lang(am) {
-  --font-sans: var(--face-sans), "Nirmala UI", "Noto Sans", sans-serif;
-}
-:lang(ar),
-:lang(fa),
-:lang(ur),
-:lang(ps),
-:lang(ckb),
-:lang(ug),
-:lang(sd),
-:lang(he),
-:lang(yi),
-:lang(th),
-:lang(hi),
-:lang(mr),
-:lang(ne),
-:lang(sa),
-:lang(bn),
-:lang(as),
-:lang(pa),
-:lang(gu),
-:lang(or),
-:lang(ta),
-:lang(te),
-:lang(kn),
-:lang(ml),
-:lang(si),
-:lang(my),
-:lang(km),
-:lang(lo),
-:lang(am) {
-  --font-display: var(--font-sans);
-  --text-display--line-height: 1.3;
-  --text-title--line-height: 1.3;
-  --text-heading--line-height: 1.35;
-  --text-subheading--line-height: 1.45;
+/* Korean breaks between words, not syllables. */
+:where([lang]):lang(ko) {
+  word-break: keep-all;
 }
 /* Body text's taller lines there: a default, in the base layer, so a
    title's own line height (a utility, or a heading's) still wins (#227).
@@ -499,7 +495,7 @@
     :lang(am)
   ),
   :where(
-    :is(
+    [lang]:not(html):is(
         :lang(ar),
         :lang(fa),
         :lang(ur),
@@ -528,7 +524,7 @@
         :lang(km),
         :lang(lo),
         :lang(am)
-      )[lang]:not(html)
+      )
   ) {
     line-height: 1.7;
   }
@@ -536,41 +532,28 @@
 /* Text inside the page that only inherits its face picks up the lists above. */
 /* Arabic and Hebrew letters draw small beside Latin at the same size, so
    text in them is set larger. tv.css scales its own sizes the same way. */
-:lang(ar),
-:lang(fa),
-:lang(ur),
-:lang(ps),
-:lang(ckb),
-:lang(ug),
-:lang(sd) {
-  --script-scale: 1.18;
-}
-:lang(he),
-:lang(yi) {
-  --script-scale: 1.1;
-}
-:lang(ar),
-:lang(fa),
-:lang(ur),
-:lang(ps),
-:lang(ckb),
-:lang(ug),
-:lang(sd),
-:lang(he),
-:lang(yi) {
-  --text-2xs: calc(11px * var(--script-scale) * var(--size-scale));
-  --text-xs: calc(12px * var(--script-scale) * var(--size-scale));
-  --text-sm: calc(13px * var(--script-scale) * var(--size-scale));
-  --text-base: calc(14px * var(--script-scale) * var(--size-scale));
-  --text-md: calc(15px * var(--script-scale) * var(--size-scale));
-  --text-lg: calc(16px * var(--script-scale) * var(--size-scale));
-  --text-display: calc(clamp(56px, 6.7vw, 96px) * var(--script-scale));
-  --text-title: calc(clamp(36px, 4.45vw, 64px) * var(--script-scale));
-  --text-heading: calc(clamp(26px, 2.8vw, 40px) * var(--script-scale));
-  --text-subheading: calc(clamp(22px, 1.6vw, 23px) * var(--script-scale));
+:where([lang], [data-fonts], [data-size], [lang] > *, [data-fonts] > *, [data-size] > *) {
+  &:is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd)) {
+    --script-scale: 1.18;
+  }
+  &:is(:lang(he), :lang(yi)) {
+    --script-scale: 1.1;
+  }
+  &:is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi)) {
+    --text-2xs: calc(11px * var(--script-scale) * var(--size-scale));
+    --text-xs: calc(12px * var(--script-scale) * var(--size-scale));
+    --text-sm: calc(13px * var(--script-scale) * var(--size-scale));
+    --text-base: calc(14px * var(--script-scale) * var(--size-scale));
+    --text-md: calc(15px * var(--script-scale) * var(--size-scale));
+    --text-lg: calc(16px * var(--script-scale) * var(--size-scale));
+    --text-display: calc(clamp(56px, 6.7vw, 96px) * var(--script-scale));
+    --text-title: calc(clamp(36px, 4.45vw, 64px) * var(--script-scale));
+    --text-heading: calc(clamp(26px, 2.8vw, 40px) * var(--script-scale));
+    --text-subheading: calc(clamp(22px, 1.6vw, 23px) * var(--script-scale));
+  }
 }
 /* The headings' tight tracking suits Newsreader's Latin, not other scripts. */
-:is(
+[lang]:is(
   :lang(ja),
   :lang(zh),
   :lang(ko),
@@ -612,8 +595,8 @@
   :lang(km),
   :lang(lo),
   :lang(am)
-)[lang],
-:is(
+),
+[lang]:is(
     :lang(ja),
     :lang(zh),
     :lang(ko),
@@ -655,7 +638,7 @@
     :lang(km),
     :lang(lo),
     :lang(am)
-  )[lang]
+  )
   * {
   letter-spacing: 0;
 }
@@ -872,7 +855,11 @@
 :is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]),
 :is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]):is(:lang(ja), :lang(zh), :lang(ko)),
 :is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"])
-  :is(:lang(ja), :lang(zh), :lang(ko)):not([data-fonts="bosh"], [data-fonts="bosh"] *) {
+  :where([lang], [data-fonts], [data-size], [lang] > *, [data-fonts] > *, [data-size] > *):is(
+    :lang(ja),
+    :lang(zh),
+    :lang(ko)
+  ):not([data-fonts="bosh"], [data-fonts="bosh"] *) {
   --font-display: var(--face-display), var(--font-sans);
 }
 :is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"]):is(
@@ -888,12 +875,24 @@
   :lang(el)
 ),
 :is([data-fonts="plain"], [data-fonts="clear"], [data-fonts="marquee"])
-  :is(:lang(ru), :lang(uk), :lang(be), :lang(bg), :lang(mk), :lang(kk), :lang(ky), :lang(mn), :lang(tg), :lang(el)):not(
+  :where([lang], [data-fonts], [data-size], [lang] > *, [data-fonts] > *, [data-size] > *):is(
+    :lang(ru),
+    :lang(uk),
+    :lang(be),
+    :lang(bg),
+    :lang(mk),
+    :lang(kk),
+    :lang(ky),
+    :lang(mn),
+    :lang(tg),
+    :lang(el)
+  ):not([data-fonts="bosh"], [data-fonts="bosh"] *),
+:is([data-fonts="plain"], [data-fonts="clear"]):lang(vi),
+:is([data-fonts="plain"], [data-fonts="clear"])
+  :where([lang], [data-fonts], [data-size], [lang] > *, [data-fonts] > *, [data-size] > *):lang(vi):not(
     [data-fonts="bosh"],
     [data-fonts="bosh"] *
-  ),
-:is([data-fonts="plain"], [data-fonts="clear"]):lang(vi),
-:is([data-fonts="plain"], [data-fonts="clear"]) :lang(vi):not([data-fonts="bosh"], [data-fonts="bosh"] *) {
+  ) {
   --font-display: var(--font-sans);
 }
 /* An element drawn in another set (a sample) builds its own text list from
