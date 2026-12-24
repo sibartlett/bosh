@@ -2,9 +2,10 @@
 //! what its handler enforces ([api.md](../../../../specs/api.md#scopes)):
 //! every operation asked by no one, by a member, and by an administrator
 //! who hasn't confirmed administration, about the member's account and
-//! about their own. Those not open to every session are asked again with
-//! administration confirmed: an administrator gets past the check, and a
-//! member doesn't. A route added is checked from the document, with
+//! about their own. Those that could answer otherwise are asked again with
+//! administration confirmed: it gets administrators past the check of
+//! what's for them (the owner alone, where it's the owner's), and opens
+//! nothing more to a member. A route added is checked from the document, with
 //! nothing to add here unless it needs something that's there. The server
 //! has every part the routes ask for, with stand-ins on this computer for
 //! what's elsewhere (TMDB, Radarr, Plex, a picture's server). Its
@@ -51,7 +52,9 @@ struct Server {
     clock: Arc<ManualClock>,
     context: Context,
     router: axum::Router,
+    /// The owner, and an administrator who isn't.
     admin: Who,
+    another: Who,
     member: Who,
     away: away::Away,
     /// What plays, and its library.
@@ -90,6 +93,11 @@ impl Answer {
     fn admins_only(&self) -> bool {
         self.code == "forbidden" && self.message == ADMINS_ONLY
     }
+
+    /// Refused for not being the owner.
+    fn owner_only(&self) -> bool {
+        self.code == "forbidden" && self.message.starts_with(OWNER_ONLY)
+    }
 }
 
 /// What a route says to no one, where signing in would help; other `401`s
@@ -98,6 +106,8 @@ const SIGN_IN_FIRST: &str = "Sign in first.";
 
 /// What a route only administrators may ask says to anyone else.
 const ADMINS_ONLY: &str = "Only administrators can do that.";
+/// How what one only the owner may says starts.
+const OWNER_ONLY: &str = "Only the owner ";
 
 /// A film every profile may play, and its library.
 async fn film(
@@ -228,6 +238,7 @@ async fn server() -> Server {
     let owner = accounts.setup(&code, "Sam", PASSWORD, None, &device).await.unwrap();
     let viewer = accounts.session(owner.token.expose()).await.unwrap().unwrap();
     accounts.make_account(&viewer, "Robin", PASSWORD, None).await.unwrap();
+    let alex = accounts.make_account(&viewer, "Alex", PASSWORD, None).await.unwrap();
     let robin = accounts.sign_in("Robin", PASSWORD, &device).await.unwrap().me;
     // A password an administrator set is changed before anything else.
     let mut tx = db.write().await.unwrap();
@@ -237,6 +248,7 @@ async fn server() -> Server {
         .execute(&mut *tx)
         .await
         .unwrap();
+    sqlx::query("UPDATE profiles SET role = 2 WHERE account_id = ?1").bind(alex.id).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     let wanting = limits::Limits { wanting: true, ..limits::Limits::default() };
     limits::ProfileLimits::new(context.clone(), db.clone()).set(robin.profile, wanting).await.unwrap();
@@ -365,6 +377,7 @@ async fn server() -> Server {
         .with_backups(backups, tokio::sync::watch::channel(false).0)
         .with_moving_in(moving_in);
     let admin = Who { account: owner.me.account, profile: owner.me.profile };
+    let another = Who { account: alex.id, profile: alex.profiles[0].id };
     let member = Who { account: robin.account, profile: robin.profile };
     Server {
         _dir: dir,
@@ -375,6 +388,7 @@ async fn server() -> Server {
         context,
         router: api.router(),
         admin,
+        another,
         member,
         away,
         film,
@@ -664,16 +678,16 @@ impl Route {
         [ACCOUNT, PROFILE, SESSION, PLAYING, REQUEST].iter().any(|stands| self.uri.contains(stands))
     }
 
-    /// Whether `answer` hides an account or a profile from who asks: those
-    /// asked about are there. Of anything else, "not found" may come from
-    /// past the access check.
+    /// Whether `answer` hides an account, a profile or what it plays from
+    /// who asks: those asked about are there. Of anything else, "not found"
+    /// may come from past the access check.
     fn hides(&self, answer: &Answer) -> bool {
-        answer.code == "not_found" && (self.uri.contains(ACCOUNT) || self.uri.contains(PROFILE))
+        answer.code == "not_found" && [ACCOUNT, PROFILE, PLAYING].iter().any(|stands| self.uri.contains(stands))
     }
 
     /// Whether `answer` refused a member what's for administrators.
     fn closed_to_members(&self, answer: &Answer) -> bool {
-        answer.code == "forbidden" || self.hides(answer)
+        answer.admins_only() || answer.owner_only() || self.hides(answer)
     }
 }
 
@@ -887,10 +901,26 @@ fn drift(route: &Route, nobody: &Answer, member: &[Answer; 2], admin: &[Answer; 
 /// confirmed doesn't open it.
 const OWN_ACCOUNT_ONLY: &str = "PUT /api/v1/profiles/{id}/pin";
 
+/// Routes for the owner alone of the administrators, as their descriptions
+/// say.
+const OWNERS: [&str; 11] = [
+    "PUT /api/v1/network/address",
+    "POST /api/v1/network/address/offer",
+    "DELETE /api/v1/network/proxies",
+    "POST /api/v1/network/proxies",
+    "POST /api/v1/profiles/{id}/ownership",
+    "PUT /api/v1/profiles/{id}/role",
+    "PATCH /api/v1/sign-in/providers/tailscale",
+    "DELETE /api/v1/sign-in/providers/{kind}",
+    "PATCH /api/v1/sign-in/providers/{kind}",
+    "PUT /api/v1/sign-in/providers/{kind}",
+    "POST /api/v1/sign-in/providers/{kind}/check",
+];
+
 /// Why what `route` answered with administration confirmed isn't what it
-/// declares: an administrator about someone else, and a member about
-/// themselves and about an administrator.
-fn drift_confirmed(route: &Route, admin: &Answer, member: &[Answer; 2]) -> Vec<String> {
+/// declares: the owner and `another` administrator about someone else, and
+/// a member about themselves and about the owner.
+fn drift_confirmed(route: &Route, admin: &Answer, another: &Answer, member: &[Answer; 2]) -> Vec<String> {
     let mut wrong = Vec::new();
     let mut check = |right: bool, why: &str, answer: &Answer| {
         if !right {
@@ -906,9 +936,16 @@ fn drift_confirmed(route: &Route, admin: &Answer, member: &[Answer; 2]) -> Vec<S
             || route.hides(answer)
     };
     if route.name == OWN_ACCOUNT_ONLY {
-        check(admin.reason == "pin_not_yours", "opens another's to an administrator", admin);
+        for answer in [admin, another] {
+            check(answer.reason == "pin_not_yours", "opens another's to an administrator", answer);
+        }
     } else {
-        check(!stopped(admin), "stops an administrator", admin);
+        check(!stopped(admin), "stops the owner", admin);
+        if OWNERS.contains(&route.name.as_str()) {
+            check(another.owner_only(), "opens to an administrator who isn't the owner", another);
+        } else {
+            check(!stopped(another), "stops an administrator who isn't the owner", another);
+        }
     }
     let [own, others] = member;
     if route.access == "own_or_admin_session" {
@@ -935,16 +972,34 @@ async fn every_handler_enforces_the_access_its_route_declares() {
         let member = s.ask_both(route, (s.member, false), s.admin).await;
         let admin = s.ask_both(route, (s.admin, false), s.member).await;
         wrong.extend(drift(route, &nobody, &member, &admin));
-        // Opened to every session, or to more.
-        if ["public", "key", "session"].contains(&route.access.as_str()) {
+        if ["public", "key"].contains(&route.access.as_str()) {
             continue;
         }
-        let whose = if route.is_about_someone() { s.someone().await } else { s.member };
-        let admin = s.ask(route, Some((s.admin, true)), whose).await;
+        if route.access == "session" {
+            // Confirming opens nothing more of someone else's here.
+            if route.is_about_someone() {
+                for (who, other, before) in [(s.member, s.admin, &member[1]), (s.admin, s.member, &admin[1])] {
+                    let after = s.ask(route, Some((who, true)), other).await;
+                    if (after.status, &after.code) != (before.status, &before.code) {
+                        let name = &route.name;
+                        wrong.push(format!(
+                            "{name} (session): administration confirmed changes {before:?} to {after:?}"
+                        ));
+                    }
+                }
+            }
+            continue;
+        }
+        let mut admins = Vec::new();
+        for who in [s.admin, s.another] {
+            let whose = if route.is_about_someone() { s.someone().await } else { s.member };
+            admins.push(s.ask(route, Some((who, true)), whose).await);
+        }
         let member = s.ask_both(route, (s.member, true), s.admin).await;
-        wrong.extend(drift_confirmed(route, &admin, &member));
+        wrong.extend(drift_confirmed(route, &admins[0], &admins[1], &member));
     }
     assert!(wrong.is_empty(), "{} answers differ from the document:\n{}", wrong.len(), wrong.join("\n"));
-    let gone: Vec<_> = REACHED.into_iter().filter(|name| !routes.iter().any(|r| r.name == *name)).collect();
+    let named = REACHED.into_iter().chain(OWNERS).chain([OWN_ACCOUNT_ONLY]);
+    let gone: Vec<_> = named.filter(|name| !routes.iter().any(|r| r.name == *name)).collect();
     assert!(gone.is_empty(), "no longer in the document: {gone:?}");
 }
