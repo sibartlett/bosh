@@ -1401,11 +1401,13 @@ describe("a server chosen, or signed in to with a token, while another's plan is
     ),
   ])("$path, left: the plan is asked for again, and is the new one's", async ({ path, fill, answer }) => {
     const it = held();
+    const looked = held();
     let now = attic;
     choosing({
       "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, server: now } }),
       "GET /api/v1/moving-in/plex/servers": () => ({ status: 200, body: [server, attic] }),
-      "GET /api/v1/moving-in/plex/plan": () => ({ status: 200, body: plan({ server: now }) }),
+      "GET /api/v1/moving-in/plex/plan": async (body, url) =>
+        now === server ? looked.route(body, url) : { status: 200, body: plan({ server: now }) },
       "POST /api/v1/moving-in/plex/server": it.route,
       "POST /api/v1/moving-in/plex/sign-in": it.route,
     });
@@ -1416,6 +1418,10 @@ describe("a server chosen, or signed in to with a token, while another's plan is
     expect(await screen.findByRole("heading", { level: 1, name: /Attic/ })).toBeTruthy();
     now = server;
     await it.answer({ status: 200, body: answer });
+    // Nothing of the one before is left to choose from meanwhile.
+    await looked.sent();
+    await waitFor(() => expect(screen.queryByRole("heading", { level: 1, name: /Attic/ })).toBeNull());
+    await looked.answer({ status: 200, body: plan({ server: now }) });
     await settled(client);
     expect(await screen.findByRole("heading", { level: 1, name: /DS920/ })).toBeTruthy();
     expect(at.current).toBe("/settings/moving-in/plan/libraries");

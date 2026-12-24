@@ -141,7 +141,7 @@ export function TokenForm(props: {
       if (!state.server) return;
       // They choose the server too: it's looked through anew, and its choices start over, though the form was left.
       if (!props.keepChoices) choicesFor(state.server.id);
-      void client.invalidateQueries({ queryKey: planQuery.queryKey });
+      void client.resetQueries({ queryKey: planQuery.queryKey });
     },
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -231,7 +231,7 @@ export function ServerChoice(props: {
     onSuccess: (server) => {
       choicesFor(server.id);
       void client.invalidateQueries({ queryKey: signInQuery.queryKey });
-      void client.invalidateQueries({ queryKey: planQuery.queryKey });
+      void client.resetQueries({ queryKey: planQuery.queryKey });
     },
   });
   // Of the server it was sent for: not said of another picked since.

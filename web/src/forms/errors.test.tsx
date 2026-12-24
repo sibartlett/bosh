@@ -816,6 +816,26 @@ describe("why an automation service didn't answer marks the field it's about", (
     expect(invalid()).toEqual([screen.getByLabelText("API key")]);
   });
 
+  test("what an earlier Test found isn't said again of an address changed since", async () => {
+    const it = held();
+    signedIn({ "GET /api/v1/connections": ok({ items: [radarr] }), "PATCH /api/v1/connections/r1": it.route });
+    const { client } = start("/settings/automation/r1");
+    await screen.findByLabelText("Address");
+    await press("Test");
+    const version = [{ key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } }];
+    await it.answer({ status: 200, body: { connection: radarr, facts: version } });
+    await settled(client);
+    expect(screen.getByText(/5\.14 answered/)).toBeTruthy();
+    await type("Address", "1");
+    expect(screen.queryByText(/answered/)).toBeNull();
+    await press("Save");
+    await it.answer(because("cant_connect"));
+    await settled(client);
+    expect(invalid()).toEqual([screen.getByLabelText("Address")]);
+    await type("Address", "2");
+    expect(screen.queryByText(/answered/)).toBeNull();
+  });
+
   test("one saved with a key it refuses, by Save", async () => {
     const it = held();
     signedIn({ "GET /api/v1/connections": ok({ items: [radarr] }), "PATCH /api/v1/connections/r1": it.route });

@@ -634,10 +634,11 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     error: refused,
     isPending: test.isPending || save.isPending,
   });
-  // Its address or key changed: why it failed was of what was there before.
+  // Its address or key changed: what the last Test or save said was of what was there before.
   const untested = () => {
     setChanged(true);
     if (failed) setRefused(null);
+    if (test.isSuccess) test.reset();
     if (!saved) setFound(null);
   };
   const removed = () => {
