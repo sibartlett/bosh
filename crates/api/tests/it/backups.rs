@@ -46,7 +46,7 @@ impl Drop for Node {
     }
 }
 
-fn uploads(catalog: catalog::Catalog) -> backups::UploadsFn {
+pub(crate) fn uploads(catalog: catalog::Catalog) -> backups::UploadsFn {
     Arc::new(move || {
         let catalog = catalog.clone();
         Box::pin(async move {

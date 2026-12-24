@@ -396,10 +396,11 @@ Each route says who may call it, in the OpenAPI document (`x-access`):
   those they name (the owner, or an account's main profile).
 - A test (`crates/api/tests/it/access.rs`) asks every route as no one, as a
   member and as an administrator who hasn't confirmed administration, and
-  fails where the handler and the document differ. Routes that need
-  administration confirmed are checked as far as that; for the rest, its
-  server has every part they ask for, with stand-ins for what's outside
-  it, so one that answers `unavailable` there fails too.
+  fails where the handler and the document differ. It asks those not open
+  to every session again with administration confirmed: an administrator
+  has to get past the check, and a member is still refused. Its server has
+  every part the routes ask for, with stand-ins for what's outside it, so
+  one that answers `unavailable` there fails too.
 - What each scope opens, and which never go to an app (an account's own
   password, two-step, devices and app tokens; the server's secrets), is in
   [accounts.md](accounts.md).
