@@ -135,11 +135,11 @@
 
   /* Focus goes to the first field in error (DESIGN.md#form-fields-and-errors):
      room for the page's bars, the field's label and its error, so all of it
-     comes into view, whether the form or the browser found it. A long form's
-     other fields get the same (bar-room), for going back through it by
-     keyboard. */
-  [aria-invalid="true"],
-  :is(input, select, textarea):invalid,
+     comes into view, whether the form or the browser found it. Not one that
+     stays put in a bar itself, which would only scroll the page. A long
+     form's other fields get the same (bar-room), for going back through it
+     by keyboard. */
+  :is([aria-invalid="true"], :user-invalid):not([data-tv="bar"] *, [role="search"] *),
   .bar-room :is(input, select, textarea) {
     scroll-margin-block: 96px 256px;
   }

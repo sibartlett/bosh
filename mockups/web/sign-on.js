@@ -599,17 +599,16 @@
       btn = f.querySelector(".btn.primary");
     if (btn.getAttribute("aria-disabled") === "true") return;
     const v = (id) => f.querySelector(id).value.trim();
-    const typed = () => ({
-      address: v("#so-address"),
-      issuer: v("#so-issuer"),
-      client: v("#so-client"),
-      secret: v("#so-secret"),
-      name: v("#so-name"),
-    });
     const fresh = SO.provider === "none";
     // Everything is checked first; then, if a new issuer unlinks people, it's asked, and agreeing checks and saves.
     const check = (agreed) => {
-      const draft = (SO.draft = typed());
+      const draft = (SO.draft = {
+        address: v("#so-address"),
+        issuer: v("#so-issuer"),
+        client: v("#so-client"),
+        secret: v("#so-secret"),
+        name: v("#so-name"),
+      });
       btn.setAttribute("aria-disabled", "true");
       btn.innerHTML = `${svg("busy", "spin")}Checking…`;
       setTimeout(() => save(draft, agreed), 900);

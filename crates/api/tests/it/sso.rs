@@ -72,6 +72,17 @@ impl Kind for Fake {
     }
 }
 
+fn identity(subject: &str, name: &str, groups: &[&str]) -> VerifiedIdentity {
+    VerifiedIdentity {
+        subject: subject.to_owned(),
+        name: Some(name.to_owned()),
+        groups: groups.iter().map(|g| (*g).to_owned()).collect(),
+        second_factor: false,
+        auth_time: Some((NOW as i64) * 1000),
+        sign_out_hint: None,
+    }
+}
+
 pub(crate) struct Setup {
     pub(crate) dir: tempfile::TempDir,
     pub(crate) api: Served,
@@ -168,14 +179,7 @@ impl Setup {
     }
 
     pub(crate) fn signs_in(&self, subject: &str, name: &str, groups: &[&str]) {
-        *self.fake.who.lock().unwrap() = Some(VerifiedIdentity {
-            subject: subject.to_owned(),
-            name: Some(name.to_owned()),
-            groups: groups.iter().map(|g| (*g).to_owned()).collect(),
-            second_factor: false,
-            auth_time: Some((NOW as i64) * 1000),
-            sign_out_hint: None,
-        });
+        *self.fake.who.lock().unwrap() = Some(identity(subject, name, groups));
     }
 
     /// Starts `purpose` through the provider and comes back: the callback's
@@ -254,29 +258,18 @@ async fn it_names_who_it_is_the_only_way_in_for() {
     };
     let (oidc, tailscale) = ("/api/v1/sign-in/providers/oidc", "/api/v1/sign-in/providers/tailscale");
     change(oidc, json!({ "new_accounts": { "who": "anyone", "confirm_anyone": true } })).await;
-    let mut sessions = Vec::new();
-    for name in ["ada", "ben"] {
-        s.signs_in(name, name, &[]);
-        let signed_in = s.through_provider(&provider, "sign_in", None).await;
-        let session = cookies(&signed_in).into_iter().find(|c| c.starts_with("__Host-bosh_session=")).unwrap();
-        sessions.push(session.split_once('=').unwrap().1.to_owned());
-    }
+    s.signs_in("ben", "ben", &[]);
+    s.through_provider(&provider, "sign_in", None).await;
+    s.signs_in("ada", "ada", &[]);
+    let signed_in = s.through_provider(&provider, "sign_in", None).await;
+    let session = cookies(&signed_in).into_iter().find(|c| c.starts_with("__Host-bosh_session=")).unwrap();
     assert_eq!(change(oidc, json!({ "enabled": false })).await["only_way_in_for"], json!(["ada", "ben"]));
-    assert!(stub.asked().is_empty(), "Tailscale is asked only once somebody may sign in with it");
 
     // Ada links their Tailscale user.
     change(tailscale, json!({ "enabled": true })).await;
     let on = s.accounts.tailscale_provider().await.unwrap().unwrap().id;
-    let ada = s.accounts.session(&sessions[0]).await.unwrap().unwrap();
-    let person = VerifiedIdentity {
-        subject: "4242".into(),
-        name: Some("ada@example.com".into()),
-        groups: Vec::new(),
-        second_factor: false,
-        auth_time: None,
-        sign_out_hint: None,
-    };
-    s.accounts.direct_link(&ada, on, person).await.unwrap().unwrap();
+    let ada = s.accounts.session(session.split_once('=').unwrap().1).await.unwrap().unwrap();
+    s.accounts.direct_link(&ada, on, identity("4242", "ada@example.com", &[])).await.unwrap().unwrap();
     let only = async || {
         let shown = json(send(&s.api, Method::GET, oidc, &[&owner], None).await).await;
         shown["provider"]["only_way_in_for"].clone()

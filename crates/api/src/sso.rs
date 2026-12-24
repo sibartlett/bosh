@@ -964,9 +964,12 @@ impl ProviderSettingsView {
     }
 }
 
-/// Who the provider of `kind` is the only way in for, now.
+/// Who the provider of `kind` is the only way in for, now. Tailscale is
+/// asked whether it signs people in only when that makes a difference.
 async fn only_way_in_for(state: &AppState, kind: &str) -> Result<OnlyWayInFor, accounts::AccountsError> {
-    state.accounts.only_way_in_for(kind, crate::tailscale::signs_people_in(state).await?).await
+    let with = state.accounts.only_way_in_for(kind, true).await?;
+    let without = state.accounts.only_way_in_for(kind, false).await?;
+    Ok(if with == without || crate::tailscale::signs_people_in(state).await? { with } else { without })
 }
 
 /// The provider as a change or a check left it.

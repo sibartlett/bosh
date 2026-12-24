@@ -337,14 +337,24 @@ async fn running_status(state: &AppState) -> Option<Status> {
     }
 }
 
-/// Whether Tailscale signs people in now: it's on, and `tailscaled` is
-/// signed in to the tailnet it was turned on for. Not asked while it's off
-/// or nobody is linked.
+/// `tailscaled`'s status, while people sign in with it: signed in to the
+/// tailnet it was turned on for. On another, its users' ids are others':
+/// nobody signs in until the owner turns it on again there.
+async fn status_for_signing_in(state: &AppState, provider: &DirectProvider) -> Option<Status> {
+    let status = running_status(state).await?;
+    if another_tailnet(provider.tailnet.as_deref(), status.tailnet.as_deref()) {
+        tracing::warn!("Tailscale is on another tailnet than sign-in was turned on for, so nobody signs in with it");
+        return None;
+    }
+    Some(status)
+}
+
+/// Whether Tailscale signs people in now.
 pub(crate) async fn signs_people_in(state: &AppState) -> Result<bool, accounts::AccountsError> {
-    let provider = state.accounts.tailscale_provider().await?;
-    let Some(provider) = provider.filter(|p| p.enabled && p.linked > 0) else { return Ok(false) };
-    let status = running_status(state).await;
-    Ok(status.is_some_and(|status| !another_tailnet(provider.tailnet.as_deref(), status.tailnet.as_deref())))
+    Ok(match state.accounts.tailscale_provider().await? {
+        Some(provider) if provider.enabled => status_for_signing_in(state, &provider).await.is_some(),
+        _ => false,
+    })
 }
 
 async fn read(state: &AppState, connection: &Connection, headers: &HeaderMap) -> Result<Reading, Box<Response>> {
@@ -362,13 +372,7 @@ async fn read(state: &AppState, connection: &Connection, headers: &HeaderMap) ->
             return Ok(Reading::Away(provider));
         }
     };
-    let Some(status) = running_status(state).await else { return Ok(Reading::Off) };
-    // On another tailnet than it was turned on for, its users' ids are
-    // others': nobody signs in until the owner turns it on again there.
-    if another_tailnet(provider.tailnet.as_deref(), status.tailnet.as_deref()) {
-        tracing::warn!("Tailscale is on another tailnet than sign-in was turned on for, so nobody signs in with it");
-        return Ok(Reading::Off);
-    }
+    let Some(status) = status_for_signing_in(state, &provider).await else { return Ok(Reading::Off) };
     if let Err(why) = at_this_server(connection, &host, &status) {
         tracing::debug!("not asking Tailscale about a request: {}", why.why());
         return Ok(Reading::Away(provider));

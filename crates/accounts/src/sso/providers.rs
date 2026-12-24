@@ -293,8 +293,8 @@ impl Accounts {
 
     /// Who the provider of `kind` is the only way in for: for
     /// administrators, whom the caller has checked. A Tailscale link counts
-    /// as another way in only while Tailscale signs people in
-    /// (`tailscale`), which the API asks it.
+    /// as another way in only when Tailscale signs people in now
+    /// (`tailscale`), which the API can ask it.
     pub async fn only_way_in_for(&self, kind: &str, tailscale: bool) -> Result<OnlyWayInFor, AccountsError> {
         let rows = sqlx::query!(
             r#"SELECT a.name AS "name!", a.disabled AS "disabled!: bool", MAX(p.in_use) AS "used!: bool"
@@ -303,9 +303,8 @@ impl Accounts {
                JOIN sign_in_providers p ON p.id = l.provider_id AND p.kind = ?1
                WHERE a.password_hash IS NULL
                  AND NOT EXISTS (SELECT 1 FROM working_passkeys k WHERE k.account_id = a.id)
-                 AND NOT EXISTS (SELECT 1 FROM sign_in_links ol JOIN sign_in_providers o ON o.id = ol.provider_id
-                                 WHERE ol.account_id = a.id AND o.kind <> ?1 AND o.in_use = 1 AND o.enabled = 1
-                                   AND (o.kind <> ?2 OR ?3))
+                 AND NOT EXISTS (SELECT 1 FROM sign_in_links ol JOIN sign_in_providers_on o ON o.id = ol.provider_id
+                                 WHERE ol.account_id = a.id AND o.kind <> ?1 AND (o.kind <> ?2 OR ?3))
                GROUP BY a.id ORDER BY a.name"#,
             kind,
             TAILSCALE,
