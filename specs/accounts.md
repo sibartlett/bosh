@@ -389,7 +389,17 @@ so every rule that reads it compares ages.
 
 - **Three ways to set it**:
   - **A rating** in a country's system ("12A" in the UK, "PG-13" in the
-    US), shown in that system's names; the server's country by default;
+    US), shown in that system's names; the server's country by default.
+    Choosing another country's ratings, wherever a limit is set (a
+    profile's, an invitation's, that of the accounts a sign-in provider
+    makes), gives the highest there within the age in force, so it never
+    loosens the limit: G in the US becomes U in the UK. Going back to a
+    country, while the choice is open and no other rating is picked, gives
+    the rating it had there, within the main profile's limit. Where a
+    country's youngest is past the age (Portugal's M/3, for a limit of 0 to
+    2), none is chosen ("Choose…") and the age stays in force until one is
+    picked (an invitation or a provider's accounts are given it as an age);
+    so too when a limit set another way becomes a rating;
   - **A plain age** ("12"), for anyone who doesn't think in ratings; a
     limit no rating of the chosen system has (8 in the US) shows as an
     age;

@@ -443,7 +443,7 @@
                 .map((c) => `<option${c === d.country ? " selected" : ""}>${c}</option>`)
                 .join(
                   "",
-                )}</select>${svg("down", "chev")}</div></div><div class="field grow"><label for="inv-rating">Up to</label><div class="control"><select id="inv-rating">${H.systems[d.country].ratings.map(([r, , m]) => `<option value="${r}"${r === d.rating ? " selected" : ""}>${r}: ${m}</option>`).join("")}</select>${svg("down", "chev")}</div></div></div>`
+                )}</select>${svg("down", "chev")}</div></div><div class="field grow"><label for="inv-rating">Up to</label><div class="control"><select id="inv-rating">${d.rating ? "" : `<option value="">Choose…</option>`}${H.systems[d.country].ratings.map(([r, , m]) => `<option value="${r}"${r === d.rating ? " selected" : ""}>${r}: ${m}</option>`).join("")}</select>${svg("down", "chev")}</div>${d.rating ? "" : `<p class="hint">Up to age ${d.held}</p>`}</div></div>`
             : ""
         }
         ${d.ageHow === "age" ? `<div class="field num"><label for="inv-agen">Age</label><div class="stepper"><button type="button" data-inv-age="-1" aria-label="Younger">${svg("minus")}</button><input id="inv-agen" type="number" inputmode="numeric" min="0" max="21" value="${d.age}"><button type="button" data-inv-age="1" aria-label="Older">${svg("plus")}</button></div></div>` : ""}
@@ -627,12 +627,17 @@
         d.libs = t.checked ? [...new Set([...d.libs, t.dataset.invLib])] : d.libs.filter((x) => x !== t.dataset.invLib);
         d.libraries = d.libs;
       }
-      if (t.name === "inv-age") d.ageHow = t.value;
-      if (t.id === "inv-country") {
-        d.country = t.value;
-        d.rating = H.systems[t.value].ratings[2][0];
+      if (t.name === "inv-age") {
+        // Set another way, it holds to the same age.
+        if (d.ageHow === "rating") d.age = H.ratingAge(d) ?? d.held;
+        if (d.ageHow === "age" && H.ratingAge(d) !== d.age) {
+          H.toRating(d, H.ratingAt(d.age, d.country));
+          d.held = d.age;
+        }
+        d.ageHow = t.value;
       }
-      if (t.id === "inv-rating") d.rating = t.value;
+      if (t.id === "inv-country") H.toCountry(d, t.value);
+      if (t.id === "inv-rating") H.toRating(d, t.value);
       if (t.id === "inv-agen") d.age = Math.max(0, Math.min(21, Number(t.value) || 0));
       if (t.id === "inv-home") d.home = t.checked;
       if (t.id === "inv-exp") d.expires = t.value;
@@ -661,8 +666,8 @@
     const age =
       d.role === "admin" || d.ageHow === "none"
         ? { how: "none" }
-        : d.ageHow === "age"
-          ? { how: "age", age: d.age }
+        : d.ageHow === "age" || !d.rating
+          ? { how: "age", age: d.ageHow === "age" ? d.age : d.held }
           : { how: "rating", country: d.country, rating: d.rating };
     U.made = {
       recipient,

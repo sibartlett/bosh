@@ -367,6 +367,7 @@ fn whose_limits_they_are_is_said_as_the_name_ends() {
         let v = check(&checked(Some(age), &[], &[(1, "Movies")]), name, &limits, None, NOW);
         v.reasons.last().unwrap().text.to_string()
     };
+    assert_eq!(own(0, "Kids"), "It's rated 0, for all ages, within Kids' 9.");
     assert_eq!(own(8, "Kids"), "It's rated 8, for 8 and over, within Kids' 9.");
     assert_eq!(own(12, "Kids"), "It's rated 12, for 12 and over, above Kids' 9.");
     assert_eq!(own(12, "Robin"), "It's rated 12, for 12 and over, above Robin's 9.");

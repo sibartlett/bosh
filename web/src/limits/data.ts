@@ -5,6 +5,7 @@
 // profile ever reach these: a child's profile never reads labels, limits
 // or a birthday.
 import { useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
 import { limits } from "../../../crates/i18n/locales/en.json";
 import { api, call } from "../api";
 import { date } from "../format";
@@ -82,6 +83,11 @@ export function birthdayAge(month: number, year: number, now: Month): number | n
   return age < AGE_AT_MOST ? age : null;
 }
 
+/** This month's birthday for an age, as a birthday limit starts: 20 at most, as one of 21 is no limit. */
+export function birthdayFor(age: number, now: Month): Month {
+  return { month: now.month, year: now.year - Math.min(age, AGE_AT_MOST - 1) };
+}
+
 /** The age a limit holds a profile to, or null for none. A rating the table doesn't know holds to all ages, as the server reads it. */
 export function ageOf(age: AgeLimit | null | undefined, systems: readonly RatingSystem[], now: Month): number | null {
   if (!age) return null;
@@ -117,9 +123,50 @@ export function ratingWithin(system: RatingSystem | undefined, age: number): str
   return (at.find((r) => namesAge(r.rating, oldest)) ?? at[0])?.rating ?? null;
 }
 
-/** The rating to pick for an age, where one must be: the one within it (`ratingWithin`), else the system's youngest. */
-export function ratingFor(system: RatingSystem | undefined, age: number): string | null {
-  return ratingWithin(system, age) ?? system?.ratings[0]?.rating ?? null;
+/** A rating in a country's system, as a limit names it; none of them ("") while nothing is chosen. */
+export type RatingPicked = { country: string; rating: string };
+
+/**
+ * A limit set by a rating, or by another way at the age `age`, in `country`:
+ * the rating within that age, none ("") where the country's youngest is past
+ * it. The age then stays in force until a rating is picked.
+ */
+export function ratedAt(systems: readonly RatingSystem[], country: string, age: number): RatingPicked {
+  const system = systems.find((s) => s.country === country);
+  return { country, rating: ratingWithin(system, age) ?? "" };
+}
+
+/**
+ * Changes a limit's rating or its country, wherever they're chosen. Another
+ * country gives the rating within the age in force, so it never loosens the
+ * limit; one the limit was in since a rating was last picked gives the
+ * rating it had there. Neither is past `most`.
+ */
+export function useRatingChange(
+  systems: readonly RatingSystem[],
+  shown: RatingPicked,
+  age: number,
+  most: number = AGE_AT_MOST,
+) {
+  const had = useRef<{ last: RatingPicked; ratings: Map<string, string> } | null>(null);
+  return {
+    toCountry: (country: string): RatingPicked => {
+      const last = had.current?.last;
+      // Changed some other way meanwhile (a save refused): what it had is over.
+      const same = last?.country === shown.country && last.rating === shown.rating;
+      const ratings = new Map(same ? had.current?.ratings : []).set(shown.country, shown.rating);
+      const was = ratings.get(country) ?? "";
+      const wasAge = ratingAge(systems, country, was);
+      const next =
+        wasAge !== null && wasAge <= most ? { country, rating: was } : ratedAt(systems, country, Math.min(age, most));
+      had.current = { last: next, ratings };
+      return next;
+    },
+    toRating: (rating: string): RatingPicked => {
+      had.current = null;
+      return { country: shown.country, rating };
+    },
+  };
 }
 
 /** Whether a rating's name carries `age` as a number of its own ("12A", "FSK 16"; not "R"). */

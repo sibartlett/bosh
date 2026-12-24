@@ -66,6 +66,11 @@
         ["FSK 18", 18, "Adults only"],
       ],
     },
+    // Its youngest is past a limit of 0 to 2: none is chosen then.
+    Portugal: {
+      short: "Portugal",
+      ratings: [3, 4, 6, 12, 14, 16, 18].map((age) => [`M/${age}`, age, `${age} and over`]),
+    },
   };
   const serverCountry = "United Kingdom";
   const months = [
@@ -465,12 +470,13 @@
   }
   const mainOf = (account) => profiles[account.profiles[0]];
 
+  const ratingAge = ({ country, rating }) => systems[country].ratings.find((r) => r[0] === rating)?.[1];
   // The age a limit holds a profile to: always an age underneath.
   function ageOf(l) {
     const a = l.age;
     if (!a || a.how === "none") return null;
     if (a.how === "age") return a.age;
-    if (a.how === "rating") return systems[a.country].ratings.find((r) => r[0] === a.rating)?.[1] ?? 0;
+    if (a.how === "rating") return ratingAge(a) ?? a.held ?? 0;
     // A birthday: the profile's age, going up on the first of its month, ending at 21.
     const age = today.y - a.year - (today.m < a.month ? 1 : 0);
     return Math.min(21, Math.max(0, age));
@@ -488,7 +494,26 @@
   function ratingAt(age, country = serverCountry) {
     const under = systems[country].ratings.filter((r) => r[1] <= age);
     const at = under.filter((r) => r[1] === under.at(-1)[1]);
-    return (at.find((r) => namesAge(r[0], r[1])) ?? at[0])[0];
+    return (at.find((r) => namesAge(r[0], r[1])) ?? at[0])?.[0] ?? "";
+  }
+  // Moves a rating limit (or an invitation's draft) to another country's
+  // ratings: the one within its age, or the one it had there since a rating
+  // was last picked. None ("") where the country's youngest is past the age,
+  // which stays (`held`) until one is picked.
+  const had = new WeakMap();
+  function toCountry(limit, country, most = 21) {
+    const ratings = had.get(limit) ?? {};
+    ratings[limit.country] = limit.rating;
+    had.set(limit, ratings);
+    const age = ratingAge(limit) ?? limit.held ?? 0;
+    limit.country = country;
+    limit.rating = ratings[country];
+    if (!(ratingAge(limit) <= most)) limit.rating = ratingAt(Math.min(age, most), country);
+    limit.held = age;
+  }
+  function toRating(limit, rating) {
+    had.delete(limit);
+    limit.rating = rating;
   }
   // It in words, to say an age plainly: "PG in the UK".
   function ratingFor(age, country = serverCountry) {
@@ -501,7 +526,7 @@
   // name, not the same number ("age 9 and under (PG in the UK)").
   const namesAge = (rating, age) => new RegExp(`(^|\\D)${age}(\\D|$)`).test(rating);
   function ageLine(l, name, age) {
-    if (l.age.how === "rating") {
+    if (l.age.how === "rating" && l.age.rating) {
       const r = l.age.rating;
       // A rating the table no longer knows: no age to say.
       if (!systems[l.age.country]?.ratings.some(([x]) => x === r))
@@ -648,7 +673,7 @@
         sees: true,
         why: [
           ...why,
-          ["for", `It's rated ${r} (${ra ? `${ra} and over` : "all ages"}), within ${possessive(name)} ${age}.`],
+          ["for", `It's rated ${r}, for ${ra ? `${ra} and over` : "all ages"}, within ${possessive(name)} ${age}.`],
         ],
       };
     if (shown.length)
@@ -661,7 +686,7 @@
       };
     return {
       sees: false,
-      why: [...why, ["against", `It's rated ${r} (${ra} and over), above ${possessive(name)} ${age}.`]],
+      why: [...why, ["against", `It's rated ${r}, for ${ra} and over, above ${possessive(name)} ${age}.`]],
     };
   }
 
@@ -848,7 +873,7 @@
     const l = effective(id),
       age = ageOf(l);
     const libs = l.libraries === "all" ? "Every library" : l.libraries.map(libName).join(", ") || "No library";
-    return `${libs} · ${age === null ? "Any rating" : `Up to ${l.age.how === "rating" ? l.age.rating : age}${l.age.how === "birthday" ? ", growing" : ""}`}${l.hide.length ? ` · ${l.hide.length} ${l.hide.length === 1 ? "label" : "labels"} hidden` : ""}`;
+    return `${libs} · ${age === null ? "Any rating" : `Up to ${l.age.how === "rating" && l.age.rating ? l.age.rating : age}${l.age.how === "birthday" ? ", growing" : ""}`}${l.hide.length ? ` · ${l.hide.length} ${l.hide.length === 1 ? "label" : "labels"} hidden` : ""}`;
   }
   const summaryIcons = {
     library: "film",
@@ -955,7 +980,7 @@
     const ageNote =
       age === null
         ? ""
-        : `<p class="age-held" id="age-held"><span class="age-num">${age}</span><span><strong>${name} is held to age ${age}</strong>${how === "birthday" ? `. ${birthdayNext(l)}` : how === "age" ? `: about ${ratingFor(age)}.` : `: works rated ${l.age.rating} and under.`}</span></p>`;
+        : `<p class="age-held" id="age-held"><span class="age-num">${age}</span><span><strong>${name} is held to age ${age}</strong>${how === "birthday" ? `. ${birthdayNext(l)}` : how === "age" ? `: about ${ratingFor(age)}.` : l.age.rating ? `: works rated ${l.age.rating} and under.` : "."}</span></p>`;
     if (tab === "profile") return "";
     const ceiling = T
       ? `<div class="notice ceiling" role="note">${svg("lock")}<p><strong>${esc(possessive(owner.name))} own limits are as far as ${name} can go.</strong> ${A.namesIn(esc(summaryOfTop(T, owner.name)), T.hide)} Choices past them are grayed out.</p></div>`
@@ -1000,7 +1025,7 @@
                 .map((c) => `<option${c === l.age.country ? " selected" : ""}>${c}</option>`)
                 .join(
                   "",
-                )}</select>${svg("down", "chev")}</div></div><div class="field grow"><label for="lim-rating">Up to</label><div class="control"><select id="lim-rating">${ratingOpts(l.age.country)}</select>${svg("down", "chev")}</div></div></div>`
+                )}</select>${svg("down", "chev")}</div></div><div class="field grow"><label for="lim-rating">Up to</label><div class="control"><select id="lim-rating">${l.age.rating ? "" : `<option value="">Choose…</option>`}${ratingOpts(l.age.country)}</select>${svg("down", "chev")}</div></div></div>`
             : ""
         }
         ${how === "age" ? `<div class="field num"><label for="lim-age">Age</label><div class="stepper"><button type="button" data-lim-age="-1" aria-label="Younger">${svg("minus")}</button><input id="lim-age" type="number" inputmode="numeric" min="0" max="${T && topAge !== null ? topAge : 21}" value="${l.age.age}"><button type="button" data-lim-age="1" aria-label="Older"${T && topAge !== null && l.age.age >= topAge ? ' aria-disabled="true"' : ""}>${svg("plus")}</button></div></div>` : ""}
@@ -1327,7 +1352,7 @@
   function summaryOfTop(T, name) {
     const parts = [T.libraries === "all" ? "every library" : T.libraries.map(libName).join(" and ")];
     const age = ageOf(T);
-    if (age !== null) parts.push(`rated up to ${T.age.how === "rating" ? T.age.rating : age}`);
+    if (age !== null) parts.push(`rated up to ${T.age.how === "rating" && T.age.rating ? T.age.rating : age}`);
     if (T.hide.length) parts.push(`nothing labeled ${T.hide.join(" or ")}`);
     return `${name}: ${parts.join(", ")}.`;
   }
@@ -1446,19 +1471,18 @@
                   how: "rating",
                   country: serverCountry,
                   rating: ratingAt(base),
+                  held: base,
                 }
               : { how: "birthday", month: 3, year: today.y - base };
       return redraw("age", `[name=lim-how][value=${t.value}]`);
     }
     if (t.id === "lim-country") {
-      const T = ceilingOf(current),
-        held = Math.min(ageOf(l) ?? 12, T && ageOf(T) !== null ? ageOf(T) : 21);
-      l.age.country = t.value;
-      l.age.rating = ratingAt(held, t.value);
+      const T = ceilingOf(current);
+      toCountry(l.age, t.value, (T && ageOf(T)) ?? 21);
       return redraw("age", "#lim-country");
     }
     if (t.id === "lim-rating") {
-      l.age.rating = t.value;
+      toRating(l.age, t.value);
       return redraw("age", "#lim-rating");
     }
     if (t.id === "lim-month") {
@@ -1764,7 +1788,11 @@
     labels,
     systems,
     ageOf,
+    ratingAge,
+    ratingAt,
     ratingFor,
+    toCountry,
+    toRating,
     summary,
     libName,
     limits,

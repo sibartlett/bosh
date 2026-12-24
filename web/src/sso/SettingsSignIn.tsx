@@ -9,7 +9,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
 import { andList, when } from "../format";
-import { ratingFor, ratingsQuery, startingCountry, useServerCountry, type RatingSystem } from "../limits/data";
+import { ratingAge, ratingsQuery, startingCountry, useServerCountry, type RatingSystem } from "../limits/data";
 import { asError, callWithReason, fieldError, reasonOf, Section, useEdited, useSay } from "../settings/common";
 import { Choice } from "../limits/parts";
 import { SetByEnvironment } from "../settings/setBy";
@@ -537,21 +537,15 @@ type LimitsDraft = AgeDraft & { every: boolean; libraries: string[]; home: boole
 
 function draftOf(starting: Starting, systems: RatingSystem[], country: string, libraries: Library[]): LimitsDraft {
   const age = starting.age_limit;
-  const years = age?.kind === "age" ? age.age : 12;
-  const at = age?.kind === "rating" ? age.country : country;
   return {
     every: starting.libraries == null,
     libraries: starting.libraries ?? libraries.map((l) => l.id),
     how: age?.kind === "rating" ? "rating" : age?.kind === "age" ? "age" : "none",
-    country: at,
-    rating:
-      age?.kind === "rating"
-        ? age.rating
-        : (ratingFor(
-            systems.find((s) => s.country === at),
-            years,
-          ) ?? ""),
-    age: years,
+    country: age?.kind === "rating" ? age.country : country,
+    rating: age?.kind === "rating" ? age.rating : "",
+    // A rating Bosh no longer knows holds to all ages.
+    age:
+      age?.kind === "rating" ? (ratingAge(systems, age.country, age.rating) ?? 0) : age?.kind === "age" ? age.age : 12,
     month: 1,
     year: 2000,
     home: Boolean(starting.home),
@@ -799,8 +793,6 @@ function LimitsForm(props: {
       return;
     }
     setProblem(undefined);
-    // A rating's country chosen before its rating: saved once one is.
-    if (whole.how === "rating" && !whole.rating) return;
     props.send({ starting: startingOf(whole) }, () => say(t("signIn.new.startSaved")));
   };
   return (

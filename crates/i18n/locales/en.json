@@ -862,6 +862,7 @@
       "unratedLabelled": "It isn't rated, but it's labeled {{label}}, which {{name}} always sees.",
       "unratedHidden": "It isn't rated, and {{name}} doesn't see unrated works.",
       "withinAge": "It's rated {{rating}}, for {{age}} and over, within {{name, possessive}} {{limit}}.",
+      "withinAllAges": "It's rated {{rating}}, for all ages, within {{name, possessive}} {{limit}}.",
       "aboveAgeLabelled": "It's rated {{rating}}, above {{limit}}, but it's labeled {{label}}, which {{name}} always sees.",
       "aboveAge": "It's rated {{rating}}, for {{age}} and over, above {{name, possessive}} {{limit}}.",
       "mainFirst": "{{main, possessive}} own limits come first. {{why}}"
