@@ -8,7 +8,13 @@ import { expect, test } from "vitest";
 import { palettes } from "./shell/look";
 import { declarations } from "./sourceChecks";
 
-const read = (file: string) => readFileSync(fileURLToPath(import.meta.url).replace(/tokens\.test\.ts$/, file), "utf8");
+const folder = fileURLToPath(import.meta.url).replace(/tokens\.test\.ts$/, "");
+const read = (file: string) => readFileSync(folder + file, "utf8");
+/** Every source file whose name `like` matches, tests left out. */
+const sources = (like: RegExp) =>
+  readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .filter((file) => like.test(file) && !/\.test\./.test(file))
+    .map((file) => ({ file, text: read(file) }));
 const tokens = read("tokens.css");
 
 test("a script's taller lines are a layered default, not over every layer (#227)", () => {
@@ -121,10 +127,7 @@ test("the scrollbars' color is at 3:1 or more on what they sit on, in every them
 });
 
 test("scrollbars take their color from the root, or on the player's panels, from one rule", () => {
-  const src = fileURLToPath(import.meta.url).replace(/tokens\.test\.ts$/, "");
-  const set = readdirSync(src, { recursive: true, encoding: "utf8" })
-    .filter((file) => /\.(css|tsx?)$/.test(file) && !/\.test\./.test(file))
-    .flatMap((file) => readFileSync(src + file, "utf8").match(/scrollbar-?color\b["']?\s*:[^;\]}]*/gi) ?? []);
+  const set = sources(/\.(css|tsx?)$/).flatMap(({ text }) => text.match(/scrollbar-?color\b["']?\s*:[^;\]}]*/gi) ?? []);
   expect(set.sort()).toEqual([
     "scrollbar-color: var(--color-scrollbar) transparent",
     "scrollbar-color: var(--color-scrollbar-on-night) transparent",
@@ -132,36 +135,28 @@ test("scrollbars take their color from the root, or on the player's panels, from
 });
 
 test("no focus ring is thinner than the one ring, 3px", () => {
-  const folder = fileURLToPath(import.meta.url).replace(/tokens\.test\.ts$/, "");
-  const rings = readdirSync(folder, { recursive: true, encoding: "utf8" })
-    .filter((file) => file.endsWith(".css"))
-    .flatMap((file) => {
-      const all = declarations(readFileSync(folder + file, "utf8"));
-      return all
-        .filter((d) => d.property === "outline" && d.value.includes("--color-focus"))
-        .map(({ value, within }) => {
-          const rule = within.at(-1);
-          // The guide's cells keep the width in a property of the same rule.
-          const named = /^var\((--[\w-]+)\)/.exec(value)?.[1];
-          const width = all.find((d) => d.property === named && d.within.at(-1) === rule)?.value ?? value;
-          return { at: `${file}: ${rule}`, width: parseFloat(width) };
-        });
-    });
+  const rings = sources(/\.css$/).flatMap(({ file, text }) => {
+    const all = declarations(text);
+    return all
+      .filter((d) => d.property === "outline" && d.value.includes("--color-focus"))
+      .map(({ value, within }) => {
+        const rule = within.at(-1);
+        // The guide's cells keep the width in a property of the same rule.
+        const named = /^var\((--[\w-]+)\)/.exec(value)?.[1];
+        const width = all.find((d) => d.property === named && d.within.at(-1) === rule)?.value ?? value;
+        return { at: `${file}: ${rule}`, width: parseFloat(width) };
+      });
+  });
   expect(rings.length).toBeGreaterThan(0);
   expect(rings.filter((ring) => !(ring.width >= 3))).toEqual([]);
 });
 
 test("a button's color comes from its kind: a caller's own loses to it by the stylesheet's order", () => {
-  const folder = fileURLToPath(import.meta.url).replace(/tokens\.test\.ts$/, "");
-  const reddened = readdirSync(folder, { recursive: true, encoding: "utf8" })
-    .filter((file) => file.endsWith(".tsx") && !file.endsWith(".test.tsx"))
-    .flatMap((file) =>
-      [
-        ...readFileSync(folder + file, "utf8").matchAll(
-          /kind="quiet"\s+className="[^"]*\btext-danger|buttonClass\("quiet", "[^"]*\btext-danger/g,
-        ),
-      ].map((found) => `${file}: ${found[0]}`),
-    );
+  const reddened = sources(/\.tsx$/).flatMap(({ file, text }) =>
+    [...text.matchAll(/kind="quiet"\s+className="[^"]*\btext-danger|buttonClass\("quiet", "[^"]*\btext-danger/g)].map(
+      (found) => `${file}: ${found[0]}`,
+    ),
+  );
   // `quiet-danger` is the red one.
   expect(reddened).toEqual([]);
 });

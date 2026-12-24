@@ -1380,12 +1380,6 @@ html.tv .adm-dialog.wide {
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
 }
-/* Empty, it takes no row in the actions, nor the gap before one; it
-   stays in the page, as a live region must, to be heard when it speaks. */
-.work-note:empty {
-  position: absolute;
-  margin: 0;
-}
 .work-note .link-button {
   padding: 6px 2px;
   margin-left: 4px;

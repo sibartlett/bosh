@@ -34,6 +34,8 @@ export function LockedLine({ children }: { children: ReactNode }) {
 
 /** A link among words: underlined, so it doesn't go by its color alone. */
 export const TEXT_LINK = "font-semibold text-primary-strong underline underline-offset-3";
+/** One in a note, 44px to a finger. */
+export const NOTE_LINK = `tap-line ${TEXT_LINK}`;
 
 /** The failure as an `Error`, for the shared `Problem` (the shared components' own). */
 export { asError } from "../ui";

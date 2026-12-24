@@ -3,7 +3,7 @@
 // with what it adds and the title, a checkbox row for each list, ticked
 // where the title is in it already, and a foot saying what a tick did.
 import { useRef, useState, type ReactNode, type RefObject } from "react";
-import { cx, Menu } from "../ui";
+import { cx, Icon, Menu } from "../ui";
 
 /**
  * A picker's ticks: what was ticked here, while the server catches up, one
@@ -81,7 +81,7 @@ export function PickerMenu(props: {
         <bdi>{props.what}</bdi>
       </p>
       {props.children}
-      <p className="pick-said" role="status">
+      <p className="status-line pick-said" role="status">
         {props.said}
       </p>
     </Menu>
@@ -100,9 +100,7 @@ export function PickRow(props: { checked: boolean; onToggle: () => void; art: Re
         </strong>
         <small>{props.line}</small>
       </span>
-      <svg className="pick-tick" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-        <path d="M5 12.5l4.5 4.5L19 7.5" />
-      </svg>
+      <Icon name="check" className="pick-tick" />
     </label>
   );
 }

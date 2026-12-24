@@ -3,6 +3,7 @@ import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { at, events, me, serve, settled, start, type Route } from "./testing";
+import { PHONE } from "./ui";
 import { refreshWatchState } from "./watchState";
 
 // The player isn't tested here.
@@ -486,7 +487,7 @@ test("on a phone, the card after one taken off is brought to the row's start; no
   for (const phone of [true, false]) {
     brought.mockClear();
     vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: phone && query === "(max-width: 680px)",
+      matches: phone && query === PHONE,
       addEventListener: () => {},
       removeEventListener: () => {},
     }));

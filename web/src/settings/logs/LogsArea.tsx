@@ -267,13 +267,16 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
     // Phones: the bottom bar covers the page's foot.
     return el.scrollHeight - el.scrollTop - el.clientHeight < (phone ? 120 : 24);
   }, [phone, scroller]);
+  /** Scrolls the lines to `top` without its counting as the reader's own. */
+  const scrollQuietly = useCallback((el: HTMLElement, top: number) => {
+    ignoreScroll.current = true;
+    el.scrollTop = top;
+    requestAnimationFrame(() => (ignoreScroll.current = false));
+  }, []);
   const toBottom = useCallback(() => {
     const el = scroller();
-    if (!el) return;
-    ignoreScroll.current = true;
-    el.scrollTop = el.scrollHeight;
-    requestAnimationFrame(() => (ignoreScroll.current = false));
-  }, [scroller]);
+    if (el) scrollQuietly(el, el.scrollHeight);
+  }, [scroller, scrollQuietly]);
 
   // Desktop and TV: the lines' area fills the window down to its foot.
   const reading = useRef(false);
@@ -347,14 +350,11 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
       size();
       if (followingRef.current) return toBottom();
       const el = scrollRef.current;
-      if (!el) return;
-      ignoreScroll.current = true;
-      el.scrollTop += grown;
-      requestAnimationFrame(() => (ignoreScroll.current = false));
+      if (el) scrollQuietly(el, el.scrollTop + grown);
     });
     for (const bar of bars) observer.observe(bar);
     return () => observer.disconnect();
-  }, [phone, size, toBottom]);
+  }, [phone, size, toBottom, scrollQuietly]);
 
   const leftLines = (event: FocusEvent<HTMLElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget)) size();
@@ -368,14 +368,12 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
     if (anchor.current) {
       const { height, top } = anchor.current;
       anchor.current = null;
-      ignoreScroll.current = true;
-      el.scrollTop = el.scrollHeight - height + top;
-      requestAnimationFrame(() => (ignoreScroll.current = false));
+      scrollQuietly(el, el.scrollHeight - height + top);
     } else if (followingRef.current || (opening.current && lineCount > 0)) {
       opening.current = false;
       toBottom();
     }
-  }, [lineCount, scroller, toBottom]);
+  }, [lineCount, scroller, toBottom, scrollQuietly]);
 
   const loadEarlier = useCallback(() => {
     if (!page?.earlier || loadingEarlier) return;

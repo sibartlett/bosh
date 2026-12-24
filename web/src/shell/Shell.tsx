@@ -346,8 +346,10 @@ function Sidebar(props: {
   // (Windows), so it's one size whether the sidebar scrolls or not: a long
   // name that wraps only once the column is still can start it (#292, #491).
   useLayoutEffect(() => {
-    if (!collapsed) rail.current?.style.setProperty("--rail-scrollbar", `${scrollbarWidth()}px`);
-  }, [rail, collapsed]);
+    // Neither draws the column that opens.
+    if (collapsed || onPhone || tv) return;
+    rail.current?.style.setProperty("--rail-scrollbar", `${scrollbarWidth()}px`);
+  }, [rail, collapsed, onPhone, tv]);
   return (
     <aside
       ref={rail}

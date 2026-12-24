@@ -16,7 +16,7 @@ import { libraryQuery } from "../folders";
 import type { components } from "../schema";
 import { librariesQuery } from "../shell";
 import { AskFirst, Button, Icon, Problem, Skeleton, Switch } from "../ui";
-import { asError, fieldError, SavedMark, Section, useSay } from "./common";
+import { asError, fieldError, NOTE_LINK, SavedMark, Section, useSay } from "./common";
 
 type Answer = components["schemas"]["BackgroundAnswer"];
 type Hours = components["schemas"]["QuietHoursView"];
@@ -53,7 +53,7 @@ export function PreviewsLine() {
       <Icon name={all ? "check" : "clock"} className="mt-0.5 size-4 shrink-0 text-muted" />
       <span>
         {what}{" "}
-        <Link to="/activity/tasks" className="tap-line font-semibold text-primary-strong underline underline-offset-3">
+        <Link to="/activity/tasks" className={NOTE_LINK}>
           {t("background.line.see")}
         </Link>
       </span>
@@ -82,7 +82,7 @@ export function QuietHoursSection() {
     <Section id="quiet-hours" title={t("background.hours.title")} saved={saved}>
       <p className="text-base text-ink-soft">
         {t("background.hours.line")}{" "}
-        <Link to="/activity/tasks" className="tap-line font-semibold text-primary-strong underline underline-offset-3">
+        <Link to="/activity/tasks" className={NOTE_LINK}>
           {t("background.hours.see")}
         </Link>
       </p>
@@ -294,7 +294,7 @@ export function LibraryBackground({ library }: { library: Detail }) {
       </div>
       <p className="text-base text-ink-soft">
         {t("background.library.line", { name: library.name })}{" "}
-        <Link to="/activity/tasks" className="tap-line font-semibold text-primary-strong underline underline-offset-3">
+        <Link to="/activity/tasks" className={NOTE_LINK}>
           {t("background.library.see")}
         </Link>
       </p>

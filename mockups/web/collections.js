@@ -1941,13 +1941,12 @@
     const to = location.hash,
       y = scrollY;
     history.pushState(null, "", draft.key);
-    const [r, id] = draft.key.slice(1).split("/");
-    const was = r === "collection" ? byId(id) : playlists.find((p) => p.id === id);
+    const { item, what } = draft;
     setTimeout(() => {
       scrollTo(0, y);
       A.askFirst({
         title: "Leave without saving?",
-        body: `<p>${was ? `Your changes to ${esc(was.name)} aren’t saved.` : `The new ${r === "collection" ? "collection" : "playlist"} isn’t made yet.`}</p>`,
+        body: `<p>${item ? `Your changes to ${esc(item.name)} aren’t saved.` : `The new ${what} isn’t made yet.`}</p>`,
         confirm: "Leave without saving",
         onConfirm: () => {
           draft = null;
@@ -1973,6 +1972,8 @@
     if (!draft || draft.key !== location.hash) {
       draft = {
         key: location.hash,
+        what,
+        item,
         name: item?.name || "",
         summary: item?.summary || "",
         smart: wantRule || item?.kind === "smart" || false,

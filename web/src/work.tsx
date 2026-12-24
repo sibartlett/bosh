@@ -348,7 +348,9 @@ export function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolea
           <Trans
             t={t}
             i18nKey="unmatched.chooseHere"
-            components={{ page: <Link className="tap-line underline underline-offset-2" to="/settings/libraries/match" /> }}
+            components={{
+              page: <Link className="tap-line underline underline-offset-2" to="/settings/libraries/match" />,
+            }}
           />
         </p>
       </Notice>

@@ -272,22 +272,16 @@ function Row({ account, seen, onAdd }: { account: Account; seen: boolean; onAdd?
     <span key="sign" className="font-mono">
       {account.name}
     </span>,
-    others.length > 0 ? (
-      <span key="n" className="whitespace-nowrap">
-        {t("row.profiles", { count: account.profiles.length })}
-      </span>
-    ) : null,
+    others.length > 0 ? <span key="n">{t("row.profiles", { count: account.profiles.length })}</span> : null,
     account.home && !account.disabled ? <HomeNetwork key="home" /> : null,
     account.disabled ? (
-      <span key="seen" className="whitespace-nowrap">
-        {t("row.disabledSince", { when: when(account.disabled) })}
-      </span>
+      <span key="seen">{t("row.disabledSince", { when: when(account.disabled) })}</span>
     ) : seen && account.watching ? (
-      <span key="seen" className="font-medium whitespace-nowrap text-primary-strong">
+      <span key="seen" className="font-medium text-primary-strong">
         {t("row.watching")}
       </span>
     ) : seen ? (
-      <span key="seen" className="whitespace-nowrap">
+      <span key="seen">
         {account.last_seen ? t("row.seen", { when: when(account.last_seen) }) : t("row.neverSeen")}
       </span>
     ) : null,
@@ -340,7 +334,7 @@ function Row({ account, seen, onAdd }: { account: Account; seen: boolean; onAdd?
             {facts.map((fact, n) => (
               <Fragment key={n}>
                 {n > 0 && <span aria-hidden="true">{"\u00a0· "}</span>}
-                {fact}
+                <span className={cx(n > 0 && "whitespace-nowrap")}>{fact}</span>
               </Fragment>
             ))}
           </span>

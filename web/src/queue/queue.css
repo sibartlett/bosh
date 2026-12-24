@@ -231,13 +231,6 @@ button.q-main {
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
 }
-/* Empty, it takes no room; it stays in the page, as a live region must, to
-   be heard when it speaks. */
-.q-note:empty {
-  position: absolute;
-  margin: 0;
-  padding: 0;
-}
 .q-note .q-link {
   min-height: 32px;
   padding: 4px 10px;

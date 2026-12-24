@@ -330,7 +330,8 @@ select hr {
 
 /* All five of a phone's destinations on the narrowest (DESIGN.md#the-shell,
    "Bottom bar"): the labels a step smaller and the items edge to edge, so
-   "Downloads" is whole beside Live TV at 320px. The Libraries sheet, open in
+   "Downloads" is whole beside Live TV at 320px, where they can't grow with
+   Larger text either. The Libraries sheet, open in
    the bar, isn't one of the five. */
 @media (max-width: 374px) {
   .tabbar:has(> :is(a, button):nth-child(5)) {
@@ -342,6 +343,15 @@ select hr {
       letter-spacing: -0.01em;
     }
   }
+}
+
+/* A status line (UndoNote, and others that say what an action did) while it
+   says nothing: no room of its own, whatever its class gives it, but still in
+   the page, as a live region must be to be heard when it speaks. */
+[role="status"].status-line:empty {
+  position: absolute;
+  margin: 0;
+  padding: 0;
 }
 
 /* A link or a button in a line of text, 44px to a finger (DESIGN.md#buttons).

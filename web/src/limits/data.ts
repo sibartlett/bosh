@@ -76,7 +76,7 @@ export type Month = { year: number; month: number };
  * (`same_rating`, crates/catalog/src/ratings.rs): in any case, without
  * spaces, dashes, slashes or dots, or a leading "Rated". "PG-13" is "pg13".
  */
-export function sameRating(a: string, b: string): boolean {
+function sameRating(a: string, b: string): boolean {
   const normal = (rating: string) =>
     rating
       .trim()
@@ -86,11 +86,14 @@ export function sameRating(a: string, b: string): boolean {
   return normal(a) === normal(b);
 }
 
+/** A rating as the table lists it, in the table's own spelling, however `rating` spells it. */
+export const listedRating = (system: RatingSystem | undefined, rating: string) =>
+  system?.ratings.find((r) => sameRating(r.rating, rating));
+
 /** The age a rating is for, if the table knows it. */
 export function ratingAge(systems: readonly RatingSystem[], country: string, rating: string): number | null {
   const system = systems.find((s) => s.country === country);
-  const found = system?.ratings.find((r) => sameRating(r.rating, rating));
-  return found ? found.age : null;
+  return listedRating(system, rating)?.age ?? null;
 }
 
 /** A birthday's age in `now`: going up on the first of the month, none from 21 on. */
@@ -141,7 +144,7 @@ export function ratingWithin(system: RatingSystem | undefined, age: number): str
 
 /** The countries with a rating within a main profile's age, `most`: one with none is left out of the choice (decision 111 in #492). */
 export function countriesWithin(systems: readonly RatingSystem[], most: number | null): RatingSystem[] {
-  return systems.filter((system) => most === null || ratingWithin(system, most) !== null);
+  return systems.filter((system) => most === null || system.ratings.some((r) => r.age <= most));
 }
 
 /** A rating in a country's system, as a limit names it; none of them ("") while nothing is chosen. */

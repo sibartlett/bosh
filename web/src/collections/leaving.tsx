@@ -1,9 +1,9 @@
 // Leaving the editor with changes not saved (DESIGN.md, the editor): a
 // link elsewhere, the browser's Back, the top bar's search and bell, the
-// small player opened whole, another profile and Sign out ask first, in the app's question before what can't be undone
-// (AskFirst), and closing or reloading the tab asks as the browser does.
-// Cancel, and the way back marked as it (`data-discards`), leave without
-// asking: they say what they do.
+// small player opened whole, another profile and Sign out ask first, in the
+// app's question before what can't be undone (AskFirst), and closing or
+// reloading the tab asks as the browser does. Cancel, and the way back marked
+// as it (`data-discards`), leave without asking: they say what they do.
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
@@ -27,9 +27,9 @@ function leavingBy(event: MouseEvent, here: string): HTMLAnchorElement | null {
 let asking: ((leave: () => void, stay?: () => void) => void) | null = null;
 
 /**
- * Does `leave`, a way out of the page that isn't a link (the search field,
- * the small player, another profile, Sign out), once the page with changes not saved has
- * asked; else `stay`.
+ * Does `leave`, a way out of the page that isn't a link (the search field, the
+ * bell, the small player, another profile, Sign out), once the page with
+ * changes not saved has asked; else `stay`.
  */
 export function leaveThen(leave: () => void, stay?: () => void) {
   if (asking) asking(leave, stay);

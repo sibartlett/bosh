@@ -17,13 +17,13 @@ import {
   AGE_AT_MOST,
   birthdayAge,
   birthdayFor,
+  listedRating,
   shownApply,
   labelsQuery,
   ratingChoice,
   ratedAt,
   ratingAge,
   ratingsQuery,
-  sameRating,
   startingCountry,
   useRatingChange,
   useServerCountry,
@@ -801,9 +801,9 @@ function InviteRating(props: {
   const { t } = useTranslation(["users", "limits"]);
   const { draft, systems } = props;
   const change = useRatingChange(systems, draft, draft.age);
-  const ratings = systems.find((s) => s.country === draft.country)?.ratings ?? [];
-  // The table's own spelling of it, as the server matches them.
-  const listed = ratings.find((r) => sameRating(r.rating, draft.rating))?.rating;
+  const system = systems.find((s) => s.country === draft.country);
+  const ratings = system?.ratings ?? [];
+  const listed = listedRating(system, draft.rating)?.rating;
   return (
     <div className="flex flex-wrap gap-4">
       <Choose

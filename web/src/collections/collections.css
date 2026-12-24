@@ -187,12 +187,6 @@
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
 }
-/* Empty, a note takes no room; it stays in the page, as a live region must,
-   to be heard when it speaks. */
-.cl-note:empty {
-  position: absolute;
-  margin: 0;
-}
 .more-menu .cl-danger,
 .more-menu .cl-danger > svg {
   color: var(--color-danger);
@@ -1083,11 +1077,7 @@
   border: 1.5px solid var(--color-line-control);
   border-radius: var(--radius-xs);
   color: transparent;
-  fill: none;
-  stroke: currentColor;
   stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 .pick-row:has(input:checked) .pick-tick {
   background: var(--color-primary);
@@ -1135,10 +1125,6 @@
   margin: 6px 10px 2px;
   font-size: var(--text-sm);
   color: var(--color-primary-strong);
-}
-.pick-said:empty {
-  position: absolute;
-  margin: 0;
 }
 /* Opened from the player: on night, like its menus. */
 .pl-pick.on-night {
@@ -1343,10 +1329,6 @@
   padding: 0 10px;
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
-}
-.card-note:empty {
-  position: absolute;
-  margin: 0;
 }
 .card-note .link-button {
   margin-left: 6px;

@@ -27,12 +27,12 @@ import {
   countryInWords,
   labelsQuery,
   limitsQuery,
+  listedRating,
   qualityRank,
   ratingChoice,
   ratedAt,
   ratingWithin,
   ratingsQuery,
-  sameRating,
   startingCountry,
   STREAMS_AT_MOST,
   type Month,
@@ -706,8 +706,7 @@ function RatingSelect(props: {
   const { t } = useTranslation(["limits", "common"]);
   const id = useId();
   const ratings = props.system?.ratings ?? [];
-  // The table's own spelling of it, as the server matches them.
-  const current = ratings.find((r) => sameRating(r.rating, props.value))?.rating;
+  const current = listedRating(props.system, props.value)?.rating;
   const known = current !== undefined;
   return (
     <>
