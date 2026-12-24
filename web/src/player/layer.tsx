@@ -9,7 +9,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "rea
 import { matchPath, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
 import { pages } from "../ahead";
 import { withWords } from "../i18n";
-import { leaveThen, leaveUnasked } from "../collections/leaving";
+import { leaveThen } from "../collections/leaving";
 import { castOf, handOver, watchGoesTo } from "../live/cast";
 import { chooseTarget, currentRemote, onRemote, playsOn, type Target } from "../remote/socket";
 import { LoadBoundary, Spinner } from "../ui";
@@ -320,7 +320,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
               if (full) back();
             }}
             onExpand={() => leaveThen(() => navigate(`/live/watch/${watching.channel}?on=${on}`))}
-            onCard={() => leaveUnasked(() => navigate(`/live/watch/${watching.channel}?on=${on}`))}
+            onCard={() => navigate(`/live/watch/${watching.channel}?on=${on}`)}
             // The device plays another channel: the remote follows it, small or whole where it is.
             onSwitch={(channel, opened) => {
               if (full) navigate(`/live/watch/${channel}?on=${on}`, { replace: true, state: opened });
@@ -356,7 +356,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
             if (full) back();
           }}
           onExpand={() => leaveThen(() => navigate(`/live/watch/${watching.channel}`))}
-          onCard={() => leaveUnasked(() => navigate(`/live/watch/${watching.channel}`))}
+          onCard={() => navigate(`/live/watch/${watching.channel}`)}
           // Another channel, from the player: its address, in place of this one's.
           onSwitch={(channel, opened) => navigate(`/live/watch/${channel}${here()}`, { replace: true, state: opened })}
           onCast={(target, session, opened) => moveTo(target, { ...opened, replaces: session ?? undefined })}

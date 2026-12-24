@@ -83,7 +83,7 @@ export default function CastRemote(props: {
   /** Closes the remote, the device stopped or gone. */
   onClose: () => void;
   onExpand: () => void;
-  /** A card arrived in the small remote. */
+  /** A card arrived in the small remote: opens it, though nobody pressed. */
   onCard: () => void;
   /** Another channel now plays on the device (`started`), or should (a channel chosen in the guide). */
   onSwitch: (channel: string, opened: WatchOpened) => void;

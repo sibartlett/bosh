@@ -87,7 +87,7 @@ export default function LivePlayer(props: {
   onClose: () => void;
   /** Brings the small player back over the window. */
   onExpand: () => void;
-  /** A card arrived in the small player, which has no room to say why. */
+  /** A card arrived in the small player, which has no room to say why: opens it, though nobody pressed. */
   onCard: () => void;
   /** Another channel, from the player: it opens afresh, in place of this one. */
   onSwitch: (channel: string, opened: WatchOpened) => void;

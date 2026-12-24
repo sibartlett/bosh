@@ -248,27 +248,6 @@ test("a session the server ends says why", async () => {
   expect(at.current).toBe("/live/watch/ch101");
 });
 
-test("a session the server ends leaves changes not saved alone, and says why once the player is opened", async () => {
-  const stream = events();
-  signedIn({
-    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
-    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
-  });
-  start("/live/watch/ch101");
-  await userEvent.click(await screen.findByRole("button", { name: "Leave the player (it keeps playing)" }));
-  act(() => at.navigate("/playlists/new"));
-  await userEvent.type(await screen.findByLabelText("Name"), "Picks");
-  await waitFor(() => expect(stream.opened.some((s) => s.readyState === 1)).toBe(true));
-  stream.send("live_session_ended", { session: "s1", reason: "taken_over", by: "Kim", channel: "Sky News" });
-  await waitFor(() => expect(document.querySelector("video")?.hidden).toBe(true));
-  expect(screen.queryByRole("dialog", { name: "Leave without saving?" })).toBeNull();
-  expect(at.current).toBe("/playlists/new");
-  // Asked for, it asks as ever.
-  await userEvent.click(screen.getByRole("button", { name: "Open the player" }));
-  await userEvent.click(await screen.findByRole("button", { name: "Leave without saving" }));
-  expect(await screen.findByRole("heading", { name: "Kim took over this connection" })).toBeTruthy();
-});
-
 test("taken over, the card names the provider that ran out and how many it plays at once", async () => {
   const stream = events();
   signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
