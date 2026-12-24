@@ -1091,6 +1091,29 @@ test("Done says labels and pictures were lost, not that everything came", async 
   expect(screen.queryByText(/Everything you chose came over/)).toBeNull();
 });
 
+test("Done and the report name the playlists Plex wouldn't give the titles of", async () => {
+  const done = progress({
+    titles: { read: 1, found: 1, not_found: 0 },
+    care: {
+      ...progress().care,
+      playlists: [
+        { title: "Evening", how: "not_made", problem: "plex_unreadable", plex_user: "u-robin", plex_key: "1" },
+      ],
+    },
+  });
+  signedIn({
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: move({ state: "finished", report: true, run: run({ step: "report", ended: minutes(40), progress: done }) }),
+    }),
+  });
+  start("/settings/moving-in");
+  expect(await screen.findByText(/couldn't read the titles in Evening from Plex/)).toBeTruthy();
+  expect(screen.queryByText(/Everything you chose came over/)).toBeNull();
+  // Said once, not among those kept another way too.
+  expect(screen.queryByRole("heading", { name: "What didn't come" })).toBeNull();
+});
+
 test("a skipped Plays step and unread collections are explained while moving", async () => {
   const current = progress({
     steps: [{ step: "plays", ended: minutes(5), brought: {} }],

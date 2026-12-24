@@ -212,7 +212,10 @@ whatever Plex had. So a move from Plex
   that came as box sets. Nothing of the Plex collection comes along: not
   its poster, its title or summary, nor its place on a row (a box set is
   never a row), as the migration keeps nothing of the old ones
-  ([catalog.md](catalog.md#from-collections-to-box-sets)).
+  ([catalog.md](catalog.md#from-collections-to-box-sets)). A collection
+  the move made before it halted, when the films weren't known as the
+  set's yet, goes as the move goes on, unless it was changed here, is on a
+  row, or a smart collection or playlist names it.
 - **Not a match**: a collection holding other works too, or only one film
   of the set, comes as an ordinary collection. A collection a tool keeps
   (Kometa labels its own) always comes as a collection, so the tool finds

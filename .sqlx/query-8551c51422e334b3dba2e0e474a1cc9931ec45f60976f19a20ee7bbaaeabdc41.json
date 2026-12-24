@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT updated FROM collections WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "updated",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "updated"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8551c51422e334b3dba2e0e474a1cc9931ec45f60976f19a20ee7bbaaeabdc41"
+}

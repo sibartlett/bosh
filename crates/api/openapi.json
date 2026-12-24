@@ -44919,7 +44919,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "As a collection's."
           },
           "title": {
             "type": "string"

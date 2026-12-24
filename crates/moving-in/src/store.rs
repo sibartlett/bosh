@@ -109,14 +109,20 @@ pub(crate) struct Title {
 }
 
 /// A title found: Plex's rating keys for it (and its show's and season's,
-/// for an episode), and the work and copy it is here.
+/// for an episode), and the work and copy it is here. One merged into
+/// another since is the work its copy went to.
 #[derive(Debug, Clone)]
 pub(crate) struct FoundTitle {
     pub rating_key: String,
     pub show_key: Option<String>,
     pub season_key: Option<String>,
     pub work: Uuid,
+    /// Whether that's another than it was found as.
+    pub merged: bool,
     pub copy: Option<Uuid>,
+    /// Its season's and its show's works, unless it's gone from here.
+    pub parent: Option<Uuid>,
+    pub root: Option<Uuid>,
 }
 
 /// Something a move brought from a Plex server, as kept for moving in
@@ -584,8 +590,12 @@ impl Store {
     /// Every title the run found, with its work and copy.
     pub async fn found_titles(&self, run: Uuid) -> Result<Vec<FoundTitle>, db::DbError> {
         let rows = sqlx::query!(
-            r#"SELECT rating_key, show_key, season_key, work_id AS "work!: Uuid", copy_id AS "copy: Uuid"
-               FROM moving_in_titles WHERE run_id = ?1 AND found = 'found' AND work_id IS NOT NULL"#,
+            r#"SELECT t.rating_key, t.show_key, t.season_key, t.copy_id AS "copy: Uuid",
+                      IFNULL(w.id, t.work_id) AS "work!: Uuid", w.id IS NOT t.work_id AS "merged!: bool", w.parent_id AS "parent?: Uuid", w.root_id AS "root?: Uuid"
+               FROM moving_in_titles t
+               LEFT JOIN works w ON w.id = IFNULL((SELECT id FROM works WHERE id = t.work_id),
+                                                  (SELECT work_id FROM copies WHERE id = t.copy_id))
+               WHERE t.run_id = ?1 AND t.found = 'found' AND t.work_id IS NOT NULL"#,
             run
         )
         .fetch_all(self.db.read())
@@ -597,7 +607,10 @@ impl Store {
                 show_key: r.show_key,
                 season_key: r.season_key,
                 work: r.work,
+                merged: r.merged,
                 copy: r.copy,
+                parent: r.parent,
+                root: r.root,
             })
             .collect())
     }
