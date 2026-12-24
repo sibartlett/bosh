@@ -1828,9 +1828,11 @@ mod tests {
         assert!(asked.elapsed() >= 2 * transcoder_api::ANSWER_WAIT);
 
         let answer = prober.unless_silent([&film, &away], std::future::pending::<ApiResult<()>>());
-        let told = crate::testing::within(transcoder_api::ANSWER_WAIT, answer).await;
+        // The clock stands from the look on, until that is stuck.
+        let looking = |ran| ran > DRIVE_WAIT - LAST_LOOK && share.held() == 0;
+        let told = crate::testing::within(transcoder_api::ANSWER_WAIT, looking, answer).await;
         assert!(matches!(told, Err(ApiError::Internal(why)) if why.is::<Unread>()));
-        drop(share);
+        assert_eq!(share.held(), 1);
     }
 
     /// A file that isn't told of, or whose first bytes don't come, within a

@@ -1396,28 +1396,32 @@ mod tests {
     /// before then.
     #[tokio::test]
     async fn a_share_that_hangs_in_a_read_is_told_of_before_the_server_gives_up() {
-        let dir = crate::testing::tempdir();
-        let (share, hung) = crate::probe::HungShare::reads(dir.path());
-        let film = hung.join("film.mkv").to_string_lossy().into_owned();
-        std::fs::write(&film, b"not really a movie").unwrap();
-        let caps = Capabilities { ffmpeg_available: true, ffprobe_available: true, ..Default::default() };
-        let [ffmpeg, ffprobe] = ["no-ffmpeg", "no-ffprobe"].map(|name| dir.path().join(name));
-        let ff = Arc::new(Ffmpeg { ffmpeg, ffprobe, caps, segment_times_relative: true });
-        let state = state_with(dir.path(), None, ff.clone(), Arc::new(Prober::new(ff, Arc::default(), 1)));
-        let job: JobRequest = serde_json::from_value(serde_json::json!({"input": film, "audio": {}})).unwrap();
-        let pictures =
-            SubtitleRequest { path: film.clone(), stream_index: Some(3), urgent: true, ..Default::default() };
-        let track = SubtitleRequest { path: film, stream_index: Some(2), urgent: true, ..Default::default() };
-        tokio::time::pause();
-        for ask in [
-            create_job(State(state.clone()), Json(job)).map(|made| made.map(|_| ())).boxed(),
-            subtitles(State(state.clone()), Json(track)).map(|text| text.map(|_| ())).boxed(),
-            subtitles_matroska(State(state.clone()), Json(pictures)).map(|made| made.map(|_| ())).boxed(),
-        ] {
-            let told = crate::testing::within(transcoder_api::ANSWER_WAIT, ask).await;
-            assert!(matches!(told, Err(ApiError::Internal(_))), "{told:?}");
+        for asked in ["job", "subtitles", "pictures"] {
+            let dir = crate::testing::tempdir();
+            let (share, hung) = crate::probe::HungShare::reads(dir.path());
+            let film = hung.join("film.mkv").to_string_lossy().into_owned();
+            std::fs::write(&film, b"not really a movie").unwrap();
+            let caps = Capabilities { ffmpeg_available: true, ffprobe_available: true, ..Default::default() };
+            let [ffmpeg, ffprobe] = ["no-ffmpeg", "no-ffprobe"].map(|name| dir.path().join(name));
+            let ff = Arc::new(Ffmpeg { ffmpeg, ffprobe, caps, segment_times_relative: true });
+            let state = State(state_with(dir.path(), None, ff.clone(), Arc::new(Prober::new(ff, Arc::default(), 1))));
+            let job = serde_json::from_value(serde_json::json!({"input": film, "audio": {}})).unwrap();
+            let track = |index| {
+                let path = film.clone();
+                Json(SubtitleRequest { path, stream_index: Some(index), urgent: true, ..Default::default() })
+            };
+            let ask = match asked {
+                "job" => create_job(state, Json(job)).map(|made| made.map(|_| ())).boxed(),
+                "subtitles" => subtitles(state, track(2)).map(|text| text.map(|_| ())).boxed(),
+                _ => subtitles_matroska(state, track(3)).map(|made| made.map(|_| ())).boxed(),
+            };
+            tokio::time::pause();
+            // The clock runs once the read is stuck.
+            let told = crate::testing::within(transcoder_api::ANSWER_WAIT, |_| share.held() == 0, ask).await;
+            assert!(matches!(told, Err(ApiError::Internal(_))), "{asked}: {told:?}");
+            assert!(share.held() > 0, "{asked}");
+            tokio::time::resume();
         }
-        assert!(share.most() > 0);
     }
 
     #[test]

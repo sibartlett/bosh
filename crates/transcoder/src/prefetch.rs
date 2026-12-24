@@ -580,9 +580,11 @@ mod tests {
         let done = tokio::time::timeout(Duration::from_secs(9), prefetcher.prefetch(&req(&movie))).await;
         assert!(done.unwrap().unwrap().bytes > 0);
 
+        // The second is in line, too, before the clock runs.
+        crate::testing::eventually(|| prefetcher.reading.lock().len() == 2).await;
         tokio::time::pause();
-        let (first, second) =
-            crate::testing::within(Duration::from_secs(15), futures::future::join(first, second)).await;
+        let both = futures::future::join(first, second);
+        let (first, second) = crate::testing::within(Duration::from_secs(15), |_| false, both).await;
         assert_eq!(first.unwrap().as_deref(), Some("the file's drive took the time"));
         assert_eq!(second.unwrap().as_deref(), Some("other files took the time"));
         assert_eq!((share.held(), share.most()), (1, 1), "its turn kept while its read is stuck");
