@@ -1931,6 +1931,20 @@
   const madeOf = ({ name, summary, smart, rule, home, libHome, poster, backdrop, keeps }) =>
     JSON.stringify({ name, summary, smart, rule, home, libHome, poster, backdrop, keeps });
   const unsaved = () => draft !== null && !!view.querySelector(".cl-editor") && madeOf(draft) !== draft.was;
+  function askLeaving(leave) {
+    const { item, what } = draft;
+    A.askFirst({
+      title: "Leave without saving?",
+      body: `<p>${item ? `Your changes to ${esc(item.name)} aren’t saved.` : `The new ${what} isn’t made yet.`}</p>`,
+      confirm: "Leave without saving",
+      onConfirm: () => {
+        draft = null;
+        leave();
+      },
+    });
+  }
+  /** Does `leave`, a way out that doesn't change the address (another profile), once it's asked. */
+  window.boshLeaveThen = (leave) => (unsaved() ? askLeaving(leave) : leave());
   addEventListener("popstate", () => {
     if (draft === null || location.hash === draft.key) return;
     if (!unsaved()) {
@@ -1941,18 +1955,9 @@
     const to = location.hash,
       y = scrollY;
     history.pushState(null, "", draft.key);
-    const { item, what } = draft;
     setTimeout(() => {
       scrollTo(0, y);
-      A.askFirst({
-        title: "Leave without saving?",
-        body: `<p>${item ? `Your changes to ${esc(item.name)} aren’t saved.` : `The new ${what} isn’t made yet.`}</p>`,
-        confirm: "Leave without saving",
-        onConfirm: () => {
-          draft = null;
-          location.hash = to;
-        },
-      });
+      askLeaving(() => (location.hash = to));
     }, 50);
   });
   document.addEventListener("click", (e) => {
