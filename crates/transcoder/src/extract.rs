@@ -1419,9 +1419,15 @@ impl FontDirs {
             return (Some(whole), false);
         }
         let (some, tried) = (kept_fonts(&self.some), self.some.join("tried"));
-        let since = std::fs::metadata(&tried).and_then(|tried| tried.modified()).ok().and_then(|at| at.elapsed().ok());
-        let again = some.is_some() && since.is_some_and(|since| since >= FONTS_KEPT);
-        (some, again && crate::util::mark_written(&tried).is_ok())
+        // One job at a time: of those that start together, one tries again.
+        static TRYING: Mutex<()> = Mutex::new(());
+        let _trying = TRYING.lock();
+        let last = std::fs::metadata(&tried).and_then(|tried| tried.modified());
+        // Tried later than now, the clock was wrong then.
+        let again = some.is_some() && last.is_ok_and(|at| at.elapsed().map_or(true, |since| since >= FONTS_KEPT));
+        // A file that isn't this account's can be written, but its time not set.
+        let marked = || crate::util::mark_written(&tried).or_else(|_| std::fs::write(&tried, b"tried"));
+        (some, again && marked().is_ok())
     }
 }
 
@@ -4424,6 +4430,36 @@ Hi
         eventually(|| dirs.whole.exists()).await;
         assert_eq!(extractor.attached_fonts(&file).await, whole);
         assert_eq!(names(&whole), ["0.otf", "1.otf", "2.ttf"]);
+    }
+
+    /// Of jobs that start together, one tries the fonts again; and a time still
+    /// to come, from a clock that was wrong, doesn't put that off.
+    #[test]
+    fn one_job_at_a_time_tries_damaged_fonts_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = FontDirs::of(dir.path(), "film");
+        std::fs::create_dir_all(&dirs.some).unwrap();
+        std::fs::write(dirs.some.join("index.json"), b"[]").unwrap();
+        let tried = dirs.some.join("tried");
+        std::fs::write(&tried, b"").unwrap();
+        assert_eq!(dirs.kept(), (Some(None), false), "just now");
+        let ahead = std::fs::File::options().write(true).open(&tried).unwrap();
+        ahead.set_modified(SystemTime::now() + 24 * FONTS_KEPT).unwrap();
+        drop(ahead);
+        assert_eq!(dirs.kept(), (Some(None), true));
+        for _ in 0..50 {
+            crate::testing::set_age(&tried, FONTS_KEPT);
+            let start = std::sync::Barrier::new(8);
+            let again = std::thread::scope(|scope| {
+                let ask = || {
+                    start.wait();
+                    dirs.kept().1
+                };
+                let jobs: Vec<_> = (0..8).map(|_| scope.spawn(ask)).collect();
+                jobs.into_iter().map(|job| job.join().unwrap()).filter(|again| *again).count()
+            });
+            assert_eq!(again, 1);
+        }
     }
 
     /// A share that goes away as a font is read isn't a damaged spot: nothing
