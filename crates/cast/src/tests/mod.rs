@@ -74,9 +74,10 @@ struct Setup {
     work: Uuid,
 }
 
-/// A movie, scanned and probed (an hour of HEVC and AAC, with English
-/// subtitles as text), playback with a fake transcoder, and casting
-/// listening as `listening` says, casting turned on.
+/// A movie, scanned and probed (an hour of HEVC and AAC, or of H.264, which
+/// every device plays, for a `file` ending `.mp4`, with English subtitles as
+/// text), playback with a fake transcoder, and casting listening as
+/// `listening` says, casting turned on.
 async fn setup_with(file: &str, listening: Listening, setup_port: u16) -> Setup {
     setup_within(file, listening, setup_port, crate::CAST_WITHIN).await
 }
@@ -1172,7 +1173,9 @@ async fn titles_sent_to_follow_a_cast_go_in_its_up_next() {
 /// and those a list before it put in (#482).
 #[tokio::test]
 async fn a_list_that_starts_with_the_title_a_device_plays_plays_it_on() {
-    let s = setup().await;
+    // Played as it is: converted, it would take the only conversion a small
+    // computer has, which another profile's cast can't make room in.
+    let s = setup_with("Heat (1995).mp4", here(), 9).await;
     let (address, mut sent, say, _) = fake_device().await;
     let tv = cast_device(address, "Chromecast");
     s.sees(vec![tv.clone()]);
