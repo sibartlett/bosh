@@ -38,6 +38,10 @@
 //   ?dl=away        Tenet on another device only (the Mac; the iPhone on the Mac)
 //   ?dl=rows        Tenet here, on two devices of one name, coming to one
 //                   more and failed on another: the menu's rows
+//   ?dl=season-failed
+//                   two of Slow Horses season 5 failed on the iPad (the
+//                   iPhone on an iPad), with nothing else of it there
+//   ?subs=unknown   the usual subtitles are pictures with no language named
 (() => {
   const esc = escapeText;
   const H = window.boshHousehold;
@@ -273,7 +277,13 @@
   // subtitle burned in). The sample's copies are; ?copy=hevc shows one
   // that isn't. Its size from the copy's own bitrate; never suggested.
   const ORIGINAL = ["Original", 12.4];
-  const canOriginal = () => params.get("copy") !== "hevc" && choice?.subs !== "Español";
+  const canOriginal = () => params.get("copy") !== "hevc" && !["Español", "Unknown"].includes(subsShown());
+  // The subtitles a download has with none picked, as the server says: with
+  // English audio none, with another, English's.
+  const usualSubs = () =>
+    params.get("subs") === "unknown" ? "Unknown" : choice?.audio === "Français" ? "English" : "Off";
+  // The menu shows those it will have: the ones picked, else the usual ones.
+  const subsShown = () => choice?.subs ?? usualSubs();
   const sizeAt = (minutes, q) => ([ORIGINAL, ...LADDER].find((l) => l[0] === q)[1] * 1e6 * minutes * 60) / 8 / 1e9;
   // The largest that fits the screen and decodes smoothly: 1080p on a
   // computer, one step smaller on a phone with room for fewer than five.
@@ -411,6 +421,15 @@
       state: "failed",
       reason: "The copy it was made from is no longer in the library.",
     });
+    if (dlParam === "season-failed")
+      [1, 2].forEach((n) =>
+        add(
+          `show-slow-horses/5/${n}`,
+          "720p",
+          { state: "failed", reason: "It couldn’t be converted." },
+          { device: here() === "ipad" ? "iphone" : "ipad" },
+        ),
+      );
   }
   // "here" in the sample is this device.
   const target = (d) => (d.device === "here" ? here() : d.device);
@@ -588,18 +607,25 @@
       : "";
 
   // Each device's share of a season: the profile's own, one per episode, none
-  // failed; this device's first.
-  function shares(key) {
+  // failed; this device's first. Asked for (`ended`), those where every one
+  // failed too, last: their `ds` are the failed ones.
+  function shares(key, ended = false) {
+    const of = downloads.filter((d) => own(d) && !d.gone && d.key.startsWith(key + "/"));
     const by = new Map();
-    for (const d of downloads) {
-      if (!own(d) || d.gone || d.state === "failed" || !d.key.startsWith(key + "/")) continue;
+    const group = (d) => {
       const to = target(d);
       if (!by.has(to)) by.set(to, []);
       if (!by.get(to).some((x) => x.key === d.key)) by.get(to).push(d);
+    };
+    of.filter((d) => d.state !== "failed").forEach(group);
+    if (ended) {
+      const live = new Set(by.keys());
+      of.filter((d) => d.state === "failed" && !live.has(target(d))).forEach(group);
     }
     const list = [...by].map(([device, ds]) => ({
       device,
       ds,
+      failed: ds.every((d) => d.state === "failed"),
       mine: canKeep() && device === here(),
       done: ds.filter((d) => d.state === "on_device").length,
       coming: ds.filter((d) => d.state !== "on_device").length,
@@ -758,7 +784,7 @@
     if (!list.length)
       return `${head}<div class="dl-nowhere">${ic(here() === "tv" ? "tv" : here() === "nokeep" || needsAddress() ? "browser" : "phone", "dl-icon")}<p>${whyNotHere(true)}</p></div>${seeAll()}`;
     if (!choice || !list.some(([id]) => id === choice.device))
-      choice = { ...(choice || { audio: "English", subs: "Off" }), device: list[0][0], picked: false };
+      choice = { ...(choice || { audio: "English", subs: null }), device: list[0][0], picked: false };
     if (!choice.picked) choice.quality = suggested(choice.device);
     const why = keeps() ? "" : whyNotHere(false);
     const free =
@@ -795,8 +821,9 @@
             ["English", "English"],
             ["English (SDH)", "English (SDH)"],
             ["Español", "Español"],
+            ...(usualSubs() === "Unknown" ? [["Unknown", "Unknown"]] : []),
           ],
-          choice.subs,
+          subsShown(),
         )}</div>
         <p class="dl-free" id="dl-free">${free}</p>
         <button class="dl-go">${ic("download")}Download${s.kind === "season" ? ` ${plural(s.keys.length, "episode")}` : ""}</button>
@@ -878,7 +905,7 @@
   function seasonStatus(key) {
     const s = subject(key);
     const total = s.keys.length;
-    const list = shares(key);
+    const list = shares(key, true);
     const rows = list
       .map((x) => {
         const size = x.ds.filter((d) => d.state === "on_device").reduce((n, d) => n + sizeOf(d), 0);
@@ -894,12 +921,25 @@
           rest.length && askableTo(x.device)
             ? `<p class="dl-rest"><button type="button" class="dl-rest-button" data-dl-rest="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="Download the other ${rest.length}, ${restSize}, to ${x.device === here() ? "this device" : esc(longName(x.device))}">${ic("download")}Download the other ${rest.length}</button><span class="dl-rest-size">${restSize}</span></p>`
             : "";
+        // Every one failed there: how many, with Try again for them all and ×.
+        if (x.failed) {
+          const where = x.mine ? "this device" : esc(longName(x.device));
+          const again = askableTo(x.device)
+            ? `<button type="button" class="dl-small-button" data-dl-again-season="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="Try again: Season ${s.season} for ${where}">Try again</button>`
+            : "";
+          return whereRow(x.device, x.mine, {
+            state: "failed",
+            line: `${x.ds.length} failed`,
+            end: `${again}<button type="button" class="dl-x" data-dl-clear-season="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="Clear Season ${s.season} for ${where}" title="Clear">${ic("close")}</button>`,
+            under,
+          });
+        }
         const end =
           x.done && here_
             ? `<button type="button" class="dl-x" data-dl-remove-season="${esc(key)}" aria-label="Remove season ${s.season} from this device" title="Remove">${ic("trash")}</button>`
             : "";
         return whereRow(x.device, x.mine, {
-          line: `${x.done} of ${plural(total, "episode")} downloaded${size ? ` · ${gb(size)}` : ""}${x.coming ? `. ${x.coming} more coming.` : ""}`,
+          line: `${x.done} of ${plural(total, "episode")} downloaded${size ? ` · ${gb(size)}` : ""}${x.coming ? ` · ${x.coming} more coming` : ""}`,
           // While some are still to come: a share all there says so in its line.
           bar:
             x.done >= total
@@ -910,7 +950,7 @@
         });
       })
       .join("");
-    const live = list.map((x) => ({ device: x.device, mine: x.mine, done: x.done === total }));
+    const live = list.filter((x) => !x.failed).map((x) => ({ device: x.device, mine: x.mine, done: x.done === total }));
     return `<div class="menu-top"><h2 id="dl-menu-title" tabindex="-1">${esc(menuTitle(`Season ${s.season}`, live))}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
       ${rows}${another(list.map((x) => x.device))}${seeAll()}`;
   }
@@ -921,7 +961,7 @@
     const m = menu();
     const parts = key.split("/");
     const isSeason = parts.length === 2;
-    const any = isSeason ? shares(key).length : entries(key).length;
+    const any = isSeason ? shares(key, true).length : entries(key).length;
     const label = btn.getAttribute("aria-label").replace(/^(.*?): /, "");
     choice = null;
     refusal = "";
@@ -994,12 +1034,26 @@
       redraw(`${fullName(d)} is queued again.`, d.key);
       return;
     }
+    // A device's failed ones of a season: each asked for again, or cleared.
+    const failedSeason = e.target.closest("[data-dl-again-season], [data-dl-clear-season]");
+    if (failedSeason) {
+      const retry = failedSeason.dataset.dlAgainSeason;
+      const key = retry || failedSeason.dataset.dlClearSeason;
+      const share = shares(key, true).find((x) => x.device === failedSeason.dataset.dlTo);
+      if (!share?.failed || (retry && !askableTo(share.device))) return;
+      for (const d of share.ds)
+        if (retry) Object.assign(d, { state: "queued", pct: null, reason: null });
+        else downloads.splice(downloads.indexOf(d), 1);
+      menu().hidePopover();
+      redraw(`${subject(key).title} ${retry ? "is queued again" : "cleared"}.`, key);
+      return;
+    }
     const anotherRow = e.target.closest("[data-dl-another]");
     if (anotherRow) {
       const m = menu();
       const key = m.dataset.key;
       // The usual chooser, in the menu's place, without the devices it's on or coming to.
-      skipping = key.split("/").length === 2 ? shares(key).map((x) => x.device) : entries(key).map(target);
+      skipping = key.split("/").length === 2 ? shares(key, true).map((x) => x.device) : entries(key).map(target);
       m.innerHTML = chooser(key);
       place();
       m.querySelector(".dl-opt input:checked")?.focus();
@@ -1011,7 +1065,7 @@
       // The rest of the season, to the device whose share it is.
       const to = rest.dataset.dlTo;
       if (!askableTo(to)) return;
-      const share = shares(key).find((x) => x.device === to);
+      const share = shares(key, true).find((x) => x.device === to);
       const device = to === here() ? "here" : to;
       subject(key)
         .keys.filter((k) => !share?.ds.some((d) => d.key === k))
@@ -1034,7 +1088,8 @@
     ] = e.target.value;
     if (e.target.name === "dl-size") choice.picked = true;
     // Picture subtitles are burned in: the original goes from Size, and comes back.
-    if (e.target.id === "dl-for" || e.target.id === "dl-subs") {
+    // The usual subtitles follow the audio.
+    if (["dl-for", "dl-audio", "dl-subs"].includes(e.target.id)) {
       const m = menu(),
         key = m.dataset.key,
         keep = choice;
@@ -1799,6 +1854,7 @@
     [
       link(`?#title/${TENET}`, "Film: Download"),
       link(`?dl=menu#title/${TENET}`, "Film: Download’s menu"),
+      link(`?dl=menu&subs=unknown#title/${TENET}`, "Film: Download’s menu, subtitles with no language"),
       link(`?dl=queued${t}`, "Film: queued"),
       link(`?dl=converting${t}`, "Film: converting"),
       link(`?dl=waiting${t}`, "Film: waiting for iPhone"),
@@ -1814,6 +1870,7 @@
       link(`?http=1#title/${TENET}`, "At a plain http:// address"),
       "<hr>",
       link("?#show/show-slow-horses/season-5", "A season and its episodes"),
+      link("?dl=season-failed#show/show-slow-horses/season-5", "A season: failed on another device"),
       "<hr>",
       link(`?dl=ask${t}`, "Film: the notifications ask, at a first download"),
       "<hr>",

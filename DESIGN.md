@@ -2695,9 +2695,11 @@ Downloads**, its states by `?dl=…`).
     is redrawn with what's left, the first chosen (or Nowhere from
     here's words, and "Nothing was queued." alone, when nothing is).
   - **Audio** and **Subtitles**, side by side, the profile's usual
-    choices chosen.
-  - One `muted` line on room: "41 GB free on this device." or "iPad last
-    had 63 GB free."
+    choices chosen. Subtitles shows those the download will have, which
+    can change with the audio picked, and Off turns them off. Those with
+    no language named read "Unknown".
+  - One `muted` line on room: "41 GB free on this device." or "iPad keeps
+    them where it has room."
   - **Download**, a full-width primary button. Done, the menu closes, the
     control shows Queued or Converting, and a status says "Tenet queued
     for this device."
@@ -2759,14 +2761,18 @@ Downloads**, its states by `?dl=…`).
   Its menu is a row for each device's share, this device's first, as a
   title's, titled the same way ("Season 5 · on 2 devices" only once each
   has all of it, else "… for 2 devices"): "3 of 6 episodes downloaded ·
-  3.1 GB. 2 more coming." in the `muted` line, a bar under it while some
+  3.1 GB · 2 more coming" in the `muted` line, a bar under it while some
   are still to come, and
   **Download the other 3** (to that device, where it could be asked for
   now; the failed ones it replaces go) as a small `primary-strong` action
   with the download icon right under the line, "720p · about 2.1 GB"
   `muted` beside it; for this device, the trash can at the row's end
-  ("Remove season 5 from this device", asked first). Then **Download to
-  another device**, as a title's,
+  ("Remove season 5 from this device", asked first). A device where every
+  one asked for failed comes after the rest: "2 failed" in `danger`, no
+  bar, and at the row's end **Try again**, for each of them, and ×, as a
+  title's failed one has (`?dl=season-failed`); Download the other 4, for
+  the episodes that didn't fail there, stays under the line. Then
+  **Download to another device**, as a title's,
   for the whole season. Asked for at once, a season is one download per
   episode.
 - **An episode**: a 36px round icon button at its heading's end (44px to a
