@@ -783,7 +783,7 @@ impl Catalog {
         .await?;
         search_name(&mut tx, id, &title).await?;
         if rule.is_none() {
-            add_works(&mut tx, id, new.library, &new.works).await?;
+            add_works(&mut tx, id, new.library, &new.works, false).await?;
         }
         place_row(&mut tx, RowPlace::Home, id, on_home.then_some(true)).await?;
         place_row(&mut tx, RowPlace::Library(new.library), id, on_library_home.then_some(true)).await?;
@@ -976,6 +976,19 @@ impl Catalog {
         works: &[Uuid],
         kept_by: Option<(Uuid, String)>,
     ) -> Result<Option<usize>, CatalogError> {
+        Ok(self.add_those(id, works, kept_by, false).await?.map(|(added, _)| added))
+    }
+
+    /// [`Self::add_to_collection`]; with `leave_out`, works that can't be
+    /// in it are left out rather than all refused. How many were added, and
+    /// how many left out.
+    pub(crate) async fn add_those(
+        &self,
+        id: Uuid,
+        works: &[Uuid],
+        kept_by: Option<(Uuid, String)>,
+        leave_out: bool,
+    ) -> Result<Option<(usize, usize)>, CatalogError> {
         if works.len() > CHANGED_AT_MOST {
             return Err(invalid("works", "catalog.collections.tooManyWorks"));
         }
@@ -990,7 +1003,7 @@ impl Catalog {
         if row.kind != "manual" {
             return Err(invalid("works", "catalog.collections.notManual"));
         }
-        let added = add_works(&mut tx, id, row.library, works).await?;
+        let (added, left_out) = add_works(&mut tx, id, row.library, works, leave_out).await?;
         // A tool taking it over is a change (its seq moves), but only a
         // change to its works counts for "Recently updated".
         let mut taken_over = false;
@@ -1024,7 +1037,7 @@ impl Catalog {
         let row = if added > 0 { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
         self.rows_changed(row.map(Some));
-        Ok(Some(added))
+        Ok(Some((added, left_out)))
     }
 
     /// Takes `works` out of a manual collection. `None` if there's no such
@@ -1668,23 +1681,37 @@ async fn in_library(tx: &mut Tx, library: Uuid, works: &[Uuid]) -> Result<HashSe
 }
 
 /// Adds `works` to collection `id` at its end, in order, each once: those
-/// of `library` that are movies, shows or episodes. How many were added.
-async fn add_works(tx: &mut Tx, id: Uuid, library: Uuid, works: &[Uuid]) -> Result<usize, CatalogError> {
+/// of `library` that are movies, shows or episodes, another refusing them
+/// all unless it's to be left out. How many were added, and left out.
+async fn add_works(
+    tx: &mut Tx,
+    id: Uuid,
+    library: Uuid,
+    works: &[Uuid],
+    leave_out: bool,
+) -> Result<(usize, usize), CatalogError> {
     if works.is_empty() {
-        return Ok(0);
-    }
-    let held =
-        sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM collection_works WHERE collection_id = ?1"#, id)
-            .fetch_one(&mut **tx)
-            .await?;
-    if usize::try_from(held).unwrap_or(usize::MAX).saturating_add(works.len()) > COLLECTION_WORKS_AT_MOST {
-        return Err(invalid("works", "catalog.collections.tooManyWorks"));
+        return Ok((0, 0));
     }
     let there = in_library(tx, library, works).await?;
-    if works.iter().any(|w| !there.contains(w)) {
+    let fit: Vec<Uuid> = works.iter().copied().filter(|w| !leave_out || there.contains(w)).collect();
+    // Beside these: those in it already take no more room.
+    let ids = crate::ids_json(&fit);
+    let held = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!: i64" FROM collection_works
+           WHERE collection_id = ?1 AND work_id NOT IN (SELECT unhex(value) FROM json_each(?2))"#,
+        id,
+        ids
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if usize::try_from(held).unwrap_or(usize::MAX).saturating_add(fit.len()) > COLLECTION_WORKS_AT_MOST {
+        return Err(invalid("works", "catalog.collections.tooManyWorks"));
+    }
+    if fit.iter().any(|w| !there.contains(w)) {
         return Err(invalid("works", "catalog.collections.notInLibrary"));
     }
-    insert_works(tx, id, works).await
+    Ok((insert_works(tx, id, &fit).await?, works.len() - fit.len()))
 }
 
 /// [`add_works`], for works already checked.

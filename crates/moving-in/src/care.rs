@@ -642,26 +642,31 @@ impl MovingIn {
         Ok(here.into_iter().find(|c| catalog::alike(&c.title) == lower).map_or(Here::None, Here::Found))
     }
 
-    /// Adds `works` to a collection, those it lacks, in chunks: false if
-    /// the catalog refused them (`outcome.problem` says why).
+    /// Adds `works` to a collection, those it lacks, in chunks: one gone
+    /// since it was found is counted as not found, and the rest are added.
+    /// Refused, it keeps what it got, `outcome.problem` saying why.
     async fn add_works(
         &self,
         run: &Run,
         collection: Uuid,
         works: &[Uuid],
         outcome: &mut CollectionBrought,
-    ) -> Result<bool, Halt> {
+    ) -> Result<(), Halt> {
         for chunk in works.chunks(catalog::CHANGED_AT_MOST) {
-            match self.write(run, self.inner.catalog.add_to_collection(collection, chunk, None)).await? {
-                Ok(_) => {}
+            match self.write(run, self.inner.catalog.bring_to_collection(collection, chunk)).await? {
+                Ok(gone) => {
+                    let gone = gone.unwrap_or(0) as u64;
+                    outcome.works = outcome.works.saturating_sub(gone);
+                    outcome.not_found += gone;
+                }
                 Err(CatalogError::Invalid { why, .. }) => {
                     outcome.problem = Some(why.to_owned());
-                    return Ok(false);
+                    break;
                 }
                 Err(err) => return Err(err.into()),
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     #[expect(clippy::too_many_arguments, reason = "what bringing a collection reads")]
@@ -756,14 +761,15 @@ impl MovingIn {
                     made.how = BroughtAs::AsListed;
                 }
                 made.collection = Some(collection.id);
+                // As found now: some may have gone since it halted.
+                if !unread {
+                    (made.works, made.not_found) = (outcome.works, outcome.not_found);
+                }
                 self.set_made(run, "collection", &item.rating_key, collection.id, here.library, &made, false).await?;
                 // Finished as far as it can be without its titles when
                 // Plex won't give them: a later move adds those it lacks.
-                // Its poster and background, should it have halted while
-                // Plex was asked for them: keeps what's chosen here since.
-                self.bring_collection_art(run, server, token, item, collection.id).await?;
                 let works = (!unread).then_some(works.as_slice());
-                return self.finish_collection(run, here, item, works, &collection, made).await;
+                return self.finish_collection(run, server, token, here, item, works, &collection, made).await;
             }
         }
         match self.collection_here(run, here.library, &item.rating_key, &title).await? {
@@ -807,9 +813,10 @@ impl MovingIn {
                         };
                         match changed {
                             Ok(Some(made)) => {
-                                self.bring_collection_art(run, server, token, item, made.id).await?;
                                 let works = (!unread).then_some(works.as_slice());
-                                return self.finish_collection(run, here, item, works, &made, smart).await;
+                                return self
+                                    .finish_collection(run, server, token, here, item, works, &made, smart)
+                                    .await;
                             }
                             // Changed or removed meanwhile, or the rule
                             // refused (its kind for this library): found
@@ -869,11 +876,8 @@ impl MovingIn {
             library: here.library,
             title: title.clone(),
             summary: summary.clone(),
-            works: if rule.is_some() {
-                Vec::new()
-            } else {
-                works.iter().take(catalog::CHANGED_AT_MOST).copied().collect()
-            },
+            // Added as it's finished, which leaves out only those gone.
+            works: Vec::new(),
             rule,
             builtin: None,
             // A tool's: the tool's token takes it over at its first change
@@ -911,20 +915,23 @@ impl MovingIn {
         };
         outcome.collection = Some(made.id);
         self.set_made(run, "collection", &item.rating_key, made.id, here.library, &outcome, false).await?;
-        self.bring_collection_art(run, server, token, item, made.id).await?;
         let works = (!unread).then_some(works.as_slice());
-        self.finish_collection(run, here, item, works, &made, outcome).await
+        self.finish_collection(run, server, token, here, item, works, &made, outcome).await
     }
 
     /// A collection this move made, finished: its titles all added (those
-    /// it holds already are skipped), its order and sort title, and a
+    /// it holds already are skipped), its poster and background (after its
+    /// titles, as Plex may be waited for), its order and sort title, and a
     /// smart one checked against what Plex lists. `works` is `None` when
     /// Plex wouldn't give its titles: a manual one then holds what it
     /// held, saying so, and a smart one isn't checked. Nor is one whose
     /// rule can't be read.
+    #[expect(clippy::too_many_arguments, reason = "what finishing a collection reads")]
     async fn finish_collection(
         &self,
-        run: &Run,
+        run: &mut Run,
+        server: &PlexServer,
+        token: &Secret,
         here: &Brought,
         item: &Item,
         works: Option<&[Uuid]>,
@@ -935,9 +942,7 @@ impl MovingIn {
         let manual = made.kind == CollectionKind::Manual;
         if manual {
             match works {
-                Some(works) => {
-                    self.add_works(run, made.id, works, &mut outcome).await?;
-                }
+                Some(works) => self.add_works(run, made.id, works, &mut outcome).await?,
                 None => outcome.problem = Some("plex_unreadable".to_owned()),
             }
         } else if let (Some(rule), Some(works)) = (&made.rule, works) {
@@ -955,6 +960,7 @@ impl MovingIn {
             };
             outcome.differs = (differs != Differs::default()).then_some(differs);
         }
+        self.bring_collection_art(run, server, token, item, made.id).await?;
         if manual {
             let sort = match item.collection_sort.as_deref() {
                 Some("0") => Some("release"),
@@ -1261,9 +1267,13 @@ impl MovingIn {
         }
         let items = plex_ok(server.playlist_items(theirs, &item.rating_key).await, false)?.unwrap_or_default();
         let (works, not_found) = self.works_of(found, &items, None, false).await?;
-        let works: Vec<Uuid> = works.into_iter().take(catalog::ENTRIES_AT_MOST).collect();
-        outcome.works = works.len() as u64;
-        outcome.not_found = not_found;
+        let mut works: Vec<Uuid> = works.into_iter().take(catalog::ENTRIES_AT_MOST).collect();
+        // One found may have gone since (removed, or merged into another),
+        // and would be refused with all the rest.
+        let here = catalog.works_here(&works).await?;
+        let gone = works.iter().filter(|w| !here.contains(w)).count();
+        outcome.works = (works.len() - gone) as u64;
+        outcome.not_found = not_found + gone as u64;
         let key = format!("{plex_user}:{}", item.rating_key);
         let everything = Access::everything();
         // Made by this move before it halted: as it was, finished if it
@@ -1283,10 +1293,17 @@ impl MovingIn {
             if let Some(playlist) = playlist {
                 let id = playlist.id;
                 made.playlist = Some(id);
-                // On from the entries added before the halt, repeats kept.
+                // As found now, as for a collection, if Plex gives them.
+                if !items.is_empty() {
+                    (made.works, made.not_found) = (outcome.works, outcome.not_found);
+                }
+                // On from the entries added before the halt, repeats kept:
+                // counted with those gone since, whose places still count.
                 if !is_smart(&playlist) {
                     let held = catalog.playlist_entries(&everything, &playlist).await?.len();
-                    for chunk in works.get(held..).unwrap_or_default().chunks(catalog::ADDED_AT_MOST) {
+                    let mut left = works.split_off(held.min(works.len()));
+                    left.retain(|w| here.contains(w));
+                    for chunk in left.chunks(catalog::ADDED_AT_MOST) {
                         self.write(run, catalog.add_to_playlist(&everything, profile, id, chunk, None)).await??;
                     }
                 }
@@ -1294,6 +1311,7 @@ impl MovingIn {
                 return Ok(made);
             }
         }
+        works.retain(|w| here.contains(w));
         let mut earlier = None;
         if let Some(thing) = self.inner.store.brought_thing(&run.server_id, "playlist", &key).await?
             && let Some(id) = thing.target

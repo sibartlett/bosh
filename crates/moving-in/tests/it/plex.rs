@@ -1977,6 +1977,49 @@ async fn a_list_given_a_rule_that_cant_be_read_as_the_move_halted_is_left() {
     }
 }
 
+/// Heat, Up and Alien beside Arrival in Films, here and on Plex, where the
+/// collection Favorites holds Up, Arrival, Alien and Heat, in that order,
+/// with a poster chosen there. Alien's place in the library is kept in
+/// `was`, to put back.
+async fn four_films(fake: &FakePlex) -> (Server, [Uuid; 4]) {
+    plex(fake);
+    let s = server(fake).await;
+    for (key, name) in [("111", "Heat"), ("112", "Up"), ("113", "Alien")] {
+        let folder = s.media.path().join(format!("Films/{name}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(format!("{name}.mkv")), name).unwrap();
+        let file = format!("/plex/media/Films/{name}/{name}.mkv");
+        let size = i64::try_from(name.len()).unwrap();
+        fake.add_title(title("1", key, 1, name, &format!("tmdb://{key}"), Some((&file, size))));
+    }
+    s.scan("Films").await;
+    fake.add_picture("/library/collections/501/thumb/1", picture());
+    fake.add_collection(FakeCollection {
+        section: "1".into(),
+        rating_key: "501".into(),
+        title: "Favorites".into(),
+        items: ["112", "101", "113", "111"].map(str::to_owned).to_vec(),
+        extra: serde_json::json!({
+            "collectionSort": 2, "thumb": "/library/collections/501/thumb/1",
+            "Field": [{ "name": "thumb", "locked": true }],
+        }),
+        ..FakeCollection::default()
+    });
+    s.execute(
+        "CREATE TABLE was AS SELECT * FROM library_works WHERE work_id = (SELECT id FROM works WHERE title = 'Alien')",
+    )
+    .await;
+    let mut films = [Uuid::nil(); 4];
+    for (film, name) in films.iter_mut().zip(["Up", "Arrival", "Alien", "Heat"]) {
+        *film = sqlx::query_scalar("SELECT id FROM works WHERE title = ?1")
+            .bind(name)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    }
+    (s, films)
+}
+
 impl Server {
     /// Makes a collection of Films called Favorites, as if by hand.
     async fn add_favorites(&self, works: &[Uuid]) -> Uuid {
@@ -2003,6 +2046,133 @@ impl Server {
     async fn care(&self) -> moving_in::Care {
         self.until(MoveStateName::Finished).await.run.unwrap().progress.care
     }
+
+    /// The only collection of Films, with its works in order.
+    async fn favorites(&self) -> (Uuid, Vec<Uuid>) {
+        let collections = self.collections(self.library_named("Films").await).await;
+        let [favorites] = &collections[..] else { panic!("{collections:?}") };
+        (favorites.id, self.works_of(favorites).await)
+    }
+}
+
+/// A title removed just as its collection is made is left out alone: the
+/// rest are added in Plex's order, and moving in again adds it once it's
+/// back, and nothing twice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_gone_as_its_collection_is_made_is_left_out_alone() {
+    let fake = FakePlex::start().await;
+    let (s, [up, arrival, alien, heat]) = four_films(&fake).await;
+    // Removed once the move has found the titles, and before it adds them.
+    s.execute(
+        "CREATE TRIGGER alien_goes AFTER INSERT ON collections WHEN NEW.title = 'Favorites'
+         BEGIN DELETE FROM library_works WHERE work_id IN (SELECT work_id FROM was); END",
+    )
+    .await;
+    s.begin(&fake, without_sam()).await;
+    let care = s.care().await;
+    let brought = &care.collections[0];
+    let (favorites, works) = s.favorites().await;
+    assert_eq!(works, [up, arrival, heat], "{brought:?}");
+    assert_eq!((brought.collection, brought.how), (Some(favorites), moving_in::BroughtAs::Manual));
+    assert_eq!((brought.works, brought.not_found, &brought.problem), (3, 1, &None));
+
+    s.execute("INSERT INTO library_works SELECT * FROM was").await;
+    for _ in 0..2 {
+        s.begin(&fake, StartRequest { again: true, ..without_sam() }).await;
+        let care = s.care().await;
+        let brought = &care.collections[0];
+        assert_eq!((brought.works, brought.not_found, &brought.problem), (4, 0, &None));
+        assert_eq!(s.favorites().await, (favorites, vec![up, arrival, heat, alien]));
+    }
+}
+
+/// The same for a collection found again, which keeps what it held first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_gone_as_a_collection_found_again_is_filled_is_left_out_alone() {
+    let fake = FakePlex::start().await;
+    let (s, [up, arrival, _, heat]) = four_films(&fake).await;
+    let favorites = s.add_favorites(&[heat]).await;
+    // It asks for the poster after finding the titles, and before it adds
+    // them.
+    fake.hold_path(Some("library/collections/501/thumb/1"));
+    s.begin(&fake, without_sam()).await;
+    s.asked_held(&fake).await;
+    s.execute("DELETE FROM library_works WHERE work_id IN (SELECT work_id FROM was)").await;
+    fake.hold_path(None);
+    let care = s.care().await;
+    let brought = &care.collections[0];
+    assert_eq!(s.favorites().await, (favorites, vec![heat, up, arrival]), "{brought:?}");
+    assert_eq!(brought.how, moving_in::BroughtAs::FoundAgain);
+    assert_eq!((brought.works, brought.not_found, &brought.problem), (3, 1, &None));
+}
+
+/// The episode is merged into Arrival, as a merge does it: its copies are
+/// another's, and it's gone.
+const EPISODE_MERGED: &str = "UPDATE copies SET work_id = (SELECT id FROM works WHERE title = 'Arrival')
+     WHERE work_id = (SELECT id FROM works WHERE kind = 'episode');
+     DELETE FROM works WHERE kind = 'episode';";
+/// The episode's files are gone, its record still kept.
+const EPISODE_REMOVED: &str = "DELETE FROM library_works WHERE kind = 'episode';";
+
+/// A title found and gone before the playlists are brought is left out of
+/// them alone, one made and one found again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_gone_before_its_playlist_is_left_out_alone() {
+    for (here_already, goes) in [(false, EPISODE_MERGED), (true, EPISODE_MERGED), (true, EPISODE_REMOVED)] {
+        let fake = FakePlex::start().await;
+        plex(&fake);
+        favorites_and_evening(&fake);
+        let s = server(&fake).await;
+        if here_already {
+            s.catalog.add_playlist(&catalog::Access::everything(), s.profile, "Evening", None, &[]).await.unwrap();
+        }
+        fake.hold_path(Some("playlists/601/items"));
+        s.begin(&fake, without_sam()).await;
+        s.asked_held(&fake).await;
+        s.execute(goes).await;
+        fake.hold_path(None);
+        let care = s.care().await;
+        let brought = &care.playlists[0];
+        assert_eq!((brought.works, brought.not_found, &brought.problem), (1, 1, &None));
+        assert_eq!(s.playlist(s.profile, "Evening").await.1, [s.arrival], "{brought:?}");
+        assert_eq!(s.count("SELECT COUNT(*) FROM playlist_entries").await, 1, "nor one that's hidden");
+    }
+}
+
+/// A move halted partway through adding a playlist's titles goes on from
+/// those it added, though one of them was merged into another meanwhile,
+/// and leaves out one gone of the rest.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_playlist_halted_partway_goes_on_though_titles_went() {
+    let fake = FakePlex::start().await;
+    let (s, [up, arrival, alien, heat]) = four_films(&fake).await;
+    fake.add_playlist(FakePlaylist {
+        person: "1".into(),
+        rating_key: "602".into(),
+        title: "Films".into(),
+        kind: "video".into(),
+        content: None,
+        items: ["112", "101", "113", "111", "101"].map(str::to_owned).to_vec(),
+    });
+    s.halted_finishing(&fake, "1:602").await;
+    assert_eq!(s.playlist(s.profile, "Films").await.1, [up, arrival, alien, heat, arrival]);
+
+    // As if halted with only the first two in, before Up was merged into
+    // Arrival and Alien was removed.
+    s.execute(
+        "DELETE FROM playlist_entries WHERE position > 2;
+         UPDATE playlist_entries SET work_id = (SELECT id FROM works WHERE title = 'Arrival');
+         UPDATE copies SET work_id = (SELECT id FROM works WHERE title = 'Arrival')
+             WHERE work_id = (SELECT id FROM works WHERE title = 'Up');
+         DELETE FROM works WHERE title = 'Up';
+         DELETE FROM library_works WHERE work_id IN (SELECT work_id FROM was);",
+    )
+    .await;
+    let care = s.care().await;
+    assert_eq!(s.playlist(s.profile, "Films").await.1, [arrival, arrival, heat, arrival]);
+    assert_eq!(s.count("SELECT COUNT(*) FROM playlist_entries").await, 4, "nor one that's hidden");
+    let films = care.playlists.iter().find(|p| p.plex_key == "602").unwrap();
+    assert_eq!((films.works, films.not_found), (3, 2));
 }
 
 /// What Plex refuses (a 403) to a token it takes for the rest stays
