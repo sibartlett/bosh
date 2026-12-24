@@ -231,7 +231,9 @@ html.tv .film-banner .back.on-art {
   scroll-margin-block-start: 76px;
 }
 
-/* The remote steps through the titles themselves. */
+/* A remote has no / key. */
+html.tv [data-tv="bar"] kbd,
+/* It steps through the titles themselves. */
 html.tv .shelf-controls,
 html.tv .feature-controls button {
   display: none;
