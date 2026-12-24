@@ -8,6 +8,7 @@
 // side is nudges.ts.
 import { useSyncExternalStore } from "react";
 import { fetchApi } from "../api";
+import { forNow } from "../askedAs";
 import { deviceId } from "../profile";
 import { sayWhatItIs } from "./data";
 import { cantKeep } from "./device";
@@ -114,7 +115,7 @@ export async function refusePush(): Promise<void> {
 const WORKER_WITHIN = 10_000;
 
 /** The worker's push manager, once a worker is active, or null when none is within a while. */
-async function here(): Promise<Subscribing | null> {
+async function here(send: typeof fetchApi): Promise<Subscribing | null> {
   let late: ReturnType<typeof setTimeout> | undefined;
   const registration = await Promise.race([
     navigator.serviceWorker.ready,
@@ -122,7 +123,7 @@ async function here(): Promise<Subscribing | null> {
   ]);
   clearTimeout(late);
   if (!registration) return null;
-  return { pushManager: registration.pushManager, fetch: fetchApi, origin: location.origin };
+  return { pushManager: registration.pushManager, fetch: send, origin: location.origin };
 }
 
 /**
@@ -139,8 +140,10 @@ async function here(): Promise<Subscribing | null> {
  */
 async function subscribe(asked: boolean, downloads = true): Promise<Subscribed | null> {
   const device = deviceId();
+  // For the profile now, however long the worker takes.
+  const send = forNow(fetchApi);
   try {
-    const place = await here();
+    const place = await here(send);
     if (!place) return null;
     let sent = await subscribeHere(place, device, downloads);
     if (sent === "unknown") {
@@ -197,8 +200,9 @@ export async function leavePush(): Promise<() => Promise<void>> {
 
 /** The profile's subscription dropped on the server, and the browser's own. */
 async function unsubscribe(): Promise<void> {
+  const send = forNow(fetchApi);
   await notePushDevice(null);
-  await unsubscribeHere({ fetch: fetchApi, origin: location.origin }, deviceId()).catch(() => undefined);
+  await unsubscribeHere({ fetch: send, origin: location.origin }, deviceId()).catch(() => undefined);
   try {
     const registration = await navigator.serviceWorker.getRegistration("/");
     await (await registration?.pushManager.getSubscription())?.unsubscribe();

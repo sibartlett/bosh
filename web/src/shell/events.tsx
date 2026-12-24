@@ -34,6 +34,7 @@
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { streamsEvents, type Me } from "../api";
+import { streamFor } from "../askedAs";
 import type { components } from "../schema";
 import { meQuery } from "../signin/session";
 import { needsMatchKey } from "../waiting";
@@ -494,7 +495,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
       // A stream that starts afresh begins with the scans running.
       if (last === null) setScans(new Map());
       const stream = new EventSource(
-        last === null ? "/api/v1/events" : `/api/v1/events?after=${encodeURIComponent(last)}`,
+        streamFor(profile, last === null ? "/api/v1/events" : `/api/v1/events?after=${encodeURIComponent(last)}`),
       );
       source = stream;
       let opened = false;

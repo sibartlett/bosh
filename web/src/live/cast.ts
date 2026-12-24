@@ -6,6 +6,7 @@
 // guide, the cast menu and the event stream can use it.
 import { useEffect, useSyncExternalStore } from "react";
 import { api, streamsEvents } from "../api";
+import { streamFor } from "../askedAs";
 import { i18n } from "../i18n";
 import { playsOn, sendCommand, useRemote, type Remote, type Target } from "../remote/socket";
 import type { Busy } from "./watch";
@@ -205,12 +206,12 @@ export function noteCastStopped(stopped: CastStopped) {
 /**
  * While the remote covers the window the shell, and its event stream,
  * aren't there: the remote listens for its cast's stop itself, so it can
- * say why. Only while `listening`; the shell's stream says it otherwise.
+ * say why. Only while `listening`, as `profile`; the shell's stream says it otherwise.
  */
-export function useCastStopsWhileAlone(listening: boolean) {
+export function useCastStopsWhileAlone(listening: boolean, profile: string | undefined) {
   useEffect(() => {
     if (!listening || !streamsEvents()) return;
-    const stream = new EventSource("/api/v1/events");
+    const stream = new EventSource(streamFor(profile, "/api/v1/events"));
     stream.addEventListener("cast_stopped", (event) => {
       try {
         const data = JSON.parse((event as MessageEvent<string>).data) as CastStopped;
@@ -226,7 +227,7 @@ export function useCastStopsWhileAlone(listening: boolean) {
       }
     });
     return () => stream.close();
-  }, [listening]);
+  }, [listening, profile]);
 }
 
 /** The stopped row goes: dismissed, or the device plays again. */

@@ -2,6 +2,7 @@
 // (specs/api.md#the-openapi-document): the only way the web client reaches
 // the server.
 import createClient from "openapi-fetch";
+import { hearWhoItIs, movedOnFrom, nameOn, SWITCHED } from "./askedAs";
 import { administering, answers, confirmAdministration, isAsking, readsAsk } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
 import { deviceId, newUuid } from "./profile";
@@ -53,9 +54,39 @@ export function setApiTransport(fetch: typeof globalThis.fetch) {
   localTransport = fetch;
 }
 
-/** Dispatches API requests that need to bypass the typed client's retry flow. */
-export function fetchApi(request: Request) {
-  return (localTransport ?? globalThis.fetch)(request);
+/** Whose each answer is: the profile its request named. */
+const askedFor = new WeakMap<Response, string>();
+
+/** How many times a read is asked for, should the session keep switching away and back. */
+const READ_AT_MOST = 3;
+
+/**
+ * Sends a request to the server, naming the profile it's for
+ * (askedAs.ts); every request of the client's goes through here. Refused
+ * as the session is on another profile, who's signed in is asked for and
+ * taken up; when it's the same one after all (switched there and back), a
+ * read is sent again, and never a change. A change made for a profile the
+ * page has left isn't sent.
+ */
+export async function fetchApi(request: Request): Promise<Response> {
+  if (localTransport) return localTransport(request);
+  const profile = nameOn(request);
+  if (!profile) return globalThis.fetch(request);
+  const read = request.method === "GET" || request.method === "HEAD";
+  for (let sent = 1; ; sent++) {
+    if (movedOnFrom(profile)) return switchedResponse();
+    const response = await globalThis.fetch(read ? request.clone() : request);
+    askedFor.set(response, profile);
+    if (!(await refusedWith(response, 409, SWITCHED))) return response;
+    if (!movedOnFrom(profile)) await hearWhoItIs();
+    if (!read || sent === READ_AT_MOST || movedOnFrom(profile)) return response;
+  }
+}
+
+/** The refusal of a request for a profile the page has left, as the server gives it. */
+function switchedResponse(): Response {
+  const body = { code: SWITCHED, message: t("server.answered", { status: 409 }) };
+  return new Response(JSON.stringify(body), { status: 409, headers: { "Content-Type": "application/json" } });
 }
 
 export function usesServerTransport() {
@@ -98,6 +129,8 @@ export const api = createClient<paths>({
       request.headers.set("X-Bosh-Plex-Tab", (plexTab ??= plexTabId()));
     // This browser's own id: what it added to a queue says its name (specs/api.md#headers).
     request.headers.set("X-Bosh-Device", deviceId());
+    // Whose it is, now: sent again after the password's asked for, it's still theirs.
+    if (!localTransport) nameOn(request);
     // A read asks for the password only where the person asked for it
     // (`ASKS`), or on an administration page; any change asks.
     const read = (request.method === "GET" || request.method === "HEAD") && !request.headers.has(ASKS);
@@ -139,7 +172,7 @@ export async function confirming(
   const sent = Date.now();
   const before = answers();
   const response = await send();
-  if (!(await confirmationRequired(response))) return response;
+  if (!(await refusedWith(response, 403, "confirmation_required"))) return response;
   const now = answers();
   // Confirmed while this one was on its way, it goes again without asking;
   // cancelled, it isn't asked about again, unless another asking is open.
@@ -153,12 +186,12 @@ export async function confirming(
   return send();
 }
 
-/** Whether the server refused because administration needs confirming. */
-async function confirmationRequired(response: Response): Promise<boolean> {
-  if (response.status !== 403) return false;
+/** Whether the server refused with `status` for the reason `code` says; the answer can still be read. */
+async function refusedWith(response: Response, status: number, code: string): Promise<boolean> {
+  if (response.status !== status) return false;
   try {
     const body = (await response.clone().json()) as Partial<ErrorBody>;
-    return body.code === "confirmation_required";
+    return body.code === code;
   } catch {
     return false;
   }
@@ -211,7 +244,12 @@ export function tryAgainIn(seconds: number): string {
   return t("server.tryAgainMinutes", { count: Math.ceil(seconds / 60) });
 }
 
-/** The data of a successful answer, or a `Failure` with the server's words. */
+/**
+ * The data of a successful answer, or a `Failure` with the server's words.
+ * An answer that comes once the page is another profile's is a refusal too,
+ * whatever it says: it's never kept or shown as theirs, and a change of
+ * several requests goes no further.
+ */
 export async function call<T>(request: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   let answer;
   try {
@@ -220,6 +258,9 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
     throw unreachable();
   }
   const { data, error, response } = answer;
+  const askedBy = askedFor.get(response);
+  if (askedBy && movedOnFrom(askedBy))
+    throw new Failure(409, t("server.answered", { status: 409 }), {}, undefined, undefined, SWITCHED);
   if (response.ok) return data as T;
   const body = (error ?? {}) as Partial<ErrorBody>;
   // A proxy in front of the server that couldn't reach it, rather than the

@@ -1,6 +1,7 @@
 // What Settings → Logs asks the server (specs/ops.md#logs), and the names
 // it shows: the logs, their areas and levels, and the filters' window.
 import { api, call } from "../../api";
+import { profileTakenUp, streamFor } from "../../askedAs";
 import { t } from "../../i18n";
 import type { components } from "../../schema";
 import { startOfDay } from "../../format";
@@ -109,7 +110,7 @@ export function followUrl(log: LogName, filters: Filters, from: string): string 
   if (filters.level !== "all") query.set("level", filters.level);
   if (filters.area !== "all") query.set("area", filters.area);
   if (filters.find.trim()) query.set("q", filters.find.trim());
-  return `/api/v1/server/logs/follow?${query}`;
+  return streamFor(profileTakenUp(), `/api/v1/server/logs/follow?${query}`);
 }
 
 /** The lines from `from` to `to`, as text with placeholders, for a support request. */

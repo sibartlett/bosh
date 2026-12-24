@@ -9,8 +9,9 @@ import { App } from "./App";
 import { i18n } from "./i18n";
 import { forgetPins } from "./live/guide/pins";
 import { forgetListWait } from "./player/layer";
+import { Changes } from "./queries";
 import { forgetRemote } from "./remote/socket";
-import { forgetTakenUp } from "./signin/session";
+import { forgetTakenUp } from "./askedAs";
 
 type Answer = { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
 
@@ -89,7 +90,7 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
   if (!(globalThis.WebSocket as unknown as { fake?: boolean } | undefined)?.fake) remoteSockets({ answers: true });
   const url = new URL(path, "http://x");
   const Wrap = strict ? StrictMode : Fragment;
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({ mutationCache: new Changes(), defaultOptions: { queries: { retry: false } } });
   at.visited = [];
   render(
     <Wrap>

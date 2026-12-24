@@ -35,6 +35,7 @@ import { BusyCard, Card, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton, CastPanel } from "./CastPanel";
 import { channelQuery, minutesLeft, neighborsQuery, nowAndNext, programLine, progressAt, timeSpan } from "./data";
 import { GuideBand } from "./GuideBand";
+import { meQuery } from "../../signin/session";
 import { usePageTitle } from "../../ui";
 import { LiveHelp } from "./LiveHelp";
 import { timeOfDay } from "../../format";
@@ -191,7 +192,7 @@ export default function CastRemote(props: {
     return () => globalThis.removeEventListener(CAST_STOPPED_EVENT, stopped);
   }, [on]);
   // Over the window the shell's event stream is gone: the remote hears its stop itself.
-  useCastStopsWhileAlone(!mini);
+  useCastStopsWhileAlone(!mini, useQuery({ ...meQuery, enabled: false }).data?.profile.id);
   const plays = target?.state.channel ?? null;
   const idle = !target || target.state.playing === "idle" || !plays;
   useEffect(() => {

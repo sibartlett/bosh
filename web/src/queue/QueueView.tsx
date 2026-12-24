@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
+import { forNow } from "../askedAs";
 import { change as lists, refreshPlaylists } from "../collections/data";
 import { PlaylistPicker } from "../collections/PlaylistPicker";
 import { duration } from "../format";
@@ -196,10 +197,11 @@ export function QueueView(props: {
   /** Adds `works` back last, at most ADD_AT_ONCE a request; stopped partway, Undo stays for the rest. */
   const addBack = async (works: string[]): Promise<Queue> => {
     let answer: Queue | null = null;
+    const add = forNow(change.add);
     for (let at = 0, sent = 0; at < works.length; at += ADD_AT_ONCE, sent += 1) {
       if (sent > 0 && sent % CHANGES_AT_ONCE === 0) await wait(PACE_MS);
       try {
-        answer = await change.add(session, works.slice(at, at + ADD_AT_ONCE), "last");
+        answer = await add(session, works.slice(at, at + ADD_AT_ONCE), "last");
       } catch (error) {
         if (answer) keep(answer);
         const rest = works.slice(at);
@@ -236,10 +238,11 @@ export function QueueView(props: {
             let current = client.getQueryData<Queue>(queueKey(session)) ?? queue;
             let after: string | null = null;
             let sent = 0;
+            const move = forNow(change.move);
             for (const key of was) {
               if (!current.next.some((e) => e.id === key)) continue;
               if (sent > 0 && sent % CHANGES_AT_ONCE === 0) await wait(PACE_MS);
-              current = await change.move(session, key, after);
+              current = await move(session, key, after);
               sent += 1;
               after = key;
             }

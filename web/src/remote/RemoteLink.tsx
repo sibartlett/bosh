@@ -9,7 +9,8 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Me } from "../api";
 import type { Opened } from "../player/store";
-import { meQuery, nowWatching, profileTakenUp, takeUp } from "../signin/session";
+import { onSwitchedElsewhere, profileTakenUp, takeUp } from "../askedAs";
+import { askWho, meQuery, nowWatching } from "../signin/session";
 import { profileSwitched, startRemote, type PlayCommand } from "./socket";
 
 export function RemoteLink() {
@@ -40,6 +41,14 @@ export function RemoteLink() {
     if (was.current && profile !== was.current) profileSwitched();
     was.current = profile;
   }, [profile]);
+  // A request refused as the session is on another profile: asked for afresh,
+  // whatever is on its way or waiting for the network. One that can't be read
+  // is asked for as the page does, which says why.
+  useEffect(
+    () =>
+      onSwitchedElsewhere(() => askWho(client).catch(() => client.invalidateQueries({ queryKey: meQuery.queryKey }))),
+    [client],
+  );
   useEffect(() => {
     if (!account) return;
     return startRemote({
