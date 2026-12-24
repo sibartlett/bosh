@@ -6,8 +6,9 @@
 //! are to choose from in the same scope, and works like a work
 //! (catalog.md#more-like-this).
 //!
-//! Movies, shows and episodes with a copy here: seasons, and episodes
-//! that aren't here, are a show's to list ([`crate::EpisodesOf`]).
+//! Movies, shows and episodes with a copy here, and the seasons of a list
+//! that holds their shows ([`Catalog::works_within`]): other seasons, and
+//! episodes that aren't here, are a show's to list ([`crate::EpisodesOf`]).
 
 use std::collections::HashMap;
 
@@ -180,7 +181,8 @@ pub struct WorksAfter {
 /// an empty list keeps everything.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WorksQuery {
-    /// `movie`, `show` and `episode`; others are left out.
+    /// `movie`, `show`, `season` and `episode`; others are left out. A
+    /// season's watch state isn't sorted by.
     pub kinds: Vec<String>,
     /// Only works in these libraries; `None` for every one seen.
     pub libraries: Option<Vec<Uuid>>,
@@ -210,6 +212,9 @@ pub struct WorksQuery {
     /// Only these, when it's some: works asked for by id, which the
     /// filters then keep or leave out.
     pub only: Option<Vec<Uuid>>,
+    /// Episodes with no copy here too, as a list may hold one whose file is
+    /// gone.
+    pub without_copies: bool,
     /// In its title, sort title or original title, in lower case; or each
     /// of its words starting a word of one of its names, as search finds
     /// them (any case, any accents).
@@ -274,8 +279,8 @@ fn list_json<T: Clone + Into<serde_json::Value>>(values: &[T]) -> Option<String>
 }
 
 impl Catalog {
-    /// Where each of `works` (movies, shows and episodes `access` sees, in
-    /// `libraries` when it's some) is in `sort`, either way, for `profile`, as listings
+    /// Where each of `works` (movies, shows, seasons and episodes `access`
+    /// sees, in `libraries` when it's some, an episode with no copy too) is in `sort`, either way, for `profile`, as listings
     /// sort them: its key (a show's watch counts by its episodes the
     /// profile sees), then its sort title and id. Others are left out.
     pub async fn sort_keys(
@@ -289,9 +294,10 @@ impl Catalog {
         let mut keys = HashMap::with_capacity(works.len());
         for chunk in works.chunks(QUERIED_AT_MOST as usize) {
             let query = WorksQuery {
-                kinds: ["movie", "show", "episode"].map(str::to_owned).to_vec(),
+                kinds: ["movie", "show", "season", "episode"].map(str::to_owned).to_vec(),
                 libraries: libraries.clone(),
                 only: Some(chunk.to_vec()),
+                without_copies: true,
                 profile: Some(profile),
                 sort,
                 // A key can be the direction's: unrated content ratings
@@ -428,6 +434,11 @@ watch AS MATERIALIZED (
                                   || printf('%05d%05d', CASE WHEN IFNULL(s."index", 0) = 0 THEN 99999 ELSE s."index" END,
                                             IFNULL(w."index", 99999)) || IFNULL(w.date, '')
                            FROM works r, works s WHERE r.id = w.root_id AND s.id = w.parent_id)
+                         WHEN w.kind = 'season' THEN (
+                           -- A season before its episodes.
+                           SELECT lower(r.sort_title) || char(0) || hex(r.id) || char(0)
+                                  || printf('%05d', CASE WHEN IFNULL(w."index", 0) = 0 THEN 99999 ELSE w."index" END)
+                           FROM works r WHERE r.id = w.root_id)
                          ELSE lower(w.sort_title) END
                        WHEN 'year' THEN w.year
                        WHEN 'released' THEN COALESCE(w.date, CAST(w.year AS TEXT))
@@ -465,16 +476,17 @@ watch AS MATERIALIZED (
                        WHEN 'folders' THEN w.kind = 'show'
                        WHEN 'listed' THEN IFNULL((SELECT st.listed IS NOT NULL FROM work_states st
                                                   WHERE st.profile_id = +?18 AND st.work_id = w.id), 0)
-                       WHEN 'place' THEN (SELECT s."index" FROM works s WHERE s.id = w.parent_id) * 1000000
-                                         + IFNULL(w."index", 0)
+                       WHEN 'place' THEN CASE WHEN w.kind = 'season' THEN w."index" * 1000000
+                         ELSE (SELECT s."index" FROM works s WHERE s.id = w.parent_id) * 1000000
+                              + IFNULL(w."index", 0) END
                      END AS sort_key
                    FROM works w
-                   WHERE w.kind IN (SELECT value FROM json_each(?1)) AND w.kind IN ('movie', 'show', 'episode')
+                   WHERE w.kind IN (SELECT value FROM json_each(?1)) AND w.kind IN ('movie', 'show', 'season', 'episode')
                      -- An episode with a copy of its own: a double file's second is its first's.
-                     AND (w.kind <> 'episode' OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
-                                                         AND c.part_of IS NULL))
+                     AND (?33 OR w.kind <> 'episode' OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
+                                                                AND c.part_of IS NULL))
                      AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
-                                 AND (w.kind <> 'episode' OR v.copies > 0)
+                                 AND (?33 OR w.kind <> 'episode' OR v.copies > 0)
                                  AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                                  AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                      AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
@@ -651,7 +663,8 @@ watch AS MATERIALIZED (
                 after_real,
                 after_text,
                 after_title,
-                after_id
+                after_id,
+                query.without_copies
             )
             .fetch_all(self.db.read())
         };

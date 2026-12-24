@@ -21,6 +21,7 @@ mod editions;
 mod edits;
 mod filtered;
 mod follows;
+mod having;
 mod home_rows;
 mod kept_pictures;
 mod labels;
@@ -91,6 +92,7 @@ pub use covers::{
 };
 pub use edits::{ArtworkChoice, ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
+pub use having::{Having, PictureSize};
 pub use home_rows::{BecauseYouWatched, ComingEpisode};
 pub use kept_pictures::PICTURES_WAIT_MS;
 pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, WorkChecked, clean_labels};

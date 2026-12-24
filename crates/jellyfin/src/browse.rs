@@ -16,13 +16,14 @@
 //! a shuffled library doesn't repeat titles, whatever else the app shuffles
 //! meanwhile; and `ExcludeItemIds` keeps out what an app has already.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use catalog::{Library, Queried, WorksQuery, WorksSort};
+use catalog::{Having, Library, PictureSize, Queried, SortKey, WorksQuery, WorksSort};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -73,7 +74,29 @@ const LISTING: &[&str] = &[
     "IsFavorite",
     "IsResumable",
     "Filters",
+    "MaxOfficialRating",
+    "MinOfficialRating",
+    "HasParentalRating",
+    "MinCommunityRating",
+    "MinCriticRating",
+    "MinPremiereDate",
+    "MaxPremiereDate",
+    "IsUnaired",
+    "ParentIndexNumber",
+    "SeriesStatus",
+    "ImageTypes",
+    "IsHd",
+    "Is4K",
+    "HasSubtitles",
+    "IsKids",
+    "IsNews",
+    "IsSports",
 ];
+/// Flags that, set true, ask for what no title here has: the catalog has
+/// no trailers, extras or theme music, and doesn't say what's in 3D.
+const NONE_HAVE: &[&str] = &["HasTrailer", "HasSpecialFeature", "HasThemeSong", "HasThemeVideo", "Is3D"];
+/// Whose works are asked for: there's no music yet.
+const OF_MUSIC: &[&str] = &["ArtistIds", "AlbumArtistIds", "ContributingArtistIds", "AlbumIds"];
 
 pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
@@ -185,33 +208,185 @@ pub(crate) fn seed_for(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> u64 {
     jellyfin.seed(caller.token.id, asked, q.number("StartIndex").unwrap_or(0) <= 0)
 }
 
-/// What `SortBy` and `SortOrder` ask for, as the catalog sorts: the first
-/// sort named, and whether it's descending. A sort with nothing near it
-/// here (`VideoBitRate`) is by name.
-pub(crate) fn sort_of(q: &Q) -> (WorksSort, bool) {
-    let descending = q.list("SortOrder").first().is_some_and(|o| o.to_ascii_lowercase().starts_with("desc"));
-    let first = q.list("SortBy").first().map(|s| s.to_ascii_lowercase());
-    let sort = match first.as_deref() {
-        Some("productionyear") => WorksSort::Year,
-        Some("premieredate" | "startdate" | "airtime") => WorksSort::Released,
-        Some("datecreated" | "datelastcontentadded") => WorksSort::Added,
-        Some("communityrating") => WorksSort::AudienceRating,
-        Some("criticrating") => WorksSort::CriticRating,
-        Some("runtime") => WorksSort::Runtime,
-        Some("playcount") => WorksSort::TimesWatched,
-        Some("dateplayed" | "seriesdateplayed") => WorksSort::LastPlayed,
+/// The sort the catalog has for one of `SortBy`'s, and whether it runs the
+/// other way there; `None` for one with nothing near it here
+/// (`VideoBitRate`) and for `Default`.
+fn sort_named(name: &str) -> Option<(WorksSort, bool)> {
+    let sort = match name.to_ascii_lowercase().as_str() {
+        "sortname" | "name" | "seriessortname" => WorksSort::Name,
+        "productionyear" => WorksSort::Year,
+        "premieredate" | "startdate" | "airtime" => WorksSort::Released,
+        "datecreated" | "datelastcontentadded" => WorksSort::Added,
+        "communityrating" => WorksSort::AudienceRating,
+        "criticrating" => WorksSort::CriticRating,
+        "runtime" => WorksSort::Runtime,
+        "playcount" => WorksSort::TimesWatched,
+        "dateplayed" | "seriesdateplayed" => WorksSort::LastPlayed,
         // Not played first, as a boolean sorts; `IsUnplayed`, played first.
-        Some("isplayed") => WorksSort::Watched,
-        Some("isunplayed") => return (WorksSort::Watched, !descending),
-        Some("officialrating") => WorksSort::AgeRating,
-        Some("studio") => WorksSort::Studio,
-        Some("isfolder") => WorksSort::Folders,
-        Some("isfavoriteorliked") => WorksSort::Listed,
-        Some("parentindexnumber" | "indexnumber" | "airedepisodeorder") => WorksSort::Place,
-        Some("random") => WorksSort::Random,
-        _ => WorksSort::Name,
+        "isplayed" => WorksSort::Watched,
+        "isunplayed" => return Some((WorksSort::Watched, true)),
+        "officialrating" => WorksSort::AgeRating,
+        "studio" => WorksSort::Studio,
+        "isfolder" => WorksSort::Folders,
+        "isfavoriteorliked" => WorksSort::Listed,
+        "parentindexnumber" | "indexnumber" | "airedepisodeorder" => WorksSort::Place,
+        "random" => WorksSort::Random,
+        _ => return None,
     };
-    (sort, descending)
+    Some((sort, false))
+}
+
+/// Whether one of `SortOrder` is descending.
+fn descends(order: &str) -> bool {
+    order.to_ascii_lowercase().starts_with("desc")
+}
+
+/// What `SortBy` and `SortOrder` ask for, as the catalog sorts: the first
+/// sort named, and whether it's descending. Another than the catalog's is
+/// by name.
+pub(crate) fn sort_of(q: &Q) -> (WorksSort, bool) {
+    let descending = q.list("SortOrder").first().is_some_and(|o| descends(o));
+    let (sort, flipped) = q.list("SortBy").first().and_then(|s| sort_named(s)).unwrap_or_default();
+    (sort, descending != flipped)
+}
+
+/// Every sort `SortBy` names that the catalog has, in turn, each with
+/// whether it's descending: by its own `SortOrder`, else the first, as
+/// Jellyfin reads them. What comes after a shuffle sorts nothing.
+fn sorts_of(q: &Q) -> Vec<(WorksSort, bool)> {
+    let orders = q.list("SortOrder");
+    let mut sorts: Vec<(WorksSort, bool)> = Vec::new();
+    for (n, name) in q.list("SortBy").iter().enumerate() {
+        let Some((sort, flipped)) = sort_named(name) else { continue };
+        if sorts.iter().any(|(s, _)| *s == sort) {
+            continue;
+        }
+        let descending = orders.get(n).or(orders.first()).is_some_and(|o| descends(o));
+        sorts.push((sort, descending != flipped));
+        if sort == WorksSort::Random {
+            break;
+        }
+    }
+    sorts
+}
+
+/// What `q` asks that works found are looked at for ([`Having`]), as
+/// Jellyfin 12's `BaseItemRepository.TranslateQuery` reads it; `None` when
+/// it's something no title here has, so that nothing is listed rather than
+/// everything.
+pub(crate) fn having_of(q: &Q) -> Option<Having> {
+    let on = |name: &str| q.flag(name) == Some(true);
+    if NONE_HAVE.iter().any(|name| on(name)) || OF_MUSIC.iter().any(|name| !q.list(name).is_empty()) {
+        return None;
+    }
+    // Every title here is a file: no disc, nor the picture of one.
+    let types = q.list("VideoTypes");
+    if !types.is_empty() && !types.iter().any(|t| t.eq_ignore_ascii_case("VideoFile")) {
+        return None;
+    }
+    // Of a list, those the catalog has a name for: with none of them, no
+    // title has any.
+    let named = |name: &str, of: fn(&str) -> Option<&'static str>| -> Option<Vec<String>> {
+        let asked = q.list(name);
+        let known: Vec<String> = asked.iter().filter_map(|v| of(&v.to_ascii_lowercase())).map(str::to_owned).collect();
+        (asked.is_empty() || !known.is_empty()).then_some(known)
+    };
+    let mut statuses = named("SeriesStatus", |s| match s {
+        "continuing" => Some("continuing"),
+        "ended" => Some("ended"),
+        _ => None,
+    })?;
+    // A canceled show has ended too, as its item says.
+    if statuses.iter().any(|s| s == "ended") {
+        statuses.push("canceled".to_owned());
+    }
+    let pictures = named("ImageTypes", items::picture_kind)?;
+    let sizes = [("IsHd", false, PictureSize::Sd), ("IsHd", true, PictureSize::Hd), ("Is4K", true, PictureSize::Uhd)];
+    let number = |name: &str| q.get(name).and_then(|v| v.trim().parse::<f64>().ok()).filter(|n| n.is_finite());
+    let (age_at_most, age_at_least) = (age_of(q, "MaxOfficialRating", 0), age_of(q, "MinOfficialRating", u8::MAX));
+    Some(Having {
+        age_at_most,
+        age_at_least,
+        // Set true, an unrated title goes, also from under a limit: Jellyfin
+        // keeps it there, where the app asked for only rated ones.
+        rated: q.flag("HasParentalRating").filter(|rated| *rated || (age_at_most.is_none() && age_at_least.is_none())),
+        audience_from: number("MinCommunityRating"),
+        // Jellyfin's go to 100.
+        critics_from: number("MinCriticRating").map(|n| n / 10.0),
+        released_from: day_of(q, "MinPremiereDate"),
+        released_by: day_of(q, "MaxPremiereDate"),
+        to_come: q.flag("IsUnaired"),
+        season: q.number("ParentIndexNumber"),
+        statuses,
+        pictures,
+        sizes: sizes.into_iter().filter(|(name, on, _)| q.flag(name) == Some(*on)).map(|(.., size)| size).collect(),
+        subtitles: q.flag("HasSubtitles"),
+    })
+}
+
+/// The age an age rating asked for as a limit is for, as apps send it: a
+/// movie's or a show's in the US (`PG-13`, `TV-14`), or the age itself.
+/// `None` without one, and for one that says a title has none (`NR`), as in
+/// Jellyfin; one that can't be read is `unread`, the strictest, never no
+/// limit.
+fn age_of(q: &Q, name: &str, unread: u8) -> Option<u8> {
+    let rating = q.get(name).filter(|r| !catalog::ratings::is_unrated(r))?;
+    let read = |kind: &str| catalog::ratings::age_of(rating, None, "US", kind);
+    Some(read("movie").or_else(|| read("show")).unwrap_or(unread))
+}
+
+/// The day of a date and time asked for, `YYYY-MM-DD`.
+fn day_of(q: &Q, name: &str) -> Option<String> {
+    let day = q.get(name)?.get(..10)?;
+    context::time::day_number(day).map(|_| day.to_owned())
+}
+
+/// Whether `q` asks a list for its works sorted, or for some of them, by
+/// more than their kinds.
+pub(crate) fn asks_held(q: &Q) -> bool {
+    !sorts_of(q).is_empty()
+        || items::filters_titles(q)
+        || q.flag("IsMissing") == Some(true)
+        || having_of(q).is_none_or(|having| having != Having::default())
+}
+
+/// Whether `q` asks for what titles alone have, and no collection, box set
+/// or playlist: that something is so (`IsPlayed=true`), not that it isn't.
+pub(crate) fn asks_of_titles(q: &Q) -> bool {
+    let traits = items::Traits::of(q);
+    let on = |name: &&str| q.flag(name) == Some(true);
+    traits.by_my_list_or_rating()
+        || traits.resumable
+        || traits.played == Some(true)
+        || items::of_folders(q) == Some(false)
+        || items::query_only(q)
+        || !q.list("Years").is_empty()
+        || ["IsMovie", "IsSeries", "IsMissing"].iter().any(on)
+        || having_of(q).is_none_or(|having| {
+            let is = |flag: Option<bool>| flag.filter(|on| *on);
+            let having = Having {
+                rated: is(having.rated),
+                to_come: is(having.to_come),
+                subtitles: is(having.subtitles),
+                ..having
+            };
+            having != Having::default()
+        })
+}
+
+/// Keeps of `works`, all seen by the caller, those that have `having`.
+pub(crate) async fn keep_having(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    having: &Having,
+    works: &mut Vec<Listed>,
+) -> JfResult<()> {
+    if *having != Having::default() {
+        let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
+        let kept = jellyfin.inner.catalog.works_having(&caller.limits.access, &ids, having).await?;
+        works.retain(|w| kept.contains(&w.id));
+    }
+    Ok(())
 }
 
 /// The catalog's kinds `IncludeItemTypes`, `IsMovie` and `IsSeries` leave
@@ -389,6 +564,7 @@ async fn works_query(
     }
     let lower = |name: &str| q.list(name).iter().map(|l| l.to_lowercase()).collect::<Vec<_>>();
     let (sort, descending) = sort_of(q);
+    let names = items::NameBounds::of(q);
     let (offset, limit) = items::offset_and_limit(q, items::LIMIT_AT_MOST);
     Ok(Some(WorksQuery {
         kinds: kinds.into_iter().map(str::to_owned).collect(),
@@ -401,12 +577,13 @@ async fn works_query(
         ratings: q.names("OfficialRatings"),
         audio_languages: lower("AudioLanguages"),
         subtitle_languages: lower("SubtitleLanguages"),
-        name_starts_with: q.get("NameStartsWith").map(catalog::sort_title).filter(|s| !s.is_empty()),
-        name_before: q.get("NameLessThan").map(catalog::alike),
-        name_from: q.get("NameStartsWithOrGreater").map(catalog::alike),
+        name_starts_with: names.starts_with,
+        name_before: names.before,
+        name_from: names.from,
         except: ids("ExcludeItemIds").into_iter().take(EXCLUDED_AT_MOST).collect(),
         only: None,
-        search: q.get("SearchTerm").map(|t| catalog::alike(t.trim())).filter(|t| !t.is_empty()),
+        without_copies: false,
+        search: items::search_term(q),
         profile: Some(caller.token.profile),
         sort,
         descending,
@@ -446,7 +623,8 @@ pub(crate) fn answers(q: &Q, kinds: &[&str]) -> bool {
 /// `/Items` by the catalog's query: `kinds` in `libraries` (every one
 /// seen for `None`) or of `parent`, filtered and sorted there, and paged
 /// there too unless a watch-state filter (`Filters`, `IsPlayed`,
-/// `IsResumable`, `IsFavorite`) or a random order leaves that to here.
+/// `IsResumable`, `IsFavorite`), one of [`having_of`]'s or a random order
+/// leaves that to here.
 pub(crate) async fn query(
     jellyfin: &Jellyfin,
     caller: &Caller,
@@ -456,35 +634,117 @@ pub(crate) async fn query(
     parent: Option<&Parent>,
 ) -> JfResult<Json<QueryResult<Item>>> {
     let start = items::start_index(q);
-    let Some(mut query) = works_query(jellyfin, caller, q, kinds, libraries, parent).await? else {
+    let query = works_query(jellyfin, caller, q, kinds, libraries, parent).await?;
+    let Some((mut query, having)) = query.zip(having_of(q)) else {
         return Ok(Json(QueryResult::new(Vec::new(), 0, start)));
     };
     let traits = items::Traits::of(q);
+    // What the query found is looked at again here, whole, then paged.
+    let narrowed = traits.any() || having != Having::default();
     let random = query.sort == WorksSort::Random;
-    // A shuffle paged past its start leaves out what's excluded once it's
-    // shuffled and paged; from its start, the query leaves it out (and the
-    // most it finds is counted after).
-    let except: HashSet<Uuid> =
-        if random && start > 0 { std::mem::take(&mut query.except).into_iter().collect() } else { HashSet::new() };
-    if traits.any() {
+    let except = except_after(&mut query, random && start > 0);
+    if narrowed {
         query.offset = 0;
         query.limit = catalog::QUERIED_AT_MOST;
     }
     let page = jellyfin.inner.catalog.query_works(&caller.limits.access, &query).await?;
     let fields = Fields::of(q);
-    if !traits.any() && !random {
+    if !narrowed && !random {
         let total = usize::try_from(page.total).unwrap_or(0);
         let items = items::build(jellyfin, caller, page.items.into_iter().map(listed).collect(), fields).await?;
         return Ok(Json(QueryResult::new(items, total, start)));
     }
     let mut works: Vec<Listed> = page.items.into_iter().map(listed).collect();
     traits.keep(jellyfin, caller, &mut works).await?;
+    keep_having(jellyfin, caller, &having, &mut works).await?;
     if random {
         shuffle(&mut works, seed_for(jellyfin, caller, q), |w| w.id);
     }
     let (page, total) = page_of(works, &except, start, page_limit(q), |w| w.id);
     let items = items::build(jellyfin, caller, page, fields).await?;
     Ok(Json(QueryResult::new(items, total, start)))
+}
+
+/// What `query` leaves out (`ExcludeItemIds`), taken from it when it's to
+/// go once the works are shuffled and paged instead (`later`), as it does
+/// for a shuffle paged past its start: from its start, the query leaves it
+/// out, and the most it finds is counted after.
+fn except_after(query: &mut WorksQuery, later: bool) -> HashSet<Uuid> {
+    if later { std::mem::take(&mut query.except).into_iter().collect() } else { HashSet::new() }
+}
+
+/// A work a collection, a box set or a playlist holds, and its playlist
+/// entry's id where it has one.
+pub(crate) type Held = (Uuid, Option<Uuid>);
+
+/// Of what a list holds, in its order, the page `q` asks for, sorted and
+/// filtered as a library is, and how many there are: as Jellyfin 12 lists
+/// what a folder holds (`UserViewBuilder.Filter`, then `SortAndPage`). Each
+/// of `SortBy`'s sorts in turn, and what's alike by all of them, or without
+/// any, in the list's own order. A work a playlist holds twice is there
+/// twice.
+pub(crate) async fn held(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    q: &Q,
+    kinds: Vec<&'static str>,
+    mut held: Vec<Held>,
+) -> JfResult<(Vec<Held>, usize)> {
+    let (catalog, access) = (&jellyfin.inner.catalog, &caller.limits.access);
+    let query = works_query(jellyfin, caller, q, kinds, None, None).await?;
+    // What's missing is in no list.
+    let Some((mut query, having)) = query.zip(having_of(q)).filter(|_| q.flag("IsMissing") != Some(true)) else {
+        return Ok((Vec::new(), 0));
+    };
+    let start = items::start_index(q);
+    let mut sorts = sorts_of(q);
+    let random = sorts.pop_if(|(sort, _)| *sort == WorksSort::Random).is_some();
+    let except = except_after(&mut query, random && start > 0);
+    // For a shuffle alone, nothing need be read: all of it is seen.
+    let narrowed = items::filters_titles(q) || having != Having::default();
+    let mut keys: Vec<HashMap<Uuid, SortKey>> = Vec::with_capacity(sorts.len());
+    if narrowed || !sorts.is_empty() {
+        query.only = Some(held.iter().map(|(work, _)| *work).collect());
+        query.without_copies = true;
+        (query.offset, query.limit) = (0, catalog::QUERIED_AT_MOST);
+        // With no sort, in no order: the list's is kept.
+        (query.sort, query.descending) = sorts.first().copied().unwrap_or((WorksSort::Random, false));
+        let page = catalog.query_works(access, &query).await?;
+        keys.push(page.items.iter().map(|w| (w.id, w.key.clone())).collect());
+        let mut works: Vec<Listed> = page.items.into_iter().map(listed).collect();
+        keep_having(jellyfin, caller, &having, &mut works).await?;
+        let traits = items::Traits::of(q);
+        if traits.played.is_some() {
+            // A season is watched by its episodes, which its show has.
+            let seasons: Vec<Uuid> = works.extract_if(.., |w| w.kind == "season").map(|w| w.id).collect();
+            works.extend(items::named(jellyfin, caller, &seasons).await?);
+        }
+        traits.keep(jellyfin, caller, &mut works).await?;
+        let kept: HashSet<Uuid> = works.into_iter().map(|w| w.id).collect();
+        held.retain(|(work, _)| kept.contains(work));
+        let kept: Vec<Uuid> = kept.into_iter().collect();
+        for sort in sorts.iter().skip(1) {
+            let places = catalog.sort_keys(access, caller.token.profile, &kept, *sort, None).await?;
+            keys.push(places.into_iter().map(|(work, place)| (work, place.key)).collect());
+        }
+    }
+    if random {
+        // Each entry has its own place, also of a work held twice.
+        let place = |(work, entry): &Held| entry.map_or(*work, |e| Uuid::from_u128(e.as_u128() ^ work.as_u128()));
+        shuffle(&mut held, seed_for(jellyfin, caller, q), place);
+    }
+    held.sort_by(|(a, _), (b, _)| {
+        let by = sorts.iter().zip(&keys).map(|((_, descending), keys)| {
+            // One gone since the first was read is first, as with no key.
+            let order = match (keys.get(a), keys.get(b)) {
+                (Some(a), Some(b)) => a.sql_cmp(b),
+                (a, b) => a.is_some().cmp(&b.is_some()),
+            };
+            if *descending { order.reverse() } else { order }
+        });
+        by.fold(Ordering::Equal, Ordering::then)
+    });
+    Ok(page_of(held, &except, start, page_limit(q), |(work, _)| *work))
 }
 
 /// The kinds a library's or the libraries' filters, genres or studios are
@@ -741,8 +1001,7 @@ pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> 
     if !q.list("Ids").is_empty() {
         return Ok(None);
     }
-    let term = q.get("SearchTerm").map(|t| catalog::alike(t.trim())).filter(|t| !t.is_empty());
-    let Some(term) = term.filter(|_| items::wants_media(q, "Video")) else {
+    let Some(term) = items::search_term(q).filter(|_| items::wants_media(q, "Video")) else {
         return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, items::start_index(q))).into_response()));
     };
     let (start, limit) = items::offset_and_limit(q, items::LIMIT_AT_MOST);

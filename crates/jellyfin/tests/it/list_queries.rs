@@ -1,17 +1,412 @@
-//! What apps built for Jellyfin list and change (specs/jellyfin.md).
+//! What `/Items` keeps and in what order, as Jellyfin 12 answers it: inside
+//! collections, box sets and playlists, and for the filters apps built for
+//! Jellyfin send (specs/jellyfin.md#browsing).
 
 #![allow(clippy::unwrap_used)]
 
+use std::collections::HashSet;
+
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
-use crate::swiftfin::{Server, hex, hiding, json as body_of, limit, names, run, server, work};
+use crate::swiftfin::{Server, box_set_of, film, hex, hiding, json as body_of, limit, names, run, server, work};
+
+/// A film's sort key here is its title's; its year gives its date.
+async fn films(s: &Server, of: &[(u128, &str, i64)]) -> Vec<Uuid> {
+    let mut made = Vec::new();
+    for (n, title, year) in of {
+        made.push(film(s, *n, title, *year).await);
+    }
+    made
+}
+
+fn ids(works: &[Uuid]) -> String {
+    works.iter().map(|w| hex(*w)).collect::<Vec<_>>().join(",")
+}
 
 /// A collection or a playlist made as apps make one: its id.
 async fn made(s: &Server, token: &str, uri: &str) -> String {
     let made = s.send(Method::POST, uri, None, Some(token)).await;
     assert_eq!(made.status(), StatusCode::OK, "{uri}");
     body_of(made).await["Id"].as_str().unwrap().to_owned()
+}
+
+/// Each call finds what it should, and says how many there are.
+async fn finds(s: &Server, token: &str, table: &[(String, &[&str])]) {
+    for (uri, found) in table {
+        let answer = s.get(token, uri).await;
+        assert_eq!(&names(answer["Items"].as_array().unwrap()), found, "{uri}");
+        assert_eq!(answer["TotalRecordCount"], found.len(), "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn what_a_list_holds_is_sorted_and_filtered_and_keeps_its_order_unasked() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let (severance, bluey) = (work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await);
+    let loop_ = work(&s.db, "episode", "Half Loop").await;
+    let films = films(&s, &[(90, "Zulu", 2001), (91, "Alpha", 2005)]).await;
+    let (zulu, alpha) = (films[0], films[1]);
+    box_set_of(&s, 77, &films).await;
+    for work in [severance, alpha] {
+        s.send(Method::POST, &format!("/UserFavoriteItems/{}", hex(work)), None, Some(&token)).await;
+    }
+    s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(zulu)), None, Some(&token)).await;
+    let holds = ids(&[severance, zulu, bluey, alpha, loop_]);
+    let collection = made(&s, &token, &format!("/Collections?name=Mixed&ids={holds}")).await;
+    let holds = ids(&[zulu, severance, loop_, zulu, alpha]);
+    let playlist = made(&s, &token, &format!("/Playlists?name=Mine&ids={holds}")).await;
+    let set = hex(Uuid::from_u128(77));
+    let of = |parent: &str, asked: &str| format!("/Items?ParentId={parent}&{asked}");
+    let whole = &["Severance", "Zulu", "Bluey", "Alpha", "Half Loop"][..];
+    let by_date = &["Severance", "Half Loop", "Bluey", "Alpha", "Zulu"][..];
+    finds(
+        &s,
+        &token,
+        &[
+            // Its own order, unless a sort Bosh has is asked for.
+            (of(&collection, ""), whole),
+            (of(&collection, "SortBy=Default&SortOrder=Descending"), whole),
+            (of(&collection, "IsMissing=false&EnableTotalRecordCount=false"), whole),
+            (of(&set, ""), &["Zulu", "Alpha"]),
+            (of(&playlist, ""), &["Zulu", "Severance", "Half Loop", "Zulu", "Alpha"]),
+            (of(&collection, "SortBy=SortName"), &["Alpha", "Bluey", "Severance", "Half Loop", "Zulu"]),
+            (
+                of(&collection, "SortBy=SortName&SortOrder=Descending"),
+                &["Zulu", "Half Loop", "Severance", "Bluey", "Alpha"],
+            ),
+            // Severance and Half Loop came out the same day: as the list
+            // has them, either way.
+            (of(&collection, "SortBy=PremiereDate"), &["Zulu", "Alpha", "Bluey", "Severance", "Half Loop"]),
+            (of(&collection, "SortBy=PremiereDate&SortOrder=Descending"), by_date),
+            // Each sort in turn, each its own way.
+            (
+                of(&collection, "SortBy=IsFavoriteOrLiked,SortName&SortOrder=Descending,Ascending"),
+                &["Alpha", "Severance", "Bluey", "Half Loop", "Zulu"],
+            ),
+            (
+                of(&collection, "SortBy=PremiereDate,SortName&SortOrder=Descending"),
+                &["Half Loop", "Severance", "Bluey", "Alpha", "Zulu"],
+            ),
+            (of(&set, "SortBy=SortName"), &["Alpha", "Zulu"]),
+            (of(&playlist, "SortBy=SortName"), &["Alpha", "Severance", "Half Loop", "Zulu", "Zulu"]),
+            // Filtered, in its order, or sorted too.
+            (of(&collection, "Filters=IsFavorite"), &["Severance", "Alpha"]),
+            (of(&playlist, "IsFavorite=true"), &["Severance", "Alpha"]),
+            (of(&set, "IsFavorite=true"), &["Alpha"]),
+            (of(&collection, "Filters=IsPlayed"), &["Zulu"]),
+            (of(&playlist, "Filters=IsPlayed"), &["Zulu", "Zulu"]),
+            (of(&collection, "Genres=Comedy"), &["Severance", "Bluey", "Half Loop"]),
+            (of(&collection, "Genres=Comedy&SortBy=PremiereDate"), &["Bluey", "Severance", "Half Loop"]),
+            (of(&collection, "Years=2001|2005"), &["Zulu", "Alpha"]),
+            (of(&collection, "NameStartsWith=a"), &["Alpha"]),
+            (of(&collection, "SearchTerm=loop%20"), &["Half Loop"]),
+            (of(&playlist, &format!("ExcludeItemIds={}", hex(zulu))), &["Severance", "Half Loop", "Alpha"]),
+            (of(&collection, "Filters=IsNotFolder"), &["Zulu", "Alpha", "Half Loop"]),
+            (of(&collection, "Filters=IsFolder"), &["Severance", "Bluey"]),
+            (of(&collection, "IncludeItemTypes=Movie&SortBy=SortName"), &["Alpha", "Zulu"]),
+            (of(&collection, "IsMissing=true"), &[]),
+            // Opened, then sorted.
+            (
+                of(&collection, "Recursive=true&Filters=IsNotFolder&SortBy=SortName"),
+                &[
+                    "Alpha",
+                    "Magic Xylophone",
+                    "Good News About Hell",
+                    "Half Loop",
+                    "In Perpetuity",
+                    "Main Title",
+                    "Zulu",
+                ],
+            ),
+            (of(&collection, "Recursive=true&Filters=IsNotFolder,IsFavorite"), &["Alpha"]),
+            (
+                of(&collection, "Recursive=true&IncludeItemTypes=Season&SortBy=SortName"),
+                &["Season 1", "Season 1", "Specials"],
+            ),
+            (of(&collection, "Recursive=true&IncludeItemTypes=Season&IsPlayed=true"), &[]),
+            // Its own route takes neither, as Jellyfin's doesn't.
+            (
+                format!("/Playlists/{playlist}/Items?SortBy=SortName&Filters=IsFavorite"),
+                &["Zulu", "Severance", "Half Loop", "Zulu", "Alpha"],
+            ),
+        ],
+    )
+    .await;
+    // What's alike keeps the list's order past the first page too, and each
+    // page says how many there are.
+    for start in 0..6 {
+        let asked = format!("SortBy=PremiereDate&SortOrder=Descending&StartIndex={start}&Limit=2");
+        let answer = s.get(&token, &of(&collection, &asked)).await;
+        let page: Vec<&str> = by_date.iter().skip(start).take(2).copied().collect();
+        assert_eq!(names(answer["Items"].as_array().unwrap()), page, "{start}");
+        assert_eq!(answer["TotalRecordCount"], 5, "{start}");
+    }
+
+    // An episode whose file is gone is sorted with the rest it's listed
+    // with, not dropped.
+    let gone = "DELETE FROM copies WHERE work_id = ?1";
+    run(&s.db, gone, loop_).await;
+    run(&s.db, "UPDATE library_works SET copies = 0 WHERE work_id = ?1", loop_).await;
+    finds(
+        &s,
+        &token,
+        &[(of(&collection, ""), whole), (of(&collection, "SortBy=PremiereDate&SortOrder=Descending"), by_date)],
+    )
+    .await;
+
+    // What the profile's limits hide is in none of it, nor counted.
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
+    limit(&s, &user, hiding("Gore")).await;
+    finds(
+        &s,
+        &token,
+        &[
+            (of(&collection, "SortBy=SortName"), &["Alpha", "Bluey", "Zulu"]),
+            (of(&collection, "Filters=IsFavorite"), &["Alpha"]),
+            (of(&collection, "Genres=Comedy"), &["Bluey"]),
+            (of(&playlist, "SortBy=PremiereDate"), &["Zulu", "Zulu", "Alpha"]),
+            (
+                of(&collection, "Recursive=true&Filters=IsNotFolder&SortBy=SortName"),
+                &["Alpha", "Magic Xylophone", "Zulu"],
+            ),
+        ],
+    )
+    .await;
+    let other = limits::Limits { libraries: Some(vec![Uuid::from_u128(5)]), ..limits::Limits::default() };
+    limit(&s, &user, other).await;
+    finds(&s, &token, &[(of(&playlist, "SortBy=SortName"), &[]), (of(&playlist, "SortBy=Random"), &[])]).await;
+}
+
+#[tokio::test]
+async fn a_shuffled_list_pages_through_every_entry_once() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let mut held = Vec::new();
+    for n in 0..24 {
+        held.push(film(&s, 500 + n, &format!("Film {n}"), 2000).await);
+    }
+    let set: Vec<Uuid> = held.clone();
+    // One film three times over.
+    held.extend([held[3], held[3]]);
+    let playlist = made(&s, &token, &format!("/Playlists?name=Mine&ids={}", ids(&held))).await;
+    let collection = made(&s, &token, &format!("/Collections?name=Films&ids={}", ids(&set))).await;
+    let shuffled = async |parent: &str, key: &str, count: usize| {
+        let mut all = Vec::new();
+        for start in (0..count).step_by(7) {
+            // Each page leaves out nothing but what's asked: an app that
+            // names what it's shown misses none either.
+            let uri = format!("/Items?ParentId={parent}&SortBy=Random&Limit=7&StartIndex={start}");
+            let answer = s.get(&token, &uri).await;
+            assert_eq!(answer["TotalRecordCount"], count, "{uri}");
+            all.extend(answer["Items"].as_array().unwrap().iter().map(|i| i[key].as_str().unwrap().to_owned()));
+        }
+        assert_eq!(all.len(), count);
+        assert_eq!(all.iter().collect::<HashSet<_>>().len(), count, "none twice");
+        all
+    };
+    let entries = shuffled(&playlist, "PlaylistItemId", 26).await;
+    let own = s.items(&token, &format!("/Playlists/{playlist}/Items")).await;
+    let own: Vec<&str> = own.iter().map(|i| i["PlaylistItemId"].as_str().unwrap()).collect();
+    assert_ne!(entries, own, "shuffled");
+    let first = shuffled(&collection, "Id", 24).await;
+    assert_ne!(first, shuffled(&collection, "Id", 24).await, "shuffled anew from its first page");
+    // Favorites first, each part shuffled.
+    for film in &set[..4] {
+        s.send(Method::POST, &format!("/UserFavoriteItems/{}", hex(*film)), None, Some(&token)).await;
+    }
+    let uri = format!("/Items?ParentId={collection}&SortBy=IsFavoriteOrLiked,Random&SortOrder=Descending");
+    let found = s.items(&token, &uri).await;
+    let liked: Vec<bool> = found.iter().map(|i| i["UserData"]["IsFavorite"].as_bool().unwrap()).collect();
+    assert!(liked[..4].iter().all(|l| *l) && !liked[4..].iter().any(|l| *l), "{liked:?}");
+    // A hidden film is in no page, nor counted.
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", held[3]).await;
+    limit(&s, &user, hiding("Gore")).await;
+    let left = shuffled(&playlist, "Id", 23).await;
+    assert!(!left.contains(&hex(held[3])));
+}
+
+#[tokio::test]
+async fn item_types_search_a_library_and_whats_begun_and_names_are_found() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let library = hex(s.library);
+    let severance = work(&s.db, "show", "Severance").await;
+    films(&s, &[(90, "Alpha", 2005), (91, "Zulu", 2001)]).await;
+    for title in ["Half Loop", "Magic Xylophone"] {
+        s.play(&token, &user, work(&s.db, "episode", title).await, 330_000).await;
+    }
+    let sql = "INSERT INTO progress (profile_id, work_id, position, duration, updated, seq)
+               SELECT id, ?1, 600000, 1500000, 1, 0 FROM profiles";
+    run(&s.db, sql, Uuid::from_u128(90)).await;
+    let collection = made(&s, &token, &format!("/Collections?name=The%20Office&ids={}", hex(severance))).await;
+    made(&s, &token, &format!("/Playlists?name=Office%20Party&ids={}", hex(severance))).await;
+    let of = |asked: &str| format!("/Items?ParentId={library}&{asked}");
+    let episodes = &["Magic Xylophone", "Good News About Hell", "Half Loop", "In Perpetuity", "Main Title"][..];
+    let begun = &["Alpha", "Magic Xylophone", "Half Loop"][..];
+    let table: Vec<(String, &[&str])> = vec![
+        // `ItemsController`: `Recursive` unsaid is so where item types are.
+        (of("IncludeItemTypes=Episode"), episodes),
+        (of("IncludeItemTypes=Episode&Recursive=true"), episodes),
+        (of("IncludeItemTypes=Episode&Recursive=false"), &[]),
+        (of("IncludeItemTypes=Season"), &["Season 1", "Specials", "Season 1"]),
+        (of("IncludeItemTypes=Series"), &["Bluey", "Severance"]),
+        // Media types don't.
+        (of("MediaTypes=Audio"), &[]),
+        // What's begun, films and episodes, wherever it's looked for.
+        ("/Items?Recursive=true&Filters=IsResumable".into(), begun),
+        ("/Items?IsResumable=true".into(), begun),
+        ("/Items?Recursive=true&Filters=IsResumable&ExcludeItemTypes=Movie".into(), &begun[1..]),
+        ("/Items?Recursive=true&Filters=IsResumable&IncludeItemTypes=Movie".into(), &begun[..1]),
+        (of("Recursive=true&Filters=IsResumable&SortBy=SortName"), &begun[1..]),
+        (format!("/Items?ParentId={collection}&Recursive=true&Filters=IsResumable"), &["Half Loop"]),
+        // A space typed after the last word.
+        ("/Items?Recursive=true&IncludeItemTypes=Season&SearchTerm=specials%20".into(), &["Specials"]),
+        ("/Items?Recursive=true&IncludeItemTypes=BoxSet&SearchTerm=%20office%20".into(), &["The Office"]),
+        ("/Items?Recursive=true&IncludeItemTypes=Playlist&SearchTerm=office%20".into(), &["Office Party"]),
+        (
+            "/Items?Recursive=true&IncludeItemTypes=BoxSet,Playlist&SearchTerm=%20".into(),
+            &["The Office", "Office Party"],
+        ),
+    ];
+    finds(&s, &token, &table).await;
+
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
+    limit(&s, &user, hiding("Gore")).await;
+    finds(
+        &s,
+        &token,
+        &[
+            (of("IncludeItemTypes=Episode"), &["Magic Xylophone"]),
+            (of("IncludeItemTypes=Season"), &["Season 1"]),
+            ("/Items?Recursive=true&Filters=IsResumable".into(), &["Alpha", "Magic Xylophone"]),
+            ("/Items?Recursive=true&IncludeItemTypes=Season&SearchTerm=specials%20".into(), &[]),
+            // It holds nothing this profile sees.
+            ("/Items?Recursive=true&IncludeItemTypes=BoxSet&SearchTerm=office%20".into(), &[]),
+        ],
+    )
+    .await;
+}
+
+/// The filters apps send that Bosh once left out, listing everything
+/// (Jellyfin 12's `BaseItemRepository.TranslateQuery`).
+#[tokio::test]
+async fn a_filter_apps_send_is_applied_or_finds_nothing_never_everything() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let severance = work(&s.db, "show", "Severance").await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let film = films(&s, &[(90, "Film", 2001)]).await[0];
+    run(&s.db, "UPDATE works SET audience_rating = 9.1, critic_rating = 6.5 WHERE id = ?1", film).await;
+    // In HD, but for one episode in 4K, which is also the only one with
+    // subtitles beside what each file has.
+    run(&s.db, "UPDATE files SET width = 1920, height = 1080 WHERE ?1 IS NOT NULL", film).await;
+    let sql = "UPDATE files SET width = 3840, height = 2160 WHERE id IN
+               (SELECT p.file_id FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE c.work_id = ?1)";
+    run(&s.db, sql, first).await;
+    run(&s.db, "DELETE FROM file_tracks WHERE kind = 'subtitle' AND ?1 IS NOT NULL", film).await;
+    made(&s, &token, &format!("/Collections?name=Mixed&ids={}", hex(severance))).await;
+    let titles = |asked: &str| format!("/Items?Recursive=true&IncludeItemTypes=Movie,Series&{asked}");
+    let episodes = |asked: &str| format!("/Items?Recursive=true&IncludeItemTypes=Episode&{asked}");
+    let sets = |asked: &str| format!("/Items?Recursive=true&IncludeItemTypes=BoxSet&{asked}");
+    let all = &["Bluey", "Film", "Severance"][..];
+    let table: Vec<(String, &[&str])> = vec![
+        // What apps send with every list changes nothing.
+        (
+            titles(
+                "CollapseBoxSetItems=false&ExcludeLocationTypes=Virtual&IsPlaceHolder=false&IsVirtualUnaired=false\
+                 &IsMissing=false&EnableTotalRecordCount=false&ImageTypeLimit=1&EnableImageTypes=Primary",
+            ),
+            all,
+        ),
+        (titles("MaxOfficialRating=&ImageTypes=&ArtistIds=&AlbumArtistIds=&VideoTypes=&SeriesStatus=&IsHd="), all),
+        (titles("HasTrailer=false&Is3D=false&VideoTypes=VideoFile&HasParentalRating="), all),
+        // An app's own age limit (a screensaver's, a backdrop's): a rating,
+        // or an age. One with no rating stays, as in Jellyfin, unless only
+        // those rated are asked for.
+        (titles("MaxOfficialRating=PG-13"), &["Bluey", "Film"]),
+        (titles("MaxOfficialRating=13&HasParentalRating=true"), &["Bluey"]),
+        (titles("MaxOfficialRating=TV-MA"), all),
+        (titles("MaxOfficialRating=NR"), all),
+        // One that can't be read is the strictest, not none.
+        (titles("MaxOfficialRating=nonsense"), &["Bluey", "Film"]),
+        (titles("MinOfficialRating=TV-14&HasParentalRating=true"), &["Severance"]),
+        (titles("HasParentalRating=false"), &["Film"]),
+        (episodes("MaxOfficialRating=PG"), &["Magic Xylophone"]),
+        ("/Items?Recursive=true&IncludeItemTypes=Season&MaxOfficialRating=PG".into(), &["Season 1"]),
+        (sets("MaxOfficialRating=PG"), &[]),
+        (titles("ImageTypes=Backdrop"), &["Severance"]),
+        (titles("ImageTypes=Backdrop&SortBy=Random&MaxOfficialRating=PG-13"), &[]),
+        (titles("ImageTypes=Banner,Menu"), &[]),
+        (episodes("ImageTypes=Primary"), &["Good News About Hell"]),
+        (titles("Is4K=true"), &["Severance"]),
+        (titles("IsHd=true"), &["Bluey", "Severance"]),
+        (titles("IsHd=false"), &[]),
+        (titles("IsHd=false&Is4K=true"), &["Severance"]),
+        (episodes("Is4K=true"), &["Good News About Hell"]),
+        (titles("HasSubtitles=true"), &["Severance"]),
+        (titles("HasSubtitles=false"), &["Bluey", "Film"]),
+        (titles("SeriesStatus=Continuing"), &["Severance"]),
+        (titles("SeriesStatus=Continuing,Ended&Genres=Animation"), &["Bluey"]),
+        (titles("SeriesStatus=Unreleased"), &[]),
+        (episodes("ParentIndexNumber=0"), &["Main Title"]),
+        (
+            format!("/Items?ParentId={}&Recursive=true&IncludeItemTypes=Episode&ParentIndexNumber=0", hex(severance)),
+            &["Main Title"],
+        ),
+        (episodes("IsUnaired=true"), &[]),
+        (titles("IsUnaired=false"), all),
+        (titles("MinCommunityRating=9"), &["Film"]),
+        (titles("MinCriticRating=65"), &["Film"]),
+        (titles("MinCriticRating=66"), &[]),
+        (titles("MinPremiereDate=2001-06-01T00:00:00Z&MaxPremiereDate=2018-10-01"), &["Bluey", "Film"]),
+        // What no title here has.
+        (titles("HasTrailer=true"), &[]),
+        (titles("HasSpecialFeature=true"), &[]),
+        (titles("HasThemeSong=true"), &[]),
+        (titles("HasThemeVideo=true"), &[]),
+        (titles("Is3D=true"), &[]),
+        (titles("VideoTypes=BluRay,Dvd"), &[]),
+        (titles(&format!("ArtistIds={}", hex(film))), &[]),
+        ("/Items?Recursive=true&Filters=IsFolder".into(), &["Bluey", "Severance"]),
+        (
+            "/Items?Recursive=true&Filters=IsNotFolder&SortBy=SortName".into(),
+            &["Magic Xylophone", "Film", "Good News About Hell", "Half Loop", "In Perpetuity", "Main Title"],
+        ),
+        // A collection has none of what's asked of titles, and has a name.
+        (sets("Filters=IsFavorite"), &[]),
+        (sets("Genres=Drama"), &[]),
+        (sets("IsPlayed=true"), &[]),
+        (sets("IsPlayed=false&IsMissing=false&SortBy=SortName"), &["Mixed"]),
+        (sets("NameStartsWith=m"), &["Mixed"]),
+        (sets("NameStartsWithOrGreater=n"), &[]),
+        (sets("NameLessThan=m"), &[]),
+    ];
+    finds(&s, &token, &table).await;
+    // Paged after it's filtered.
+    let answer = s.get(&token, &titles("IsHd=true&Limit=1&StartIndex=1")).await;
+    assert_eq!(names(answer["Items"].as_array().unwrap()), ["Severance"]);
+    assert_eq!(answer["TotalRecordCount"], 2);
+
+    // A show isn't found by an episode the profile doesn't see.
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", first).await;
+    limit(&s, &user, hiding("Gore")).await;
+    finds(
+        &s,
+        &token,
+        &[
+            (titles("Is4K=true"), &[]),
+            (titles("IsHd=true"), &["Bluey", "Severance"]),
+            (titles("HasSubtitles=true"), &[]),
+            (titles("HasSubtitles=false"), all),
+            (episodes("ImageTypes=Primary"), &[]),
+            // Its own limits, however old an app says.
+            (episodes("MaxOfficialRating=18"), &["Magic Xylophone", "Half Loop", "In Perpetuity", "Main Title"]),
+        ],
+    )
+    .await;
 }
 
 /// A playlist changed by an app is changed whole or not at all.

@@ -22,7 +22,7 @@
 //! own, read-only, each listing the films the profile may see in release
 //! order, never those the server doesn't have.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -36,11 +36,13 @@ use catalog::{
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::browse::{self, Held};
 use crate::client::{Body, Q};
 use crate::ids::{hex, parse};
 use crate::items::{
-    Fields, Folder, Item, LIMIT_AT_MOST, QueryResult, build, check_user, excluded, kinds_of_media, listed_kinds, named,
-    offset_and_limit, page_limit, start_index, wants_media,
+    Fields, Folder, Item, LIMIT_AT_MOST, LISTED_KINDS, NameBounds, QueryResult, asks_episodes, build, check_user,
+    excluded, kinds_of_media, listed_kinds, named, of_folders, offset_and_limit, page_limit, search_term, start_index,
+    wants_media,
 };
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
@@ -246,7 +248,7 @@ async fn holding(
     remember(&jellyfin, covers.chain(set.iter().filter_map(|v| v.cover.as_ref()))).await?;
     let items = found.iter().map(|(collection, look)| box_set_item(&jellyfin, collection, look));
     let items = items.chain(set.iter().map(|v| tmdb_box_set_item(&jellyfin, v))).collect();
-    Ok(paged(items, &q))
+    Ok(Json(crate::items::paged(items, &q)))
 }
 
 /// The box sets (TMDB's film series) the caller sees in the Box sets view:
@@ -539,7 +541,15 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
         }
         _ => None,
     };
-    if q.list("Ids").is_empty() && (parent.is_none() || library.is_some()) && only_lists {
+    let by_type = q.list("Ids").is_empty() && (parent.is_none() || library.is_some()) && only_lists;
+    let keys = &jellyfin.inner.keys;
+    let views = [keys.collections_view(), keys.playlists_view(), keys.box_sets_view()];
+    // No collection, box set or playlist has what a filter asks of titles:
+    // a genre, a year, a rating, a place in My List. None need be read.
+    if (by_type || parent.is_some_and(|parent| views.contains(&parent))) && browse::asks_of_titles(q) {
+        return Ok(Some(lists_kept(Vec::new(), q).into_response()));
+    }
+    if by_type {
         let mut items = Vec::new();
         if asked.iter().any(|t| t == "boxset") {
             items.extend(box_set_items(jellyfin, caller, library).await?);
@@ -552,31 +562,28 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
         if library.is_none() && asked.iter().any(|t| t == "playlist") {
             items.extend(playlist_items_of(jellyfin, caller).await?);
         }
-        if let Some(term) = q.get("SearchTerm").map(catalog::alike) {
-            items.retain(|i| catalog::alike(i.name()).contains(&term));
-        }
-        return Ok(Some(of_media(items, q).into_response()));
+        return Ok(Some(lists_kept(items, q).into_response()));
     }
     let Some(parent) = parent else { return Ok(None) };
-    if parent == jellyfin.inner.keys.collections_view() {
-        return Ok(Some(of_media(box_set_items(jellyfin, caller, None).await?, q).into_response()));
+    if parent == keys.collections_view() {
+        return Ok(Some(lists_kept(box_set_items(jellyfin, caller, None).await?, q).into_response()));
     }
-    if parent == jellyfin.inner.keys.playlists_view() {
-        return Ok(Some(of_media(playlist_items_of(jellyfin, caller).await?, q).into_response()));
+    if parent == keys.playlists_view() {
+        return Ok(Some(lists_kept(playlist_items_of(jellyfin, caller).await?, q).into_response()));
     }
-    if parent == jellyfin.inner.keys.box_sets_view() {
-        return Ok(Some(of_media(tmdb_box_set_items(jellyfin, caller).await?, q).into_response()));
+    if parent == keys.box_sets_view() {
+        return Ok(Some(lists_kept(tmdb_box_set_items(jellyfin, caller).await?, q).into_response()));
     }
     if let Some(view) = tmdb_box_set(jellyfin, caller, parent).await? {
         // The films it may see, in release order: never one the server
         // doesn't have.
-        let entries: Vec<(Uuid, Option<Uuid>)> = view
+        let entries: Vec<Held> = view
             .parts
             .iter()
             .filter_map(|p| if let BoxSetPart::Here(w) = p { Some((*w, None)) } else { None })
             .take(usize::try_from(CONTENTS_AT_MOST).unwrap_or(usize::MAX))
             .collect();
-        return Ok(Some(contents(jellyfin, caller, q, &entries, Kept::of(q)).await?.into_response()));
+        return Ok(Some(contents(jellyfin, caller, q, entries).await?.into_response()));
     }
     if let Some((collection, ..)) = box_set(jellyfin, caller, parent).await? {
         let (works, _) = jellyfin
@@ -584,11 +591,12 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
             .catalog
             .collection_works(&caller.limits.access, caller.token.profile, &collection, None, 0, CONTENTS_AT_MOST)
             .await?;
-        let entries: Vec<(Uuid, Option<Uuid>)> = works.into_iter().map(|w| (w, None)).collect();
-        return Ok(Some(contents(jellyfin, caller, q, &entries, Kept::of(q)).await?.into_response()));
+        let entries: Vec<Held> = works.into_iter().map(|w| (w, None)).collect();
+        return Ok(Some(contents(jellyfin, caller, q, entries).await?.into_response()));
     }
     if let Some(playlist) = jellyfin.inner.catalog.playlist(caller.token.profile, parent).await? {
-        return Ok(Some(playlist_contents(jellyfin, caller, q, &playlist, Kept::of(q)).await?.into_response()));
+        let entries = entries_of(jellyfin, caller, &playlist).await?;
+        return Ok(Some(contents(jellyfin, caller, q, entries).await?.into_response()));
     }
     Ok(None)
 }
@@ -604,21 +612,28 @@ async fn playlist_items_of(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec
     as_items(jellyfin, caller, &playlists).await
 }
 
-/// The page of `items` asked for, of those `MediaTypes` keeps: a playlist
-/// is `Video`, a collection or a box set `Unknown`.
-fn of_media(mut items: Vec<Item>, q: &Q) -> Json<QueryResult<Item>> {
+/// The page asked for of `items`, collections, box sets and playlists, in
+/// their order, of those `MediaTypes` keeps (a playlist is `Video`, a
+/// collection or a box set `Unknown`) and those found by name
+/// (`SearchTerm`, and where it starts) or not left out by id.
+fn lists_kept(mut items: Vec<Item>, q: &Q) -> Json<QueryResult<Item>> {
     items.retain(|i| wants_media(q, i.media_type()));
-    paged(items, q)
-}
-
-fn paged(items: Vec<Item>, q: &Q) -> Json<QueryResult<Item>> {
+    if let Some(term) = search_term(q) {
+        items.retain(|i| catalog::alike(i.name()).contains(&term));
+    }
+    let except: HashSet<Uuid> = ids_of(q, "ExcludeItemIds").into_iter().collect();
+    items.retain(|i| parse(i.hex_id()).is_none_or(|id| !except.contains(&id)));
+    // By their sort names, as titles are.
+    let bounds = NameBounds::of(q);
+    items.retain(|i| bounds.keep(&catalog::sort_title(i.name())));
     Json(crate::items::paged(items, q))
 }
 
-/// What `/Items` keeps of what a collection, a box set or a playlist
+/// The kinds `/Items` keeps of what a collection, a box set or a playlist
 /// holds.
 struct Kept {
-    /// By `IncludeItemTypes`, `ExcludeItemTypes` and `MediaTypes`.
+    /// By `IncludeItemTypes`, `ExcludeItemTypes`, `MediaTypes` and
+    /// `Filters`' `IsFolder` and `IsNotFolder`.
     kinds: Vec<&'static str>,
     /// With `Recursive`, the seasons and episodes of the shows held too.
     opened: bool,
@@ -627,8 +642,8 @@ struct Kept {
 impl Kept {
     /// `None` when nothing is asked: all of it, the shows as shows.
     fn of(q: &Q) -> Option<Self> {
-        let asked = kinds_of_media(q).is_some();
-        if !asked && excluded(q).is_empty() {
+        let asked = kinds_of_media(q).is_some() || asks_episodes(q);
+        if !asked && excluded(q).is_empty() && of_folders(q).is_none() {
             return None;
         }
         let kinds = listed_kinds(q, &["movie", "show", "episode"]);
@@ -638,28 +653,51 @@ impl Kept {
     }
 }
 
-/// Works in order, those `kept` keeps, a page of them, each with its
-/// playlist entry's id where it has one.
+/// `/Items` of works a list holds, in its order, each with its playlist
+/// entry's id where it has one: a page of those asked for, sorted when
+/// that's asked for too.
 async fn contents(
     jellyfin: &Jellyfin,
     caller: &Caller,
     q: &Q,
-    entries: &[(Uuid, Option<Uuid>)],
-    kept: Option<Kept>,
+    entries: Vec<Held>,
 ) -> JfResult<Json<QueryResult<Item>>> {
-    let start = start_index(q);
-    let (page, total): (Vec<(Uuid, Option<Uuid>)>, usize) = match kept {
-        None => (entries.iter().skip(start).take(page_limit(q)).copied().collect(), entries.len()),
+    let sorted = browse::asks_held(q);
+    let (kinds, held, total) = match Kept::of(q) {
+        None if !sorted => return page_of(jellyfin, caller, q, entries).await,
+        None => (LISTED_KINDS.to_vec(), entries, 0),
         Some(Kept { kinds, opened }) => {
             let works: Vec<Uuid> = entries.iter().map(|(work, _)| *work).collect();
-            let (offset, limit) = offset_and_limit(q, LIMIT_AT_MOST);
+            // Sorted, all of it, then paged.
+            let (offset, limit) =
+                if sorted { (0, catalog::QUERIED_AT_MOST) } else { offset_and_limit(q, LIMIT_AT_MOST) };
             let access = &caller.limits.access;
             let (found, total) =
                 jellyfin.inner.catalog.works_within(access, &works, &kinds, opened, offset, limit).await?;
             let entry = |place: usize| entries.get(place).and_then(|(_, entry)| *entry);
-            (found.into_iter().map(|(place, work)| (work, entry(place))).collect(), usize::try_from(total).unwrap_or(0))
+            let held = found.into_iter().map(|(place, work)| (work, entry(place))).collect();
+            (kinds, held, usize::try_from(total).unwrap_or(0))
         }
     };
+    let (page, total) = if sorted { browse::held(jellyfin, caller, q, kinds, held).await? } else { (held, total) };
+    listed(jellyfin, caller, q, page, total).await
+}
+
+/// The page of `entries` asked for, in their order, whatever else is.
+async fn page_of(jellyfin: &Jellyfin, caller: &Caller, q: &Q, entries: Vec<Held>) -> JfResult<Json<QueryResult<Item>>> {
+    let total = entries.len();
+    let page = entries.into_iter().skip(start_index(q)).take(page_limit(q)).collect();
+    listed(jellyfin, caller, q, page, total).await
+}
+
+/// A page of a list, of `total`, as its items.
+async fn listed(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    q: &Q,
+    page: Vec<Held>,
+    total: usize,
+) -> JfResult<Json<QueryResult<Item>>> {
     let ids: Vec<Uuid> = page.iter().map(|(w, _)| *w).collect();
     let built = build(jellyfin, caller, named(jellyfin, caller, &ids).await?, Fields::of(q)).await?;
     let built: HashMap<Uuid, Item> = built.into_iter().filter_map(|i| Some((parse(i.hex_id())?, i))).collect();
@@ -673,19 +711,13 @@ async fn contents(
             })
         })
         .collect();
-    Ok(Json(QueryResult::new(items, total, start)))
+    Ok(Json(QueryResult::new(items, total, start_index(q))))
 }
 
-async fn playlist_contents(
-    jellyfin: &Jellyfin,
-    caller: &Caller,
-    q: &Q,
-    playlist: &Playlist,
-    kept: Option<Kept>,
-) -> JfResult<Json<QueryResult<Item>>> {
+/// The entries of `playlist` the caller sees, in its order.
+async fn entries_of(jellyfin: &Jellyfin, caller: &Caller, playlist: &Playlist) -> JfResult<Vec<Held>> {
     let entries = jellyfin.inner.catalog.playlist_entries(&caller.limits.access, playlist).await?;
-    let entries: Vec<(Uuid, Option<Uuid>)> = entries.into_iter().map(|e| (e.work, Some(e.id))).collect();
-    contents(jellyfin, caller, q, &entries, kept).await
+    Ok(entries.into_iter().map(|e| (e.work, Some(e.id))).collect())
 }
 
 /// Jellyfin's answer to a create: the new item's id.
@@ -909,8 +941,9 @@ async fn playlist_items(
         check_user(&caller, user)?;
     }
     let playlist = own(&jellyfin, &caller, &id).await?;
-    // Its own route takes no item or media types, as in Jellyfin.
-    playlist_contents(&jellyfin, &caller, &q, &playlist, None).await
+    // Its own route takes no filters or sorts, as in Jellyfin.
+    let entries = entries_of(&jellyfin, &caller, &playlist).await?;
+    page_of(&jellyfin, &caller, &q, entries).await
 }
 
 /// `POST /Playlists/{id}/Items?ids&position`: adds works, at the end or
