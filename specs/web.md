@@ -2660,7 +2660,9 @@ confirmed web-client session:
   A page with the list opens on its area's link, not in its first field;
   one that scrolls itself to a section (Appearance) opens on what shows
   there, following the page's scroll until the first key, click, wheel
-  or touch, for 10 s at most.
+  or touch, for 10 s at most. Logs opens on its link too, its newest line
+  in view. Down into the lines lands on the newest while they're
+  followed, and moving up through them stops that.
   A card whose controls sit at different heights is marked as one row
   (`data-nav-row`); a part with columns of its own (a profile's limits)
   keeps the distance rules (`data-nav-rows="off"`).

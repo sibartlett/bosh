@@ -637,7 +637,7 @@
     // Down to the window's foot, less the page's own bottom padding.
     // A TV's zoom: the box's place is measured zoomed, its height set unzoomed.
     const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
-    p.style.height = `${Math.max(320, (innerHeight - p.getBoundingClientRect().top) / z - 24)}px`;
+    p.style.height = `${Math.max(320, (innerHeight - p.getBoundingClientRect().top - scrollY) / z - 24)}px`;
   }
   addEventListener("resize", () => onLogs() && !location.hash.includes("/request/") && size());
 
@@ -713,17 +713,16 @@
         const target = view.querySelector(scene === "long" ? "#lg-transcoder-3" : "#lg-server-11");
         if (target)
           el.scrollTop += target.getBoundingClientRect().top - (phone() ? 300 : el.getBoundingClientRect().top + 8);
+        // Someone reading these lines with a remote has focus in them. Otherwise it's on Logs in the list (tv.js).
+        if (isTv()) {
+          const rows = [...view.querySelectorAll(".lg-scroll .lg-row")];
+          const { bottom } = scroller().getBoundingClientRect();
+          const seen = rows.filter((r) => r.getBoundingClientRect().bottom <= bottom + 1);
+          (scene === "long" ? target?.querySelector(".lg-row") : seen.at(-1) || rows.at(-1))?.focus({
+            preventScroll: true,
+          });
+        }
       } else toBottom();
-      // A remote starts in the lines, on the newest (or the one scrolled to).
-      if (isTv()) {
-        const rows = [...view.querySelectorAll(".lg-scroll .lg-row")];
-        const el = scroller().getBoundingClientRect();
-        const seen = rows.filter((r) => r.getBoundingClientRect().bottom <= el.bottom + 1);
-        (scene === "long"
-          ? view.querySelector("#lg-transcoder-3 .lg-row")
-          : seen[seen.length - 1] || rows[rows.length - 1]
-        )?.focus({ preventScroll: true });
-      }
       requestAnimationFrame(() => (L.ignoreScroll = false));
     });
     if (parts[2] === "transcoder" || !live() || scene) return;
@@ -863,7 +862,7 @@
     }
   });
   // A remote's arrows: Up and Down move a line at a time (the area scrolls
-  // with focus, and leaving the newest line stops following); Right, which
+  // with focus, and moving up through them stops following); Right, which
   // has nothing else to reach from a line, goes to Jump to newest.
   document.addEventListener("keydown", (e) => {
     if (!onLogs() || !e.target.classList?.contains("lg-row")) return;
@@ -873,6 +872,12 @@
       const next = rows[i + (e.key === "ArrowDown" ? 1 : -1)];
       if (next) {
         e.preventDefault();
+        if (e.key === "ArrowUp" && live()) {
+          setFollowing(false);
+          // A line cut at the top scrolls by so little that it still counts as the bottom.
+          L.ignoreScroll = true;
+          requestAnimationFrame(() => (L.ignoreScroll = false));
+        }
         next.focus();
         next.scrollIntoView({ block: "nearest" });
       }

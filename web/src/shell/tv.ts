@@ -327,8 +327,10 @@ function move(el: HTMLElement, key: string) {
   const box = el.getBoundingClientRect();
   const bar = topOfPage();
   const hidden = !!el.closest("main") && (box.top < bar || box.bottom > window.innerHeight);
+  // Logs' lines scroll in an area that fits the screen: the page needn't move to center one.
+  const fits = el.closest("[data-tv-arrows]");
   el.scrollIntoView?.({
-    block: vertical || (hidden && !shelfRow(el)) ? "center" : "nearest",
+    block: !fits && (vertical || (hidden && !shelfRow(el))) ? "center" : "nearest",
     inline: "nearest",
     behavior: skipAnimation ? "instant" : "smooth",
   });

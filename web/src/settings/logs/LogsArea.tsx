@@ -15,6 +15,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from "react-router";
 import { Failure, streamsEvents } from "../../api";
@@ -147,7 +148,6 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   const toolsRef = useRef<HTMLDivElement>(null);
   const ignoreScroll = useRef(false);
   const anchor = useRef<{ height: number; top: number } | null>(null);
-  const focusNewest = useRef(tv);
   // A page just read opens on its newest line, following or not.
   const opening = useRef(true);
   const key = JSON.stringify([log, filters]);
@@ -281,7 +281,9 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
     if (phone) return pane.style.removeProperty("height");
     // A TV's zoom: the box's place is measured zoomed, its height set unzoomed.
     const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
-    pane.style.height = `${Math.max(240, (innerHeight - pane.getBoundingClientRect().top) / zoom - 24)}px`;
+    // From the page's own top: a TV may have scrolled it to show Logs in the list, and scrolls back for the filters.
+    const top = pane.getBoundingClientRect().top + scrollY;
+    pane.style.height = `${Math.max(240, (innerHeight - top) / zoom - 24)}px`;
   }, [phone]);
   useLayoutEffect(() => {
     size();
@@ -317,12 +319,6 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
     } else if (followingRef.current || (opening.current && lineCount > 0)) {
       opening.current = false;
       toBottom();
-    }
-    // A remote starts in the lines, on the newest.
-    if (focusNewest.current && lineCount > 0) {
-      focusNewest.current = false;
-      const rows = paneRef.current?.querySelectorAll<HTMLElement>(".lg-row");
-      rows?.[rows.length - 1]?.focus({ preventScroll: true });
     }
   }, [lineCount, scroller, toBottom]);
 
@@ -363,8 +359,8 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
     rows?.[rows.length - 1]?.focus({ preventScroll: true });
   };
 
-  // A remote's arrows in the lines: Up and Down a line at a time (leaving
-  // the newest stops following); Right reaches Jump to newest; Up from the
+  // A remote's arrows in the lines: Up and Down a line at a time (moving up
+  // through them stops following); Right reaches Jump to newest; Up from the
   // first line, the bar and then the filters.
   const onLinesKey = (event: KeyboardEvent<HTMLElement>) => {
     if (!event.key.startsWith("Arrow") || outward(event.key)) return;
@@ -391,8 +387,15 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
     }
     const next = stops[at + (event.key === "ArrowDown" ? 1 : -1)];
     if (next) {
-      const rows = stops.filter((el) => el.classList.contains("lg-row"));
-      if (event.key === "ArrowUp" && target === rows.at(-1) && live(filters)) setFollowing(false);
+      const newest = stops.filter((el) => el.classList.contains("lg-row")).at(-1);
+      // Up within the newest line, once opened, isn't reading earlier ones.
+      if (event.key === "ArrowUp" && live(filters) && newest && stops.indexOf(newest) >= at) {
+        // Drawn first: Jump to newest takes room from the lines, and could cut the one focus goes to.
+        flushSync(() => setFollowing(false));
+        // A line cut at the top scrolls by so little that it still counts as the bottom.
+        ignoreScroll.current = true;
+        requestAnimationFrame(() => (ignoreScroll.current = false));
+      }
       next.focus();
       next.scrollIntoView({ block: "nearest" });
     } else if (event.key === "ArrowUp") {
@@ -531,6 +534,7 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
           onScroll={phone ? undefined : onScroll}
           onKeyDown={onLinesKey}
           data-tv-arrows=""
+          data-nav-last={following ? ".lg-row" : undefined}
         >
           {error && !page ? (
             <Problem error={error} className="m-4" />

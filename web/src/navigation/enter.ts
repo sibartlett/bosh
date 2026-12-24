@@ -13,5 +13,12 @@ export interface Entry {
 }
 export type EntryHandler = (entry: Entry) => HTMLElement | undefined;
 
+/** Down into lines still followed (Logs says which are its lines): the newest, not one about to scroll away. */
+const linesEntry: EntryHandler = ({ from, found, key }) => {
+  const lines = key === "ArrowDown" ? found.closest<HTMLElement>("[data-nav-last]") : null;
+  if (!lines || lines.contains(from)) return;
+  return [...lines.querySelectorAll<HTMLElement>(lines.dataset.navLast!)].at(-1);
+};
+
 /** Where focus lands on its way to `found`, when its component says another control. */
-export const enter: EntryHandler = (entry) => shelfEntry(entry) ?? guideEntry(entry);
+export const enter: EntryHandler = (entry) => shelfEntry(entry) ?? guideEntry(entry) ?? linesEntry(entry);

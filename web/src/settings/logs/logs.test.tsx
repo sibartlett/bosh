@@ -2,6 +2,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../../shell/Shell";
+import { setTvMode, startTv, stopTv } from "../../shell/tv";
 import { at, me, serve, start, type Handler } from "../../testing";
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60e3).toISOString();
@@ -66,6 +67,8 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   forgetShellShown();
+  // Where focus was in one test isn't where the next starts.
+  stopTv();
 });
 
 test("the log reads oldest first, with its errors and warnings as shortcuts", async () => {
@@ -217,4 +220,51 @@ test("an opened line from an address says where it is, with the list's credit", 
   const place = await screen.findByText("Portugal");
   expect(place.previousElementSibling?.textContent).toBe("Place");
   expect(screen.getByRole("link", { name: "IP Geolocation by DB-IP" }).getAttribute("href")).toBe("https://db-ip.com");
+});
+
+test("on a TV, Logs opens on its link in the list, following, and stops once someone moves up through the lines", async () => {
+  // jsdom lays nothing out: each control is drawn in a row of its own, down the page.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const all = [...document.querySelectorAll("a, button, input, select, h1, .lg-scroll")];
+    const at = all.indexOf(this);
+    return at < 0 ? new DOMRect(0, 0, 900, 700) : new DOMRect(this.closest("[data-tv=list]") ? 0 : 300, at * 10, 80, 8);
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(document.body);
+  const scrolledTo: unknown[] = [];
+  // A line cut at the edge scrolls into view.
+  HTMLElement.prototype.scrollIntoView = function (to) {
+    scrolledTo.push(to);
+    this.closest(".lg-scroll")?.dispatchEvent(new Event("scroll"));
+  };
+  startTv();
+  setTvMode(true);
+  try {
+    signedIn();
+    start("/settings/logs");
+    const newest = await screen.findByRole("button", { name: /The stream stopped/ });
+    const list = document.querySelector<HTMLElement>("[data-tv=list]")!;
+    await waitFor(() => expect(document.activeElement).toBe(within(list).getByRole("link", { name: "Logs" })));
+    expect(screen.getByText("Following new lines")).toBeTruthy();
+    // Down from the bar into the lines: the newest, though an older one is nearer.
+    screen.getByRole("button", { name: /1 warning/ }).focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(newest);
+    // The page stays where it is: the lines' area fits the screen.
+    expect(scrolledTo.at(-1)).toMatchObject({ block: "nearest" });
+    expect(screen.getByText("Following new lines")).toBeTruthy();
+    // Into the newest line's own details and back: still the newest.
+    await userEvent.keyboard("{Enter}{ArrowDown}");
+    expect(document.activeElement).not.toBe(newest);
+    await userEvent.keyboard("{ArrowUp}");
+    expect(document.activeElement).toBe(newest);
+    expect(screen.getByText("Following new lines")).toBeTruthy();
+    await userEvent.keyboard("{ArrowUp}");
+    expect(document.activeElement?.textContent).toContain("The folder took long to read");
+    expect(screen.getByText("Reading earlier lines")).toBeTruthy();
+  } finally {
+    localStorage.removeItem("bosh-tv");
+    // @ts-expect-error -- jsdom has none: the fake, gone again.
+    delete HTMLElement.prototype.scrollIntoView;
+    vi.restoreAllMocks();
+  }
 });
