@@ -1077,7 +1077,7 @@ export function CopiesAndFiles({ work, copies }: { work: string; copies: CopyInf
 
 type CopyPreviewsView = components["schemas"]["CopyPreviewsView"];
 
-/** Why a copy's seek previews couldn't be made, in plain words, as Activity → Tasks says it. */
+/** Why a copy's seek previews couldn't be made, as Activity → Tasks says it, but going on from "Couldn't be made:". */
 function previewsReason(reason: string): string {
   switch (reason) {
     case "unreadable":
@@ -1181,7 +1181,13 @@ function CopyPreviews({ work, state: p }: { work: string; state: CopyPreviewsVie
       return (
         <>
           <Icon name="minus" />
-          <span>{p.strm ? t("files.previewsStrm") : t("files.previewsRemote")}</span>
+          <span>
+            {p.several_files
+              ? t("files.previewsSeveralFiles")
+              : p.strm
+                ? t("files.previewsStrm")
+                : t("files.previewsRemote")}
+          </span>
         </>
       );
     case "off":
@@ -1847,8 +1853,9 @@ function FixBody({
   );
 }
 
-/** A field's name: "Sort title"; one the client doesn't know, as the server names it. */
-function fieldLabel(field: string): string {
+/** A field's name: "Sort title", a show's date "First aired"; one the client doesn't know, as the server names it. */
+function fieldLabel(field: string, kind: string): string {
+  if (field === "date" && kind === "show") return t("shows:side.firstAired");
   const key = `work:fields.${field}`;
   return i18n.exists(key)
     ? t(
@@ -1940,7 +1947,7 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
       // Its page, and every card that shows it, with its new title.
       void refreshWatchState(client, work.id);
       const title = valueText(answer.fields.find((f) => f.field === "title")?.value) || work.title;
-      const named = andList(sent.map(([info]) => fieldLabel(info.field).toLocaleLowerCase(locale())));
+      const named = andList(sent.map(([info]) => fieldLabel(info.field, work.kind).toLocaleLowerCase(locale())));
       onClose();
       announce(t("edit.savedFields", { title, fields: named }));
     },
@@ -2007,6 +2014,7 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
               // A value the server answered with starts the field afresh.
               key={`${info.field}:${JSON.stringify(info.value)}:${info.source}`}
               info={info}
+              label={fieldLabel(info.field, work.kind)}
               provider={provider}
               text={textOf(info)}
               change={changeOf(info, textOf(info))}
@@ -2032,6 +2040,7 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
 
 function FieldRow(props: {
   info: FieldInfo;
+  label: string;
   provider?: string | null;
   text: string;
   change: FieldChange;
@@ -2044,7 +2053,6 @@ function FieldRow(props: {
   const { info, provider } = props;
   const { t } = useTranslation("work");
   const id = useId();
-  const label = fieldLabel(info.field);
   const replaced = info.replaced;
   const from = replaced ? sourceName(replaced.source, provider) : null;
   const goingBack = props.change !== null && "revert" in props.change;
@@ -2067,7 +2075,7 @@ function FieldRow(props: {
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-sm font-semibold text-ink-soft">
-        {label}
+        {props.label}
       </label>
       {info.field === "summary" ? (
         <textarea {...control} rows={5} dir="auto" />

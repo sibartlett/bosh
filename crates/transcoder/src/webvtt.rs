@@ -831,10 +831,13 @@ impl Encoder {
     /// FFmpeg's `ff_ass_split_override_codes` with the WebVTT encoder's
     /// callbacks: text as it is, `\N` and `\n` as line breaks, `\b`, `\i`
     /// and `\u` as tags, `\r` back to a style; every other code is dropped. And
-    /// so is what is drawn, from a `\p1` to a `\p0`: whether anything is.
+    /// so is what is drawn, from a `\p1` to a `\p0`: whether anything is. In a
+    /// script, codes may have something before them (`{=0\p1}`), as libass takes
+    /// them, where FFmpeg has all of it for text.
     fn override_codes(&mut self, out: &mut Vec<u8>, text: &[u8]) -> bool {
         let at = |i: usize| text.get(i).copied().unwrap_or(0);
         let (mut drawing, mut drew) = (false, false);
+        let last_closed = if self.draws { text.iter().rposition(|&byte| byte == b'}').unwrap_or(0) } else { 0 };
         let mut i = 0;
         while i < text.len() {
             if text[i] == b'\\' && matches!(at(i + 1), b'n' | b'N') {
@@ -842,8 +845,19 @@ impl Encoder {
                     out.push(b'\n');
                 }
                 i += 2;
-            } else if text[i] == b'{' && at(i + 1) == b'\\' {
-                i += 1;
+            } else if text[i] == b'{' {
+                // To the first code, past what a tag that is closed has before it.
+                // `\{` starts none.
+                let words =
+                    if i < last_closed && !text[..i].ends_with(b"\\") { span_until(&text[i + 1..], b"\\}") } else { 0 };
+                if at(i + 1 + words) != b'\\' {
+                    if !drawing {
+                        out.extend_from_slice(&text[i..=i + words]);
+                    }
+                    i += 1 + words;
+                    continue;
+                }
+                i += 1 + words;
                 while at(i) == b'\\' {
                     let code = at(i + 1);
                     let len = if b"bisu".contains(&code) && matches!(at(i + 2), b'0' | b'1' | b'\\' | b'}') {
@@ -876,6 +890,9 @@ impl Encoder {
                         code.len() + 2
                     };
                     i += len - 1;
+                    if words > 0 {
+                        i += span_until(&text[i.min(text.len())..], b"\\}");
+                    }
                 }
                 if at(i) != b'}' {
                     // Unreadable codes: FFmpeg gives up on the rest of the
@@ -1208,6 +1225,13 @@ mod tests {
             (format!("{{\\p1}}{shape}{{\\r\\pos(1,2)\\pbo3}}\\N{shape}{{\\p0}}end"), "end"),
             (format!("{{\\pos(1,2)\\pbo3}}{shape}"), shape),
             (format!("{{\\p0}}{shape}"), shape),
+            // Whatever is before a tag's first code, up to the brace that closes it.
+            (format!("{{=0\\p1}}{shape}{{=1\\p0}}Words after"), "Words after"),
+            (format!("{{a shape: {{\\an7 \\p1 }}{shape}{{over\\p}}Over"), "Over"),
+            ("{=0\\i1 }slanted{=0\\i0 }, not".to_owned(), "<i>slanted</i>, not"),
+            ("{a note}Said{=0".to_owned(), "{a note}Said{=0"),
+            ("{=0 said \\p1".to_owned(), "{=0 said \\p1"),
+            ("\\{laughs\\} Hello".to_owned(), "\\{laughs\\} Hello"),
             // Nothing but a shape. Each line starts with none.
             (format!("{{\\p1}}{shape}{{\\p0}}"), ""),
             (format!("{{\\an8\\p1}}{shape}{{\\p0}} \\N\\h"), ""),
@@ -1230,6 +1254,22 @@ mod tests {
         // Not even with a script's codes, which SubRip may have.
         let coded = format!("{{\\an8}}{{\\p1}}{shape}");
         assert_eq!(convert(TextCodec::Subrip, "", &[(0, 1, &coded)]), ffmpeg_file(&[(0, 1, shape)]));
+        let noted = format!("{{=0\\p1}}{shape}");
+        assert!(convert(TextCodec::Subrip, "", &[(0, 1, &noted)]).contains(shape));
+    }
+
+    /// Braces without a code are each looked at once, however many: the longest
+    /// event there may be takes no time.
+    #[test]
+    fn braces_that_start_no_tag_take_no_time() {
+        let started = std::time::Instant::now();
+        for end in ["", "}"] {
+            let braces = format!("{}{end}", "{".repeat(MAX_SCRIPT_EVENT));
+            let line = format!("0,0,Default,,0,0,0,,{braces}");
+            assert_eq!(convert(TextCodec::Ass, HEADER, &[(0, 1, &line)]), ffmpeg_file(&[(0, 1, &braces)]));
+        }
+        // Looked for from each, it is minutes.
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
     }
 
     /// Events of a script as FFmpeg writes them: with line breaks in their text,

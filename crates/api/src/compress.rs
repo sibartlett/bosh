@@ -18,7 +18,8 @@ use axum::response::{IntoResponse, Response};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use http_body::Body as _;
-use tokio::sync::Semaphore;
+use jobs::{CpuError, CpuPool};
+use tokio::sync::{Mutex, Semaphore};
 
 /// Below this, compressing saves less than it costs.
 const AT_LEAST: u64 = 1024;
@@ -203,34 +204,62 @@ fn gzip(bytes: &[u8]) -> Option<Vec<u8>> {
     encoder.write_all(bytes).and_then(|()| encoder.finish()).ok().filter(|zipped| zipped.len() < bytes.len())
 }
 
-/// A JSON document that stays the same while the server runs, gzipped when
-/// first asked for so and kept.
+/// A JSON document that stays the same while the server runs, made when
+/// first asked for, gzipped when first asked for so, and kept.
 pub(crate) struct Fixed {
-    plain: Bytes,
+    make: fn() -> String,
+    /// Kept by the thread that makes it, whoever still waits.
+    plain: Arc<OnceLock<Bytes>>,
+    /// Held by that thread until it's made, so that no other is taken to
+    /// wait for it, even once the request it's made for goes away.
+    making: Arc<Mutex<()>>,
     zipped: OnceLock<Bytes>,
 }
 
 impl Fixed {
-    pub(crate) fn new(document: String) -> Self {
-        Self { plain: document.into(), zipped: OnceLock::new() }
+    pub(crate) fn new(make: fn() -> String) -> Self {
+        Self { make, plain: Arc::default(), making: Arc::default(), zipped: OnceLock::new() }
     }
 
-    /// The answer to `request`, gzipped if it accepts that. The first takes
-    /// a turn of `large`'s, and is sent as it is when none comes.
-    pub(crate) async fn answer(&self, request: &HeaderMap, large: &Gzips) -> Response {
+    /// The document. The first who asks has it made, on a background
+    /// thread; those who ask meanwhile wait. Once that began, it's made and
+    /// kept even if whoever asked goes away. An error when making it
+    /// panics: the next tries again.
+    async fn made(&self, cpu: &CpuPool) -> Result<Bytes, CpuError> {
+        if let Some(kept) = self.plain.get() {
+            return Ok(kept.clone());
+        }
+        let making = self.making.clone().lock_owned().await;
+        if let Some(kept) = self.plain.get() {
+            return Ok(kept.clone());
+        }
+        let (plain, make) = (self.plain.clone(), self.make);
+        cpu.run_soon(move || {
+            let _making = making;
+            // Boxed, so it's kept without its buffer's spare room.
+            plain.get_or_init(|| make().into_bytes().into_boxed_slice().into()).clone()
+        })
+        .await
+    }
+
+    /// The answer to `request`, gzipped if it accepts that. The first
+    /// gzipped takes a turn of `large`'s, and is sent as it is when none
+    /// comes.
+    pub(crate) async fn answer(&self, request: &HeaderMap, cpu: &CpuPool, large: &Gzips) -> Result<Response, CpuError> {
+        let plain = self.made(cpu).await?;
         let zipped = match self.zipped.get() {
             _ if chosen(request, &[Coding::Gzip]).is_none() => None,
             Some(kept) => Some(kept.clone()),
             None => {
-                let made = large.gzip(self.plain.clone()).await;
-                // Boxed, so it's kept without its buffer's spare room.
+                let made = large.gzip(plain.clone()).await;
+                // Boxed too.
                 made.map(|zipped| self.zipped.get_or_init(|| zipped.into_boxed_slice().into()).clone())
             }
         };
         let gzip = zipped.is_some().then_some([(header::CONTENT_ENCODING, "gzip")]);
-        let body = zipped.unwrap_or_else(|| self.plain.clone());
+        let body = zipped.unwrap_or(plain);
         let headers = [(header::CONTENT_TYPE, "application/json"), (header::VARY, "accept-encoding")];
-        (headers, gzip, body).into_response()
+        Ok((headers, gzip, body).into_response())
     }
 }
 
@@ -400,18 +429,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_document_is_made_once_when_first_asked_for_and_holds_up_nothing_else() {
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        static GO_ON: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>> = std::sync::Mutex::new(None);
+        let (go_on, wait) = std::sync::mpsc::channel();
+        *GO_ON.lock().unwrap() = Some(wait);
+        let document = Fixed::new(|| {
+            // The first time, it can't be made.
+            assert!(MADE.fetch_add(1, Ordering::SeqCst) > 0, "a fault, on purpose");
+            GO_ON.lock().unwrap().take().unwrap().recv().unwrap();
+            json_text(20)
+        });
+        let (cpu, large, headers) = (CpuPool::new(2), turns(), HeaderMap::new());
+        assert_eq!(MADE.load(Ordering::SeqCst), 0, "nobody asked yet");
+        assert!(document.answer(&headers, &cpu, &large).await.is_err());
+
+        // Tried again. This runtime has one thread: held up, it would never
+        // get to letting the document be made. Of the two background threads,
+        // those who ask take one, whoever went away before them, and what
+        // was begun is kept.
+        let ask = || async { bytes(document.answer(&headers, &cpu, &large).await.unwrap()).await };
+        for others in ["the first", "those after they went away"] {
+            let free = async {
+                while MADE.load(Ordering::SeqCst) < 2 {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                cpu.run_soon(|| ()).await.unwrap();
+            };
+            tokio::select! {
+                biased;
+                _ = async { tokio::join!(ask(), ask()) } => panic!("it isn't made yet"),
+                free = tokio::time::timeout(Duration::from_secs(30), free) => {
+                    assert!(free.is_ok(), "{others} leave a thread free");
+                }
+            }
+        }
+        let (first, meanwhile, ()) = tokio::join!(ask(), ask(), async { go_on.send(()).unwrap() });
+        assert_eq!((&first[..], &meanwhile[..]), (json_text(20).as_bytes(), json_text(20).as_bytes()));
+        assert_eq!(ask().await, first);
+        assert_eq!(MADE.load(Ordering::SeqCst), 2, "once for all of them");
+    }
+
+    #[tokio::test]
     async fn a_document_that_stays_the_same_is_gzipped_once() {
-        let document = Fixed::new(json_text(LARGE));
+        let document = Fixed::new(|| json_text(LARGE));
+        let cpu = CpuPool::new(1);
         let large = turns();
         // No turn: as it is, and nothing's kept.
+        document.answer(&HeaderMap::new(), &cpu, &large).await.unwrap();
         tokio::time::pause();
         let busy = large.turns.clone().acquire_owned().await.unwrap();
-        let plain = document.answer(&accepting("gzip"), &large).await;
+        let plain = document.answer(&accepting("gzip"), &cpu, &large).await.unwrap();
         assert!(plain.headers().get(header::CONTENT_ENCODING).is_none());
         assert_eq!(bytes(plain).await, json_text(LARGE).as_bytes());
         drop(busy);
         tokio::time::resume();
-        let first = document.answer(&accepting("gzip"), &large).await;
+        let first = document.answer(&accepting("gzip"), &cpu, &large).await.unwrap();
         assert_eq!(first.headers()[header::CONTENT_ENCODING], "gzip");
         let first = bytes(first).await;
         let mut back = Vec::new();
@@ -420,11 +493,12 @@ mod tests {
 
         // Kept: the next needs no turn.
         let _busy = large.turns.clone().acquire_owned().await.unwrap();
-        let next = document.answer(&accepting("gzip"), &large).now_or_never().expect("it was gzipped again");
+        let next = document.answer(&accepting("gzip"), &cpu, &large).now_or_never().expect("it was gzipped again");
+        let next = next.unwrap();
         assert_eq!(next.headers()[header::CONTENT_ENCODING], "gzip");
         assert_eq!(next.headers()[header::VARY], "accept-encoding");
         assert_eq!(bytes(next).await, first);
-        let unasked = document.answer(&HeaderMap::new(), &large).await;
+        let unasked = document.answer(&HeaderMap::new(), &cpu, &large).await.unwrap();
         assert!(unasked.headers().get(header::CONTENT_ENCODING).is_none());
         assert_eq!(unasked.headers()[header::VARY], "accept-encoding");
         assert_eq!(bytes(unasked).await, json_text(LARGE).as_bytes());

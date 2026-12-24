@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.id AS \"id!: Uuid\" FROM downloads d JOIN download_files f ON f.id = d.file_id\n               WHERE d.profile_id = ?1 AND d.state = 'queued' AND f.state = 'queued' AND f.turn_of IS NULL\n               ORDER BY d.asked, d.id LIMIT 1",
+  "query": "SELECT id AS \"id!: Uuid\" FROM download_files\n                   WHERE state = 'converting' OR (state = 'queued' AND (turn_of IS NOT NULL OR error IS NOT NULL))",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 0
     },
     "nullable": [
       false
     ]
   },
-  "hash": "7a9f6ce986fa4b15c782afe17286aa404976869ccbcb096cd70f4f163fdfb2b4"
+  "hash": "5a25a17e57f9de53c767d1069afe67f23de517d0c3aa36f9416aa58fa18ad2cd"
 }

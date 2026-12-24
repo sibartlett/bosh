@@ -906,6 +906,7 @@ async fn files_with_problems_say_why_and_can_be_tried_again() {
     assert_eq!(item["path"], "/movies/Beast (2026)/Beast.2026.1080p.WEB-DL.mkv");
     assert_eq!(item["library"]["name"], "Movies");
     assert_eq!(item["retrying"], false);
+    assert!(item.get("needs_transcoder").is_none(), "it waits for a scan, or Try again: {item}");
     // Whether it's being tried, as a prober of a version takes files (this
     // server has none, so none is said here).
     let retrying = |version| {
@@ -926,9 +927,12 @@ async fn files_with_problems_say_why_and_can_be_tried_again() {
     assert_eq!(item["reason"], "Invalid data found when processing input");
     assert!(retrying(Some(1)).await);
     assert_eq!(item["retrying"], false, "with no prober, nothing is being tried");
+    assert_eq!(item["needs_transcoder"], true, "it's tried once there's one: {item}");
     // Not while its folder is offline, when the probe can't take it.
     s.write("UPDATE locations SET reachable = 0").await;
     assert!(!retrying(Some(1)).await);
+    let item = s.get("/api/v1/libraries/problems").await["items"][0].clone();
+    assert!(item.get("needs_transcoder").is_none(), "a transcoder alone wouldn't try it: {item}");
     s.write("UPDATE locations SET reachable = 1").await;
     let probe: (Option<String>, Option<i64>) =
         sqlx::query_as("SELECT probe_error, probe_version FROM files").fetch_one(s.db.read()).await.unwrap();
@@ -952,7 +956,19 @@ async fn files_with_problems_say_why_and_can_be_tried_again() {
     assert_eq!((item["kind"].as_str(), item["tries"].as_i64()), (Some("unreadable"), Some(2)));
     assert_eq!(item["retry_at"], "2026-11-18T11:16:40Z");
     assert!(item.get("reason").is_none());
+    assert!(item.get("needs_transcoder").is_none(), "its wait isn't over: {item}");
     assert!(!retrying(Some(1)).await);
+    // One an older prober read, which couldn't be opened since: Try again
+    // leaves it that prober's until it's read.
+    s.write("UPDATE files SET probe_version = 1, probe_retry_at = NULL").await;
+    let item = s.get("/api/v1/libraries/problems").await["items"][0].clone();
+    assert_eq!(item["needs_transcoder"], true, "{item}");
+    // The same of one it had rejected.
+    s.write("UPDATE files SET probe_error = 'Invalid data', probe_error_code = 'ffprobe'").await;
+    let item = s.get("/api/v1/libraries/problems").await["items"][0].clone();
+    assert_eq!(item["needs_transcoder"], true, "{item}");
+    s.write("UPDATE files SET probe_error = NULL, probe_error_code = NULL").await;
+    s.write("UPDATE files SET probe_version = NULL, probe_retry_at = 1795000600000").await;
     // Once its wait is over, it's due again.
     s.write("UPDATE files SET probe_retry_at = 1794999000000").await;
     assert!(retrying(Some(1)).await);
@@ -963,6 +979,7 @@ async fn files_with_problems_say_why_and_can_be_tried_again() {
     let item = s.get("/api/v1/libraries/problems").await["items"][0].clone();
     assert_eq!(item["tries"], 2);
     assert!(item.get("retry_at").is_none(), "due now");
+    assert_eq!(item["needs_transcoder"], true, "{item}");
     assert!(retrying(Some(1)).await);
     let due = s.catalog.files_to_probe(s.location, 1, None, 10).await.unwrap();
     assert_eq!(due.len(), 1);

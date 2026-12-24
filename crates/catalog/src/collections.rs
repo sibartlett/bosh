@@ -33,7 +33,10 @@ pub(crate) const FOUND_AGAIN_AT_MOST: usize = 5;
 
 /// The library of the collection `id`, when it's a row: on Home or its
 /// library's home.
-async fn row_of(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, id: Uuid) -> Result<Option<Uuid>, CatalogError> {
+pub(crate) async fn row_of(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    id: Uuid,
+) -> Result<Option<Uuid>, CatalogError> {
     Ok(sqlx::query_scalar!(
         r#"SELECT library_id AS "library!: Uuid" FROM collections
            WHERE id = ?1 AND (home_position IS NOT NULL OR library_position IS NOT NULL)"#,
@@ -380,7 +383,7 @@ fn clean_summary(summary: Option<&str>) -> Result<Option<String>, CatalogError> 
     Ok(Some(summary.to_owned()))
 }
 
-type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
+pub(crate) type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
 
 struct CollectionRow {
     id: Uuid,
@@ -706,25 +709,40 @@ impl Catalog {
         on_home: bool,
         on_library_home: bool,
     ) -> Result<Collection, CatalogError> {
-        let title = clean_title(&new.title, "title")?;
-        let summary = clean_summary(new.summary.as_deref())?;
         if new.works.len() > CHANGED_AT_MOST {
             return Err(invalid("works", "catalog.collections.tooManyWorks"));
         }
+        let mut tx = self.db.write().await?;
+        let id = self.insert_collection(&mut tx, &new).await?;
+        if new.rule.is_none() && new.builtin.is_none() {
+            add_works(&mut tx, id, new.library, &new.works, false).await?;
+        }
+        place_row(&mut tx, RowPlace::Home, id, on_home.then_some(true)).await?;
+        place_row(&mut tx, RowPlace::Library(new.library), id, on_library_home.then_some(true)).await?;
+        tx.commit().await?;
+        self.rows_changed(on_home.then_some(None));
+        self.rows_changed(on_library_home.then_some(Some(new.library)));
+        self.collection(id).await?.ok_or(CatalogError::Db(sqlx::Error::RowNotFound))
+    }
+
+    /// Puts a new collection in, in no row and with none of its works. Its
+    /// title and summary are checked.
+    pub(crate) async fn insert_collection(&self, tx: &mut Tx, new: &NewCollection) -> Result<Uuid, CatalogError> {
+        let title = clean_title(&new.title, "title")?;
+        let summary = clean_summary(new.summary.as_deref())?;
         if new.builtin.as_deref().is_some_and(|b| !BUILT_IN.contains(&b)) {
             return Err(invalid("builtin", "catalog.collections.noSuchBuiltIn"));
         }
         let now = self.context.now_ms();
-        let mut tx = self.db.write().await?;
         let Some(library_kind) = sqlx::query_scalar!("SELECT kind FROM libraries WHERE id = ?1", new.library)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?
         else {
             return Err(invalid("library", "catalog.collections.noSuchLibrary"));
         };
         let count =
             sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM collections WHERE library_id = ?1"#, new.library)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await?;
         if usize::try_from(count).unwrap_or(usize::MAX) >= COLLECTIONS_AT_MOST {
             return Err(invalid("library", "catalog.collections.tooManyCollections"));
@@ -740,7 +758,7 @@ impl Catalog {
                 new.library,
                 builtin
             )
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await?;
             if taken {
                 return Err(invalid("builtin", "catalog.collections.builtInThere"));
@@ -748,18 +766,11 @@ impl Catalog {
             rule = Some(built_in_rule(builtin, kind));
             renamed = title != built_in_title(builtin);
         }
-        if let Some(rule) = &rule
-            && top_kind(&library_kind).is_some_and(|k| k != rule.kind && !(k == "show" && rule.kind == "episode"))
-        {
-            return Err(CatalogError::Rule(Box::new(crate::rules::RuleProblem {
-                condition: Vec::new(),
-                part: "kind",
-                why: i18n::Text::new("catalog.rules.kindNotHere"),
-                suggestion: None,
-            })));
+        if let Some(rule) = &rule {
+            kind_fits(&library_kind, rule)?;
         }
         let id = self.context.new_id();
-        let seq = next_seq(&mut tx).await?;
+        let seq = next_seq(tx).await?;
         let kind = if rule.is_some() { "smart" } else { "manual" };
         let rule_json = rule.as_ref().map(|r| r.to_json().to_string());
         let sort_title = crate::sort_title(&title);
@@ -782,18 +793,10 @@ impl Catalog {
             now,
             seq
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-        search_name(&mut tx, id, &title).await?;
-        if rule.is_none() {
-            add_works(&mut tx, id, new.library, &new.works, false).await?;
-        }
-        place_row(&mut tx, RowPlace::Home, id, on_home.then_some(true)).await?;
-        place_row(&mut tx, RowPlace::Library(new.library), id, on_library_home.then_some(true)).await?;
-        tx.commit().await?;
-        self.rows_changed(on_home.then_some(None));
-        self.rows_changed(on_library_home.then_some(Some(new.library)));
-        self.collection(id).await?.ok_or(CatalogError::Db(sqlx::Error::RowNotFound))
+        search_name(tx, id, &title).await?;
+        Ok(id)
     }
 
     /// Changes a collection, all of it or, when any of it is refused, none:
@@ -873,19 +876,6 @@ impl Catalog {
         // tool's works take it over.
         let changed = shown || summary.as_ref().is_some_and(|s| *s != before.summary);
         let kept_by_changed = change.kept_by.as_ref().is_some_and(|(token, _)| before.kept_by != Some(*token));
-        if let Some(Some(rule)) = &change.rule {
-            let library_kind = sqlx::query_scalar!("SELECT kind FROM libraries WHERE id = ?1", before.library)
-                .fetch_one(&mut *tx)
-                .await?;
-            if top_kind(&library_kind).is_some_and(|k| k != rule.kind && !(k == "show" && rule.kind == "episode")) {
-                return Err(CatalogError::Rule(Box::new(crate::rules::RuleProblem {
-                    condition: Vec::new(),
-                    part: "kind",
-                    why: i18n::Text::new("catalog.rules.kindNotHere"),
-                    suggestion: None,
-                })));
-            }
-        }
         let seq = if changed || kept_by_changed { Some(next_seq(&mut tx).await?) } else { None };
         if let Some(title) = &title {
             let sort_title = crate::sort_title(title);
@@ -911,13 +901,7 @@ impl Catalog {
             sqlx::query!("UPDATE collections SET sort = ?2 WHERE id = ?1", id, sort).execute(&mut *tx).await?;
         }
         match &change.rule {
-            Some(Some(rule)) => {
-                let rule = rule.to_json().to_string();
-                sqlx::query!("UPDATE collections SET kind = 'smart', rule = ?2 WHERE id = ?1", id, rule)
-                    .execute(&mut *tx)
-                    .await?;
-                sqlx::query!("DELETE FROM collection_works WHERE collection_id = ?1", id).execute(&mut *tx).await?;
-            }
+            Some(Some(rule)) => set_rule(&mut tx, id, before.library, rule).await?,
             Some(None) if before.kind == CollectionKind::Smart => {
                 // In the order they were found, unless another is asked for.
                 let sort = change.sort.as_deref().unwrap_or("custom");
@@ -955,17 +939,10 @@ impl Catalog {
     pub async fn remove_collection(&self, id: Uuid) -> Result<bool, CatalogError> {
         let mut tx = self.db.write().await?;
         let row = row_of(&mut tx, id).await?;
-        let removed =
-            sqlx::query!("DELETE FROM collections WHERE id = ?1", id).execute(&mut *tx).await?.rows_affected();
-        if removed > 0 {
-            sqlx::query!("DELETE FROM search_names WHERE kind = 'collection' AND id = ?1", id)
-                .execute(&mut *tx)
-                .await?;
-            next_seq(&mut tx).await?;
-        }
+        let removed = delete_collection(&mut tx, id).await?;
         tx.commit().await?;
         self.rows_changed(row.map(Some));
-        Ok(removed > 0)
+        Ok(removed)
     }
 
     /// Adds `works` to a manual collection, at its end, in order: those in
@@ -979,19 +956,6 @@ impl Catalog {
         works: &[Uuid],
         kept_by: Option<(Uuid, String)>,
     ) -> Result<Option<usize>, CatalogError> {
-        Ok(self.add_those(id, works, kept_by, false).await?.map(|(added, _)| added))
-    }
-
-    /// [`Self::add_to_collection`]; with `leave_out`, works that can't be
-    /// in it are left out rather than all refused. How many were added, and
-    /// how many left out.
-    pub(crate) async fn add_those(
-        &self,
-        id: Uuid,
-        works: &[Uuid],
-        kept_by: Option<(Uuid, String)>,
-        leave_out: bool,
-    ) -> Result<Option<(usize, usize)>, CatalogError> {
         if works.len() > CHANGED_AT_MOST {
             return Err(invalid("works", "catalog.collections.tooManyWorks"));
         }
@@ -1006,7 +970,7 @@ impl Catalog {
         if row.kind != "manual" {
             return Err(invalid("works", "catalog.collections.notManual"));
         }
-        let (added, left_out) = add_works(&mut tx, id, row.library, works, leave_out).await?;
+        let (added, _) = add_works(&mut tx, id, row.library, works, false).await?;
         // A tool taking it over is a change (its seq moves), but only a
         // change to its works counts for "Recently updated".
         let mut taken_over = false;
@@ -1040,7 +1004,7 @@ impl Catalog {
         let row = if added > 0 { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
         self.rows_changed(row.map(Some));
-        Ok(Some((added, left_out)))
+        Ok(Some(added))
     }
 
     /// Takes `works` out of a manual collection. `None` if there's no such
@@ -1196,7 +1160,7 @@ impl Catalog {
     }
 
     /// Tells of rows changed, when `rows` names some: [`Catalog::rows_changes`].
-    fn rows_changed(&self, rows: Option<Option<Uuid>>) {
+    pub(crate) fn rows_changed(&self, rows: Option<Option<Uuid>>) {
         if let Some(rows) = rows {
             // No one listening (a tool, a test) is nothing to tell.
             let _ = self.rows.send(rows);
@@ -1612,7 +1576,7 @@ pub fn merge_in_order(lists: &[Vec<RowWork>], descending: bool) -> Vec<Uuid> {
 /// [`ROWS_AT_MOST`] there. Refused when the rows are full, on the field a
 /// change names them by. Whether anything changed: one there already, or
 /// not there, stays as it is, as each does with `on` none.
-async fn place_row(tx: &mut Tx, place: RowPlace, id: Uuid, on: Option<bool>) -> Result<bool, CatalogError> {
+pub(crate) async fn place_row(tx: &mut Tx, place: RowPlace, id: Uuid, on: Option<bool>) -> Result<bool, CatalogError> {
     let Some(on) = on else { return Ok(false) };
     let library = match place {
         RowPlace::Home => None,
@@ -1683,10 +1647,55 @@ async fn in_library(tx: &mut Tx, library: Uuid, works: &[Uuid]) -> Result<HashSe
     Ok(there.into_iter().collect())
 }
 
+/// Marks collection `id` changed now, for apps and "Recently updated".
+pub(crate) async fn touch(tx: &mut Tx, id: Uuid, now: i64) -> Result<(), CatalogError> {
+    let seq = next_seq(tx).await?;
+    sqlx::query!("UPDATE collections SET seq = ?2, updated = ?3 WHERE id = ?1", id, seq, now)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Deletes collection `id`. Whether it was there.
+pub(crate) async fn delete_collection(tx: &mut Tx, id: Uuid) -> Result<bool, CatalogError> {
+    let removed = sqlx::query!("DELETE FROM collections WHERE id = ?1", id).execute(&mut **tx).await?.rows_affected();
+    if removed > 0 {
+        sqlx::query!("DELETE FROM search_names WHERE kind = 'collection' AND id = ?1", id).execute(&mut **tx).await?;
+        next_seq(tx).await?;
+    }
+    Ok(removed > 0)
+}
+
+/// Refuses a rule finding a kind of works `library_kind` libraries don't
+/// have.
+fn kind_fits(library_kind: &str, rule: &SmartRule) -> Result<(), CatalogError> {
+    if top_kind(library_kind).is_some_and(|k| k != rule.kind && !(k == "show" && rule.kind == "episode")) {
+        return Err(CatalogError::Rule(Box::new(crate::rules::RuleProblem {
+            condition: Vec::new(),
+            part: "kind",
+            why: i18n::Text::new("catalog.rules.kindNotHere"),
+            suggestion: None,
+        })));
+    }
+    Ok(())
+}
+
+/// Gives collection `id`, of `library`, a rule, in place of its works.
+/// Refused when the rule finds what the library doesn't hold.
+pub(crate) async fn set_rule(tx: &mut Tx, id: Uuid, library: Uuid, rule: &SmartRule) -> Result<(), CatalogError> {
+    let library_kind =
+        sqlx::query_scalar!("SELECT kind FROM libraries WHERE id = ?1", library).fetch_one(&mut **tx).await?;
+    kind_fits(&library_kind, rule)?;
+    let rule = rule.to_json().to_string();
+    sqlx::query!("UPDATE collections SET kind = 'smart', rule = ?2 WHERE id = ?1", id, rule).execute(&mut **tx).await?;
+    sqlx::query!("DELETE FROM collection_works WHERE collection_id = ?1", id).execute(&mut **tx).await?;
+    Ok(())
+}
+
 /// Adds `works` to collection `id` at its end, in order, each once: those
 /// of `library` that are movies, shows or episodes, another refusing them
 /// all unless it's to be left out. How many were added, and left out.
-async fn add_works(
+pub(crate) async fn add_works(
     tx: &mut Tx,
     id: Uuid,
     library: Uuid,
@@ -1696,25 +1705,26 @@ async fn add_works(
     if works.is_empty() {
         return Ok((0, 0));
     }
-    let there = in_library(tx, library, works).await?;
+    // One named twice takes one place.
+    let mut seen = HashSet::new();
+    let works: Vec<Uuid> = works.iter().copied().filter(|w| seen.insert(*w)).collect();
+    let there = in_library(tx, library, &works).await?;
     let fit: Vec<Uuid> = works.iter().copied().filter(|w| !leave_out || there.contains(w)).collect();
-    // Beside these: those in it already take no more room.
-    let ids = crate::ids_json(&fit);
-    let held = sqlx::query_scalar!(
-        r#"SELECT COUNT(*) AS "n!: i64" FROM collection_works
-           WHERE collection_id = ?1 AND work_id NOT IN (SELECT unhex(value) FROM json_each(?2))"#,
-        id,
-        ids
-    )
-    .fetch_one(&mut **tx)
-    .await?;
-    if usize::try_from(held).unwrap_or(usize::MAX).saturating_add(fit.len()) > COLLECTION_WORKS_AT_MOST {
+    // Those in it already take no more room.
+    let held: HashSet<Uuid> =
+        sqlx::query_scalar!(r#"SELECT work_id AS "w!: Uuid" FROM collection_works WHERE collection_id = ?1"#, id)
+            .fetch_all(&mut **tx)
+            .await?
+            .into_iter()
+            .collect();
+    let lacking: Vec<Uuid> = fit.iter().copied().filter(|w| !held.contains(w)).collect();
+    if held.len() + lacking.len() > COLLECTION_WORKS_AT_MOST {
         return Err(invalid("works", "catalog.collections.tooManyWorks"));
     }
     if fit.iter().any(|w| !there.contains(w)) {
         return Err(invalid("works", "catalog.collections.notInLibrary"));
     }
-    Ok((insert_works(tx, id, &fit).await?, works.len() - fit.len()))
+    Ok((insert_works(tx, id, &lacking).await?, works.len() - fit.len()))
 }
 
 /// [`add_works`], for works already checked.

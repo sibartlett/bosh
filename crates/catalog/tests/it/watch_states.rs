@@ -4,7 +4,7 @@
 //! seasons renumbered, a library, an episode or a profile removed, history
 //! brought in), every state a reader would use is the one worked out from
 //! nothing kept, and the filter, the counts and smart rules answer as
-//! worked out.
+//! worked out; and each trigger that removes kept states does so alone.
 
 #![allow(clippy::unwrap_used)]
 
@@ -248,7 +248,9 @@ async fn episodes(db: &db::Db) -> Vec<Uuid> {
 
 /// At a fixed step and access, the plain listings are the same for
 /// both profiles. Compare each profile's watch sorts and filters with
-/// those listings before making the next change.
+/// those listings before making the next change. The states are read at
+/// every step; the sorts, the filter and smart rules, which are asked by
+/// place too, in one place at each step, in turn.
 async fn check(catalog: &Catalog, access: &Access, step: usize, what: &str) -> usize {
     let shows = SHOWS.map(show_id);
     let mut compared = 0;
@@ -271,36 +273,29 @@ async fn check(catalog: &Catalog, access: &Access, step: usize, what: &str) -> u
     }
     // The sorts are by the same state, in a library or not, and leave out
     // no show the plain sort lists.
-    for scope in [None, Some(vec![L1]), Some(vec![L2])] {
-        let listed =
-            catalog.sort_keys(access, PROFILES[0], &shows, (WorksSort::Name, false), scope.clone()).await.unwrap();
-        let mut plain: Vec<Uuid> = listed.keys().copied().collect();
-        plain.sort();
-        for &(profile, ref worked_out) in &states {
-            for sort in [WorksSort::TimesWatched, WorksSort::LastPlayed, WorksSort::Watched] {
-                let keys = catalog.sort_keys(access, profile, &shows, (sort, false), scope.clone()).await.unwrap();
-                let mut sorted: Vec<Uuid> = keys.keys().copied().collect();
-                sorted.sort();
-                assert_eq!(sorted, plain, "step {step} ({what}): {sort:?} in {scope:?} for {profile} as {access:?}");
-                for (show, place) in keys {
-                    let w = worked_out.get(&show).copied().unwrap_or_default();
-                    let expected = match sort {
-                        WorksSort::TimesWatched => SortKey::Int(w.times_watched),
-                        WorksSort::LastPlayed => w.last_watched.max(w.last_played).map_or(SortKey::Null, SortKey::Int),
-                        _ => SortKey::Int(i64::from(w.watched())),
-                    };
-                    assert_eq!(
-                        place.key, expected,
-                        "step {step} ({what}): {sort:?} of {show} for {profile} as {access:?}"
-                    );
-                }
+    let scope = [None, Some(vec![L1]), Some(vec![L2])][step % 3].clone();
+    let listed = catalog.sort_keys(access, PROFILES[0], &shows, (WorksSort::Name, false), scope.clone()).await.unwrap();
+    let mut plain: Vec<Uuid> = listed.keys().copied().collect();
+    plain.sort();
+    for &(profile, ref worked_out) in &states {
+        for sort in [WorksSort::TimesWatched, WorksSort::LastPlayed, WorksSort::Watched] {
+            let keys = catalog.sort_keys(access, profile, &shows, (sort, false), scope.clone()).await.unwrap();
+            let mut sorted: Vec<Uuid> = keys.keys().copied().collect();
+            sorted.sort();
+            assert_eq!(sorted, plain, "step {step} ({what}): {sort:?} in {scope:?} for {profile} as {access:?}");
+            for (show, place) in keys {
+                let w = worked_out.get(&show).copied().unwrap_or_default();
+                let expected = match sort {
+                    WorksSort::TimesWatched => SortKey::Int(w.times_watched),
+                    WorksSort::LastPlayed => w.last_watched.max(w.last_played).map_or(SortKey::Null, SortKey::Int),
+                    _ => SortKey::Int(i64::from(w.watched())),
+                };
+                assert_eq!(place.key, expected, "step {step} ({what}): {sort:?} of {show} for {profile} as {access:?}");
             }
         }
     }
-    for library in [L1, L2] {
-        if !access.sees_library(library) {
-            continue;
-        }
+    let library = [L1, L2][step % 2];
+    if access.sees_library(library) {
         // A show hidden whole by a rule isn't listed at all.
         let listed: Vec<Uuid> = catalog
             .library_works_filtered(access, library, None, 100, &WorksFilter::default())
@@ -341,8 +336,7 @@ async fn check(catalog: &Catalog, access: &Access, step: usize, what: &str) -> u
 
 /// Smart rules judge a show by the same state as the badge, the filter and
 /// the sorts, in a library or not: what each finds is what the state says of
-/// the shows a rule without conditions lists. One place to look at each
-/// step, in turn.
+/// the shows a rule without conditions lists.
 async fn check_rules(
     catalog: &Catalog,
     access: &Access,
@@ -621,6 +615,110 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
     // Kept states were read and compared along the way, not only none.
     assert!(compared > 500, "{compared} kept states compared");
     assert!(steps < usual || kinds.len() == 23, "every kind of change was tried: {kinds:?}");
+}
+
+/// The triggers that remove kept states, and for each: what there is
+/// before, and a change that makes the state another and that it alone
+/// tells of.
+const TRIGGERS: [(&str, &str, &str); 18] = [
+    ("state_added", "", WATCHED),
+    ("state_changed", WATCHED, "UPDATE work_states SET times_watched = 2"),
+    ("state_removed", WATCHED, "DELETE FROM work_states"),
+    ("progress_added", "", BEGUN),
+    ("progress_changed", BEGUN, "UPDATE progress SET updated = updated + 1"),
+    ("progress_removed", BEGUN, "DELETE FROM progress"),
+    ("work_changed", "", "UPDATE works SET date = '2099-01-01' WHERE id = {episode}"),
+    // Its copies go after it, so that nothing but the work's own row has
+    // told of it.
+    (
+        "work_removed",
+        "",
+        "PRAGMA defer_foreign_keys = ON;
+         DELETE FROM works WHERE id = {episode};
+         DELETE FROM copies WHERE work_id = {episode}",
+    ),
+    ("library_work_added", "DELETE FROM library_works WHERE work_id = {episode}", LISTED),
+    ("library_work_changed", "", "UPDATE library_works SET copies = 0 WHERE work_id = {episode}"),
+    ("library_work_removed", "", "DELETE FROM library_works WHERE work_id = {episode}"),
+    (
+        "copy_added",
+        "DELETE FROM copies WHERE work_id = {episode}",
+        "INSERT INTO copies (id, work_id, origin, added, seq) VALUES ({copy}, {episode}, 'scanned', 0, 0)",
+    ),
+    ("copy_changed", "", "UPDATE copies SET part_of = {another copy} WHERE id = {copy}"),
+    ("copy_removed", "", "DELETE FROM copies WHERE work_id = {episode}"),
+    ("label_added", "", "INSERT INTO work_tags (work_id, kind, value) VALUES ({episode}, 'label', 'Scary')"),
+    (
+        "label_changed",
+        "INSERT INTO work_tags (work_id, kind, value) VALUES ({episode}, 'label', 'Quiet')",
+        "UPDATE work_tags SET value = 'Scary' WHERE work_id = {episode} AND kind = 'label'",
+    ),
+    (
+        "label_removed",
+        "INSERT INTO work_tags (work_id, kind, value) VALUES ({episode}, 'label', 'Scary')",
+        "DELETE FROM work_tags WHERE work_id = {episode} AND kind = 'label'",
+    ),
+    ("profile_removed", WATCHED, "DELETE FROM profiles WHERE id = {profile}"),
+];
+const WATCHED: &str = "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, seq)
+                       VALUES ({profile}, {episode}, 1, 1, 1000, 0)";
+const BEGUN: &str = "INSERT INTO progress (profile_id, work_id, edition_key, position, updated, seq)
+                     VALUES ({profile}, {episode}, '', 60000, 1000, 0)";
+const LISTED: &str = "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies)
+                      SELECT {library}, id, parent_id, root_id, kind, 1 FROM works WHERE id = {episode}";
+
+/// Each is tried with the others gone. What the search above does writes
+/// several tables at a time, as the server does, so another trigger often
+/// covers for one that's missing.
+#[tokio::test]
+async fn each_trigger_removes_a_kept_state_by_itself() {
+    let (profile, show, episode) = (PROFILES[0], show_id(1), episode_id(1, 1, 0));
+    // Everything but what's labeled Scary.
+    let access = &accesses()[2];
+    let (dir, start, _, clock) = setup().await;
+    run(&start, "UPDATE works SET date = '2020-01-01' WHERE kind = 'episode' AND root_id = ?1", &[id(show)]).await;
+    let there: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'show_watch_%' ORDER BY name",
+    )
+    .fetch_all(start.read())
+    .await
+    .unwrap();
+    for (trigger, before, change) in TRIGGERS {
+        let path = dir.path().join(format!("{trigger}.db"));
+        start.snapshot_to(&path).await.unwrap();
+        let db = db::Db::open(&path).await.unwrap();
+        let catalog = Catalog::new(Context::new(clock.clone(), Arc::new(SeededRandom::new(7))), db.clone());
+        let execute = async |sql: &str| {
+            let blob = |id: Uuid| format!("x'{}'", id.simple());
+            let sql = sql
+                .replace("{profile}", &blob(profile))
+                .replace("{episode}", &blob(episode))
+                .replace("{copy}", &blob(copy_id(episode)))
+                .replace("{another copy}", &blob(copy_id(episode_id(1, 1, 1))))
+                .replace("{library}", &blob(L1));
+            let mut tx = db.write().await.unwrap();
+            if let Err(err) = sqlx::raw_sql(sqlx::AssertSqlSafe(sql.clone())).execute(&mut *tx).await {
+                panic!("{trigger}: {sql}: {err}");
+            }
+            tx.commit().await.unwrap();
+        };
+        let state = async || catalog.worked_out_watch_states(access, profile).await.unwrap().get(&show).copied();
+
+        let others = there.iter().filter(|name| **name != format!("show_watch_{trigger}"));
+        execute(&others.map(|name| format!("DROP TRIGGER {name};")).collect::<String>()).await;
+        execute(before).await;
+        catalog.keep_watch_states(profile, access, true, None, &|| false).await.unwrap();
+        let (kept, was) = (catalog.kept_watch_states(access, profile).await.unwrap(), state().await);
+        assert_eq!(kept.get(&show).copied(), was, "{trigger}: kept to begin with");
+
+        execute(change).await;
+        assert_ne!(state().await, was, "{trigger}: the change matters");
+        let kept = catalog.kept_watch_states(access, profile).await.unwrap();
+        assert!(!kept.contains_key(&show), "{trigger}: the state kept from before is still there");
+    }
+    let mut tried = TRIGGERS.map(|(trigger, ..)| format!("show_watch_{trigger}"));
+    tried.sort();
+    assert_eq!(there, tried, "every one is tried");
 }
 
 #[tokio::test]

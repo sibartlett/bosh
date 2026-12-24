@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type Me } from "../api";
 import { asError, callWithReason, Section, useSaving } from "../settings/common";
+import { strandedQuery } from "../sso/data";
 import { signInOptionsQuery, signInSettingsQuery, type SignInSettings } from "../twoStep/data";
 import { AskFirst, Choice, Problem, Skeleton } from "../ui";
 import { isOwner, ownerName, accountsQuery } from "../users/data";
@@ -40,6 +41,8 @@ export function PasskeysSettings({ me }: { me: Me }) {
       void client.invalidateQueries({ queryKey: ownPasskeysQuery.queryKey });
       void client.invalidateQueries({ queryKey: ["me"] });
       void client.invalidateQueries({ queryKey: accountsQuery.queryKey });
+      // Who the single sign-on provider is the only way in for: passkeys made elsewhere stopped working.
+      void client.invalidateQueries({ queryKey: strandedQuery.queryKey });
       return t("passkeys.saved", { name: answer.passkeys?.name });
     },
   });

@@ -262,22 +262,6 @@ export function healthOf(connection: Connection | undefined): { state: "ok" | "t
   return { state: "unknown" };
 }
 
-/** Each region's groups, in the order given, the groups without a region last. */
-export function byRegion<G extends { region?: string | null }>(
-  groups: readonly G[],
-): { region: string; groups: G[] }[] {
-  const out = new Map<string, G[]>();
-  for (const group of groups) {
-    const key = group.region ?? "";
-    let list = out.get(key);
-    if (!list) out.set(key, (list = []));
-    list.push(group);
-  }
-  const keys = [...out.keys()].filter((k) => k !== "");
-  if (out.has("")) keys.push("");
-  return keys.map((region) => ({ region, groups: out.get(region) ?? [] }));
-}
-
 /** A channel's initials, for a logo missing or not loaded yet. */
 export function initials(name: string): string {
   const words = name

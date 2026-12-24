@@ -172,6 +172,13 @@
   border-color: var(--color-danger);
   box-shadow: inset 0 0 0 1px var(--color-danger);
 }
+/* Focus goes to a field in error: room for the bars, its label and its
+   error. The long single sign-on form's others get it too, for going back
+   through it by keyboard. Less below on a screen too short for it all. */
+.adm .field [aria-invalid="true"],
+.adm .so-form input {
+  scroll-margin-block: 96px clamp(0px, 100vh - 200px, 256px);
+}
 .adm .field input[readonly] {
   background: var(--color-well);
   color: var(--color-ink-soft);

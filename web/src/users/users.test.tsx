@@ -1074,8 +1074,12 @@ test("Settings → Users → Sign-in: Tailscale out of reach says how to connect
   expect(await screen.findByText(/Bosh can't reach it now\./)).toBeTruthy();
   expect(screen.queryByRole("switch")).toBeNull();
   await userEvent.click(screen.getByText("How to connect Tailscale"));
+  const askedOfProvider = () => sentTo(sent, "GET /api/v1/sign-in/providers/oidc").length;
+  const before = askedOfProvider();
   await userEvent.click(screen.getByRole("button", { name: "Check again" }));
   await waitFor(() => expect(sentTo(sent, "GET /api/v1/sign-in/providers/tailscale").length).toBeGreaterThan(1));
+  // Who can't sign in without the single sign-on provider follows.
+  await waitFor(() => expect(askedOfProvider()).toBeGreaterThan(before));
   cleanup();
   signedIn(
     {
@@ -1223,6 +1227,26 @@ test("at an IP address, Settings explains why only the chosen domain is listed",
   start("/settings/users/sign-in");
   expect(await screen.findByText("bosh.example.com")).toBeTruthy();
   expect(screen.getByText(/Passkeys need Bosh at an HTTPS address/)).toBeTruthy();
+});
+
+test("moving passkeys asks again who can't sign in without the single sign-on provider", async () => {
+  vi.stubGlobal("location", new URL("https://new.example.com"));
+  const passkeys = (name: string, made: unknown[]) => ({
+    status: 200,
+    body: signInSettings({ passkeys: { address: `https://${name}`, name }, passkeys_made_at: made }),
+  });
+  const sent = signedIn({
+    "GET /api/v1/sign-in/settings": () => passkeys("old.example.com", [{ name: "old.example.com", count: 1 }]),
+    "PATCH /api/v1/sign-in/settings": () => passkeys("new.example.com", [{ name: "old.example.com", count: 1 }]),
+  });
+  const { client } = start("/settings/users/sign-in");
+  await userEvent.click(await screen.findByRole("radio", { name: /new\.example\.com/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Move passkeys to new.example.com?" });
+  await settled(client);
+  const asked = () => sentTo(sent, "GET /api/v1/sign-in/providers/oidc").length;
+  const before = asked();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Move them" }));
+  await waitFor(() => expect(asked()).toBeGreaterThan(before));
 });
 
 test("Settings → Users → Sign-in: requiring two-step names who it signs out; not before your own is on", async () => {

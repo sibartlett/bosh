@@ -12,6 +12,7 @@ type Proxy = {
   prefix: number | null;
   ipv6: boolean;
   last_request: number | null;
+  home_if_removed: boolean;
   confirmed: { by: string | null; at: number } | null;
 };
 
@@ -21,6 +22,7 @@ const loopback: Proxy = {
   prefix: null,
   ipv6: false,
   last_request: null,
+  home_if_removed: false,
   confirmed: null,
 };
 const docker: Proxy = {
@@ -29,6 +31,7 @@ const docker: Proxy = {
   prefix: 16,
   ipv6: false,
   last_request: Date.now() - 3 * 60_000,
+  home_if_removed: false,
   confirmed: null,
 };
 const base = {
@@ -262,6 +265,8 @@ test("a proxy in use asks before it's removed; an unused one goes at once", asyn
   expect(rp.getByText("Private network, 65,536 addresses · Last request 3 minutes ago")).toBeTruthy();
   await userEvent.click(rp.getByRole("button", { name: "Remove 172.18.0.0/16" }));
   const dialog = await screen.findByRole("dialog", { name: "Stop trusting 172.18.0.0/16?" });
+  expect(dialog.textContent).toContain("seems to be at 172.18.0.0/16 (private network).");
+  expect(within(dialog).queryByText(/counts as home/)).toBeNull();
   await userEvent.click(within(dialog).getByRole("button", { name: "Stop trusting 172.18.0.0/16" }));
   await userEvent.click(await rp.findByRole("button", { name: "Remove 127.0.0.1" }));
   await waitFor(() =>
@@ -271,6 +276,19 @@ test("a proxy in use asks before it's removed; an unused one goes at once", asyn
     ]),
   );
   expect(await rp.findByText("None. Each request’s address is the one it arrives from.")).toBeTruthy();
+});
+
+test("removing a proxy that would leave everyone through it at home says so first", async () => {
+  const silent = { ...loopback, last_request: Date.now(), home_if_removed: true };
+  signedIn(() => ({ status: 200, body: { ...base, proxies: [silent, docker] } }));
+  start("/settings/network");
+  const rp = await section();
+  await userEvent.click(rp.getByRole("button", { name: "Remove 127.0.0.1" }));
+  const dialog = await screen.findByRole("dialog", { name: "Stop trusting 127.0.0.1?" });
+  // Read out with the question.
+  expect(document.getElementById(dialog.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(
+    /so everyone through it then counts as home, even when they’re away\.$/,
+  );
 });
 
 test("set by the configuration, the list is read-only and names where", async () => {

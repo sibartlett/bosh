@@ -848,6 +848,8 @@
     const lib = locById(c.location)?.lib;
     // Copies Bosh can't make them for: said plainly, with what players do instead, and no action.
     if (st === "strm") return `${svg("minus")}<span>None: .strm copies don't get them. ${NO_PICTURE}</span>`;
+    if (st === "several")
+      return `${svg("minus")}<span>None: copies in several files don't get them. ${NO_PICTURE}</span>`;
     if (st === "remote")
       return `${svg("minus")}<span>None: only copies in folders on this server get them. ${NO_PICTURE}</span>`;
     if (st === "off" || S.bg.off.previews.includes(lib?.id))
@@ -873,6 +875,8 @@
     if (c.id !== "tenet-1080") return c.file;
     if (S.bg.copy === "strm")
       return { ...c.file, path: "/volume1/media/Movies/Tenet (2020)/Tenet (2020) - 1080p.strm" };
+    if (S.bg.copy === "several")
+      return { ...c.file, path: "/volume1/media/Movies/Tenet (2020)/Tenet (2020) - 1080p - cd1.mkv" };
     if (S.bg.copy === "remote")
       return { ...c.file, path: "s3://media-archive/Movies/Tenet (2020)/Tenet.2020.1080p.WEB-DL.DDP5.1.H.264.mkv" };
     return c.file;
@@ -2983,7 +2987,7 @@
     <a href="#settings/network">Network: reverse proxies, casting and places for addresses</a>
     <a href="#title/film-1538251548">Tenet: copies picker and Manage</a>
     <label><input type="checkbox" id="mock-bg-first"> First build: seek previews only</label>
-    <label>Tenet's 1080p previews <select id="mock-bg-copy"><option value="making">Being made</option><option value="made">Made</option><option value="waiting">In line</option><option value="failed">Couldn't be made</option><option value="retrying">Being made again, after Try again</option><option value="madenow">Made, after Try again</option><option value="again">Failed again, after Try again</option><option value="off">Off for Movies</option><option value="strm">A .strm copy: none</option><option value="remote">In a bucket: none</option></select></label>
+    <label>Tenet's 1080p previews <select id="mock-bg-copy"><option value="making">Being made</option><option value="made">Made</option><option value="waiting">In line</option><option value="failed">Couldn't be made</option><option value="retrying">Being made again, after Try again</option><option value="madenow">Made, after Try again</option><option value="again">Failed again, after Try again</option><option value="off">Off for Movies</option><option value="strm">A .strm copy: none</option><option value="several">In several files: none</option><option value="remote">In a bucket: none</option></select></label>
     <label><input type="checkbox" id="mock-bg-copy-works"${S.bg.copyWorks ? " checked" : ""}> Try again makes them</label>
     <a href="#settings/libraries/library">Movies' background work (Edit)</a>
     <label><input type="checkbox" id="mock-confirmed"> Confirmed in the last 4 hours</label>

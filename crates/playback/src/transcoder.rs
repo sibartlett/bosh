@@ -13,8 +13,8 @@ use sources_api::{Locator, Reader, SourceError, SourcePath};
 use tokio::sync::watch;
 use transcoder_api::{
     ANSWER_WAIT, API_VERSION, ConversionStatus, ErrorBody, HoldRequest, JobCreated, JobRequest, KeyframesRequest,
-    LiveCreated, LiveRequest, LiveStatus, MediaInfo, PrefetchRequest, Prefetched, ProbeRequest, SubtitleRequest,
-    TranscoderInfo, TrickplayInfo, TrickplayProgress, TrickplayRequest,
+    LiveCreated, LiveRequest, LiveStatus, MediaInfo, PrefetchRequest, Prefetched, ProbeRequest,
+    SUBTITLES_COMPLETE_HEADER, SubtitleRequest, TranscoderInfo, TrickplayInfo, TrickplayProgress, TrickplayRequest,
 };
 use uuid::Uuid;
 
@@ -38,7 +38,7 @@ const FILE_TIMEOUT: Duration = Duration::from_secs(60);
 /// file's drive doesn't answer.
 const SUBTITLES_TIMEOUT: Duration = ANSWER_WAIT;
 /// How long a whole text subtitle track may take to read out of its file.
-const WHOLE_SUBTITLES_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+pub(crate) const WHOLE_SUBTITLES_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// A whole text subtitle track's WebVTT, at most.
 const WHOLE_SUBTITLES_AT_MOST: usize = 16 * 1024 * 1024;
 /// How long a set of seek previews may take to make: the transcoder's own
@@ -71,6 +71,9 @@ pub enum TranscoderError {
     /// Its answer was too long, or not what the protocol says.
     #[error("the transcoder's answer can't be read: {0}")]
     Unreadable(String),
+    /// It gave what it could of a file that a read error cut short.
+    #[error("the file couldn't be read to its end")]
+    CutShort,
     /// It speaks another version of the protocol.
     #[error(
         "the transcoder is version {release} and speaks version {theirs} of its protocol, and this server is \
@@ -98,6 +101,17 @@ impl TranscoderError {
             Self::Refused { code, .. } => Some(code),
             _ => None,
         }
+    }
+
+    /// Whether the transcoder couldn't take the request: it wasn't there, or
+    /// was full or stopping.
+    pub fn is_away(&self) -> bool {
+        matches!(self, Self::Unreachable(_)) || self.code() == Some("busy")
+    }
+
+    /// Whether the file couldn't be read, or not to its end: it may be later.
+    pub fn is_unread(&self) -> bool {
+        matches!(self, Self::CutShort) || self.code() == Some("unread")
     }
 }
 
@@ -302,9 +316,13 @@ impl Transcoder {
     }
 
     /// A whole text subtitle track as WebVTT, for a converted download:
-    /// read out of the whole file, which takes as long as reading it.
+    /// read out of the whole file, which takes as long as reading it. One that
+    /// a read error cut short is an error.
     pub async fn whole_subtitles(&self, request: &SubtitleRequest) -> Result<Bytes, TranscoderError> {
         let response = self.subtitles_within(request, WHOLE_SUBTITLES_TIMEOUT).await?;
+        if response.headers().get(SUBTITLES_COMPLETE_HEADER).is_some_and(|complete| complete == "0") {
+            return Err(TranscoderError::CutShort);
+        }
         answer_at_most(Ok(response), WHOLE_SUBTITLES_AT_MOST).await
     }
 

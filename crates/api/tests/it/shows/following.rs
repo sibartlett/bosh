@@ -2,11 +2,11 @@ use super::*;
 use context::Clock;
 use std::time::Duration;
 
-const MEMBER: Viewer = Viewer { admin: false, ..OWNER };
+pub(super) const MEMBER: Viewer = Viewer { admin: false, ..OWNER };
 const OTHER: Uuid = Uuid::from_u128(3);
 const MINUTE: Duration = Duration::from_secs(60);
 
-async fn household() -> Server {
+pub(super) async fn household() -> Server {
     household_as(MEMBER).await
 }
 
@@ -189,7 +189,7 @@ async fn returning_files_late_follows_and_hidden_episodes_dont_notify() {
     assert!(notifications::inbox::history(&s.db, OTHER, context::unix_ms(s.clock.now())).await.unwrap().is_empty());
 }
 
-async fn hide_third_episode(s: &Server) {
+pub(super) async fn hide_third_episode(s: &Server) {
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
         "INSERT INTO work_tags(work_id,kind,value) SELECT id,'label','hidden' FROM works WHERE title='In Perpetuity'",

@@ -47,6 +47,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
+use std::time::Duration;
 
 use catalog::{Access, CatalogError, CopyToPlay, PlayedTo, WorkToPlay};
 use context::Listeners;
@@ -265,6 +266,10 @@ impl State {
         matches!(self, Self::Queued | Self::Converting | Self::Ready | Self::Collecting | Self::Waiting)
     }
 }
+
+/// The error of a file queued again after its copy's file couldn't be read, or
+/// not to its end, until it is made or fails.
+const UNREAD: &str = "unread";
 
 /// Why a download failed.
 pub mod why {
@@ -618,6 +623,9 @@ struct Inner {
     /// How the disk `folder` is on is measured: by looking at it, unless
     /// replaced.
     disk: RwLock<DiskSpace>,
+    /// How often a conversion is asked how far it has come:
+    /// [`convert::LOOK_EVERY`], unless replaced.
+    look_every: RwLock<Duration>,
     changes: Listeners<Changed>,
     /// How many connections each device has open now, by its account and id.
     open: devices::OpenDevices,
@@ -649,6 +657,7 @@ impl Downloads {
                 folder,
                 jobs: OnceLock::new(),
                 disk: RwLock::new(Arc::new(crate::machine::free_and_total)),
+                look_every: RwLock::new(convert::LOOK_EVERY),
                 changes: Listeners::default(),
                 open: devices::OpenDevices::default(),
                 forgetting: tokio::sync::RwLock::default(),
@@ -667,6 +676,12 @@ impl Downloads {
     /// count on one having room.
     pub fn set_disk_space(&self, measure: DiskSpace) {
         *self.inner.disk.write().unwrap_or_else(PoisonError::into_inner) = measure;
+    }
+
+    /// Asks the conversions that begin from now on how far they've come this
+    /// often: for tests, which would wait 2 seconds for each.
+    pub fn set_look_every(&self, every: Duration) {
+        *self.inner.look_every.write().unwrap_or_else(PoisonError::into_inner) = every;
     }
 
     /// How the data folder's disk is measured now.
@@ -733,11 +748,11 @@ impl Downloads {
             self.queue_next(profile).await?;
         }
         if let Some(jobs) = self.inner.jobs.get() {
-            // Those under way, and those holding a person's turn: their jobs
-            // may have ended without them.
+            // Those under way, those holding a person's turn, and those to be
+            // tried again: their jobs may have ended without them.
             let converting: Vec<Uuid> = sqlx::query_scalar!(
                 r#"SELECT id AS "id!: Uuid" FROM download_files
-                   WHERE state = 'converting' OR (state = 'queued' AND turn_of IS NOT NULL)"#
+                   WHERE state = 'converting' OR (state = 'queued' AND (turn_of IS NOT NULL OR error IS NOT NULL))"#
             )
             .fetch_all(self.db().read())
             .await?;
@@ -1070,13 +1085,17 @@ impl Downloads {
 
     /// Queues `profile`'s next conversion as Upkeep, unless one holds its
     /// turn already: each person has one in line at a time, queued as the
-    /// last ended, so people take turns, oldest asked first.
+    /// last ended, so people take turns, oldest asked first. One whose copy
+    /// couldn't be read ([`UNREAD`]) lets the next go on while it waits to be
+    /// tried again, but not a second: a share that is gone would have all of a
+    /// person's in line at once.
     async fn queue_next(&self, profile: Uuid) -> Result<(), DbError> {
         let Some(jobs) = self.inner.jobs.get() else { return Ok(()) };
         let mut tx = self.db().write().await?;
         let holding = sqlx::query_scalar!(
-            r#"SELECT 1 AS "x!: i64" FROM download_files WHERE turn_of = ?1 AND state IN ('queued', 'converting')
-               LIMIT 1"#,
+            r#"SELECT 1 AS "x!: i64" FROM download_files
+               WHERE turn_of = ?1 AND state IN ('queued', 'converting')
+               GROUP BY turn_of HAVING COUNT(*) > COUNT(error) OR COUNT(*) > 1"#,
             profile
         )
         .fetch_optional(&mut *tx)
@@ -1087,6 +1106,7 @@ impl Downloads {
         let next = sqlx::query_scalar!(
             r#"SELECT f.id AS "id!: Uuid" FROM downloads d JOIN download_files f ON f.id = d.file_id
                WHERE d.profile_id = ?1 AND d.state = 'queued' AND f.state = 'queued' AND f.turn_of IS NULL
+                   AND f.error IS NULL
                ORDER BY d.asked, d.id LIMIT 1"#,
             profile
         )

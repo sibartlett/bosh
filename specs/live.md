@@ -303,7 +303,12 @@ is paged.
   `|US| News`, `DE: Sport`). Groups without one go under No region; the
   lineup editor's filter takes it as `no_region` (`GET /live/lineup`, and
   a bulk change's `all_matching`), with channels in no group; with a
-  region as well it's refused (`regionAndNoRegion`).
+  region as well it's refused (`regionAndNoRegion`). A country written two
+  ways in one lineup (`CA| News`, `CAN| Sport`) is one region wherever
+  regions are listed, chosen or filtered by: one row, by the shortest way
+  it's written, with both's groups. The filter's `region` takes any of
+  them. It's the rule channels' twins are told by, so SD and TV are never
+  a country's.
 - **Choosing what to bring in.** Nothing from a large provider is shown
   until an administrator chooses its regions and groups (Settings → Live
   TV, as the provider is added). The choice starts with the server's

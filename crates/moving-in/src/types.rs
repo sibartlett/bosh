@@ -672,6 +672,7 @@ pub struct PlaylistBrought {
     pub not_found: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_kept: Vec<NotKept>,
+    /// As a collection's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
 }

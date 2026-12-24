@@ -1,7 +1,7 @@
 //! Live TV's rules against M3U playlists served locally: feeds merged into
 //! channels across providers and refreshes, choices by hand that survive
-//! them, a 25,000-channel lineup chosen from and paged, a profile limited
-//! to its groups, and refreshes that fail tried again later each time.
+//! them, a large lineup chosen from and paged, a profile limited to its
+//! groups, and refreshes that fail tried again later each time.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -517,7 +517,11 @@ async fn the_editor_filters_by_each_part_and_counts_each_state() {
 #[tokio::test]
 async fn a_large_lineup_is_chosen_from_and_paged() {
     let setup = setup().await;
-    // 25,000 channels in 1,000 groups of 25 regions.
+    // Some 950 groups of 15 regions (their adult and radio ones are shared),
+    // and enough channels in them to be large (2,000) and to be stored in
+    // several batches (of 1,000).
+    const EACH: i64 = 3;
+    const ALL: i64 = 1_000 * EACH;
     let regions = ["UK", "US", "DE", "FR", "ES", "IT", "NL", "PL", "PT", "TR", "AR", "IN", "BR", "CA", "AU"];
     let mut names = Vec::new();
     for g in 0..1000 {
@@ -528,7 +532,7 @@ async fn a_large_lineup_is_chosen_from_and_paged() {
             _ => format!("Group {g}"),
         };
         let group = format!("{region}| {kind}");
-        for c in 0..25 {
+        for c in 0..EACH {
             names.push((format!("{region} Channel {g}-{c}"), format!("c{g}-{c}"), group.clone()));
         }
     }
@@ -536,7 +540,7 @@ async fn a_large_lineup_is_chosen_from_and_paged() {
     setup.serve("world", &entries);
     let world = setup.add("world").await;
     let refreshed = setup.live.refresh(world).await.unwrap();
-    assert_eq!((refreshed.feeds, refreshed.large), (25_000, true));
+    assert_eq!((i64::try_from(refreshed.feeds).unwrap(), refreshed.large), (ALL, true));
     let provider = setup.live.provider(world).await.unwrap();
     assert!(provider.large && provider.choosing);
     assert_eq!(
@@ -553,13 +557,13 @@ async fn a_large_lineup_is_chosen_from_and_paged() {
     assert!(choice.iter().filter(|r| r.region.as_deref() != Some("UK")).all(|r| r.groups.iter().all(|g| !g.suggested)));
     setup.live.choose(world, &suggested).await.unwrap();
 
-    let shown = i64::try_from(suggested.len() * 25).unwrap();
+    let shown = i64::try_from(suggested.len()).unwrap() * EACH;
     let mut cursor = None;
     let mut seen = 0;
     loop {
-        let page = setup.live.channels_for(&everyone(), &Filter::default(), cursor.as_deref(), 100).await.unwrap();
+        let page = setup.live.channels_for(&everyone(), &Filter::default(), cursor.as_deref(), 12).await.unwrap();
         assert_eq!(page.total, shown, "each page says how many in all");
-        assert!(page.items.len() <= 100);
+        assert!(page.items.len() <= 12);
         seen += page.items.len();
         match page.next {
             Some(next) => cursor = Some(next),
@@ -568,10 +572,10 @@ async fn a_large_lineup_is_chosen_from_and_paged() {
     }
     assert_eq!(i64::try_from(seen).unwrap(), shown);
     let all = setup.live.lineup(&EditorFilter::default(), None, 100).await.unwrap();
-    assert_eq!(all.counts.all, 25_000, "the editor sees every channel");
-    assert_eq!(all.counts.hidden, 25_000 - shown, "what isn't chosen is hidden, and kept");
+    assert_eq!(all.counts.all, ALL, "the editor sees every channel");
+    assert_eq!(all.counts.hidden, ALL - shown, "what isn't chosen is hidden, and kept");
     let hidden = EditorFilter { state: Some(ChannelState::Hidden), region: Some("US".into()), ..Default::default() };
-    assert_eq!(setup.live.lineup(&hidden, None, 10).await.unwrap().total, 67 * 25, "filtered by region and state");
+    assert_eq!(setup.live.lineup(&hidden, None, 10).await.unwrap().total, 67 * EACH, "filtered by region and state");
 
     // A group added later comes in hidden, and new.
     let mut more = entries.clone();
@@ -801,7 +805,7 @@ async fn a_choice_starts_with_the_servers_country_however_its_groups_write_it() 
     setup.serve("world", &entries);
     let world = setup.add("world").await;
     assert!(setup.live.refresh(world).await.unwrap().large);
-    for (country, expected) in [("CA", vec![("CAN", 40), ("CA", 30)]), ("US", vec![("USA", 40)])] {
+    for (country, expected) in [("CA", vec![("CA", 70)]), ("US", vec![("USA", 40)])] {
         let choice = setup.live.choice(world, Some(country)).await.unwrap();
         let suggested: Vec<(&str, usize)> = choice
             .iter()
@@ -809,6 +813,63 @@ async fn a_choice_starts_with_the_servers_country_however_its_groups_write_it() 
             .filter(|(_, groups)| *groups > 0)
             .collect();
         assert_eq!(suggested, expected, "a server in {country}");
+    }
+}
+
+#[tokio::test]
+async fn a_country_written_two_ways_is_one_region() {
+    let setup = setup().await;
+    setup.serve(
+        "world",
+        &[
+            ("Ice", None, "CAN| Sport"),
+            ("Maple", None, "CA| News"),
+            ("Puck", None, "CA| Sport"),
+            ("Dales", None, "UK| News"),
+            ("Moor", None, "GBR| Sport"),
+            // SD and TV may be a quality or a word: never Sudan's or Tuvalu's.
+            ("Nile", None, "SDN| News"),
+            ("Old", None, "SD| Movies"),
+            // Capitals that are no country's.
+            ("Souk", None, "ARA| News"),
+            ("Local", None, "Local"),
+        ],
+    );
+    let world = setup.add("world").await;
+    setup.live.refresh(world).await.unwrap();
+    let choice = setup.live.choice(world, None).await.unwrap();
+    let rows: Vec<_> = choice.iter().map(|r| (r.region.as_deref(), r.groups.len(), r.channels)).collect();
+    assert_eq!(
+        rows,
+        [
+            (Some("CA"), 3, 3),
+            (Some("UK"), 2, 2),
+            (Some("SDN"), 1, 1),
+            (Some("SD"), 1, 1),
+            (Some("ARA"), 1, 1),
+            (None, 1, 1)
+        ]
+    );
+    // So a server in Sudan starts with Sudan's, not what's in standard definition.
+    let choice = setup.live.choice(world, Some("SD")).await.unwrap();
+    let suggested = choice.iter().flat_map(|r| &r.groups).filter(|g| g.suggested);
+    assert_eq!(suggested.map(|g| g.name.as_str()).collect::<Vec<_>>(), ["News"]);
+
+    // Either way of writing it finds both's channels, and counts them.
+    for (region, expected) in [
+        ("CA", vec!["Ice", "Maple", "Puck"]),
+        ("CAN", vec!["Ice", "Maple", "Puck"]),
+        ("GB", vec!["Dales", "Moor"]),
+        ("SDN", vec!["Nile"]),
+        ("SD", vec!["Old"]),
+        ("ARA", vec!["Souk"]),
+    ] {
+        let filter = EditorFilter { region: Some(region.into()), ..EditorFilter::default() };
+        let page = setup.live.lineup(&filter, None, 10).await.unwrap();
+        let mut names: Vec<_> = page.items.iter().map(|c| c.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, expected, "{region}");
+        assert_eq!(page.counts.all, i64::try_from(expected.len()).unwrap(), "{region}");
     }
 }
 

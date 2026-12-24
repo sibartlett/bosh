@@ -47,6 +47,11 @@ impl Setup {
         self.accounts.sign_in_provider(&self.owner, "oidc").await.unwrap().unwrap()
     }
 
+    /// Who can't sign in, as the provider they're linked to isn't used.
+    async fn stranded(&self) -> Vec<String> {
+        self.accounts.only_way_in_for("oidc", true).await.unwrap().unused
+    }
+
     async fn ways(&self) -> Vec<(Uuid, String, String)> {
         let ways = self.accounts.sign_in_ways().await.unwrap();
         ways.into_iter().map(|w| (w.provider, w.name, w.address)).collect()
@@ -70,7 +75,7 @@ async fn another_issuer_leaves_the_saved_ones_links_unused_and_never_deletes_the
     assert_ne!(set.id, saved);
     assert!(set.configured && set.enabled && set.has_secret);
     assert_eq!((set.name.as_str(), set.address.as_str(), set.linked), ("Keycloak", BOSH, 0));
-    assert_eq!(s.accounts.stranded(&s.owner, "oidc").await.unwrap(), ["mia"]);
+    assert_eq!(s.stranded().await, ["mia"]);
     assert_eq!((set.new_accounts, set.admin_group), (NewAccounts::Nobody, None), "chosen for the other provider");
     assert_eq!(s.ways().await, [(set.id, "Keycloak".into(), BOSH.into())]);
     let old = s.accounts.sso_start(saved, Start::SignIn { device: &device() }, None, false).await;
@@ -90,7 +95,7 @@ async fn another_issuer_leaves_the_saved_ones_links_unused_and_never_deletes_the
     assert_eq!((back.id, back.name.as_str(), back.linked), (saved, "Authentik", 1));
     assert_eq!((back.new_accounts, back.admin_group.as_deref()), (NewAccounts::Anyone, Some("admins")));
     assert!(!back.configured);
-    assert_eq!(s.accounts.stranded(&s.owner, "oidc").await.unwrap(), ["leo"]);
+    assert_eq!(s.stranded().await, ["leo"]);
     // Another way in counts only while it's on.
     s.tamper(
         "INSERT INTO sign_in_providers (id, kind, name, settings, address, created, enabled)
@@ -99,9 +104,11 @@ async fn another_issuer_leaves_the_saved_ones_links_unused_and_never_deletes_the
          SELECT x'02', id, x'01', 'leo', 'leo', 0 FROM accounts WHERE name = 'leo'",
     )
     .await;
-    assert_eq!(s.accounts.stranded(&s.owner, "oidc").await.unwrap(), ["leo"]);
+    assert_eq!(s.stranded().await, ["leo"]);
     s.tamper("UPDATE sign_in_providers SET enabled = 1 WHERE id = x'01'").await;
-    assert!(s.accounts.stranded(&s.owner, "oidc").await.unwrap().is_empty());
+    assert!(s.stranded().await.is_empty());
+    let without_tailscale = s.accounts.only_way_in_for("oidc", false).await.unwrap();
+    assert_eq!(without_tailscale.unused, ["leo"], "on, but it signs nobody in");
     s.tamper("DELETE FROM sign_in_providers WHERE id = x'01'").await;
     assert_eq!(s.viewer(&s.sign_in(identity("sub-1", "mia", &[])).await).await.account, mia.account);
 
@@ -121,7 +128,7 @@ async fn the_saved_issuer_keeps_its_links_and_gets_its_own_settings_back() {
     s.tamper("UPDATE sign_in_providers SET secret_sealed = x'00'").await;
     let set = s.started_with(Some("https://idp.example/")).await;
     assert_eq!((set.id, set.linked), (saved, 1));
-    assert!(s.accounts.stranded(&s.owner, "oidc").await.unwrap().is_empty());
+    assert!(s.stranded().await.is_empty());
     assert_eq!((set.name.as_str(), &set.settings["client_id"]), ("Keycloak", &"from-the-environment".into()));
     let mia = s.viewer(&s.sign_in(identity("sub-1", "mia", &[])).await).await;
     let links = s.accounts.account_links(&s.owner, mia.account).await.unwrap();

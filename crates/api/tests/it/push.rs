@@ -176,7 +176,7 @@ fn check_vapid(pushed: &Pushed, public_key: &str) {
     assert_eq!(pushed.headers["content-encoding"], "aes128gcm");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_device_is_told_once_its_downloads_are_ready_nudged_once_and_stopped_by_its_check_in() {
     let (s, fake) = pushing().await;
     ask(&s, "1080p", json!(SAMS_PHONE)).await;
@@ -229,7 +229,7 @@ async fn a_device_is_told_once_its_downloads_are_ready_nudged_once_and_stopped_b
     assert!(fake.take().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn whoever_is_subscribed_on_a_device_is_told_of_its_downloads_and_any_profiles_check_in_stops_them() {
     let (s, fake) = pushing().await;
     // Robin, another of Sam's profiles, subscribed on the laptop too.
@@ -258,7 +258,7 @@ async fn whoever_is_subscribed_on_a_device_is_told_of_its_downloads_and_any_prof
     assert!(fake.take().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_stalled_collection_is_nudged_and_a_check_in_stops_it() {
     let (s, fake) = pushing().await;
     ask(&s, "720p", json!(SAMS_PHONE)).await;
@@ -283,7 +283,7 @@ async fn a_stalled_collection_is_nudged_and_a_check_in_stops_it() {
     assert_eq!(s.api.nudge().await, 0, "it checked in");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_subscription_the_push_service_refuses_is_dropped() {
     let (s, fake) = pushing().await;
     fake.answer(PHONE, 410);
@@ -385,7 +385,7 @@ async fn a_key_sealed_with_another_secret_key_is_made_again_and_browsers_subscri
     assert!(other.all().await.unwrap().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_profile_that_no_longer_downloads_is_still_told_of_its_devices_downloads() {
     let (s, fake) = pushing().await;
     s.add_kid().await;
@@ -408,7 +408,7 @@ async fn a_profile_that_no_longer_downloads_is_still_told_of_its_devices_downloa
     assert_eq!(endpoints, [ROBINS.to_owned(), PHONE.to_owned()]);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn another_profiles_check_in_on_the_same_browser_doesnt_stop_this_ones() {
     let (s, fake) = pushing().await;
     // Robin, another profile of Sam's account, on the same phone.
@@ -494,7 +494,7 @@ async fn a_subscription_ends_with_the_sign_in_it_was_made_or_last_checked_in_wit
     assert_eq!(subscribed(&s, "sam", SAMS_LAPTOP).await["subscribed"], true, "one made with no session stays");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_browser_whose_sign_in_expired_is_told_nothing_before_the_session_goes() {
     let (s, fake) = pushing().await;
     let session = Uuid::from_u128(0x53);

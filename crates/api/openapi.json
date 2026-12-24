@@ -5847,7 +5847,7 @@
             }
           },
           "409": {
-            "description": "`pairing_needed`: the AirPlay device wants a PIN",
+            "description": "`pairing_needed`: the AirPlay device wants a PIN; `details.device` names it",
             "content": {
               "application/json": {
                 "schema": {
@@ -5959,7 +5959,7 @@
             }
           },
           "409": {
-            "description": "`no_connection_free`: `details.connections` says what holds each, and `details.channel` what was asked for; or `pairing_needed`",
+            "description": "`no_connection_free`: `details.connections` says what holds each, and `details.channel` what was asked for; or `pairing_needed`: `details.device` names the device",
             "content": {
               "application/json": {
                 "schema": {
@@ -6071,7 +6071,7 @@
             }
           },
           "409": {
-            "description": "`no_connection_free`: the device stays on its channel",
+            "description": "`no_connection_free`: the device stays on its channel; or `pairing_needed`: `details.device` names the device",
             "content": {
               "application/json": {
                 "schema": {
@@ -14902,7 +14902,7 @@
           {
             "name": "region",
             "in": "query",
-            "description": "A region, as groups' names give it: `UK`.",
+            "description": "A region, as groups' names give it: `UK`. A country's groups are\nfound however they write it (`GB` finds `UK`'s too).",
             "required": false,
             "schema": {
               "type": "string"
@@ -34386,7 +34386,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "As its groups' names give it. A country they write more than one way\n(`CA` and `CAN`) is one region, by the shortest."
           }
         }
       },
@@ -35533,7 +35534,7 @@
             "items": {
               "$ref": "#/components/schemas/CopyPreviewsView"
             },
-            "description": "The work's copies of one file that can have them, in no order;\nthose that can't be told (several files, not a video) aren't there."
+            "description": "The work's copies in libraries that have them, in no order; one that\ncan't be told (not a video) isn't there."
           }
         }
       },
@@ -35581,7 +35582,7 @@
           "file": {
             "type": "string",
             "format": "uuid",
-            "description": "Its file, for Try again."
+            "description": "Its file, for Try again; the first of several."
           },
           "library": {
             "oneOf": [
@@ -35622,6 +35623,9 @@
           "same_way": {
             "type": "boolean"
           },
+          "several_files": {
+            "type": "boolean"
+          },
           "sheets": {
             "type": [
               "integer",
@@ -35632,11 +35636,11 @@
           },
           "state": {
             "$ref": "#/components/schemas/CopyPreviewsState",
-            "description": "`none` (it gets none: `strm`, or not in a folder on this server),\n`off` (for `library`), `offline`, `made`, `making`, `waiting` (in\nline, a job of its own queued), `later` (for the backlog, in quiet\nhours), `no_transcoder`, or `failed`."
+            "description": "`none` (it gets none: `strm`, `several_files`, or not in a folder on\nthis server), `off` (for `library`), `offline`, `made`, `making`,\n`waiting` (in line, a job of its own queued), `later` (for the\nbacklog, in quiet hours), `no_transcoder`, or `failed`."
           },
           "strm": {
             "type": "boolean",
-            "description": "For `none`: it's a `.strm` copy (else its location isn't a folder\non this server)."
+            "description": "For `none`: it's a `.strm` copy, or one in several files (else its\nlocation isn't a folder on this server)."
           },
           "tried_again": {
             "type": "boolean",
@@ -35764,7 +35768,7 @@
               "string",
               "null"
             ],
-            "description": "Whom they play, for cast."
+            "description": "Whom they play, for cast and guest stars."
           },
           "name": {
             "type": "string"
@@ -35787,7 +35791,7 @@
           },
           "role": {
             "type": "string",
-            "description": "`cast`, `director`, `writer`, `producer` or `composer`; a list that\ngrows."
+            "description": "`cast`, `guest` (an episode's guest star), `director`, `writer`,\n`creator` (a show's), `producer` or `composer`; a list that grows."
           }
         }
       },
@@ -39510,7 +39514,7 @@
             "items": {
               "$ref": "#/components/schemas/StatsBucketView"
             },
-            "description": "For work that waits for quiet hours (seek previews' backlog): the\nlast 7 nights, noon to noon, the oldest first, counting only the\nbacklog's runs, and an item several of them named once. Null for\nother kinds."
+            "description": "For a backlog (seek previews'): the last 7 nights, noon to noon, the\noldest first, counting only the backlog's runs, asked to run now or\nnot, and an item several of them named once. Null for other kinds."
           },
           "per_item_ms": {
             "type": [
@@ -41097,7 +41101,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The accounts that can't sign in, as they're linked only through a\nprovider that isn't used now (the environment set, or sets, another)\nand have no password or passkey, by name. Their links are kept."
+            "description": "The accounts that can't sign in, as the provider they're linked\nthrough isn't used now (the environment set, or sets, another), by\nname: they have no other way in, as in `only_way_in_for`. Their\nlinks are kept."
           }
         }
       },
@@ -44916,7 +44920,8 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "As a collection's."
           },
           "title": {
             "type": "string"
@@ -45276,6 +45281,10 @@
           },
           "library": {
             "$ref": "#/components/schemas/LibraryName"
+          },
+          "needs_transcoder": {
+            "type": "boolean",
+            "description": "It would be tried again now, but the server has no transcoder to\nread it: it's tried once one is available."
           },
           "path": {
             "type": "string",
@@ -46218,7 +46227,8 @@
           "new_accounts",
           "sign_out_there",
           "linked",
-          "without_password"
+          "without_password",
+          "only_way_in_for"
         ],
         "properties": {
           "address": {
@@ -46265,6 +46275,13 @@
           "new_accounts": {
             "$ref": "#/components/schemas/NewAccountsView"
           },
+          "only_way_in_for": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of them it's the only way in for, by name: without it, they\ncan't sign in. One with a passkey that works, or a Tailscale link\nwhile Tailscale signs people in, isn't among them."
+          },
           "redirect": {
             "type": "string",
             "description": "The redirect address, to copy to the provider; empty as `address`."
@@ -46299,7 +46316,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The accounts linked through it with no password, by name: they sign\nin only through it."
+            "description": "The accounts linked through it with no password, by name."
           }
         }
       },
@@ -48856,11 +48873,11 @@
               "string",
               "null"
             ],
-            "description": "Whom they play, for cast."
+            "description": "Whom they play, for cast and guest stars."
           },
           "role": {
             "type": "string",
-            "description": "`cast`, `director`, `writer`, `producer` or `composer`."
+            "description": "`cast`, `guest` (an episode's guest star), `director`, `writer`,\n`creator` (a show's), `producer` or `composer`; a list that grows."
           }
         }
       },
@@ -51088,7 +51105,14 @@
                   "string",
                   "null"
                 ],
-                "description": "Its first episode's air date and its last aired so far, specials\naside, `YYYY-MM-DD`."
+                "description": "When it first aired, its own date (what Edit details changes) or else\nits first episode's, and its last aired so far, specials aside,\n`YYYY-MM-DD`."
+              },
+              "folder": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its folder on the server, while it's `unidentified`: for\nadministrators only. Its location's root, where that's the show's own."
               },
               "following": {
                 "type": [
@@ -53242,7 +53266,8 @@
         "required": [
           "network",
           "place",
-          "ipv6"
+          "ipv6",
+          "home_if_removed"
         ],
         "properties": {
           "confirmed": {
@@ -53255,6 +53280,10 @@
                 "type": "null"
               }
             ]
+          },
+          "home_if_removed": {
+            "type": "boolean",
+            "description": "Off the list, everyone who comes through it would count as at home:\nit sends no forwarded header, and its own address counts as home."
           },
           "ipv6": {
             "type": "boolean"

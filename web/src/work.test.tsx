@@ -486,6 +486,10 @@ test.each([
   [{ state: "later" }, /^Not made yet: in the backlog$/],
   [{ state: "none", strm: true }, /^None: \.strm copies don't get them\. The seek bar shows the time and chapter/],
   [{ state: "none" }, /^None: only copies in folders on this server get them\./],
+  [
+    { state: "none", several_files: true },
+    /^None: copies in several files don't get them\. The seek bar shows the time and chapter, without a picture\.$/,
+  ],
 ])("a copy's seek previews say where they are: %o", async (state, words) => {
   const { row } = await copyPreviews(state);
   expect(row.textContent).toMatch(words);
@@ -508,6 +512,14 @@ test("a copy's seek previews that failed again say so, the same way, with Try ag
   });
   expect(row.textContent).toMatch(/^Failed again just now, the same way: /);
   expect(within(row).getByRole("button", { name: "Try making this copy's seek previews again" })).toBeTruthy();
+});
+
+test.each([
+  ["unreadable", "Couldn't be made: the file looks damaged: its video couldn't be read."],
+  ["refused", "Couldn't be made: the transcoder found no video in it, or couldn't tell how long it runs."],
+])("why a copy's seek previews couldn't be made goes on from the colon: %s", async (reason, words) => {
+  const { row } = await copyPreviews({ state: "failed", reason });
+  expect(row.querySelector("span")?.textContent).toBe(words);
 });
 
 test("Try again on a copy's seek previews keeps it marked as being tried again, focus on the copy", async () => {
@@ -1263,6 +1275,28 @@ test("a person's page has who they are, and their works here with their part, na
       .map((a) => a.getAttribute("href")),
   ).toEqual(["/works/w3"]);
   expect(within(choice).getByRole("link", { name: "Acting1" }).getAttribute("aria-current")).toBe("page");
+});
+
+test("a guest star's episode says whom they played, and opens the episode", async () => {
+  const episode = {
+    id: "e1",
+    kind: "episode",
+    title: "Fog Signal",
+    year: 2021,
+    copies: 1,
+    available: true,
+    episode: { show: "s1", show_title: "Harbor Lights", season: 1, number: 3, next: false },
+  };
+  const works = [
+    { work: episode, roles: [{ role: "guest", character: "Ines Calloway" }] },
+    { work: { ...episode, id: "e2", title: "Salvage", year: 2022 }, roles: [{ role: "guest" }] },
+  ];
+  signedIn({ "GET /api/v1/people/p8": () => ({ status: 200, body: { id: "p8", name: "Maren Oyelaran", works } }) });
+  start("/people/p8");
+  const guest = await screen.findByRole("link", { name: "Fog Signal, 2021, as Ines Calloway" });
+  expect(guest.getAttribute("href")).toBe("/works/e1");
+  // One whose character isn't known is a guest.
+  expect(screen.getByRole("link", { name: "Salvage, 2022, Guest" })).toBeTruthy();
 });
 
 test("a person without a photo shows their initials, and one not here says so", async () => {

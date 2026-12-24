@@ -399,33 +399,27 @@ impl Catalog {
                     .await?;
             }
         }
-        let seq = next_seq(&mut tx).await?;
-        let now = self.context.now_ms();
-        sqlx::query!("UPDATE collections SET seq = ?2, updated = ?3 WHERE id = ?1", id, seq, now)
-            .execute(&mut *tx)
-            .await?;
+        crate::collections::touch(&mut tx, id, self.context.now_ms()).await?;
         tx.commit().await?;
         Ok(true)
     }
 
     /// The poster and backdrop a move from Plex brought for collection
     /// `id`: kept as Plex's, and shown unless another was chosen here
-    /// since (moving in again fills them in). False when there's no such
-    /// collection.
-    pub async fn bring_collection_art(
-        &self,
+    /// since (moving in again fills them in).
+    pub(crate) async fn bring_collection_art(
+        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
         id: Uuid,
         poster: Option<&Picture>,
         backdrop: Option<&Picture>,
-    ) -> Result<bool, CatalogError> {
+    ) -> Result<(), CatalogError> {
         if poster.is_none() && backdrop.is_none() {
-            return Ok(true);
+            return Ok(());
         }
         let poster = poster.map(|p| kept("plex", &p.hash, p.width, p.height));
         let backdrop = backdrop.map(|p| kept("plex", &p.hash, p.width, p.height));
-        let mut tx = self.db.write().await?;
-        let seq = next_seq(&mut tx).await?;
-        let changed = sqlx::query!(
+        let seq = next_seq(tx).await?;
+        sqlx::query!(
             r#"UPDATE collections SET
                    plex_poster = coalesce(?2, plex_poster),
                    poster_choice = CASE WHEN ?2 IS NOT NULL AND (poster_choice IS NULL
@@ -442,11 +436,9 @@ impl Catalog {
             backdrop,
             seq
         )
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        tx.commit().await?;
-        Ok(changed > 0)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
     }
 
     /// The pictures collections keep of their own (uploaded, fetched from

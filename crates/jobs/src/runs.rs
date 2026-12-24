@@ -697,11 +697,11 @@ pub struct KindStats {
     pub per_item_ms: Option<i64>,
     /// Each day in the window, the oldest first.
     pub days: Vec<Bucket>,
-    /// For work that waits for quiet hours (the Idle class): the last
-    /// [`NIGHTS`] nights, noon to noon, the oldest first, counting only
-    /// its Idle runs (the backlog's, not what was made at once for a
-    /// title opened), and an item that several of a job's runs named once,
-    /// as the last had it.
+    /// For a backlog ([`crate::Handler::is_backlog`]): the last [`NIGHTS`]
+    /// nights, noon to noon, the oldest first, counting only its runs,
+    /// asked to run now or not (not what was made at once for a title
+    /// opened), and an item that several of a job's runs named once, as
+    /// the last had it.
     pub nights: Option<Vec<Bucket>>,
 }
 
@@ -738,12 +738,14 @@ pub(crate) fn night_starts(zone: &context::Zone, now: i64) -> Vec<i64> {
 }
 
 /// Each kind's numbers from `runs`, over the days starting at `days` (to
-/// `now`) and the nights starting at `nights`. A run counts in the bucket
-/// it started in; a night's leave out what a later run did `again` in it.
+/// `now`), and of those `of_backlog` picks, over the nights starting at
+/// `nights`. A run counts in the bucket it started in; a night's leave out
+/// what a later run did `again` in it.
 /// `checks` are the kinds' checks that found nothing, by the day they were
 /// in.
 pub(crate) fn stats(
     runs: &[Run],
+    of_backlog: impl Fn(&Run) -> bool,
     again: &HashMap<Uuid, Again>,
     checks: &[(String, i64, u64)],
     days: &[i64],
@@ -771,12 +773,12 @@ pub(crate) fn stats(
     let none = Again::default();
     for run in runs {
         let again = again.get(&run.id).unwrap_or(&none);
-        let (stats, item_ms, items, idle) = kinds.entry(run.kind.as_str()).or_insert_with(|| fresh(&run.kind));
-        if run.class == Class::Idle
-            && let Some(i) = index(nights, run.started)
+        let (stats, item_ms, items, by_night) = kinds.entry(run.kind.as_str()).or_insert_with(|| fresh(&run.kind));
+        if let Some(i) = index(nights, run.started)
+            && of_backlog(run)
             && let Some(night) = stats.nights.as_mut().and_then(|n| n.get_mut(i))
         {
-            *idle = true;
+            *by_night = true;
             night.add(run);
             night.done = night.done.saturating_sub(again.done);
             night.failed = night.failed.saturating_sub(again.failed);
@@ -806,10 +808,10 @@ pub(crate) fn stats(
     }
     kinds
         .into_values()
-        .filter(|(stats, _, _, idle)| stats.runs > 0 || stats.checks > 0 || *idle)
-        .map(|(mut stats, item_ms, items, idle)| {
+        .filter(|(stats, _, _, by_night)| stats.runs > 0 || stats.checks > 0 || *by_night)
+        .map(|(mut stats, item_ms, items, by_night)| {
             stats.per_item_ms = (items > 0).then(|| item_ms / signed(items));
-            if !idle {
+            if !by_night {
                 stats.nights = None;
             }
             stats
@@ -886,24 +888,28 @@ mod tests {
         assert_eq!(nights.len(), NIGHTS);
         assert_eq!(*nights.last().unwrap(), now - 3 * HOUR, "tonight's started at noon");
         let last_night = now - 13 * HOUR; // 2:00 this morning
+        let backlog = |run: Run| Run { subject: "backlog".to_owned(), ..run };
         let runs = [
-            run("p", Class::Idle, last_night, 2 * HOUR, 40, Outcome::Stopped),
+            backlog(run("p", Class::Idle, last_night, 2 * HOUR, 30, Outcome::Stopped)),
+            // Asked to run now, it's the backlog's still.
+            backlog(run("p", Class::Waiting, last_night + 3 * HOUR, HOUR, 10, Outcome::Stopped)),
             run("p", Class::Waiting, now - HOUR, 60_000, 1, Outcome::Finished),
-            run("p", Class::Idle, now - 30 * 24 * HOUR, HOUR, 9, Outcome::Finished),
+            backlog(run("p", Class::Idle, now - 30 * 24 * HOUR, HOUR, 9, Outcome::Finished)),
             run("m", Class::Upkeep, now - 2 * HOUR, 1_000, 0, Outcome::Failed),
             // Tried again, and failed: its item's row says so, not the list.
             Run { tried_again: true, ..run("m", Class::Waiting, now - HOUR, 1_000, 0, Outcome::Failed) },
         ];
         let checks = [("m".to_owned(), days[1], 3), ("m".to_owned(), days[0] - 24 * HOUR, 9)];
-        let stats = stats(&runs, &HashMap::new(), &checks, &days, &nights, now);
+        let of_backlog = |r: &Run| r.subject == "backlog";
+        let stats = stats(&runs, of_backlog, &HashMap::new(), &checks, &days, &nights, now);
         assert_eq!(stats.len(), 2);
         let m = &stats[0];
         assert_eq!((m.kind.as_str(), m.runs, m.failed_runs, m.per_item_ms), ("m", 2, 1, None));
-        assert!(m.nights.is_none(), "no Idle runs");
+        assert!(m.nights.is_none(), "no backlog");
         assert_eq!((m.checks, m.days[1].checks), (3, 3), "a day's checks, not those before the window");
         let p = &stats[1];
-        assert_eq!((p.runs, p.done), (2, 41), "the run before the window doesn't count");
-        assert_eq!(p.per_item_ms, Some((2 * HOUR + 60_000) / 41));
+        assert_eq!((p.runs, p.done), (3, 41), "the run before the window doesn't count");
+        assert_eq!(p.per_item_ms, Some((3 * HOUR + 60_000) / 41));
         assert_eq!(p.days[1].done, 41);
         let nights = p.nights.as_ref().unwrap();
         assert_eq!(nights[NIGHTS - 2].done, 40, "last night's backlog, not the title opened today");

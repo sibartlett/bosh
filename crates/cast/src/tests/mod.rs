@@ -591,7 +591,9 @@ async fn an_airplay_device_that_wants_a_pin_is_paired_with_five_wrong_pins_in_15
     s.sees(vec![tv.clone()]);
     let listed = s.casting.devices().await.unwrap();
     assert_eq!((listed[0].paired, listed[0].pin_digits), (Some(false), Some(4)));
-    assert!(matches!(s.casting.cast(SAM, s.cast(&tv)).await, Err(CastError::PairingNeeded)));
+    // Named, for a client whose list of devices never came.
+    let refused = s.casting.cast(SAM, s.cast(&tv)).await;
+    assert!(matches!(refused, Err(CastError::PairingNeeded { device }) if device == "Den"));
 
     // A PIN shown at most every 3 seconds.
     s.casting.ask_for_pin(&tv.key()).await.unwrap();
@@ -619,7 +621,7 @@ async fn an_airplay_device_that_wants_a_pin_is_paired_with_five_wrong_pins_in_15
     // nothing).
     assert!(matches!(s.casting.cast(SAM, s.cast(&tv)).await, Err(CastError::Failed(_))));
     assert!(s.casting.forget_pairing("aabbccddeeff").await.unwrap());
-    assert!(matches!(s.casting.cast(SAM, s.cast(&tv)).await, Err(CastError::PairingNeeded)));
+    assert!(matches!(s.casting.cast(SAM, s.cast(&tv)).await, Err(CastError::PairingNeeded { .. })));
 }
 
 #[tokio::test]

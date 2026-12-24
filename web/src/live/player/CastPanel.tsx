@@ -56,6 +56,8 @@ export function CastPanel(props: {
   devices: Target[];
   /** The device it plays on, by its id; null for this browser. */
   on: string | null;
+  /** That device's name: it may not be listed. */
+  device?: string;
   /** How far behind live it plays here, for the hint. */
   behindMs: number;
   onChoose: (target: Target | null) => void;
@@ -65,15 +67,18 @@ export function CastPanel(props: {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     markOpened(ref.current);
-    ref.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    // The device it plays on may not be listed.
+    const rows = ref.current?.querySelector(".p-rows");
+    (rows?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? rows?.querySelector("button"))?.focus({
+      preventScroll: true,
+    });
   }, []);
   const here = props.on === null;
-  const device = props.devices.find((d) => d.id === props.on);
   const hint = here
     ? props.behindMs >= 2000
       ? t("cast.hintBehind", { behind: behindWords(props.behindMs) })
       : t("cast.hintHere")
-    : t("cast.hintRemote", { device: device?.name ?? "" });
+    : t("cast.hintRemote", { device: props.device });
   return (
     <div ref={ref} className="p-panel lv-castpanel" id="lv-cast" role="dialog" aria-labelledby="lv-cast-h">
       <div className="p-view-head p-sheet-head">

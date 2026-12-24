@@ -61,11 +61,21 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
   const [copied, setCopied] = useState(false);
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
   const linked = saved?.linked ?? 0;
+  // Leaving stops the check on its way, and one still waiting for the network: nothing is saved,
+  // unless the server just had.
+  const leaving = useRef<AbortSignal>(undefined);
+  useEffect(() => {
+    const here = new AbortController();
+    leaving.current = here.signal;
+    return () => here.abort();
+  }, []);
+  const left = () => leaving.current?.aborted;
   const save = useMutation({
     mutationFn: (unlink: boolean) =>
       callWithReason(
         api.PUT("/api/v1/sign-in/providers/{kind}", {
           ...providerPath,
+          signal: leaving.current,
           body: {
             name: draft.name.trim(),
             address: draft.address.trim(),
@@ -80,6 +90,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
       setAsking(null);
       providerChanged(client, answer);
       void client.invalidateQueries({ queryKey: ["accounts"] });
+      if (left()) return void client.invalidateQueries({ queryKey: ["sso"] });
       // Agreed to, and another provider now: the accounts linked to the old one were unlinked.
       const flash =
         asking && answer.id !== asking.provider
@@ -91,6 +102,12 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
       navigate(PAGE, { state: { flash } });
     },
     onError: (error) => {
+      if (left()) {
+        // Whether it was saved isn't known: where the person went shows what the server has.
+        void client.invalidateQueries({ queryKey: ["sso"] });
+        void client.invalidateQueries({ queryKey: ["accounts"] });
+        return;
+      }
       if (reasonOf(error) !== "issuer_change") {
         setAsking(null);
         return;
@@ -132,13 +149,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
     save.error && reasonOf(save.error) !== "issuer_change" && !aboutFields(save.error) ? asError(save.error) : null;
   return (
     <>
-      {/* Room for the bars, a field's label and its error when focus brings the field into view. */}
-      <form
-        ref={form}
-        noValidate
-        onSubmit={submit}
-        className="flex max-w-[44rem] flex-col gap-section [&_input]:scroll-mt-24 [&_input]:scroll-mb-64"
-      >
+      <form ref={form} noValidate onSubmit={submit} className="bar-room flex max-w-[44rem] flex-col gap-section">
         <Step legend={t("signIn.form.at", { where })}>
           <p className="text-base text-ink-soft">{t("signIn.form.atLine")}</p>
           <Field
@@ -149,6 +160,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
             autoCapitalize="none"
             inputMode="url"
             value={draft.address}
+            readOnly={save.isPending}
             hint={t("signIn.form.addressHint")}
             error={fieldError(save.error, "address")}
             onChange={(event) => {
@@ -185,6 +197,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
             autoCapitalize="none"
             inputMode="url"
             value={draft.issuer}
+            readOnly={save.isPending}
             hint={issuerHint}
             error={issuerError}
             onChange={(event) => set({ issuer: event.target.value })}
@@ -196,6 +209,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
             spellCheck={false}
             autoCapitalize="none"
             value={draft.client}
+            readOnly={save.isPending}
             error={fieldError(save.error, "client_id")}
             onChange={(event) => set({ client: event.target.value })}
           />
@@ -208,6 +222,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
             spellCheck={false}
             autoCapitalize="none"
             value={draft.secret}
+            readOnly={save.isPending}
             hint={fresh ? undefined : t("signIn.form.secretHint")}
             error={secretError}
             onChange={(event) => set({ secret: event.target.value })}
@@ -219,6 +234,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
             autoComplete="off"
             placeholder={t("signIn.form.namePlaceholder")}
             value={draft.name}
+            readOnly={save.isPending}
             error={fieldError(save.error, "name")}
             hint={
               <span className="inline-flex flex-wrap items-center gap-2">

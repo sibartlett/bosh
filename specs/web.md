@@ -37,8 +37,8 @@ written together on Save) and
 Scan its folder, and Copies and files folded at the foot (each copy's
 files, and its seek previews: made, being made and how far, in line,
 not made yet (in the backlog), couldn't be made with Try again and then what came of it, off for its
-library with Change, waiting for its folder, or none for a `.strm` copy
-or one not in a folder on this server); a person's
+library with Change, waiting for its folder, or none for a `.strm` copy,
+one in several files or one not in a folder on this server); a person's
 page (photo or initials, what they're known for, born, a biography
 clamped to three lines, and their works here with their part, narrowed
 by job with counts in the address); and search as it's typed, titles,
@@ -1228,6 +1228,7 @@ What it shows and in what order comes with the work from the server:
   card's Manage then hold only Choose the match and Scan its folder, not
   Edit details or Choose artwork. Choose the match is also there when Needs a match can't say:
   more wait than the newest 200 it's read from, or it can't be had.
+  A show's facts give administrators its `folder`.
 - **Seasons and episodes** for a show: seasons as their posters (tabs
   when a season has none), opening on the
   season of the next episode and kept in the address; episodes as rows
@@ -1281,8 +1282,9 @@ What it shows and in what order comes with the work from the server:
 /works/{id}/fields`, or `PATCH /works/{id}/artwork` for both kinds of
   picture), written all or none, and then the dialog closes, focus goes
   back to More and the change is said quietly ("Saved: Tenet's title and
-  genres."). An empty title, or a value the server refuses, is said by its
-  field and nothing is saved. Enter in a one-line field is Save (not
+  genres."). A show's date is called First aired, as on its page. An empty
+  title, or a value the server refuses, is said by its field and nothing
+  is saved. Enter in a one-line field is Save (not
   while composing text); while it saves, the fields are read-only. A
   field's Use TMDB's only puts the value it
   replaced back in the form ("It goes back on Save."), with Keep mine to
@@ -1378,7 +1380,9 @@ Escape would, and the page stays (`web/src/shell/dialogHistory.ts`).
   the page is opened; the page shows what's known without it.
 - **In your libraries**: their works the profile can see, newest first,
   as posters with the year and their part ("as Neil", "Director,
-  Writer"). A choice of the jobs that narrow the list (Acting, Directing,
+  Writer"). An episode they were a guest star in is there too ("as Ines",
+  or Guest when their character isn't known), and opens its row on its
+  show's page. A choice of the jobs that narrow the list (Acting, Directing,
   Writing, Producing, Music) with how many titles each, kept in the
   address (`/people/{id}/acting`); a job in every title names the first
   choice instead of All.
@@ -1609,6 +1613,10 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - Today opens at the half hour at least 30 minutes before now; another
     day at 6 PM. A program begun before the left edge keeps its title in
     view.
+  - The days are the device's. When its time zone changes with the guide
+    open, Today is today there, at the same time and with focus on the same
+    program; a day chosen keeps its date and the hour of the day it was at,
+    as does Today when it hasn't got that time.
   - A program matched to a work shows the work's picture where the cell
     is wide enough; a program a rule will record has the recording mark
     (a red dot, [DESIGN.md](../DESIGN.md#live-tv)); New and Live as tags.
@@ -1771,8 +1779,12 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   channel under Now playing with channel up and down and Stop. A cast
   refused for no free connection shows the player's card for that
   device, whose Take over takes the connection and casts again; a cast
-  that stops says why. Show channel casting controls when the server lists a reachable
-  Google Cast or AirPlay device, including in TV layout.
+  that stops says why. While the devices aren't listed (the remote socket
+  never connected, or was lost), the remote stays, and closes once the
+  live session it cast, asked for every 5 seconds, has ended; listed, it
+  closes when its device is gone or plays no channel of the profile's.
+  Show channel casting controls when the server lists a reachable Google
+  Cast or AirPlay device, including in TV layout.
 - **Recording**: from a program, record this or the series, with padding
   and how many to keep; the recordings list; rules, their conflicts by
   priority, and what's coming; recorded programs play from their work's
@@ -2200,7 +2212,7 @@ See [notifier settings](notifications.md#the-notifier-role).
 | Live TV              | Providers (with Sort groups A to Z), channels and feeds, groups (renaming, merging, hiding, their order), guides, connections and the reserve, recording rules' defaults                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Automation           | Radarr and Sonarr (phase 7): each with its health and why, added by its address and API key, tested before it's kept (Test keeps it; Cancel, or leaving the page without adding it, removes it again; a new one is named apart from those there, "Radarr 2"), its health pill saying a refused key as Key refused, its quality profile and root folder chosen from what it has, its webhook's address (the server's own address on the way to Radarr or Sonarr, or the browser's where it has none) to copy into it and make again, and removing it; where each movies or shows library's requests go (a connection and root folder, or nowhere). A connection added gives its kind's libraries with nowhere to send requests to it ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Playback             | The transcoder (its address, hardware, limits), video conversion on or off, subtitles, the space for converted downloads (`conversions_budget_gb`: a number and GB or TB, 1 GB to 100 TB, decimal, kept in whole GB, 50 GB by default, with what's in use; [DESIGN.md](../DESIGN.md#downloads))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Network              | Reverse proxies, after the address's summary: the proxies Bosh believes, each with its last request, how this browser's request is seen, a nearby proxy to trust, adding (refusals said on the field, an address on the internet asked again) and removing (asked first when in use), for the owner alone; read-only for other administrators and when the configuration sets the list, naming where ([remote.md](remote.md#named-proxies), [DESIGN.md](../DESIGN.md#reverse-proxies); built, including the owner's link from Needs attention in the bell); Address, a page of its own (**Network → Address**, `/settings/network/address`; summarized first on Network's page, both addresses ranked, each with Copy): Bosh's address ("Use bosh.example.com at home and away") and, smaller beneath it, the address On this network ("For a TV or app at home"), how it's reached (Home only by default, HTTPS at home only, Tailscale, Tailscale Funnel, a reverse proxy with a domain), each way's guide, and the checks from away (a QR code for a phone) and from home, each with its report and what to do about a failure, or about a proxy that hides where a phone is, which the owner can trust there ([remote.md](remote.md#the-check), [DESIGN.md](../DESIGN.md#boshs-address); built, including "Watch away from home too?" and the daily DNS check); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address ([casting.md](casting.md#finding-devices)) and AirPlay pairings with Forget ([casting.md](casting.md#airplay-pairing)), built; places for addresses: on or off, DB-IP's list or a file, its state ([ops.md](ops.md#places-for-addresses); built) |
+| Network              | Reverse proxies, after the address's summary: the proxies Bosh believes, each with its last request, how this browser's request is seen, a nearby proxy to trust, adding (refusals said on the field, an address on the internet asked again) and removing (asked first when in use, saying when everyone through it would then count as home), for the owner alone; read-only for other administrators and when the configuration sets the list, naming where ([remote.md](remote.md#named-proxies), [DESIGN.md](../DESIGN.md#reverse-proxies); built, including the owner's link from Needs attention in the bell); Address, a page of its own (**Network → Address**, `/settings/network/address`; summarized first on Network's page, both addresses ranked, each with Copy): Bosh's address ("Use bosh.example.com at home and away") and, smaller beneath it, the address On this network ("For a TV or app at home"), how it's reached (Home only by default, HTTPS at home only, Tailscale, Tailscale Funnel, a reverse proxy with a domain), each way's guide, and the checks from away (a QR code for a phone) and from home, each with its report and what to do about a failure, or about a proxy that hides where a phone is, which the owner can trust there ([remote.md](remote.md#the-check), [DESIGN.md](../DESIGN.md#boshs-address); built, including "Watch away from home too?" and the daily DNS check); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address ([casting.md](casting.md#finding-devices)) and AirPlay pairings with Forget ([casting.md](casting.md#airplay-pairing)), built; places for addresses: on or off, DB-IP's list or a file, its state ([ops.md](ops.md#places-for-addresses); built) |
 | Users                | Accounts and profiles, roles, limits, [invitations with optional email](accounts.md#email-invitations), its Sign-in tab (requiring two-step sign-in, with how many accounts have a second step; single sign-on: the provider, which the owner alone sets up, checks and tries; automatic accounts for nobody, anyone or a group, administrators by group, signing out at the provider; password sign-in, which the owner turns off while the provider is on; and Tailscale sign-in), an account's two-step, which an administrator turns off for someone who lost their devices, home accounts for casting; built but for home accounts ([casting.md](casting.md#who-may-cast))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Other apps           | Jellyfin apps: Quick Connect on or off, and answering apps looking for servers on or off, with why it can't when another program has UDP 7359 (built; the rest later), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Notifications        | Service availability, ntfy server and optional shared administrator destinations. Email setup links to Connections.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -2240,8 +2252,10 @@ See [notifier settings](notifications.md#the-notifier-role).
   work waiting with its path, what was read from it, and the candidate
   list ([DESIGN.md](../DESIGN.md#the-candidate-list)), with the works
   named alike in its folder ticked to go with a choice; a choice is said
-  where the work was. Its search, look-up and choice are Fix the match's
-  routes. Seek previews' progress is one line under Libraries' tabs
+  where the work was. A work to be looked up again (its library changed
+  language) says so, or "Waiting for a metadata provider (Settings →
+  Connections)" while none is set up. Its search, look-up and choice are
+  Fix the match's routes. Seek previews' progress is one line under Libraries' tabs
   ("Seek previews: 941 of 7,162 made, about 47 nights to go." with See
   Tasks); how the work goes is Activity → Tasks', quiet hours are
   Settings → Server's, and each library's kinds are on its Edit page
@@ -2402,21 +2416,27 @@ as an unknown one does.
     newest first by day, filtered by kind and by Everything or Failed (the
     address keeps both: `?kind=previews&show=failed`). A night of a
     backlog's runs is one row, each file counted once however many of them
-    named it (of the 500 made and 500 failed each run keeps; a run still
-    going is matched once it ends), Which opening
+    named it, asked to run now or not (of the 500 made and 500 failed
+    each run keeps; a run still going is matched once it ends), Which opening
     the videos the row counts ("And 129 more" past those kept). Failed
     leaves out a run whose failures a later run of the night all named
     again, as its count does, and Show earlier shows only while there's
-    more to list, reading on until it brings a row; a run that failed
+    more to list, reading on until it brings a row. It keeps focus while
+    it reads and when it can't, then gives it to the first row it
+    brought (to its button, if it has one, with a remote or arrow keys),
+    to the last row if it brought none, or to the heading with no row at
+    all; a page scrolled elsewhere meanwhile stays there. A run that failed
     shows its subject's path
-    and why, with Try again while its job waits to try again; a run some
+    and why, with Try again while its job waits to try again, which gives
+    way to "Trying again…" and hands focus to it; a run some
     of whose files failed (reading) opens to them with why, and Try them
     again; seek previews that couldn't be made show as rows of their own,
     each with Try again, which gives way in the row to how it's going
-    ("Trying again: next in line", "Trying again · 38 %", focus staying
-    on the row) and then what came of it in place: "Made when tried
+    ("Trying again: next in line", "Trying again · 38 %", the button's
+    focus going to it) and then what came of it in place: "Made when tried
     again, 9:02 PM", or "Failed again at 9:02 PM, the same way." with Try
-    again back. Checks that found nothing, and runs that only waited,
+    again back. A row that leaves the list with focus in it (one made,
+    with Failed chosen) hands it to the next row. Checks that found nothing, and runs that only waited,
     fold into a line at the foot of each day shown ("And 118 checks that
     found nothing new."), a day with nothing else too, but not with
     Failed. Try them again keeps focus in its row: on See which (Which, in
@@ -2549,9 +2569,10 @@ confirmed web-client session:
   server's time zone, the runs and failed runs, items done, failed and
   skipped, `busy_ms`, `per_item_ms`, `checks` (those that found
   nothing), a bucket a day, and `nights` (the last 7, noon to noon) for
-  work that waits for quiet hours, a run still going counted in its
-  night, and a file that several of a night's runs named counted once, as
-  the last had it.
+  a backlog (seek previews'), its runs asked to run now among them, a run
+  still going counted in its night, and a file that several of a night's
+  runs named counted once, as the last had it. The failed runs are those
+  `failures=true` lists, and one still going once a file of it failed.
 - `GET /api/v1/jobs/busy`: the last 24 hours by half hour
   (`half_hours`, on the server's clock, `time_zone`): `busy_minutes`, the
   minutes background work ran, and `playing_minutes`, the minutes

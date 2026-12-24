@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use crate::Served;
 
+mod facts;
 mod following;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";

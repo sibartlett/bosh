@@ -167,6 +167,17 @@ impl PeerPaths {
     }
 }
 
+/// Whether `ip` is a tailnet device's whose connection comes straight from
+/// the home network.
+pub(crate) async fn direct_from_home(state: &AppState, ip: IpAddr) -> bool {
+    match state.tailscale.get() {
+        Some(local) if addresses::tailscale(ip) => {
+            state.peer_paths.direct_from(&state.context, local, ip, |at| crate::address::on_lan(state, at)).await
+        }
+        _ => false,
+    }
+}
+
 /// Counts a tailnet device at home, for every route, while its connection
 /// comes straight from the home network
 /// ([remote.md](../../../specs/remote.md#from-home)). It never signs in.
@@ -174,9 +185,7 @@ pub(crate) async fn recognize_home(State(state): State<AppState>, mut request: R
     let client = proxies::Client::of_request(request.extensions());
     if client.path_home.is_none()
         && let Some(ip) = client.address
-        && addresses::tailscale(ip)
-        && let Some(local) = state.tailscale.get()
-        && state.peer_paths.direct_from(&state.context, local, ip, |at| crate::address::on_lan(&state, at)).await
+        && direct_from_home(&state, ip).await
     {
         request.extensions_mut().insert(proxies::Client { path_home: Some(true), ..client });
     }
@@ -328,6 +337,26 @@ async fn running_status(state: &AppState) -> Option<Status> {
     }
 }
 
+/// `tailscaled`'s status, while people sign in with it: signed in to the
+/// tailnet it was turned on for. On another, its users' ids are others':
+/// nobody signs in until the owner turns it on again there.
+async fn status_for_signing_in(state: &AppState, provider: &DirectProvider) -> Option<Status> {
+    let status = running_status(state).await?;
+    if another_tailnet(provider.tailnet.as_deref(), status.tailnet.as_deref()) {
+        tracing::warn!("Tailscale is on another tailnet than sign-in was turned on for, so nobody signs in with it");
+        return None;
+    }
+    Some(status)
+}
+
+/// Whether Tailscale signs people in now.
+pub(crate) async fn signs_people_in(state: &AppState) -> Result<bool, accounts::AccountsError> {
+    Ok(match state.accounts.tailscale_provider().await? {
+        Some(provider) if provider.enabled => status_for_signing_in(state, &provider).await.is_some(),
+        _ => false,
+    })
+}
+
 async fn read(state: &AppState, connection: &Connection, headers: &HeaderMap) -> Result<Reading, Box<Response>> {
     let provider = match state.accounts.tailscale_provider().await {
         Ok(Some(p)) if p.enabled => p,
@@ -343,13 +372,7 @@ async fn read(state: &AppState, connection: &Connection, headers: &HeaderMap) ->
             return Ok(Reading::Away(provider));
         }
     };
-    let Some(status) = running_status(state).await else { return Ok(Reading::Off) };
-    // On another tailnet than it was turned on for, its users' ids are
-    // others': nobody signs in until the owner turns it on again there.
-    if another_tailnet(provider.tailnet.as_deref(), status.tailnet.as_deref()) {
-        tracing::warn!("Tailscale is on another tailnet than sign-in was turned on for, so nobody signs in with it");
-        return Ok(Reading::Off);
-    }
+    let Some(status) = status_for_signing_in(state, &provider).await else { return Ok(Reading::Off) };
     if let Err(why) = at_this_server(connection, &host, &status) {
         tracing::debug!("not asking Tailscale about a request: {}", why.why());
         return Ok(Reading::Away(provider));

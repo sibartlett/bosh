@@ -741,6 +741,18 @@ async fn off_keeps_the_links_and_signs_nobody_in_and_removing_unlinks() {
     assert!(s.accounts.sign_in_ways().await.unwrap().is_empty());
     let view = s.accounts.sign_in_provider(&s.owner, "oidc").await.unwrap().unwrap();
     assert_eq!((view.linked, view.without_password.as_slice()), (1, &["jay".to_owned()][..]));
+    // A password, or a passkey that works, is another way in.
+    let only = async || s.accounts.only_way_in_for("oidc", true).await.unwrap().used;
+    assert_eq!(only().await, ["jay"]);
+    s.tamper(
+        "UPDATE sign_in_settings SET passkeys_rp_id = 'bosh.example';
+         INSERT INTO passkeys (id, account_id, credential_id, credential, rp_id, name, added)
+         SELECT x'01', id, x'01', '{}', 'elsewhere.example', 'Phone', 0 FROM accounts WHERE name = 'jay'",
+    )
+    .await;
+    assert_eq!(only().await, ["jay"], "a passkey made at another address doesn't work");
+    s.tamper("UPDATE passkeys SET rp_id = 'bosh.example'").await;
+    assert!(only().await.is_empty());
     s.accounts.remove_sign_in_provider(&s.owner, s.provider).await.unwrap();
     assert!(s.accounts.sign_in_provider(&s.owner, "oidc").await.unwrap().is_none());
 }

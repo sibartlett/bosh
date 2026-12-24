@@ -33,8 +33,18 @@ import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRe
 import { channelLabel, stop as stopSession, type Busy } from "../watch";
 import { BusyCard, Card, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton, CastPanel } from "./CastPanel";
-import { channelQuery, minutesLeft, neighborsQuery, nowAndNext, programLine, progressAt, timeSpan } from "./data";
+import {
+  castSessionQuery,
+  channelQuery,
+  minutesLeft,
+  neighborsQuery,
+  nowAndNext,
+  programLine,
+  progressAt,
+  timeSpan,
+} from "./data";
 import { GuideBand } from "./GuideBand";
+import { Failure } from "../../api";
 import { usePageTitle } from "../../ui";
 import { LiveHelp } from "./LiveHelp";
 import { timeOfDay } from "../../format";
@@ -86,12 +96,26 @@ export default function CastRemote(props: {
   const remote = useRemote();
   const target = remote.targets.find((d) => d.id === on) ?? null;
   // Its name and kind, kept once seen: a device that drops off the list is still named on its card.
-  // One not listed yet has the name it was chosen by, when it's where Play goes.
-  const chosen = remote.chosen?.id === on ? remote.chosen.name : "";
-  const known = useRef<{ name: string; kind: string; volume: boolean }>({ name: chosen, kind: "", volume: false });
-  if (target) known.current = { name: target.name, kind: kindName(target), volume: hasVolume(target) };
+  // One not listed yet has the name it was chosen by, where Play goes or as this opened, or the server's as it asks
+  // for its PIN.
+  const chosen = (remote.chosen?.id === on ? remote.chosen.name : props.opened?.device) ?? "";
+  const known = useRef<{ name: string; kind: string; volume: boolean; reading: Target["state"]["volume"] }>({
+    name: chosen,
+    kind: "",
+    volume: false,
+    reading: null,
+  });
+  if (target)
+    known.current = {
+      name: target.name,
+      kind: kindName(target),
+      volume: hasVolume(target),
+      reading: target.state.volume,
+    };
   const device = known.current.name;
 
+  /** The live session it plays as on the device, where an answer said it. */
+  const session = useRef(props.opened?.started ? props.opened.session : undefined);
   const [phase, setPhase] = useState<Phase>(props.opened?.started ? { kind: "playing" } : { kind: "listing" });
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
@@ -158,6 +182,7 @@ export default function CastRemote(props: {
       if (answer.kind !== "playing" && replaces) void stopSession(replaces, true);
       switch (answer.kind) {
         case "playing":
+          session.current = answer.session;
           setPhase({ kind: "playing" });
           say(t("cast.said.playing", { name: answer.channel.name, device }));
           if (props.opened?.moveFrom) void stopOn(props.opened.moveFrom).catch(() => undefined);
@@ -169,6 +194,7 @@ export default function CastRemote(props: {
           setPhase({ kind: "offline", channel: null });
           return;
         case "pairing":
+          if (!known.current.name) known.current = { ...known.current, name: answer.device };
           setPhase({ kind: "pairing" });
           return;
         case "failed":
@@ -195,12 +221,21 @@ export default function CastRemote(props: {
   // Over the window the shell's event stream is gone: the remote hears its stop itself.
   useCastStopsWhileAlone(!mini);
   const plays = target?.state.channel ?? null;
-  const idle = !target || target.state.playing === "idle" || !plays;
+  // Without the devices' list (its connection never came, or was lost), no device missing from it has stopped:
+  // the session itself says whether it still plays.
+  const alone = useQuery({
+    ...castSessionQuery(session.current ?? ""),
+    enabled: phase.kind === "playing" && !remote.listed && !!session.current,
+    retry: false,
+  });
+  // Ended, or the profile no longer watches Live TV (403), which ends it too.
+  const over = alone.error instanceof Failure && [403, 404, 410].includes(alone.error.status);
+  const idle = remote.listed ? !target || target.state.playing === "idle" || !plays : over;
   useEffect(() => {
     if (phase.kind !== "playing") return;
     // Another channel there (channel up from the cast menu): the remote follows it.
     if (plays && plays.id !== channel && !idle) {
-      props.onSwitch(plays.id, { name: plays.name, number: plays.number, started: true });
+      props.onSwitch(plays.id, { name: plays.name, number: plays.number, started: true, device });
       return;
     }
     if (!idle) return;
@@ -247,12 +282,16 @@ export default function CastRemote(props: {
         case "playing":
           say(t("cast.said.playing", { name: answer.channel.name, device }));
           // The only channel it sees: it plays on, the same.
-          if (answer.channel.id === channel) setPhase({ kind: "playing" });
-          else
+          if (answer.channel.id === channel) {
+            session.current = answer.session;
+            setPhase({ kind: "playing" });
+          } else
             props.onSwitch(answer.channel.id, {
               name: answer.channel.name,
               number: answer.channel.number,
               started: true,
+              device,
+              session: answer.session,
             });
           return;
         case "busy":
@@ -274,24 +313,25 @@ export default function CastRemote(props: {
     if (!to) return;
     setPanel(null);
     if (to.id === channel && phase.kind === "playing") return;
-    props.onSwitch(to.id, { name: to.name, number: to.number, logo: to.logo, group: to.group });
+    props.onSwitch(to.id, { name: to.name, number: to.number, logo: to.logo, group: to.group, device });
   };
+  // With no connection to send Stop over, its live session is ended: the device has nothing more to play.
+  const stopDevice = () =>
+    remote.online || !session.current ? stopOn(on).catch(() => undefined) : stopSession(session.current, true);
   const stopHere = () => {
     const wasMini = mini;
-    void stopOn(on).catch(() => undefined);
+    void stopDevice();
     say(t("cast.said.stopped", { name, device }));
     props.onClose();
     if (wasMini) document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
   };
   const watchHere = () => {
-    void stopOn(on)
-      .catch(() => undefined)
-      .finally(() => props.onHere());
+    void stopDevice().finally(() => props.onHere());
   };
   const whyNot = () => say(t("cast.said.noPause", { device }));
 
   // ---- Volume, Google Cast's own ----
-  const volume = target?.state.volume ?? null;
+  const volume = known.current.reading ?? null;
   const [level, setLevel] = useState<number | null>(null);
   const sentAt = useRef(0);
   const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -302,22 +342,25 @@ export default function CastRemote(props: {
     clearTimeout(pending.current);
     const send = () => {
       sentAt.current = performance.now();
-      void volumeOn(on, { level: to, muted: false }).catch(() => undefined);
+      // Not heard: back to what the device last said.
+      void volumeOn(on, { level: to, muted: false }).catch(() => setLevel(null));
     };
     const wait = VOLUME_EVERY_MS - (performance.now() - sentAt.current);
     if (wait <= 0) send();
     else pending.current = setTimeout(send, wait);
   };
   useEffect(() => () => clearTimeout(pending.current), []);
-  // The device's own reading wins once it answers.
-  useEffect(() => setLevel(null), [volume?.level]);
+  // The device's own reading wins once it answers, or is listed again.
+  useEffect(() => setLevel(null), [volume?.level, remote.listed]);
   const toggleMute = () => {
     if (!known.current.volume) {
       say(t("cast.said.noVolume", { device }));
       return;
     }
-    void volumeOn(on, { muted: !muted }).catch(() => undefined);
-    say(muted ? t("cast.said.soundOn", { device }) : t("cast.said.muted", { device }));
+    void volumeOn(on, { muted: !muted }).then(
+      () => say(muted ? t("cast.said.soundOn", { device }) : t("cast.said.muted", { device })),
+      () => undefined,
+    );
   };
 
   // ---- Keys, while the remote covers the window ----
@@ -696,6 +739,7 @@ export default function CastRemote(props: {
               name={name}
               devices={devices}
               on={on}
+              device={device}
               behindMs={0}
               onChoose={(chosen) => {
                 if (chosen === null) watchHere();

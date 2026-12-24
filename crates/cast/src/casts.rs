@@ -364,7 +364,7 @@ impl Casting {
                 tracing::info!("a cast gave way to a newer one to the same device");
                 return Err(CastError::Superseded);
             }
-            Err(Tried::Pairing) => return Err(CastError::PairingNeeded),
+            Err(Tried::Pairing) => return Err(CastError::pairing_needed(&device)),
             Err(Tried::Error(err)) => return Err(err),
             Err(Tried::Refused | Tried::Failed | Tried::Lost | Tried::Off) => {
                 return Err(CastError::Failed("casting.failed.didntPlay"));
@@ -534,7 +534,7 @@ impl Casting {
     /// Whether the server may play on an AirPlay device, as a cast's error.
     pub(crate) async fn airplay_may_play(&self, device: &Found) -> Result<(), CastError> {
         self.airplay_ready(device).await.map_err(|tried| match tried {
-            Tried::Pairing => CastError::PairingNeeded,
+            Tried::Pairing => CastError::pairing_needed(device),
             Tried::Error(err) => err,
             _ => CastError::Failed("casting.failed.noAnswer"),
         })

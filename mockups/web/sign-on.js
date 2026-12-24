@@ -75,9 +75,10 @@
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   // Accounts with no password: an issuer change or removing the provider leaves them to Tailscale, or nothing.
   const noPasswordAccounts = () => accounts.filter((a) => linksOf(a.id).sso && !linksOf(a.id).password);
-  // Of those, disabled ones too, the ones that sign in only through the provider: with no Tailscale link to
-  // fall back on.
-  const onlyThrough = () => noPasswordAccounts().filter((a) => !(SO.ts === "on" && linksOf(a.id).ts));
+  // Of those, disabled ones too, the ones that sign in only through the provider: with no passkey or Tailscale
+  // link to fall back on.
+  const onlyThrough = () =>
+    noPasswordAccounts().filter((a) => !window.boshSafety.hasPasskey(a) && !(SO.ts === "on" && linksOf(a.id).ts));
   const names = (list) => {
     const n = list.map((a) => esc(mainOf(a).name));
     return n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`;
@@ -599,32 +600,27 @@
       btn = f.querySelector(".btn.primary");
     if (btn.getAttribute("aria-disabled") === "true") return;
     const v = (id) => f.querySelector(id).value.trim();
-    const typed = () => ({
-      address: v("#so-address"),
-      issuer: v("#so-issuer"),
-      client: v("#so-client"),
-      secret: v("#so-secret"),
-      name: v("#so-name"),
-    });
     const fresh = SO.provider === "none";
     // Everything is checked first; then, if a new issuer unlinks people, it's asked, and agreeing checks and saves.
     const check = (agreed) => {
-      const draft = (SO.draft = typed());
+      const draft = (SO.draft = {
+        address: v("#so-address"),
+        issuer: v("#so-issuer"),
+        client: v("#so-client"),
+        secret: v("#so-secret"),
+        name: v("#so-name"),
+      });
       btn.setAttribute("aria-disabled", "true");
       btn.innerHTML = `${svg("busy", "spin")}Checking…`;
       setTimeout(() => save(draft, agreed), 900);
     };
     const save = (draft, agreed) => {
-      // Left while it checked.
+      // Left while it checked: stopped, so nothing is saved.
       if (!f.isConnected) return;
       const { name, client, issuer } = draft;
       const changed = !fresh && issuer.replace(/\/$/, "") !== SO.issuer.replace(/\/$/, "");
       SO.form = refusal(draft, changed);
-      if (SO.form) {
-        // With what was typed while it checked.
-        SO.draft = typed();
-        return rerender(`#${SO.form[0]}`);
-      }
+      if (SO.form) return rerender(`#${SO.form[0]}`);
       if (changed && linkedCount("sso") > 0 && !agreed) {
         btn.removeAttribute("aria-disabled");
         btn.textContent = "Check and save";
@@ -643,6 +639,10 @@
       location.hash = "#settings/users/sign-in";
     };
     check(false);
+  });
+  // While it checks, the fields stay as they were sent.
+  document.addEventListener("beforeinput", (e) => {
+    if (e.target.closest?.("#so-form")?.querySelector(".btn.primary[aria-disabled=true]")) e.preventDefault();
   });
   // Before a new issuer unlinks people: how many, and who has no password to get back in with.
   function askIssuer(onConfirm) {

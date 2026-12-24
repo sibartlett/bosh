@@ -1,0 +1,100 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.rating_key, t.show_key, t.season_key, t.copy_id AS \"copy: Uuid\",\n                      IFNULL(w.id, t.work_id) AS \"work!: Uuid\", w.id IS NOT t.work_id AS \"merged!: bool\", w.parent_id AS \"parent?: Uuid\", w.root_id AS \"root?: Uuid\"\n               FROM moving_in_titles t\n               LEFT JOIN works w ON w.id = IFNULL((SELECT id FROM works WHERE id = t.work_id),\n                                                  (SELECT work_id FROM copies WHERE id = t.copy_id))\n               WHERE t.run_id = ?1 AND t.found = 'found' AND t.work_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "rating_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "rating_key"
+          }
+        }
+      },
+      {
+        "name": "show_key",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "show_key"
+          }
+        }
+      },
+      {
+        "name": "season_key",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "season_key"
+          }
+        }
+      },
+      {
+        "name": "copy: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": "Expression"
+      },
+      {
+        "name": "merged!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "parent?: Uuid",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "root?: Uuid",
+        "ordinal": 7,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "52666fec840921664373665a9a68a5744c6598592043f6033dcd0e3dfb93ecc4"
+}

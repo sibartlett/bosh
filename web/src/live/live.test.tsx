@@ -533,6 +533,38 @@ test("while another filter's channels come, the last stay dimmed and say so; a n
   expect(screen.queryByText("Updating…")).toBeNull();
 });
 
+test("a country written two ways is one row of a large provider's groups, and one region to filter by", async () => {
+  const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, channels: 25_000, groups: 200 });
+  const groups = [
+    group("g-can", "Sport", { region: "CAN", providers: ["c-globe"], channels: 5 }),
+    group("g-ca", "News", { region: "CA", providers: ["c-globe"], channels: 7 }),
+    group("g-uk", "General", { region: "UK", providers: ["c-globe"] }),
+  ];
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [globe] } }),
+    "GET /api/v1/live/admin/groups": () => ({ status: 200, body: { items: groups } }),
+    "GET /api/v1/live/lineup": lineupRoute(),
+    "POST /api/v1/live/admin/groups/bulk": () => ({ status: 200, body: { changed: 2 } }),
+  });
+  start("/settings/live-tv/channels");
+  const region = await screen.findByLabelText("Region");
+  const options = (of: HTMLElement) =>
+    within(of)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+  expect(options(region)).toEqual(["Every region", "Canada (CA)", "United Kingdom (UK)", "No region"]);
+  await userEvent.selectOptions(region, "Canada (CA)");
+  expect(options(screen.getByLabelText("Group"))).toEqual(["Every group", "Sport", "News"]);
+  cleanup();
+
+  start("/settings/live-tv/groups");
+  const rows = await screen.findByRole("list", { name: /^Globe IPTV.s regions$/ });
+  expect(within(rows).getAllByText("Canada")).toHaveLength(1);
+  // Hidden together, however each is written.
+  await userEvent.click(within(rows).getByRole("button", { name: "Hide every group in Canada" }));
+  await waitFor(() => expect(sent.some((s) => JSON.stringify(s.body ?? "").includes('["g-can","g-ca"]'))).toBe(true));
+});
+
 test("No region lists the channels whose group has no region, with those groups to choose from", async () => {
   const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, channels: 25_000, groups: 200 });
   const groups = [

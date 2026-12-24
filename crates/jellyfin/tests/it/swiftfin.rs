@@ -2779,10 +2779,12 @@ async fn pictures_come_at_the_size_asked_for() {
     let (token, user) = s.sign_in().await;
     let bluey = work(&s.db, "show", "Bluey").await;
     let blobs = metadata::Blobs::new(s._dir.path().join("blobs"));
-    let poster = jpeg(2000, 3000);
+    // Each larger than what's made of it below, and no larger than that
+    // takes: decoding and resizing is what's slow here.
+    let poster = jpeg(1000, 1500);
     choose(&s.db, &blobs, bluey, "poster", poster.clone(), 0xb000).await;
-    choose(&s.db, &blobs, bluey, "backdrop", jpeg(3840, 2160), 0xb001).await;
-    choose(&s.db, &blobs, bluey, "logo", logo_png(1600, 620), 0xb002).await;
+    choose(&s.db, &blobs, bluey, "backdrop", jpeg(2048, 1152), 0xb001).await;
+    choose(&s.db, &blobs, bluey, "logo", logo_png(640, 248), 0xb002).await;
     let show = s.get(&token, &format!("/Users/{user}/Items/{}", hex(bluey))).await;
     let tag = show["ImageTags"]["Primary"].as_str().unwrap().to_owned();
     let id = hex(bluey);

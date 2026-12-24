@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT turn_of AS \"turn?: Uuid\" FROM download_files WHERE id = ?1 AND state IN ('ready', 'failed')",
+  "query": "SELECT turn_of AS \"turn?: Uuid\" FROM download_files\n               WHERE id = ?1 AND (state IN ('ready', 'failed') OR error IS NOT NULL)",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       true
     ]
   },
-  "hash": "812968312630772991d71d444e515275a99594e56eadf289e3d11d08d0ada6ef"
+  "hash": "669660b039690e4024d9240b71a6a98194e105a2562a19241baf1abd47d8a841"
 }

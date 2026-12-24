@@ -209,6 +209,10 @@ export interface WatchOpened {
   moveFrom?: string;
   /** The device plays it already (changed channel there): the remote doesn't ask again. */
   started?: boolean;
+  /** The device's name, for its remote while the server hasn't listed it. */
+  device?: string;
+  /** The live session it plays as there, where the server's answer said it. */
+  session?: string;
 }
 
 let watching: Watching | null = null;

@@ -14,9 +14,9 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -32,11 +32,10 @@ use context::{Context, ManualClock, SeededRandom};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tokio::runtime::{Handle, RuntimeFlavor};
 use tower::ServiceExt;
 use transcoder_api::{
     API_VERSION, Capabilities, ConversionState, ConversionStatus, JobRequest, Limits, MediaInfo, MediaStream,
-    StreamKind, SubtitleRequest, TranscoderInfo,
+    SUBTITLES_COMPLETE_HEADER, StreamKind, SubtitleRequest, TranscoderInfo,
 };
 use uuid::Uuid;
 
@@ -58,9 +57,8 @@ const TOKEN: &str = "fake-token";
 const CONVERTED: usize = 100_000;
 /// One of two whole chunks and a bit, for the tests of collecting them.
 const THREE_CHUNKS: usize = 2 * 8 * 1024 * 1024 + 1000;
-/// More than a conversion waits between two looks at it (`LOOK_EVERY` in
-/// crates/playback/src/downloads/convert.rs).
-const LOOK: Duration = Duration::from_secs(3);
+/// How often a conversion is asked how far it has come, and a test looks.
+const LOOK_EVERY: Duration = Duration::from_millis(10);
 
 /// Who asks: `x-viewer: alex`, `kid` or `sams-admin`, else Sam.
 struct ByHeader;
@@ -92,11 +90,34 @@ struct Fake {
     deleted: Arc<Mutex<Vec<String>>>,
     reprobe: Arc<Mutex<Option<db::Db>>>,
     subtitles: Arc<Mutex<Vec<SubtitleRequest>>>,
-    /// Conversions whose wait [`Server::look`] hasn't skipped yet.
-    waiting: Arc<Mutex<HashSet<String>>>,
+    /// What goes wrong next, once each.
+    wrong: Arc<Mutex<Vec<Wrong>>>,
+    /// Conversions are still under way while this is set.
+    busy: Arc<AtomicBool>,
+}
+
+/// What can go wrong with a conversion.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Wrong {
+    /// A read error cuts its film short.
+    FilmCut,
+    /// A read error cuts its subtitles short.
+    SubtitlesCut,
+    /// Its subtitles never come.
+    SubtitlesHang,
+    /// The transcoder is stopping as its subtitles are asked for.
+    SubtitlesBusy,
+    /// The transcoder can't make it.
+    Film,
 }
 
 impl Fake {
+    /// Whether one of `wrongs` is what goes wrong now: it doesn't again.
+    fn goes_wrong(&self, wrongs: &[Wrong]) -> Option<Wrong> {
+        let mut next = self.wrong.lock().unwrap();
+        next.last().is_some_and(|wrong| wrongs.contains(wrong)).then(|| next.pop()).flatten()
+    }
+
     /// A converted file.
     fn converted(&self) -> Vec<u8> {
         let mut file = (0..253).collect::<Vec<u8>>().repeat(self.size.div_ceil(253));
@@ -145,10 +166,7 @@ fn done(id: &str, size: usize) -> ConversionStatus {
 async fn convert(State(fake): State<Fake>, Json(request): Json<JobRequest>) -> Response {
     let mut conversions = fake.conversions.lock().unwrap();
     conversions.push(request);
-    let id = format!("c{}", conversions.len());
-    let made = done(&id, fake.size);
-    fake.waiting.lock().unwrap().insert(id);
-    Json(made).into_response()
+    Json(done(&format!("c{}", conversions.len()), fake.size)).into_response()
 }
 
 async fn status(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
@@ -161,7 +179,16 @@ async fn status(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
             .unwrap();
         tx.commit().await.unwrap();
     }
+    if let Some(wrong) = fake.goes_wrong(&[Wrong::FilmCut, Wrong::Film]) {
+        let unread = wrong == Wrong::FilmCut;
+        let error = Some("it went wrong".into());
+        return Json(ConversionStatus { id, state: ConversionState::Failed, error, unread, ..Default::default() })
+            .into_response();
+    }
     let mut status = done(&id, fake.size);
+    if fake.busy.load(Ordering::SeqCst) {
+        status = ConversionStatus { state: ConversionState::Running, progress: 0.0, size: None, ..status };
+    }
     status.learned.push(transcoder_api::LearnedVideo {
         index: 0,
         sample_aspect_ratio: Some("4:3".into()),
@@ -181,7 +208,17 @@ async fn file(State(fake): State<Fake>) -> Response {
 
 async fn subtitles(State(fake): State<Fake>, Json(request): Json<SubtitleRequest>) -> Response {
     fake.subtitles.lock().unwrap().push(request.clone());
-    format!("WEBVTT\n\n00:00.000 --> 00:01.000\nTrack {}\n", request.stream_index.unwrap_or(-1)).into_response()
+    let whole = match fake.goes_wrong(&[Wrong::SubtitlesCut, Wrong::SubtitlesHang, Wrong::SubtitlesBusy]) {
+        Some(Wrong::SubtitlesHang) => std::future::pending().await,
+        Some(Wrong::SubtitlesBusy) => {
+            let error = json!({ "code": "busy", "message": "the transcoder is shutting down" });
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
+        }
+        Some(_) => "0",
+        None => "1",
+    };
+    let text = format!("WEBVTT\n\n00:00.000 --> 00:01.000\nTrack {}\n", request.stream_index.unwrap_or(-1));
+    ([(SUBTITLES_COMPLETE_HEADER, whole)], text).into_response()
 }
 
 pub(crate) struct Server {
@@ -197,6 +234,7 @@ pub(crate) struct Server {
     pub(crate) clock: Arc<ManualClock>,
     playback: playback::Playback,
     pub(crate) downloads: playback::Downloads,
+    jobs: jobs::Jobs,
 }
 
 /// A disk with room for anything, whatever the real one has.
@@ -208,9 +246,6 @@ fn roomy() -> playback::downloads::DiskSpace {
 /// French audio and English subtitles in SubRip, scanned and probed; two
 /// accounts, Sam's and Alex's, both allowed downloads; and a fake
 /// transcoder.
-///
-/// A test that waits for conversions runs on one thread, to skip what they
-/// wait ([`Server::look`]); some don't, as the server's own doesn't.
 pub(crate) async fn server() -> Server {
     server_converting(CONVERTED).await
 }
@@ -306,6 +341,7 @@ async fn server_converting(size: usize) -> Server {
     let conversions = dir.path().join("conversions");
     let downloads = playback::Downloads::new(playback.clone(), conversions.clone());
     downloads.set_disk_space(roomy());
+    downloads.set_look_every(LOOK_EVERY);
     let jobs = jobs::Jobs::builder(context.clone(), db.clone())
         .handler(downloads.handler())
         .capacity(playback::downloads::TRANSCODER_SLOT, playback::downloads::AT_ONCE)
@@ -315,7 +351,7 @@ async fn server_converting(size: usize) -> Server {
         let jobs = jobs.clone();
         async move { jobs.run().await.unwrap() }
     });
-    let api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs, Arc::new(ByHeader))
+    let api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(ByHeader))
         .with_playback(playback.clone())
         .with_downloads(downloads.clone());
     // Downloads are off until allowed.
@@ -336,6 +372,7 @@ async fn server_converting(size: usize) -> Server {
         clock,
         playback,
         downloads,
+        jobs,
     }
 }
 
@@ -430,24 +467,6 @@ impl Server {
         json(answer).await["downloads"][0].clone()
     }
 
-    /// Lets the server's work go on for a moment. A conversion waits a
-    /// couple of seconds before it's first asked about: where one in `list`
-    /// does, that time goes by at once, on Tokio's clock (which the
-    /// server's own, `clock`, isn't). Once for each conversion, as another
-    /// jump would cut short the asking; if that comes too early it waits
-    /// them out. Tokio's clock only jumps on a
-    /// runtime of one thread: a test on several waits.
-    async fn look(&self, list: &Value) {
-        let converting = list["downloads"].as_array().unwrap().iter().any(|d| d["state"] == "converting");
-        let one_thread = Handle::current().runtime_flavor() == RuntimeFlavor::CurrentThread;
-        if one_thread && converting && !std::mem::take(&mut *self.fake.waiting.lock().unwrap()).is_empty() {
-            tokio::time::pause();
-            tokio::time::advance(LOOK).await;
-            tokio::time::resume();
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-
     /// Waits for one of Sam's downloads to be in `state`: the list.
     async fn until(&self, download: &str, state: &str) -> Value {
         for _ in 0..2_000 {
@@ -455,9 +474,32 @@ impl Server {
             if self.state_of(&list, download) == state {
                 return list;
             }
-            self.look(&list).await;
+            tokio::time::sleep(LOOK_EVERY).await;
         }
         panic!("never {state}: {}", self.list("sam").await);
+    }
+
+    /// Waits for `count` jobs to have failed once.
+    async fn tried(&self, count: usize) {
+        for _ in 0..2_000 {
+            let jobs = self.jobs.list(9).await.unwrap();
+            if jobs.iter().filter(|job| job.attempts == 1 && !job.running).count() == count {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("never {count} tried");
+    }
+
+    /// Waits for `conversions/` to hold just `files`.
+    async fn holds(&self, files: &[String]) {
+        for _ in 0..1_000 {
+            if files_in(&self.conversions) == files {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(files_in(&self.conversions), files);
     }
 
     fn state_of(&self, list: &Value, download: &str) -> String {
@@ -502,7 +544,7 @@ impl Server {
             if !downloads.is_empty() && downloads.iter().all(|d| d["state"] == "ready") {
                 return list;
             }
-            self.look(&list).await;
+            tokio::time::sleep(LOOK_EVERY).await;
         }
         panic!("never ready: {}", self.list(who).await);
     }
@@ -561,7 +603,7 @@ fn files_in(folder: &std::path::Path) -> Vec<String> {
     names
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_download_keeps_a_newer_probe_when_the_file_changed_during_conversion() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "Phone").await;
@@ -680,7 +722,7 @@ async fn subtitles_not_asked_for_are_those_the_profiles_setting_shows() {
     assert_eq!(asked, [(2, "[3]"), (1, "[]"), (2, "[]")]);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_profile_that_loses_its_downloads_limit_is_refused_the_next_chunk_and_told_to_remove_it() {
     let s = server().await;
     s.add_kid().await;
@@ -718,7 +760,7 @@ async fn a_profile_that_loses_its_downloads_limit_is_refused_the_next_chunk_and_
     assert_eq!(s.ask("sam", SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_profile_that_loses_the_work_is_told_to_remove_what_its_device_has() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -738,7 +780,7 @@ async fn a_profile_that_loses_the_work_is_told_to_remove_what_its_device_has() {
     assert_eq!(check_in["downloads"][0]["action"], "none", "listed, failed, with nothing left to do");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_profile_has_twenty_downloads_waiting_at_most_and_one_cancelled_frees_its_place() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -799,7 +841,7 @@ async fn what_was_played_offline_is_kept_only_where_its_newer() {
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_file_nobody_collects_goes_after_the_grace_period_and_its_download_waits_for_its_device() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -821,10 +863,12 @@ async fn a_file_nobody_collects_goes_after_the_grace_period_and_its_download_wai
     assert_eq!(files_in(&s.conversions), Vec::<String>::new(), "the file and its subtitles go");
 
     // Its device checks in: it's made again, and collected.
+    s.fake.busy.store(true, Ordering::SeqCst);
     let check_in = s.check_in("sam", SAMS_PHONE).await;
     assert_eq!(check_in["downloads"][0]["action"], "wait");
     let state = check_in["downloads"][0]["download"]["state"].as_str().unwrap().to_owned();
     assert!(state == "queued" || state == "converting", "back in the queue: {state}");
+    s.fake.busy.store(false, Ordering::SeqCst);
     s.until(&download, "ready").await;
     assert_eq!(s.fake.conversions.lock().unwrap().len(), 2, "converted again");
     let check_in = s.check_in("sam", SAMS_PHONE).await;
@@ -843,7 +887,7 @@ async fn a_file_nobody_collects_goes_after_the_grace_period_and_its_download_wai
     assert_eq!(s.list("sam").await["downloads"].as_array().unwrap().len(), 0);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn the_budget_evicts_the_oldest_file_no_device_is_collecting() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -897,7 +941,7 @@ async fn the_budget_evicts_the_oldest_file_no_device_is_collecting() {
     assert!(s.downloads.queue(&[ALEX.profile]).await.unwrap().is_empty(), "only the profiles the caller sees");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_file_a_new_download_joined_has_its_own_grace_period() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -919,7 +963,7 @@ async fn a_file_a_new_download_joined_has_its_own_grace_period() {
     assert_eq!((s.state_of(&list, &first), s.state_of(&list, &second)), ("waiting".into(), "waiting".into()));
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn downloads_stay_on_a_quiet_device_until_it_is_forgotten_after_a_year() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -948,7 +992,7 @@ async fn downloads_stay_on_a_quiet_device_until_it_is_forgotten_after_a_year() {
     assert!(devices["devices"].as_array().unwrap().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_device_with_no_downloads_is_forgotten_after_30_days() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -982,7 +1026,7 @@ async fn a_device_the_person_named_or_set_is_kept_a_year_with_no_downloads() {
     assert_eq!(s.downloads.clear_up().await.unwrap().devices, 2);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_download_the_browser_lost_is_failed_for_the_person_to_ask_again() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -996,7 +1040,7 @@ async fn a_download_the_browser_lost_is_failed_for_the_person_to_ask_again() {
     assert_eq!(s.report("sam", SAMS_PHONE, &download, "expired").await, StatusCode::BAD_REQUEST, "no such report");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_device_removed_is_told_to_remove_what_it_has_and_comes_back_as_new() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1073,7 +1117,7 @@ async fn a_device_renamed_keeps_its_name_whatever_it_says_of_itself() {
     assert_eq!(theirs.status(), StatusCode::NOT_FOUND, "another account's device");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_device_that_removes_downloads_once_watched_is_told_where_and_to() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1260,7 +1304,7 @@ async fn a_manager_is_told_of_every_profiles_downloads() {
     assert!(!heard.contains(&sams_download), "{heard}");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_device_collects_for_every_profile_of_its_account() {
     let s = server().await;
     s.add_kid().await;
@@ -1392,7 +1436,7 @@ async fn a_profile_downloads_and_sends_where_its_permissions_say() {
     assert_eq!(read["limits"]["download_devices"], json!([]), "{read}");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_collection_that_stalled_for_a_week_is_made_again_when_its_device_is_back() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1658,7 +1702,7 @@ async fn a_profiles_limits_say_whether_its_the_main_one_and_offer_the_accounts_d
     assert_eq!(sams["main"], true);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn the_playback_settings_say_what_converted_downloads_take_now() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1686,7 +1730,7 @@ async fn files_held(s: &Server) -> Vec<(String, i64, bool)> {
     rows
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conversion() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1701,6 +1745,7 @@ async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conv
     // Kept across a restart: the server started again over the same data.
     let again = playback::Downloads::new(s.playback.clone(), s.conversions.clone());
     again.set_disk_space(roomy());
+    again.set_look_every(LOOK_EVERY);
     again.resume().await.unwrap();
     assert_eq!(again.clear_up().await.unwrap().files, 0);
     assert_eq!(kept(&s).await, 1);
@@ -1743,7 +1788,7 @@ async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conv
     assert_eq!(files_held(&s).await, [("360p".into(), 1, false)]);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn kept_files_go_first_to_keep_to_the_budget_oldest_kept_first_and_never_one_being_fetched() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1811,7 +1856,7 @@ async fn kept_files_go_first_to_keep_to_the_budget_oldest_kept_first_and_never_o
     assert_eq!(held, 100_000_000 + CONVERTED as u64);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_kept_file_goes_after_30_days_or_once_its_copy_is_gone() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1842,9 +1887,9 @@ async fn a_kept_file_goes_after_30_days_or_once_its_copy_is_gone() {
     assert_eq!(kept(&s).await, 0);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn kept_files_go_before_a_conversion_waits_for_disk_space() {
-    use std::sync::atomic::{AtomicI64, Ordering};
+    use std::sync::atomic::AtomicI64;
     let s = server().await;
     // A disk 5 GB short of its first threshold by `slack`, less what
     // `conversions/` holds.
@@ -1912,7 +1957,7 @@ async fn kept_files_go_before_a_conversion_waits_for_disk_space() {
     assert_eq!(s.fake.conversions.lock().unwrap().len(), 3);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn an_original_copies_the_video_and_is_kept_and_shared_like_any_size() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -1974,21 +2019,29 @@ async fn copy_becomes_hevc(s: &Server) {
 /// An original of the film for Sam's phone, its file converting when the
 /// server stopped: `(file, download)`.
 async fn original_cut_short(s: &Server) -> (Uuid, Uuid) {
-    let (file, download) = (Uuid::from_u128(0xf1), Uuid::from_u128(0xd1));
+    download_left(s, 1, "original", "converting").await
+}
+
+/// Sam's `n`th download of the film for his phone, at `size`, in `state` when the
+/// server stopped, as is its file: `(file, download)`.
+async fn download_left(s: &Server, n: u8, size: &str, state: &str) -> (Uuid, Uuid) {
+    let (file, download) = (Uuid::from_u128(0xf0 + u128::from(n)), Uuid::from_u128(0xd0 + u128::from(n)));
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
         "INSERT INTO download_files (id, copy_id, size, audio, burned, state, created)
-         VALUES (?1, ?2, 'original', 1, -1, 'converting', 0)",
+         VALUES (?1, ?2, ?3, 1, -1, ?4, 0)",
     )
     .bind(file)
     .bind(s.copy)
+    .bind(size)
+    .bind(state)
     .execute(&mut *tx)
     .await
     .unwrap();
     sqlx::query(
         "INSERT INTO downloads (id, account_id, profile_id, device_id, work_id, copy_id, size, audio, burned,
              file_id, state, asked)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'original', 1, -1, ?7, 'converting', 0)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, -1, ?8, ?9, ?10)",
     )
     .bind(download)
     .bind(SAM.account)
@@ -1996,7 +2049,10 @@ async fn original_cut_short(s: &Server) -> (Uuid, Uuid) {
     .bind(SAMS_PHONE)
     .bind(s.work)
     .bind(s.copy)
+    .bind(size)
     .bind(file)
+    .bind(state)
+    .bind(n)
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -2004,7 +2060,159 @@ async fn original_cut_short(s: &Server) -> (Uuid, Uuid) {
     (file, download)
 }
 
-#[tokio::test]
+/// The files made of `file`, whole, with its subtitles.
+fn made_of(file: Uuid) -> [String; 2] {
+    [format!("{}.3.vtt", file.simple()), format!("{}.mp4", file.simple())]
+}
+
+/// A download whose film, or whose subtitles, a read error cuts short is tried
+/// again, nothing of it kept, and its person's others go on meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_cut_short_by_a_read_error_is_tried_again_and_the_next_goes_on() {
+    for (wrong, conversions) in [(Wrong::FilmCut, 2), (Wrong::SubtitlesCut, 1)] {
+        let s = server().await;
+        s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+        s.fake.wrong.lock().unwrap().push(wrong);
+        let (cut_file, cut) = download_left(&s, 1, "720p", "queued").await;
+        let (next_file, next) = download_left(&s, 2, "540p", "queued").await;
+        s.downloads.resume().await.unwrap();
+        let list = s.until(&next.to_string(), "ready").await;
+        assert_eq!(s.state_of(&list, &cut.to_string()), "queued", "{wrong:?}");
+        s.holds(&made_of(next_file)).await;
+        // One whose subtitles can't be read isn't converted for nothing.
+        assert_eq!(s.fake.conversions.lock().unwrap().len(), conversions, "{wrong:?}");
+
+        s.clock.advance(Duration::from_secs(60));
+        s.jobs.wake();
+        s.until(&cut.to_string(), "ready").await;
+        let mut made = [made_of(cut_file), made_of(next_file)].concat();
+        made.sort();
+        s.holds(&made).await;
+    }
+}
+
+/// Where none of a person's can be read, two are in line at most, whatever they
+/// asked for: others' turns come as well.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_downloads_of_a_person_that_cannot_be_read_are_in_line_at_most() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    *s.fake.wrong.lock().unwrap() = vec![Wrong::SubtitlesCut; 3];
+    for (n, size) in [(1, "720p"), (2, "540p"), (3, "360p")] {
+        download_left(&s, n, size, "queued").await;
+    }
+    s.downloads.resume().await.unwrap();
+    s.tried(2).await;
+    // The second's failure is written after it would have queued a third.
+    assert_eq!(s.jobs.list(9).await.unwrap().len(), 2);
+    s.fake.wrong.lock().unwrap().clear();
+    s.clock.advance(Duration::from_secs(60));
+    s.jobs.wake();
+    s.ready("sam").await;
+}
+
+/// Where someone else still waits for one that can't be read, the person whose
+/// turn it was has their next go on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_that_cannot_be_read_lets_the_next_of_whose_turn_it_was_go_on() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.add_kid().await;
+    s.fake.wrong.lock().unwrap().push(Wrong::SubtitlesCut);
+    let (cut_file, _) = download_left(&s, 1, "720p", "queued").await;
+    let (next_file, next) = download_left(&s, 2, "540p", "queued").await;
+    let mut tx = s.db.write().await.unwrap();
+    for (query, id) in [
+        ("UPDATE download_files SET turn_of = ?1 WHERE id = ?2", cut_file),
+        ("UPDATE downloads SET profile_id = ?1 WHERE id = ?2", next),
+    ] {
+        sqlx::query(query).bind(SAMS_KID.profile).bind(id).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    s.downloads.resume().await.unwrap();
+    s.holds(&made_of(next_file)).await;
+}
+
+/// One whose subtitles the transcoder was away for isn't made without them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_waits_for_its_subtitles_while_the_transcoder_is_away() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.fake.wrong.lock().unwrap().push(Wrong::SubtitlesBusy);
+    let (file, download) = download_left(&s, 1, "720p", "queued").await;
+    s.downloads.resume().await.unwrap();
+    s.tried(1).await;
+    assert!(s.fake.conversions.lock().unwrap().is_empty());
+    s.clock.advance(Duration::from_secs(60));
+    s.jobs.wake();
+    s.until(&download.to_string(), "ready").await;
+    s.holds(&made_of(file)).await;
+}
+
+/// One canceled while its subtitles are read out lets the next go on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_canceled_while_its_subtitles_are_read_makes_way() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.fake.wrong.lock().unwrap().push(Wrong::SubtitlesHang);
+    let first = s.ask_size("720p").await;
+    for _ in 0..2_000 {
+        if !s.fake.subtitles.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let next = s.ask_size("540p").await;
+    let canceled = s.send("sam", Method::DELETE, &format!("/api/v1/conversions/{first}"), None, None).await;
+    assert_eq!(canceled.status(), StatusCode::NO_CONTENT);
+    s.until(&next, "ready").await;
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 1);
+}
+
+/// One whose file can't be read to its end at the last try either is given up
+/// on, as any that can't be made for days is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_cut_short_at_every_try_fails_in_the_end() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    *s.fake.wrong.lock().unwrap() = vec![Wrong::SubtitlesCut; 2];
+    let download = s.ask_size("720p").await;
+    let mut failed = false;
+    for _ in 0..2_000 {
+        failed = s.jobs.list(1).await.unwrap().first().is_some_and(|job| job.attempts == 1 && !job.running);
+        if failed {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(failed);
+    // As if every try but the last had been.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE jobs SET attempts = ?1, again = 0").bind(jobs::ATTEMPTS - 1).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.clock.advance(Duration::from_secs(60));
+    s.jobs.wake();
+    let list = s.until(&download, "failed").await;
+    assert_eq!(list["downloads"][0]["error"], "gave_up");
+    assert_eq!(s.fake.subtitles.lock().unwrap().len(), 2);
+    assert!(s.fake.conversions.lock().unwrap().is_empty());
+    s.holds(&[]).await;
+}
+
+/// One the transcoder can't make, its file read, fails at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_that_cannot_be_made_is_not_tried_again() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.fake.wrong.lock().unwrap().push(Wrong::Film);
+    let download = s.ask_size("720p").await;
+    let list = s.until(&download, "failed").await;
+    assert_eq!(list["downloads"][0]["error"], "conversion");
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 1);
+    s.holds(&[]).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_original_whose_copy_changed_before_its_turn_is_made_and_recorded_at_the_ladder() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -2018,7 +2226,7 @@ async fn an_original_whose_copy_changed_before_its_turn_is_made_and_recorded_at_
     assert_eq!(files_held(&s).await, [("1080p".into(), 1, false)]);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn an_original_whose_copy_changed_takes_the_file_made_at_that_size_already() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
@@ -2042,16 +2250,21 @@ async fn an_original_whose_copy_changed_takes_the_file_made_at_that_size_already
     assert_eq!(gone, 0);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_download_being_collected_tells_each_percent_its_device_fetched() {
     let s = server_converting(THREE_CHUNKS).await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let mut changes = s.downloads.changes();
     let made = s.ask_size("720p").await;
     s.until(&made, "ready").await;
+    // Told of a moment after its state says so.
+    for change in ["asked for", "converting", "ready"] {
+        let told = tokio::time::timeout(Duration::from_secs(30), changes.recv()).await;
+        assert!(!told.expect(change).unwrap().progress, "{change}");
+    }
     // In the queue, counted alone as it's listed.
     assert_eq!(s.downloads.queue_count(&[SAM.profile]).await.unwrap(), 1);
     assert_eq!(s.downloads.queue_count(&[ALEX.profile]).await.unwrap(), 0);
-    let mut changes = s.downloads.changes();
     let check_in = s.check_in("sam", SAMS_PHONE).await;
     s.collect(&check_in["downloads"][0]["file"]).await;
     let mut told = Vec::new();

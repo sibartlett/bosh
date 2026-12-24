@@ -76,11 +76,15 @@ export type Cast =
   | { kind: "playing"; session: string; channel: CastChannel }
   | { kind: "busy"; connections: Busy[]; channel: CastChannel | null }
   | { kind: "offline" }
-  | { kind: "pairing" }
+  | { kind: "pairing"; device: string }
   | { kind: "failed"; message: string; status: number };
 
 type Failure =
-  | { code?: string; message?: string; details?: { connections?: Busy[]; channel?: CastChannel; reason?: string } }
+  | {
+      code?: string;
+      message?: string;
+      details?: { connections?: Busy[]; channel?: CastChannel; device?: { name: string }; reason?: string };
+    }
   | undefined;
 
 function answered(
@@ -92,7 +96,7 @@ function answered(
   const failure = error as Failure;
   if (failure?.code === "no_connection_free")
     return { kind: "busy", connections: failure.details?.connections ?? [], channel: failure.details?.channel ?? null };
-  if (failure?.code === "pairing_needed") return { kind: "pairing" };
+  if (failure?.code === "pairing_needed") return { kind: "pairing", device: failure.details?.device?.name ?? "" };
   if (response.status === 503 && failure?.details?.reason === "offline") return { kind: "offline" };
   return { kind: "failed", message: failure?.message ?? response.statusText, status: response.status };
 }

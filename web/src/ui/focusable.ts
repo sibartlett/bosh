@@ -19,6 +19,12 @@ export function shown(el: Element): boolean {
   return getComputedStyle(el).visibility !== "hidden";
 }
 
+/** Whether any of it is within the window. */
+export function inSight(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  return r.bottom > 0 && r.top < window.innerHeight;
+}
+
 /** Where the page begins to show: below the top bar, and the server's own under it. */
 export const topOfPage = () =>
   Math.max(0, ...[...document.querySelectorAll("[data-tv=bar]")].map((bar) => bar.getBoundingClientRect().bottom));

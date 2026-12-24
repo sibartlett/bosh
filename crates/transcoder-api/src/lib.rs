@@ -1812,6 +1812,11 @@ pub struct ConversionStatus {
     pub size: Option<u64>,
     #[serde(default)]
     pub error: Option<String>,
+    /// It failed because the input couldn't be read, or not to its end (its
+    /// drive gone, its share dropped, a bad sector): worth asking for again
+    /// later.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
     #[serde(default)]
     pub video: Option<VideoPlan>,
     #[serde(default)]
@@ -1981,7 +1986,8 @@ fn is_zero(n: &u64) -> bool {
 }
 
 /// Header of a `partial` subtitles answer: `1` when the track is complete, or
-/// no more of it is to be had for now.
+/// no more of it is to be had for now. Of a text track's asked for whole: `0`
+/// when a read error cut it short.
 pub const SUBTITLES_COMPLETE_HEADER: &str = "x-bosh-complete";
 /// Header of a `partial` subtitles answer to a request with `after`: the
 /// bytes left out, as asked.

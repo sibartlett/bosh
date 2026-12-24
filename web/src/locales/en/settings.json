@@ -264,6 +264,7 @@
       "stop": {
         "title": "Stop trusting {{network}}?",
         "more": "Requests came through it {{when}}. Without it, everyone who reaches Bosh through it seems to be at {{network}} ({{place}}).",
+        "home": "It doesn’t say where people are, so everyone through it then counts as home, even when they’re away.",
         "confirm": "Stop trusting {{network}}"
       }
     },
@@ -611,6 +612,7 @@
     },
     "itemLine": "{{library}} · {{files}} · Looked up {{when}}. Meanwhile it's in the library as “{{title}}”, marked as waiting, and plays like any other.",
     "itemLineAgain": "{{library}} · {{files}} · To be looked up again. Meanwhile it's in the library as “{{title}}”, marked as waiting, and plays like any other.",
+    "itemLineProvider": "{{library}} · {{files}} · Waiting for a metadata provider (Settings → Connections). Meanwhile it's in the library as “{{title}}”, marked as waiting, and plays like any other.",
     "alsoMatch_one": "Also match the {{shown}} other file named alike in {{folder}}",
     "alsoMatch_other": "Also match the {{shown}} other files named alike in {{folder}}",
     "other": {
@@ -654,6 +656,7 @@
       "tryingSaid": "Trying it again. It leaves the list once it reads.",
       "retryAt": "Tried again by itself {{when}}",
       "nextScan": "Tried again on the next scan you ask for",
+      "needsTranscoder": "Tried again once a transcoder is available",
       "line": "{{library}} · {{state}}",
       "trying": "Trying it again…",
       "asking": "Asking…",

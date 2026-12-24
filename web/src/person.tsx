@@ -31,6 +31,7 @@ type Department = (typeof departments)[number];
 function departmentOf(role: string): Department {
   const of: Record<string, Department> = {
     cast: "acting",
+    guest: "acting",
     director: "directing",
     creator: "writing",
     writer: "writing",
@@ -61,8 +62,10 @@ function knownFor(works: PersonWork[]): [Department, string, number][] {
 
 /** What they did in it: "as Neil", "Director, Writer", or both. */
 function partIn(work: Pick<PersonWork, "roles">): string {
-  const acted = work.roles.filter((r) => r.role === "cast");
-  const jobs = work.roles.filter((r) => r.role !== "cast").map((r) => roleWord(r.role));
+  // A guest star whose character isn't known is only a guest.
+  const plays = (r: PersonWork["roles"][number]) => r.role === "cast" || !!r.character;
+  const acted = work.roles.filter(plays);
+  const jobs = work.roles.filter((r) => !plays(r)).map((r) => roleWord(r.role));
   const characters = acted.map((r) => r.character).filter(Boolean);
   const playing =
     acted.length === 0

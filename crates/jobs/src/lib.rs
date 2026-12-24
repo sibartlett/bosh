@@ -220,6 +220,16 @@ pub trait Handler: Send + Sync + 'static {
         Box::pin(std::future::ready(Ok(())))
     }
 
+    /// Whether a job for `subject` is a backlog, worked through a night at
+    /// a time in as many runs as it takes: Tasks shows its runs by the
+    /// night ([`KindStats::nights`]), and an item several of a night's
+    /// runs named once ([`Jobs::named_again`]). It's one however soon it
+    /// was asked to run, so its class doesn't say.
+    fn is_backlog(&self, subject: &str) -> bool {
+        let _ = subject;
+        false
+    }
+
     /// Whether an item its runs couldn't do ([`JobCx::item_failed`]) can be
     /// tried again ([`Handler::retry_item`]).
     fn retries_items(&self) -> bool {
@@ -1017,14 +1027,21 @@ impl Jobs {
         runs::page(&self.inner.db, filter, i64::from(limit)).await
     }
 
+    /// Whether `run` was a backlog's ([`Handler::is_backlog`]).
+    fn of_backlog(&self, run: &Run) -> bool {
+        self.inner.handlers.get(run.kind.as_str()).is_some_and(|h| h.is_backlog(&run.subject))
+    }
+
     /// Of what each of `runs` did, and couldn't, what a later run of its
-    /// job named again the same night; those with nothing named again
-    /// aren't there.
+    /// job named again the same night. Only a backlog's are told by the
+    /// night: other jobs' runs, and those with nothing named again, aren't
+    /// there.
     pub async fn named_again<'a>(
         &self,
         runs: impl IntoIterator<Item = &'a Run>,
     ) -> Result<HashMap<Uuid, Again>, DbError> {
-        runs::again(&self.inner.db, &self.inner.context.zone(), runs).await
+        let backlogs: Vec<&Run> = runs.into_iter().filter(|r| self.of_backlog(r)).collect();
+        runs::again(&self.inner.db, &self.inner.context.zone(), backlogs).await
     }
 
     /// Removes runs that ended longer ago than [`RUNS_KEPT`]: how many
@@ -1034,10 +1051,11 @@ impl Jobs {
     }
 
     /// What each kind did over the last `days` days (today the last, in
-    /// the server's time zone), and for work that waits for quiet hours,
-    /// over the last [`runs::NIGHTS`] nights: the runs kept, and those
-    /// running now as far as they've got, so tonight's count moves as it
-    /// goes. Kinds with no runs or checks in them aren't there.
+    /// the server's time zone), and for a backlog
+    /// ([`Handler::is_backlog`]), over the last [`runs::NIGHTS`] nights:
+    /// the runs kept, and those running now as far as they've got, so
+    /// tonight's count moves as it goes. Kinds with no runs or checks in
+    /// them aren't there.
     pub async fn stats(&self, days: u32) -> Result<Vec<KindStats>, DbError> {
         let now = self.now();
         let zone = self.inner.context.zone();
@@ -1050,10 +1068,10 @@ impl Jobs {
         kept.extend(self.running_runs(now).into_iter().filter(|r| r.done + r.failed + r.skipped > 0));
         let first = nights.first().copied().unwrap_or(now);
         // Older nights aren't counted, only whether their failures were made since.
-        let idle = kept.iter().filter(|r| r.class == Class::Idle && (r.started >= first || r.failed > 0));
-        let again = self.named_again(idle).await?;
+        let counted: Vec<&Run> = kept.iter().filter(|r| r.started >= first || r.failed > 0).collect();
+        let again = self.named_again(counted).await?;
         let checks = runs::check_days(&self.inner.db, days.first().copied().unwrap_or(now)).await?;
-        Ok(runs::stats(&kept, &again, &checks, &days, &nights, now))
+        Ok(runs::stats(&kept, |r| self.of_backlog(r), &again, &checks, &days, &nights, now))
     }
 
     /// The jobs running now, as runs that end now: what each has counted

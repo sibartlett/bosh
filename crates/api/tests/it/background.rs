@@ -122,6 +122,35 @@ impl Server {
         json(added).await["id"].as_str().unwrap().to_owned()
     }
 
+    /// A movies library of `files`, scanned and read as videos.
+    async fn movies(&self, files: &[&str]) -> String {
+        for file in files {
+            std::fs::write(self.media.path().join("Movies").join(file), file).unwrap();
+        }
+        let movies = self.library("Movies", "movies").await;
+        let location: Uuid = sqlx::query_scalar("SELECT id FROM locations").fetch_one(self.db.read()).await.unwrap();
+        scan::Scanner::new(self.context.clone(), self.catalog.clone(), self.connections.clone())
+            .scan(location, || false)
+            .await
+            .unwrap();
+        let mut video = transcoder_api::MediaStream {
+            kind: transcoder_api::StreamKind::Video,
+            codec: "h264".into(),
+            ..Default::default()
+        };
+        (video.width, video.height) = (Some(1920), Some(800));
+        let info = transcoder_api::MediaInfo { duration_ms: Some(600_000), streams: vec![video], ..Default::default() };
+        for file in self.catalog.files_to_probe(location, 1, None, 10).await.unwrap() {
+            let probed = catalog::Probed {
+                probe: serde_json::to_string(&info).unwrap(),
+                version: 1,
+                media: playback::probe::summary(&info),
+            };
+            assert!(self.catalog.probed(&file, &probed).await.unwrap());
+        }
+        movies
+    }
+
     async fn background(&self) -> Value {
         let read = self.send(Method::GET, "/api/v1/libraries/background", None).await;
         assert_eq!(read.status(), StatusCode::OK);
@@ -257,28 +286,7 @@ async fn members_and_servers_without_previews_are_refused() {
 #[tokio::test]
 async fn a_copys_seek_previews_say_where_they_are() {
     let s = server(Some(OWNER), true).await;
-    std::fs::write(s.media.path().join("Movies").join("Heat (1995).mkv"), b"heat").unwrap();
-    let movies = s.library("Movies", "movies").await;
-    let location: Uuid = sqlx::query_scalar("SELECT id FROM locations").fetch_one(s.db.read()).await.unwrap();
-    scan::Scanner::new(s.context.clone(), s.catalog.clone(), s.connections.clone())
-        .scan(location, || false)
-        .await
-        .unwrap();
-    let mut video = transcoder_api::MediaStream {
-        kind: transcoder_api::StreamKind::Video,
-        codec: "h264".into(),
-        ..Default::default()
-    };
-    (video.width, video.height) = (Some(1920), Some(800));
-    let info = transcoder_api::MediaInfo { duration_ms: Some(600_000), streams: vec![video], ..Default::default() };
-    for file in s.catalog.files_to_probe(location, 1, None, 10).await.unwrap() {
-        let probed = catalog::Probed {
-            probe: serde_json::to_string(&info).unwrap(),
-            version: 1,
-            media: playback::probe::summary(&info),
-        };
-        assert!(s.catalog.probed(&file, &probed).await.unwrap());
-    }
+    let movies = s.movies(&["Heat (1995).mkv"]).await;
     let (work, copy, file): (Uuid, Uuid, Uuid) =
         sqlx::query_as("SELECT c.work_id, c.id, p.file_id FROM copies c JOIN copy_parts p ON p.copy_id = c.id")
             .fetch_one(s.db.read())
@@ -302,6 +310,29 @@ async fn a_copys_seek_previews_say_where_they_are() {
     assert_eq!(s.send(Method::GET, &nowhere, None).await.status(), StatusCode::NOT_FOUND);
     let member = server(Some(MEMBER), true).await;
     assert_eq!(member.send(Method::GET, &uri, None).await.status(), StatusCode::FORBIDDEN);
+}
+
+/// A copy in several files has no picture on the seek bar, whatever was made
+/// for its files or its library's switch says: its row says so.
+#[tokio::test]
+async fn a_copy_in_several_files_says_it_gets_no_seek_previews() {
+    let s = server(Some(OWNER), true).await;
+    let movies = s.movies(&["Ronin (1998) - cd1.mkv", "Ronin (1998) - cd2.mkv"]).await;
+    let copies: Vec<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT id, work_id FROM copies").fetch_all(s.db.read()).await.unwrap();
+    let [(copy, work)] = copies[..] else { panic!("{copies:?}") };
+    let uri = format!("/api/v1/works/{work}/previews");
+    let none = |read: &Value| {
+        assert_eq!(read["items"].as_array().unwrap().len(), 1, "{read}");
+        let item = &read["items"][0];
+        assert_eq!(item["copy"], copy.to_string());
+        assert_eq!((&item["state"], &item["several_files"]), (&json!("none"), &json!(true)), "{read}");
+    };
+    none(&json(s.send(Method::GET, &uri, None).await).await);
+    let off = json!({ "background": { "previews": false } });
+    let changed = s.send(Method::PATCH, &format!("/api/v1/libraries/{movies}"), Some(off)).await;
+    assert_eq!(changed.status(), StatusCode::OK);
+    none(&json(s.send(Method::GET, &uri, None).await).await);
 }
 
 #[tokio::test]

@@ -53,6 +53,10 @@ pub(crate) struct ProblemInfo {
     /// Whether it's being tried again now: it stays listed until the probe
     /// has read it, or failed again.
     retrying: bool,
+    /// It would be tried again now, but the server has no transcoder to
+    /// read it: it's tried once one is available.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    needs_transcoder: bool,
 }
 
 /// A page of the files with problems, by library and path.
@@ -138,6 +142,7 @@ pub(crate) async fn list(
                     tries: file.tries,
                     retry_at: file.retry_at.map(rfc3339),
                     retrying: file.retrying,
+                    needs_transcoder: file.waits_for_prober,
                 })
                 .collect(),
         })

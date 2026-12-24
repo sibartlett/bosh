@@ -1,6 +1,6 @@
 // Settings → Libraries for administrators: its tabs, Needs a match, Files
 // with problems, a library's scan on its card, and its folders' rows.
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
@@ -311,6 +311,32 @@ test("a work to be looked up again says so, not when it last was", async () => {
   const item = await screen.findByRole("listitem", { name: /Beast/ });
   expect(item.textContent).toContain("To be looked up again.");
   expect(item.textContent).not.toContain("1970");
+});
+
+test("a work with no metadata provider to look it up says it waits for one, until there is one", async () => {
+  const stream = events();
+  let waits: string | undefined = "provider";
+  signedIn({
+    "GET /api/v1/libraries/needs-match": () =>
+      waiting([{ ...beast, tried: "1970-01-01T00:00:00Z", waiting_for: waits }]),
+  });
+  start("/settings/libraries/match");
+  const item = await screen.findByRole("listitem", { name: /Beast/ });
+  expect(item.textContent).toContain("Waiting for a metadata provider (Settings → Connections).");
+  expect(item.textContent).not.toContain("To be looked up again");
+  // One is connected: said without a reload.
+  waits = undefined;
+  act(() => stream.send("connection_health", { connection: "c1", health: null }));
+  await waitFor(() => expect(item.textContent).toContain("To be looked up again."));
+  expect(item.textContent).not.toContain("Waiting for a metadata provider");
+});
+
+test("a work looked up before the provider went says when it was", async () => {
+  signedIn({ "GET /api/v1/libraries/needs-match": () => waiting([{ ...beast, waiting_for: "provider" }]) });
+  start("/settings/libraries/match");
+  const item = await screen.findByRole("listitem", { name: /Beast/ });
+  expect(item.textContent).toContain("Looked up ");
+  expect(item.textContent).not.toContain("Waiting for a metadata provider");
 });
 
 test("each way a close call was settled is said", async () => {
@@ -710,6 +736,40 @@ test("a file that fails again says so, and can be tried again", async () => {
   await waitFor(() => expect(screen.queryByText(/Trying it again…/)).toBeNull());
   expect(screen.getByText(/Tried again on the next scan you ask for/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Try Ronin.avi again now" })).toHaveProperty("disabled", false);
+});
+
+test("a file tried again with no transcoder says it's tried once there's one, aloud too", async () => {
+  let retried = false;
+  signedIn({
+    "GET /api/v1/libraries/problems": () => ({
+      status: 200,
+      body: {
+        items: [
+          retried ? { ...unreadable, retry_at: null, needs_transcoder: true } : unreadable,
+          // One whose own time came with no transcoder: not a time gone by, with no reason.
+          { ...unreadable, id: "p3", path: "/media/Movies/Casino.mkv", needs_transcoder: true },
+        ],
+        total: 2,
+      },
+    }),
+    "POST /api/v1/libraries/problems/p1/retry": () => {
+      retried = true;
+      return { status: 202 };
+    },
+  });
+  start("/settings/libraries/problems");
+  const row = (await screen.findByText("/media/Movies/Heat (1995)/Heat.mkv")).closest("li") as HTMLElement;
+  expect(within(row).getByText(/Tried again by itself/)).toBeTruthy();
+  const other = screen.getByText("/media/Movies/Casino.mkv").closest("li") as HTMLElement;
+  expect(within(other).getByText("Movies · Tried again once a transcoder is available")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Try Heat.mkv again now" }));
+  expect(await within(row).findByText("Movies · Tried again once a transcoder is available")).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getAllByRole("status").map((s) => s.textContent)).toContain(
+      "Tried again once a transcoder is available",
+    ),
+  );
+  expect(screen.queryByText("Trying it again. It leaves the list once it reads.")).toBeNull();
 });
 
 test("a file tried again stays trying when the list can't be read again", async () => {

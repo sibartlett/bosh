@@ -274,6 +274,25 @@ says.
   The owner can still add it.
 - **How this request was seen**: Settings shows the browser's own address
   as the server believes it, and the proxy it came through.
+- **Removing one** in use asks first, and the question warns when everyone
+  who comes through it would then count as at home (`home_if_removed`).
+  That's so for a proxy that sends no forwarded header at all, whose own
+  address counts as home: off the list, its clients look like a device at
+  that address. One that sends any forwarded header, with an address in it
+  or not, is noticed instead, and its clients count as away.
+  - An entry sends none when requests came without one, and none has come
+    with one since, nor in the last day: a browser on the proxy's own
+    computer sends none either. Checks of the server's health don't count,
+    as the server's own computer makes them ([ops.md](ops.md#health)), and
+    a proxy trusted after Bosh noticed it is known to have sent some. A
+    network's proxies are taken together, so one that sends a header keeps
+    the warning away for all of them.
+  - The addresses are those such requests came from, the latest 8 of a
+    network, and one that counts as home is enough. Tailscale's count as
+    away, unless the proxy connects straight from the home network
+    ([From home](#from-home)).
+  - An address that another entry names too doesn't count: a proxy there
+    stays trusted.
 
 One helper reads who each request is from, for every route of both APIs:
 

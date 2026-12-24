@@ -554,6 +554,12 @@ function CloseCallRow(props: { item: CloseCall; settled?: Settled; onSettled: (s
   );
 }
 
+/** What a work waiting says of its look-up: when it was, or what the next one waits for. */
+function waitingLine(item: Waiting) {
+  if (new Date(item.tried).getTime() > 0) return "attention.itemLine";
+  return item.waiting_for === "provider" ? "attention.itemLineProvider" : "attention.itemLineAgain";
+}
+
 function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNode, words: string) => void }) {
   const { t } = useTranslation("settings");
   const { item, done } = props;
@@ -646,7 +652,7 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
           ))}
         </p>
         <p className="text-sm text-ink-soft">
-          {t(new Date(item.tried).getTime() > 0 ? "attention.itemLine" : "attention.itemLineAgain", {
+          {t(waitingLine(item), {
             library: item.library.name,
             files: t("libraries.files", { count: item.files, shown: count(item.files) }),
             when: when(item.tried),
@@ -931,14 +937,18 @@ function ProblemRow({ file, updatedAt, onTried }: { file: ProblemFile; updatedAt
     onSuccess: async () => {
       setAskedAt(Date.now());
       onTried();
-      say(t("attention.problem.tryingSaid"));
       await client.invalidateQueries({ queryKey: problemsQuery.queryKey });
+      const listed = pagesItems<ProblemFile>(client.getQueryData(problemsQuery.queryKey), (f) => f.id);
+      const now = listed.find((f) => f.id === file.id);
+      say(t(now?.needs_transcoder ? "attention.problem.needsTranscoder" : "attention.problem.tryingSaid"));
     },
   });
   const trying = file.retrying || retry.isPending || (askedAt !== null && updatedAt < askedAt);
-  const later = file.retry_at
-    ? t("attention.problem.retryAt", { when: when(file.retry_at) })
-    : t("attention.problem.nextScan");
+  const later = file.needs_transcoder
+    ? t("attention.problem.needsTranscoder")
+    : file.retry_at
+      ? t("attention.problem.retryAt", { when: when(file.retry_at) })
+      : t("attention.problem.nextScan");
   return (
     <li className="flex flex-wrap items-start gap-3 rounded-md border border-line bg-raised p-3">
       <Icon name="alert" className="mt-0.5 size-5 text-danger" />

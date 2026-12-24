@@ -94,8 +94,10 @@ pub enum CastError {
     NotFound,
     #[error("the device doesn't play it")]
     NotCastable,
+    /// `device`, its name as the cast menu lists it: whoever may cast to it
+    /// sees it there.
     #[error("the device wants a PIN: pair with it first")]
-    PairingNeeded,
+    PairingNeeded { device: String },
     #[error("the server listens on no address the device can reach")]
     Unreachable,
     /// Why, as a key of the server's catalogs ("casting.failed.…").
@@ -115,6 +117,12 @@ pub enum CastError {
     Invalid(&'static str),
     #[error(transparent)]
     Store(#[from] StoreError),
+}
+
+impl CastError {
+    pub(crate) fn pairing_needed(device: &Found) -> Self {
+        Self::PairingNeeded { device: targets::cut(device.name.clone()) }
+    }
 }
 
 /// Who casts: a profile of an account the caller let cast.
