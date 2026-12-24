@@ -4,7 +4,10 @@
 //! ones dropped rather than refused: a device naming a format Bosh doesn't
 //! know still plays what it does.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
+
+use transcoder_api::SegmentFormat;
 
 /// Entries per list at most.
 pub const LIST_AT_MOST: usize = 64;
@@ -119,6 +122,10 @@ pub struct Hls {
     /// AC-3, only in a codec named; AAC, the last resort, always. Empty:
     /// any it plays.
     pub audio: Vec<String>,
+    /// The same of its fMP4 streams alone, where it says and they take
+    /// fewer (browsers play MP3 in MPEG-TS, and not in fMP4). Empty: as
+    /// `audio`.
+    pub fmp4_audio: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,11 +172,13 @@ impl DeviceProfile {
             if hls.segments.is_empty() {
                 hls.segments.push(Segments::Ts);
             }
-            let said = !hls.audio.is_empty();
-            hls.audio = known(std::mem::take(&mut hls.audio), AUDIO_CODECS);
-            // Only names the server doesn't know: AAC, not any it plays.
-            if said && hls.audio.is_empty() {
-                hls.audio.push("aac".into());
+            for audio in [&mut hls.audio, &mut hls.fmp4_audio] {
+                let said = !audio.is_empty();
+                *audio = known(std::mem::take(audio), AUDIO_CODECS);
+                // Only names the server doesn't know: AAC, not any it plays.
+                if said && audio.is_empty() {
+                    audio.push("aac".into());
+                }
             }
         }
         self.screen = self.screen.filter(|s| s.width > 0 && s.height > 0);
@@ -205,6 +214,18 @@ impl DeviceProfile {
     pub fn streams_audio(&self, codec: &str) -> bool {
         codec == "aac"
             || self.hls.as_ref().is_none_or(|hls| hls.audio.is_empty() || hls.audio.iter().any(|c| c == codec))
+    }
+
+    /// The profile for a stream in `segments`: its streams' sound is what
+    /// they take in those ([`Hls::fmp4_audio`]).
+    pub(crate) fn streaming(&self, segments: SegmentFormat) -> Cow<'_, Self> {
+        match &self.hls {
+            Some(hls) if segments == SegmentFormat::Fmp4 && !hls.fmp4_audio.is_empty() => {
+                let hls = Hls { audio: hls.fmp4_audio.clone(), ..hls.clone() };
+                Cow::Owned(Self { hls: Some(hls), ..self.clone() })
+            }
+            _ => Cow::Borrowed(self),
+        }
     }
 
     pub fn shows(&self, hdr: Hdr) -> bool {
@@ -269,6 +290,7 @@ mod tests {
                 variants: false,
                 subtitles: false,
                 audio: vec!["AC3".into(), "betamax".into()],
+                fmp4_audio: vec!["betamax".into()],
             }),
             audio_channels: 0,
             ..DeviceProfile::default()
@@ -282,6 +304,7 @@ mod tests {
         let hls = profile.hls.unwrap();
         assert_eq!(hls.segments, [Segments::Ts], "HLS without a format is MPEG-TS");
         assert_eq!(hls.audio, ["ac3"]);
+        assert_eq!(hls.fmp4_audio, ["aac"], "none it knows: the last resort, not any");
         assert_eq!(profile.audio_channels, 1);
     }
 

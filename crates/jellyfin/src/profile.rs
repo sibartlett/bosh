@@ -267,7 +267,7 @@ pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<De
         if audio.is_empty() && !named.is_empty() {
             audio.push("aac".into());
         }
-        out.hls = Some(Hls { segments: vec![segments], variants: false, subtitles: false, audio });
+        out.hls = Some(Hls { segments: vec![segments], variants: false, subtitles: false, audio, ..Hls::default() });
         if let Some(n) = text(field(p, "MaxAudioChannels")).and_then(|n| n.trim().parse::<u32>().ok()) {
             out.audio_channels = out.audio_channels.min(n.max(1));
         }

@@ -248,6 +248,9 @@ pub(crate) struct HlsBody {
     /// choice first; empty, every one it decodes. AAC is always taken.
     audio: Vec<String>,
 }
+    /// The same of its fMP4 streams alone, where they take fewer; empty,
+    /// as `audio`.
+    fmp4_audio: Vec<String>,
 
 #[derive(Serialize, Deserialize, ToSchema, Default)]
 pub(crate) struct ScreenBody {
@@ -306,6 +309,7 @@ impl ProfileBody {
                 subtitles: false,
                 audio: h.audio,
             }),
+                fmp4_audio: h.fmp4_audio,
             screen: self.screen.map(|s| Screen { width: s.width, height: s.height }),
             part_lists: self.part_lists,
         }

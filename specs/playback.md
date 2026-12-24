@@ -140,7 +140,8 @@ interface DeviceProfile {
   subtitles: string[];                  // shown by the player itself: "webvtt", "subrip", "ass", "hdmv_pgs_subtitle"
   picture_subtitles_beside: boolean;    // shows picture subtitles fetched beside an HLS stream
   audio_track_switching: boolean;       // switches a file's audio tracks itself
-  hls: { segments: ("ts" | "fmp4")[]; variants: boolean; audio?: string[] } | null; // null: plays no HLS; audio: the codecs its streams take, copied or converted, first choice first; empty: every one it decodes
+  hls: { segments: ("ts" | "fmp4")[]; variants: boolean; audio?: string[]; fmp4_audio?: string[] } | null; // null: plays no HLS; audio: the codecs its streams take, copied or converted, first choice first; empty: every one it decodes;
+                                        // fmp4_audio: those its fMP4 streams take, where fewer; empty: as audio
   seamless_switch: boolean;             // moves to a new stream on the old one's last picture
   part_lists: boolean;                  // plays a list of files one after the other, as one (Streams)
   screen?: { width: number; height: number; refresh_rates?: number[] };
@@ -162,7 +163,14 @@ Where profiles come from:
   casting and remote control is planned.
 - A profile is bounded (64 entries per list, known names only; unknown
   names are dropped, not refused) and kept as sent, so the decision can be
-  explained later. `hls.audio` with unknown names alone is taken as AAC.
+  explained later. `hls.audio` with unknown names alone is taken as AAC,
+  and so is `hls.fmp4_audio`.
+- **MP3 in fMP4**: Chrome, Firefox and Safari take MP3 in MPEG-TS, where
+  H.264 is copied, but not in fMP4, where HEVC, VP9 and AV1 are. The web
+  client asks by the codec name the stream's playlist gives it
+  (`mp4a.40.34`), and leaves MP3 out of `hls.fmp4_audio` where the answer
+  is no, so it's converted to AAC there and still copied into MPEG-TS. A
+  client that sends no `fmp4_audio` gets it copied into both.
 - **A decoder's size** (`max_width`, `max_height`) holds either way
   round: a video fits when its long side is within the limits' long one
   and its short side within their short one, upright or stored sideways.
@@ -312,9 +320,9 @@ The method is the first of these that works:
   channels, up to 5.1 and no more than the source has; of as many, the
   first the device's streams name (`hls.audio`), else E-AC-3, then AC-3,
   then AAC. E-AC-3 and AC-3 count only for more than two channels, and
-  only where its streams take them (`hls.audio` names them, or names
-  none): where the device passes them through (the receiver mixes them),
-  or decodes them into an output of more than two channels, no more than
+  only where its streams take them (`hls.audio`, or `hls.fmp4_audio` for
+  fMP4, names them, or names none): where the device passes them through
+  (the receiver mixes them), or decodes them into an output of more than two channels, no more than
   it decodes of each. AAC, the last resort, goes at the output's
   channels, no more than it decodes of AAC. So a Roku that plays AAC in
   stereo only gets AC-3 or E-AC-3 5.1 for DTS 5.1 (whichever its streams

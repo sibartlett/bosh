@@ -153,6 +153,7 @@ fn browser() -> DeviceProfile {
             variants: true,
             subtitles: false,
             audio: Vec::new(),
+            ..Hls::default()
         }),
         ..DeviceProfile::default()
     }

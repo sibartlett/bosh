@@ -38364,6 +38364,14 @@
             "description": "The audio codecs its streams take, by FFprobe's names, the first\nchoice first; empty, every one it decodes. AAC is always taken.",
             "default": []
           },
+          "fmp4_audio": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The same of its fMP4 streams alone, where they take fewer; empty,\nas `audio`.",
+            "default": []
+          },
           "segments": {
             "type": "array",
             "items": {

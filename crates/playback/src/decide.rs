@@ -444,6 +444,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     // streams take the codec, else converted. What it takes of the
     // stream's bitrate, the video gives up.
     let audio_in = |segments: SegmentFormat| {
+        let profile = &*profile.streaming(segments);
         audio.map(|a| {
             if audio_plays
                 && !recode_audio
@@ -1115,6 +1116,7 @@ mod tests {
                 variants: true,
                 subtitles: false,
                 audio: Vec::new(),
+                ..Hls::default()
             }),
             ..DeviceProfile::default()
         }
@@ -1888,6 +1890,7 @@ mod tests {
                 variants: true,
                 subtitles: false,
                 audio: ["eac3", "ac3", "mp3", "flac", "aac"].map(str::to_owned).to_vec(),
+                ..Hls::default()
             }),
             ..DeviceProfile::default()
         }
@@ -1920,6 +1923,32 @@ mod tests {
         assert_eq!(surround_made(&safari, 2), (AudioCodec::Aac, Some(2)));
         safari.audio_channels = 2;
         assert_eq!(surround_made(&safari, 6), (AudioCodec::Aac, Some(2)));
+    }
+
+    #[test]
+    fn sound_a_browser_takes_in_mpeg_ts_alone_is_converted_in_fmp4() {
+        // As web/src/profile.ts says of Chrome: MP3 in its streams, and not
+        // in fMP4's.
+        let mut chrome = browser();
+        chrome.video.push(VideoDecoder { codec: "hevc".into(), ..VideoDecoder::default() });
+        let sent = |profile: &DeviceProfile, codec: &str, sound: &str| {
+            let d = decided(&media(vec![video(codec, 1920, 1080), audio(1, sound, 2, "eng")]), "mkv", profile).unwrap();
+            let stream = d.stream.unwrap();
+            (d.method, stream.segments, stream.audio.unwrap().mode)
+        };
+        let copied = |segments| (Method::Remux, segments, AudioMode::Copy);
+        // One that says nothing of fMP4 (an older client, a Jellyfin app)
+        // gets it copied, as one that says it takes it there.
+        chrome.hls.as_mut().unwrap().segments = vec![Segments::Ts, Segments::Fmp4];
+        chrome.hls.as_mut().unwrap().audio = ["mp3", "opus", "aac"].map(str::to_owned).to_vec();
+        assert_eq!(sent(&chrome, "hevc", "mp3"), copied(SegmentFormat::Fmp4));
+        chrome.hls.as_mut().unwrap().fmp4_audio = ["mp3", "opus", "aac"].map(str::to_owned).to_vec();
+        assert_eq!(sent(&chrome, "hevc", "mp3"), copied(SegmentFormat::Fmp4));
+        chrome.hls.as_mut().unwrap().fmp4_audio.remove(0);
+        assert_eq!(sent(&chrome, "hevc", "mp3"), (Method::Audio, SegmentFormat::Fmp4, AudioMode::Transcode));
+        // Copied still in MPEG-TS, and what fMP4 takes in it.
+        assert_eq!(sent(&chrome, "h264", "mp3"), copied(SegmentFormat::Ts));
+        assert_eq!(sent(&chrome, "hevc", "opus"), copied(SegmentFormat::Fmp4));
     }
 
     #[test]

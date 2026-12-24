@@ -4671,13 +4671,15 @@ fn plan_parts(
             let converted: Vec<AudioRequest> = parts
                 .iter()
                 .filter_map(|(media, decision)| {
-                    let request = decision.stream.as_ref()?.audio.as_ref()?;
+                    let stream = decision.stream.as_ref()?;
+                    let request = stream.audio.as_ref()?;
                     match request.mode {
                         AudioMode::Transcode => Some(request.clone()),
                         AudioMode::Copy => {
                             let index = request.stream_index.or(decision.audio)?;
                             let source = (*media)?.streams.iter().find(|s| s.index == index)?;
-                            Some(crate::decide::convert_audio(source, input.profile, input.no_copy.audio))
+                            let profile = input.profile.streaming(stream.segments);
+                            Some(crate::decide::convert_audio(source, &profile, input.no_copy.audio))
                         }
                     }
                 })
