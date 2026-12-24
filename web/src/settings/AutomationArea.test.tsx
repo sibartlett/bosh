@@ -268,3 +268,17 @@ test("left as a second Test asks, it goes at once, and stays gone once that answ
   await waitFor(() => expect(localStorage.getItem("bosh-tested")).toBeNull());
   expect(kept.size).toBe(0);
 });
+
+test("what isn't whole in what's remembered is let be", async () => {
+  const by = me.profile.id;
+  localStorage.setItem(
+    "bosh-tested",
+    JSON.stringify([null, "c1", { by, id: "c1" }, { by, id: { c1: "1" }, updated: 1 }, { by, id: "c0", updated: 1 }]),
+  );
+  const { done, kept, save } = household();
+  save("c1", "Radarr", {});
+  start("/settings/automation");
+  await waitFor(() => expect(localStorage.getItem("bosh-tested")).toBeNull());
+  expect(done).toEqual(["Sam: DELETE /api/v1/connections/c0"]);
+  expect(kept.size).toBe(1);
+});

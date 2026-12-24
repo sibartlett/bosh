@@ -17,10 +17,17 @@ type Left = Tested & { by: string };
 
 const KEY = "bosh-tested";
 
+/** Whole, as `remember` wrote it: any other isn't one to remove. */
+function isLeft(kept: unknown): kept is Left {
+  if (typeof kept !== "object" || kept === null) return false;
+  const { by, id, updated } = kept as Partial<Record<keyof Left, unknown>>;
+  return typeof by === "string" && typeof id === "string" && Number.isSafeInteger(updated);
+}
+
 function readLeft(): Left[] {
   try {
     const kept: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(kept) ? (kept as Left[]) : [];
+    return Array.isArray(kept) ? kept.filter(isLeft) : [];
   } catch {
     return [];
   }
