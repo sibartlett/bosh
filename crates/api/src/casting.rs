@@ -3,8 +3,8 @@
 //! cast, AirPlay pairing, the casts playing and their commands, and an
 //! AirPlay cast's subtitled playlists.
 //!
-//! Who may cast: until accounts can be marked home, the profiles of the
-//! owner's account (casting.md#who-may-cast). Any other account sees no
+//! Who may cast: the profiles of the household's accounts, the owner's and
+//! those marked home (casting.md#who-may-cast). Any other account sees no
 //! devices and casts to none.
 
 use axum::Json;
@@ -129,7 +129,7 @@ pub(crate) struct PairingBody {
     pin: String,
 }
 
-/// The casting service, and who casts: a profile of the owner's account.
+/// The casting service, and who casts: a profile of a home account.
 async fn caster(state: &AppState, headers: &HeaderMap) -> Result<(Casting, Viewer), Box<Response>> {
     let Some(viewer) = state.auth.viewer(headers).await else {
         return Err(Box::new(ApiError::unauthorized().into_response()));
@@ -137,7 +137,7 @@ async fn caster(state: &AppState, headers: &HeaderMap) -> Result<(Casting, Viewe
     let Some(casting) = state.casting.get().cloned() else {
         return Err(Box::new(unavailable()));
     };
-    match state.accounts.is_owners(viewer.account).await {
+    match state.accounts.is_home(viewer.account).await {
         Ok(true) => Ok((casting, viewer)),
         Ok(false) => Err(Box::new(ApiError::new(ErrorCode::Forbidden, "casting.forHousehold").into_response())),
         Err(err) => {
@@ -433,8 +433,8 @@ pub(crate) struct ChannelCastStarted {
     channel: crate::live_watch::LiveChannelBrief,
 }
 
-/// Who casts a channel: a profile of the owner's account that watches
-/// Live TV, by its name.
+/// Who casts a channel: a home account's profile that watches Live TV, by
+/// its name.
 async fn channel_caster(
     state: &AppState,
     headers: &HeaderMap,

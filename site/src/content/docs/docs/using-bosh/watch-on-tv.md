@@ -12,9 +12,10 @@ Bosh in the [TV browser](#use-your-phone-as-a-remote) or [cast a movie](#cast-a-
 
 ## Cast a movie
 
-For now, only profiles on the server owner’s account can cast to Google
-Cast and AirPlay devices. If your TV is missing, ask the owner to check that
-casting is on in **Settings → Network** and that the server can reach it.
+Profiles on the server owner’s account can cast to Google Cast and
+AirPlay devices, and so can those on accounts with **Lives here** on in
+**Settings → Users**. If your TV is missing, ask an administrator to check
+that, that casting is on in **Settings → Network** and that the server can reach the TV.
 
 1. Open **Casting and remote control** in the top bar.
 2. Under **Play and Resume go to**, select your TV. If you’re already

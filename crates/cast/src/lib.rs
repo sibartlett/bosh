@@ -9,8 +9,8 @@
 //! Brought over from Pley's `cast`, `airplay`, `nearby` and mDNS modules
 //! (commit 63a0e7d90): each file says what it came from.
 //!
-//! Who may cast is the caller's to decide: until accounts can be marked
-//! home, the API lets only the owner's account's profiles cast and see
+//! Who may cast is the caller's to decide: the API lets the profiles of the
+//! household's accounts, the owner's and those marked home, cast and see
 //! devices (casting.md#who-may-cast).
 
 pub mod airplay;
@@ -351,10 +351,10 @@ pub(crate) struct State {
     turned_off: u64,
     /// The household's accounts, as last read: their profiles reach the
     /// devices.
-    owners: HashSet<Uuid>,
-    /// Changes of owner noted ([`Casting::follow_owners`]): a read of the
+    home: HashSet<Uuid>,
+    /// Changes of the household noted ([`Casting::follow_home`]): a read of the
     /// accounts begun before the last is from before it, and isn't kept.
-    owners_read: u64,
+    home_read: u64,
     /// The devices listed as the menu's targets, by key, as listed.
     registered: HashMap<String, (Found, targets::Registration)>,
     /// The cast starting on each device, by key, with its cast's number.
@@ -416,10 +416,10 @@ impl Casting {
     pub async fn load(&self) -> Result<(), CastError> {
         let casting = store::casting(&self.inner.db).await?;
         let added = store::added(&self.inner.db).await?;
-        let owners = store::owners(&self.inner.db).await?;
+        let home = store::home_accounts(&self.inner.db).await?;
         let mut state = self.state();
         state.casting = Some(casting);
-        state.owners = owners.into_iter().collect();
+        state.home = home.into_iter().collect();
         for device in added {
             state.added.insert(device.found.key(), device.id);
             state.kept.add(device.found);
@@ -476,13 +476,14 @@ impl Casting {
         });
     }
 
-    /// Reads the household's accounts again each time `changes` says the
-    /// owner changed (the accounts' `owner_changes`), so a change of owner
-    /// changes who reaches the devices at once, not at the next sync
+    /// Reads the household's accounts again each time `changes` says they
+    /// may have changed (the accounts' `home_changes`), so an account marked
+    /// home, or no longer, reaches the devices or not at once, not at the
+    /// next sync
     /// ([`TARGETS_SYNCED_EVERY`]). A change already marked on `changes` is
     /// read at once: subscribe before [`Casting::load`] so none between
     /// is missed.
-    pub fn follow_owners(&self, mut changes: tokio::sync::watch::Receiver<()>) {
+    pub fn follow_home(&self, mut changes: tokio::sync::watch::Receiver<()>) {
         let inner = Arc::downgrade(&self.inner);
         tokio::spawn(async move {
             loop {
@@ -491,7 +492,7 @@ impl Casting {
                 }
                 changes.mark_unchanged();
                 let Some(inner) = inner.upgrade() else { return };
-                Casting { inner }.owners_changed().await;
+                Casting { inner }.home_changed().await;
             }
         });
     }
@@ -499,14 +500,14 @@ impl Casting {
     /// Reads the household's accounts again, and tells remotes of each
     /// device listed if they changed: who reaches it did. Left as they
     /// were when they can't be read, until the next sync reads them.
-    async fn owners_changed(&self) {
+    async fn home_changed(&self) {
         let read_at = {
             let mut state = self.state();
-            state.owners_read = state.owners_read.wrapping_add(1);
-            state.owners_read
+            state.home_read = state.home_read.wrapping_add(1);
+            state.home_read
         };
-        match store::owners(&self.inner.db).await {
-            Ok(owners) => menu::set_owners(&mut self.state(), read_at, owners),
+        match store::home_accounts(&self.inner.db).await {
+            Ok(home) => menu::set_home(&mut self.state(), read_at, home),
             Err(err) => tracing::warn!("the household's accounts can't be read again: {err}"),
         }
     }

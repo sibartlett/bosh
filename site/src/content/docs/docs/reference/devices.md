@@ -30,8 +30,8 @@ Use the same browser or installed app that downloaded it.
 
 - **TV browser** — Open the server address on the TV. Use **TV mode**
   for remote control navigation, or [control that browser from your phone](/docs/using-bosh/watch-on-tv/#use-your-phone-as-a-remote).
-- **Google Cast and AirPlay** — Only profiles on the server owner’s
-  account can cast. Choose the receiver in **Casting and
+- **Google Cast and AirPlay** — Profiles on the server owner’s account
+  and on accounts marked **Lives here** can cast. Choose the receiver in **Casting and
   remote control**. The server needs direct access to the receiver.
   [Check the casting requirements](/docs/using-bosh/watch-on-tv/#cast-a-movie)
   if the TV doesn’t appear.

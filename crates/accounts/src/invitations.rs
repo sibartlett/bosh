@@ -533,6 +533,9 @@ impl Accounts {
         };
         let token = self.insert_session_as(&mut tx, account, profile, device, start.of_a_new_account()).await?;
         tx.commit().await?;
+        if waiting.home {
+            self.home_changed();
+        }
         tracing::info!(account = %account, invitation = %waiting.id, "an invitation made an account");
         // Read back: an account with a password sets two-step sign-in up
         // first where it's required.

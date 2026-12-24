@@ -87,12 +87,16 @@ pub struct Added {
     pub added: i64,
 }
 
-/// The accounts with the owner's profile: the household, until accounts
-/// can be marked home (casting.md#who-may-cast).
-pub async fn owners(db: &Db) -> Result<Vec<Uuid>, StoreError> {
-    let rows = sqlx::query!(r#"SELECT DISTINCT account_id AS "account: Uuid" FROM profiles WHERE role = 1"#)
-        .fetch_all(db.read())
-        .await?;
+/// The household's accounts: those marked home, and the owner's, which
+/// always is (casting.md#who-may-cast). None that's disabled.
+pub async fn home_accounts(db: &Db) -> Result<Vec<Uuid>, StoreError> {
+    let rows = sqlx::query!(
+        r#"SELECT id AS "account: Uuid" FROM accounts a
+           WHERE disabled = 0
+             AND (home = 1 OR EXISTS (SELECT 1 FROM profiles p WHERE p.account_id = a.id AND p.role = 1))"#
+    )
+    .fetch_all(db.read())
+    .await?;
     Ok(rows.into_iter().map(|r| r.account).collect())
 }
 
@@ -105,11 +109,12 @@ pub async fn profile_name(db: &Db, profile: Uuid) -> Result<(String, bool), Stor
     Ok((name, matches!(role, 1 | 2)))
 }
 
-/// The profiles of the household's accounts.
+/// The profiles of the household's accounts ([`home_accounts`]).
 pub async fn household(db: &Db) -> Result<Vec<Uuid>, StoreError> {
     let rows = sqlx::query!(
-        r#"SELECT id AS "id: Uuid" FROM profiles
-           WHERE account_id IN (SELECT account_id FROM profiles WHERE role = 1)"#
+        r#"SELECT p.id AS "id: Uuid" FROM profiles p JOIN accounts a ON a.id = p.account_id
+           WHERE a.disabled = 0
+             AND (a.home = 1 OR EXISTS (SELECT 1 FROM profiles o WHERE o.account_id = a.id AND o.role = 1))"#
     )
     .fetch_all(db.read())
     .await?;

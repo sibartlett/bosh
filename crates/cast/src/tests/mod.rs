@@ -944,10 +944,10 @@ async fn devices_are_the_households_targets_and_go_when_casting_does() {
 }
 
 #[tokio::test]
-async fn a_change_of_owner_changes_who_reaches_the_devices_at_once() {
+async fn a_change_of_home_changes_who_reaches_the_devices_at_once() {
     let s = setup().await;
-    let (owner_changed, changes) = tokio::sync::watch::channel(());
-    s.casting.follow_owners(changes);
+    let (home_changed, changes) = tokio::sync::watch::channel(());
+    s.casting.follow_home(changes);
     let tv = cast_device("127.0.0.1:8009".parse().unwrap(), "Chromecast");
     s.sees(vec![tv.clone()]);
     s.casting.devices().await.unwrap();
@@ -966,7 +966,7 @@ async fn a_change_of_owner_changes_who_reaches_the_devices_at_once() {
             .unwrap();
     }
     tx.commit().await.unwrap();
-    owner_changed.send_replace(());
+    home_changed.send_replace(());
     let id = crate::menu::target_id(&tv.key());
     let changed = tokio::time::timeout(Duration::from_secs(5), told.recv()).await.unwrap().unwrap();
     assert_eq!(changed, targets::Change::Changed(id), "remotes are told");
@@ -976,9 +976,9 @@ async fn a_change_of_owner_changes_who_reaches_the_devices_at_once() {
     // A read begun before a change noted since isn't kept.
     {
         let mut state = s.casting.state();
-        let read_at = state.owners_read.wrapping_sub(1);
-        crate::menu::set_owners(&mut state, read_at, vec![SAM.account]);
-        assert_eq!(state.owners, [FRIEND.account].into_iter().collect());
+        let read_at = state.home_read.wrapping_sub(1);
+        crate::menu::set_home(&mut state, read_at, vec![SAM.account]);
+        assert_eq!(state.home, [FRIEND.account].into_iter().collect());
     }
 
     // A change the sync finds by itself is told too.
@@ -996,6 +996,83 @@ async fn a_change_of_owner_changes_who_reaches_the_devices_at_once() {
     s.casting.sync_targets().await;
     assert_eq!(told.try_recv().unwrap(), targets::Change::Changed(id));
     assert!(listed(&s, SAM, &tv).await.is_some());
+}
+
+/// Accounts marked home cast as the owner's does, within each profile's own
+/// limits; one no longer marked, or disabled, doesn't (#482).
+#[tokio::test]
+async fn an_account_marked_home_casts_within_its_profiles_limits() {
+    let s = setup().await;
+    let (home_changed, changes) = tokio::sync::watch::channel(());
+    s.casting.follow_home(changes);
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    let mut told = s.targets.changes();
+    let id = crate::menu::target_id(&tv.key());
+    let play = targets::Command::Play {
+        work: s.work,
+        start_ms: None,
+        title: None,
+        copy: None,
+        audio: None,
+        subtitles: None,
+        queue_from: None,
+        from: None,
+    };
+    let mark = async |home: i64, disabled: i64| {
+        let mut tx = s.casting.inner.db.write().await.unwrap();
+        sqlx::query("UPDATE accounts SET home = ?2, disabled = ?3 WHERE id = ?1")
+            .bind(FRIEND.account)
+            .bind(home)
+            .bind(disabled)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        home_changed.send_replace(());
+    };
+    assert_eq!(s.targets.send(&who(FRIEND), id, play.clone()).await, Err(targets::TargetError::NotFound));
+
+    mark(1, 0).await;
+    tokio::time::timeout(Duration::from_secs(5), told.recv()).await.unwrap().unwrap();
+    assert!(listed(&s, FRIEND, &tv).await.is_some());
+    assert!(listed(&s, SAM, &tv).await.is_some(), "the owner's account is always home");
+
+    // Limits that hide the movie: it can't be cast.
+    let limits = limits::ProfileLimits::new(s.casting.inner.context.clone(), s.db.clone());
+    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
+    limits.set(FRIEND.profile, kids).await.unwrap();
+    assert!(matches!(
+        s.targets.send(&who(FRIEND), id, play.clone()).await,
+        Err(targets::TargetError::Said(targets::Refusal::NotFound, _))
+    ));
+    limits.set(FRIEND.profile, limits::Limits::default()).await.unwrap();
+    s.targets.send(&who(FRIEND), id, play.clone()).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let playing = s.casting.sessions(FRIEND.account);
+    assert_eq!(playing[0].profile, FRIEND.profile, "it plays as the sender's profile");
+
+    for (home, disabled) in [(0, 0), (1, 1)] {
+        mark(1, 0).await;
+        reached(&s, &tv, true).await;
+        mark(home, disabled).await;
+        reached(&s, &tv, false).await;
+        assert_eq!(s.targets.send(&who(FRIEND), id, play.clone()).await, Err(targets::TargetError::NotFound));
+    }
+}
+
+/// Waits until the friend's account reaches `device`, or no longer does.
+async fn reached(s: &Setup, device: &Found, reaches: bool) {
+    let mut told = s.targets.changes();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while listed(s, FRIEND, device).await.is_some() != reaches {
+            told.recv().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
 }
 
 /// Play from a playlist, sent from a remote: the cast's queue carries on

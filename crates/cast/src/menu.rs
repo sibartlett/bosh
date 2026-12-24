@@ -2,8 +2,8 @@
 //! cast menu lists is a [`targets::Target`] of the shared device menu,
 //! beside the account's own players, and takes its commands.
 //!
-//! - **Who reaches it**: the household's profiles (until accounts can be
-//!   marked home, the owner's account's); anyone else never sees it.
+//! - **Who reaches it**: the profiles of the household's accounts (the
+//!   owner's and those marked home); anyone else never sees it.
 //! - **What it shows**: what plays on it, to a profile that may see the
 //!   work itself; to any other, only that something plays, without the
 //!   work, its title or its place (casting.md#who-may-cast).
@@ -114,7 +114,7 @@ impl Target for CastTarget {
 
     fn reach(&self, who: &Who) -> Reach {
         match self.casting() {
-            Some(casting) if casting.state().owners.contains(&who.account) => Reach::Yes,
+            Some(casting) if casting.state().home.contains(&who.account) => Reach::Yes,
             _ => Reach::Never,
         }
     }
@@ -399,13 +399,13 @@ impl Casting {
     /// none while casting is off or no device can reach the server.
     pub(crate) async fn sync_targets(&self) {
         let Some(targets) = self.inner.targets.get() else { return };
-        let read_at = self.state().owners_read;
-        let owners = crate::store::owners(&self.inner.db).await;
+        let read_at = self.state().home_read;
+        let home = crate::store::home_accounts(&self.inner.db).await;
         let on = self.state().casting == Some(true) && self.inner.listening.reachable();
         let now = self.now();
         let mut state = self.state();
-        if let Ok(owners) = owners {
-            set_owners(&mut state, read_at, owners);
+        if let Ok(home) = home {
+            set_home(&mut state, read_at, home);
         }
         let mut listed: Vec<Found> = if on { state.kept.listed(now) } else { Vec::new() };
         // A device a cast plays or starts on stays, however long since a
@@ -449,20 +449,20 @@ fn same_device(a: &Found, b: &Found) -> bool {
     a.protocol == b.protocol && a.address.ip() == b.address.ip()
 }
 
-/// Keeps the household's accounts as read when `owners_read` was
-/// `read_at`, unless a change of owner was noted since (a read that began
+/// Keeps the household's accounts as read when `home_read` was
+/// `read_at`, unless a change of them was noted since (a read that began
 /// before it may be from before it): then the read that change began
 /// stands. Tells remotes of every device listed when they changed, as who
 /// reaches each did.
-pub(crate) fn set_owners(state: &mut State, read_at: u64, owners: Vec<Uuid>) {
-    if state.owners_read != read_at {
+pub(crate) fn set_home(state: &mut State, read_at: u64, home: Vec<Uuid>) {
+    if state.home_read != read_at {
         return;
     }
-    let owners: HashSet<Uuid> = owners.into_iter().collect();
-    if owners == state.owners {
+    let home: HashSet<Uuid> = home.into_iter().collect();
+    if home == state.home {
         return;
     }
-    state.owners = owners;
+    state.home = home;
     for (_, registration) in state.registered.values() {
         registration.changed();
     }

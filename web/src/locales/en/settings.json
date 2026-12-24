@@ -277,7 +277,7 @@
     "unreachableMore": "Bosh listens only on this computer, behind a reverse proxy, so a TV can't fetch what it plays. Start it listening on the network (<listen/>, or your port) to cast.",
     "bridge": "Bosh runs in Docker without the host's network.",
     "bridgeMore": "Looking for devices doesn't reach past Docker's own network, and a TV can't fetch what it plays from Bosh's address there. Run the container with the host's network (<host/>) to cast.",
-    "whoCasts": "The profiles of the owner's account cast.",
+    "whoCasts": "The profiles of the accounts that live here cast.",
     "added": "Added {{name}}.",
     "forgot": "Forgot {{name}}.",
     "addressEmpty": "Enter the device's IP address.",
