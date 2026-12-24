@@ -7,7 +7,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
-import { Badge, Button, cx, Field, Icon, Notice, Problem, Skeleton, Spinner, useErrorFocus } from "../ui";
+import { fieldError } from "../settings/common";
+import { asError, Badge, Button, cx, Field, Icon, Notice, Problem, Skeleton, Spinner, useErrorFocus } from "../ui";
 import { choicesFor, codeOf, serversQuery, signInEvery, signInQuery, type ServerInfo, type SignInState } from "./data";
 
 /** Plex's sign-in page, once asked for: opened again from here. */
@@ -55,6 +56,7 @@ export function PlexWaiting(props: {
   useEffect(() => {
     if (sign.data?.signed_in && !sign.data.waiting && sign.dataUpdatedAt > since && !done.current) {
       done.current = true;
+      if (sign.data.server) choicesFor(sign.data.server.id);
       onSignedIn(sign.data);
     }
   }, [sign.data, sign.dataUpdatedAt, since, onSignedIn]);
@@ -107,8 +109,6 @@ export function PlexWaiting(props: {
 
 /** Signing in with a server's address and a Plex token, neither kept. */
 export function TokenForm(props: {
-  /** Signed in, though the form may have been left: what's kept of it. */
-  onAnswered?: (state: SignInState) => void;
   /** Signed in, with the form still open: where to go on to. */
   onSignedIn: (state: SignInState) => void;
   cancel: ReactNode;
@@ -125,7 +125,8 @@ export function TokenForm(props: {
     onSuccess: (state) => {
       if (!("signed_in" in state)) return;
       client.setQueryData(signInQuery.queryKey, state);
-      props.onAnswered?.(state);
+      // They choose the server too: its choices start over, though the form was left.
+      if (state.server) choicesFor(state.server.id);
     },
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -224,7 +225,7 @@ export function ServerChoice(props: {
     setMissing(false);
     if (choose.isError) choose.reset();
   };
-  const [form, toError] = useErrorFocus({ error: refused, isPending: choose.isPending, reset: choose.reset });
+  const [form, toError] = useErrorFocus(choose);
   if (servers.isPending) return <Skeleton className="h-40 w-full max-w-[44rem]" />;
   if (servers.error && !servers.data) return <Problem error={servers.error} retry={() => void servers.refetch()} />;
   const shared = servers.data!.filter((s) => !s.owned);
@@ -259,7 +260,7 @@ export function ServerChoice(props: {
     choose.mutate(chosenId, { onSuccess: props.onChosen });
   };
   const code = codeOf(refused);
-  const fields = refused instanceof Failure ? refused.fields : {};
+  const addressRefused = fieldError(refused, "address");
   return (
     <form ref={form} className="flex max-w-[44rem] flex-col gap-5" noValidate onSubmit={submit}>
       {props.account && (
@@ -323,12 +324,10 @@ export function ServerChoice(props: {
           spellCheck={false}
           autoCapitalize="none"
           hint={t("server.addressHint")}
-          error={missing ? t("server.addressMissing", { name: chosen.name }) : fields.address}
+          error={missing ? t("server.addressMissing", { name: chosen.name }) : addressRefused}
         />
       )}
-      {refused != null && code !== "plex_unreachable" && !fields.address && (
-        <Problem error={refused instanceof Error ? refused : new Error(String(refused))} />
-      )}
+      {refused != null && code !== "plex_unreachable" && !addressRefused && <Problem error={asError(refused)} />}
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5 max-wide:flex-col-reverse max-wide:items-stretch">
         {props.cancel}
         <Button type="submit" kind="primary" busy={choose.isPending && t("server.choosing")}>

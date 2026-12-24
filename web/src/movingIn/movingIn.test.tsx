@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
-import { describedAs, focused, held, press, refused, type } from "../forms/testing";
+import { describedAs, focused, goElsewhere, held, press, refused, type } from "../forms/testing";
 import { at, DROPPED, me, serve, settled, start, twoTabs, type Route } from "../testing";
 import { choicesFor, chooseLibrary, forgetChoices } from "./data";
 import { forgetSignInPage } from "./SignIn";
@@ -1213,8 +1213,7 @@ describe("a PIN that's wrong takes focus to its field, read with what's wrong", 
     // Someone who has gone on to something else isn't taken back.
     await press("Check with Plex");
     await it.sent();
-    const elsewhere = screen.getByRole("link", { name: "Skip to content" });
-    act(() => elsewhere.focus());
+    const elsewhere = goElsewhere();
     await it.answer(wrong);
     await settled(client);
     expect(focused()).toBe(elsewhere);

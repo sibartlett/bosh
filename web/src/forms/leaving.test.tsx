@@ -3,7 +3,22 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { closeForms, focused, held, ok, openForms, press, signedIn, type, type Answer } from "./testing";
+import {
+  closeForms,
+  focused,
+  goElsewhere,
+  held,
+  mail,
+  ok,
+  openForms,
+  plexServer,
+  press,
+  sd,
+  signedIn,
+  smtp,
+  type,
+  type Answer,
+} from "./testing";
 import { choicesFor } from "../movingIn/data";
 import { at, settled, start, type Route } from "../testing";
 
@@ -11,28 +26,13 @@ beforeEach(openForms);
 afterEach(closeForms);
 
 const film = { id: "l2", name: "Films", kind: "movies", language: "en", country: "GB", locations: [] };
-const smtp = {
-  id: "mail",
-  integration: "smtp",
-  config: { host: "smtp.example.com", from: "library@example.com", port: 587, encryption: "STARTTLS" },
-  secrets_set: [],
-  health: { state: "online" },
-};
-const sd = { id: "c-sd", integration: "schedulesdirect", name: "Schedules Direct", config: {}, secrets_set: [] };
 const provider = { id: "c-xt", integration: "m3u", name: "Northwind", channels: 12, groups: 2, choosing: false };
 const uk = { id: "g1", name: "UK Sport", channels: 12, chosen: true, suggested: true };
 const tuner = { id: "t1", integration: "hdhomerun", name: "Den tuner", tuner: true, channels: 1, groups: 0 };
 const bbc = { id: "ch1", name: "BBC One", number: "1.1", group: null, guide: null, guide_channel: null, set: [] };
 const ntfy = { service: "ntfy", revision: 1, connected: false, configured: true, paused: false, audience: "off" };
-const plexServer = { id: "m1", name: "DS920", owned: true, reachable: false };
 const plexSignedIn = { signed_in: true, account: "sam@plex" };
 
-const mail = async () => {
-  await type("SMTP server", "smtp.example.com");
-  await type("From address", "library@example.com");
-  await type("Username", "user");
-  await type("Password", "pass");
-};
 const plexToken = async () => {
   await type("Plex server address", "192.168.1.20:32400");
   await type("Plex token", "token");
@@ -357,8 +357,7 @@ test("a mail server another person adds after this one's was refused takes no fo
   await press("Test and save");
   await it.answer({ status: 500, body: { code: "internal", message: "Something went wrong." } });
   await settled(client);
-  const elsewhere = screen.getByRole("link", { name: "Skip to content" });
-  act(() => elsewhere.focus());
+  const elsewhere = goElsewhere();
   items = [smtp];
   await act(() => client.invalidateQueries({ queryKey: ["settings", "connections"] }));
   await screen.findByRole("button", { name: "Test connection" });

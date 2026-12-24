@@ -52,8 +52,6 @@ export function AddProvider() {
   const [limit, setLimit] = useState(1);
   const [tuner, setTuner] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
-  // Added or tested while Bosh still looks for tuners: the address is asked for, and one found since needs none.
-  const [asked, setAsked] = useState(false);
   const [missing, setMissing] = useState<string[]>([]);
   const connections = useQuery(connectionsQuery);
   const found = useQuery({ ...discoverQuery, enabled: kind === "hdhomerun" });
@@ -68,6 +66,8 @@ export function AddProvider() {
     tuners.find((x) => x.device_id === tuner && !added.has(x.device_id)) ??
     (tuner === null ? (tuners.find((x) => !added.has(x.device_id)) ?? null) : null);
   const picked = kind === "hdhomerun" && !manual ? chosenTuner : null;
+  // Added or tested with no tuner to choose: its address is asked for, unless one is found since.
+  const asked = missing.includes("address");
   const set = (name: string, value: string) => {
     setFields({ ...fields, [name]: value });
     setMissing(missing.filter((m) => m !== name));
@@ -91,11 +91,7 @@ export function AddProvider() {
         return need([source]) ? { [source]: v(source) } : null;
       case "hdhomerun":
         if (picked) return { address: picked.address, device_id: picked.device_id };
-        if (need(["address"])) return { address: v("address") };
-        // The field in error is shown, to take focus.
-        if (found.isPending) setAsked(true);
-        else setManual(true);
-        return null;
+        return need(["address"]) ? { address: v("address") } : null;
     }
   };
   const test = useMutation({
@@ -157,7 +153,6 @@ export function AddProvider() {
   const kindChange = (next: Kind) => {
     setFields({});
     setMissing([]);
-    setAsked(false);
     test.reset();
     add.reset();
     navigate(`/settings/live-tv/providers/new/${next}`, { replace: true });
@@ -337,7 +332,7 @@ export function AddProvider() {
                           onChange={() => {
                             setTuner(x.device_id);
                             setManual(false);
-                            setAsked(false);
+                            setMissing([]);
                             test.reset();
                           }}
                           className="mt-1 size-4 accent-primary"
@@ -366,7 +361,7 @@ export function AddProvider() {
                 const { open } = e.currentTarget as HTMLDetailsElement;
                 // Opened by asking: a tuner found is still the one chosen, until an address is typed.
                 if (open && asked) return;
-                setAsked(false);
+                setMissing([]);
                 setManual(open);
               }}
               className="flex flex-col gap-3"

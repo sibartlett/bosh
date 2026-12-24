@@ -208,6 +208,12 @@ function accountServer(
   });
 }
 
+/** What a passkey is made from. */
+const makingOptions = () => ({
+  status: 200,
+  body: { publicKey: { challenge: "AAAA", user: { id: "c2ltb24", name: "simon" } } },
+});
+
 const macBook = {
   id: "pk1",
   name: "MacBook",
@@ -270,10 +276,7 @@ test("Account → Sign-in: adding a passkey takes the password, then the browser
 test("Account → Sign-in: a passkey not named yet as another tab switches profile is said not to be saved", async () => {
   authenticator();
   accountServer({}, [], {
-    "POST /api/v1/account/passkeys/options": () => ({
-      status: 200,
-      body: { publicKey: { challenge: "AAAA", user: { id: "c2ltb24", name: "simon" } } },
-    }),
+    "POST /api/v1/account/passkeys/options": makingOptions,
   });
   start("/account/sign-in");
   const user = userEvent.setup();
@@ -292,10 +295,7 @@ test("Account → Sign-in: no passkey made says so, and Try again asks the brows
   let refused = true;
   const browser = authenticator(() => (refused ? new DOMException("closed", "NotAllowedError") : null));
   const sent = accountServer({}, [], {
-    "POST /api/v1/account/passkeys/options": () => ({
-      status: 200,
-      body: { publicKey: { challenge: "AAAA", user: { id: "c2ltb24", name: "simon" } } },
-    }),
+    "POST /api/v1/account/passkeys/options": makingOptions,
   });
   start("/account/sign-in");
   const user = userEvent.setup();
@@ -430,16 +430,12 @@ describe("a passkey's name that's missing or refused takes focus, read with what
       expect(describedAs()).toMatch(/That can't be used\./);
     }
   }
-  const options_ = () => ({
-    status: 200,
-    body: { publicKey: { challenge: "AAAA", user: { id: "c2ltb24", name: "simon" } } },
-  });
 
   test("adding one", async () => {
     authenticator();
     const it = held();
     accountServer({}, [], {
-      "POST /api/v1/account/passkeys/options": options_,
+      "POST /api/v1/account/passkeys/options": makingOptions,
       "POST /api/v1/account/passkeys": it.route,
     });
     const { client } = start("/account/sign-in");
@@ -464,7 +460,7 @@ describe("a passkey's name that's missing or refused takes focus, read with what
     accountServer(
       {},
       [],
-      { "POST /api/v1/account/passkeys/options": options_, "POST /api/v1/account/passkeys": it.route },
+      { "POST /api/v1/account/passkeys/options": makingOptions, "POST /api/v1/account/passkeys": it.route },
       meWith({ two_step_setup_needed: true }),
     );
     const { client } = start("/");

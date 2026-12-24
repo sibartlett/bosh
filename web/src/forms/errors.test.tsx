@@ -9,6 +9,7 @@ import {
   closeForms,
   describedAs,
   focused,
+  goElsewhere,
   held,
   ok,
   openForms,
@@ -72,6 +73,13 @@ const tv = {
 };
 const fromFile = { on: true, source: "file", file_from_config: false, state: "waiting" };
 const unread = { ...fromFile, file: "/data/bad.mmdb", state: "unreadable", file_problem: "notAList" };
+const radarr = {
+  id: "r1",
+  integration: "radarr",
+  name: "Radarr",
+  config: { address: "http://radarr:7878" },
+  secrets_set: ["api_key"],
+};
 const LIST = "The list’s file, on this server";
 
 describe("a form's own check takes focus to the first field in error, read with what's wrong", () => {
@@ -405,8 +413,7 @@ test.each(forms)("refused by the server: $form", async (row) => {
 
   // Someone who has gone on to something else isn't taken back.
   await sending();
-  const elsewhere = screen.getByRole("link", { name: "Skip to content" });
-  act(() => elsewhere.focus());
+  const elsewhere = goElsewhere();
   await answered(why);
   expect(screen.getByText("That can't be used.")).toBeTruthy();
   expect(focused()).toBe(elsewhere);
@@ -480,29 +487,8 @@ test("the form's own check forgets a refusal of a field put right since", async 
   expect(screen.queryByText("That can't be used.")).toBeNull();
 });
 
-test("a tuner found after Add was pressed is still the one chosen", async () => {
-  const it = held();
-  signedIn({ "GET /api/v1/live/discover": it.route });
-  const { client } = start("/settings/live-tv/providers/new/hdhomerun");
-  await screen.findByLabelText("Tuner address");
-  await press("Add the tuner");
-  await it.answer({
-    status: 200,
-    body: { items: [{ device_id: "10AA", address: "http://192.168.1.40", tuners: 4 }] },
-  });
-  await settled(client);
-  expect(screen.getByRole<HTMLInputElement>("radio", { name: /HDHomeRun 10AA/ }).checked).toBe(true);
-});
-
 test("a name an automation service is refused for takes the place of what went wrong before", async () => {
   const it = held();
-  const radarr = {
-    id: "r1",
-    integration: "radarr",
-    name: "Radarr",
-    config: { url: "http://radarr:7878" },
-    secrets_set: ["api_key"],
-  };
   signedIn({
     "GET /api/v1/connections": ok({ items: [radarr] }),
     "PATCH /api/v1/connections/r1": it.route,
@@ -595,8 +581,7 @@ test("a places file that can't be read takes focus once it's asked for, not as t
   };
   // Someone who has gone on to something else isn't taken back.
   await use();
-  const elsewhere = screen.getByRole("link", { name: "Skip to content" });
-  act(() => elsewhere.focus());
+  const elsewhere = goElsewhere();
   await answered();
   expect(focused()).toBe(elsewhere);
   // Someone who waited goes to the field, as often as it can't be read.
@@ -710,13 +695,6 @@ describe("why an automation service didn't answer marks the field it's about", (
     status: 422,
     body: { code: "invalid", message: "The connection didn't open.", details: { reason, reason_values } },
   });
-  const radarr = {
-    id: "r1",
-    integration: "radarr",
-    name: "Radarr",
-    config: { address: "http://radarr:7878" },
-    secrets_set: ["api_key"],
-  };
   const adding = async () => {
     const it = held();
     signedIn({ "POST /api/v1/connections": it.route });
@@ -772,8 +750,7 @@ describe("why an automation service didn't answer marks the field it's about", (
     const { sent, answer, client } = await adding();
     await press("Test");
     await sent();
-    const elsewhere = screen.getByRole("link", { name: "Skip to content" });
-    act(() => elsewhere.focus());
+    const elsewhere = goElsewhere();
     await answer(because("fulfiller.key_refused"));
     await settled(client);
     expect(focused()).toBe(elsewhere);

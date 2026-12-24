@@ -31,7 +31,17 @@ const settings = {
   time_zone_set: false,
   host_time_zone: "Europe/London",
 };
-const plexServer = { id: "m1", name: "DS920", owned: true, reachable: false };
+/** The Plex server there is to move in. */
+export const plexServer = { id: "m1", name: "DS920", owned: true, reachable: false };
+
+export const smtp = {
+  id: "mail",
+  integration: "smtp",
+  config: { host: "smtp.example.com", from: "library@example.com", port: 587, encryption: "STARTTLS" },
+  secrets_set: [],
+  health: { state: "online" },
+};
+export const sd = { id: "c-sd", integration: "schedulesdirect", name: "Schedules Direct", config: {}, secrets_set: [] };
 
 /** A server with what these forms ask for: what's given wins. */
 export function signedIn(routes: Record<string, Route> = {}) {
@@ -113,6 +123,20 @@ export const type = async (label: string | RegExp, text: string) => {
 };
 export const press = async (name: string | RegExp, form?: HTMLElement) =>
   userEvent.click(await (form ? within(form) : screen).findByRole("button", { name }));
+
+/** The mail server's form, filled in. */
+export const mail = async () => {
+  await type("SMTP server", "smtp.example.com");
+  await type("From address", "library@example.com");
+  await type("Username", "user");
+  await type("Password", "pass");
+};
+/** On to something else, as someone who doesn't wait: what has focus then. */
+export const goElsewhere = () => {
+  const link = screen.getByRole("link", { name: "Skip to content" });
+  act(() => link.focus());
+  return link;
+};
 
 /** Before each test. */
 export function openForms() {

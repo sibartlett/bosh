@@ -12,7 +12,7 @@ import type { Me } from "../api";
 import { AreaHead, asError, useFlash } from "../settings/common";
 import { Button, buttonClass, cx, Icon, Notice, Problem, Skeleton } from "../ui";
 import { Again } from "./Again";
-import { area, choicesFor, moveQuery, runningEvery, signInQuery, underWay, type SignInState } from "./data";
+import { area, moveQuery, runningEvery, signInQuery, underWay, type SignInState } from "./data";
 import { PlanPage } from "./Plan";
 import { ReportDialog } from "./Report";
 import { Done, Progress } from "./Run";
@@ -54,12 +54,10 @@ export function useBack() {
 /** Starts Plex's sign-in from a click, then waits for it on Connect. */
 export function useSignIn(after: After) {
   const navigate = useNavigate();
-  const start = useMutation({ mutationFn: startPlexSignIn });
-  return {
-    ...start,
-    // Not once the page has been left.
-    start: () => start.mutate(undefined, { onSuccess: () => navigate(`${area}/connect`, { state: { after } }) }),
-  };
+  const { mutate, isPending, error } = useMutation({ mutationFn: startPlexSignIn });
+  // Not once the page has been left.
+  const start = () => mutate(undefined, { onSuccess: () => navigate(`${area}/connect`, { state: { after } }) });
+  return { start, isPending, error };
 }
 
 /** A button that signs in with Plex, and what went wrong starting it. */
@@ -95,11 +93,7 @@ function useAfterSignIn() {
     if (after === "resume") return navigate(area, { replace: true, state: { flash: t("signIn.resumed") } });
     if (after === "again") return navigate(`${area}/again`, { replace: true });
     if (after === "keep") return navigate(`${area}/plan/check`, { replace: true, state: { flash: t("signIn.kept") } });
-    if (state.server) {
-      choicesFor(state.server.id);
-      return navigate(`${area}/plan/libraries`, { replace: true });
-    }
-    return navigate(`${area}/server`, { replace: true });
+    return navigate(state.server ? `${area}/plan/libraries` : `${area}/server`, { replace: true });
   };
 }
 
@@ -251,7 +245,6 @@ function TokenPage() {
     <div className="flex flex-col gap-section">
       <AreaHead area="moving-in" title={t("token.title")} back={useBack()} line={t("token.lede")} />
       <TokenForm
-        onAnswered={({ server }) => server && after === "plan" && choicesFor(server.id)}
         onSignedIn={(state) => onward(state, after)}
         cancel={
           <Link className={buttonClass("quiet")} to={area}>

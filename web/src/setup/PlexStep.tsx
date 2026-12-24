@@ -4,11 +4,11 @@
 // choosing the server. Bosh looks through it while setup goes on; what
 // comes over is chosen at the end, in Settings → Moving in. Its foot
 // offers Start fresh instead.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { asError } from "../settings/common";
-import { choicesFor, signInQuery, type SignInState } from "../movingIn/data";
+import { signInQuery, type SignInState } from "../movingIn/data";
 import { PlexWaiting, ServerChoice, startPlexSignIn, TokenForm } from "../movingIn/SignIn";
 import { Lede, Panel, Title } from "../signin/Door";
 import { Button, Icon, Notice, Problem, Skeleton } from "../ui";
@@ -19,7 +19,6 @@ type Mode = "start" | "waiting" | "token" | "server";
 
 export function PlexStep(props: StepProps) {
   const { t } = useTranslation(["setup", "movingIn"]);
-  const client = useQueryClient();
   const sign = useQuery(signInQuery);
   const [mode, setMode] = useState<Mode>("start");
   const signIn = useMutation({
@@ -28,7 +27,6 @@ export function PlexStep(props: StepProps) {
     onSuccess: () => setMode((was) => (was === "token" ? was : "waiting")),
   });
   // An address and a token choose the server as they sign in.
-  const keepChoices = ({ server }: SignInState) => server && choicesFor(server.id);
   const signedIn = (state: SignInState) => setMode(state.server ? "start" : "server");
   const state = sign.data;
   const chosen = state?.signed_in ? state.server : null;
@@ -45,16 +43,7 @@ export function PlexStep(props: StepProps) {
   if (sign.isPending) body = <Skeleton className="mt-8 h-40 w-full" />;
   else if (mode === "waiting") {
     body = (
-      <PlexWaiting
-        className="mt-8"
-        onSignedIn={(state) => {
-          client.setQueryData(signInQuery.queryKey, state);
-          keepChoices(state);
-          signedIn(state);
-        }}
-        onCancel={() => setMode("start")}
-        tokenLink={tokenLink}
-      />
+      <PlexWaiting className="mt-8" onSignedIn={signedIn} onCancel={() => setMode("start")} tokenLink={tokenLink} />
     );
   } else if (chosen && mode !== "server" && mode !== "token") {
     body = (
@@ -93,7 +82,6 @@ export function PlexStep(props: StepProps) {
     body = (
       <div className="mt-8">
         <TokenForm
-          onAnswered={keepChoices}
           onSignedIn={signedIn}
           cancel={
             <Button kind="quiet" onClick={() => setMode("start")}>

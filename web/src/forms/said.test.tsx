@@ -4,7 +4,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test } from "vitest";
 import { act } from "react";
-import { closeForms, held, ok, openForms, press, signedIn, type } from "./testing";
+import { closeForms, held, mail, ok, openForms, press, sd, signedIn, smtp, type } from "./testing";
 import { at, nextFrame, settled, start } from "../testing";
 
 beforeEach(openForms);
@@ -23,15 +23,6 @@ function heard() {
   onTestFinished(() => watch.disconnect());
   return said;
 }
-
-const smtp = {
-  id: "mail",
-  integration: "smtp",
-  config: { host: "smtp.example.com", from: "library@example.com", port: 587, encryption: "STARTTLS" },
-  secrets_set: [],
-  health: { state: "online" },
-};
-const sd = { id: "c-sd", integration: "schedulesdirect", name: "Schedules Direct", config: {}, secrets_set: [] };
 
 test("the mail server replaced is said to be connected, and Back still leads where the person came from", async () => {
   const it = held();
@@ -68,10 +59,7 @@ test("the mail server added is said to be connected, once", async () => {
   });
   const said = heard();
   const { client } = start("/settings/connections/smtp");
-  await type("SMTP server", "smtp.example.com");
-  await type("From address", "library@example.com");
-  await type("Username", "user");
-  await type("Password", "pass");
+  await mail();
   await press("Test and save");
   await it.sent();
   items = [smtp];
