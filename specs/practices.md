@@ -349,6 +349,7 @@ Checked by hand, in two tiers:
   release workflow runs too.
   Validation and development builds reuse mbx per archive target and
   Docker layers per architecture. Only pushes to `main` save them.
+  An image to publish takes the Debian packages of the day, never a kept layer.
   Only a pull request's Docker images are compiled with fewer
   optimizations, to save time.
   Only manual runs on `main` publish to `ghcr.io/<owner>/bosh:main` and

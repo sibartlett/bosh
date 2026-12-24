@@ -56,9 +56,11 @@ This releases 0.1.0. Run the commands from the repository's root.
    bun scripts/pin-images.mjs
    ```
 
-   It says what it moved in the Dockerfile, or that nothing is newer. Merge
-   the change to `main` through a pull request, whose checks build the image
-   for x86-64 and ARM64 and start it.
+   It says what it moved in the Dockerfile, or that nothing is newer. It
+   doesn't find a newer FFmpeg, whose tag names one build: change that tag by
+   hand first if Pley has published another. Merge the change to `main`
+   through a pull request, whose checks build the image for x86-64 and ARM64
+   and start it.
 
 2. **Make the release branch**, or bring what the version needs to the one
    there is with `git cherry-pick`, the change to the Dockerfile's images
@@ -176,7 +178,9 @@ has only betas, 0.1.5 is still the latest and moves `:latest` too, but
 People may have installed it already, so release a fix as the next patch
 rather than reusing the number. Until it's out:
 
-1. Point the image's tags at the version before, for each tag that moved:
+1. Point each of the image's tags that moved at the version it had before.
+   `:latest` and the numbered ones go back to a final version, and `:beta` to
+   the newest version left, which may be a pre-release:
 
    ```sh
    docker buildx imagetools create -t ghcr.io/<owner>/bosh:latest ghcr.io/<owner>/bosh:0.1.0
