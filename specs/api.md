@@ -745,8 +745,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   one `works_changed` names every library they're in,
   `libraries`: matches and refreshes that come within a second of the
   first are told together, and a picture run tells of what it fetched every few seconds
-  as it goes, details and artwork edited are told at once and then, while
-  more are, every 10 seconds at most, so pages showing works ask again once for each, however
+  as it goes, labels, details and artwork edited are told at once and then,
+  while more are, every 10 seconds at most, so pages showing works ask again once for each, however
   many libraries it touched. Each profile is told only of the libraries
   it sees, and gets the event only if it sees one of them, unless works
   in no library changed too (a film credited to someone, a box set's
