@@ -1,16 +1,16 @@
 # Practices
 
 Status: **draft**. Expect changes. In use: the repository, Rust, the
-database, testing, CI and review. Releases and security reports start
-with phase 1d's public release.
+database, testing, CI and review. The release workflow is built, and
+[RELEASING.md](../docs/RELEASING.md) says how to use it; the first release
+and security reports come with phase 1d.
 
 How the server is built, tested, versioned and released. It takes Pley's
 practices ([AGENTS.md in
 Pley](https://github.com/pley-media-server/pley/blob/master/AGENTS.md),
 [RELEASING.md](https://github.com/pley-media-server/pley/blob/master/docs/RELEASING.md))
 as a starting point. [AGENTS.md](../AGENTS.md) covers how work moves. At the public release
-this page also gives `CONTRIBUTING.md`, `SECURITY.md` and
-`docs/RELEASING.md`.
+this page also gives `CONTRIBUTING.md` and `SECURITY.md`.
 
 Contents: [From Pley](#from-pley) · [The repository](#the-repository) ·
 [Rust](#rust) · [The database](#the-database) · [API
@@ -50,8 +50,10 @@ for what to capture and [What needs approval](../AGENTS.md#what-needs-approval) 
 - **Licensing checks**: `cargo deny` and Pley's license script for Rust, and
   the same for the web app's packages ([the overview's
   rule](overview.md#rules-for-every-part)).
-- **Changelogs**: a line under `## [Unreleased]` saying what changed as a
-  user sees it.
+- **Changelogs**: a line under `## [Unreleased]` in
+  [CHANGELOG.md](../CHANGELOG.md) saying what changed as a user sees it.
+  Until 0.1 is released, that section is an outline of what 0.1 has, and
+  changes need no line.
 - Line endings LF, except `.ps1`, `.cmd` and `.bat`.
 
 ## The repository
@@ -317,10 +319,13 @@ Checked by hand, in two tiers:
   newest cache and compiles what differs.
 - Before a release, and nightly once that is built: everything above, plus the Docker
   images for x86-64 and ARM64, the Synology package, the Windows
-  installers, the other tools' tests and the benchmarks.
+  installers, the other tools' tests and the benchmarks. The release
+  workflow publishes only a commit the Server, Web and Repository
+  workflows have passed on, and builds the images and the packages
+  itself; the rest isn't checked by it yet.
 - Secrets in CI (the TMDB and fanart.tv project keys, signing keys) are
   only on the release workflow, never reachable from a pull request's
-  build.
+  build: they're in a GitHub environment that only release branches can use.
 - **When checks run**: on pull requests and on pushes to `main`, each
   workflow for the paths it covers, macOS included, except for the pull request rules above. A new push
   to a pull request cancels its running checks; runs on pushes to `main`
@@ -328,10 +333,12 @@ Checked by hand, in two tiers:
   Pull requests
   from forks run with `pull_request` (never `pull_request_target`), a
   read-only token and no secrets.
-- **Until the release workflow** (phase 1d): the Packages workflow builds
+- **Development builds**: the Packages workflow builds
   the archives, the Synology package and the Docker images on pushes to
   `main` and pull requests that change the packaging (`deploy/`, `scripts/build.sh`,
-  `scripts/build-spk.sh`), macOS's archive included, and by hand.
+  `scripts/build-spk.sh`), macOS's archive included, and by hand. Its jobs are in
+  [build-packages.yml](../.github/workflows/build-packages.yml), which the
+  release workflow runs too.
   Validation and development builds reuse mbx per archive target and
   Docker layers per architecture. Only pushes to `main` save them.
   Only a pull request's Docker images are compiled with fewer
@@ -362,21 +369,37 @@ transcoder and the web app it embeds:
 - **Separate from the protocols**: `/api/v1`, `bosh/federation/1`
   and the transcoder protocol keep their own versions; paired servers and
   clients check those, never the release number.
-- **Pre-releases**: `1.3.0-beta.1`, on a beta channel.
+- **One place**: the workspace's version in `Cargo.toml`. The programs, the
+  archives and the Synology package take it from there, and the web client
+  is part of the server. `Cargo.lock` and `crates/api/openapi.json` repeat it:
+  `bun scripts/release.mjs set <version>` sets all three, and a test fails
+  when they differ.
+- **Pre-releases**: `1.3.0-beta.1`, then `1.3.0-rc.1`, on a beta channel:
+  the Docker image's `:beta`.
 - **Native apps** (phase 6) each have their own version and changelog, as
   Pley's do; only the server's says anything about compatibility.
 
 ## Releases
 
-- From a release branch, by a workflow, as Pley's are: the version set in
-  each manifest, the changelog's Unreleased moved under it, a tag, the
-  files built and attached, the notes from the changelog.
+- From a release branch (`release/1.3`), by a workflow
+  ([RELEASING.md](../docs/RELEASING.md)): the version set in
+  each manifest, the changelog's Unreleased moved under it, a tag
+  (`v1.3.2`), the files built and attached, the notes from the changelog.
+  It starts by hand, checks everything before anything is public, and
+  waits for approval before it signs and publishes.
 - Release candidates and official releases build from scratch. Only
   dependency downloads may be reused.
-- **Files**: archives for Linux (glibc and static musl), macOS and
-  Windows; Windows installers for x86-64 and ARM64;
-  the Synology package; Docker images tagged `:1.3.2`, `:1.3`, `:1`,
-  `:latest`, and `:beta` for pre-releases.
+- **Files**, named `bosh-<version>-<os>-<arch>`: archives for Linux
+  (`linux-x86_64`, `linux-arm64`, and `linux-x86_64-static`, built with
+  musl) and macOS (`macos-arm64`), as `.tar.gz`; the Synology package
+  (`synology-x86_64.spk`); and `SHA256SUMS`. Windows' archives and
+  installers, for x86-64 and ARM64, come once Windows has been checked by
+  hand.
+- **Docker images** for x86-64 and ARM64, tagged `:1.3.2`, `:1.3`, `:1`
+  and `:latest`. A pre-release has its own tag and `:beta`. Each tag
+  moves only to a newer version, so a fix to an older line leaves
+  `:latest` alone, and so does a pre-release. There is no `:0`: while it's
+  0.x, a minor version can change anything.
 - **Built** with the release profile, which leaves out the debug info but
   keeps the symbol table, so the files stay a fraction of the size: a
   panic in the server's log names its file and line, and its backtrace
@@ -384,9 +407,12 @@ transcoder and the web app it embeds:
   of their own beside each program, `bosh.pdb` and `bosh_transcoder.pdb`,
   which the archive carries and an installer must too. A Mac's
   cross-build of Linux (`BOSH_ZIGBUILD`) strips the names.
-- **Signed**: the Windows installer with a code-signing certificate, the
-  archives with checksums and a signature people can check, and the
-  Docker images with provenance.
+- **Signed**: the archives, the Synology package and the Docker images
+  carry GitHub's signed provenance (artifact attestations), which says
+  which workflow and commit they were built from, and the files have
+  checksums in `SHA256SUMS` ([how to check
+  them](../docs/RELEASING.md#checking-a-download)). Later: the Windows
+  installer, with a code-signing certificate.
 - **Notes** say, for each version, whether the schema changes and how
   long migrating a large library takes ([ops.md](ops.md#upgrades)), what
   was checked on devices and what wasn't.

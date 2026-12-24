@@ -932,10 +932,13 @@ also count against an account, which is the owner's own:
 [playback.md](playback.md#subtitles).)
 
 - **Baked in at build time, never in the repository.** The build reads
-  `BOSH_TMDB_KEY`, `BOSH_FANART_KEY` and
-  `BOSH_OPENSUBTITLES_KEY` if they're set
-  (`option_env!`); the release workflow sets them from the repository's
-  secrets. A build without them (from source, a fork, a distribution's
+  `BOSH_TMDB_KEY` if it's set (`option_env!`), and will read
+  `BOSH_FANART_KEY` and `BOSH_OPENSUBTITLES_KEY` once Bosh uses those
+  services. The [release workflow](../docs/RELEASING.md#before-the-first-release)
+  sets the first two from the secrets of an environment only release
+  branches can use, and doesn't release without a TMDB key. The Docker
+  image's build takes them as build secrets, so they aren't in its
+  history. A build without them (from source, a fork, a distribution's
   package) works the same, and simply has no project key.
 - **Which key is used**: the owner's own key when the connection has
   one, else the project key, else none. The connection's settings say
