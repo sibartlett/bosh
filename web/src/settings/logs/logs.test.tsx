@@ -324,6 +324,7 @@ test("on a small TV the newest line stays above the screen's foot until the line
 
 test("a bar over the page takes its height from the lines' area, and the lines being read stay where they are (#491)", async () => {
   let bar = 0;
+  let line = 0;
   const resized: (() => void)[] = [];
   vi.stubGlobal(
     "ResizeObserver",
@@ -340,8 +341,13 @@ test("a bar over the page takes its height from the lines' area, and the lines b
     return this.matches("[role=status][data-tv=bar]") ? bar : 0;
   });
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    return this.matches(".lg-pane") ? new DOMRect(0, 200 + bar, 600, 500) : new DOMRect();
+    if (this.matches(".lg-pane, .lg-scroll")) return new DOMRect(0, 200 + bar, 600, 500);
+    return this.matches(".lg-row") ? new DOMRect(0, line + bar, 600, 40) : new DOMRect();
   });
+  const intoView = vi.fn();
+  HTMLElement.prototype.scrollIntoView = intoView;
+  // @ts-expect-error -- jsdom has none: the fake, gone again.
+  onTestFinished(() => void delete HTMLElement.prototype.scrollIntoView);
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(3000);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(500);
   onTestFinished(() => void vi.restoreAllMocks());
@@ -367,6 +373,17 @@ test("a bar over the page takes its height from the lines' area, and the lines b
   expect(await screen.findByText("Reading earlier lines")).toBeTruthy();
   shown(0);
   expect([pane.style.height, lines.scrollTop]).toEqual(["676px", 950]);
+  // One with focus at the area's top would be pushed out of sight: it comes down with the area.
+  act(() => newest.focus());
+  line = 200;
+  intoView.mockClear();
   shown(50);
   expect([pane.style.height, lines.scrollTop]).toEqual(["626px", 1000]);
+  expect(intoView.mock.contexts).toEqual([newest]);
+  // One scrolled out of sight already stays there.
+  shown(0);
+  line = 120;
+  intoView.mockClear();
+  shown(50);
+  expect(intoView).not.toHaveBeenCalled();
 });
