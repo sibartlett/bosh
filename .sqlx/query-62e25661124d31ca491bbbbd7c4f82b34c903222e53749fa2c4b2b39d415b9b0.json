@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM previews WHERE error_code IS NOT NULL AND (fingerprint, size) IN\n                 (SELECT f.fingerprint, f.size FROM files f WHERE f.id = ?1 AND f.fingerprint IS NOT NULL\n                      AND coalesce((SELECT MIN((SELECT COUNT(*) FROM copy_parts o WHERE o.copy_id = cp.copy_id))\n                          FROM copy_parts cp WHERE cp.file_id = f.id), 1) = 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "62e25661124d31ca491bbbbd7c4f82b34c903222e53749fa2c4b2b39d415b9b0"
+}
