@@ -25,8 +25,9 @@ export function useTicks<T extends { id: string }>(options: {
   const [ticked, setTicked] = useState<Record<string, { to: boolean; over?: number }>>({});
   const [said, setSaid] = useState("");
   const busy = useRef(new Set<string>());
-  const readAt = useRef(options.readAt);
-  readAt.current = options.readAt;
+  /** The last reading for each title. */
+  const readAt = useRef<Record<string, number>>({});
+  readAt.current[options.work] = options.readAt;
   /** How often each was changed: only its last change settles it. */
   const changes = useRef<Record<string, number>>({});
   const keyOf = (item: T) => `${options.work} ${item.id}`;
@@ -49,7 +50,7 @@ export function useTicks<T extends { id: string }>(options: {
       setSaid((error as Error).message);
     } finally {
       busy.current.delete(key);
-      const over = readAt.current;
+      const over = readAt.current[options.work];
       await options.settle();
       // Changed again meanwhile: that one's to settle.
       if (changes.current[key] !== nth) return;
