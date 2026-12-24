@@ -203,9 +203,11 @@ them by model, as Pley does. Each model is a device profile for playback:
 
 ## AirPlay pairing
 
-- An AirPlay device may want a PIN. The cast answers `pairing_needed`; the
-  web client asks the server to have the device show one, the person types
-  it, and the cast is sent again.
+- An AirPlay device may want a PIN. The cast answers `pairing_needed`,
+  with the device's name as the cast menu lists it (`details.device`), for
+  a client whose list of devices never came. The web client asks the
+  server to have the device show one, the person types it, and the cast is
+  sent again.
 - The pairing is the server's, for every home profile's casts, and stays
   until an administrator forgets it or the device is unpaired or reset. Its
   keys are encrypted with `secret.key` ([ops.md](ops.md#keys)).

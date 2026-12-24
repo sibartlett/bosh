@@ -1776,8 +1776,12 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   channel under Now playing with channel up and down and Stop. A cast
   refused for no free connection shows the player's card for that
   device, whose Take over takes the connection and casts again; a cast
-  that stops says why. Show channel casting controls when the server lists a reachable
-  Google Cast or AirPlay device, including in TV layout.
+  that stops says why. While the devices aren't listed (the remote socket
+  never connected, or was lost), the remote stays, and closes once the
+  live session it cast, asked for every 5 seconds, has ended; listed, it
+  closes when its device is gone or plays no channel of the profile's.
+  Show channel casting controls when the server lists a reachable Google
+  Cast or AirPlay device, including in TV layout.
 - **Recording**: from a program, record this or the series, with padding
   and how many to keep; the recordings list; rules, their conflicts by
   priority, and what's coming; recorded programs play from their work's
