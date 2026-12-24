@@ -521,7 +521,7 @@
   font: 400 max(var(--field-text-min), var(--text-base)) var(--font-sans);
 }
 .credit-search:focus-within {
-  outline: 2px solid var(--color-focus);
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 .credit-group {

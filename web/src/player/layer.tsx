@@ -405,9 +405,7 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
             closePlayer(playing.key);
             if (full) back();
           }}
-          onExpand={(title) =>
-            leaveThen(() => navigate(`/play/${playing.work}`, { state: title ? { title } : null }))
-          }
+          onExpand={(title) => leaveThen(() => navigate(`/play/${playing.work}`, { state: title ? { title } : null }))}
         />
       </Suspense>
     </LoadBoundary>

@@ -130,3 +130,23 @@ test("scrollbars take their color from the root, or on the player's panels, from
     "scrollbar-color: var(--color-scrollbar-on-night) transparent",
   ]);
 });
+
+test("no focus ring is thinner than the one ring, 3px", () => {
+  const folder = fileURLToPath(import.meta.url).replace(/tokens\.test\.ts$/, "");
+  const rings = readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".css"))
+    .flatMap((file) => {
+      const all = declarations(readFileSync(folder + file, "utf8"));
+      return all
+        .filter((d) => d.property === "outline" && d.value.includes("--color-focus"))
+        .map(({ value, within }) => {
+          const rule = within.at(-1);
+          // The guide's cells keep the width in a property of the same rule.
+          const named = /^var\((--[\w-]+)\)/.exec(value)?.[1];
+          const width = all.find((d) => d.property === named && d.within.at(-1) === rule)?.value ?? value;
+          return { at: `${file}: ${rule}`, width: parseFloat(width) };
+        });
+    });
+  expect(rings.length).toBeGreaterThan(0);
+  expect(rings.filter((ring) => !(ring.width >= 3))).toEqual([]);
+});
