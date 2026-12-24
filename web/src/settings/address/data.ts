@@ -35,10 +35,23 @@ export const guideUrl = (anchor: string) => `https://bosh.media/docs/${anchor}`;
 /** Where each check stands, as Network's summary and the page's pills say it. */
 export type Standing = "passed" | "pending" | "failed";
 
+/** Outcomes that say only that Bosh can't tell where the phone was: neither passed nor failed. */
+export const cantTell = (outcome: AwayCheck["outcome"]) => outcome === "untrusted_proxy" || outcome === "proxy_silent";
+
+/** The check open whose code shows: not one whose phone came through a proxy that hid it, which its result says. */
+export const showing = (view: AddressView) => (view.open?.phase === "through_proxy" ? null : (view.open ?? null));
+
+/** Whether the check from away asks about a proxy to trust: not over a pass that stands, or a failure and its fixes. */
+export const awayAsks = (view: AddressView) =>
+  playsAway(view.way) &&
+  !showing(view) &&
+  !!view.untrusted &&
+  (!view.away || view.away.in_doubt || view.away.outcome === "untrusted_proxy");
+
 export function awayStanding(view: AddressView): Standing {
   if (!playsAway(view.way)) return "passed";
   const outcome = view.away?.outcome;
-  if (view.open || !outcome || outcome === "elsewhere") return "pending";
+  if (view.open || !outcome || outcome === "elsewhere" || cantTell(outcome) || view.away?.in_doubt) return "pending";
   return outcome === "passed" || outcome === "slow" ? "passed" : "failed";
 }
 

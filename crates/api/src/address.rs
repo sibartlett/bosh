@@ -22,6 +22,7 @@ use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, admin_watching, invalid};
 use crate::places::PlaceView;
 use crate::set_by::SetBy;
+use crate::trusted_proxies::{ProxyPlace, SuggestedProxy, home_networks, place_of};
 use crate::{AppState, Viewer};
 
 /// How long looking a name up may take.
@@ -92,6 +93,11 @@ pub(crate) struct AwayCheckView {
     report: away::AwayReport,
     /// What its speed is enough for.
     enough_for: Option<away::EnoughFor>,
+    /// Where `proxy` is.
+    proxy_place: Option<ProxyPlace>,
+    /// A pass from before Bosh asked where a phone is, while there's a
+    /// proxy it may have come through (`untrusted`): it proves nothing.
+    in_doubt: bool,
 }
 
 /// The check from away open now.
@@ -133,11 +139,20 @@ pub(crate) struct AddressView {
     open: Option<OpenCheckView>,
     /// The home's public address, as the check from home found it.
     home_address: Option<String>,
+    /// A proxy Bosh doesn't trust that phones or browsers seem to come
+    /// through, the one Reverse proxies suggests: the checks can't tell
+    /// where they are until it's trusted.
+    untrusted: Option<SuggestedProxy>,
+    /// The proxy Bosh doesn't trust that the last check from home came
+    /// through, when that's what it found.
+    home_proxy: Option<SuggestedProxy>,
     /// This browser, as the server sees it.
     browser: BrowserView,
 }
 
 async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Response {
+    // First, as it drops the results that what's trusted now ends.
+    let untrusted = crate::trusted_proxies::to_trust(state, client, owner).await;
     let found = away.view();
     let tailscale_name = async {
         let local = state.tailscale.get()?;
@@ -161,6 +176,8 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
     };
     let browser = browser(state, client);
     let set_by = away.configured().then_some(SetBy::Environment);
+    let home_proxy = found.home.as_ref().filter(|home| home.outcome == away::HomeOutcome::Proxy);
+    let home_proxy = home_proxy.and_then(|home| home.proxy.as_deref()?.parse().ok());
     Json(AddressView {
         daily: found.daily,
         way: found.address.way,
@@ -171,11 +188,18 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
         changes: owner && set_by.is_none(),
         owner: owner_name,
         tailscale_name,
-        away: found.away.map(|report| AwayCheckView { enough_for: report.mbps.map(away::enough_for), report }),
+        away: found.away.map(|report| AwayCheckView {
+            enough_for: report.mbps.map(away::enough_for),
+            proxy_place: report.through().map(|ip| place_of(ip, &home_networks(&crate::places::home(state)))),
+            in_doubt: report.unplaced_pass() && untrusted.is_some(),
+            report,
+        }),
         // The devices that came the long way since, too, not only those at the check.
         home: found.home.map(|home| away::HomeReport { long_way: away.long_way_with(&home.long_way), ..home }),
         open,
         home_address: found.home_public.last().map(ToString::to_string),
+        untrusted,
+        home_proxy: home_proxy.map(|ip| crate::trusted_proxies::to_ask(state, ip)),
         browser,
     })
     .into_response()

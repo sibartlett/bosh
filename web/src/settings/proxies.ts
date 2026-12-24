@@ -1,6 +1,7 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type { components } from "../schema";
 import { api, BACKGROUND, call } from "../api";
+import { addressQuery } from "./address/data";
 import { useFollowed } from "./followed";
 
 export const proxiesQuery = {
@@ -26,10 +27,11 @@ export function useProxies() {
   return useQuery(proxiesQuery);
 }
 
-/** Trusting or removing a proxy can change this browser's home network flag. */
+/** Trusting or removing a proxy can change this browser's home network flag, and what the checks of Bosh's address say. */
 export function proxiesChanged(client: QueryClient, answer: components["schemas"]["TrustedProxies"]) {
   void client.cancelQueries({ queryKey: proxiesQuery.queryKey });
   client.setQueryData(proxiesQuery.queryKey, answer);
   client.setQueryData(proxiesInBarQuery.queryKey, answer);
   void client.invalidateQueries({ queryKey: ["me"] });
+  void client.invalidateQueries({ queryKey: addressQuery.queryKey });
 }

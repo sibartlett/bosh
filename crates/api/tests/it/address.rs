@@ -55,6 +55,16 @@ async fn server() -> Server {
 
 /// With the address its environment sets.
 async fn server_with(configured: Option<away::Address>) -> Server {
+    server_as(configured, None, None).await
+}
+
+/// With the result a check from away left, and the proxies its
+/// configuration trusts, too.
+async fn server_as(
+    configured: Option<away::Address>,
+    checked: Option<Value>,
+    trusted: Option<(&str, proxies::SetBy)>,
+) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let mut tx = db.write().await.unwrap();
@@ -70,6 +80,13 @@ async fn server_with(configured: Option<away::Address>) -> Server {
             .bind(viewer.account)
             .bind(name)
             .bind(role)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    if let Some(checked) = checked {
+        sqlx::query("UPDATE away_address SET way = 'proxy', name = 'bosh.example.com', away_check = ?1")
+            .bind(checked.to_string())
             .execute(&mut *tx)
             .await
             .unwrap();
@@ -105,7 +122,12 @@ async fn server_with(configured: Option<away::Address>) -> Server {
     let signer = away::Signer::from_seed(&[9; 32]).unwrap();
     let key = signer.public_key();
     let away = away::Away::with_configured(db.clone(), context.clone(), signer, configured).await.unwrap().0;
-    let proxies = proxies::Proxies::kept(context.clone(), db.clone()).await.unwrap();
+    let proxies = match trusted {
+        Some((list, set_by)) => {
+            proxies::Proxies::configured(context.clone(), proxies::Trusted::parse(list).unwrap(), set_by)
+        }
+        None => proxies::Proxies::kept(context.clone(), db.clone()).await.unwrap(),
+    };
     let api = Api::new(context, db, accounts, catalog, connections, jobs, Arc::new(Who))
         .with_places(places)
         .with_proxies(proxies)
@@ -162,6 +184,32 @@ impl Server {
             self.send("owner", "192.168.1.20", Method::PUT, "/api/v1/network/address", Some(body)).await;
         assert_eq!(status, StatusCode::OK, "{view}");
         view
+    }
+
+    /// Opens a check from away: its id and code.
+    async fn open(&self) -> (String, String) {
+        let uri = "/api/v1/network/address/away-check";
+        let (status, view) =
+            self.send("owner", "192.168.1.20", Method::POST, uri, Some(json!({ "force": true }))).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        let of = |field: &str| view["open"][field].as_str().unwrap().to_owned();
+        (of("id"), of("code"))
+    }
+
+    /// A phone's page opens the check named `check` through a proxy at
+    /// `peer`, which sends `forwarded` as `X-Forwarded-For`.
+    async fn phone_through(&self, peer: &str, forwarded: Option<&str>, check: &str) -> (StatusCode, Value) {
+        let mut headers = vec![("host", "bosh.example.com")];
+        headers.extend(forwarded.map(|to| ("x-forwarded-for", to)));
+        let body = json!({ "check": check });
+        let uri = "/api/v1/away-check/start";
+        let (status, _, body) = self.send_with("", peer, Method::POST, uri, Some(body), &headers).await;
+        (status, body)
+    }
+
+    async fn trust(&self, who: &str, add: &str, internet: bool) -> (StatusCode, Value) {
+        let body = json!({ "add": add, "internet": internet });
+        self.send(who, "192.168.1.20", Method::POST, "/api/v1/network/proxies", Some(body)).await
     }
 
     async fn view(&self, who: &str, peer: &str) -> Value {
@@ -505,4 +553,237 @@ async fn only_the_owner_claims_each_address_offer_once() {
         assert_eq!(status.as_u16(), expected, "{reply}");
         assert_eq!(reply.as_bool(), show);
     }
+}
+
+/// How a check opened by a phone that a proxy hides is left: nothing used
+/// up, nothing to download, and the phone told only its result and the name.
+async fn hidden(server: &Server, id: &str, (status, told): (StatusCode, Value), result: &str) {
+    assert_eq!(status, StatusCode::OK, "{told}");
+    assert_eq!(told, json!({ "result": result, "name": "bosh.example.com", "id": null, "seen": null }));
+    let (status, _) =
+        server.send("", "198.51.100.9", Method::GET, &format!("/api/v1/away-check/{id}/download"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "nothing downloads");
+    let report = json!({ "round_trip_ms": 84, "mbps": 41.0, "signed": true, "listed": 0 });
+    let uri = format!("/api/v1/away-check/{id}/report");
+    let (status, _) = server.send("", "198.51.100.9", Method::POST, &uri, Some(report)).await;
+    assert_eq!(status, StatusCode::GONE, "nor is a report taken");
+}
+
+#[tokio::test]
+async fn a_phone_through_a_proxy_nobody_named_neither_passes_nor_uses_up_the_code() {
+    let server = server().await;
+    server.set("proxy", "bosh.example.com").await;
+    let (id, code) = server.open().await;
+    // Nothing is told before the check is named.
+    let (status, unknown) = server.phone_through("127.0.0.1", Some("198.51.100.9"), "nothing").await;
+    assert_eq!((status, &unknown["result"]), (StatusCode::NOT_FOUND, &Value::Null));
+    assert_eq!(server.view("owner", "192.168.1.20").await["away"], Value::Null);
+
+    let told = server.phone_through("127.0.0.1", Some("192.168.1.30"), &code).await;
+    hidden(&server, &id, told, "through_proxy").await;
+    let view = server.view("admin", "192.168.1.21").await;
+    assert_eq!(
+        (view["away"]["outcome"].as_str(), view["away"]["by"].as_str()),
+        (Some("untrusted_proxy"), Some("phone"))
+    );
+    assert_eq!(
+        (view["away"]["proxy"].as_str(), view["away"]["proxy_place"].as_str()),
+        (Some("127.0.0.1"), Some("this_computer"))
+    );
+    assert_eq!(view["untrusted"], json!({ "address": "127.0.0.1", "place": "this_computer", "gateway": false }));
+    assert_eq!((view["open"]["phase"].as_str(), view["open"]["again"].as_bool()), (Some("through_proxy"), Some(true)));
+
+    // One that comes another way passes, though that proxy is noticed still.
+    let (_, started) = server.phone("198.51.100.9", "bosh.example.com", &id).await;
+    assert_eq!(started["result"], "check", "the same code: {started}");
+}
+
+#[tokio::test]
+async fn trusting_the_proxy_the_phone_came_through_starts_its_time_again_once() {
+    let server = server().await;
+    server.set("proxy", "bosh.example.com").await;
+    let (id, _) = server.open().await;
+    let first = server.view("owner", "192.168.1.20").await["open"]["until"].as_i64().unwrap();
+    server.phone_through("127.0.0.1", Some("192.168.1.30"), &id).await;
+    server.clock.advance(std::time::Duration::from_secs(500));
+
+    // Not by an administrator, nor by trusting another.
+    assert_eq!(server.trust("admin", "127.0.0.1", false).await.0, StatusCode::FORBIDDEN);
+    let again = "/api/v1/network/address/away-check/again";
+    let until = |view: &Value| view["open"]["until"].as_i64().unwrap();
+    assert_eq!(server.trust("owner", "10.9.9.9", false).await.0, StatusCode::OK);
+    let view = server.view("owner", "192.168.1.20").await;
+    assert_eq!((until(&view), view["away"]["outcome"].as_str()), (first, Some("untrusted_proxy")));
+
+    let (status, list) = server.trust("owner", "127.0.0.1", false).await;
+    assert_eq!((status, &list["suggested"]), (StatusCode::OK, &Value::Null), "{list}");
+    let (_, view) = server.send("admin", "192.168.1.21", Method::POST, again, None).await;
+    assert_eq!((view["open"]["id"].as_str(), until(&view)), (Some(id.as_str()), first + 500_000));
+    assert_eq!((view["open"]["phase"].as_str(), view["open"]["again"].as_bool()), (Some("waiting"), Some(true)));
+    assert_eq!((&view["away"], &view["untrusted"]), (&Value::Null, &Value::Null), "the result is over");
+
+    // Once: neither showing it again nor the proxy listed again adds time.
+    server.clock.advance(std::time::Duration::from_secs(60));
+    let (_, view) = server.send("admin", "192.168.1.21", Method::POST, again, None).await;
+    assert_eq!(until(&view), first + 500_000);
+    let gone = "/api/v1/network/proxies?network=127.0.0.1";
+    assert_eq!(server.send("owner", "192.168.1.20", Method::DELETE, gone, None).await.0, StatusCode::OK);
+    assert_eq!(server.trust("owner", "127.0.0.1", false).await.0, StatusCode::OK);
+    assert_eq!(until(&server.view("owner", "192.168.1.20").await), first + 500_000);
+
+    // Now the proxy says where the phone is.
+    let (_, told) = server.phone_through("127.0.0.1", Some("192.168.1.30"), &id).await;
+    assert_eq!(told["result"], "at_home", "{told}");
+    let (_, told) = server.phone_through("127.0.0.1", Some("198.51.100.9"), &id).await;
+    assert_eq!(told["result"], "check", "{told}");
+}
+
+#[tokio::test]
+async fn the_proxy_asked_about_is_the_phones_then_this_browsers_then_the_one_noticed() {
+    let server = server().await;
+    server.set("proxy", "bosh.example.com").await;
+    let list =
+        |peer: &'static str| server.send_with("owner", peer, Method::GET, "/api/v1/network/proxies", None, &FORWARDED);
+    let address =
+        |peer: &'static str| server.send_with("owner", peer, Method::GET, "/api/v1/network/address", None, &FORWARDED);
+    const FORWARDED: [(&str, &str); 1] = [("x-forwarded-for", "192.168.1.20")];
+    // Both places name the same one, whichever it is.
+    let named = async |peer: &'static str| {
+        let (listed, checked) = (list(peer).await.2, address(peer).await.2);
+        assert_eq!(listed["suggested"], checked["untrusted"]);
+        listed["suggested"].clone()
+    };
+    server.send_with("", "10.0.0.7", Method::GET, "/api/v1/setup", None, &FORWARDED).await;
+    assert_eq!(server.view("owner", "192.168.1.20").await["untrusted"]["address"], "10.0.0.7", "noticed");
+    assert_eq!(named("127.0.0.1").await["address"], "127.0.0.1", "this browser's");
+    let (id, _) = server.open().await;
+    server.phone_through("203.0.113.80", Some("198.51.100.9"), &id).await;
+    assert_eq!(named("127.0.0.1").await, json!({ "address": "203.0.113.80", "place": "internet", "gateway": false }));
+
+    // One on the internet is asked about again, however it's trusted.
+    let (status, refused) = server.trust("owner", "203.0.113.80", false).await;
+    assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("on_the_internet")));
+    assert_eq!(server.trust("owner", "203.0.113.80", true).await.0, StatusCode::OK);
+    assert_eq!(named("127.0.0.1").await["address"], "127.0.0.1", "one at a time");
+}
+
+#[tokio::test]
+async fn a_result_that_only_names_a_proxy_ends_after_a_day() {
+    let server = server().await;
+    server.set("proxy", "bosh.example.com").await;
+    let (id, _) = server.open().await;
+    server.phone_through("203.0.113.80", Some("198.51.100.9"), &id).await;
+    server.clock.advance(std::time::Duration::from_secs(24 * 3600 - 1));
+    assert_eq!(server.view("owner", "192.168.1.20").await["away"]["outcome"], "untrusted_proxy");
+    server.clock.advance(std::time::Duration::from_secs(1));
+    let view = server.view("owner", "192.168.1.20").await;
+    assert_eq!((&view["away"], &view["untrusted"]), (&Value::Null, &Value::Null));
+}
+
+#[tokio::test]
+async fn a_trusted_proxy_that_gives_no_address_neither_passes_nor_uses_up_the_code() {
+    let server = server().await;
+    server.set("proxy", "bosh.example.com").await;
+    assert_eq!(server.trust("owner", "127.0.0.1", false).await.0, StatusCode::OK);
+    let (id, code) = server.open().await;
+    for forwarded in [None, Some("unknown")] {
+        let told = server.phone_through("127.0.0.1", forwarded, &code).await;
+        hidden(&server, &id, told, "proxy_silent").await;
+        for (who, peer) in [("owner", "192.168.1.20"), ("admin", "192.168.1.21")] {
+            let view = server.view(who, peer).await;
+            assert_eq!(view["away"]["outcome"], "proxy_silent", "{forwarded:?} {who}");
+            assert_eq!(
+                (view["away"]["proxy"].as_str(), view["away"]["proxy_place"].as_str()),
+                (Some("127.0.0.1"), Some("this_computer"))
+            );
+            assert_eq!(view["untrusted"], Value::Null, "it's trusted already");
+        }
+    }
+    // Once it gives one: at home is told so, and away passes.
+    let (_, told) = server.phone_through("127.0.0.1", Some("192.168.1.30"), &id).await;
+    assert_eq!(told["result"], "at_home", "{told}");
+    let (_, told) = server.phone_through("127.0.0.1", Some("198.51.100.9"), &id).await;
+    assert_eq!(told["result"], "check", "{told}");
+}
+
+#[tokio::test]
+async fn a_silent_proxys_result_ends_off_the_list_or_after_a_day() {
+    let server = server().await;
+    server.set("proxy", "bosh.example.com").await;
+    let gone = "/api/v1/network/proxies?network=127.0.0.1";
+    for off_the_list in [true, false] {
+        assert_eq!(server.trust("owner", "127.0.0.1", false).await.0, StatusCode::OK);
+        let (id, _) = server.open().await;
+        server.phone_through("127.0.0.1", None, &id).await;
+        assert_eq!(server.view("owner", "192.168.1.20").await["away"]["outcome"], "proxy_silent");
+        if off_the_list {
+            assert_eq!(server.send("owner", "192.168.1.20", Method::DELETE, gone, None).await.0, StatusCode::OK);
+        } else {
+            server.clock.advance(std::time::Duration::from_secs(24 * 3600));
+        }
+        let view = server.view("owner", "192.168.1.20").await;
+        assert_eq!((&view["away"], &view["untrusted"]), (&Value::Null, &Value::Null), "nor is it asked about");
+    }
+}
+
+/// A pass as it was kept before Bosh asked where a phone was.
+fn old_pass() -> Value {
+    json!({
+        "outcome": "passed", "by": "phone", "at": 1_794_900_000_000_i64, "name": "bosh.example.com",
+        "round_trip_ms": 84, "mbps": 41.0, "signed": true, "seen": null, "leads_to": [],
+    })
+}
+
+#[tokio::test]
+async fn a_pass_from_before_is_in_doubt_while_a_proxy_is_noticed_and_goes_once_its_trusted() {
+    let server = server_as(None, Some(old_pass()), None).await;
+    let doubt =
+        |view: &Value| (view["away"]["outcome"].as_str().map(str::to_owned), view["away"]["in_doubt"].as_bool());
+    let passed = Some("passed".to_owned());
+    assert_eq!(doubt(&server.view("owner", "192.168.1.20").await), (passed.clone(), Some(false)));
+    server.send_with("", "10.0.0.7", Method::GET, "/api/v1/setup", None, &[("x-forwarded-for", "192.168.1.20")]).await;
+    assert_eq!(doubt(&server.view("owner", "192.168.1.20").await), (passed.clone(), Some(true)));
+    // The proxy gone for a day, nothing says it was behind one.
+    server.clock.advance(std::time::Duration::from_secs(24 * 3600));
+    assert_eq!(doubt(&server.view("owner", "192.168.1.20").await), (passed, Some(false)));
+    // Trusted, it's no proof, for good.
+    assert_eq!(server.trust("owner", "10.0.0.7", false).await.0, StatusCode::OK);
+    assert_eq!(server.view("owner", "192.168.1.20").await["away"], Value::Null);
+
+    // One the configuration trusts since goes too.
+    let mut doubted = old_pass();
+    doubted["proxy"] = json!("10.0.0.7");
+    let server = server_as(None, Some(doubted), Some(("10.0.0.7", proxies::SetBy::File))).await;
+    assert_eq!(server.view("admin", "192.168.1.21").await["away"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_new_pass_is_never_in_doubt_and_outlasts_a_proxys_trust() {
+    let server = server().await;
+    server.set("proxy", "bosh.example.com").await;
+    let (id, _) = server.open().await;
+    server.phone("198.51.100.9", "bosh.example.com", &id).await;
+    let report = json!({ "round_trip_ms": 84, "mbps": 41.0, "signed": true, "listed": 0 });
+    let uri = format!("/api/v1/away-check/{id}/report");
+    assert_eq!(server.send("", "198.51.100.9", Method::POST, &uri, Some(report)).await.0, StatusCode::OK);
+    server.send_with("", "10.0.0.7", Method::GET, "/api/v1/setup", None, &[("x-forwarded-for", "192.168.1.20")]).await;
+    let view = server.view("owner", "192.168.1.20").await;
+    assert_eq!(
+        (view["untrusted"]["address"].as_str(), view["away"]["in_doubt"].as_bool()),
+        (Some("10.0.0.7"), Some(false))
+    );
+    assert_eq!(server.trust("owner", "10.0.0.7", false).await.0, StatusCode::OK);
+    assert_eq!(server.view("owner", "192.168.1.20").await["away"]["outcome"], "passed");
+}
+
+#[tokio::test]
+async fn a_failed_check_from_home_ends_once_its_proxy_is_trusted() {
+    let server = server().await;
+    server.set("proxy", "bosh.example.com").await;
+    let view = check_from_home(&server, "192.168.1.20", "127.0.0.1", &[("x-forwarded-for", "192.168.1.20")]).await;
+    assert_eq!(view["home"]["outcome"], "proxy");
+    assert_eq!(view["home_proxy"], json!({ "address": "127.0.0.1", "place": "this_computer", "gateway": false }));
+    assert_eq!(server.trust("owner", "127.0.0.1", false).await.0, StatusCode::OK);
+    let view = server.view("owner", "192.168.1.20").await;
+    assert_eq!((&view["home"], &view["home_proxy"]), (&Value::Null, &Value::Null));
 }

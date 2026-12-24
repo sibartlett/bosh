@@ -16,25 +16,11 @@ import type { components } from "../schema";
 import { AskFirst, Button, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, asError, fieldError, LockedLine, Section, useSay } from "./common";
 import { mono, SetByEnvironment } from "./setBy";
+import { AddWhereSet, SOURCE, VARIABLE, type SuggestedProxy } from "./TrustNotice";
 
 type Proxies = components["schemas"]["TrustedProxies"];
 type Proxy = components["schemas"]["TrustedProxy"];
-export type ProxiesSetBy = NonNullable<Proxies["set_by"]>;
 type Place = components["schemas"]["ProxyPlace"];
-type Address = components["schemas"]["ProxyAddress"];
-
-/** The config file's key and name, and the environment variable and flag: the same in every language. */
-const KEY = "trusted_proxies";
-const FILE = "bosh.toml";
-const VARIABLE = "BOSH_TRUSTED_PROXIES";
-const FLAG = "--trusted-proxies";
-
-/** What names each place the list can be set, for the lines that point there. */
-const SOURCE = {
-  file: { file: mono(FILE), key: mono(KEY) },
-  environment: { key: mono(VARIABLE) },
-  flag: { key: mono(FLAG) },
-};
 
 /** How long ago a time was, in a few words: "just now", "3 minutes ago", "on Dec 9". */
 function ago(at: number, now = Date.now()): string {
@@ -325,19 +311,9 @@ function You({ you }: { you: NonNullable<Proxies["you"]> }) {
   );
 }
 
-/** Where to add a proxy to trust, when the list is set outside Settings. */
-export function AddWhereSet({ setBy }: { setBy: ProxiesSetBy }) {
-  const { t } = useTranslation("settings");
-  return {
-    file: <Trans t={t} i18nKey="network.proxies.addToFile" components={SOURCE.file} />,
-    environment: <Trans t={t} i18nKey="network.proxies.addToEnvironment" components={SOURCE.environment} />,
-    flag: <Trans t={t} i18nKey="network.proxies.addToFlag" components={SOURCE.flag} />,
-  }[setBy];
-}
-
 function Suggestion(props: {
   proxies: Proxies;
-  suggested: Address;
+  suggested: SuggestedProxy;
   busy: boolean;
   onTrust: (address: string) => void;
 }) {

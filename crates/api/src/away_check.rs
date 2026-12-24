@@ -123,6 +123,11 @@ pub(crate) enum PhoneStartResult {
     AtHome,
     /// It was taken for a device at home, at `seen`: the check is done.
     TakenForHome,
+    /// It came through a proxy Bosh doesn't trust, so where it is can't be
+    /// told: back to Settings, and again with the same check.
+    ThroughProxy,
+    /// It came through a proxy that didn't say where it is: the same.
+    ProxySilent,
 }
 
 /// What the phone's page is told.
@@ -145,8 +150,8 @@ fn refused(refused: PhoneRefused) -> Response {
 }
 
 /// Opens a check from the phone's page, by its id or short code: the phone
-/// is placed, and told whether to check, to turn Wi-Fi off first, or that
-/// it was taken for a device at home.
+/// is placed, and told whether to check, to turn Wi-Fi off first, that it
+/// was taken for a device at home, or that a proxy hides where it is.
 #[utoipa::path(
     post,
     path = "/away-check/start",
@@ -191,8 +196,12 @@ pub(crate) async fn start(
         };
     }
     let Some(ip) = client.address else { return refused(PhoneRefused::Unknown) };
+    // Through a proxy that hides the phone, one at home looks the same as
+    // one away, so neither is said, whatever address the proxy has.
     let at = if client.forwarded_unnamed() {
-        PhoneAt::Away
+        PhoneAt::Untrusted(ip)
+    } else if let Some(via) = client.gave_none() {
+        PhoneAt::Silent(via)
     } else if on_lan(&state, ip) {
         PhoneAt::Lan
     } else if places::network::counts_home(client.path_home, Some(ip), &crate::places::home(&state)) == Some(true) {
@@ -204,18 +213,15 @@ pub(crate) async fn start(
         Ok(started) => started,
         Err(err) => return refused(err),
     };
-    let answer = match started {
-        PhoneStarted::Check { id, name } => {
-            PhoneStartedView { result: PhoneStartResult::Check, name, id: Some(id), seen: None }
-        }
-        PhoneStarted::AtHome { name } => {
-            PhoneStartedView { result: PhoneStartResult::AtHome, name, id: None, seen: None }
-        }
-        PhoneStarted::TakenForHome { name, seen } => {
-            PhoneStartedView { result: PhoneStartResult::TakenForHome, name, id: None, seen: Some(seen.to_string()) }
-        }
+    // Nobody has signed in here, so the proxy's address is never given.
+    let (result, name, id, seen) = match started {
+        PhoneStarted::Check { id, name } => (PhoneStartResult::Check, name, Some(id), None),
+        PhoneStarted::AtHome { name } => (PhoneStartResult::AtHome, name, None, None),
+        PhoneStarted::TakenForHome { name, seen } => (PhoneStartResult::TakenForHome, name, None, Some(seen)),
+        PhoneStarted::ThroughProxy { name } => (PhoneStartResult::ThroughProxy, name, None, None),
+        PhoneStarted::ProxySilent { name } => (PhoneStartResult::ProxySilent, name, None, None),
     };
-    Json(answer).into_response()
+    Json(PhoneStartedView { result, name, id, seen: seen.map(|ip| ip.to_string()) }).into_response()
 }
 
 /// Whether `host` (with a port or not) is an IP address, not a name.

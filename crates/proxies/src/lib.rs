@@ -558,6 +558,12 @@ impl Client {
         self.path_home == Some(false)
     }
 
+    /// The named proxy it came through, when that gave no address for it
+    /// ([`UNKNOWN_CLIENT`]): where it is can't be told.
+    pub fn gave_none(&self) -> Option<IpAddr> {
+        self.via.filter(|_| self.address == Some(UNKNOWN_CLIENT))
+    }
+
     /// A client that reached the server itself, at `peer`.
     fn direct(peer: Option<IpAddr>) -> Self {
         let address = peer.map(|ip| ip.to_canonical());

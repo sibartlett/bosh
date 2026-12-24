@@ -1,6 +1,8 @@
 //! What each check found, as it's kept and shown
 //! ([remote.md](../../../specs/remote.md#the-check)).
 
+use std::net::IpAddr;
+
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
@@ -26,6 +28,12 @@ pub enum AwayOutcome {
     OtherServer,
     /// The phone was taken for a device at home.
     TakenForHome,
+    /// The phone came through a proxy Bosh doesn't trust, so it looks the
+    /// same at home as away: neither passed nor failed.
+    UntrustedProxy,
+    /// The phone came through a trusted proxy that gave no address for it,
+    /// so it can't be told either: neither passed nor failed.
+    ProxySilent,
 }
 
 impl AwayOutcome {
@@ -69,6 +77,44 @@ pub struct AwayReport {
     /// The addresses the name leads to, when they aren't the home's.
     #[serde(default)]
     pub leads_to: Vec<String>,
+    /// The proxy the phone came through, when that's what stopped the
+    /// check. On a pass from before phones were `placed`, the proxy Bosh
+    /// didn't trust that puts it in doubt.
+    #[serde(default)]
+    pub proxy: Option<String>,
+    /// Whether Bosh could tell where the phone was: a pass kept from before
+    /// it asked (false) may be of a phone at home, behind a proxy.
+    #[serde(default)]
+    pub placed: bool,
+}
+
+impl AwayReport {
+    /// A result found now, with nothing measured.
+    pub(crate) fn new(outcome: AwayOutcome, by: FoundBy, at: i64, name: String) -> Self {
+        Self {
+            outcome,
+            by,
+            at,
+            name,
+            round_trip_ms: None,
+            mbps: None,
+            signed: None,
+            seen: None,
+            leads_to: Vec::new(),
+            proxy: None,
+            placed: true,
+        }
+    }
+
+    /// The proxy it names.
+    pub fn through(&self) -> Option<IpAddr> {
+        self.proxy.as_deref()?.parse().ok()
+    }
+
+    /// Whether it's a pass from before Bosh asked where its phone was.
+    pub fn unplaced_pass(&self) -> bool {
+        self.outcome.passed() && !self.placed
+    }
 }
 
 /// How the check from home ended.

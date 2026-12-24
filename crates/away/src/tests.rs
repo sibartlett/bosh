@@ -145,6 +145,56 @@ async fn a_phone_at_home_tries_again_and_one_taken_for_home_ends_the_check() {
 }
 
 #[tokio::test]
+async fn a_phone_a_proxy_hides_may_try_again_with_its_counts_kept() {
+    let (away, clock, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    // The home's own public address says nothing of a phone behind a proxy there.
+    let home = ip("203.0.113.7");
+    let nonce = away.start_home().unwrap();
+    let network = ArrivalNetwork::Public;
+    away.arrived(&nonce, Arrival { client: Some(home), via: None, untrusted: None, network, learnable: true });
+    away.finish_home(&nonce, true).await.unwrap();
+    assert!(away.is_home_public(home));
+
+    let open = away.start_away(Lookup::Skipped, false).await.unwrap().open.unwrap();
+    let wrong = if open.code == "AAA-AAA" { "CCC-CCC" } else { "AAA-AAA" };
+    for _ in 1..WRONG_CODES_AT_MOST {
+        assert!(away.phone_start(wrong, home, PhoneAt::Untrusted(home)).await.is_err());
+    }
+    let told = away.phone_start(&open.id, home, PhoneAt::Untrusted(home)).await.unwrap();
+    assert_eq!(told, PhoneStarted::ThroughProxy { name: "bosh.example.com".into() });
+    assert_eq!(away.untrusted(), Some(home));
+    assert_eq!(away.view().open.unwrap().phase, Phase::ThroughProxy);
+    clock.advance(Duration::from_secs(300));
+    away.proxy_trusted(|ip| ip == home);
+    let again = away.view().open.unwrap();
+    assert_eq!((again.opened_at, again.until), (open.opened_at + 300_000, open.until + 300_000));
+    assert!(away.phone_start(wrong, home, PhoneAt::Away).await.is_err());
+    assert!(away.view().open.is_none(), "one wrong code more closes it, as before");
+
+    // One that ran out isn't opened again.
+    let open = away.start_away(Lookup::Skipped, false).await.unwrap().open.unwrap();
+    away.phone_start(&open.id, home, PhoneAt::Untrusted(home)).await.unwrap();
+    clock.advance(Duration::from_secs(600));
+    away.proxy_trusted(|_| true);
+    assert!(away.view().open.is_none());
+}
+
+#[tokio::test]
+async fn a_result_that_says_a_proxy_hid_the_phone_raises_no_alert() {
+    let (away, _, _dir) = away().await;
+    away.set(proxy("bosh.example.com"), OWNER).await.unwrap();
+    away.checked(&away.view(), Lookup::Found(vec![ip("203.0.113.7")])).await.unwrap();
+    let through = ip("127.0.0.1");
+    for at in [PhoneAt::Untrusted(through), PhoneAt::Silent(through)] {
+        let open = away.start_away(Lookup::Skipped, false).await.unwrap().open.unwrap();
+        away.phone_start(&open.id, through, at).await.unwrap();
+        assert!(!away.view().away.unwrap().outcome.passed());
+        assert_eq!(away.incident(), Some(None), "{at:?}");
+    }
+}
+
+#[tokio::test]
 async fn a_check_runs_out_and_guessed_codes_close_it() {
     let (away, clock, _dir) = away().await;
     away.set(proxy("bosh.example.com"), OWNER).await.unwrap();

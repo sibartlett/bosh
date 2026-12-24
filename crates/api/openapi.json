@@ -5196,7 +5196,7 @@
         "tags": [
           "server"
         ],
-        "summary": "Opens a check from the phone's page, by its id or short code: the phone\nis placed, and told whether to check, to turn Wi-Fi off first, or that\nit was taken for a device at home.",
+        "summary": "Opens a check from the phone's page, by its id or short code: the phone\nis placed, and told whether to check, to turn Wi-Fi off first, that it\nwas taken for a device at home, or that a proxy hides where it is.",
         "operationId": "start_phone_check",
         "requestBody": {
           "content": {
@@ -30840,6 +30840,17 @@
             ],
             "description": "The home's public address, as the check from home found it."
           },
+          "home_proxy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuggestedProxy",
+                "description": "The proxy Bosh doesn't trust that the last check from home came\nthrough, when that's what it found."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "local": {
             "type": [
               "string",
@@ -30889,6 +30900,17 @@
               "null"
             ],
             "description": "Tailscale's name for this computer, when Bosh finds it."
+          },
+          "untrusted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuggestedProxy",
+                "description": "A proxy Bosh doesn't trust that phones or browsers seem to come\nthrough, the one Reverse proxies suggests: the checks can't tell\nwhere they are until it's trusted."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "url": {
             "type": [
@@ -31837,12 +31859,30 @@
           },
           {
             "type": "object",
+            "required": [
+              "in_doubt"
+            ],
             "properties": {
               "enough_for": {
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/EnoughFor",
                     "description": "What its speed is enough for."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "in_doubt": {
+                "type": "boolean",
+                "description": "A pass from before Bosh asked where a phone is, while there's a\nproxy it may have come through (`untrusted`): it proves nothing."
+              },
+              "proxy_place": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ProxyPlace",
+                    "description": "Where `proxy` is."
                   },
                   {
                     "type": "null"
@@ -31865,7 +31905,9 @@
           "unreachable",
           "certificate",
           "other_server",
-          "taken_for_home"
+          "taken_for_home",
+          "untrusted_proxy",
+          "proxy_silent"
         ]
       },
       "AwayQuality": {
@@ -31917,6 +31959,17 @@
           },
           "outcome": {
             "$ref": "#/components/schemas/AwayOutcome"
+          },
+          "placed": {
+            "type": "boolean",
+            "description": "Whether Bosh could tell where the phone was: a pass kept from before\nit asked (false) may be of a phone at home, behind a proxy."
+          },
+          "proxy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The proxy the phone came through, when that's what stopped the\ncheck. On a pass from before phones were `placed`, the proxy Bosh\ndidn't trust that puts it in doubt."
           },
           "round_trip_ms": {
             "type": [
@@ -42261,9 +42314,14 @@
           "code",
           "opened_at",
           "until",
-          "phase"
+          "phase",
+          "again"
         ],
         "properties": {
+          "again": {
+            "type": "boolean",
+            "description": "A phone that came through a proxy has its page open: it can check\nagain there, without scanning."
+          },
           "code": {
             "type": "string",
             "description": "The short code to type instead: `KQ7-4F2`."
@@ -42275,7 +42333,7 @@
           "opened_at": {
             "type": "integer",
             "format": "int64",
-            "description": "When it opened, in milliseconds since 1970."
+            "description": "When its code was shown, or last shown again, in milliseconds since\n1970: how long no phone has come is counted from here."
           },
           "phase": {
             "$ref": "#/components/schemas/Phase"
@@ -43379,6 +43437,7 @@
         "enum": [
           "waiting",
           "at_home",
+          "through_proxy",
           "running"
         ]
       },
@@ -43467,7 +43526,9 @@
         "enum": [
           "check",
           "at_home",
-          "taken_for_home"
+          "taken_for_home",
+          "through_proxy",
+          "proxy_silent"
         ]
       },
       "PhoneStartedView": {
@@ -52291,6 +52352,26 @@
           "always"
         ]
       },
+      "SuggestedProxy": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProxyAddress"
+          },
+          {
+            "type": "object",
+            "required": [
+              "gateway"
+            ],
+            "properties": {
+              "gateway": {
+                "type": "boolean",
+                "description": "Bosh runs in a container and this is its own gateway, which other\nconnections come from too: not to be trusted with one press."
+              }
+            }
+          }
+        ],
+        "description": "A proxy to trust, once the owner knows it's theirs."
+      },
       "SwitchRequest": {
         "type": "object",
         "required": [
@@ -53093,8 +53174,8 @@
           "suggested": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ProxyAddress",
-                "description": "A nearby address that sent forwarded headers in the last day while\nnot on the list: a proxy, most likely, to trust."
+                "$ref": "#/components/schemas/SuggestedProxy",
+                "description": "An address that sent forwarded headers in the last day while not on\nthe list: a proxy, most likely, to trust. The one a phone checking\nfrom away came through first, else a nearby one."
               },
               {
                 "type": "null"
