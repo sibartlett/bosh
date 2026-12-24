@@ -61,8 +61,12 @@ export function showModal(element: HTMLDialogElement) {
  * Focus the page has put somewhere itself stays there.
  */
 export function closeModal(element: HTMLDialogElement) {
-  if (typeof element.close === "function") element.close();
-  else element.removeAttribute("open");
+  if (typeof element.close === "function") {
+    element.close();
+    // Safari lets nothing on the page take focus if the dialog goes before
+    // the page is laid out without it: reading a size does that now.
+    void element.offsetWidth;
+  } else element.removeAttribute("open");
   shut();
   queueMicrotask(() => {
     const from = openers.get(element);
