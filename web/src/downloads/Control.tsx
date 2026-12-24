@@ -725,7 +725,7 @@ function Chooser(props: {
   onShown?: () => void;
   onClose: () => void;
 }) {
-  const { t } = useTranslation("downloads");
+  const { t } = useTranslation(["downloads", "common"]);
   const { subject } = props;
   const access = useAccess();
   const shown = props.onShown;
@@ -847,7 +847,7 @@ function Chooser(props: {
             // profile work by work, as the first's usual are for it.
             audio: audio || null,
             // Off shown because the server couldn't say is Off too.
-            ...(subs === null && !others.isError ? {} : { subtitles: subs ? [subs] : [] }),
+            ...(subs === null && (usualSubs || !others.isError) ? {} : { subtitles: subs ? [subs] : [] }),
             device,
             from: me,
           },
@@ -1517,6 +1517,9 @@ function SeasonStatus(props: {
   );
 }
 
+/** The failed ones of a season being asked for again or cleared: the menu can be shut and opened again meanwhile. */
+const underWay = new Set<string>();
+
 /** The profile's failed downloads, and those the browser cleared, that new ones were just asked for in place of: they go, as Try again's do. */
 const clearReplaced = (failed: Download[]) => Promise.all(failed.map((d) => cancelDownload(d).catch(() => undefined)));
 
@@ -1585,9 +1588,15 @@ function SeasonEntry(props: {
   const eachFailed = async (what: (d: Download) => Promise<unknown>) => {
     const by = profileNow();
     const refused: unknown[] = [];
-    for (const d of failed) {
-      if (movedOnFrom(by)) return noteIfMovedOn(by);
-      await what(d).catch((error: unknown) => refused.push(error));
+    const mine = failed.filter((d) => !underWay.has(d.id));
+    mine.forEach((d) => underWay.add(d.id));
+    try {
+      for (const d of mine) {
+        if (movedOnFrom(by)) return noteIfMovedOn(by);
+        await what(d).catch((error: unknown) => refused.push(error));
+      }
+    } finally {
+      mine.forEach((d) => underWay.delete(d.id));
     }
     if (!refused.length) return;
     // Those that went through show.

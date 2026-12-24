@@ -93,8 +93,8 @@ describe("sizes", () => {
   it("have subtitles burned in as the server says", () => {
     const copy = {
       download_usual: [
-        { audio: null, subtitles: { language: null, burned: true } },
-        { audio: "ja", subtitles: { language: "en", burned: false } },
+        { audio: null, subtitles: { language: null, forced: false, burned: true } },
+        { audio: "ja", subtitles: { language: "en", forced: false, burned: false } },
       ],
       download_subtitles: [
         { language: "en", burned: false },

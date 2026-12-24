@@ -911,6 +911,34 @@ describe("a season's Download menu", () => {
     ]);
   });
 
+  test("pressed again in the menu opened anew, Try again asks for none twice", async () => {
+    let answer: (() => void) | undefined;
+    const held = new Promise<void>((done) => (answer = done));
+    const sent = signedIn([failed("x1", IPAD, "e1"), failed("x2", IPAD, "e2")], {
+      ...seasonRoutes,
+      "POST /api/v1/conversions": async () => {
+        await held;
+        return { status: 200, body: { downloads: [] } };
+      },
+      "DELETE /api/v1/conversions/x1": () => ({ status: 204 }),
+      "DELETE /api/v1/conversions/x2": () => ({ status: 204 }),
+    });
+    const user = userEvent.setup();
+    start("/works/s1/season-1");
+    const pressed = async () => {
+      await user.click(await screen.findByRole("button", { name: "Download season 1" }));
+      await user.click(await screen.findByRole("button", { name: /^Try again/ }));
+    };
+    await pressed();
+    await user.keyboard("{Escape}");
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await pressed();
+    answer!();
+    const routes = () => sent.map((s) => s.route);
+    await vi.waitFor(() => expect(routes()).toContain("DELETE /api/v1/conversions/x2"));
+    expect(routes().filter((r) => r.startsWith("POST"))).toHaveLength(2);
+  });
+
   test("a device's failed ones clear with ×, and the season can be asked for there again", async () => {
     let there = [failed("x1", IPAD, "e1"), failed("x2", IPAD, "e2")];
     const cleared = (id: string) => () => {
