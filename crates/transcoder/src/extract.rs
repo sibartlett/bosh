@@ -3857,7 +3857,10 @@ Hi
         // in order of time.
         drop(starting);
         let cached = dir.path().join("subtitles").join(format!("{key}_3.mks"));
-        eventually(|| cached.exists()).await;
+        // Until it is over, and not only written: what stood in for it goes after
+        // that, so that players are never without either.
+        eventually(|| extractor.pictures.lock().is_empty()).await;
+        assert!(cached.exists());
         let (bytes, complete) =
             extractor.subtitle_matroska_so_far(&name, Some(3), wait, PictureStart::default(), false).await.unwrap();
         assert!(complete);
@@ -5678,6 +5681,13 @@ Hi
 
         std::fs::remove_file(dir.path().join("cut")).unwrap();
         set_back(&extractor, FAILED_PASS_KEPT);
+        // The pictures around the player come first again, FFmpeg's pass held until
+        // they have; then its copy, whole.
+        let passes = extractor.passes.hold(Path::new(&name)).await;
+        let (again, complete) = ask(100_000, wait).await;
+        assert_eq!((picture_seconds(&again), complete), ((70..220).collect::<Vec<u8>>(), false));
+        drop(passes);
+        eventually(over).await;
         assert_eq!(ask(100_000, wait).await, (copied("whole.mks"), true));
         assert_eq!(parts(dir.path()), 0);
     }
