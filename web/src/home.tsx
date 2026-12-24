@@ -20,7 +20,7 @@ import {
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { api, call, type HomeRow, isAdmin, type Me, type WorkInfo } from "./api";
+import { api, call, type HomeRow, isAdmin, type Me, retry, type WorkInfo } from "./api";
 import { forNow } from "./askedAs";
 import { AddLibrary } from "./addLibrary";
 import { nearby } from "./focusNearby";
@@ -87,19 +87,19 @@ function useAllWatched(empty: boolean, libraries: Libraries = []): boolean | und
     },
     enabled: ask,
     // An empty Home doesn't wait long for one that can't be told.
-    retry: 1,
+    retry: (failures, error) => failures < 1 && retry(failures, error),
   });
   return ask ? (data ?? (isError ? false : undefined)) : false;
 }
 
-/** Its children; `is` says whether they're on the page. */
-function WhileDrawn({ is, children }: { is: RefObject<boolean>; children: ReactNode }) {
+/** Its children; `says` holds what they say (`it`) while they're on the page. */
+function WhileDrawn<T>({ says, it, children }: { says: RefObject<T | undefined>; it: T; children: ReactNode }) {
   useLayoutEffect(() => {
-    is.current = true;
+    says.current = it;
     return () => {
-      is.current = false;
+      says.current = undefined;
     };
-  }, [is]);
+  }, [says, it]);
   return children;
 }
 
@@ -132,8 +132,8 @@ export function HomePage({ me }: { me: Me }) {
   });
   // A library being added on an empty Home: its form stays as a first scan starts.
   const [adding, setAdding] = useState(false);
-  /** Whether an empty state is drawn: a scan that leads draws its own line instead. */
-  const saysEmpty = useRef(false);
+  /** Whether the empty state on the page says all is watched; undefined with none on it (a scan's line is there, say). */
+  const saysAllWatched = useRef<boolean>(undefined);
   const listed = home.data && without(home.data.rows, off);
   const arrived = useArrivals(
     listed?.flatMap((row) => row.items.map((work) => work.id)),
@@ -217,20 +217,21 @@ export function HomePage({ me }: { me: Me }) {
   // The carousel leaves out what's watched, so with its rows taken off, Home
   // can be empty though its libraries aren't: the way to put rows back stays.
   const arrangeable = !empty || libraries.data.items.some((library) => !library.hidden && library.works);
-  // A library being added keeps its form as the first titles come.
+  // While that's asked, what's on the page stays, with focus in it perhaps (a scan has just ended).
+  const watchedAll = allWatched ?? saysAllWatched.current;
   const nothing = (title: string, body?: string) => (
-    <WhileDrawn is={saysEmpty}>
+    <WhileDrawn says={saysAllWatched} it={!!watchedAll}>
       <EmptyState icon="movie" title={title} action={isAdmin(me) && <AddLibrary onForm={setAdding} />}>
         {body}
       </EmptyState>
     </WhileDrawn>
   );
   const scans = libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind));
+  // A library being added keeps its form as the first titles come.
   let emptyState: ReactNode;
   if (!empty) emptyState = adding && nothing(t("shell:addLibrary.title"));
-  else if (allWatched) emptyState = nothing(t("empty.allWatched"));
-  // Not known yet: nothing, unless it says so already (a scan has just ended), with focus in it perhaps.
-  else if (allWatched === undefined && !saysEmpty.current) emptyState = <span hidden data-start-wait />;
+  else if (watchedAll) emptyState = nothing(t("empty.allWatched"));
+  else if (watchedAll === undefined) emptyState = <span hidden data-start-wait />;
   else emptyState = nothing(t("empty.title"), scans ? t("empty.body") : t("empty.unsupported"));
   return (
     <div className="home" ref={page}>

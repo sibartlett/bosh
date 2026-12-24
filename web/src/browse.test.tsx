@@ -1669,12 +1669,13 @@ describe("Home with nothing on it, though its libraries have titles", () => {
 
   test("keeps what it says while that's asked, as a scan ends, and if it can't be read again", async () => {
     const stream = events();
+    let works = 2;
     let answer: () => Promise<{ status: number; body: unknown }> = async () => ({
       status: 200,
       body: { items: [], total: 2 },
     });
     signedIn({
-      "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works: 2 }] } }),
+      "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works }] } }),
       "GET /api/v1/libraries/l1/works": () => answer(),
     });
     start("/");
@@ -1685,6 +1686,13 @@ describe("Home with nothing on it, though its libraries have titles", () => {
     stream.send("works_changed", { libraries: ["l1"], library: "l1" });
     await waitFor(() => expect(asked).toBeGreaterThan(0));
     await act(async () => {});
+    expect(screen.getByRole("heading", { name: TITLE })).toBeTruthy();
+    // Nor does it say otherwise while a count that changed is asked for.
+    works = 1;
+    asked = 0;
+    answer = () => ((asked += 1), new Promise(() => {}));
+    stream.send("library_changed", { library: "l1" });
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
     expect(screen.getByRole("heading", { name: TITLE })).toBeTruthy();
   });
 
