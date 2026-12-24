@@ -22,10 +22,10 @@ import { isOwner, tailscaleSettingsQuery } from "./data";
 import { UsersTabPage } from "./parts";
 
 export function SignInTab({ me }: { me: Me }) {
-  // Back from the provider's form, what it saved.
+  // Back from the provider's form, what it saved: its own words are given to the live region too.
   const flash = useFlash();
   return (
-    <UsersTabPage guide="sign-in" notice={flash && <Notice tone="good" title={flash} />}>
+    <UsersTabPage guide="sign-in" notice={flash && <Notice tone="good" title={flash} live={false} />}>
       <TwoStepSettings me={me} />
       <PasskeysSettings me={me} />
       <ProviderSections me={me} />
