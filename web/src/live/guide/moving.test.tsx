@@ -548,3 +548,119 @@ test("yesterday's guide, where the device moves to and it's still that day, is t
     expect(guide().scrollLeft).toBeCloseTo(left - 60 * 5.2);
     await waitFor(() => expect(focused()).toBe("At 25T04 on 2"));
   }));
+
+// ---- Come back to ----
+
+/** The page hidden (another tab, the screen off), until `now`, when it's shown again. */
+const awayUntil = async (now: number, meanwhile: () => void = () => {}) => {
+  const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const tell = () => act(async () => void document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+  await tell();
+  meanwhile();
+  // A hidden page's clock may stop: no look at the time but its own as it's shown.
+  vi.setSystemTime(now);
+  state.mockRestore();
+  await tell();
+};
+const NINE = MIDNIGHT + 9 * HOUR + HOUR / 6;
+
+test("today left open overnight is the new day once the page is come back to, at what's on now, focus with it", () =>
+  guideIn("America/New_York", MIDNIGHT - HOUR / 6, async (asked) => {
+    (await labeled("At 25T04 on 2")).focus();
+    guide().scrollTop = 100;
+    await awayUntil(NINE);
+    expect(dayName()).toBe("TodayDecember 25");
+    expect(asked.at(-1)).toBe(MIDNIGHT);
+    expect(guide().scrollLeft).toBeCloseTo(8.5 * 60 * 5.2);
+    expect(guide().scrollTop).toBe(100);
+    expect(Number(document.querySelector<HTMLElement>(".lv-now-flag")!.dataset.x)).toBeCloseTo((9 * 60 + 10) * 5.2);
+    // 9 AM in New York.
+    await waitFor(() => expect(focused()).toBe("At 25T14 on 2"));
+    expect(guide().scrollLeft).toBeCloseTo(8.5 * 60 * 5.2);
+  }));
+
+test("on a TV, focus is on what's on now in its row once the page is come back to the next day", () => {
+  onTv();
+  return guideIn("America/New_York", MIDNIGHT - HOUR / 6, async () => {
+    const cell = await labeled("At 25T04 on 2");
+    act(() => cell.focus());
+    await awayUntil(NINE);
+    expect(dayName()).toBe("TodayDecember 25");
+    await waitFor(() => expect(focused()).toBe("At 25T14 on 2"));
+  });
+});
+
+test("focus outside the guide's rows stays there as the page is come back to the next day", () =>
+  guideIn("America/New_York", MIDNIGHT - HOUR / 6, async () => {
+    await labeled("At 25T04 on 2");
+    const now = screen.getAllByRole("button", { name: "Now" })[0]!;
+    now.focus();
+    await awayUntil(NINE);
+    expect(dayName()).toBe("TodayDecember 25");
+    await labeled("At 25T14 on 2");
+    expect(document.activeElement).toBe(now);
+  }));
+
+test("the page come back to from the browser's history the next day is on the new day too", () =>
+  guideIn("America/New_York", MIDNIGHT - HOUR / 6, async () => {
+    await labeled("At 25T04 on 2");
+    vi.setSystemTime(NINE);
+    await act(async () => void window.dispatchEvent(new Event("pageshow")));
+    expect(dayName()).toBe("TodayDecember 25");
+  }));
+
+test("a day chosen is kept when the page is come back to, where it was, until it's past", () =>
+  guideIn("America/New_York", MIDNIGHT - HOUR / 6, async (asked) => {
+    await labeled("At 25T04 on 2");
+    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    guide().scrollLeft = 20 * 60 * 5.2;
+    // 8 PM on Friday.
+    const cell = await labeled("At 26T01 on 2");
+    cell.focus();
+    await awayUntil(MIDNIGHT - HOUR / 12);
+    expect(dayName()).toBe("TomorrowDecember 25");
+    await awayUntil(NINE);
+    expect(dayName()).toBe("TodayDecember 25");
+    expect(guide().scrollLeft).toBeCloseTo(20 * 60 * 5.2);
+    expect(document.activeElement).toBe(cell);
+    expect(asked.at(-1)).toBe(MIDNIGHT);
+    await awayUntil(NINE + 24 * HOUR);
+    expect(dayName()).toBe("TodayDecember 26");
+  }));
+
+test("a program's details left open overnight stay, and close onto what's on now in its row", () =>
+  guideIn("America/New_York", MIDNIGHT - HOUR / 6, async () => {
+    const cell = await labeled("At 25T04 on 2");
+    cell.focus();
+    fireEvent.click(cell);
+    await screen.findByRole("dialog", { name: "At 25T04 on 2" });
+    await awayUntil(NINE);
+    expect(screen.getByRole("dialog", { name: "At 25T04 on 2" })).toBeTruthy();
+    expect(dayName()).toBe("TodayDecember 25");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(focused()).toBe("At 25T14 on 2"));
+  }));
+
+test("the page come back to in another time zone is on that zone's day: today at now, or the same day where it was", () =>
+  guideIn("America/New_York", NEW_YORK + 20 * HOUR, async () => {
+    await labeled("At 25T01 on 2");
+    // Noon the next day in Tokyo, 10 PM the day before in New York.
+    await awayUntil(TOKYO + 12 * HOUR, () => vi.stubEnv("TZ", "Asia/Tokyo"));
+    expect(dayName()).toBe("TodayDecember 25");
+    expect(guide().scrollLeft).toBeCloseTo(11.5 * 60 * 5.2);
+    // Past midnight there, and still that day in New York.
+    guide().scrollLeft = 20 * 60 * 5.2;
+    await awayUntil(TOKYO + 25 * HOUR, () => vi.stubEnv("TZ", "America/New_York"));
+    expect(dayName()).toBe("TodayDecember 25");
+  }));
+
+test("the guide opened from the channels past midnight is on the new day", () =>
+  guideIn("America/New_York", MIDNIGHT - HOUR / 6, async () => {
+    await labeled("At 25T04 on 2");
+    fireEvent.click(screen.getAllByRole("link", { name: "Channels" })[0]!);
+    await waitFor(() => expect(document.querySelector(".lv-guide")).toBeNull());
+    await itBecomes(NINE);
+    fireEvent.click(screen.getAllByRole("link", { name: "Guide" })[0]!);
+    await labeled("At 25T14 on 2");
+    expect(dayName()).toBe("TodayDecember 25");
+  }));

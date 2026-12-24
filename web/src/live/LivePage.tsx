@@ -7,7 +7,7 @@
 // beside the guide for a profile that records (`/live/recordings`, with
 // `/recorded` and `/rules`).
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, isAdmin, type Me } from "../api";
@@ -26,6 +26,7 @@ import { OPEN_CAST_MENU_EVENT } from "../shell/DeviceMenu";
 import {
   dayAt,
   dayHere,
+  dayOnReturn,
   dayOn,
   daysTo,
   DAYS,
@@ -191,7 +192,8 @@ function LiveTabs(props: { tab: Tab; records: boolean; short?: boolean }) {
 }
 
 /** What a menu of the guide's shows: the phones' Show or day, or a run of short programs. */
-type Opened = { kind: "day" } | { kind: "group" } | { kind: "run"; channel: ChannelView; programs: ProgramView[] };
+type Opened =
+  { kind: "day" } | { kind: "group" } | { kind: "run"; channel: ChannelView; programs: ProgramView[]; day: Day };
 
 function GuidePage({
   grid,
@@ -217,6 +219,37 @@ function GuidePage({
   const many = isMany(groups);
   const [view, setView] = useState<View>(() => firstView(groups));
   const [window, setWindow] = useState(() => dayAt(0));
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const every = setInterval(() => {
+      // Hidden, it's looked at again as it's come back to.
+      if (document.visibilityState === "hidden") return;
+      setNow(Date.now());
+      // The device may have changed time zone.
+      setWindow(dayHere);
+    }, 30_000);
+    return () => clearInterval(every);
+  }, []);
+  // Left open overnight, the guide turns to the new day as someone comes back to it: the page shown again (its tab,
+  // its window, a screen woken, where the browser says so) or the guide opened from the channels. Never while it's
+  // looked at.
+  useLayoutEffect(() => {
+    const turn = () => {
+      if (!grid) setWindow(dayOnReturn);
+    };
+    const back = () => {
+      if (document.visibilityState === "hidden") return;
+      setNow(Date.now());
+      turn();
+    };
+    turn();
+    document.addEventListener("visibilitychange", back);
+    globalThis.addEventListener("pageshow", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      globalThis.removeEventListener("pageshow", back);
+    };
+  }, [grid]);
   // By the clock: midnight passing changes the day's name, and nothing of what's shown.
   const day = daysTo(window.date);
   // The day drawn already keeps its rows as they are.
@@ -506,15 +539,6 @@ function GuidePage({
     groups.recent === 0 &&
     !startShown.pinned;
   // Watched most in the home this week, beside the first look.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const every = setInterval(() => {
-      setNow(Date.now());
-      // The device may have changed time zone.
-      setWindow(dayHere);
-    }, 30_000);
-    return () => clearInterval(every);
-  }, []);
   const hour = Math.floor(now / 3_600_000) * 3_600_000;
   const watchedMost = useQuery({
     queryKey: ["live", "guide", "watched-most", hour],
@@ -710,9 +734,10 @@ function GuidePage({
       />
     );
   } else if (menu?.kind === "run") {
-    const { channel, programs } = menu;
-    const from = Math.max(programs[0]!.start, window.from);
-    const to = Math.min(programs.at(-1)!.stop, window.to);
+    // Of the day it was opened on, which the guide may have turned from since.
+    const { channel, programs, day: opened } = menu;
+    const from = Math.max(programs[0]!.start, opened.from);
+    const to = Math.min(programs.at(-1)!.stop, opened.to);
     menuShown = (
       <Menu
         title={t("guide.runTitle", { span: timeSpan(from, to), channel: channel.name })}
@@ -885,9 +910,10 @@ function GuidePage({
           <Guide
             sections={sections}
             window={window}
+            now={now}
             hasNow={window.from <= Date.now() && Date.now() < window.to}
             onProgram={(channel, p) => setProgram({ channel, program: p })}
-            onRun={(channel, programs) => setMenu({ kind: "run", channel, programs })}
+            onRun={(channel, programs) => setMenu({ kind: "run", channel, programs, day: window })}
             foot={foot}
             onStar={(channel, on) => void star(channel, on)}
             stars={stars}
