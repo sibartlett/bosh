@@ -339,7 +339,7 @@ export function QueueView(props: {
       <div className="q-body">
         {now && (
           <section className="q-section" aria-labelledby={`${id}-now`}>
-            <h4 id={`${id}-now`}>{t("nowPlaying")}</h4>
+            <h3 id={`${id}-now`}>{t("nowPlaying")}</h3>
             <div className="q-row is-now">
               <Art entry={now} />
               <Words
@@ -376,10 +376,10 @@ export function QueueView(props: {
         )}
         <section className="q-section" aria-labelledby={`${id}-next`}>
           <div className="q-head">
-            <h4 id={`${id}-next`} tabIndex={-1}>
+            <h3 id={`${id}-next`} tabIndex={-1}>
               {t("upNext")}
               {entries.length > 0 && <span className="q-count">{entries.length}</span>}
-            </h4>
+            </h3>
             {!readOnly && entries.length > 1 && (
               <button type="button" id={`${id}-shuffle`} className="q-link" onClick={shuffle}>
                 <QIcon name="shuffle" className="" />
@@ -495,7 +495,7 @@ export function QueueView(props: {
         </section>
         {source && sourceNext.length > 0 && (
           <section className="q-section" aria-labelledby={`${id}-source`}>
-            <h4 id={`${id}-source`}>{t("nextIn", { name: source.title })}</h4>
+            <h3 id={`${id}-source`}>{t("nextIn", { name: source.title })}</h3>
             <ol className="q-list is-source">
               {sourceNext.map((entry) => (
                 <li key={entry.id} className="q-row is-source">

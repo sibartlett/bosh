@@ -67,7 +67,7 @@ export function GuideBand(props: {
   return (
     <aside className="lv-pguide" id="lv-pguide" aria-labelledby="lv-pguide-h">
       <div className="p-view-head">
-        <h3 id="lv-pguide-h">{t("band.title")}</h3>
+        <h2 id="lv-pguide-h">{t("band.title")}</h2>
         <span className="lv-pguide-sub">{t("band.sub", { time: timeOfDay(at) })}</span>
         <button type="button" className="p-quiet lv-pg-all" onClick={props.onWholeGuide}>
           {t("band.whole")}

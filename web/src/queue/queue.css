@@ -12,7 +12,7 @@
 .q-section + .q-section {
   margin-top: 18px;
 }
-.q-section h4 {
+.q-section h3 {
   margin: 0 0 6px;
   padding: 0 4px;
   font: 600 var(--text-sm)/1.4 var(--font-sans);
@@ -24,12 +24,12 @@
   margin: 0 0 6px;
   padding: 0 0 0 4px;
 }
-.q-head h4 {
+.q-head h3 {
   flex: 1;
   margin: 0;
   padding: 0;
 }
-.q-head h4:focus {
+.q-head h3:focus {
   outline: none;
 }
 .q-count {
@@ -314,7 +314,7 @@ button.q-main {
   --q-bg: var(--color-night-raised);
   color: var(--color-on-night);
 }
-.q-night :is(.q-section h4, .q-head h4) {
+.q-night :is(.q-section h3, .q-head h3) {
   color: var(--color-on-night);
 }
 .q-night :is(.q-text small, .q-hint, .q-grip, .q-empty p + p) {
@@ -382,7 +382,7 @@ button.q-main {
 .q-paper :is(.q-text small, .q-hint, .q-grip, .q-empty p + p) {
   color: var(--color-muted);
 }
-.q-paper :is(.q-section h4, .q-head h4) {
+.q-paper :is(.q-section h3, .q-head h3) {
   color: var(--color-ink-soft);
 }
 .q-paper .q-count {

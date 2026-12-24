@@ -49,7 +49,7 @@ export function QueuePanel(props: {
       data-tv="panel"
     >
       <div className="p-view-head">
-        <h3 id="p-queue-title">{t("title")}</h3>
+        <h2 id="p-queue-title">{t("title")}</h2>
         <button
           ref={close}
           type="button"

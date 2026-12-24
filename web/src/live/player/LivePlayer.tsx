@@ -710,7 +710,7 @@ export default function LivePlayer(props: {
           <svg className="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true">
             <circle cx="24" cy="24" r="20" />
           </svg>
-          <h3>{t(label ? "watch.tuning" : "watch.tuningUnnamed", { name: label })}</h3>
+          <h2>{t(label ? "watch.tuning" : "watch.tuningUnnamed", { name: label })}</h2>
         </div>
       </div>
     );

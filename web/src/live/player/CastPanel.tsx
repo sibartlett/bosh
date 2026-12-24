@@ -82,7 +82,7 @@ export function CastPanel(props: {
   return (
     <div ref={ref} className="p-panel lv-castpanel" id="lv-cast" role="dialog" aria-labelledby="lv-cast-h">
       <div className="p-view-head p-sheet-head">
-        <h3 id="lv-cast-h">{props.name ? t("cast.panelTitle", { name: props.name }) : t("cast.panelTitleUnnamed")}</h3>
+        <h2 id="lv-cast-h">{props.name ? t("cast.panelTitle", { name: props.name }) : t("cast.panelTitleUnnamed")}</h2>
         <button type="button" className="p-quiet p-done" onClick={props.onClose}>
           {t("player:panels.done")}
         </button>

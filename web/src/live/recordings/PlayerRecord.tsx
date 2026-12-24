@@ -126,7 +126,7 @@ function Record(props: {
       </button>
       {props.open && (
         <div ref={panel} id="lv-recpanel" className="lv-recpanel" role="group" aria-label={t("program.record")}>
-          <h3>{program.title}</h3>
+          <h2>{program.title}</h2>
           {mark ? (
             <>
               <p>

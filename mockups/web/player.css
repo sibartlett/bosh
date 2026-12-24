@@ -28,9 +28,13 @@
 .player h1,
 .player h2,
 .player h3,
-.player h4,
 .player p {
   margin: 0;
+}
+/* The headings under the player's title are in the player's own type: a page's
+   level two is tightened for the display face (index.html). */
+:is(.p-view-head, .p-upnext) h2 {
+  letter-spacing: inherit;
 }
 .p-sr {
   position: absolute;
@@ -625,7 +629,7 @@ body.player-full {
   font-size: var(--text-xs);
   color: var(--color-on-night-soft);
 }
-.p-upnext h3 {
+.p-upnext h2 {
   margin-top: 2px;
   font: 600 var(--text-md)/1.3 var(--font-sans);
   overflow-wrap: anywhere;
@@ -841,7 +845,7 @@ body.player-full {
   gap: 4px;
   padding: 0 0 4px;
 }
-.p-view-head h3 {
+.p-view-head h2 {
   flex: 1;
   font: 600 var(--text-md)/1.3 var(--font-sans);
 }
@@ -853,7 +857,7 @@ body.player-full {
   min-height: 36px;
   padding: 6px 16px;
 }
-.p-panel .p-view-head h3 {
+.p-panel .p-view-head h2 {
   padding-left: 4px;
 }
 .p-hint {
@@ -964,7 +968,7 @@ body.player-full {
 .p-queue .p-view-head {
   padding: 0 0 12px 4px;
 }
-.p-queue .p-view-head h3 {
+.p-queue .p-view-head h2 {
   font: var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);
 }
 .p-queue-body {
@@ -975,7 +979,7 @@ body.player-full {
   margin: -6px -8px 0;
   padding: 6px 8px;
 }
-.p-queue :is(.q-section h4, .q-head h4) {
+.p-queue :is(.q-section h3, .q-head h3) {
   color: var(--color-on-night);
 }
 .p-queue :is(.q-text small, .q-hint, .q-grip, .q-empty p + p) {
@@ -1109,13 +1113,13 @@ body.player-full {
 .p-details[hidden] {
   display: none;
 }
-.p-details .p-view-head h3 {
+.p-details .p-view-head h2 {
   font: var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);
 }
 .p-details section {
   margin-top: 16px;
 }
-.p-details h4 {
+.p-details h3 {
   margin: 0 0 6px;
   font: 600 var(--text-sm)/1.4 var(--font-sans);
   color: var(--color-spring);
@@ -1200,7 +1204,7 @@ body.player-full {
   background: var(--color-night-raised);
   box-shadow: var(--shadow-lg);
 }
-.p-help-card .p-view-head h3 {
+.p-help-card .p-view-head h2 {
   font: var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);
 }
 .p-keys {
@@ -1246,7 +1250,7 @@ body.player-full {
   width: min(480px, 100%);
   text-align: center;
 }
-.p-card h3 {
+.p-card h2 {
   font: var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display);
   letter-spacing: calc(-0.02em * var(--font-display-tracking));
   text-wrap: balance;

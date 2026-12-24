@@ -56,13 +56,13 @@ export function ResumeCard(props: {
   const { t } = useTranslation("player");
   return (
     <Card>
-      <h3 id="p-overlay-title">
+      <h2 id="p-overlay-title">
         {props.title ? (
           <Trans t={t} i18nKey="cards.resumeTitle" components={{ title: <bdi>{props.title}</bdi> }} />
         ) : (
           t("cards.resume")
         )}
-      </h3>
+      </h2>
       <p>
         {props.length
           ? t("cards.stoppedAtLeft", { at: clock(props.at), left: duration(props.length - props.at) })
@@ -95,13 +95,13 @@ export function StartingCard(props: {
       <svg className="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true">
         <circle cx="24" cy="24" r="20" />
       </svg>
-      <h3 id="p-overlay-title">
+      <h2 id="p-overlay-title">
         {props.title ? (
           <Trans t={t} i18nKey="cards.startingTitle" components={{ title: <bdi>{props.title}</bdi> }} />
         ) : (
           t("cards.starting")
         )}
-      </h3>
+      </h2>
       <p>
         {props.waiting === "conversion"
           ? t("cards.converting")
@@ -196,7 +196,7 @@ export function ErrorCard(props: {
           }
         />
       </span>
-      <h3 id="p-overlay-title">{said.title}</h3>
+      <h2 id="p-overlay-title">{said.title}</h2>
       <p>{said.message}</p>
       {reasons.length > 0 && (
         <ul>
@@ -242,13 +242,13 @@ export function EndedCard(props: {
   if (props.why === "end") {
     return (
       <Card>
-        <h3 id="p-overlay-title">
+        <h2 id="p-overlay-title">
           {props.title ? (
             <Trans t={t} i18nKey="cards.finishedTitle" components={{ title: <bdi>{props.title}</bdi> }} />
           ) : (
             t("cards.finished")
           )}
-        </h3>
+        </h2>
         <div className="p-card-actions">
           {props.next && (
             <button type="button" className="p-action" onClick={props.next.onPlay}>
@@ -270,13 +270,13 @@ export function EndedCard(props: {
       <span className="p-error-mark">
         <PIcon name="alert" />
       </span>
-      <h3 id="p-overlay-title">
+      <h2 id="p-overlay-title">
         {props.stop ? (
           <Trans t={t} i18nKey="cards.stoppedBy" components={{ name: <bdi /> }} values={{ name: props.stop.by }} />
         ) : (
           t("cards.stopped")
         )}
-      </h3>
+      </h2>
       {props.stop ? (
         // Their words, as text: never read as markup.
         props.stop.message ? (

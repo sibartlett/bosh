@@ -33,7 +33,7 @@ export function Card(props: {
           </p>
         )}
         <PIcon name={props.icon} className="lv-card-icon" />
-        <h3 id="lv-card-title">{props.title}</h3>
+        <h2 id="lv-card-title">{props.title}</h2>
         {props.children}
       </div>
     </div>

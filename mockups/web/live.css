@@ -1743,7 +1743,7 @@ dialog.lv-dialog p {
   gap: 12px;
   padding: 0 0 8px;
 }
-.lv-pguide h3 {
+.lv-pguide h2 {
   font: var(--font-display-weight) var(--text-subheading)/1.2 var(--font-display);
 }
 .lv-pguide-sub {
@@ -3780,7 +3780,7 @@ html.tv .lv-jump {
   justify-content: space-between;
   padding: 4px 4px 0;
 }
-.lv-castpanel .p-sheet-head h3 {
+.lv-castpanel .p-sheet-head h2 {
   font: 600 var(--text-base)/1.3 var(--font-sans);
 }
 @media (min-width: 681px) {

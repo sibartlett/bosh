@@ -20,7 +20,7 @@ export function LiveHelp({ onClose, remote }: { onClose: () => void; remote?: { 
     <div ref={box} className="p-help" role="dialog" aria-modal="true" aria-labelledby="lv-help-title">
       <div className="p-help-card">
         <div className="p-view-head">
-          <h3 id="lv-help-title">{t("player:help.title")}</h3>
+          <h2 id="lv-help-title">{t("player:help.title")}</h2>
           <button
             ref={close}
             type="button"

@@ -426,7 +426,7 @@
     <button class="p-pill" data-p="next-now" hidden>${pIcon("next")}Next episode</button>
     <section class="p-upnext" aria-labelledby="p-upnext-title" hidden>
       <img alt="" src="">
-      <div class="p-upnext-text"><h3 id="p-upnext-title"></h3><p class="p-upnext-count"></p></div>
+      <div class="p-upnext-text"><h2 id="p-upnext-title"></h2><p class="p-upnext-count"></p></div>
       <div class="p-upnext-actions">
         <button class="p-action" data-p="next-now"><span class="p-ring" aria-hidden="true"><svg viewBox="0 0 36 36"><circle class="p-ring-track" cx="18" cy="18" r="16"/><circle cx="18" cy="18" r="16"/></svg>${pIcon("play")}</span>Play now</button>
         <button class="p-quiet" data-p="stay">Stay</button>
@@ -477,7 +477,7 @@
 
   <div class="p-panel" id="p-tracks" role="dialog" aria-label="Audio and subtitles" hidden>
     <div class="p-view" data-view="main">
-      <div class="p-view-head p-sheet-head"><h3>Audio and subtitles</h3><button class="p-quiet p-done" data-p="panel-close">Done</button></div>
+      <div class="p-view-head p-sheet-head"><h2>Audio and subtitles</h2><button class="p-quiet p-done" data-p="panel-close">Done</button></div>
       <div class="p-columns">
         <fieldset class="p-list"><legend>Audio</legend>${radios("p-audio", tracks, P.audio)}</fieldset>
         <fieldset class="p-list"><legend>Subtitles</legend>${radios("p-sub", subTracks, P.sub)}</fieldset>
@@ -488,7 +488,7 @@
       </div>
     </div>
     <div class="p-view" data-view="style" hidden>
-      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to audio and subtitles">${pIcon("left")}</button><h3>Subtitle style</h3></div>
+      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to audio and subtitles">${pIcon("left")}</button><h2>Subtitle style</h2></div>
       <p class="p-sample"><span>The quick brown fox, as subtitles will look.</span></p>
       <fieldset class="p-list p-inline"><legend>Size</legend>${radios("p-sub-size", SUB_SIZES, SUB_SIZES.indexOf(P.subSize))}</fieldset>
       <fieldset class="p-list p-inline"><legend>Color</legend>${radios(
@@ -500,7 +500,7 @@
       <fieldset class="p-list p-inline"><legend>Background</legend>${radios("p-sub-back", SUB_BACKS, SUB_BACKS.indexOf(P.subBack))}</fieldset>
     </div>
     <div class="p-view" data-view="timing" hidden>
-      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to audio and subtitles">${pIcon("left")}</button><h3>Subtitle timing</h3></div>
+      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to audio and subtitles">${pIcon("left")}</button><h2>Subtitle timing</h2></div>
       <p class="p-hint">If subtitles show before the line is spoken, make them later; if after, earlier.</p>
       <div class="p-stepper">
         <button class="p-button" data-p="sub-earlier" aria-label="Subtitles 0.5 seconds earlier">${pIcon("minus")}</button>
@@ -513,7 +513,7 @@
 
   <div class="p-panel" id="p-settings" role="dialog" aria-label="Settings" hidden>
     <div class="p-view" data-view="main">
-      <div class="p-view-head p-sheet-head"><h3>Settings</h3><button class="p-quiet p-done" data-p="panel-close">Done</button></div>
+      <div class="p-view-head p-sheet-head"><h2>Settings</h2><button class="p-quiet p-done" data-p="panel-close">Done</button></div>
       <div class="p-rows">
         ${off ? `<p class="p-row is-fixed">Quality<span class="p-value">${offQ}, as downloaded</span></p>` : `<button class="p-row" data-goto="quality">Quality<span class="p-value" data-value="quality"></span>${pIcon("right")}</button>`}
         <button class="p-row" data-goto="speed">Playback speed<span class="p-value" data-value="speed"></span>${pIcon("right")}</button>
@@ -523,16 +523,16 @@
       </div>
     </div>
     <div class="p-view" data-view="quality" hidden>
-      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to settings">${pIcon("left")}</button><h3>Quality</h3></div>
+      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to settings">${pIcon("left")}</button><h2>Quality</h2></div>
       <fieldset class="p-list"><legend class="p-sr">Quality</legend>${quality.map(([id, label, note]) => `<label class="p-option"><input type="radio" name="p-quality" value="${id}" ${id === P.quality ? "checked" : ""}><span class="p-option-mark">${pIcon("check")}</span><span><span class="p-qlabel" data-q="${id}">${label}</span>${typeof note === "string" ? `<small>${note}${id === "original" ? ` · ${it.copy.mbps} Mbps ${it.copy.resolution}` : ""}</small>` : ""}</span></label>`).join("")}</fieldset>
       <p class="p-hint">Only the qualities that make this copy smaller are offered.</p>
     </div>
     <div class="p-view" data-view="speed" hidden>
-      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to settings">${pIcon("left")}</button><h3>Playback speed</h3></div>
+      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to settings">${pIcon("left")}</button><h2>Playback speed</h2></div>
       <fieldset class="p-list"><legend class="p-sr">Playback speed</legend>${radios("p-speed", SPEEDS, SPEEDS.indexOf(P.rate), speedLabel)}</fieldset>
     </div>
     <div class="p-view" data-view="chapters" hidden>
-      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to settings">${pIcon("left")}</button><h3>Chapters</h3></div>
+      <div class="p-view-head"><button class="p-button" data-goto="main" aria-label="Back to settings">${pIcon("left")}</button><h2>Chapters</h2></div>
       <ol class="p-chapters">${it.chapters.map((c, i) => `<li><button class="p-chapter" data-chapter="${i}"><span class="p-chapter-art">${it.frame ? `<img alt="" src="${it.frame}" style="object-position:${(i * 37) % 100}% 50%" onerror="this.onerror=null;this.src='${it.fallback || ""}'">` : ""}</span><span><strong>${escapeText(c.name)}</strong><small>${fmt(c.at)}</small></span></button></li>`).join("")}</ol>
     </div>
   </div>
@@ -540,13 +540,13 @@
   <aside class="p-queue" id="p-queue" aria-labelledby="p-queue-title" data-q-target="here" hidden></aside>
 
   <aside class="p-details" id="p-details" aria-labelledby="p-details-title" hidden>
-    <div class="p-view-head"><h3 id="p-details-title">How it plays</h3><button class="p-button" data-p="details-close" aria-label="Close details">${pIcon("close")}</button></div>
+    <div class="p-view-head"><h2 id="p-details-title">How it plays</h2><button class="p-button" data-p="details-close" aria-label="Close details">${pIcon("close")}</button></div>
     <div class="p-details-body"></div>
   </aside>
 
   <div class="p-help" role="dialog" aria-modal="true" aria-labelledby="p-help-title" hidden>
     <div class="p-help-card">
-      <div class="p-view-head"><h3 id="p-help-title">Keyboard shortcuts</h3><button class="p-button" data-p="help-close" aria-label="Close keyboard shortcuts">${pIcon("close")}</button></div>
+      <div class="p-view-head"><h2 id="p-help-title">Keyboard shortcuts</h2><button class="p-button" data-p="help-close" aria-label="Close keyboard shortcuts">${pIcon("close")}</button></div>
       <dl class="p-keys">
         ${[
           ["<kbd>Space</kbd> or <kbd>K</kbd>", "Play or pause"],
@@ -788,21 +788,21 @@
     const back = `<button class="p-quiet" data-p="leave-to-work"><span>Back to <bdi${titleLangOf(it.id)}>${escapeText(it.backLabel)}</bdi></span></button>`;
     let html = "";
     if (P.state === "ask") {
-      html = `<div class="p-card"><h3 id="p-overlay-title">Resume ${escapeText(it.kind === "episode" ? it.line : it.title)}?</h3>
+      html = `<div class="p-card"><h2 id="p-overlay-title">Resume ${escapeText(it.kind === "episode" ? it.line : it.title)}?</h2>
       <p>You stopped at ${fmt(it.resumeAt)}, with ${spoken(it.duration - it.resumeAt).replace(/ \d+ seconds?$/, "")} left.</p>
       <div class="p-card-actions"><button class="p-action" data-p="resume">${pIcon("play")}Resume from ${fmt(it.resumeAt)}</button><button class="p-quiet" data-p="start-over">${pIcon("restart")}Start over</button></div></div>`;
     } else if (P.state === "starting" || P.state === "converting") {
       html = `<div class="p-card p-starting" role="status"><svg class="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg>
-      <h3 id="p-overlay-title">Starting <bdi${titleLangOf(it.id)}>${escapeText(it.kind === "episode" ? it.line : it.title)}</bdi></h3>
+      <h2 id="p-overlay-title">Starting <bdi${titleLangOf(it.id)}>${escapeText(it.kind === "episode" ? it.line : it.title)}</bdi></h2>
       <p>${P.state === "converting" ? "Converting the video for this browser. This takes a few seconds." : "Asking the server how this plays here…"}</p>
       <div class="p-card-actions">${back.replace("Back to", "Cancel and go back to")}</div></div>`;
     } else if (P.state === "error") {
       const e = P.error;
-      html = `<div class="p-card p-error"><span class="p-error-mark${P.errorKind === "unavailable" ? " is-trouble" : ""}">${pIcon(P.errorKind === "unavailable" ? "offline" : "alert")}</span><h3 id="p-overlay-title">${e.title}</h3><p>${e.message}</p>
+      html = `<div class="p-card p-error"><span class="p-error-mark${P.errorKind === "unavailable" ? " is-trouble" : ""}">${pIcon(P.errorKind === "unavailable" ? "offline" : "alert")}</span><h2 id="p-overlay-title">${e.title}</h2><p>${e.message}</p>
       ${e.who ? `<p class="p-who">${e.who}</p>` : ""}
       <div class="p-card-actions">${e.actions || ""}${e.retry ? `<button class="p-action" data-p="retry">${pIcon("retry")}${e.retry}</button>` : ""}${back}</div></div>`;
     } else if (P.state === "ended") {
-      html = `<div class="p-card"><h3 id="p-overlay-title">You’ve finished ${escapeText(it.kind === "episode" ? it.line : it.title)}</h3><p>It’s marked as watched.</p>
+      html = `<div class="p-card"><h2 id="p-overlay-title">You’ve finished ${escapeText(it.kind === "episode" ? it.line : it.title)}</h2><p>It’s marked as watched.</p>
       <div class="p-card-actions">${nextUp() ? `<button class="p-action" data-p="next-now">${pIcon("play")}Play ${escapeText(nextLabel(nextUp()))}</button><button class="p-quiet" data-p="start-over">${pIcon("restart")}Play again</button>` : `<button class="p-action" data-p="start-over">${pIcon("restart")}Play again</button>`}${back}</div></div>`;
     }
     o.hidden = !html;
@@ -851,20 +851,20 @@
     ];
     const step = P.lastStep;
     $(".p-details-body").innerHTML = `
-    <section><h4>Why</h4><ul class="p-why">${why.map((w) => `<li>${w}</li>`).join("")}</ul></section>
-    <section><h4>What goes in and comes out</h4>
+    <section><h3>Why</h3><ul class="p-why">${why.map((w) => `<li>${w}</li>`).join("")}</ul></section>
+    <section><h3>What goes in and comes out</h3>
       <table class="p-io"><thead><tr><th scope="col"><span class="p-sr">Stream</span></th><th scope="col">In</th><th scope="col">Out</th></tr></thead>
       <tbody>${rows.map(([k, a, b]) => `<tr><th scope="row">${k}</th><td>${a}</td><td>${b || "—"}</td></tr>`).join("")}</tbody></table>
       ${convertsVideo || c.convertsAudio ? '<p class="p-hint">Converted by the transcoder on this server, with Intel Quick Sync. 1 of 4 video conversions in use.</p>' : ""}</section>
-    <section><h4>The copy</h4><dl class="p-facts">
+    <section><h3>The copy</h3><dl class="p-facts">
       <div><dt>Copy</dt><dd>${c.resolution} · ${c.range} · ${c.size}</dd></div>
       <div><dt>From</dt><dd>This server</dd></div>
       <div><dt>File</dt><dd class="p-path">${escapeText(it.copy.path)}</dd></div></dl></section>
-    <section><h4>Quality</h4><dl class="p-facts">
+    <section><h3>Quality</h3><dl class="p-facts">
       <div><dt>Chosen</dt><dd>${P.quality === "auto" ? "Automatic" : qLabel(P.quality)}</dd></div>
       <div><dt>Playing</dt><dd>${qLabel(q)}</dd></div>
       ${P.quality === "auto" ? `<div><dt>Last step</dt><dd>${step ? `Down to ${qLabel(step.to)} at ${fmt(step.at)}: ${step.reason}` : P.remembered ? `Started at ${qLabel(q)}, what this network carried last time.` : "None yet. Automatic plays the original while it plays well."}</dd></div>` : ""}</dl></section>
-    <section><h4>Right now</h4><dl class="p-facts">
+    <section><h3>Right now</h3><dl class="p-facts">
       <div><dt>Buffered</dt><dd>${P.state === "buffering" ? "Under 1 s, waiting for data" : `${Math.min(40, Math.round(it.duration - P.time))} s ahead`}</dd></div>
       <div><dt>Download speed</dt><dd>${step ? "6.1" : "38.4"} Mbps</dd></div>
       <div><dt>Dropped frames</dt><dd>0 of ${Math.round(P.time * 24).toLocaleString("en")}</dd></div></dl></section>`;
@@ -1072,7 +1072,7 @@
     const note = P.qNote
       ? `<p class="q-note" role="status">${escapeText(P.qNote.note)}${P.qNote.undo ? ` <button type="button" class="q-link" data-q="undo">Undo</button>` : ""}</p>`
       : "";
-    q.innerHTML = `<div class="p-view-head"><h3 id="p-queue-title">Queue</h3><button class="p-button" data-p="queue-close" aria-label="Close the queue">${pIcon("close")}</button></div>
+    q.innerHTML = `<div class="p-view-head"><h2 id="p-queue-title">Queue</h2><button class="p-button" data-p="queue-close" aria-label="Close the queue">${pIcon("close")}</button></div>
     ${note}<div class="p-queue-body">${BQ.body("here", { spec: it.key, left, alone: it.kind === "extra" }, "pq")}</div>${BQ.autoplaySwitch("pq")}`;
     if (focus) (q.querySelector(focus) || q.querySelector('[data-p="queue-close"]')).focus();
   }

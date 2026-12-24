@@ -31,9 +31,15 @@
 .player h1,
 .player h2,
 .player h3,
-.player h4,
 .player p {
   margin: 0;
+}
+/* The headings under the player's title are in the player's own type: a page's
+   level two is tightened for the display face (styles.css). A dialog opened from
+   the player keeps its own. */
+:where(.p-view-head, .p-upnext, .lv-recpanel) h2 {
+  letter-spacing: inherit;
+  text-wrap: inherit;
 }
 .p-icon {
   width: 24px;
@@ -680,7 +686,7 @@ html.tv .p-preview {
   border-radius: var(--radius-sm);
   background: var(--color-forest);
 }
-.p-upnext h3 {
+.p-upnext h2 {
   margin-top: 2px;
   font: 600 var(--text-md)/1.3 var(--font-sans);
   overflow-wrap: anywhere;
@@ -889,7 +895,7 @@ html.tv .p-preview {
   gap: 4px;
   padding: 0 0 4px;
 }
-.p-view-head h3 {
+.p-view-head h2 {
   flex: 1;
   font: 600 var(--text-md)/1.3 var(--font-sans);
 }
@@ -901,7 +907,7 @@ html.tv .p-preview {
   min-height: 36px;
   padding: 6px 16px;
 }
-.p-panel .p-view-head h3 {
+.p-panel .p-view-head h2 {
   padding-left: 4px;
 }
 .p-hint {
@@ -996,7 +1002,7 @@ html.tv .p-preview {
 .p-queue .p-view-head {
   padding: 0 0 12px 4px;
 }
-.p-queue .p-view-head h3 {
+.p-queue .p-view-head h2 {
   font: var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);
 }
 .p-queue-body {
@@ -1082,13 +1088,13 @@ html.tv .p-preview {
 .p-details[hidden] {
   display: none;
 }
-.p-details .p-view-head h3 {
+.p-details .p-view-head h2 {
   font: var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);
 }
 .p-details section {
   margin-top: 16px;
 }
-.p-details h4 {
+.p-details h3 {
   margin: 0 0 6px;
   font: 600 var(--text-sm)/1.4 var(--font-sans);
   color: var(--color-spring);
@@ -1169,7 +1175,7 @@ html.tv .p-preview {
   background: var(--color-night-raised);
   box-shadow: var(--shadow-lg);
 }
-.p-help-card .p-view-head h3 {
+.p-help-card .p-view-head h2 {
   font: var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);
 }
 .p-keys {
@@ -1215,7 +1221,7 @@ html.tv .p-preview {
   width: min(480px, 100%);
   text-align: center;
 }
-.p-card h3 {
+.p-card h2 {
   font: var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display);
   letter-spacing: calc(-0.02em * var(--font-display-tracking));
   text-wrap: balance;
