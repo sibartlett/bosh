@@ -1699,7 +1699,7 @@
   }
   const d0now = (p) => p.day === 0 && p.at <= NOW && NOW < p.at + p.len;
   const sectHead = (name, n) =>
-    `<div class="lv-sect-head" role="row"><h2 role="rowheader">${name === "Favorites" ? filled("star") : ""}${groupTag(name)}<small>${n.toLocaleString("en-US")}</small></h2></div>`;
+    `<div class="lv-sect-head" role="row"><div role="rowheader"><h2>${name === "Favorites" ? filled("star") : ""}${groupTag(name)}<small>${n.toLocaleString("en-US")}</small></h2></div></div>`;
   const sectNone = (name) =>
     `<p class="lv-sect-none">${name === "Favorites" ? "Star a channel to keep it here." : "None yet."}</p>`;
   const VIRTUAL_OVER = 120;

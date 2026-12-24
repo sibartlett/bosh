@@ -796,7 +796,7 @@ export function Guide(props: {
             <div ref={ticksBox} className="lv-ticks" style={{ width }}>
               {ticks.map((tick) => (
                 <span key={tick.x} className="lv-tick" style={{ left: tick.x }}>
-                  {tick.label}
+                  <span>{tick.label}</span>
                 </span>
               ))}
               {nowX !== null && nowX >= 0 && nowX <= width && (
@@ -821,12 +821,14 @@ export function Guide(props: {
                 return (
                   <div key={`h:${section.key}`} className="lv-item" role="none" style={{ top: item.top }}>
                     <div className="lv-sect-head" role="row">
-                      <h2 role="rowheader">
-                        {section.kind === "favorites" && <Icon name="star" className="lv-icon fill-current" />}
-                        <RegionTag region={section.region} className="lv-region" />
-                        <span className="lv-sect-name">{section.title}</span>
-                        <small>{section.total === null ? "" : count(section.total)}</small>
-                      </h2>
+                      <div role="rowheader">
+                        <h2>
+                          {section.kind === "favorites" && <Icon name="star" className="lv-icon fill-current" />}
+                          <RegionTag region={section.region} className="lv-region" />
+                          <span className="lv-sect-name">{section.title}</span>
+                          <small>{section.total === null ? "" : count(section.total)}</small>
+                        </h2>
+                      </div>
                     </div>
                   </div>
                 );

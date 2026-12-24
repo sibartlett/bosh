@@ -331,8 +331,9 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.lv-tick.is-covered {
-  color: transparent;
+/* Its line stays. */
+.lv-tick.is-covered > span {
+  visibility: hidden;
 }
 .lv-rows {
   position: relative;
