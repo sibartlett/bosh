@@ -305,6 +305,61 @@ async fn a_run_says_how_much_of_it_the_same_nights_later_runs_named_again() {
     assert!(first.get("failed_again").is_none(), "{page}");
 }
 
+/// Files are kept with `/` between their names whatever the system. They're
+/// shown as their location's writes paths, those that failed before too.
+#[tokio::test]
+async fn a_files_path_is_written_as_its_locations_system_writes_it() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    for (n, root, shown) in
+        [(1_u128, r"D:\Films", r"Heat (1995)\Heat.mkv"), (2, "/media/films", "Heat (1995)/Heat.mkv")]
+    {
+        let (library, file) = (Uuid::from_u128(10 * n), Uuid::from_u128(n));
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, 'Films', 'movies', ?2, 'en', 'US', 0, 0)",
+        )
+        .bind(library)
+        .bind(i64::try_from(n).unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO locations (id, library_id, connection_id, root, position) VALUES (?1, ?1, ?1, ?2, 0)")
+            .bind(library)
+            .bind(root)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO files (id, location_id, path, size, fingerprint, change_seq, added)
+             VALUES (?1, ?2, 'Heat (1995)/Heat.mkv', 1, ?1, 0, 0)",
+        )
+        .bind(file)
+        .bind(library)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO previews (fingerprint, size, version, made, error_code, error)
+             VALUES (?1, 1, 1, 0, 'unreadable', 'It is damaged')",
+        )
+        .bind(file)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        backlog_run(&s, 100 + n, s.now(), &[(n, true)]).await;
+
+        let (_, run) = call(&s, &format!("/api/v1/jobs/runs/{}/items", Uuid::from_u128(100 + n)), Some(&sam)).await;
+        assert_eq!(run["items"][0]["path"], shown, "{run}");
+        let (_, failed) = call(&s, "/api/v1/libraries/background/previews/failed", Some(&sam)).await;
+        let failed = failed["items"].as_array().unwrap();
+        let failed = failed.iter().find(|f| f["file"] == json!(file)).unwrap();
+        assert_eq!((&failed["root"], &failed["path"]), (&json!(root), &json!(shown)));
+    }
+}
+
 #[tokio::test]
 async fn kinds_stats_and_busy_minutes() {
     let s = server().await;

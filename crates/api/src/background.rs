@@ -26,6 +26,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, admin_watching, publish};
+use crate::needs_match::path_in;
 
 /// Failed files listed at most.
 const FAILED_AT_MOST: u32 = 200;
@@ -628,8 +629,8 @@ pub(crate) async fn failed(
                     BackgroundFailedFile {
                         file: f.file,
                         library: BackgroundLibrary { id: f.library, name: f.library_name },
+                        path: path_in(&f.root, &f.path),
                         root: f.root,
-                        path: f.path,
                         reason: f.code,
                         said: f.said,
                         failed: rfc3339(f.failed),
