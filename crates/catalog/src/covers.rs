@@ -552,13 +552,6 @@ impl Catalog {
     ) -> Result<HashMap<Uuid, CollectionLook>, CatalogError> {
         let ids: Vec<Uuid> = collections.iter().map(|c| c.id).collect();
         let art = self.collection_art(&ids).await?;
-        let mut picks = HashMap::new();
-        for collection in collections {
-            let automatic = art.get(&collection.id).is_none_or(|a| a.poster == ArtChoice::Automatic);
-            if automatic && !picks.contains_key(&collection.library) {
-                picks.insert(collection.library, self.cover_picks(collection.library).await?);
-            }
-        }
         // The works chosen, where the viewer sees them.
         let mut chosen: Vec<Uuid> = art
             .values()
@@ -579,6 +572,19 @@ impl Catalog {
         all.dedup();
         let posters = self.chosen_pictures(&all, "poster").await?;
         let backdrops = self.chosen_pictures(&all, "backdrop").await?;
+        // Picked for those shown a composed cover: a chosen work's poster
+        // the viewer doesn't see gives way to the automatic one.
+        let mut picks = HashMap::new();
+        for collection in collections {
+            let composed = match art.get(&collection.id).map(|a| &a.poster) {
+                Some(ArtChoice::Own { .. }) => false,
+                Some(ArtChoice::Work(work)) => !(seen.contains(work) && posters.contains_key(work)),
+                _ => true,
+            };
+            if composed && !picks.contains_key(&collection.library) {
+                picks.insert(collection.library, self.cover_picks(collection.library).await?);
+            }
+        }
         let mut looks = HashMap::with_capacity(collections.len());
         for collection in collections {
             let (count, first) = counts.get(&collection.id).cloned().unwrap_or_default();

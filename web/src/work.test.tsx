@@ -1412,12 +1412,12 @@ test("a work not yet tried with the provider is on its way, even to an administr
 
 test("a placeholder's More offers administrators Choose the match while it waits, and Scan its folder", async () => {
   const user = userEvent.setup();
-  const fixes = async (waits: boolean, work: object = { origin: "unidentified", ids: [] }) => {
+  const fixes = async (waits: boolean, work: object = { origin: "unidentified", ids: [] }, list: object = {}) => {
     signedIn({
       "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, ...work } }),
       "GET /api/v1/libraries/needs-match": () => ({
         status: 200,
-        body: { total: Number(waits), items: waits ? [waitingTenet] : [] },
+        body: { total: Number(waits), items: waits ? [waitingTenet] : [], ...list },
       }),
     });
     const { client } = start("/works/w1");
@@ -1429,6 +1429,8 @@ test("a placeholder's More offers administrators Choose the match while it waits
   };
   expect(await fixes(true)).toEqual(["Choose the match", "Scan its folder"]);
   expect(await fixes(false)).toEqual(["Scan its folder"]);
+  // More wait than are read: it may be one of them.
+  expect(await fixes(false, undefined, { total: 201, next: "more" })).toEqual(["Choose the match", "Scan its folder"]);
   expect(await fixes(false, {})).toEqual(["Fix the match", "Edit details", "Choose artwork", "Scan its folder"]);
 });
 

@@ -1,7 +1,7 @@
 // Every card's ⋯ (DESIGN.md#adding-to-a-playlist › From a card): what its
 // page's More holds, the administrators' items behind Manage, Rate as a
 // second level, and the same for collections, box sets and playlists.
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, itemNames, me, serve, start, type Route } from "../testing";
@@ -213,6 +213,19 @@ test("letting go of a long-press presses neither the card nor what its menu put 
   // The next opens the page.
   fireEvent.click(poster);
   await waitFor(() => expect(at.current).toBe("/works/w1"));
+});
+
+test("a touch's menu that comes only once it's let go takes the first press in it", async () => {
+  signedIn(home([card("w1", "Tenet")]));
+  start("/");
+  const poster = await screen.findByRole("link", { name: /Tenet/ });
+  fireEvent.pointerDown(poster, { pointerType: "touch" });
+  fireEvent.pointerUp(poster, { pointerType: "touch" });
+  const asked = createEvent.contextMenu(poster);
+  Object.defineProperty(asked, "pointerType", { value: "touch" });
+  fireEvent(poster, asked);
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "Tenet" })).getByRole("button", { name: "Manage" }));
+  await screen.findByRole("dialog", { name: "Manage Tenet" });
 });
 
 test("a person's page has a ⋯ on each film credit", async () => {

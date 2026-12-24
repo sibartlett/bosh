@@ -4,9 +4,9 @@
 // (AskFirst), and closing or reloading the tab asks as the browser does.
 // Cancel, and the way back marked as it (`data-discards`), leave without
 // asking: they say what they do.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { guardBack } from "../shell/dialogHistory";
 import { AskFirst } from "../ui";
 import { followLink, linkLeaving } from "../ui/backOut";
@@ -38,12 +38,16 @@ export function leaveThen(leave: () => void, stay?: () => void) {
 
 /**
  * While `unsaved`, leaving asks first. Gives the question to draw, when
- * one is asked; its Leave goes where the link went.
+ * one is asked; its Leave goes where the link went, or for a Back with
+ * nothing behind the page, to `wayBack`.
  */
-export function useLeaving(unsaved: boolean, said: string) {
+export function useLeaving(unsaved: boolean, said: string, wayBack: string) {
   const { t } = useTranslation("collections");
   const { pathname, search } = useLocation();
   const here = pathname + search;
+  const navigate = useNavigate();
+  const nowhere = useRef(() => {});
+  nowhere.current = () => void navigate(wayBack, { replace: true });
   const [asked, setAsked] = useState<{ leave: () => void; stay?: () => void } | null>(null);
   useEffect(() => {
     if (!unsaved) return;
@@ -73,7 +77,7 @@ export function useLeaving(unsaved: boolean, said: string) {
     const unguard = guardBack((back) =>
       ask(() => {
         leftAt = performance.now();
-        back();
+        back(() => nowhere.current());
       }),
     );
     // Before the router's own handler sees the click.

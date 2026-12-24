@@ -14,7 +14,8 @@
 //   where it would have. It's left ahead, where Forward finds it: nothing
 //   opens, and it's stepped off again. Going anywhere replaces it.
 // - A page that asks before it's left (`guardBack`) has the entry too: Back
-//   with no dialog open asks it, and Leave then goes where Back would have.
+//   with no dialog open asks it, and Leave then goes where Back would have,
+//   or where the page says when the tab has nothing before it.
 // - The router never hears of it: `routerWindow` is the window it's given,
 //   whose history is the tab's without the entry.
 //
@@ -30,8 +31,8 @@ const MARK = "dialog";
 const OPEN = "dialog[open]:not([data-addressed])";
 const isOpen = () => document.querySelector(OPEN) !== null;
 
-/** Asks before Back leaves the page, given what leaving does. */
-type Ask = (leave: () => void) => void;
+/** Asks before Back leaves the page, given what leaving does; `nowhere` is for when there's nothing to go back to. */
+type Ask = (leave: (nowhere: () => void) => void) => void;
 /** The page that asks now, if one does. */
 let guard: Ask | null = null;
 /** Tells the history, once there is one, that a page began (true) or stopped asking. */
@@ -103,6 +104,10 @@ function overHistory() {
   let moving: "off" | "on" | "through" | null = null;
   /** A step the router asked for that waits. */
   let onward = 0;
+  /** The tab began here: nothing is before the first page. */
+  const began = history.length === 1;
+  /** What to do if the step a page agreed to goes nowhere. */
+  let nowhere: (() => void) | null = null;
   const listeners = new Set<Pop>();
 
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -121,7 +126,8 @@ function overHistory() {
         // Never landed: the entry shown is the page's from here on.
         stale = true;
         arrive();
-      }
+      } else nowhere?.();
+      nowhere = null;
       // A dialog still open is covered again.
       settleSoon();
     }, LOST_MS);
@@ -182,6 +188,7 @@ function overHistory() {
     pages = [here()];
     stale = used = false;
     onward = 0;
+    nowhere = null;
     listeners.forEach((listener) => listener(event));
     settleSoon(DRAWN_MS);
   }
@@ -191,6 +198,13 @@ function overHistory() {
     if (!used) return history.go(delta);
     onward = delta;
     settle();
+  }
+
+  /** Leaves the page that asked, as far as the Back that asked went. */
+  function leave(by: number, otherwise: () => void) {
+    if (began && now().state?.idx === 0) return otherwise();
+    nowhere = otherwise;
+    go(by);
   }
 
   window.addEventListener("popstate", (event) => {
@@ -216,7 +230,11 @@ function overHistory() {
             new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
           ),
         );
-      else guard?.(() => go(-1));
+      else {
+        // One page, or as many as were chosen from the browser's list.
+        const by = Math.min(-1, Number(here().state?.idx) - Number(now().state?.idx) || 0);
+        guard?.((otherwise) => leave(by, otherwise));
+      }
       settleSoon();
     } else heard(event);
   });

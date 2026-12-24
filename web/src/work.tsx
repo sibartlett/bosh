@@ -42,7 +42,7 @@ import {
 import { api, call, type CopyInfo, Failure, isAdmin, type WorkDetail, workQuery, type WorkSummary } from "./api";
 import type { components } from "./schema";
 import { folderOf, useFolders, type Folder } from "./folders";
-import { useWaiting } from "./waiting";
+import { useMayWait, useWaiting } from "./waiting";
 import {
   andList,
   audioLabel,
@@ -1497,7 +1497,8 @@ function matchOf(ids: WorkDetail["ids"] = []) {
 /**
  * The administrators' items, in More or a card's Manage: Fix (or Choose)
  * the match, Edit details, Choose artwork, and Scan its folder. A
- * placeholder has only the match, while it waits for one, and Scan.
+ * placeholder has only the match, while it waits for one (or may, as far
+ * as can be told), and Scan.
  */
 export function WorkManageItems({
   work,
@@ -1516,7 +1517,7 @@ export function WorkManageItems({
   const { t } = useTranslation("work");
   const { tmdb, local } = matchOf(ids);
   const details = work.origin !== "unidentified";
-  const waiting = useWaiting(true)(work.id) === true;
+  const waiting = useMayWait()(work.id);
   return (
     <>
       {(details || waiting) && (

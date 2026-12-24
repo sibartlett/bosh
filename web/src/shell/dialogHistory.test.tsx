@@ -96,7 +96,7 @@ function Editor() {
       <Dialog open={open} onClose={() => setOpen(false)} title="Artwork">
         <DialogCancel>Close</DialogCancel>
       </Dialog>
-      {useLeaving(name !== "", "It isn't saved.")}
+      {useLeaving(name !== "", "It isn't saved.", "/page")}
     </>
   );
 }
@@ -339,6 +339,34 @@ test("Back on a page with changes asks: staying keeps them and focus, leaving go
   await back();
   await settled("/before");
 });
+
+test("Back over several pages at once asks, and leaving goes as far", async () => {
+  await goneTo("The page");
+  await userEvent.click(screen.getByRole("link", { name: "The editor" }));
+  await userEvent.type(title(), "Late Night");
+  await waitFor(() => expect(onDialogs()).toBe(true));
+  // Off the entry on top, past /page, to /before.
+  await go(-3);
+  await settled("/editor", leaving);
+  expect(title().value).toBe("Late Night");
+  await press("Leave without saving");
+  await settled("/before");
+});
+
+test("leaving by a Back that goes nowhere takes the page's own way back", async () => {
+  await editing();
+  await waitFor(() => expect(onDialogs()).toBe(true));
+  await back();
+  await settled("/editor", leaving);
+  // Off the entry on top, then nothing before the page.
+  const go = history.go.bind(history);
+  const steps = vi.spyOn(history, "go").mockImplementation((by) => void (steps.mock.calls.length === 1 && go(by)));
+  await press("Leave without saving");
+  await waitFor(() => expect(steps).toHaveBeenCalledTimes(2));
+  steps.mockRestore();
+  await waitFor(() => expect(at()).toBe("/page"), { timeout: 5000 });
+  await settled("/page");
+}, 10_000);
 
 test("two quick Backs never leave a page with changes", async () => {
   await editing();

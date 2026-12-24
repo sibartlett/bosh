@@ -1314,8 +1314,9 @@ they ask **Leave without saving?** before they're left
 - What asks: a link elsewhere, the browser's Back, the top bar's search,
   switching profile and Sign out. Cancel and the way back don't. Closing or
   reloading the tab asks as the browser does.
-- Leave does what was asked for; Back goes where it would have. Staying
-  keeps the changes and gives focus back.
+- Leave does what was asked for; Back goes where it would have, however
+  many pages back that is. In a tab that began at the editor it takes the
+  editor's own way back. Staying keeps the changes and gives focus back.
 - Switching profile asks once, before a PIN, with the user menu still open
   under the question. What one profile typed is never there for the next.
   A switch made in another tab can't ask, and drops it.

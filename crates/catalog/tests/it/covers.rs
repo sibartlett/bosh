@@ -234,6 +234,28 @@ async fn automatic_shows_the_cover_that_saving_it_gives() {
     assert_eq!(f.look(&all, &chosen).await.poster, Some(Cover::Composed(offered)));
 }
 
+/// Whoever doesn't see the film whose poster was chosen gets the automatic
+/// cover, the same one whether the collection is asked for alone or listed.
+#[tokio::test]
+async fn a_chosen_poster_not_seen_gives_one_cover_wherever_its_asked_for() {
+    let f = fixture().await;
+    let mut films = Vec::new();
+    for n in 1..=8 {
+        films.push(f.film(n, if n == 8 { 18 } else { 0 }, MOVIES, false).await);
+    }
+    let older = f.collection("Older", films[..4].to_vec()).await;
+    let chosen = f.collection("Chosen", films.clone()).await;
+    f.catalog.set_collection_art(chosen.id, Some(ArtSet::Work(films[7])), None).await.unwrap();
+    let limited = Access::new(
+        None,
+        vec![Rule { age: Some(12), unrated: false, hidden: Vec::new(), shown: Vec::new(), only: false }],
+    );
+    let alone = f.look(&limited, &chosen).await.poster;
+    assert_eq!(posters(alone.as_ref()), ["p5", "p6", "p7", "p1"]);
+    let listed = f.catalog.collection_looks(&limited, Uuid::nil(), &[older, chosen.clone()]).await.unwrap();
+    assert_eq!(listed.get(&chosen.id).unwrap().poster, alone);
+}
+
 #[tokio::test]
 async fn a_composed_cover_is_kept_by_its_key_until_made() {
     let f = fixture().await;

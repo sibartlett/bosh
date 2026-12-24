@@ -205,8 +205,13 @@ export function CardWithMenu({
     window.clearTimeout(held.current?.timer);
     if (held.current) held.current.opened = true;
     setOpen(true);
-    // Letting go doesn't open the page too, nor press what the menu has put under the finger.
-    swallowClick();
+    // Letting go doesn't open the page too, nor press what the menu has put
+    // under the finger. Some browsers ask for the menu only once it's let go.
+    if (held.current) swallowClick();
+  };
+  const letGo = () => {
+    window.clearTimeout(held.current?.timer);
+    held.current = null;
   };
   const handlers: CardHandlers = {
     ref: link,
@@ -233,8 +238,8 @@ export function CardWithMenu({
       held.current =
         event.pointerType === "touch" ? { timer: window.setTimeout(openHeld, LONG_PRESS_MS), opened: false } : null;
     },
-    onPointerUp: () => window.clearTimeout(held.current?.timer),
-    onPointerCancel: () => window.clearTimeout(held.current?.timer),
+    onPointerUp: letGo,
+    onPointerCancel: letGo,
     onPointerMove: (event) => {
       if (event.pointerType === "touch" && (Math.abs(event.movementX) > 4 || Math.abs(event.movementY) > 4))
         window.clearTimeout(held.current?.timer);
