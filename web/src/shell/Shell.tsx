@@ -342,14 +342,12 @@ function Sidebar(props: {
   const shared = (library: Library) =>
     libraries.filter((other) => kindIcon(other.kind) === kindIcon(library.kind)).length > 1;
   const { rail, toggle, tip, handlers } = useRailTips(collapsed, moving);
-  // Opening, the logo is drawn at the size it ends at (sidebar.css), so
-  // it's told the room a classic scrollbar takes (Windows), which the
-  // column's width alone doesn't say (#292).
+  // The open logo always leaves the room a classic scrollbar takes
+  // (Windows), so it's one size whether the sidebar scrolls or not: a long
+  // name that wraps only once the column is still can start it (#292, #491).
   useLayoutEffect(() => {
-    const el = rail.current;
-    if (!el || !moving || collapsed) return;
-    el.style.setProperty("--rail-scrollbar", `${Math.max(0, el.offsetWidth - el.clientWidth)}px`);
-  }, [rail, moving, collapsed]);
+    if (!collapsed) rail.current?.style.setProperty("--rail-scrollbar", `${scrollbarWidth()}px`);
+  }, [rail, collapsed]);
   return (
     <aside
       ref={rail}
@@ -685,6 +683,16 @@ function LibraryLink({ library, initial }: { library: Library; initial?: boolean
       )}
     </Link>
   );
+}
+
+/** The room a scrollbar takes from what it scrolls: none where it floats over it. */
+function scrollbarWidth(): number {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:absolute;visibility:hidden;width:100px;height:100px;overflow:scroll";
+  document.body.append(probe);
+  const width = probe.offsetWidth - probe.clientWidth;
+  probe.remove();
+  return Math.max(0, width);
 }
 
 const tabItem =

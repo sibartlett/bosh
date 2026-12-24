@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { me, serve, start, type Handler } from "../testing";
 import { forgetShellShown } from "./Shell";
 import { forgetSidebar } from "./sidebar";
@@ -88,23 +88,27 @@ test("the control collapses the sidebar to its icons and opens it again, kept in
   expect(localStorage.getItem("bosh-sidebar")).toBe("expanded");
 });
 
-test("opening, the logo is told a classic scrollbar's room, so it ends at the size it moved at (#292)", async () => {
+test("the open logo leaves a classic scrollbar's room, scrolling or not, so it's one size (#292, #491)", async () => {
   media.reduce = false;
   localStorage.setItem("bosh-sidebar", "collapsed");
   signedIn();
   const user = userEvent.setup();
   start();
   const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
-  // A 170px column with a 17px scrollbar, as on Windows.
-  vi.spyOn(sidebar, "offsetWidth", "get").mockReturnValue(170);
-  vi.spyOn(sidebar, "clientWidth", "get").mockReturnValue(153);
+  // What scrolls gives up 17px to its scrollbar, as on Windows; the sidebar has nothing to scroll yet.
+  const scrolls = (el: HTMLElement) => el.style.overflow === "scroll";
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(() => 100);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return scrolls(this) ? 83 : 100;
+  });
+  onTestFinished(() => void vi.restoreAllMocks());
   await user.click(within(sidebar).getByRole("button", { name: "Expand sidebar" }));
   expect(shell().dataset.railMoving).toBe("");
   expect(sidebar.style.getPropertyValue("--rail-scrollbar")).toBe("17px");
-  // The open column's width, less the padding and that room, holds the logo as it moves.
+  // The open column's width, less the padding and that room, holds the logo, moving or still.
   const css = readFileSync(fileURLToPath(import.meta.url).replace(/sidebar\.test\.tsx$/, "sidebar.css"), "utf8");
   expect(css).toMatch(
-    /\.rail-brand \{\s*min-width: min\(118px, calc\(var\(--rail-width\) - 80px - var\(--rail-scrollbar, 0px\)\)\);/,
+    /\.shell:not\(\[data-rail="collapsed"\]\) \.rail-brand \{\s*flex: none;\s*width: min\(118px, calc\(var\(--rail-width\) - 80px - var\(--rail-scrollbar, 0px\)\)\);/,
   );
 });
 
