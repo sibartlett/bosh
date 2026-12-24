@@ -993,7 +993,7 @@ async fn a_rule_this_version_cant_read_isnt_made_an_empty_list() {
     let playlist = f.catalog.add_playlist(&all, PROFILE, "Later", Some(&rule), &[]).await.unwrap();
     for (unreadable, why) in [
         (r#"{"version":2,"kind":"movie"}"#, "catalog.rules.newer"),
-        (r#"{"version":1,"kind":"movie","match":{"all":[{"field":"mood"}]}}"#, "catalog.rules.noSuchField"),
+        (r#"{"version":1,"kind":"podcast"}"#, "catalog.rules.kind"),
         ("{", "catalog.rules.notARule"),
     ] {
         let mut tx = f.db.write().await.unwrap();
