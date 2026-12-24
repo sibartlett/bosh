@@ -370,9 +370,8 @@ async function wholeRows({ page, focus, key }, [width, height], room = true) {
       const player = document.querySelector(".player.mini")?.getBoundingClientRect();
       const over = [...document.querySelectorAll("[data-tv=bar], .lv-times")];
       const top = Math.max(...over.map((el) => el.getBoundingClientRect().bottom));
-      // Drawn only in a phone's layout: nothing of its size elsewhere.
-      const bar = document.querySelector(".tabbar").getBoundingClientRect();
-      const foot = bar.height ? bar.top : innerHeight;
+      // A phone's bottom bar has no height where it isn't drawn.
+      const foot = innerHeight - document.querySelector(".tabbar").offsetHeight;
       const beside = !player || cell.left >= player.right || Math.min(cell.right, panel.right) <= player.left;
       return {
         cut: Math.max(top - row.top, row.bottom - Math.min(foot, panel.bottom)),

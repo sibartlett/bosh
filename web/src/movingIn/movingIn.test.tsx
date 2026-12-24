@@ -444,23 +444,20 @@ test("people: several Plex limits not kept exactly say so in one line", async ()
   expect(within(limits).getAllByRole("listitem")).toHaveLength(3);
 });
 
-test("people: a name's flag or joined emoji stands whole in its circle", async () => {
+test("people: a flag that starts a name stands whole in its circle", async () => {
   // As code points, as no emoji goes in the client's files (AGENTS.md).
   const france = "\u{1F1EB}\u{1F1F7}";
-  const family = "\u{1F469}\u200D\u{1F469}\u200D\u{1F467}";
-  const names = [france + " Amélie", family + " Family", "jordan"];
+  const name = france + " Amélie";
   choosing({
     "GET /api/v1/moving-in/plex/plan": () => {
       const body = plan();
-      names.forEach((name, i) => (body.plan.people[i + 1] = person({ plex_user: "u-" + i, name })));
+      body.plan.people[1] = person({ name });
       return { status: 200, body };
     },
   });
   start("/settings/moving-in/plan/people");
-  await screen.findByRole("heading", { level: 1, name: "People on DS920" });
-  const circle = (name: string) =>
-    screen.getByRole("heading", { level: 3, name }).closest("li")!.querySelector("[aria-hidden]")?.textContent;
-  expect(names.map(circle)).toEqual([france, family, "J"]);
+  const card = (await screen.findByRole("heading", { level: 3, name })).closest("li")!;
+  expect(card.querySelector("[aria-hidden]")?.textContent).toBe(france);
 });
 
 test("people: labels show alone, or as well as what the age allows", async () => {

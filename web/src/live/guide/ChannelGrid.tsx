@@ -22,7 +22,7 @@ import { minutesLeft, programLine, progressAt } from "../player/data";
 import { airingKey, type Recording } from "../recordings/data";
 import { RecordMark } from "../recordings/Mark";
 import type { ChannelView, ProgramView } from "../watch";
-import type { Filter, GuideRow, Section } from "./views";
+import { watchWords, type Filter, type GuideRow, type Section } from "./views";
 
 /** A section in Your channels shows this many. */
 export const CAPPED = 12;
@@ -272,13 +272,6 @@ function Card(props: {
   const pct = on ? Math.round(progressAt(on, props.now) * 100) : 0;
   const line = on ? programLine(on) : null;
   const mark = on ? props.marks.get(airingKey(channel.id, on.start)) : undefined;
-  const watch = castOn
-    ? t("cast.playingOnLabel", { name: label, device: castOn })
-    : channel.offline
-      ? t("guide.watchOffline", { name: label })
-      : watchTo
-        ? t("cast.watchLabelOn", { name: label, device: watchTo })
-        : t("guide.watch", { name: label });
   const plate = (kind: "is-plate" | "is-badge") => (
     <ChannelLogo
       id={channel.id}
@@ -301,8 +294,7 @@ function Card(props: {
           });
         }}
       >
-        <Unseen first>{watch}</Unseen>
-        <Unseen first>{castOn && channel.offline && t("guide.offline")}</Unseen>
+        <Unseen first>{watchWords({ name: label, offline: channel.offline, castOn, watchTo })}</Unseen>
         <span className="lv-card-art">
           <ProgramPicture
             work={on?.work}

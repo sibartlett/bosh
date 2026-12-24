@@ -1849,7 +1849,7 @@
           : "";
     return `<div class="lv-row${c.offline ? " is-offline" : ""}" role="row" aria-rowindex="${i + 1}">
       <div class="lv-chan" role="rowheader">
-        <a class="lv-chan-link" href="#live/watch/${c.id}" data-lv-watch="${c.id}" tabindex="-1" aria-label="${watchLabel(c)}${c.offline && on !== null ? ", Offline" : ""}"><span class="lv-chan-plate">${logo(c)}${c.offline ? `<i class="lv-off-badge">${icon("offline")}</i>` : ""}</span><span class="lv-chan-text"><b>${esc(c.num)}<i> </i></b><span class="lv-chan-name">${twinTag(c)}<span>${esc(c.name)}</span></span> ${c.offline ? '<small class="lv-off">Offline</small>' : on !== null ? `<small class="lv-oncast">${icon("cast")}<span>${esc(devName(on))}</span></small>` : ""}</span></a>
+        <a class="lv-chan-link" href="#live/watch/${c.id}" data-lv-watch="${c.id}" tabindex="-1" aria-label="${watchLabel(c)}"><span class="lv-chan-plate">${logo(c)}${c.offline ? `<i class="lv-off-badge">${icon("offline")}</i>` : ""}</span><span class="lv-chan-text"><b>${esc(c.num)}<i> </i></b><span class="lv-chan-name">${twinTag(c)}<span>${esc(c.name)}</span></span> ${c.offline ? '<small class="lv-off">Offline</small>' : on !== null ? `<small class="lv-oncast">${icon("cast")}<span>${esc(devName(on))}</span></small>` : ""}</span></a>
         <button type="button" class="lv-star" data-lv-star="${c.id}" aria-pressed="${fav}" aria-label="${fav ? "Remove" : "Add"} ${esc(c.name)} ${fav ? "from" : "to"} Favorites" tabindex="-1">${fav ? filled("star") : icon("star")}</button>
       </div>
       <div class="lv-track">${drawn.join("")}${runOut}</div>
@@ -2095,7 +2095,7 @@
       const fav = S.favorites.has(c.id);
       return `<li class="lv-card${c.offline ? " is-offline" : ""}">
         <a class="lv-card-main" href="#live/watch/${c.id}">
-          ${unseen(watchLabel(c), true)}${unseen(c.offline && castOf(c.id) !== null && "Offline", true)}
+          ${unseen(watchLabel(c), true)}
           <span class="lv-card-art">${wk ? `<img src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.parentNode.querySelector('.lv-logo')?.classList.replace('is-badge','is-plate');this.remove()">` : ""}${logo(c, wk ? "is-badge" : "is-plate")}
             ${p && isRecorded(p) ? `<span class="lv-card-rec">${recMark()}</span>` : ""}${c.offline ? `<span class="lv-card-off" aria-hidden="true">${icon("offline")}Offline</span>` : castOf(c.id) !== null ? `<span class="lv-card-cast" aria-hidden="true">${icon("cast")}On ${esc(devName(castOf(c.id)))}</span>` : ""}</span>
           <span class="lv-card-text"><small class="lv-card-ch" aria-hidden="true">${esc(chLabel(c))}${twinTag(c)}</small><strong>${p ? esc(p.title) : c.guide === null ? "No guide" : "Nothing listed"}</strong>
@@ -2823,7 +2823,8 @@
   function watchLabel(c) {
     const on = castOf(c.id),
       to = playsTo();
-    if (on !== null) return `${esc(chLabel(c))}, playing on ${esc(devName(on))}: open its remote`;
+    if (on !== null)
+      return `${esc(chLabel(c))}, playing on ${esc(devName(on))}: open its remote${c.offline ? ", Offline" : ""}`;
     return `Watch ${esc(chLabel(c))}${isTwin(c) ? `, ${esc(regionName(c.region))}` : ""}${to !== null ? ` on ${esc(devName(to))}` : ""}${c.offline ? ", offline" : ""}`;
   }
   // The program dialog's Watch: where Play goes, with a ▾ for just this time, as a work's Play has.

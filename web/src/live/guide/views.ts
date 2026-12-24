@@ -4,12 +4,29 @@
 // reached. A lineup is never asked for whole (live.md#a-large-lineup).
 import { api, call } from "../../api";
 import { dayKey, daysFrom, startOfDay } from "../../format";
+import { t } from "../../i18n";
 import type { components } from "../../schema";
 
 export type Groups = components["schemas"]["Groups"];
 export type Group = components["schemas"]["GroupView"];
 export type Start = components["schemas"]["Start"];
 export type GuideRow = components["schemas"]["GuideRow"];
+
+/** What a channel's link does, in words: `castOn` is the device it plays on, `watchTo` the one Watch goes to. */
+export function watchWords(channel: {
+  name: string;
+  offline: boolean;
+  castOn: string | null;
+  watchTo: string | null;
+}): string {
+  const { name, offline, castOn, watchTo } = channel;
+  if (castOn) {
+    const playing = t("live:cast.playingOnLabel", { name, device: castOn });
+    return offline ? `${playing}, ${t("live:guide.offline")}` : playing;
+  }
+  if (offline) return t("live:guide.watchOffline", { name });
+  return watchTo ? t("live:cast.watchLabelOn", { name, device: watchTo }) : t("live:guide.watch", { name });
+}
 
 /** More groups than this is more than a row of pills holds: Groups, a picker, instead. */
 export const PILLS_AT_MOST = 12;

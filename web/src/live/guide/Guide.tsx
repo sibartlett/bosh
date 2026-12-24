@@ -48,6 +48,7 @@ import {
   layout,
   rowAt,
   rowTop,
+  watchWords,
   type Day,
   type Filter,
   type GuideRow,
@@ -66,8 +67,8 @@ export function clockCenter(now: number, left: number, right: number, width: num
   return Math.max(left + width / 2, Math.min(now, right - width / 2));
 }
 
-/** How much of the window's foot a phone's bottom bar covers. */
-const barHeight = () => (onPhone() ? (document.querySelector<HTMLElement>(".tabbar")?.offsetHeight ?? 0) : 0);
+/** How much of the window's foot a phone's bottom bar covers: it isn't drawn elsewhere. */
+const barHeight = () => document.querySelector<HTMLElement>(".tabbar")?.offsetHeight ?? 0;
 
 /** Pixels a minute: 5.2 on a desktop, 5 on a phone (a half hour holds a two-line title), 6 on a TV. */
 function pixelsAMinute(): number {
@@ -1001,21 +1002,7 @@ const Row = memo(function Row(props: {
             href={`/live/watch/${channel.id}`}
             data-key={key("c")}
             tabIndex={props.stop === key("c") ? 0 : -1}
-            aria-label={
-              props.castOn
-                ? // Its words don't say it's offline, and the row shows that instead of the device.
-                  [
-                    t("cast.playingOnLabel", { name: label, device: props.castOn }),
-                    channel.offline && t("guide.offline"),
-                  ]
-                    .filter(Boolean)
-                    .join(", ")
-                : channel.offline
-                  ? t("guide.watchOffline", { name: label })
-                  : props.watchTo
-                    ? t("cast.watchLabelOn", { name: label, device: props.watchTo })
-                    : t("guide.watch", { name: label })
-            }
+            aria-label={watchWords({ ...props, name: label, offline: channel.offline })}
             onFocus={() => props.onFocusKey(key("c"))}
             onClick={(event) => {
               event.preventDefault();

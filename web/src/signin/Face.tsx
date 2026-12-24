@@ -22,13 +22,13 @@ export function initial(name: string): string {
 
 /** Decorative: whatever holds it names the profile. Its class isn't `face`: that's a card of Cast & crew (work.css). */
 export function Face(props: { id: string; name: string; picture?: string | null; lock?: boolean; className?: string }) {
-  const letter = initial(props.name);
+  const letter = props.picture ? null : initial(props.name);
   return (
     <span
       aria-hidden="true"
       className={cx(
         "avatar relative grid shrink-0 place-items-center rounded-full font-brand font-semibold text-ink",
-        !isEmoji(letter) && "italic",
+        letter && !isEmoji(letter) && "italic",
         !props.picture && toneOf(props.id),
         props.className,
       )}
