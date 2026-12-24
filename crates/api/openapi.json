@@ -51088,7 +51088,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Its first episode's air date and its last aired so far, specials\naside, `YYYY-MM-DD`. The first is the owner's own date for the show,\nwhere they gave it one."
+                "description": "When it first aired, its own date (what Edit details changes) or else\nits first episode's, and its last aired so far, specials aside,\n`YYYY-MM-DD`."
               },
               "folder": {
                 "type": [

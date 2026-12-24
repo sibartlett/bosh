@@ -8,10 +8,9 @@ use super::*;
 async fn unmatched(s: &Server, title: &str, path: &str, n: u8) -> Uuid {
     let (mut part, mut guess) = Server::episode_file(title, 1, &[1], n);
     part.file.path = path.into();
-    if let Some(episode) = &mut guess.episode {
-        let name = scan::episodes::parse_episode(path, 2027);
-        (episode.show_folder, episode.folder) = (name.show_folder, name.folder);
-    }
+    let name = scan::episodes::parse_episode(path, 2027);
+    let episode = guess.episode.as_mut().unwrap();
+    (episode.show_folder, episode.folder) = (name.show_folder, name.folder);
     s.catalog.add_copy(s.location, vec![part], &guess).await.unwrap();
     s.work("show", title).await
 }
@@ -42,7 +41,7 @@ async fn a_shows_folder_is_for_administrators() {
 }
 
 #[tokio::test]
-async fn a_shows_first_aired_is_the_owners_where_they_gave_one() {
+async fn a_shows_first_aired_is_its_own_date() {
     let s = server().await;
     let show = s.work("show", "Severance").await;
     let (page, fields) = (format!("/api/v1/shows/{show}"), format!("/api/v1/works/{show}/fields"));
@@ -52,8 +51,9 @@ async fn a_shows_first_aired_is_the_owners_where_they_gave_one() {
     };
     edit(json!({ "set": { "date": "2022-02-11" } })).await;
     assert_eq!(s.get(&page).await["first_aired"], "2022-02-11");
-    edit(json!({ "revert": ["date"] })).await;
-    assert_eq!(s.get(&page).await["first_aired"], "2022-02-18", "its first episode's again");
+    // Without one, its first episode's, specials aside.
+    edit(json!({ "set": { "date": null } })).await;
+    assert_eq!(s.get(&page).await["first_aired"], "2022-02-18");
 }
 
 /// A guest star's page lists the episodes the profile sees, never one

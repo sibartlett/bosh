@@ -580,6 +580,19 @@ test("an administrator fixes a show's match among shows", async () => {
   expect(screen.getByRole("option", { name: "TVDB" })).toBeTruthy();
 });
 
+test("a show's own date after its last episode's is a year alone, never a range backward", async () => {
+  signedIn({
+    "GET /api/v1/shows/s1": () => ({
+      status: 200,
+      body: { ...show, first_aired: "2023-01-01", last_aired: "2022-04-29" },
+    }),
+  });
+  start("/works/s1");
+  expect(await screen.findByText("January 1, 2023")).toBeTruthy();
+  expect(screen.getByText("2023")).toBeTruthy();
+  expect(screen.queryByText("2023–2022")).toBeNull();
+});
+
 test("Edit details calls a show's date First aired, and so does what it saved", async () => {
   const fields = (date: string, source: string) => ({
     provider: "tmdb",
@@ -810,6 +823,7 @@ const waitingSeverance = {
   tried: "2026-11-24T09:31:00Z",
   candidates: [],
 };
+
 test("to an administrator, a show waiting for its match names its folder and ends in one linked sentence", async () => {
   signedIn({
     "GET /api/v1/works/s1": () => ({ status: 200, body: { ...showWork, origin: "unidentified", title: "Severence" } }),

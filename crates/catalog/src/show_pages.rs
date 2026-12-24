@@ -19,8 +19,8 @@ pub struct ShowOwnFacts {
     pub episode_order: String,
     /// `continuing`, `ended` or `canceled`, once matched.
     pub status: Option<String>,
-    /// Its first and last episodes' air dates, specials aside: the first is
-    /// the owner's own date for the show where they gave it one.
+    /// Its own date, else its first episode's, and its last episode's,
+    /// specials aside.
     pub first_aired: Option<String>,
     pub last_aired: Option<String>,
     /// Its next episode to air, after today, with its date.
@@ -93,9 +93,8 @@ impl Catalog {
         let today = self.context.today();
         let Some(row) = sqlx::query!(
             r#"SELECT w.episode_order, w.status,
-                      CASE WHEN json_extract(w.field_sources, '$.date') = 'owner' THEN w.date ELSE
-                        (SELECT MIN(e.date) FROM works e JOIN works s ON s.id = e.parent_id
-                         WHERE e.root_id = w.id AND e.kind = 'episode' AND s."index" <> 0) END AS "first_aired?: String",
+                      COALESCE(w.date, (SELECT MIN(e.date) FROM works e JOIN works s ON s.id = e.parent_id
+                         WHERE e.root_id = w.id AND e.kind = 'episode' AND s."index" <> 0)) AS "first_aired?: String",
                       (SELECT MAX(e.date) FROM works e JOIN works s ON s.id = e.parent_id
                          WHERE e.root_id = w.id AND e.kind = 'episode' AND s."index" <> 0
                            AND e.date <= ?2) AS "last_aired?: String",

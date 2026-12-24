@@ -1849,7 +1849,7 @@ function FixBody({
 
 /** A field's name: "Sort title", a show's date "First aired"; one the client doesn't know, as the server names it. */
 function fieldLabel(field: string, kind: string): string {
-  if (field === "date" && kind === "show") return t("work:fields.first_aired");
+  if (field === "date" && kind === "show") return t("shows:side.firstAired");
   const key = `work:fields.${field}`;
   return i18n.exists(key)
     ? t(

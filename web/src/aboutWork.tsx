@@ -438,7 +438,7 @@ const SEARCH_FROM = 24;
 export function roleWord(role: string): string {
   const key = `work:crew.${role}`;
   return i18n.exists(key)
-    ? tAll(key as `work:crew.${"director" | "writer" | "producer" | "composer" | "creator"}`)
+    ? tAll(key as `work:crew.${"director" | "writer" | "producer" | "composer" | "creator" | "guest"}`)
     : role.charAt(0).toLocaleUpperCase(locale()) + role.slice(1);
 }
 

@@ -114,7 +114,8 @@
     "writer": "Writer",
     "producer": "Producer",
     "composer": "Music",
-    "creator": "Creator"
+    "creator": "Creator",
+    "guest": "Guest"
   },
   "credits": {
     "cast": "Cast",
@@ -323,7 +324,6 @@
     "sort_title": "Sort title",
     "original_title": "Original title",
     "date": "Release date",
-    "first_aired": "First aired",
     "content_rating": "Rating",
     "genres": "Genres",
     "tagline": "Tagline",

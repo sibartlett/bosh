@@ -1221,12 +1221,11 @@ What it shows and in what order comes with the work from the server:
 - **Waiting for a match**: a work titled as its files' names say tells
   administrators it isn't matched yet, named from its file (or folder),
   with the way to Needs a match; to others its details are on the way.
-  A show's facts then give administrators its folder, as the server says
-  (`folder`).
   Of the administrators' ways to put a title right, its More and its
   card's Manage then hold only Choose the match and Scan its folder, not
   Edit details or Choose artwork. Choose the match is also there when Needs a match can't say:
   more wait than the newest 200 it's read from, or it can't be had.
+  A show's facts give administrators its `folder`.
 - **Seasons and episodes** for a show: seasons as their posters (tabs
   when a season has none), opening on the
   season of the next episode and kept in the address; episodes as rows
@@ -1280,9 +1279,9 @@ What it shows and in what order comes with the work from the server:
 /works/{id}/fields`, or `PATCH /works/{id}/artwork` for both kinds of
   picture), written all or none, and then the dialog closes, focus goes
   back to More and the change is said quietly ("Saved: Tenet's title and
-  genres."). A show's date is First aired in Edit details, and the date
-  given there is the one its page shows. An empty title, or a value the server refuses, is said by its
-  field and nothing is saved. Enter in a one-line field is Save (not
+  genres."). A show's date is called First aired, as on its page. An empty
+  title, or a value the server refuses, is said by its field and nothing
+  is saved. Enter in a one-line field is Save (not
   while composing text); while it saves, the fields are read-only. A
   field's Use TMDB's only puts the value it
   replaced back in the form ("It goes back on Save."), with Keep mine to
@@ -2243,10 +2242,9 @@ See [notifier settings](notifications.md#the-notifier-role).
   list ([DESIGN.md](../DESIGN.md#the-candidate-list)), with the works
   named alike in its folder ticked to go with a choice; a choice is said
   where the work was. A work to be looked up again (its library changed
-  language) says what it waits for: "Waiting for a metadata provider (Settings →
-  Connections)" while none is set up, else "To be looked up again".
-  Its search, look-up and choice are Fix the match's
-  routes. Seek previews' progress is one line under Libraries' tabs
+  language) says so, or "Waiting for a metadata provider (Settings →
+  Connections)" while none is set up. Its search, look-up and choice are
+  Fix the match's routes. Seek previews' progress is one line under Libraries' tabs
   ("Seek previews: 941 of 7,162 made, about 47 nights to go." with See
   Tasks); how the work goes is Activity → Tasks', quiet hours are
   Settings → Server's, and each library's kinds are on its Edit page

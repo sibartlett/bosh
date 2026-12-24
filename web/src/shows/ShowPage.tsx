@@ -76,12 +76,12 @@ function counts(show: ShowDetail) {
   };
 }
 
-/** "2022–2025", from the first and last air dates. */
+/** "2022–2025", from the first and last air dates; the first alone where the show's own date is the later. */
 function years(show: ShowDetail): string | null {
   const first = show.first_aired?.slice(0, 4) ?? (show.year != null ? String(show.year) : null);
   const last = show.last_aired?.slice(0, 4);
   if (!first) return null;
-  return last && last !== first ? `${first}–${last}` : first;
+  return last && last > first ? `${first}–${last}` : first;
 }
 
 function Loaded({
