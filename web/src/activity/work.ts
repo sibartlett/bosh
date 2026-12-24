@@ -106,11 +106,14 @@ export const previewRunsQuery = {
   refetchInterval: NUMBERS_AGAIN_MS,
 } as const;
 
-/** A run's items: the videos a night made, the files it couldn't. */
-export function runItemsQuery(run: string) {
+/** Every answer about a run's items, whatever its counts were. */
+export const runItemsKey = (run: Run) => ["activity", "run-items", run.id] as const;
+
+/** A run's items: the videos a night made, the files it couldn't. Read again once a later run names more of them. */
+export function runItemsQuery(run: Run) {
   return {
-    queryKey: ["activity", "run-items", run],
-    queryFn: () => call(api.GET("/api/v1/jobs/runs/{id}/items", { params: { path: { id: run } } })),
+    queryKey: [...runItemsKey(run), run.done_again ?? 0, run.failed_again ?? 0],
+    queryFn: () => call(api.GET("/api/v1/jobs/runs/{id}/items", { params: { path: { id: run.id } } })),
     staleTime: NUMBERS_AGAIN_MS,
   } as const;
 }
@@ -341,14 +344,16 @@ export function nightKey(at: Date, zone: string | undefined): string {
 
 /**
  * Runs several requests, all of them whatever any answers: how many there were; the first
- * failure if any failed. A 404 isn't one: what it was for finished or went meanwhile.
+ * failure if any failed, `onSome` told first when others were accepted. A 404 isn't a failure:
+ * what it was for finished or went meanwhile.
  */
-export async function settle(requests: Promise<unknown>[]): Promise<number> {
+export async function settle(requests: Promise<unknown>[], onSome?: () => void): Promise<number> {
   const results = await Promise.allSettled(requests);
   const failed = results.find(
     (r): r is PromiseRejectedResult =>
       r.status === "rejected" && !(r.reason instanceof Failure && r.reason.status === 404),
   );
-  if (failed) throw failed.reason;
-  return results.length;
+  if (!failed) return results.length;
+  if (results.some((r) => r.status === "fulfilled")) onSome?.();
+  throw failed.reason;
 }

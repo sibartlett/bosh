@@ -556,10 +556,21 @@ pub(crate) async fn between(db: &Db, from: i64, to: i64) -> Result<Vec<Run>, DbE
 /// Of what a run did, and couldn't, the items a later run of its job
 /// named again the same night: what a night's count leaves out, to count
 /// each item once, as the last run to name it had it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Again {
     pub done: u64,
     pub failed: u64,
+    /// Which they are.
+    pub items: HashSet<Uuid>,
+}
+
+impl Again {
+    /// Whether `run` had items that failed, every one named again since: a
+    /// later run has those that failed again, so this one isn't a failure
+    /// to list or count.
+    pub fn has_every_failure_of(&self, run: &Run) -> bool {
+        run.failed > 0 && self.failed >= run.failed
+    }
 }
 
 /// What each of `runs` named that was named again the same night (noon to
@@ -626,9 +637,10 @@ pub(crate) async fn again<'a>(
             for &(item, failed) in items.get(run).into_iter().flatten() {
                 if !seen.insert(item) {
                     *(if failed { &mut again.failed } else { &mut again.done }) += 1;
+                    again.items.insert(item);
                 }
             }
-            if again != Again::default() {
+            if !again.items.is_empty() {
                 found.insert(*run, again);
             }
         }
@@ -756,8 +768,9 @@ pub(crate) fn stats(
         stats.days[i].checks += n;
         stats.checks += n;
     }
+    let none = Again::default();
     for run in runs {
-        let again = again.get(&run.id).copied().unwrap_or_default();
+        let again = again.get(&run.id).unwrap_or(&none);
         let (stats, item_ms, items, idle) = kinds.entry(run.kind.as_str()).or_insert_with(|| fresh(&run.kind));
         if run.class == Class::Idle
             && let Some(i) = index(nights, run.started)
@@ -780,7 +793,7 @@ pub(crate) fn stats(
         // says what came of it, so the list's Failed count leaves it out. It
         // leaves out one whose failures a later run named again too: that
         // run has those that failed again.
-        let elsewhere = run.tried_again || (run.failed > 0 && again.failed >= run.failed);
+        let elsewhere = run.tried_again || again.has_every_failure_of(run);
         stats.failed_runs += u64::from(run.has_failures() && !elsewhere);
         stats.done += run.done;
         stats.failed += run.failed;

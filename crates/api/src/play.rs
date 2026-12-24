@@ -832,7 +832,7 @@ pub(crate) async fn play(
             }),
             autoplayed: body.autoplayed,
             queue_from: body.queue_from,
-            app: false,
+            ..playback::Queued::default()
         },
     };
     let who = Who { profile: viewer.profile, device: body.device };

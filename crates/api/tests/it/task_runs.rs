@@ -235,35 +235,44 @@ async fn runs_come_a_page_at_a_time_filtered_by_kind_and_failures() {
     }
 }
 
+/// A run of seek previews' backlog, kept as if its job had made it: when it
+/// ended, and the items it named, `true` for one it couldn't do.
+async fn backlog_run(s: &Server, id: u128, ended: i64, items: &[(u128, bool)]) {
+    let of = |failed: bool| i64::try_from(items.iter().filter(|i| i.1 == failed).count()).unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO job_runs (id, job_id, kind, subject, class, started, ended, outcome, done, failed, skipped)
+         VALUES (?1, ?2, ?3, '', ?4, ?5, ?5, 'finished', ?6, ?7, 0)",
+    )
+    .bind(Uuid::from_u128(id))
+    .bind(Uuid::from_u128(9))
+    .bind(playback::previews::PREVIEWS)
+    .bind(Class::Idle.number())
+    .bind(ended)
+    .bind(of(false))
+    .bind(of(true))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for (n, (item, failed)) in (0_i64..).zip(items) {
+        sqlx::query("INSERT INTO job_run_items (run_id, item, n, error) VALUES (?1, ?2, ?3, ?4)")
+            .bind(Uuid::from_u128(id))
+            .bind(Uuid::from_u128(*item))
+            .bind(n)
+            .bind(failed.then_some("unreadable"))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+}
+
 #[tokio::test]
 async fn a_run_says_how_much_of_it_the_same_nights_later_runs_named_again() {
     let s = server().await;
     let (sam, _) = household(&s).await;
-    let mut tx = s.db.write().await.unwrap();
-    for (run, started) in [(1_u128, s.now() - 3 * 3_600_000), (2, s.now() - 3_600_000)] {
-        sqlx::query(
-            "INSERT INTO job_runs (id, job_id, kind, subject, class, started, ended, outcome, done, failed, skipped)
-             VALUES (?1, ?2, ?3, '', ?4, ?5, ?5, 'finished', 2, 0, 0)",
-        )
-        .bind(Uuid::from_u128(run))
-        .bind(Uuid::from_u128(9))
-        .bind(playback::previews::PREVIEWS)
-        .bind(Class::Idle.number())
-        .bind(started)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        // Item 2 in both.
-        for item in [run, 2 * run] {
-            sqlx::query("INSERT INTO job_run_items (run_id, item, n) VALUES (?1, ?2, ?2)")
-                .bind(Uuid::from_u128(run))
-                .bind(Uuid::from_u128(item))
-                .execute(&mut *tx)
-                .await
-                .unwrap();
-        }
-    }
-    tx.commit().await.unwrap();
+    backlog_run(&s, 1, s.now() - 3 * 3_600_000, &[(1, false), (2, false)]).await;
+    backlog_run(&s, 2, s.now() - 3_600_000, &[(2, false), (4, false)]).await;
     // The later one is on the page before.
     let (_, page) = call(&s, "/api/v1/jobs/runs?limit=1", Some(&sam)).await;
     assert!(page["items"][0].get("done_again").is_none(), "{page}");
@@ -346,4 +355,62 @@ async fn kinds_stats_and_busy_minutes() {
     assert!((10..=11).contains(&playing), "{playing}");
     let worked: u64 = hours.iter().map(|h| h["busy_minutes"].as_u64().unwrap()).sum();
     assert_eq!(worked, 1, "the runs went within this minute");
+}
+
+/// The items a night's row leaves out of its count say so in the run's own
+/// list, by the same rule.
+#[tokio::test]
+async fn a_runs_items_say_which_a_later_run_of_the_night_named_again() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    let (done, failed) = (false, true);
+    backlog_run(&s, 1, s.now() - 3 * 3_600_000, &[(1, done), (2, done), (3, failed), (4, failed)]).await;
+    backlog_run(&s, 2, s.now() - 3_600_000, &[(2, done), (4, done)]).await;
+
+    let items = async |run: u128| -> Vec<(u128, bool)> {
+        let (status, body) = call(&s, &format!("/api/v1/jobs/runs/{}/items", Uuid::from_u128(run)), Some(&sam)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let read = |i: &Value| (i["item"].as_str().unwrap().parse::<Uuid>().unwrap().as_u128(), i["again"] == true);
+        body["items"].as_array().unwrap().iter().map(read).collect()
+    };
+    assert_eq!(items(1).await, [(1, false), (2, true), (3, false), (4, true)]);
+    assert_eq!(items(2).await, [(2, false), (4, false)]);
+}
+
+/// Failures only leaves out a run whose failures were all made since, and
+/// reads on past them: a page has something to show, and there's a next one
+/// only if that has too.
+#[tokio::test]
+async fn failures_only_reads_past_runs_whose_failures_were_made_since() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    let (done, failed) = (false, true);
+    let hour = 3_600_000;
+    // The oldest run's failure stands; those of the five after it, the same night, were made by the last.
+    backlog_run(&s, 1, s.now() - 9 * hour, &[(1, failed)]).await;
+    for run in 2..=6 {
+        backlog_run(&s, run, s.now() - (9 - i64::try_from(run).unwrap()) * hour, &[(run, failed), (50 + run, done)])
+            .await;
+    }
+    backlog_run(&s, 7, s.now() - 2 * hour, &[(2, done), (3, done), (4, done), (5, done), (6, done), (7, failed)]).await;
+
+    let page = async |after: Option<&str>| {
+        let after = after.map(|a| format!("&after={a}")).unwrap_or_default();
+        let (status, page) = call(&s, &format!("/api/v1/jobs/runs?failures=true&limit=1{after}"), Some(&sam)).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let ids = |i: &Value| i["id"].as_str().unwrap().parse::<Uuid>().unwrap().as_u128();
+        let runs: Vec<u128> = page["items"].as_array().unwrap().iter().map(ids).collect();
+        (runs, page["next"].as_str().map(str::to_owned))
+    };
+    let (runs, next) = page(None).await;
+    assert_eq!(runs, [7]);
+    let (runs, next) = page(Some(&next.expect("another failure is listed"))).await;
+    assert_eq!((runs, next), (vec![1], None));
+
+    // Everything still has every run.
+    let (_, all) = call(&s, "/api/v1/jobs/runs", Some(&sam)).await;
+    assert_eq!(all["items"].as_array().unwrap().len(), 7);
+    // And as many are counted as are listed.
+    let (_, stats) = call(&s, "/api/v1/jobs/stats", Some(&sam)).await;
+    assert_eq!(stats["items"][0]["failed_runs"], 2, "{stats}");
 }

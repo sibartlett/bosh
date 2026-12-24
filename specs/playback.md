@@ -1270,7 +1270,9 @@ all see and change the same one.
   Automatic), when what plays in a browser is moved to a cast device
   ([web.md](web.md#casting-and-remote-control)), and when a player
   starts a group for watching together, where the group's queue is the
-  one it started with ([Watching together](#watching-together)).
+  one it started with ([Watching together](#watching-together)). A cast
+  takes its queue only once it plays: until then the queue stays with the
+  session that has it, and one that never plays leaves it there.
 - **Who may change it**: the session's own profile, from the player
   itself, any remote of that profile ([api.md](api.md#remote-control)),
   and a Jellyfin app of that profile through `/Sessions`. Another profile

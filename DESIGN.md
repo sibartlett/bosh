@@ -6355,6 +6355,9 @@ What the mockup uses, and the rules for the client:
   Right returns to the control Left came from (else the page's first, or
   its current tab),
   Up and Down stay in the list, and choosing an area keeps focus on it.
+  The list stays put beside the page. Where it's taller than the screen
+  it scrolls on its own, with the thin scrollbar Logs' lines have, so
+  the page opens at its top and moving through the list leaves it there.
   Such a page opens on its area in the list, never in its first field
   (one that scrolls itself to a section, as Appearance does, opens on
   what shows there);

@@ -330,6 +330,21 @@ impl Queue {
         self.version += 1;
     }
 
+    /// Takes back a title its device went on to while a session waited for
+    /// it, as had it been taken then: that one is next again, if it came
+    /// from Up next. What was put in or taken out of Up next stays so.
+    fn back_to(&mut self, was: Waited) {
+        let work = |now: &Option<Entry>| now.as_ref().map(|now| now.work);
+        if work(&self.now) == work(&was.now) {
+            return;
+        }
+        if let Some(gone_on_to) = self.now.take().filter(|now| was.next.contains(&now.id)) {
+            self.next.insert(0, gone_on_to);
+        }
+        self.now = was.now;
+        self.source = was.source;
+    }
+
     fn visible<'a>(&'a self, entries: &'a [Entry]) -> impl Iterator<Item = &'a Entry> {
         entries.iter().filter(|e| !self.hidden.contains(&e.work))
     }
@@ -435,6 +450,28 @@ pub(crate) struct Takeover {
     /// The sessions whose queue it may take, the first first: the one
     /// whose queue was moved to it, the one it replaces, the device's own.
     pub from_sessions: Vec<Uuid>,
+    /// The queue it waited for ([`Queues::take_over_once_it_plays`]).
+    pub waited_for: Option<Waited>,
+}
+
+/// A queue as it was when a session began to wait for it.
+pub(crate) struct Waited {
+    key: u64,
+    /// The device it was on: it may be taken from a later session of that
+    /// one too, and from no other's.
+    device: Uuid,
+    now: Option<Entry>,
+    /// Up next's entries.
+    next: Vec<Uuid>,
+    source: Option<Source>,
+}
+
+impl Takeover {
+    /// Whether it may take `queue`: the profile's, of the kind it plays, and
+    /// the server's unless an app plays it.
+    fn may_take(&self, queue: &Queue) -> bool {
+        queue.profile == self.profile && queue.kind == self.kind && (queue.held_by == HeldBy::Server || self.app)
+    }
 }
 
 /// The queues, kept with the sessions' state.
@@ -445,6 +482,9 @@ pub(crate) struct Queues {
     keys: u64,
     /// Each profile's changes in the last second.
     changes: HashMap<Uuid, VecDeque<Duration>>,
+    /// Sessions that take a queue over only once they play
+    /// ([`Queued::once_plays`]), each with when it started.
+    waiting: Vec<(Takeover, Duration)>,
 }
 
 impl Queues {
@@ -529,35 +569,44 @@ impl Queues {
         Ok(undo)
     }
 
+    /// Where the queue `takeover` names is: the first of its
+    /// `from_sessions` with one it may take.
+    fn named(&self, takeover: &Takeover, now: Duration) -> Option<usize> {
+        takeover.from_sessions.iter().find_map(|s| {
+            self.all.iter().position(|q| {
+                let kept = q.left.is_some_and(|left| now.saturating_sub(left) < KEPT_FOR);
+                let held = q.session == Some(*s) || (q.session.is_none() && q.was == Some(*s) && kept);
+                held && takeover.may_take(q)
+            })
+        })
+    }
+
     /// A new session takes over a queue: the first of `from_sessions` with
     /// one, else the one its device left for the profile within
     /// [`KEPT_FOR`], else a new one. One of the other kind is left (a track
     /// played starts a new queue). How many were in Up next when it was
     /// picked up from earlier, to say so once.
-    pub(crate) fn take_over(&mut self, takeover: Takeover, now: Duration, new_id: impl Fn() -> Uuid) -> Option<usize> {
-        // One it may take: the profile's, of the kind it plays, and the
-        // server's unless an app plays it. One that isn't (a track's queue
-        // for a film) is passed over for the next, and the device's own.
-        let usable = |q: &Queue| {
-            q.profile == takeover.profile && q.kind == takeover.kind && (q.held_by == HeldBy::Server || takeover.app)
-        };
+    pub(crate) fn take_over(
+        &mut self,
+        mut takeover: Takeover,
+        now: Duration,
+        new_id: impl Fn() -> Uuid,
+    ) -> Option<usize> {
+        // One it may not take (a track's queue for a film) is passed over
+        // for the next, and the device's own.
+        let usable = |q: &Queue| takeover.may_take(q);
         let kept = |q: &Queue| q.left.is_some_and(|left| now.saturating_sub(left) < KEPT_FOR);
-        let found = takeover
-            .from_sessions
-            .iter()
-            .find_map(|s| {
-                self.all.iter().position(|q| {
-                    let held = q.session == Some(*s) || (q.session.is_none() && q.was == Some(*s) && kept(q));
-                    held && usable(q)
-                })
+        let waited_for = takeover.waited_for.as_ref().and_then(|was| {
+            self.all.iter().position(|q| {
+                q.key == was.key && q.device == was.device && (q.session.is_some() || kept(q)) && usable(q)
             })
-            .map(|at| (at, false))
-            .or_else(|| {
-                self.all
-                    .iter()
-                    .position(|q| q.session.is_none() && q.device == takeover.device && kept(q) && usable(q))
-                    .map(|at| (at, true))
-            });
+        });
+        let found = waited_for.or_else(|| self.named(&takeover, now)).map(|at| (at, false)).or_else(|| {
+            self.all
+                .iter()
+                .position(|q| q.session.is_none() && q.device == takeover.device && kept(q) && usable(q))
+                .map(|at| (at, true))
+        });
         let (mut queue, picked_up) = match found {
             Some((at, picked_up)) => (self.all.swap_remove(at), picked_up),
             None => (
@@ -585,6 +634,9 @@ impl Queues {
                 false,
             ),
         };
+        if let Some(was) = takeover.waited_for.take_if(|was| was.key == queue.key) {
+            queue.back_to(was);
+        }
         let said = Some(queue.visible(&queue.next).count()).filter(|n| picked_up && !queue.quiet && *n > 0);
         // The same title again (a step of Automatic, a track or quality
         // change, a move to a cast, a reload) keeps its source. Autoplay's
@@ -693,9 +745,38 @@ impl Queues {
         said
     }
 
+    /// A new session takes its queue over once it plays ([`Queues::plays`]):
+    /// until then, and should it never play, the queue stays where it is.
+    /// One it names goes with it though the device it's on plays its next
+    /// title, or in another quality, by then.
+    pub(crate) fn take_over_once_it_plays(&mut self, mut takeover: Takeover, now: Duration) {
+        takeover.waited_for = self.named(&takeover, now).map(|at| {
+            let queue = &self.all[at];
+            Waited {
+                key: queue.key,
+                device: queue.device,
+                now: queue.now.clone(),
+                next: queue.next.iter().map(|e| e.id).collect(),
+                source: queue.source.clone(),
+            }
+        });
+        self.waiting.push((takeover, now));
+    }
+
+    /// `session` plays: it takes over the queue it waited with, as of when
+    /// it started. Whether it waited with one.
+    fn plays(&mut self, session: Uuid, new_id: impl Fn() -> Uuid) -> bool {
+        let Some(at) = self.waiting.iter().position(|(takeover, _)| takeover.session == session) else { return false };
+        let (takeover, started) = self.waiting.swap_remove(at);
+        self.take_over(takeover, started, new_id);
+        true
+    }
+
     /// `session` ended: its queue stays with its device for the profile,
-    /// unless another session took it.
+    /// unless another session took it. One it was yet to take stays where
+    /// it is.
     pub(crate) fn left(&mut self, session: Uuid, now: Duration) {
+        self.waiting.retain(|(takeover, _)| takeover.session != session);
         if let Some(queue) = self.of_mut(session) {
             queue.session = None;
             queue.was = Some(session);
@@ -772,6 +853,10 @@ pub struct Queued {
     /// The session whose queue goes with it: playback moved here from
     /// another device (a browser's to a cast device).
     pub queue_from: Option<Uuid>,
+    /// It takes its queue only once [`Playback::queue_taken`] says it plays:
+    /// a cast's try, which may never play while the session whose queue it
+    /// is plays on. It has none until then.
+    pub once_plays: bool,
     /// A Jellyfin app plays it, which keeps its own queue: the server's
     /// shows what it reports, read only.
     pub app: bool,
@@ -825,6 +910,15 @@ impl Playback {
     fn queue_changed(&self, session: Uuid) {
         if let Some(listener) = self.inner_queue_listener() {
             listener(session);
+        }
+    }
+
+    /// `session`, started with [`Queued::once_plays`], plays: it takes its
+    /// queue over, as that is by now.
+    pub fn queue_taken(&self, session: Uuid) {
+        let context = self.inner_context();
+        if self.queues().queues.plays(session, || context.new_id()) {
+            self.queue_changed(session);
         }
     }
 
@@ -1775,6 +1869,7 @@ mod tests {
             extra: false,
             at_ms: 0,
             anew: false,
+            waited_for: None,
         }
     }
 
@@ -1929,6 +2024,81 @@ mod tests {
         queues.left(Uuid::from_u128(11), now);
         queues.take_over(takeover(12, 8, 100), now, ids());
         assert_eq!(queues.of(Uuid::from_u128(12)).unwrap().run, 0);
+    }
+
+    #[test]
+    fn a_queue_is_taken_once_the_session_plays_and_stays_if_it_never_does() {
+        let mut queues = Queues::default();
+        let now = Duration::from_secs(1);
+        queues.take_over(takeover(10, 7, 100), now, ids());
+        let first = queues.of_mut(Uuid::from_u128(10)).unwrap();
+        first.next = vec![entry(1, 101)];
+        first.run = 2;
+        let try_of = |session: u128| {
+            let mut one = takeover(session, session, 100);
+            one.from_sessions = vec![Uuid::from_u128(10)];
+            one
+        };
+        // One that ends before it plays leaves the queue where it is.
+        queues.take_over_once_it_plays(try_of(11), now);
+        assert!(queues.of(Uuid::from_u128(11)).is_none());
+        queues.left(Uuid::from_u128(11), now);
+        assert!(!queues.plays(Uuid::from_u128(11), ids()));
+        assert_eq!(queues.of(Uuid::from_u128(10)).unwrap().next.len(), 1);
+        // One that plays takes it as it is by then, though its session ended
+        // to make room as this one started, and this one was slow to.
+        queues.take_over_once_it_plays(try_of(12), now);
+        queues.of_mut(Uuid::from_u128(10)).unwrap().next.push(entry(2, 102));
+        queues.left(Uuid::from_u128(10), now);
+        assert!(queues.plays(Uuid::from_u128(12), ids()));
+        let queue = queues.of(Uuid::from_u128(12)).unwrap();
+        assert_eq!((queue.next.len(), queue.run), (2, 2));
+        assert!(queues.of(Uuid::from_u128(10)).is_none() && queues.waiting.is_empty());
+    }
+
+    #[test]
+    fn a_queue_waited_for_is_taken_from_its_devices_next_session_and_from_no_other_device() {
+        let now = Duration::from_secs(1);
+        let next = |session: u128, device: u128, from: u128| {
+            let mut one = takeover(session, device, 100);
+            one.from_sessions = vec![Uuid::from_u128(from)];
+            one
+        };
+        let start = || {
+            let mut queues = Queues::default();
+            queues.take_over(takeover(10, 7, 100), now, ids());
+            queues.of_mut(Uuid::from_u128(10)).unwrap().next = vec![entry(1, 101)];
+            queues.take_over_once_it_plays(next(12, 12, 10), now);
+            queues
+        };
+        // The browser changes quality while the cast loads.
+        let mut queues = start();
+        queues.take_over(next(11, 7, 10), now, ids());
+        queues.left(Uuid::from_u128(10), now);
+        assert!(queues.plays(Uuid::from_u128(12), ids()));
+        assert_eq!(queues.of(Uuid::from_u128(12)).unwrap().next.len(), 1);
+        // It goes on to its next title: that one is next again, and the
+        // source goes on from the one cast. What was added since stays.
+        let mut queues = Queues::default();
+        let list = SourceRef { kind: SourceKind::Playlist, id: Uuid::from_u128(50), at: Some(3) };
+        let from = Some((list, "Mine".to_owned()));
+        queues.take_over(Takeover { from, ..takeover(10, 7, 100) }, now, ids());
+        queues.of_mut(Uuid::from_u128(10)).unwrap().next = vec![entry(1, 101), entry(2, 102)];
+        queues.take_over_once_it_plays(next(12, 12, 10), now);
+        let on = Takeover { entry: Some(Uuid::from_u128(1)), autoplayed: true, ..next(11, 7, 10) };
+        queues.take_over(Takeover { work: Uuid::from_u128(101), ..on }, now, ids());
+        queues.of_mut(Uuid::from_u128(11)).unwrap().next.push(entry(3, 103));
+        assert!(queues.plays(Uuid::from_u128(12), ids()));
+        let queue = queues.of(Uuid::from_u128(12)).unwrap();
+        assert_eq!(queue.now.as_ref().unwrap().work, Uuid::from_u128(100));
+        assert_eq!(queue.next.iter().map(|e| e.id.as_u128()).collect::<Vec<_>>(), [1, 2, 3]);
+        assert_eq!(queue.source.as_ref().unwrap().last, Some((Uuid::from_u128(100), Some(3))));
+        // It went to another device first: that one keeps it.
+        let mut queues = start();
+        queues.take_over(next(13, 13, 10), now, ids());
+        assert!(queues.plays(Uuid::from_u128(12), ids()));
+        assert!(queues.of(Uuid::from_u128(12)).unwrap().next.is_empty());
+        assert_eq!(queues.of(Uuid::from_u128(13)).unwrap().next.len(), 1);
     }
 
     #[test]

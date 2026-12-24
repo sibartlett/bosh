@@ -2375,7 +2375,11 @@ as an unknown one does.
     backlog's runs is one row, each file counted once however many of them
     named it (of the 500 made and 500 failed each run keeps; a run still
     going is matched once it ends), Which opening
-    the videos it made ("And 129 more" past those kept); a run that failed shows its subject's path
+    the videos the row counts ("And 129 more" past those kept). Failed
+    leaves out a run whose failures a later run of the night all named
+    again, as its count does, and Show earlier shows only while there's
+    more to list, reading on until it brings a row; a run that failed
+    shows its subject's path
     and why, with Try again while its job waits to try again; a run some
     of whose files failed (reading) opens to them with why, and Try them
     again; seek previews that couldn't be made show as rows of their own,
@@ -2386,7 +2390,9 @@ as an unknown one does.
     again back. Checks that found nothing, and runs that only waited,
     fold into a line at the foot of each day shown ("And 118 checks that
     found nothing new."), a day with nothing else too, but not with
-    Failed. A run listed as waiting says
+    Failed. Try them again keeps focus in its row: on See which (Which, in
+    Past runs) once any are tried, else on itself. A run listed as waiting
+    says
     what for, with a clock: "waiting for Plex to answer", "waiting for
     files to be scanned", or just "waiting". Times and days are on the server's clock, as quiet hours and
     nights are, here and on the cards and in Coming up. With one kind chosen, its last week's
@@ -2491,7 +2497,10 @@ confirmed web-client session:
   (when it next does something worth saying) and `next_check`.
 - `GET /api/v1/jobs/runs?kind=&failures=true&after=&limit=`: the runs
   kept, newest first by when they ended, a listing
-  ([api.md](api.md#listings)). A run has its `job`, `kind`, `class`,
+  ([api.md](api.md#listings)). `failures=true` leaves out runs whose
+  failures a later run of the night all named again, reading on past them
+  to fill the page: only after many of them in a row is one short, even
+  empty, with a `next`. A run has its `job`, `kind`, `class`,
   `subject`, `started`, `ended`, `outcome` (`finished`, `stopped`,
   `waiting`, `failed`, `gave_up`, `canceled`), `stopped_for`
   (`quiet_hours`, `playback`, `asked`), the items it counted (`done`,
@@ -2501,7 +2510,8 @@ confirmed web-client session:
 - `GET /api/v1/jobs/runs/{id}/items`: the files a run named, in its
   order, the first 500 done and 500 failed: each one's `item`, `title`,
   `library` and `path` (null for a file gone since), `error` (a reason
-  code, null for one done) and whether it was `retried`; with `retries`,
+  code, null for one done), whether it was `retried`, and whether a later
+  run of the night named it `again`; with `retries`,
   whether its kind tries them again. `POST /api/v1/jobs/runs/{id}/retry`
   (`?item=` for one) tries its failed files not yet tried again, in
   Waiting: `202` with how many, `404` for a run gone, `409` for a kind
@@ -2670,8 +2680,14 @@ confirmed web-client session:
   area you're in (on the server's bar under it first, while one shows: a
   newer version, or the server out of reach).
 - **Settings and Account** (their list of areas beside the page): the
-  list is a part of its own, as the sidebar is. Choosing an area keeps
-  focus on its link; Up and Down stay in the list; Right goes to the
+  list is a part of its own, as the sidebar is. On a TV it stays put as
+  the page scrolls, reaches from the top bar (or a notice at the page's
+  top) to the screen's foot and scrolls on its own, no further than shows
+  the link with focus and some of the next; a group's first link shows the
+  group's name, and the last one the list's end. Once focus leaves it, it
+  shows the link of the area you're in. It keeps its place from one area
+  to the next. Elsewhere a controller scrolls the page to the link.
+  Choosing an area keeps focus on its link; Up and Down stay in the list; Right goes to the
   control Left came from, else the page's first (the current tab, where
   tabs come first); Left from the page
   lands on the current area, and Left from the list on the sidebar.
@@ -2687,9 +2703,13 @@ confirmed web-client session:
   A page with the list opens on its area's link, not in its first field;
   one that scrolls itself to a section (Appearance) opens on what shows
   there, following the page's scroll until the first key, click, wheel
-  or touch, for 10 s at most. Logs opens on its link too, its newest line
-  in view. Down into the lines lands on the newest while they're
-  followed, and moving up through them stops that.
+  or touch, for 10 s at most (on a TV, once the page's heading is out of
+  sight, as the link stays in it). Logs opens on its link too, its newest
+  line in view. On a small TV (960×540) the lines reach below the
+  screen's foot: the newest rests above it, whole or from its start, until
+  focus is in the lines and the page scrolls to them. Out of them the page
+  goes back to its top. Down into the lines lands on the newest
+  while they're followed, and moving up through them stops that.
   A card whose controls sit at different heights is marked as one row
   (`data-nav-row`); a part with columns of its own (a profile's limits)
   keeps the distance rules (`data-nav-rows="off"`).

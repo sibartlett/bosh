@@ -3,6 +3,7 @@
 // again from the cache; going somewhere new starts at the top.
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigationType } from "react-router";
+import { showInAreaList } from "../navigation/scroll";
 import { listAnchor, scrollForAnchor, type ListAnchor } from "../ui/VirtualList";
 
 const STORE = "bosh-scroll";
@@ -290,5 +291,6 @@ function refocus({ focus, focusTop, shelfLeft }: Place): boolean {
   const shelf = found?.closest(".poster-row");
   if (shelf && shelfLeft != null) shelf.scrollLeft = shelfLeft;
   found?.focus({ preventScroll: true });
+  if (found) showInAreaList(found);
   return !!found && document.activeElement === found;
 }
