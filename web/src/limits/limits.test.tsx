@@ -233,6 +233,9 @@ test("with no rating within a profile's age, none is chosen and nothing is saved
   await userEvent.selectOptions(screen.getByLabelText("Ratings of"), "PT");
   expect(rating().value).toBe("");
   expect(screen.getByText("Kids is held to age 0.")).toBeTruthy();
+  await userEvent.selectOptions(screen.getByLabelText("Ratings of"), "GB");
+  expect(rating().value).toBe("U");
+  await userEvent.selectOptions(screen.getByLabelText("Ratings of"), "PT");
   expect(puts(sent)).toHaveLength(1);
   // Until one is picked.
   await userEvent.selectOptions(rating(), "M/3");

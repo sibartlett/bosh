@@ -5,7 +5,7 @@
 // can be withdrawn.
 import { AddressOffer } from "../address/Offer";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
@@ -22,6 +22,7 @@ import {
   ratedAt,
   ratingAge,
   ratingsQuery,
+  sameLabel,
   startingCountry,
   useRatingChange,
   useServerCountry,
@@ -707,13 +708,21 @@ export function InviteAge(props: {
     age: ratingAge(systems, country, rating) ?? draft.age,
   });
   const bornAge = (month: number, year: number) => birthdayAge(month, year, now) ?? AGE_AT_MOST;
-  // Another way of setting it holds to the same age, as in a profile's limits: what it had, if that does.
+  // What each way of setting it held as it was left, until something is changed: going back to a birthday gives it again.
+  const left = useRef(new Map<Draft["how"], Partial<AgeDraft>>());
+  const change = (next: Partial<AgeDraft>) => {
+    left.current.clear();
+    props.onChange(next);
+  };
+  // Another way of setting it starts at the same age, as in a profile's limits.
   const setBy = (how: Draft["how"]) => {
-    if (how === "rating" && ratingAge(systems, draft.country, draft.rating) !== draft.age)
-      return props.onChange({ how, ...rate(ratedAt(systems, draft.country, draft.age)) });
-    if (how === "birthday" && bornAge(draft.month, draft.year) !== draft.age)
-      return props.onChange({ how, month: now.month, year: now.year - draft.age });
-    props.onChange({ how });
+    const { country, rating, age, month, year } = draft;
+    left.current.set(draft.how, { country, rating, age, month, year });
+    const was = left.current.get(how);
+    if (was) props.onChange({ how, ...was });
+    else if (how === "rating") props.onChange({ how, ...rate(ratedAt(systems, country, age)) });
+    else if (how === "birthday") props.onChange({ how, month: now.month, year: now.year - age });
+    else props.onChange({ how });
   };
   return (
     <div className="flex flex-col gap-3">
@@ -735,7 +744,7 @@ export function InviteAge(props: {
           draft={draft}
           systems={systems}
           disabled={props.disabled}
-          onChange={(picked) => props.onChange(rate(picked))}
+          onChange={(picked) => change(rate(picked))}
         />
       )}
       {draft.how === "age" && (
@@ -744,7 +753,7 @@ export function InviteAge(props: {
           value={draft.age}
           min={0}
           max={AGE_AT_MOST}
-          onChange={(age) => props.onChange({ age })}
+          onChange={(age) => change({ age })}
           disabled={props.disabled}
         />
       )}
@@ -758,7 +767,7 @@ export function InviteAge(props: {
           now={now}
           onChange={(value, words) => {
             if (value.how !== "birthday") return;
-            props.onChange({ month: value.month, year: value.year, age: bornAge(value.month, value.year) });
+            change({ month: value.month, year: value.year, age: bornAge(value.month, value.year) });
             // BirthdayPick moves the year only for a month still to come
             // here (nothing above it): said in words for a form not yet saved.
             if (words && value.year !== draft.year)
@@ -788,15 +797,16 @@ function InviteRating(props: {
   disabled?: boolean;
   onChange: (picked: RatingPicked) => void;
 }) {
-  const { t } = useTranslation("limits");
+  const { t } = useTranslation(["users", "limits"]);
   const { draft, systems } = props;
   const change = useRatingChange(systems, draft, draft.age);
   const ratings = systems.find((s) => s.country === draft.country)?.ratings ?? [];
-  const listed = ratings.some((r) => r.rating === draft.rating);
+  // The table's own spelling of it, as the server matches: in any case.
+  const listed = ratings.find((r) => sameLabel(r.rating, draft.rating))?.rating;
   return (
     <div className="flex flex-wrap gap-4">
       <Choose
-        label={t("age.country")}
+        label={t("limits:age.country")}
         value={draft.country}
         choices={[...systems]
           .sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)))
@@ -805,10 +815,11 @@ function InviteRating(props: {
         onChange={(country) => props.onChange(change.toCountry(country))}
       />
       <Choose
-        label={t("age.upTo")}
-        value={draft.rating}
+        label={t("limits:age.upTo")}
+        value={listed ?? draft.rating}
+        hint={draft.rating ? undefined : t("invitations.upToAge", { age: draft.age })}
         choices={[
-          ...(listed ? [] : [{ value: draft.rating, label: draft.rating || t("age.choose") }]),
+          ...(listed ? [] : [{ value: draft.rating, label: draft.rating || t("limits:age.choose") }]),
           ...ratings.map((r) => ({ value: r.rating, label: ratingChoice(r) })),
         ]}
         onChange={(rating) => props.onChange(change.toRating(rating))}

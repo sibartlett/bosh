@@ -693,10 +693,23 @@ test("an invitation's limit keeps its age when its country or its kind changes (
   expect(screen.getByLabelText<HTMLSelectElement>("Year").value).toBe(String(new Date().getFullYear() - 17));
   await userEvent.click(within(age).getByLabelText("A rating"));
   expect(rating()).toBe("R");
+  // A birthday entered is there again after a look at the ratings, and gone once another is picked.
+  await userEvent.click(within(age).getByLabelText("A birthday"));
+  await userEvent.selectOptions(screen.getByLabelText("Year"), "2015");
+  await userEvent.selectOptions(screen.getByLabelText("Month"), "1");
+  await userEvent.click(within(age).getByLabelText("A rating"));
+  expect(rating()).toBe("PG");
+  await userEvent.click(within(age).getByLabelText("A birthday"));
+  expect(["Month", "Year"].map((label) => screen.getByLabelText<HTMLSelectElement>(label).value)).toEqual([
+    "1",
+    "2015",
+  ]);
+  await userEvent.click(within(age).getByLabelText("A rating"));
   // Portugal's youngest is past G: none is chosen, and the age stays.
   await userEvent.selectOptions(screen.getByLabelText("Up to"), "G");
   expect(await inCountry("PT")).toBe("");
   expect(screen.getByLabelText<HTMLSelectElement>("Up to").selectedOptions[0]?.textContent).toBe("Choose…");
+  expect(screen.getByText("Up to age 0")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Make the invitation" }));
   await waitFor(() =>
     expect(sentTo(sent, "POST /api/v1/invitations")[0]?.body).toMatchObject({

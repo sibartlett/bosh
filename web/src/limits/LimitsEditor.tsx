@@ -554,7 +554,10 @@ function AgePart(props: {
   const set = (next: AgeLimit | null, words?: string) => props.onChange({ ...limits, age: next }, words);
   const rate = (next: RatingPicked) => {
     setUnpicked(next.rating ? null : next.country);
-    if (next.rating) set({ how: "rating", ...next });
+    // Back to the one saved, from a country with none picked: nothing to save.
+    const back =
+      limits.age?.how === "rating" && limits.age.country === next.country && limits.age.rating === next.rating;
+    if (next.rating && !back) set({ how: "rating", ...next });
   };
   const choose = (next: AgeHow) => {
     if (next === how) return;
