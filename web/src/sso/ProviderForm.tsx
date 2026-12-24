@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate } from "react-router";
 import { api, Failure, type Me } from "../api";
 import { andList } from "../format";
-import { aboutFields, AreaHead, asError, callWithReason, fieldError, reasonOf, useSay } from "../settings/common";
+import { aboutFields, AreaHead, asError, callWithReason, fieldError, reasonOf } from "../settings/common";
 import { AskFirst, Button, buttonClass, Field, focusFirst, Problem, Skeleton } from "../ui";
 import { isOwner } from "../users/data";
 import { providerChanged, providerPath, providerQuery, trimSlash, type Provider } from "./data";
@@ -45,7 +45,6 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
   const { t } = useTranslation(["users", "signin"]);
   const client = useQueryClient();
   const navigate = useNavigate();
-  const say = useSay();
   const fresh = saved === null;
   const [draft, setDraft] = useState<Draft>(() => ({
     // The provider's saved address; else the one this browser opened Bosh at.
@@ -97,8 +96,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
           : fresh
             ? t("signIn.form.savedFresh", { name: answer.name })
             : t("signIn.form.saved");
-      say(flash);
-      navigate(PAGE, { state: { flash } });
+      navigate(PAGE, { state: { flash, said: flash } });
     },
     onError: (error) => {
       if (left()) {

@@ -279,8 +279,7 @@ function Saved({ saved, focused, state }: { saved: Connection; focused: boolean;
   const remove = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/connections/{id}", { params })),
     onSuccess: () => {
-      say(t("mail.disconnected"));
-      void navigate(hub, { replace: true });
+      void navigate(hub, { replace: true, state: { said: t("mail.disconnected") } });
       return changed();
     },
   });

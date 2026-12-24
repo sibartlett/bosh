@@ -1401,6 +1401,35 @@ test("Your Plex server's page left for Libraries while the server is chosen isn'
   expect(screen.getByRole("heading", { name: "Add a library" })).toBeTruthy();
 });
 
+test("another Plex server picked while the first is connected is the one gone on with", async () => {
+  const it = held();
+  const plexServer = { id: "m1", name: "DS920", owned: true, reachable: true };
+  const attic = { ...plexServer, id: "m2", name: "Attic" };
+  let chosen: object | null = null;
+  const { sent } = midway(
+    { at: "plex", done: ["server", "start"], skipped: ["libraries"] },
+    {
+      "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, server: chosen } }),
+      "GET /api/v1/moving-in/plex/servers": () => ({ status: 200, body: [plexServer, attic] }),
+      "POST /api/v1/moving-in/plex/server": it.route,
+    },
+  );
+  const { client } = start("/setup/plex");
+  await press("Continue with DS920");
+  await it.sent();
+  await userEvent.click(screen.getByRole("radio", { name: /Attic/ }));
+  chosen = plexServer;
+  await it.answer({ status: 200, body: plexServer });
+  await settled(client);
+  // Not on to what's found on the first.
+  expect(at.current).toBe("/setup/plex");
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: /Attic/ }).checked).toBe(true);
+  await press("Continue with Attic");
+  await it.answer({ status: 200, body: attic });
+  expect(await screen.findByRole("heading", { name: "Playback" })).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/moving-in/plex/server").map((s) => s.body)).toEqual([{ id: "m1" }, { id: "m2" }]);
+});
+
 test("the token's form, opened while Plex's window is asked for, stays open", async () => {
   const it = held();
   midway(

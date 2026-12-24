@@ -1,6 +1,7 @@
 // What every form does with an error (DESIGN.md#form-fields-and-errors):
 // focus goes to the first field in error once it's drawn, so it's read with
 // what's wrong, unless the person has gone on to something else.
+import type { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
@@ -21,6 +22,12 @@ import {
 } from "./testing";
 import { setTvMode, startTv, stopTv } from "../shell/tv";
 import { settled, start, type Route } from "../testing";
+
+/** A connection that didn't open, as the server says it: of no field, with a reason. */
+const because = (reason: string, reason_values = {}): Answer => ({
+  status: 422,
+  body: { code: "invalid", message: "The connection didn't open.", details: { reason, reason_values } },
+});
 
 beforeEach(openForms);
 afterEach(closeForms);
@@ -643,6 +650,22 @@ describe("adding a tuner while Bosh looks for them", () => {
     expect(details.open).toBe(false);
     return { ...it, posted: () => sent.filter((s) => s.route.startsWith("POST")), client, address, details };
   };
+  const tuner = () => screen.getByRole<HTMLInputElement>("radio", { name: /HDHomeRun 10AA/ });
+  const later = (client: QueryClient) =>
+    act(async () => void client.invalidateQueries({ queryKey: ["live", "discover"] }));
+  /** None is found, and the page opens the address's part, which the browser tells of a moment later. */
+  const noneFound = async ({ answer, client, details }: Awaited<ReturnType<typeof looking>>) => {
+    await answer(found());
+    await settled(client);
+    await waitFor(() => expect(details.open).toBe(true));
+    await act(() => new Promise((told) => setTimeout(told, 0)));
+  };
+  /** Opens the address's part by hand, or folds it. */
+  const toggle = async (details: HTMLDetailsElement) => {
+    const was = details.open;
+    await userEvent.click(within(details).getByText("Not listed? Enter its address"));
+    await waitFor(() => expect(details.open).toBe(!was));
+  };
 
   test.each(["Add the tuner", "Test"])("%s asks for its address", async (button) => {
     const { address, details, posted } = await looking();
@@ -659,7 +682,7 @@ describe("adding a tuner while Bosh looks for them", () => {
     await waitFor(() => expect(focused()).toBe(address));
     await answer(found("10AA"));
     await settled(client);
-    expect(screen.getByRole<HTMLInputElement>("radio", { name: /HDHomeRun 10AA/ }).checked).toBe(true);
+    expect(tuner().checked).toBe(true);
     expect(screen.queryByText("Needed.")).toBeNull();
     // Focus stays where it was put.
     expect(focused()).toBe(address);
@@ -672,7 +695,7 @@ describe("adding a tuner while Bosh looks for them", () => {
     await type("Tuner address", "192.168.1.52");
     await answer(found("10AA"));
     await settled(client);
-    expect(screen.getByRole<HTMLInputElement>("radio", { name: /HDHomeRun 10AA/ }).checked).toBe(false);
+    expect(tuner().checked).toBe(false);
     await press("Add the tuner");
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(posted()[0]!.body).toMatchObject({ settings: { address: "192.168.1.52" } });
@@ -683,8 +706,7 @@ describe("adding a tuner while Bosh looks for them", () => {
     await answer(found());
     await settled(client);
     await waitFor(() => expect(details.open).toBe(true));
-    await userEvent.click(within(details).getByText("Not listed? Enter its address"));
-    await waitFor(() => expect(details.open).toBe(false));
+    await toggle(details);
     await press("Add the tuner");
     await waitFor(() => expect(focused()).toBe(address));
     expect(details.open).toBe(true);
@@ -695,14 +717,164 @@ describe("adding a tuner while Bosh looks for them", () => {
     const { answer, client, details } = await looking();
     await answer(found("10AA", "10BB"));
     await settled(client);
-    await userEvent.click(within(details).getByText("Not listed? Enter its address"));
-    await waitFor(() => expect(details.open).toBe(true));
+    await toggle(details);
     await userEvent.click(screen.getByRole("radio", { name: /HDHomeRun 10BB/ }));
     await waitFor(() => expect(details.open).toBe(false));
-    await act(async () => void client.invalidateQueries({ queryKey: ["live", "discover"] }));
+    await later(client);
     await answer(found());
     await settled(client);
     await waitFor(() => expect(details.open).toBe(true));
+  });
+
+  test("none found, then one by a later search, it's the one chosen, and nothing moves", async () => {
+    const it = await looking();
+    const { address, answer, client, details, posted } = it;
+    await noneFound(it);
+    act(() => address.focus());
+    await later(client);
+    await answer(found("10AA"));
+    await settled(client);
+    expect(tuner().checked).toBe(true);
+    expect(details.open).toBe(true);
+    expect(focused()).toBe(address);
+    await press("Add the tuner");
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]!.body).toMatchObject({ settings: { device_id: "10AA" } });
+  });
+
+  test.each(["folded", "opened"])("the address %s by hand, one found by a later search isn't chosen", async (how) => {
+    const it = await looking();
+    const { answer, client, details } = it;
+    await noneFound(it);
+    await toggle(details);
+    if (how === "opened") await toggle(details);
+    await later(client);
+    await answer(found("10AA"));
+    await settled(client);
+    expect(tuner().checked).toBe(false);
+    expect(details.open).toBe(how === "opened");
+  });
+
+  test.each([
+    ["Add the tuner", "POST /api/v1/live/providers"],
+    ["Test", "POST /api/v1/live/providers/test"],
+  ])("an address %s is refused for is shown and takes focus, though it was folded away", async (button, route) => {
+    const it = held();
+    signedIn({ [route]: it.route });
+    const { client } = start("/settings/live-tv/providers/new/hdhomerun");
+    await type("Tuner address", "192.168.1.52");
+    const address = screen.getByLabelText("Tuner address");
+    const details = address.closest("details")!;
+    for (const reason of ["cant_connect", "hdhomerun.not_a_tuner"]) {
+      await toggle(details);
+      await press(button);
+      await it.answer(because(reason));
+      await settled(client);
+      expect(details.open).toBe(true);
+      expect(focused()).toBe(address);
+      expect(address.getAttribute("aria-invalid")).toBe("true");
+      expect(describedAs()).toMatch(/The connection didn't open\./);
+      expect(screen.getAllByText("The connection didn't open.")).toHaveLength(1);
+      // Put right, it isn't the one refused.
+      await type("Tuner address", "0");
+      expect(address.getAttribute("aria-invalid")).toBeNull();
+      expect(screen.queryByText("The connection didn't open.")).toBeNull();
+    }
+    // Nor for a reason that isn't its address.
+    await toggle(details);
+    await press(button);
+    await it.answer(because("dns_down"));
+    await settled(client);
+    expect(details.open).toBe(false);
+    expect(address.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  test("an address refused once a tuner is chosen instead leaves it chosen", async () => {
+    const found10 = held();
+    const it = held();
+    signedIn({ "GET /api/v1/live/discover": found10.route, "POST /api/v1/live/providers": it.route });
+    const { client } = start("/settings/live-tv/providers/new/hdhomerun");
+    await found10.answer(found("10AA"));
+    await type("Tuner address", "192.168.1.52");
+    const details = screen.getByLabelText("Tuner address").closest("details")!;
+    await waitFor(() => expect(details.open).toBe(true));
+    await press("Add the tuner");
+    await it.sent();
+    await toggle(details);
+    expect(tuner().checked).toBe(true);
+    await it.answer(because("cant_connect"));
+    await settled(client);
+    expect(tuner().checked).toBe(true);
+    expect(details.open).toBe(false);
+    expect(screen.getByText("The connection didn't open.")).toBeTruthy();
+    // It isn't about the tuner picked.
+    await toggle(details);
+    await userEvent.click(tuner());
+    expect(screen.queryByText("The connection didn't open.")).toBeNull();
+  });
+
+  test("a tuner picked while an address is tested stays picked once it's refused", async () => {
+    const search = held();
+    const it = held();
+    signedIn({ "GET /api/v1/live/discover": search.route, "POST /api/v1/live/providers/test": it.route });
+    const { client } = start("/settings/live-tv/providers/new/hdhomerun");
+    await search.answer(found("10AA"));
+    await type("Tuner address", "192.168.1.52");
+    await press("Test");
+    await it.sent();
+    await userEvent.click(tuner());
+    await it.answer(because("cant_connect"));
+    await settled(client);
+    expect(tuner().checked).toBe(true);
+    expect(screen.queryByText("The connection didn't open.")).toBeNull();
+  });
+
+  test("a tested address refused is marked, though Add failed for something else before", async () => {
+    const it = held();
+    signedIn({ "POST /api/v1/live/providers": () => broken, "POST /api/v1/live/providers/test": it.route });
+    const { client } = start("/settings/live-tv/providers/new/hdhomerun");
+    await type("Tuner address", "192.168.1.52");
+    await press("Add the tuner");
+    expect(await screen.findByText("Something went wrong.")).toBeTruthy();
+    await press("Test");
+    await it.answer(because("cant_connect"));
+    await settled(client);
+    expect(focused()).toBe(screen.getByLabelText("Tuner address"));
+    expect(describedAs()).toMatch(/The connection didn't open\./);
+    expect(screen.queryByText("Something went wrong.")).toBeNull();
+  });
+
+  test("Add pressed while Test asks: neither's refusal takes focus from who has gone on", async () => {
+    const tests = held();
+    const adds = held();
+    signedIn({ "POST /api/v1/live/providers/test": tests.route, "POST /api/v1/live/providers": adds.route });
+    const { client } = start("/settings/live-tv/providers/new/hdhomerun");
+    await type("Tuner address", "192.168.1.52");
+    await press("Test");
+    await tests.sent();
+    await press("Add the tuner");
+    await adds.sent();
+    const cancel = screen.getByRole("link", { name: "Cancel" });
+    act(() => cancel.focus());
+    await tests.answer(because("cant_connect"));
+    await waitFor(() => expect(screen.getByLabelText("Tuner address").getAttribute("aria-invalid")).toBe("true"));
+    expect(focused()).toBe(cancel);
+    await adds.answer(because("cant_connect"));
+    await settled(client);
+    expect(focused()).toBe(cancel);
+  });
+
+  test("an address changed while it's asked isn't the one refused", async () => {
+    const it = held();
+    signedIn({ "POST /api/v1/live/providers": it.route });
+    const { client } = start("/settings/live-tv/providers/new/hdhomerun");
+    await type("Tuner address", "192.168.1.52");
+    await press("Add the tuner");
+    await it.sent();
+    await type("Tuner address", "0");
+    await it.answer(because("cant_connect"));
+    await settled(client);
+    expect(screen.getByLabelText("Tuner address").getAttribute("aria-invalid")).toBeNull();
   });
 
   test("none found leaves the address asked for", async () => {
@@ -718,10 +890,6 @@ describe("adding a tuner while Bosh looks for them", () => {
 });
 
 describe("why an automation service didn't answer marks the field it's about", () => {
-  const because = (reason: string, reason_values = {}): Answer => ({
-    status: 422,
-    body: { code: "invalid", message: "The connection didn't open.", details: { reason, reason_values } },
-  });
   const adding = async () => {
     const it = held();
     signedIn({ "POST /api/v1/connections": it.route });
@@ -834,6 +1002,60 @@ describe("why an automation service didn't answer marks the field it's about", (
     expect(invalid()).toEqual([screen.getByLabelText("Address")]);
     await type("Address", "2");
     expect(screen.queryByText(/answered/)).toBeNull();
+  });
+
+  test.each([
+    ["the key", "API key"],
+    ["the address", "Address"],
+  ])("%s typed while a Test that succeeds asks is kept, and isn't said to have answered", async (_, label) => {
+    const it = held();
+    signedIn({ "POST /api/v1/connections": it.route, "PATCH /api/v1/connections/r1": it.route });
+    const { client } = start("/settings/automation/new/radarr");
+    await type("Address", "http://radarr:7878");
+    await type("API key", "0123456789abcdef");
+    const facts = [{ key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } }];
+    const answered = { status: 200, body: { connection: radarr, facts } };
+    await press("Test");
+    await it.sent();
+    await type(label, "1");
+    const typed = screen.getByLabelText<HTMLInputElement>(label).value;
+    await it.answer(answered);
+    await settled(client);
+    expect(screen.getByLabelText<HTMLInputElement>(label).value).toBe(typed);
+    expect(screen.queryByText(/answered/)).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add Radarr" }).disabled).toBe(true);
+    // Tested as it is now, it is; and a key that's kept needn't stay.
+    await press("Test");
+    await it.answer(answered);
+    await settled(client);
+    expect(screen.getByText(/5\.14 answered/)).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>("API key").value).toBe("");
+  });
+
+  test("a name changed while it's asked isn't the one refused", async () => {
+    const it = held();
+    signedIn({ "GET /api/v1/connections": ok({ items: [radarr] }), "PATCH /api/v1/connections/r1": it.route });
+    const { client } = start("/settings/automation/r1");
+    await screen.findByLabelText("Name");
+    for (const button of ["Save", "Test"]) {
+      await press(button);
+      await it.sent();
+      await type("Name", "s");
+      const before = focused();
+      await it.answer(refused({ name: "That can't be used." }));
+      await settled(client);
+      expect(invalid()).toEqual([]);
+      expect(focused()).toBe(before);
+      // Why it wasn't saved is still said, until it's changed again.
+      expect(screen.getByText("That can't be used.")).toBeTruthy();
+      await type("Name", "s");
+      expect(screen.queryByText("That can't be used.")).toBeNull();
+      // Sent as it is now, it is.
+      await press(button);
+      await it.answer(refused({ name: "That can't be used." }));
+      await settled(client);
+      expect(invalid()).toEqual([screen.getByLabelText("Name")]);
+    }
   });
 
   test("one saved with a key it refuses, by Save", async () => {
