@@ -1188,7 +1188,7 @@ impl JobManager {
         let mut probed = probing.elapsed();
         let indexing = Instant::now();
         let keyframes = if wants_copy {
-            let index = self.keyframes.get_or_read(&found).await;
+            let index = self.keyframes.get_or_read(&found, Waits::Player).await;
             if index.is_none() {
                 self.keyframes.request(&found);
             }
@@ -1249,9 +1249,8 @@ impl JobManager {
             // takes longer: they cost the start nothing.
             let ass = dir.join(file_name);
             let extracted = self.extractor.extract_ass(&found, source, &ass);
-            let (extracted, found) = tokio::join!(extracted, self.extractor.attached_fonts(&input));
-            extracted?;
-            fonts = found;
+            let attached = async { Ok(self.extractor.attached_fonts(&found).await) };
+            ((), fonts) = tokio::try_join!(extracted, attached)?;
         }
         plan.use_fonts(fonts.clone());
 

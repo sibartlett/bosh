@@ -170,6 +170,35 @@ pub async fn eventually(check: impl Fn() -> bool) {
     panic!("condition not reached");
 }
 
+/// What comes of `work` within `limit`, on a paused clock moved on by hand:
+/// Tokio doesn't move one on by itself while a thread is stuck in a read. It
+/// stands still while `stands` says so, given how long it has run: until a
+/// read is stuck, say, as a thread may start only after the clock ran out.
+pub async fn within<T>(limit: Duration, stands: impl Fn(Duration) -> bool, work: impl Future<Output = T>) -> T {
+    let (asked, started) = (tokio::time::Instant::now(), std::time::Instant::now());
+    tokio::pin!(work);
+    loop {
+        let standing = stands(asked.elapsed());
+        let moved = async {
+            if standing {
+                tokio::task::yield_now().await;
+            } else {
+                tokio::time::advance(Duration::from_millis(500)).await;
+            }
+        };
+        tokio::select! {
+            biased;
+            done = &mut work => return done,
+            () = moved => {}
+        }
+        if standing {
+            std::thread::sleep(Duration::from_millis(1));
+            assert!(started.elapsed() < Duration::from_secs(25), "the clock still stands");
+        }
+        assert!(asked.elapsed() < limit, "not done within {limit:?}");
+    }
+}
+
 /// How long a thread's folders may take to be let go of once it ends.
 const GRACE: Duration = Duration::from_secs(10);
 

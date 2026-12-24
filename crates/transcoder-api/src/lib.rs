@@ -13,11 +13,19 @@
 //! milliseconds, stream indexes are FFmpeg input stream indexes.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 /// Protocol version spoken by this crate. Bumped on breaking changes.
 pub const API_VERSION: u32 = 1;
+
+/// The longest the transcoder waits for a drive that doesn't answer before it
+/// says so to whoever asked for a job, a conversion or a player's subtitles.
+pub const DRIVE_WAIT: Duration = Duration::from_secs(55);
+/// How long the server waits for those answers: longer, so that it hears that
+/// a file's drive doesn't answer rather than takes the transcoder for busy.
+pub const ANSWER_WAIT: Duration = Duration::from_secs(DRIVE_WAIT.as_secs() + 5);
 
 /// Environment variable carrying the shared secret: the server's managed
 /// transcoder gets it this way, and one started by hand should too (a
@@ -1961,8 +1969,8 @@ pub struct SubtitleRequest {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub after: u64,
     /// A player waits for it: the probe the track may need first isn't in line
-    /// behind a library scan's. Taken by the request that starts the reading
-    /// of the track.
+    /// behind a library scan's. Reading the track that a request without it
+    /// started isn't either once one with it asks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub urgent: bool,
 }
@@ -2038,8 +2046,8 @@ pub struct Prefetched {
     /// Bytes read in all.
     pub bytes: u64,
     pub elapsed_ms: u64,
-    /// Why nothing was read: a playback is starting, or the file is being
-    /// read already.
+    /// Why nothing was read, as far as is known: a playback is starting, the
+    /// file is being read already, or its drive or other files took the time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skipped: Option<String>,
     /// Stopped before the end: a playback started, or time ran out.

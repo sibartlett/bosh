@@ -1511,8 +1511,8 @@ impl Playback {
                 return Ok(false);
             }
             // A few at a time: each holds a request to the transcoder, which
-            // reads one file at a time. Refused as too many, it may be asked
-            // again at once.
+            // reads one file at a time on each drive, two in all. Refused as
+            // too many, it may be asked again at once.
             if state.reading_ahead >= READING_AHEAD_AT_MOST {
                 return Err(PlayError::TooMany);
             }

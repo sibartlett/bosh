@@ -16,7 +16,6 @@
 //! Only the segment's metadata elements are read otherwise (seek head, info,
 //! tracks, cues, tags), so this takes milliseconds to a second.
 
-use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::path::Path;
@@ -132,7 +131,7 @@ pub fn cue_keyframes(path: &Path) -> Option<Vec<i64>> {
 /// that doesn't find the Cues (a search past the clusters would read the
 /// whole file), or the file isn't Matroska.
 pub fn cue_index(path: &Path) -> Option<ContainerIndex> {
-    let mut file = BufReader::with_capacity(64 * 1024, File::open(path).ok()?);
+    let mut file = BufReader::with_capacity(64 * 1024, crate::source::open_file(path).ok()?);
     let layout = layout(&mut file, false, None).ok()?;
     let scale = layout.timestamp_scale(&mut file);
     let video_track =
@@ -312,10 +311,23 @@ pub const MAX_FONTS: usize = 1000;
 /// The fonts attached to a Matroska file, `max_bytes` of them and
 /// [`MAX_FONTS`] at most (in the order they come): only the Attachments element is read, which the
 /// seek head points to, or which comes before the first cluster (mkvmerge
-/// and FFmpeg write it there). An empty list when there are none; an error
-/// when the file isn't Matroska or can't be read. Blocking.
-pub fn attached_fonts(path: &Path, max_bytes: u64) -> Result<Vec<Font>, String> {
-    let mut file = BufReader::with_capacity(64 * 1024, Source::open(path).map_err(|e| e.to_string())?);
+/// and FFmpeg write it there). An empty list when there are none, or the file
+/// isn't Matroska; an error when a read of it fails, which says nothing of
+/// what is attached. Blocking.
+pub fn attached_fonts(path: &Path, max_bytes: u64) -> std::io::Result<Vec<Font>> {
+    // Only to note a read that fails: it counts no bytes or time here.
+    let budget = Budget::new(0, Duration::ZERO);
+    let fonts = fonts_noting(path, max_bytes, &budget);
+    if budget.read_failed() {
+        return Err(std::io::Error::other(fonts.err().unwrap_or_else(|| "a read of the file failed".into())));
+    }
+    Ok(fonts.unwrap_or_default())
+}
+
+/// [`attached_fonts`], or why there are none, the reads that fail noted in
+/// `budget`.
+fn fonts_noting(path: &Path, max_bytes: u64, budget: &Budget) -> Result<Vec<Font>, String> {
+    let mut file = BufReader::with_capacity(64 * 1024, budget.open(path).map_err(|e| e.to_string())?);
     let layout = layout(&mut file, false, None)?;
     let Some(at) = layout.attachments else { return Ok(Vec::new()) };
     let io = |e: std::io::Error| e.to_string();
@@ -1867,7 +1879,7 @@ pub(crate) mod tests {
     #[ignore]
     fn real_file() {
         let path = std::env::var("BOSH_TEST_MKV").expect("set BOSH_TEST_MKV");
-        let mut file = BufReader::new(File::open(&path).unwrap());
+        let mut file = BufReader::new(std::fs::File::open(&path).unwrap());
         let (id, size) = element_header(&mut file).unwrap();
         println!("first element {id:#x} size {size}");
         file.seek_relative(size as i64).unwrap();
@@ -1959,7 +1971,7 @@ pub(crate) mod tests {
             let path = dir.path().join("short.mkv");
             std::fs::write(&path, &file.0).unwrap();
             assert_eq!(cue_keyframes(&path), None);
-            assert_eq!(attached_fonts(&path, u64::MAX), Err("not a Matroska file".into()));
+            assert_eq!(attached_fonts(&path, u64::MAX).unwrap(), Vec::new());
         };
         fuzz::check("a short file's long element", 1, input, |_| 1 << 20, read);
     }
@@ -2060,7 +2072,9 @@ pub(crate) mod tests {
         std::fs::write(&path, [ebml, segment].concat()).unwrap();
         assert_eq!(attached_fonts(&path, u64::MAX).unwrap(), Vec::new());
         std::fs::write(&path, b"not a matroska file").unwrap();
-        assert!(attached_fonts(&path, u64::MAX).is_err());
+        assert_eq!(attached_fonts(&path, u64::MAX).unwrap(), Vec::new());
+        // One that can't be read is neither.
+        assert!(attached_fonts(dir.path(), u64::MAX).is_err());
     }
 
     #[test]
@@ -2881,7 +2895,7 @@ pub(crate) mod tests {
         let path = file.write(dir.path());
         assert_eq!(text_tracks(&path, &movie_media(), &[2], &plenty()).unwrap_err(), "no cues");
         // ...only for keyframes, which come from nowhere else.
-        let mut reader = BufReader::new(File::open(&path).unwrap());
+        let mut reader = BufReader::new(std::fs::File::open(&path).unwrap());
         assert!(layout(&mut reader, true, None).unwrap().cues.is_some());
         assert!(layout(&mut reader, false, None).unwrap().cues.is_none());
     }

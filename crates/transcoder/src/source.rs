@@ -34,6 +34,14 @@ fn address(path: &Path) -> Option<&str> {
     scheme.eq_ignore_ascii_case("http://").then(|| &text[7..])
 }
 
+/// The file at `path` (tests stand in for a share that hangs,
+/// [`crate::probe::HungShare`]).
+pub fn open_file(path: &Path) -> std::io::Result<File> {
+    #[cfg(test)]
+    crate::probe::HungShare::opening(path);
+    File::open(path)
+}
+
 /// A file or an address, read and sought alike.
 pub enum Source {
     File(File),
@@ -44,7 +52,7 @@ impl Source {
     pub fn open(path: &Path) -> std::io::Result<Self> {
         match address(path) {
             Some(address) => Remote::open(address).map(Source::Remote),
-            None => File::open(path).map(Source::File),
+            None => open_file(path).map(Source::File),
         }
     }
 

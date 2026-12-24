@@ -16,8 +16,8 @@
 //!   the position, found through the index: the keyframe's cluster
 //!   (`CueClusterPosition`) or chunk (`stco`/`co64`).
 //!
-//! It is background work: one file at a time, never twice at once for a
-//! file, ten seconds at most, and none while a playback starts (a job being
+//! It is background work: one file at a time on each drive and two in all,
+//! never twice at once for a file, ten seconds at most, and none while a playback starts (a job being
 //! created, a job's FFmpeg starting, a direct play: see
 //! [`crate::background`]); one that starts meanwhile stops the reading.
 
@@ -31,14 +31,14 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use tokio::sync::Semaphore;
 use transcoder_api::{PrefetchRequest, Prefetched, PrefetchedRange};
 
 use crate::error::{ApiError, ApiResult};
 use crate::job::JobManager;
 use crate::keyframes::KeyframeStore;
 use crate::plan::DEFAULT_SEGMENT_SECONDS;
-use crate::probe::Waits;
+use crate::probe::{Slots, Waits};
+use crate::source::open_file;
 
 /// A file's own index: where its bytes are, and `(time in ms, offset)` of
 /// the keyframes it lists, sorted by time.
@@ -51,6 +51,9 @@ const PIECE: u64 = 2 << 20;
 const READERS: usize = 4;
 /// The most a prefetch takes, waiting for its turn included.
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// How much longer an answer waits for the reads under way to end: those of a
+/// drive that doesn't answer never do, and keep its turn meanwhile.
+const LAST_READS: Duration = Duration::from_secs(3);
 /// No prefetch starts this soon after a job creation began.
 const YIELD: Duration = Duration::from_secs(5);
 /// How far past the position the start is read.
@@ -67,13 +70,13 @@ pub struct Prefetcher {
     keyframes: Arc<KeyframeStore>,
     /// Files being read.
     reading: Mutex<HashSet<PathBuf>>,
-    /// One file at a time.
-    limiter: Semaphore,
+    /// One file at a time on each drive.
+    turns: Slots,
 }
 
 impl Prefetcher {
     pub fn new(jobs: Arc<JobManager>, keyframes: Arc<KeyframeStore>) -> Self {
-        Self { jobs, keyframes, reading: Mutex::default(), limiter: Semaphore::new(1) }
+        Self { jobs, keyframes, reading: Mutex::default(), turns: Slots::for_each_drive(1) }
     }
 
     pub async fn prefetch(&self, req: &PrefetchRequest) -> ApiResult<Prefetched> {
@@ -97,10 +100,10 @@ impl Prefetcher {
         let Some(_flight) = Flight::take(&self.reading, &path) else {
             return Ok(skipped("the file is being read already"));
         };
-        let Ok(permit) = tokio::time::timeout_at(deadline.into(), self.limiter.acquire()).await else {
+        let Ok(turn) = tokio::time::timeout_at(deadline.into(), self.turns.take(&file.drive)).await else {
             return Ok(skipped("other files took the time"));
         };
-        let _permit = permit.map_err(|e| ApiError::Internal(e.into()))?;
+        let turn = turn.map_err(|e| ApiError::Internal(e.into()))?;
         if self.starting() {
             return Ok(skipped("a playback is starting"));
         }
@@ -115,16 +118,23 @@ impl Prefetcher {
         });
         let _dropped = DropStops(stop.clone());
         let start_ms = req.start_ms.unwrap_or(0).max(0);
-        let (mut done, indexed) = {
+        let read = {
             let (path, stop) = (path.clone(), stop.clone());
-            tokio::task::spawn_blocking(move || warm(&path, start_ms, &|| stop.now()))
-                .await
-                .map_err(|e| ApiError::Internal(e.into()))?
+            tokio::task::spawn_blocking(move || {
+                let _turn = turn;
+                warm(&path, start_ms, &|| stop.now())
+            })
         };
+        let answer_by = (deadline + LAST_READS).into();
+        let Ok(read) = tokio::time::timeout_at(answer_by, read).await else {
+            return Ok(skipped("the file's drive took the time"));
+        };
+        let (mut done, indexed) = read.map_err(|e| ApiError::Internal(e.into()))?;
         // The index is in the cache now: keep the keyframes it lists, for
         // remuxing (they are read again only if the file changes).
         if indexed && !done.stopped {
-            let _ = self.keyframes.get_or_read(&file).await;
+            let read = self.keyframes.get_or_read(&file, Waits::Background);
+            let _ = tokio::time::timeout_at(answer_by, read).await;
         }
         done.elapsed_ms = started.elapsed().as_millis() as u64;
         let ranges: Vec<String> = done.ranges.iter().map(|r| format!("{} {}-{}", r.part, r.start, r.end)).collect();
@@ -193,7 +203,7 @@ fn warm(path: &Path, start_ms: i64, stop: &(dyn Fn() -> bool + Sync)) -> (Prefet
     let mut done = Prefetched::default();
     let Ok(len) = std::fs::metadata(path).map(|m| m.len()) else { return (done, false) };
     let mut magic = Vec::with_capacity(12);
-    if File::open(path).and_then(|f| f.take(12).read_to_end(&mut magic)).is_err() {
+    if open_file(path).and_then(|f| f.take(12).read_to_end(&mut magic)).is_err() {
         return (done, false);
     }
     let index = if magic.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
@@ -268,7 +278,7 @@ fn read_range(path: &Path, range: Range<u64>, stop: &(dyn Fn() -> bool + Sync)) 
     std::thread::scope(|scope| {
         for _ in 0..READERS.min(pieces.len()) {
             scope.spawn(|| {
-                let Ok(file) = File::open(path) else { return };
+                let Ok(file) = open_file(path) else { return };
                 let mut buf = vec![0u8; PIECE as usize];
                 while let Some(piece) = pieces.get(next.fetch_add(1, Ordering::Relaxed)) {
                     if stop() {
@@ -546,5 +556,37 @@ mod tests {
         let done = prefetcher.prefetch(&req).await.unwrap();
         assert_eq!(done.skipped, None);
         assert!(done.bytes > 0);
+    }
+
+    /// Reading ahead on a share that hangs is answered all the same, holds one
+    /// thread however often it's asked for, and goes on for other drives.
+    #[tokio::test]
+    async fn a_share_that_hangs_holds_up_no_reading_ahead_of_other_drives() {
+        let dir = crate::testing::tempdir();
+        let (movie, _, _) = matroska(dir.path());
+        let (share, hung) = crate::probe::HungShare::reads(dir.path());
+        let (prefetcher, _, _) = prefetcher(dir.path());
+        let prefetcher = Arc::new(prefetcher);
+        let req = |path: &Path| PrefetchRequest { path: path.to_string_lossy().into_owned(), start_ms: None };
+        let ask = |name: &str| {
+            let film = hung.join(name);
+            std::fs::write(&film, b"not really a movie").unwrap();
+            let (prefetcher, req) = (prefetcher.clone(), req(&film));
+            tokio::spawn(async move { prefetcher.prefetch(&req).await.unwrap().skipped })
+        };
+        let first = ask("first.mkv");
+        crate::testing::eventually(|| share.held() == 1).await;
+        let second = ask("second.mkv");
+        let done = tokio::time::timeout(Duration::from_secs(9), prefetcher.prefetch(&req(&movie))).await;
+        assert!(done.unwrap().unwrap().bytes > 0);
+
+        // The second is in line, too, before the clock runs.
+        crate::testing::eventually(|| prefetcher.reading.lock().len() == 2).await;
+        tokio::time::pause();
+        let both = futures::future::join(first, second);
+        let (first, second) = crate::testing::within(Duration::from_secs(15), |_| false, both).await;
+        assert_eq!(first.unwrap().as_deref(), Some("the file's drive took the time"));
+        assert_eq!(second.unwrap().as_deref(), Some("other files took the time"));
+        assert_eq!((share.held(), share.most()), (1, 1), "its turn kept while its read is stuck");
     }
 }
