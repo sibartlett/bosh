@@ -12,8 +12,20 @@ html.tv {
   --text-md: calc(18px * var(--size-scale));
   --text-lg: calc(20px * var(--size-scale));
 }
-/* Arabic and Hebrew set larger (tokens.css), from the TV's sizes. */
-.tv :is(:lang(ar), :lang(fa), :lang(ur), :lang(ps), :lang(ckb), :lang(ug), :lang(sd), :lang(he), :lang(yi)) {
+/* Arabic and Hebrew set larger (tokens.css), from the TV's sizes, on the
+   same elements: a bare :lang() is tried on every one drawn. */
+.tv
+  :where([lang], [data-fonts], [data-size], [lang] > *, [data-fonts] > *, [data-size] > *):is(
+    :lang(ar),
+    :lang(fa),
+    :lang(ur),
+    :lang(ps),
+    :lang(ckb),
+    :lang(ug),
+    :lang(sd),
+    :lang(he),
+    :lang(yi)
+  ) {
   --text-2xs: calc(13px * var(--script-scale) * var(--size-scale));
   --text-xs: calc(15px * var(--script-scale) * var(--size-scale));
   --text-sm: calc(16px * var(--script-scale) * var(--size-scale));
@@ -61,6 +73,7 @@ html:is(.tv, [data-pad-focus])
     .ring-inside,
     .lv-cell,
     .lv-chan-link,
+    .lv-pg-row,
     [data-tv="panel"] :is(a, button, [aria-current])
   ):focus {
   outline-offset: -4px;

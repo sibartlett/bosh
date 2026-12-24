@@ -789,6 +789,30 @@ async fn a_logos_plate_is_read_after_its_fetched_and_when_next_asked_for() {
 }
 
 #[tokio::test]
+async fn a_choice_starts_with_the_servers_country_however_its_groups_write_it() {
+    let setup = setup().await;
+    // Large: more than 100 groups. Two countries, each written both ways, and capitals that are neither's.
+    let mut names = Vec::new();
+    for (prefix, groups) in [("CAN", 40), ("CA", 30), ("USA", 40), ("CAR", 1)] {
+        names.extend((0..groups).map(|g| (format!("{prefix}| Channel {g}"), format!("{prefix}| Group {g}"))));
+    }
+    names.push(("Shop".into(), "CAN| Shopping".into()));
+    let entries: Vec<Entry> = names.iter().map(|(n, g)| (n.as_str(), None, g.as_str())).collect();
+    setup.serve("world", &entries);
+    let world = setup.add("world").await;
+    assert!(setup.live.refresh(world).await.unwrap().large);
+    for (country, expected) in [("CA", vec![("CAN", 40), ("CA", 30)]), ("US", vec![("USA", 40)])] {
+        let choice = setup.live.choice(world, Some(country)).await.unwrap();
+        let suggested: Vec<(&str, usize)> = choice
+            .iter()
+            .map(|r| (r.region.as_deref().unwrap(), r.groups.iter().filter(|g| g.suggested).count()))
+            .filter(|(_, groups)| *groups > 0)
+            .collect();
+        assert_eq!(suggested, expected, "a server in {country}");
+    }
+}
+
+#[tokio::test]
 async fn a_shared_group_left_out_of_a_large_choice_hides_only_that_providers_feeds() {
     let setup = setup().await;
     setup.serve(

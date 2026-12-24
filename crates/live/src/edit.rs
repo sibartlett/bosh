@@ -12,7 +12,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::build::{PIN_ALONE, PIN_HELD, PIN_NONE};
-use crate::names::{left_out_at_first, region_is};
+use crate::names::{left_out_at_first, one_region};
 use crate::{GROUPS_AT_MOST, Live, LiveError, NAME_AT_MOST, PAGE_AT_MOST, PINS_AT_MOST, invalid};
 
 /// The most channels a bulk change writes in one statement.
@@ -1018,10 +1018,11 @@ impl Live {
         if rows.is_empty() && self.provider(provider).await.is_err() {
             return Err(LiveError::NotFound("provider"));
         }
+        let country = country.map(one_region);
         let mut regions: Vec<ChoiceRegion> = Vec::new();
         for row in rows {
-            let suggested = row.region.as_deref().zip(country).is_some_and(|(r, c)| region_is(r, c))
-                && !left_out_at_first(&row.name);
+            let here = country.is_some() && row.region.as_deref().map(one_region) == country;
+            let suggested = here && !left_out_at_first(&row.name);
             let group = ChoiceGroup {
                 id: row.id,
                 name: row.name,

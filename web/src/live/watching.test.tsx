@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
 import { playHls } from "./player/stream";
+import { regionName, regionNames } from "./region";
 import { at, events, me, serve, start, type Handler } from "../testing";
 
 // The picture itself: jsdom plays nothing, so the readers are stood in for.
@@ -845,6 +846,43 @@ test("twins from two regions show their region beside the name, except under tha
   const tags = (code: string) => screen.getAllByText(code, { selector: "abbr" }).length;
   expect(tags("CA")).toBe(3); // ENGLISH's pill and heading, and the favorite
   expect(tags("UK")).toBe(3); // GENERAL's pill and heading, and the favorite
+});
+
+test("a twin's region is named by its title and read out, however it's written", async () => {
+  const twin = channel(101, { name: "World 24", region: "CAN", twin: true });
+  signedIn(
+    {
+      "GET /api/v1/live/guide": () => ({
+        status: 200,
+        body: { rows: [{ channel: twin, programs: [] }], total: 1, next: null },
+      }),
+    },
+    member,
+  );
+  start("/live");
+  const link = await screen.findByRole("link", { name: "Watch 101 World 24, Canada" });
+  expect(within(link).getByText("CAN", { selector: "abbr" }).title).toBe("Canada");
+});
+
+test.each([
+  ["CAN", "Canada"],
+  ["CA", "Canada"],
+  ["GBR", "United Kingdom"],
+  ["UK", "United Kingdom"],
+  ["DEU", "Germany"],
+  ["SDN", "Sudan"],
+  // Capitals that aren't a country's code, or may be a quality or a word, are the region's name.
+  ["SD", "SD"],
+  ["TV", "TV"],
+  ["ARA", "ARA"],
+  ["VIP", "VIP"],
+])("the region %s is named %s", (region, name) => {
+  expect(regionName(region)).toBe(name);
+});
+
+test("regions listed together have their tags where two are one country", () => {
+  const listed = ["CAN", "CA", "UK", ""];
+  expect(listed.map(regionNames(listed))).toEqual(["Canada (CAN)", "Canada (CA)", "United Kingdom", "No region"]);
 });
 
 test.each([

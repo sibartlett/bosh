@@ -43,7 +43,6 @@ import {
   noFilter,
   PER_PAGE,
   providersQuery,
-  regionName,
   type EditorChannel,
   type EditorFeed,
   type Filter,
@@ -52,7 +51,7 @@ import {
   type Provider,
 } from "./data";
 import { ChannelLogo, Chevron, kindIcon, LiveTabs, Pill, Sent, useTyped } from "./parts";
-import { RegionTag, regionedName } from "./region";
+import { RegionTag, regionName, regionedName } from "./region";
 import { NoProvider } from "./Providers";
 
 type State = Filter["state"];

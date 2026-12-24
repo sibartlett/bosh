@@ -86,7 +86,9 @@ export default function CastRemote(props: {
   const remote = useRemote();
   const target = remote.targets.find((d) => d.id === on) ?? null;
   // Its name and kind, kept once seen: a device that drops off the list is still named on its card.
-  const known = useRef<{ name: string; kind: string; volume: boolean }>({ name: "", kind: "", volume: false });
+  // One not listed yet has the name it was chosen by, when it's where Play goes.
+  const chosen = remote.chosen?.id === on ? remote.chosen.name : "";
+  const known = useRef<{ name: string; kind: string; volume: boolean }>({ name: chosen, kind: "", volume: false });
   if (target) known.current = { name: target.name, kind: kindName(target), volume: hasVolume(target) };
   const device = known.current.name;
 
@@ -670,9 +672,9 @@ export default function CastRemote(props: {
             </div>
           </div>
           {panel !== "guide" && overlay}
-          {phase.kind === "pairing" && target && (
+          {phase.kind === "pairing" && device && (
             <PairingCard
-              target={target}
+              target={{ id: on, name: device }}
               hidden={panel === "guide"}
               behind={help}
               onPaired={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))}

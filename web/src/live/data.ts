@@ -1,9 +1,8 @@
 // What Settings → Live TV asks the server (specs/live.md, the `/live/*`
 // routes and Schedules Direct's under `/connections`), and what the pages
-// share: the queries, the large-lineup rule, regions' names, and the
-// server's keys (a test's facts, a refresh's error) in words.
+// share: the queries, the large-lineup rule, and the server's keys (a
+// test's facts, a refresh's error) in words.
 import { api, call } from "../api";
-import { caseless } from "../caseless";
 import { count } from "../format";
 import { i18n, locale, t } from "../i18n";
 import type { components } from "../schema";
@@ -174,21 +173,6 @@ export function sdStationsQuery(id: string) {
 /** Everything of Live TV the client holds, read again after a change. */
 export const liveKey = ["live"];
 
-/** A region's name from its tag ("UK" is the United Kingdom); the tag where there's none. */
-export function regionName(code: string | null | undefined): string {
-  if (!code) return t("live:region.none");
-  const iso = code === "UK" ? "GB" : code;
-  if (/^[A-Z]{2}$/.test(iso)) {
-    try {
-      const name = new Intl.DisplayNames([locale()], { type: "region", fallback: "none" }).of(iso);
-      if (name) return name;
-    } catch {
-      // A tag that isn't a country's: as it is.
-    }
-  }
-  return code;
-}
-
 /** A provider's kind in words. */
 export function kindName(integration: string): string {
   const key = `live:kinds.${integration}.name`;
@@ -292,17 +276,6 @@ export function byRegion<G extends { region?: string | null }>(
   const keys = [...out.keys()].filter((k) => k !== "");
   if (out.has("")) keys.push("");
   return keys.map((region) => ({ region, groups: out.get(region) ?? [] }));
-}
-
-/**
- * Whether a region, or a group in it, answers what was typed: a region by its name or tag, a group by its name,
- * whatever their case, Turkish's dotted and dotless i alike ("türkiye" finds "TÜRKİYE").
- */
-export function finds(find: string, region: string, name?: string): boolean {
-  const q = caseless(find.trim());
-  if (!q) return true;
-  if (name !== undefined) return caseless(name).includes(q);
-  return caseless(regionName(region)).includes(q) || caseless(region) === q;
 }
 
 /** A channel's initials, for a logo missing or not loaded yet. */

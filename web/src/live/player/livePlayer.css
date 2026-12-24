@@ -310,6 +310,10 @@
 .lv-pg-row:hover {
   background: color-mix(in srgb, var(--color-on-night) 10%, transparent);
 }
+/* Inside the row: the list scrolls, so it would cut off a ring around one. */
+.lv-pguide .lv-pg-row:focus-visible {
+  outline-offset: -3px;
+}
 .lv-pg-row.is-here {
   background: color-mix(in srgb, var(--color-on-night) 14%, transparent);
 }
@@ -540,9 +544,7 @@ html.tv .lv-pg-row {
   grid-template-columns: 56px 220px minmax(0, 1fr) minmax(0, 0.8fr) 96px;
 }
 html.tv .lv-pg-row:focus-visible {
-  outline: 0;
   background: color-mix(in srgb, var(--color-on-night) 14%, transparent);
-  box-shadow: 0 0 0 4px var(--color-focus);
 }
 
 /* ---------- Casting a channel (DESIGN.md#live-tv, "Casting a channel") ---------- */

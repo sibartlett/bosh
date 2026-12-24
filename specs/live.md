@@ -307,8 +307,9 @@ is paged.
 - **Choosing what to bring in.** Nothing from a large provider is shown
   until an administrator chooses its regions and groups (Settings → Live
   TV, as the provider is added). The choice starts with the server's
-  country ([accounts.md](accounts.md#age-limits)), without its adult,
-  shopping and radio groups. It never starts with everything.
+  country ([accounts.md](accounts.md#age-limits)), however the groups
+  write it (CA or CAN), without its adult, shopping and radio groups. It
+  never starts with everything.
 - **What isn't chosen is hidden, and kept.** The groups that aren't chosen
   are hidden groups like any other ([The lineup](#the-lineup)). They're
   refreshed and matched, and an administrator can show them later. A small

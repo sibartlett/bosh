@@ -5479,7 +5479,8 @@ as the section links, each with a count of what needs a look.
   Groups." The default is the server's country without its adult,
   shopping and radio groups, never everything.
 - **The provider's card** adds Shown ("1,634 channels, in 136 of 2,048
-  groups", **Choose groups**) and New groups ("Arrive hidden").
+  groups", **Choose groups**) and New groups ("Wait for you in
+  Groups").
 - **Channels at 25,000**: pages of 50 with a pager (first, last and the
   pages around this one); filters for region, group, state and provider
   that hold across pages; counts on the states for the whole filter, not

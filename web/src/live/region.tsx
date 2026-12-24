@@ -1,10 +1,64 @@
-// A region's tag, and telling twins apart by it (live.md#channels-and-feeds,
-// DESIGN.md "A region is a tag"): kept apart from parts.tsx, so the player
-// draws it without Settings' words.
+// Regions, as providers write them before a name: a region's name, its
+// tag, and telling twins apart by it (live.md#channels-and-feeds,
+// DESIGN.md "A region is a tag"). Kept apart from data.ts and parts.tsx, so
+// the player draws a tag without Settings' words.
 import countries from "../../../crates/live/src/countries.txt?raw";
+import { caseless } from "../caseless";
 import { t } from "../i18n";
+import { countryName } from "../names";
 import { cx } from "../ui";
-import { regionName } from "./data";
+
+/**
+ * Each country's ISO 3166-1 alpha-2 code by the others providers write (CAN
+ * for CA, UK for GB), from the server's own list (`names::country_of`).
+ */
+const alphaTwo = new Map([
+  ["UK", "GB"],
+  ...countries
+    .trim()
+    .split(/\s+/)
+    .map((pair): [string, string] => [pair.slice(3), pair.slice(0, 2)]),
+]);
+
+/** A region's tag as its country's alpha-2 code ("CAN" is CA); the tag where it's no country's. */
+function countryOf(region: string): string {
+  return alphaTwo.get(region) ?? region;
+}
+
+/** Whether a tag may be a quality or a word ("SD| Movies"), so is never taken for a country (`names::is_country_code`). */
+const isWord = (region: string) => region === "SD" || region === "TV";
+
+/** A region's name from its tag ("UK" is the United Kingdom, "CAN" Canada); the tag where it's no country's. */
+export function regionName(code: string | null | undefined): string {
+  if (!code) return t("live:region.none");
+  return isWord(code) ? code : countryName(countryOf(code));
+}
+
+/** The names of regions listed together: with its tag where two are one country, "Canada (CAN)" and "Canada (CA)". */
+export function regionNames(regions: readonly string[]): (region: string) => string {
+  const once = new Set<string>();
+  const again = new Set<string>();
+  for (const name of regions.map(regionName)) (once.has(name) ? again : once).add(name);
+  return (region) => {
+    const name = regionName(region);
+    return again.has(name) ? t("live:channels.filter.regionOption", { name, code: region }) : name;
+  };
+}
+
+/**
+ * Whether a region, or a group in it, answers what was typed: a region by its name or its country's code (US finds
+ * one written USA), a group by its name, whatever their case, Turkish's dotted and dotless i alike ("türkiye" finds
+ * "TÜRKİYE").
+ */
+export function finds(find: string, region: string, name?: string): boolean {
+  const q = caseless(find.trim());
+  if (!q) return true;
+  if (name !== undefined) return caseless(name).includes(q);
+  return (
+    caseless(regionName(region)).includes(q) ||
+    (!isWord(region) && countryOf(find.trim().toUpperCase()) === countryOf(region))
+  );
+}
 
 /** A region as a small tag ("UK"), its name its title; groups without one have none. */
 export function RegionTag({ region, className }: { region?: string | null; className?: string }) {
@@ -37,23 +91,9 @@ export function twinRegion(channel: Twinned, under?: string | null): string | nu
   return channel.twin && channel.region && !sameRegion(channel.region, under) ? channel.region : null;
 }
 
-/**
- * Each country's other name (CAN for CA, UK for GB), from the server's own
- * list (`names::country_of`). SD and TV may be a quality or a word, so they
- * have none (`names::is_country_code`).
- */
-const countryOf = new Map([
-  ["UK", "GB"],
-  ...countries
-    .trim()
-    .split(/\s+/)
-    .map((pair): [string, string] => [pair.slice(3), pair.slice(0, 2)])
-    .filter(([, two]) => two !== "SD" && two !== "TV"),
-]);
-
 /** Whether two region tags are one country, however providers write it. */
 function sameRegion(a: string, b: string | null | undefined): boolean {
-  return !!b && (countryOf.get(a) ?? a) === (countryOf.get(b) ?? b);
+  return a === b || (!!b && !isWord(a) && !isWord(b) && countryOf(a) === countryOf(b));
 }
 
 /** A channel's name as read out, with a twin's region: "BBC 1 HD, United Kingdom". */

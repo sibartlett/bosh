@@ -8,7 +8,8 @@ import { expect, test } from "vitest";
 import { palettes } from "./shell/look";
 import { declarations } from "./sourceChecks";
 
-const tokens = readFileSync(fileURLToPath(import.meta.url).replace(/tokens\.test\.ts$/, "tokens.css"), "utf8");
+const read = (file: string) => readFileSync(fileURLToPath(import.meta.url).replace(/tokens\.test\.ts$/, file), "utf8");
+const tokens = read("tokens.css");
 
 test("a script's taller lines are a layered default, not over every layer (#227)", () => {
   const set = declarations(tokens).filter(
@@ -41,11 +42,11 @@ function cut(text: string, mark: string): string[] {
   return parts.map((part) => part.trim());
 }
 
-test("no script's tokens are looked for on every element drawn", () => {
+test.each(["tokens.css", "shell/tv.css"])("no script's tokens in %s are looked for on every element drawn", (file) => {
   // Chrome works a bare :lang() out for each element from its ancestors: the
   // guide couldn't scroll for them. Each selector that sets a token starts
   // the part that picks its element with a list of attributes.
-  const selectors = declarations(tokens)
+  const selectors = declarations(read(file))
     .filter((d) => d.property.startsWith("--"))
     .flatMap((d) => {
       const [outer = "", inner = "&"] = d.within.filter((w) => !w.startsWith("@"));

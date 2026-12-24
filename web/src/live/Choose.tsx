@@ -16,7 +16,8 @@ import { AreaHead, asError, useSay } from "../settings/common";
 import { serverSettingsQuery } from "../settings/ServerArea";
 import { countryName } from "../names";
 import { Button, buttonClass, cx, EmptyState, Field, Problem, Skeleton } from "../ui";
-import { choiceQuery, finds, LISTED_AT_MOST, liveKey, providersQuery, regionName, type Choice } from "./data";
+import { choiceQuery, LISTED_AT_MOST, liveKey, providersQuery, type Choice } from "./data";
+import { finds, regionNames } from "./region";
 import { Chevron, Sent, Steps, TriBox, useTyped } from "./parts";
 
 export function ChoosePage() {
@@ -98,6 +99,7 @@ function Chooser(props: { id: string; name: string; choosing: boolean; choice: C
   };
   const country = server.data?.country;
   let listed = 0;
+  const nameOf = regionNames(props.choice.regions.map((r) => r.region ?? ""));
   const rows = props.choice.regions.map((r) => {
     const region = r.region ?? "";
     const regionHit = finds(find, region);
@@ -109,7 +111,7 @@ function Chooser(props: { id: string; name: string; choosing: boolean; choice: C
     const isOpen = open.has(key) || (Boolean(find.trim()) && !regionHit);
     const shown = isOpen ? hits.slice(0, Math.max(0, LISTED_AT_MOST - listed)) : [];
     listed += shown.length;
-    const name = regionName(region);
+    const name = nameOf(region);
     return (
       <li key={key} className="border-b border-line">
         <div className="flex min-h-[60px] items-center gap-2 py-1 pr-1 pl-2">

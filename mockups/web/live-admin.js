@@ -289,7 +289,7 @@
         ${
           p.big
             ? `<div><dt>Shown</dt><dd>${num(shownCh)} channels, in ${num(shownG.length)} of ${num(B.groups.length)} groups <a href="#settings/live-tv/providers/globe/choose">Choose groups</a></dd></div>
-        <div><dt>New groups</dt><dd>Arrive hidden <span class="adm-muted">· it’s a large lineup, so new ones wait for you in Groups</span></dd></div>`
+        <div><dt>New groups</dt><dd>Wait for you in Groups <span class="adm-muted">· it’s a large lineup</span></dd></div>`
             : ""
         }
         ${p.kind === "xtream" ? `<div><dt>Subscription</dt><dd>Active until ${p.big ? "June 1, 2027" : "March 3, 2027"}</dd></div>` : ""}
