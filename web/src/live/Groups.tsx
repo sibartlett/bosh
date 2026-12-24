@@ -31,15 +31,14 @@ import {
 import {
   adminGroupsQuery,
   byRegion,
-  finds,
   LISTED_AT_MOST,
   liveKey,
   providersQuery,
-  regionName,
   START_AT_MOST,
   type GroupEdit,
   type Provider,
 } from "./data";
+import { finds, regionNames } from "./region";
 import { Chevron, Grip, LiveTabs, MoveButtons, Pill, RegionTag, Sent, useReorder, useTyped } from "./parts";
 import { NoProvider } from "./Providers";
 
@@ -484,6 +483,7 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
   const everyStart = (useQuery(adminGroupsQuery).data?.items ?? []).filter((g) => g.start_here).length;
   const sum = (list: GroupEdit[]) => list.reduce((n, g) => n + g.channels, 0);
   const regions = byRegion(groups);
+  const nameOf = regionNames(regions.map((r) => r.region));
   const fits = (g: GroupEdit) => state === "all" || (state === "shown") === !g.hidden;
   const many = useGroupsChange();
   const setMany = (list: GroupEdit[], hidden: boolean, said: string) => {
@@ -509,7 +509,7 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
     const isOpen = open.has(key) || (Boolean(find.trim()) && !regionHit);
     const show = isOpen ? hits.slice(0, Math.max(0, LISTED_AT_MOST - listed)) : [];
     listed += show.length;
-    const name = regionName(region);
+    const name = nameOf(region);
     return (
       <li key={key} className="border-b border-line">
         <div className="flex flex-wrap items-center gap-2 py-1 pr-1 pl-1">

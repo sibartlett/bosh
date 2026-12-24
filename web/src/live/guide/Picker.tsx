@@ -7,7 +7,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { count } from "../../format";
 import { Icon, useModal } from "../../ui";
-import { byRegion, finds, regionName } from "../data";
+import { byRegion } from "../data";
+import { finds, regionName } from "../region";
 import { RegionTag } from "../parts";
 import { pinsOf, PINS_AT_MOST, sameView, type Group, type Groups, type Start, type View } from "./views";
 

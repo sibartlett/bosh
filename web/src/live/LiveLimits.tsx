@@ -14,7 +14,8 @@ import { Section } from "../settings/common";
 import { cx, Field, Icon, Notice, Skeleton, Switch } from "../ui";
 import type { Limits } from "../limits/data";
 import { Choice, FieldProblem } from "../limits/parts";
-import { byRegion, finds, myGroupsQuery, regionName, type GroupView } from "./data";
+import { byRegion, myGroupsQuery, type GroupView } from "./data";
+import { finds, regionNames } from "./region";
 import { Chevron, RegionTag, TriBox, useTyped } from "./parts";
 
 /** Past this many groups, the picker: chips, Find, and regions. */
@@ -211,14 +212,16 @@ function Picker(props: {
   const picked = props.groups.filter((g) => props.chosen.has(g.id));
   const channels = picked.reduce((n, g) => n + g.channels, 0);
   const chips = allChips ? picked : picked.slice(0, CHIPS);
-  const rows = byRegion(props.groups).map(({ region, groups }) => {
+  const regions = byRegion(props.groups);
+  const nameOf = regionNames(regions.map((r) => r.region));
+  const rows = regions.map(({ region, groups }) => {
     const regionHit = finds(find, region);
     const hits = regionHit ? groups : groups.filter((g) => finds(find, region, g.name));
     if (!hits.length) return null;
     const on = groups.filter((g) => props.chosen.has(g.id));
     const key = region || "-";
     const isOpen = open.has(key) || (Boolean(find.trim()) && !regionHit);
-    const name = regionName(region);
+    const name = nameOf(region);
     return (
       <li key={key} className="border-b border-line">
         <div className="flex items-center gap-2 py-1 pl-1">
