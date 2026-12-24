@@ -149,12 +149,15 @@ pub(crate) fn code_of(code: &str) -> String {
     language(code).map_or_else(|| code.to_owned(), |(_, _, b, _)| (*b).to_owned())
 }
 
-/// Every code of the language `code` is one of, in lower case; `code`
-/// alone where it isn't in the list, as with a region (`pt-BR`).
+/// Every code of the language `code` is one of, in lower case, each with
+/// `code`'s region (`pt-BR` is `por-br` too); `code` alone where it isn't
+/// in the list.
 pub(crate) fn codes_of(code: &str) -> Vec<String> {
-    match language(code) {
-        Some((_, one, b, t)) => [one, b, t].into_iter().map(|c| (*c).to_owned()).collect(),
-        None => vec![code.trim().to_lowercase()],
+    let code = code.trim().to_lowercase();
+    let (base, region) = code.split_at(code.find('-').unwrap_or(code.len()));
+    match language(base) {
+        Some((_, one, b, t)) => [one, b, t].into_iter().map(|c| format!("{c}{region}")).collect(),
+        None => vec![code],
     }
 }
 

@@ -627,8 +627,10 @@ finds none.
   Shows and seasons sorted by `PlayCount`, `DatePlayed` or `IsPlayed` count
   only the episodes the profile sees, in a library, a box set or by
   `Ids` alike; `DatePlayed` takes when progress was last saved too.
-  `ParentIndexNumber` and `IndexNumber` are one sort, a season's number then
-  an episode's, so specials come first, as in Jellyfin.
+  `ParentIndexNumber`, `IndexNumber` and `AiredEpisodeOrder` are one sort
+  here, a season's number then an episode's, in the direction of the first
+  asked. Specials come first, as Jellyfin has those without
+  `AirsBeforeSeasonNumber` and the like.
   Jellyfin sorts a season by its own play count and date, which Bosh
   doesn't keep.
   `Random` is a shuffle kept for the token and what it asks: a page past
