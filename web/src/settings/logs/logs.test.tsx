@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../../shell/Shell";
@@ -262,6 +262,59 @@ test("on a TV, Logs opens on its link in the list, following, and stops once som
     expect(document.activeElement?.textContent).toContain("The folder took long to read");
     expect(screen.getByText("Reading earlier lines")).toBeTruthy();
   } finally {
+    localStorage.removeItem("bosh-tv");
+    // @ts-expect-error -- jsdom has none: the fake, gone again.
+    delete HTMLElement.prototype.scrollIntoView;
+    vi.restoreAllMocks();
+  }
+});
+
+test("on a small TV the newest line stays above the screen's foot until the lines are read", async () => {
+  // Under the filters, 442 down a screen 540 tall: 74 of the lines' 240 are above its foot, less the page's own 24.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.matches(".lg-pane")) return new DOMRect(300, 442, 600, 240);
+    return new DOMRect(0, 0, 900, 500);
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(document.body);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(240);
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1000);
+  let tall = 68;
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => tall);
+  vi.stubGlobal("innerHeight", 540);
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  startTv();
+  setTvMode(true);
+  try {
+    signedIn();
+    start("/settings/logs");
+    const newest = await screen.findByRole("button", { name: /The stream stopped/ });
+    const lines = newest.closest<HTMLElement>(".lg-scroll")!;
+    expect(newest.closest<HTMLElement>(".lg-pane")!.style.height).toBe("240px");
+    expect(lines.style.paddingBottom).toBe("150px");
+    // One too long for that shows its start.
+    tall = 113;
+    act(() => void window.dispatchEvent(new Event("resize")));
+    expect(lines.style.paddingBottom).toBe("127px");
+    // One taller than the lines' area, as a scan's is here, makes the area as tall.
+    tall = 300;
+    act(() => void window.dispatchEvent(new Event("resize")));
+    expect(newest.closest<HTMLElement>(".lg-pane")!.style.height).toBe("302px");
+    tall = 113;
+    act(() => void window.dispatchEvent(new Event("resize")));
+    expect(newest.closest<HTMLElement>(".lg-pane")!.style.height).toBe("240px");
+    expect(lines.style.paddingBottom).toBe("127px");
+    // Being read, they have all their room.
+    // As a controller's: jsdom guesses which focus shows from the last key.
+    document.documentElement.toggleAttribute("data-pad-focus", true);
+    act(() => newest.focus());
+    expect(lines.style.paddingBottom).toBe("");
+    act(() => document.querySelector<HTMLElement>("[data-tv=list] a[aria-current]")!.focus());
+    expect(lines.style.paddingBottom).toBe("127px");
+    // A desktop's short window scrolls to the lines.
+    act(() => setTvMode(false));
+    expect(lines.style.paddingBottom).toBe("");
+  } finally {
+    document.documentElement.removeAttribute("data-pad-focus");
     localStorage.removeItem("bosh-tv");
     // @ts-expect-error -- jsdom has none: the fake, gone again.
     delete HTMLElement.prototype.scrollIntoView;

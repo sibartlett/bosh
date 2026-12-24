@@ -1,8 +1,9 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { forgetShellShown } from "../shell/Shell";
+import { setTvMode, startTv, stopTv } from "../shell/tv";
 import { at, events, lineBefore, me, serve, settled, start, type Route as Answers } from "../testing";
 import { useFlash } from "./common";
 import { ownLanguageName } from "./places";
@@ -1494,4 +1495,60 @@ test("first notifier setup stays off until saved and needs no shared credentials
     origin: null,
     confirm: false,
   });
+});
+
+test("on a TV the list of settings ends at the screen's foot, and keeps its place from one page to the next", async () => {
+  // Below the top bar, and a notice above the list once there is one.
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+    if (!this.querySelector(":scope > [data-tv=list]")) return 0;
+    return screen.queryByText("Bosh can't look up addresses") ? 160 : 76;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockReturnValue(document.body);
+  // Links 50 apart, in a list 300 tall.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const list = this.closest("[data-tv=list]");
+    if (!list) return new DOMRect(0, 100, 80, 40);
+    if (this === list) return new DOMRect(0, 100, 80, 300);
+    return new DOMRect(
+      0,
+      100 + [...list.querySelectorAll("a")].indexOf(this as HTMLAnchorElement) * 50 - list.scrollTop,
+      80,
+      40,
+    );
+  });
+  // Where focus was in the tests before isn't where this one starts.
+  stopTv();
+  startTv();
+  setTvMode(true);
+  try {
+    signedIn();
+    start("/settings/network");
+    const list = () => document.querySelector<HTMLElement>("[data-tv=list]")!;
+    const link = await screen.findByRole("link", { name: "Network" });
+    await waitFor(() => expect(document.activeElement).toBe(link));
+    expect(list().style.getPropertyValue("--list-top")).toBe("76px");
+    // A page with addresses of its own draws the list anew.
+    list().scrollTop = 130;
+    const before = list();
+    await userEvent.click(screen.getByRole("link", { name: "Moving in" }));
+    await waitFor(() => expect(list()).not.toBe(before));
+    // Its link, 50 down the list, whole with room for its ring.
+    expect(list().scrollTop).toBe(38);
+    // Out of it with nothing chosen, it's back to the page's own link.
+    list().scrollTop = 400;
+    act(() => document.querySelector<HTMLElement>("main button")!.focus());
+    expect(list().scrollTop).toBe(38);
+    // What appears above it moves its foot up.
+    act(() =>
+      list()
+        .closest("main")!
+        .prepend(Object.assign(document.createElement("p"), { textContent: "Bosh can't look up addresses" })),
+    );
+    await waitFor(() => expect(list().style.getPropertyValue("--list-top")).toBe("160px"));
+  } finally {
+    setTvMode(false);
+    stopTv();
+    localStorage.removeItem("bosh-tv");
+    vi.restoreAllMocks();
+  }
 });

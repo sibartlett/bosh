@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setTvMode, startTv, stopTv } from "../shell/tv";
+import { padPress, setTvMode, startTv, stopTv } from "../shell/tv";
 import { serve } from "../testing";
 import { FolderPicker } from "../ui/FolderPicker";
 import { showModal } from "../ui/modal";
@@ -15,8 +15,10 @@ beforeEach(() => {
     const [x = 0, y = 0, w = 0, h = 0] = (this.dataset.at ?? (this.matches("[data-nav-dismiss]") ? "0 0 100 100" : ""))
       .split(" ")
       .map(Number);
-    // The bars at the top stay there as the page scrolls.
-    return new DOMRect(x, this.closest("[data-tv=bar]") ? y : y - scrolled, w, h);
+    // The bars at the top stay there as the page scrolls, and so does a list of areas, which scrolls what's in it.
+    const list = this.closest("[data-tv=list]");
+    const by = list ? (this === list ? 0 : list.scrollTop) : this.closest("[data-tv=bar]") ? 0 : scrolled;
+    return new DOMRect(x, y - by, w, h);
   });
   vi.spyOn(window, "scrollBy").mockImplementation(((to: ScrollToOptions) => (scrolled += to.top!)) as never);
   vi.spyOn(window, "scrollY", "get").mockImplementation(() => scrolled);
@@ -405,6 +407,31 @@ test("Down from an open disclosure reads what it opened before passing it", () =
   expect(press("ArrowDown")).toEqual(["Inside"]);
 });
 
+test("in a dialog drawn in a page that fits the screen, the dialog scrolls to what has focus, not the page", () => {
+  const scrolledTo: Element[] = [];
+  HTMLElement.prototype.scrollIntoView = function () {
+    scrolledTo.push(this);
+  };
+  vi.stubGlobal("scrollTo", vi.fn());
+  render(
+    <main>
+      <div data-nav-fits="">
+        <dialog>
+          <button data-at="0 100 200 40">First</button>
+          <button data-at="0 900 200 40">Last</button>
+        </dialog>
+      </div>
+    </main>,
+  );
+  showModal(document.querySelector("dialog")!);
+  named("First").focus();
+  expect(press("ArrowDown")).toEqual(["Last"]);
+  expect(scrolledTo).toEqual([named("Last")]);
+  expect(window.scrollTo).not.toHaveBeenCalled();
+  // @ts-expect-error -- jsdom has none: the fake, gone again.
+  delete HTMLElement.prototype.scrollIntoView;
+});
+
 test("the arrows and Back are for the dialog opened last, wherever it is in the page", () => {
   render(
     <main>
@@ -524,7 +551,89 @@ test("a title's page scrolled down to Play leaves its link back under the top ba
   }
 });
 
-test("a settings page scrolls no further than shows its link low in the list, and the link's ring", () => {
+test("a settings page opens at its top on a TV: its list scrolls, not the page", () => {
+  const area = (name: string, y: number, current: string) => (
+    <li>
+      <a href={`/${name}`} aria-current={name === current ? "page" : undefined} data-at={`0 ${y} 200 40`}>
+        {name}
+      </a>
+    </li>
+  );
+  const list = (current: string) => (
+    <nav data-tv="list" data-at="0 68 200 400">
+      <p id="media" data-at="0 76 200 20">
+        Media
+      </p>
+      <ul aria-labelledby="media">
+        {area("Libraries", 100, current)}
+        {area("Playback", 150, current)}
+      </ul>
+      <p id="upkeep" data-at="0 410 200 20">
+        Upkeep
+      </p>
+      <ul aria-labelledby="upkeep">
+        {area("Backups", 440, current)}
+        {area("Logs", 490, current)}
+      </ul>
+    </nav>
+  );
+  render(
+    <>
+      <header data-tv="bar" data-at="0 0 900 60" />
+      <main>
+        {list("Backups")}
+        <div data-nav-rows="">
+          <button data-at="300 80 100 40">Back up now</button>
+        </div>
+      </main>
+    </>,
+  );
+  const nav = document.querySelector<HTMLElement>("[data-tv=list]")!;
+  Object.defineProperty(nav, "scrollHeight", { value: 470 });
+  const sees = (el: Element) => {
+    const [box, at] = [nav.getBoundingClientRect(), el.getBoundingClientRect()];
+    return at.top >= box.top && at.bottom <= box.bottom;
+  };
+  press("ArrowDown");
+  // As far as shows the link with room for its ring, and no further.
+  expect([focused(), nav.scrollTop]).toEqual(["Backups", 24]);
+  // From the last link, to the list's own end.
+  press("ArrowDown");
+  expect([focused(), nav.scrollTop]).toEqual(["Logs", 470]);
+  // A group's first link shows the group's name too.
+  press("ArrowUp");
+  expect([focused(), sees(screen.getByText("Upkeep"))]).toEqual(["Backups", true]);
+  press("ArrowUp", "ArrowUp");
+  expect([focused(), sees(screen.getByText("Media"))]).toEqual(["Libraries", true]);
+  // Into the page and back: the page's own link, scrolled to again.
+  expect(press("ArrowRight", "ArrowLeft")).toEqual(["Back up now", "Backups"]);
+  expect(sees(named("Backups"))).toBe(true);
+  expect(scrolled).toBe(0);
+});
+
+test("a page that scrolls itself to a section takes focus from its link, though a TV's list stays in sight", () => {
+  render(
+    <main>
+      <nav data-tv="list" data-at="0 68 200 400">
+        <a href="/appearance" aria-current="page" data-at="0 100 200 40">
+          Appearance
+        </a>
+      </nav>
+      <h1 data-at="300 80 200 40">Profile</h1>
+      <button data-at="300 140 100 40">Rename</button>
+      <button data-at="300 700 100 40">Theme</button>
+    </main>,
+  );
+  press("ArrowDown");
+  expect(focused()).toBe("Appearance");
+  scrolled = 600;
+  fireEvent.scroll(window);
+  expect(focused()).toBe("Theme");
+});
+
+test("with TV mode off, a controller scrolls a settings page no further than shows its link and the link's ring", () => {
+  setTvMode(false);
+  document.documentElement.setAttribute("data-pad-focus", "");
   render(
     <main>
       <nav data-tv="list">
@@ -535,8 +644,9 @@ test("a settings page scrolls no further than shows its link low in the list, an
       <button data-at="300 0 100 40">Back up now</button>
     </main>,
   );
-  press("ArrowDown");
+  padPress("ArrowDown");
   expect([focused(), scrolled]).toEqual(["Backups", 28]);
+  document.documentElement.removeAttribute("data-pad-focus");
 });
 
 test("the player's help and details are read to their end with Up and Down", () => {
