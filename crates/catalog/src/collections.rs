@@ -10,10 +10,11 @@
 //! one an administrator deletes stays deleted until New collection makes
 //! it again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use futures_util::{StreamExt as _, TryStreamExt as _};
 use serde_json::json;
+use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
@@ -278,6 +279,11 @@ pub struct CollectionChange {
     /// The profile making the change: a smart one made manual keeps what
     /// its rule finds for it.
     pub by: Option<(Uuid, Access)>,
+    /// Put last on Home's rows, or taken off them; one there already stays
+    /// where it is.
+    pub on_home: Option<bool>,
+    /// The same for its library's home.
+    pub on_library_home: Option<bool>,
 }
 
 /// Where a row of collections is.
@@ -607,7 +613,7 @@ impl Catalog {
         if collections.len() > ROWS_AT_MOST {
             return Err(invalid("collections", "catalog.collections.tooManyRows"));
         }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         if !collections.iter().all(|c| seen.insert(*c)) {
             return Err(invalid("collections", "catalog.collections.rowTwice"));
         }
@@ -672,74 +678,21 @@ impl Catalog {
         Ok(true)
     }
 
-    /// Puts collection `id` last on `place`'s rows (`on`), or takes it
-    /// off, in one change, so two at once can't put more than
-    /// [`ROWS_AT_MOST`] there. `None` when there's no such collection
-    /// (or, for a library's home, it's another library's); `Some(false)`
-    /// when the rows are full.
-    pub async fn pin_row(&self, place: RowPlace, id: Uuid, on: bool) -> Result<Option<bool>, CatalogError> {
-        let mut tx = self.db.write().await?;
-        let library = match place {
-            RowPlace::Home => None,
-            RowPlace::Library(library) => Some(library),
-        };
-        let Some(there) = sqlx::query_scalar!(
-            r#"SELECT CASE WHEN ?2 IS NULL THEN home_position ELSE library_position END IS NOT NULL AS "there!: bool"
-               FROM collections WHERE id = ?1 AND (?2 IS NULL OR library_id = ?2)"#,
-            id,
-            library
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        else {
-            return Ok(None);
-        };
-        if there == on {
-            return Ok(Some(true));
-        }
-        let (held, last) = match library {
-            None => {
-                let r = sqlx::query!(
-                    r#"SELECT COUNT(*) AS "n!: i64", IFNULL(MAX(home_position), 0) AS "last!: i64"
-                       FROM collections WHERE home_position IS NOT NULL"#
-                )
-                .fetch_one(&mut *tx)
-                .await?;
-                (r.n, r.last)
-            }
-            Some(library) => {
-                let r = sqlx::query!(
-                    r#"SELECT COUNT(*) AS "n!: i64", IFNULL(MAX(library_position), 0) AS "last!: i64"
-                       FROM collections WHERE library_id = ?1 AND library_position IS NOT NULL"#,
-                    library
-                )
-                .fetch_one(&mut *tx)
-                .await?;
-                (r.n, r.last)
-            }
-        };
-        if on && usize::try_from(held).unwrap_or(usize::MAX) >= ROWS_AT_MOST {
-            return Ok(Some(false));
-        }
-        let position = on.then_some(last + 1);
-        if library.is_none() {
-            sqlx::query!("UPDATE collections SET home_position = ?2 WHERE id = ?1", id, position)
-                .execute(&mut *tx)
-                .await?;
-        } else {
-            sqlx::query!("UPDATE collections SET library_position = ?2 WHERE id = ?1", id, position)
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
-        self.rows_changed(Some(library));
-        Ok(Some(true))
-    }
-
-    /// Makes a collection, last in no row. Its title, summary and works
+    /// Makes a collection, in no row. Its title, summary and works
     /// are checked; a smart one's rule must be checked first
     /// ([`Catalog::check_rule`]).
     pub async fn add_collection(&self, new: NewCollection) -> Result<Collection, CatalogError> {
+        self.add_collection_to_rows(new, false, false).await
+    }
+
+    /// [`Self::add_collection`], put last on Home's rows, its library's
+    /// home's or both: made only if there's room on each it's to go on.
+    pub async fn add_collection_to_rows(
+        &self,
+        new: NewCollection,
+        on_home: bool,
+        on_library_home: bool,
+    ) -> Result<Collection, CatalogError> {
         let title = clean_title(&new.title, "title")?;
         let summary = clean_summary(new.summary.as_deref())?;
         if new.works.len() > CHANGED_AT_MOST {
@@ -822,11 +775,16 @@ impl Catalog {
         if rule.is_none() {
             add_works(&mut tx, id, new.library, &new.works).await?;
         }
+        place_row(&mut tx, RowPlace::Home, id, on_home.then_some(true)).await?;
+        place_row(&mut tx, RowPlace::Library(new.library), id, on_library_home.then_some(true)).await?;
         tx.commit().await?;
+        self.rows_changed(on_home.then_some(None));
+        self.rows_changed(on_library_home.then_some(Some(new.library)));
         self.collection(id).await?.ok_or(CatalogError::Db(sqlx::Error::RowNotFound))
     }
 
-    /// Changes a collection: `None` if there's no such collection.
+    /// Changes a collection, all of it or, when any of it is refused, none:
+    /// `None` if there's no such collection.
     pub async fn change_collection(
         &self,
         id: Uuid,
@@ -837,30 +795,39 @@ impl Catalog {
         if change.sort.as_deref().is_some_and(|s| !COLLECTION_SORTS.contains(&s)) {
             return Err(invalid("sort", "catalog.collections.noSuchSort"));
         }
-        let Some(before) = self.collection(id).await? else { return Ok(None) };
-        // What a smart one found, for one made manual: as the profile
-        // making it so sees it (its own data, for a rule about the person
-        // looking), and refused if it's more than a collection holds.
-        let kept = match (&before.rule, &change.rule) {
-            (Some(rule), Some(None)) => {
-                let at_most = u32::try_from(CHANGED_AT_MOST).unwrap_or(u32::MAX);
-                let scope = RuleScope::Library(before.library);
-                // Kept in the order it was shown in.
-                let order = sort_order(&before.sort);
-                let (by, access) = change.by.unwrap_or_default();
-                let found = self.evaluate_rule_in(&access, by, rule, scope, order, 0, at_most).await?;
-                if found.total > i64::from(at_most) {
-                    return Err(invalid("rule", "catalog.collections.tooManyToKeep"));
+        let (by, access) = change.by.unwrap_or_default();
+        let Some(mut before) = self.collection(id).await? else { return Ok(None) };
+        let (mut tx, kept) = loop {
+            // What a smart one found, for one made manual: as the profile
+            // making it so sees it (its own data, for a rule about the
+            // person looking), and refused if it's more than a collection
+            // holds.
+            let kept = match (&before.rule, &change.rule) {
+                (Some(rule), Some(None)) => {
+                    let at_most = u32::try_from(CHANGED_AT_MOST).unwrap_or(u32::MAX);
+                    let scope = RuleScope::Library(before.library);
+                    // Kept in the order it was shown in.
+                    let order = sort_order(&before.sort);
+                    let found = self.evaluate_rule_in(&access, by, rule, scope, order, 0, at_most).await?;
+                    if found.total > i64::from(at_most) {
+                        return Err(invalid("rule", "catalog.collections.tooManyToKeep"));
+                    }
+                    found.items.into_iter().map(|w| w.id).collect()
                 }
-                found.items.into_iter().map(|w| w.id).collect()
+                _ => Vec::new(),
+            };
+            let tx = self.db.write().await?;
+            // As it is now, with the write held: what's compared is what's
+            // written over. What it found is found again should its rule or
+            // order have changed meanwhile.
+            let Some(now) = self.collection(id).await? else { return Ok(None) };
+            let same = now.rule == before.rule && now.sort == before.sort;
+            before = now;
+            if same || !matches!(change.rule, Some(None)) {
+                break (tx, kept);
             }
-            _ => Vec::new(),
         };
         let now = self.context.now_ms();
-        let mut tx = self.db.write().await?;
-        // As it is now, with the write held: what's compared is what's
-        // written over.
-        let Some(before) = self.collection(id).await? else { return Ok(None) };
         // What a row shows changes: its title, its works or their order.
         let shown = title.as_ref().is_some_and(|t| *t != before.title)
             || change.sort.as_ref().is_some_and(|s| *s != before.sort)
@@ -921,7 +888,9 @@ impl Catalog {
                 sqlx::query!("DELETE FROM collection_works WHERE collection_id = ?1", id).execute(&mut *tx).await?;
             }
             Some(None) if before.kind == CollectionKind::Smart => {
-                sqlx::query!("UPDATE collections SET kind = 'manual', rule = NULL, sort = 'custom' WHERE id = ?1", id)
+                // In the order they were found, unless another is asked for.
+                let sort = change.sort.as_deref().unwrap_or("custom");
+                sqlx::query!("UPDATE collections SET kind = 'manual', rule = NULL, sort = ?2 WHERE id = ?1", id, sort)
                     .execute(&mut *tx)
                     .await?;
                 add_works(&mut tx, id, before.library, &kept).await?;
@@ -942,9 +911,12 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
-        let row = if shown { row_of(&mut tx, id).await? } else { None };
+        let home_changed = place_row(&mut tx, RowPlace::Home, id, change.on_home).await?;
+        let library_changed = place_row(&mut tx, RowPlace::Library(before.library), id, change.on_library_home).await?;
+        let row_shown = shown && row_of(&mut tx, id).await?.is_some();
         tx.commit().await?;
-        self.rows_changed(row.map(Some));
+        self.rows_changed(home_changed.then_some(None));
+        self.rows_changed((library_changed || row_shown).then_some(Some(before.library)));
         self.collection(id).await
     }
 
@@ -1428,12 +1400,7 @@ impl Catalog {
         collection: &Collection,
     ) -> Result<bool, CatalogError> {
         let Some(rule) = collection.rule.as_ref().filter(|r| r.for_the_viewer()) else { return Ok(false) };
-        // Whether it finds anything, in any order but a shuffle's, which
-        // reads them all.
-        let anyone =
-            SmartRule { sort: "title".to_owned(), descending: false, limit: None, ..rule.without_the_viewer() };
-        let found = self.evaluate_rule(access, profile, &anyone, RuleScope::Library(collection.library), 0, 1).await?;
-        Ok(found.total > 0)
+        self.finds_for_anyone(access, profile, rule, collection.library).await
     }
 
     /// How many works each of `collections` holds for `profile`, as
@@ -1447,6 +1414,48 @@ impl Catalog {
     ) -> Result<HashMap<Uuid, (i64, Vec<Uuid>)>, CatalogError> {
         let found = self.first_works(access, profile, collections, first).await?;
         Ok(found.into_iter().map(|(id, (works, total))| (id, (total, ids_of(works)))).collect())
+    }
+
+    /// [`Self::collection_counts`] of those of `collections` shown to
+    /// `profile`, not an administrator's, as [`Self::collection_shown`]
+    /// says of each, worked out together.
+    pub(crate) async fn shown_counts(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        collections: &[Collection],
+        first: u32,
+    ) -> Result<HashMap<Uuid, (i64, Vec<Uuid>)>, CatalogError> {
+        // Each library's works of a kind that `access` sees, read when a
+        // collection there first needs them.
+        let seen: HashMap<(Uuid, &str), OnceCell<HashSet<Uuid>>> = collections
+            .iter()
+            .filter_map(|c| c.rule.as_ref().map(|rule| ((c.library, rule.kind.as_str()), OnceCell::new())))
+            .collect();
+        let each: Vec<_> = collections
+            .iter()
+            .map(|collection| {
+                let seen = &seen;
+                async move {
+                    let viewer = collection.rule.as_ref().filter(|rule| rule.for_the_viewer());
+                    let seen = viewer.and_then(|rule| seen.get(&(collection.library, rule.kind.as_str())));
+                    let (works, total, shown) = if let (Some(rule), Some(seen)) = (viewer, seen) {
+                        let order = sort_order(&collection.sort);
+                        let (found, shown) = self
+                            .evaluate_to_list(access, profile, rule, collection.library, order, first, seen)
+                            .await?;
+                        (found.items.into_iter().map(|w| w.id).collect(), found.total, shown)
+                    } else {
+                        let (works, total) = self.collection_works(access, profile, collection, None, 0, first).await?;
+                        (works, total, total > 0)
+                    };
+                    Ok::<_, CatalogError>(shown.then_some((collection.id, (total, works))))
+                }
+            })
+            .collect();
+        let found: Vec<Option<_>> =
+            futures_util::stream::iter(each).buffer_unordered(READ_AT_ONCE).try_collect().await?;
+        Ok(found.into_iter().flatten().collect())
     }
 
     /// Each of `collections`' first `first` works for a row, in its order,
@@ -1495,7 +1504,7 @@ pub fn merge_in_order(lists: &[Vec<RowWork>], descending: bool) -> Vec<Uuid> {
         by_key.then_with(|| a.sort_title.cmp(&b.sort_title)).then_with(|| a.id.cmp(&b.id)).is_lt()
     };
     let mut at = vec![0; lists.len()];
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let mut merged = Vec::new();
     loop {
         // The list whose next work comes first: one without a place at
@@ -1518,6 +1527,66 @@ pub fn merge_in_order(lists: &[Vec<RowWork>], descending: bool) -> Vec<Uuid> {
         }
     }
     merged
+}
+
+/// Puts collection `id` last on `place`'s rows (`on`), or takes it off, in
+/// the caller's transaction, so changes at once can't put more than
+/// [`ROWS_AT_MOST`] there. Refused when the rows are full, on the field a
+/// change names them by. Whether anything changed: one there already, or
+/// not there, stays as it is, as each does with `on` none.
+async fn place_row(tx: &mut Tx, place: RowPlace, id: Uuid, on: Option<bool>) -> Result<bool, CatalogError> {
+    let Some(on) = on else { return Ok(false) };
+    let library = match place {
+        RowPlace::Home => None,
+        RowPlace::Library(library) => Some(library),
+    };
+    let there = sqlx::query_scalar!(
+        r#"SELECT CASE WHEN ?2 IS NULL THEN home_position ELSE library_position END IS NOT NULL AS "there!: bool"
+           FROM collections WHERE id = ?1"#,
+        id,
+        library
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if there == on {
+        return Ok(false);
+    }
+    let (held, last) = match library {
+        None => {
+            let r = sqlx::query!(
+                r#"SELECT COUNT(*) AS "n!: i64", IFNULL(MAX(home_position), 0) AS "last!: i64"
+                   FROM collections WHERE home_position IS NOT NULL"#
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            (r.n, r.last)
+        }
+        Some(library) => {
+            let r = sqlx::query!(
+                r#"SELECT COUNT(*) AS "n!: i64", IFNULL(MAX(library_position), 0) AS "last!: i64"
+                   FROM collections WHERE library_id = ?1 AND library_position IS NOT NULL"#,
+                library
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            (r.n, r.last)
+        }
+    };
+    if on && usize::try_from(held).unwrap_or(usize::MAX) >= ROWS_AT_MOST {
+        let field = if library.is_none() { "on_home" } else { "on_library_home" };
+        return Err(invalid(field, "catalog.collections.tooManyRows"));
+    }
+    let position = on.then_some(last + 1);
+    if library.is_none() {
+        sqlx::query!("UPDATE collections SET home_position = ?2 WHERE id = ?1", id, position)
+            .execute(&mut **tx)
+            .await?;
+    } else {
+        sqlx::query!("UPDATE collections SET library_position = ?2 WHERE id = ?1", id, position)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(true)
 }
 
 /// Adds `works` to collection `id` at its end, in order, each once: those

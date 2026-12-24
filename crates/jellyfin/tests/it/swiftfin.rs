@@ -1670,6 +1670,59 @@ async fn a_show_is_played_sorted_and_filtered_by_the_episodes_its_profile_sees()
     assert!(!subtitles.contains(&"ita"), "{subtitles:?}");
 }
 
+/// A rule about what's been watched, in a collection or a playlist, holds
+/// what the show's badge says: by the episodes the profile sees.
+#[tokio::test]
+async fn a_rule_about_watching_judges_a_show_by_the_episodes_its_profile_sees() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", first).await;
+    for title in ["Half Loop", "In Perpetuity", "The You You Are"] {
+        let episode = work(&s.db, "episode", title).await;
+        s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(episode)), None, Some(&token)).await;
+    }
+    let profile = Uuid::parse_str(&user).unwrap();
+    let mut lists = Vec::new();
+    for (title, state) in [("Finished", "watched"), ("Part way", "in_progress")] {
+        let rule = json!({ "version": 1, "kind": "show",
+            "match": { "all": [{ "field": "watch_state", "op": "is", "values": [state] }] } });
+        let rule = catalog::SmartRule::parse(&rule).unwrap();
+        let playlist =
+            s.catalog.add_playlist(&catalog::Access::everything(), profile, title, Some(&rule), &[]).await.unwrap();
+        let new = catalog::NewCollection {
+            library: s.library,
+            title: title.into(),
+            summary: None,
+            rule: Some(rule),
+            works: Vec::new(),
+            builtin: None,
+            kept_by: None,
+        };
+        let collection = s.catalog.add_collection(new).await.unwrap();
+        lists.push([
+            format!("/Items?parentId={}", hex(collection.id)),
+            format!("/Playlists/{}/Items?userId={user}", hex(playlist.id)),
+        ]);
+    }
+    let severance = format!("/Users/{user}/Items/{}", hex(work(&s.db, "show", "Severance").await));
+    // Seeing the first episode, not watched, the show is part way; with it
+    // hidden, it's finished.
+    for (hidden, holds) in [(false, 1), (true, 0)] {
+        if hidden {
+            limit(&s, &user, hiding("Gore")).await;
+        }
+        assert_eq!(s.get(&token, &severance).await["UserData"]["Played"], hidden, "its badge");
+        for (n, uris) in lists.iter().enumerate() {
+            for uri in uris {
+                let items = s.items(&token, uri).await;
+                let found = names(&items);
+                assert_eq!(!found.is_empty(), n == holds, "{uri} with the label hidden: {hidden}: {found:?}");
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn shows_are_ordered_by_what_was_done_on_episodes_the_profile_sees() {
     let s = server().await;

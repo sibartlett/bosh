@@ -5,10 +5,11 @@
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use catalog::{
-    Access, Catalog, CatalogError, CollectionChange, CollectionKind, CollectionOrder, ListKind, MoveTo, NewCollection,
-    RowPlace, RowWork, Rule, RuleScope, SmartRule, merge_in_order,
+    Access, Catalog, CatalogError, Collection, CollectionChange, CollectionKind, CollectionOrder, ListKind, MoveTo,
+    NewCollection, RowPlace, RowWork, Rule, RuleScope, SmartRule, merge_in_order,
 };
 use context::{Context, ManualClock, SeededRandom};
 use serde_json::json;
@@ -312,15 +313,7 @@ async fn a_manual_collection_keeps_its_order() {
 #[tokio::test]
 async fn a_rows_works_changing_is_told() {
     let (f, [inception, heat, up, _]) = movies().await;
-    let new = |title: &str| NewCollection {
-        library: MOVIES,
-        title: title.into(),
-        summary: None,
-        rule: None,
-        works: vec![heat],
-        builtin: None,
-        kept_by: None,
-    };
+    let new = |title: &str| NewCollection { works: vec![heat], ..manual(title) };
     let row = f.catalog.add_collection(new("On Home")).await.unwrap();
     let off = f.catalog.add_collection(new("Off Home")).await.unwrap();
     assert!(f.catalog.set_rows(RowPlace::Home, &[row.id]).await.unwrap());
@@ -352,16 +345,7 @@ async fn rows_are_set_in_order() {
     let (f, _) = movies().await;
     let mut ids = Vec::new();
     for (library, title) in [(OTHER, "Bedtime"), (MOVIES, "Late Night")] {
-        let new = NewCollection {
-            library,
-            title: title.into(),
-            summary: None,
-            rule: None,
-            works: Vec::new(),
-            builtin: None,
-            kept_by: None,
-        };
-        let made = f.catalog.add_collection(new).await.unwrap();
+        let made = f.catalog.add_collection(NewCollection { library, ..manual(title) }).await.unwrap();
         ids.push(made.id);
     }
     assert!(f.catalog.set_rows(RowPlace::Home, &ids).await.unwrap());
@@ -492,39 +476,112 @@ async fn a_library_lists_its_collections_by_title_newest_or_last_changed() {
     assert_eq!(f.catalog.collection(made[0]).await.unwrap().unwrap().seq, taken.seq);
 }
 
-#[tokio::test]
-async fn pins_at_the_same_moment_never_fill_rows_past_their_limit() {
-    let (f, _) = movies().await;
-    let manual = |n: usize| NewCollection {
+/// A change that puts a collection on (or takes it off) Home's rows and its
+/// library's home's.
+fn placed(on_home: Option<bool>, on_library_home: Option<bool>) -> CollectionChange {
+    CollectionChange { on_home, on_library_home, ..CollectionChange::default() }
+}
+
+/// Whether a change was refused for full rows, and on which field.
+fn full<T: std::fmt::Debug>(changed: Result<T, CatalogError>) -> Option<&'static str> {
+    match changed {
+        Ok(_) => None,
+        Err(CatalogError::Invalid { field, why: "catalog.collections.tooManyRows" }) => Some(field),
+        Err(err) => panic!("{err}"),
+    }
+}
+
+/// `n` empty collections in Movies, by title.
+async fn many(f: &Fixture, n: usize) -> Vec<Uuid> {
+    let mut ids = Vec::new();
+    for n in 0..n {
+        ids.push(f.catalog.add_collection(manual(&format!("Pinned {n}"))).await.unwrap().id);
+    }
+    ids
+}
+
+fn manual(title: &str) -> NewCollection {
+    NewCollection {
         library: MOVIES,
-        title: format!("Pinned {n}"),
+        title: title.to_owned(),
         summary: None,
         rule: None,
         works: Vec::new(),
         builtin: None,
         kept_by: None,
-    };
-    let mut ids = Vec::new();
-    for n in 0..catalog::ROWS_AT_MOST + 2 {
-        ids.push(f.catalog.add_collection(manual(n)).await.unwrap().id);
     }
+}
+
+#[tokio::test]
+async fn pins_at_the_same_moment_never_fill_rows_past_their_limit() {
+    let (f, _) = movies().await;
+    let ids = many(&f, catalog::ROWS_AT_MOST + 2).await;
     let (first, rest) = ids.split_at(catalog::ROWS_AT_MOST - 1);
     assert!(f.catalog.set_rows(RowPlace::Home, first).await.unwrap());
     // Room for one: of three at once, one goes on, last.
-    let pin = |id: Uuid| f.catalog.pin_row(RowPlace::Home, id, true);
+    let pin = |id: Uuid| f.catalog.change_collection(id, placed(Some(true), None));
     let (a, b, c) = tokio::join!(pin(rest[0]), pin(rest[1]), pin(rest[2]));
-    let pinned = [a.unwrap(), b.unwrap(), c.unwrap()];
-    assert_eq!(pinned.iter().filter(|p| **p == Some(true)).count(), 1, "{pinned:?}");
-    assert_eq!(pinned.iter().filter(|p| **p == Some(false)).count(), 2, "{pinned:?}");
+    let mut refused = [full(a), full(b), full(c)];
+    refused.sort_unstable();
+    assert_eq!(refused, [None, Some("on_home"), Some("on_home")]);
     let home = f.catalog.row_collections(RowPlace::Home).await.unwrap();
     assert_eq!(home.len(), catalog::ROWS_AT_MOST);
     assert_eq!(&home[..first.len()].iter().map(|c| c.id).collect::<Vec<_>>(), first, "the others stay, in order");
-    // Taken off, it makes room; one there already is left as it is.
-    assert_eq!(f.catalog.pin_row(RowPlace::Home, first[0], false).await.unwrap(), Some(true));
-    assert_eq!(f.catalog.pin_row(RowPlace::Home, first[1], true).await.unwrap(), Some(true));
+    // One there already is left as it is, though the rows are full. Taken
+    // off, it makes room.
+    assert_eq!(full(f.catalog.change_collection(first[1], placed(Some(true), None)).await), None);
+    assert_eq!(f.catalog.row_collections(RowPlace::Home).await.unwrap(), home);
+    assert_eq!(full(f.catalog.change_collection(first[0], placed(Some(false), None)).await), None);
     assert_eq!(f.catalog.row_collections(RowPlace::Home).await.unwrap().len(), catalog::ROWS_AT_MOST - 1);
-    // A library's home takes only its own.
-    assert_eq!(f.catalog.pin_row(RowPlace::Library(OTHER), first[0], true).await.unwrap(), None);
+}
+
+/// A change with any part refused saves none of it, and tells no one: not
+/// its other fields, nor a place on other rows that had room.
+#[tokio::test]
+async fn a_change_refused_a_row_saves_nothing() {
+    let (f, [inception, ..]) = movies().await;
+    let ids = many(&f, catalog::ROWS_AT_MOST + 1).await;
+    let (on_library_home, rest) = ids.split_at(catalog::ROWS_AT_MOST);
+    assert!(f.catalog.set_rows(RowPlace::Library(MOVIES), on_library_home).await.unwrap());
+    let id = rest[0];
+    f.catalog.add_to_collection(id, &[inception], None).await.unwrap();
+    let before = f.catalog.collection(id).await.unwrap().unwrap();
+    let mut told = f.catalog.rows_changes();
+    // Home has room; the library's home hasn't.
+    let rule = json!({ "version": 1, "kind": "movie" });
+    let change = CollectionChange {
+        title: Some("Renamed".into()),
+        summary: Some(Some("What it's about".into())),
+        sort: Some("title".into()),
+        rule: Some(Some(SmartRule::parse(&rule).unwrap())),
+        ..placed(Some(true), Some(true))
+    };
+    let refused = f.catalog.change_collection(id, change.clone()).await;
+    assert_eq!(full(refused), Some("on_library_home"));
+    assert_eq!(f.catalog.collection(id).await.unwrap().unwrap(), before);
+    let (works, _) = f.catalog.collection_works(&Access::everything(), PROFILE, &before, None, 0, 10).await.unwrap();
+    assert_eq!(works, [inception], "its works too");
+    assert!(told.try_recv().is_err(), "no one's told");
+    // Nor is a new one made.
+    let made = f.catalog.add_collection_to_rows(manual("Another"), true, true).await;
+    assert_eq!(full(made), Some("on_library_home"));
+    let another: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM collections WHERE title = 'Another'")
+        .fetch_one(f.db.read())
+        .await
+        .unwrap();
+    assert_eq!(another, 0);
+    assert!(f.catalog.row_collections(RowPlace::Home).await.unwrap().is_empty());
+
+    // With room, all of it's saved, last on both.
+    assert_eq!(full(f.catalog.change_collection(ids[0], placed(None, Some(false))).await), None);
+    assert_eq!(told.try_recv().unwrap(), Some(MOVIES));
+    let changed = f.catalog.change_collection(id, change).await.unwrap().unwrap();
+    assert_eq!((changed.title.as_str(), changed.kind), ("Renamed", CollectionKind::Smart));
+    for place in [RowPlace::Home, RowPlace::Library(MOVIES)] {
+        assert_eq!(f.catalog.row_collections(place).await.unwrap().last().map(|c| c.id), Some(id));
+    }
+    let told: Vec<Option<Uuid>> = std::iter::from_fn(|| told.try_recv().ok()).collect();
+    assert_eq!(told, [None, Some(MOVIES)]);
 }
 
 #[tokio::test]
@@ -569,6 +626,248 @@ async fn an_empty_viewer_collection_is_listed_unless_limits_empty_it() {
         assert!(f.catalog.listed_when_empty(&all, PROFILE, &made).await.unwrap(), "emptied by what it watched");
         assert!(!f.catalog.listed_when_empty(&nothing, PROFILE, &made).await.unwrap(), "emptied by its limits");
     }
+}
+
+/// A library's collections are worked out together for a list: each is
+/// shown, holding what it does, exactly as it would be asked alone.
+#[tokio::test]
+async fn collections_listed_together_are_shown_as_each_would_be_alone() {
+    let (f, [inception, heat, _, paddington]) = movies().await;
+    // A show whose third episode has no copy left, and whose second is in
+    // the first's file, so is never listed itself.
+    let [show, season, first, second, third] = [701, 702, 703, 704, 705].map(Uuid::from_u128);
+    let mut tx = f.db.write().await.unwrap();
+    for (id, kind, parent, copies) in [
+        (show, "show", None, 0),
+        (season, "season", Some(show), 0),
+        (first, "episode", Some(season), 1),
+        (second, "episode", Some(season), 1),
+        (third, "episode", Some(season), 0),
+    ] {
+        sqlx::query(
+            r#"INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, "index", origin, seq)
+               VALUES (?1, ?2, ?3, ?4, 'en', 'A title', 'a title', 1, 'provider', 0)"#,
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(parent)
+        .bind(show)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )
+        .bind(MOVIES)
+        .bind(id)
+        .bind(parent)
+        .bind(show)
+        .bind(kind)
+        .bind(copies)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    for (copy, work, part_of) in [(801, first, None), (802, second, Some(Uuid::from_u128(801))), (803, third, None)] {
+        sqlx::query(
+            "INSERT INTO copies (id, work_id, part_of, origin, added, seq) VALUES (?1, ?2, ?3, 'scanned', 0, 0)",
+        )
+        .bind(Uuid::from_u128(copy))
+        .bind(work)
+        .bind(part_of)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    for (work, kind, value) in
+        [(heat, "label", "Scary"), (first, "genre", "Crime"), (second, "genre", "Western"), (third, "genre", "Family")]
+    {
+        sqlx::query("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, ?2, ?3)")
+            .bind(work)
+            .bind(kind)
+            .bind(value)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    // The profile has seen everything but Up.
+    for work in [inception, heat, paddington, first, second, third] {
+        f.sql(
+            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, seq) VALUES (?2, ?1, 1, 1, 0)",
+            work,
+            PROFILE,
+        )
+        .await;
+    }
+
+    let unwatched = json!({ "field": "watch_state", "op": "is", "values": ["unwatched"] });
+    let listed = json!({ "field": "in_my_list", "op": "is", "values": [true] });
+    let genre = |op: &str, genre: &str| json!({ "field": "genre", "op": op, "values": [genre] });
+    let matches = [
+        json!({ "all": [unwatched] }),
+        json!({ "all": [listed] }),
+        json!({ "all": [unwatched, genre("is", "Crime")] }),
+        // Read after one that already leaves nothing.
+        json!({ "all": [listed, genre("is", "Crime"), genre("is_not", "Family")] }),
+        json!({ "all": [unwatched, genre("is", "Family")] }),
+        json!({ "all": [genre("is_not", "Family"), listed] }),
+        json!({ "all": [unwatched, genre("is", "Western")] }),
+        json!({ "all": [listed, { "any": [genre("is", "Western"), genre("is", "Family")] }] }),
+        json!({ "any": [listed, genre("is", "Western")] }),
+        // Not about the viewer: hidden when it's empty.
+        json!({ "all": [genre("is", "Crime")] }),
+    ];
+    let mut made = vec![f.catalog.add_collection(manual("By hand")).await.unwrap()];
+    for library in [MOVIES, OTHER] {
+        for kind in ["movie", "show", "episode"] {
+            for matching in &matches {
+                let sort = ["title", "random"][made.len() % 2];
+                let rule = json!({ "version": 1, "kind": kind, "match": matching, "limit": 2, "sort": { "by": sort } });
+                let rule = Some(SmartRule::parse(&rule).unwrap());
+                // Not kept, so no library refuses a kind it doesn't hold.
+                let id = Uuid::from_u128(9000 + made.len() as u128);
+                made.push(Collection { id, library, rule, kind: CollectionKind::Smart, ..made[0].clone() });
+            }
+        }
+    }
+    let hiding = |label: &str| vec![Rule { hidden: vec![label.into()], ..Rule::default() }];
+    let accesses = [
+        Access::everything(),
+        Access::new(None, hiding("Scary")),
+        Access::new(Some(vec![OTHER]), Vec::new()),
+        Access::new(None, vec![Rule { only: true, shown: vec!["Kids".into()], ..Rule::default() }]),
+    ];
+    let mut emptied = Vec::new();
+    for access in &accesses {
+        let mut expected = Vec::new();
+        for collection in &made {
+            let (works, held) = f.catalog.collection_works(access, PROFILE, collection, None, 0, 100).await.unwrap();
+            // What its rule finds without its conditions about the viewer.
+            let anyone = match collection.rule.as_ref().filter(|r| r.for_the_viewer()) {
+                Some(rule) => {
+                    let (rule, scope) = (rule.without_the_viewer(), RuleScope::Library(collection.library));
+                    f.catalog.evaluate_rule(access, PROFILE, &rule, scope, 0, 1).await.unwrap().total
+                }
+                None => 0,
+            };
+            let shown = f.catalog.collection_shown_to(access, PROFILE, collection).await.unwrap();
+            assert_eq!(shown, held > 0 || anyone > 0, "{:?} as {access:?}", collection.rule);
+            if shown {
+                expected.push((collection.id, held, works));
+            }
+        }
+        let shown = f.catalog.collections_shown(access, PROFILE, made.clone(), false).await.unwrap();
+        let shown: Vec<(Uuid, i64, Vec<Uuid>)> =
+            shown.into_iter().map(|(collection, look)| (collection.id, look.count, look.first)).collect();
+        assert_eq!(shown, expected, "as {access:?}");
+        emptied.push(shown.iter().filter(|(_, count, _)| *count == 0).count());
+        let admin = f.catalog.collections_shown(access, PROFILE, made.clone(), true).await.unwrap();
+        assert_eq!(admin.len(), made.len(), "administrators see every one");
+    }
+    assert!(emptied[0] > emptied[1] && emptied[1] > emptied[2] && emptied[2] > 0, "{emptied:?}");
+    assert_eq!(emptied[3], 0, "its limits hide everything, so nothing's listed");
+}
+
+/// A smart collection made manual as its rule changes keeps what the rule
+/// it has then finds, not the one it had; and is sorted as asked.
+#[tokio::test]
+async fn a_smart_collection_made_manual_keeps_what_its_rule_finds_then() {
+    let (f, [inception, heat, up, _]) = movies().await;
+    let genre = |op: &str| {
+        json!({ "version": 1, "kind": "movie",
+                "match": { "all": [ { "field": "genre", "op": op, "values": ["Family"] } ] } })
+    };
+    let rule = Some(SmartRule::parse(&genre("is")).unwrap());
+    let made = f.catalog.add_collection(NewCollection { rule, ..manual("Family") }).await.unwrap();
+    let all = Access::everything();
+    let holds = async |collection: &Collection| {
+        f.catalog.collection_works(&all, PROFILE, collection, None, 0, 10).await.unwrap().0
+    };
+    assert_eq!(holds(&made).await, [up]);
+    // Another change is giving it another rule: written, not yet committed.
+    let mut other = f.db.write().await.unwrap();
+    sqlx::query("UPDATE collections SET rule = ?2 WHERE id = ?1")
+        .bind(made.id)
+        .bind(genre("is_not").to_string())
+        .execute(&mut *other)
+        .await
+        .unwrap();
+    let by_hand = CollectionChange {
+        rule: Some(None),
+        sort: Some("title".into()),
+        by: Some((PROFILE, all.clone())),
+        ..CollectionChange::default()
+    };
+    let (kept, ()) = tokio::join!(f.catalog.change_collection(made.id, by_hand), async {
+        // By now the change has read all it reads before it writes.
+        for _ in 0..10 {
+            holds(&made).await;
+        }
+        other.commit().await.unwrap();
+    });
+    let kept = kept.unwrap().unwrap();
+    assert_eq!((kept.kind, kept.sort.as_str()), (CollectionKind::Manual, "title"));
+    assert_eq!(holds(&kept).await, [heat, inception]);
+}
+
+/// Finding which of the collections that hold nothing are still shown costs
+/// about the same for many as for one: the library isn't read again for
+/// each.
+#[tokio::test]
+async fn showing_many_emptied_collections_costs_about_what_one_does() {
+    let (f, works) = movies().await;
+    for work in works {
+        f.sql(
+            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, seq) VALUES (?2, ?1, 1, 1, 0)",
+            work,
+            PROFILE,
+        )
+        .await;
+    }
+    let mut made = Vec::new();
+    for n in 0..20 {
+        let rule = json!({ "version": 1, "kind": "movie", "match": { "all": [
+            { "field": "year", "op": "at_least", "values": [1900 + n] },
+            { "field": "watch_state", "op": "is", "values": ["unwatched"] } ] } });
+        let rule = Some(SmartRule::parse(&rule).unwrap());
+        let new = NewCollection { rule, ..manual(&format!("Unwatched since {}", 1900 + n)) };
+        made.push(f.catalog.add_collection(new).await.unwrap());
+    }
+    // SQLite counts the steps it takes on each of the readers.
+    let steps = Arc::new(AtomicU64::new(0));
+    let mut readers = Vec::new();
+    for _ in 0..f.db.read().options().get_max_connections() {
+        let mut reader = f.db.read().acquire().await.unwrap();
+        let steps = steps.clone();
+        reader.lock_handle().await.unwrap().set_progress_handler(1, move || {
+            steps.fetch_add(1, Ordering::Relaxed);
+            true
+        });
+        readers.push(reader);
+    }
+    drop(readers);
+    // What it takes beyond what it does for an administrator, who's shown
+    // every one.
+    let extra = async |collections: &[Collection]| {
+        let mut took = [u64::MAX; 2];
+        // The least of a few: a reader's first time through takes more, to
+        // prepare each statement.
+        for _ in 0..4 {
+            for (n, admin) in [true, false].into_iter().enumerate() {
+                let before = steps.load(Ordering::Relaxed);
+                let all = Access::everything();
+                let shown = f.catalog.collections_shown(&all, PROFILE, collections.to_vec(), admin).await.unwrap();
+                took[n] = took[n].min(steps.load(Ordering::Relaxed) - before);
+                assert_eq!(shown.len(), collections.len());
+                assert!(shown.iter().all(|(_, look)| look.count == 0));
+            }
+        }
+        took[1] - took[0]
+    };
+    let (one, many) = (extra(&made[..1]).await, extra(&made).await);
+    assert!(many < one * 3, "one took {one} steps, twenty {many}");
 }
 
 #[tokio::test]

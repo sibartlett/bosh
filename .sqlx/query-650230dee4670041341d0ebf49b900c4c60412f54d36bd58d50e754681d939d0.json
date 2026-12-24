@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT CASE WHEN ?2 IS NULL THEN home_position ELSE library_position END IS NOT NULL AS \"there!: bool\"\n               FROM collections WHERE id = ?1 AND (?2 IS NULL OR library_id = ?2)",
+  "query": "SELECT CASE WHEN ?2 IS NULL THEN home_position ELSE library_position END IS NOT NULL AS \"there!: bool\"\n           FROM collections WHERE id = ?1",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "f3463aac218e89492a0cc5961782fc652f15806cb58ba1b7a4cf387394994d9f"
+  "hash": "650230dee4670041341d0ebf49b900c4c60412f54d36bd58d50e754681d939d0"
 }

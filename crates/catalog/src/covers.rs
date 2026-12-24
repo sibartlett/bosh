@@ -517,6 +517,37 @@ impl Catalog {
         collections: &[Collection],
     ) -> Result<HashMap<Uuid, CollectionLook>, CatalogError> {
         let counts = self.collection_counts(access, profile, collections, FIRST_READ).await?;
+        self.looks_of(access, collections, &counts).await
+    }
+
+    /// Those of `collections` shown to `profile`, in the same order, each
+    /// as it sees it: every one for an `admin`, else as
+    /// [`Self::collection_shown`] says.
+    pub async fn collections_shown(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        mut collections: Vec<Collection>,
+        admin: bool,
+    ) -> Result<Vec<(Collection, CollectionLook)>, CatalogError> {
+        let counts = if admin {
+            self.collection_counts(access, profile, &collections, FIRST_READ).await?
+        } else {
+            self.shown_counts(access, profile, &collections, FIRST_READ).await?
+        };
+        collections.retain(|c| counts.contains_key(&c.id));
+        let mut looks = self.looks_of(access, &collections, &counts).await?;
+        Ok(collections.into_iter().filter_map(|c| looks.remove(&c.id).map(|look| (c, look))).collect())
+    }
+
+    /// `collections`' looks, from how many works each holds and its first
+    /// ones.
+    async fn looks_of(
+        &self,
+        access: &Access,
+        collections: &[Collection],
+        counts: &HashMap<Uuid, (i64, Vec<Uuid>)>,
+    ) -> Result<HashMap<Uuid, CollectionLook>, CatalogError> {
         let ids: Vec<Uuid> = collections.iter().map(|c| c.id).collect();
         let art = self.collection_art(&ids).await?;
         let mut picks = HashMap::new();

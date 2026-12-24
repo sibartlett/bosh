@@ -6482,7 +6482,7 @@
         "tags": [
           "collections"
         ],
-        "summary": "Changes a collection: its name, summary, rule, order, and\nwhether it's on Home or its library's home. One a tool keeps is changed\ntoo, and the tool puts it back at its next run.",
+        "summary": "Changes a collection: its name, summary, rule, order, and\nwhether it's on Home or its library's home. All of it is saved, or, when\nany of it is refused, none. One a tool keeps is changed too, and the\ntool puts it back at its next run.",
         "operationId": "change_collection",
         "parameters": [
           {
