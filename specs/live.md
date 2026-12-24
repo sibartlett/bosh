@@ -691,11 +691,24 @@ Wave 2 settled these:
   by the timestamps too, not only by the durations listed, so sound cut at
   other places than the picture isn't late, and sound whose durations are up
   to a second short doesn't run further and further ahead. Sound that says no
-  time, or one a minute or more from the picture's, is played as it
-  comes. A sound playlist that alone starts its numbers again is silent
-  until the next connection. The read proxy is the tuner itself: the server
-  reads the provider, writes the buffer, and players and the transcoder read
-  the buffer, so neither ever sees an address.
+  time, or one a minute or more from the picture's, is played as it comes.
+  When either playlist skips segments, what was skipped is measured by that
+  playlist's own timestamps, as the other may be on another clock or not past
+  a break yet. The picture's segment after a skip is read before its sound, so
+  how much to pass over of the sound is known by then; while what comes after
+  that isn't listed, the sound is played late. Sound whose own playlist skips
+  waits for its picture, though not again once what it waited for was gone
+  when it was due. A skip that can't be measured, because the timestamps break
+  in it too, isn't made up for. A segment of sound that doesn't come the
+  second time it's asked for gives way to the one after it, or the next time
+  to the second after it. The newest, as it may be listed before it can be
+  read, is asked for three times, then left until one after it is listed.
+  Sound for the picture's first segment is asked for as long as that waits.
+  Requests for sound never wait past their time for the provider's limit,
+  which holds for those after them. A sound playlist that alone starts its
+  numbers again is silent until the next connection. The read proxy is the
+  tuner itself: the server reads the provider, writes the buffer, and players
+  and the transcoder read the buffer, so neither ever sees an address.
 - **Choosing a feed.** A running tuner of the channel first. Then, among
   the channel's feeds whose provider is open: online before offline, a
   connection free before none, the quality nearest at or under the
