@@ -15,7 +15,8 @@ beforeEach(() => {
     const [x = 0, y = 0, w = 0, h = 0] = (this.dataset.at ?? (this.matches("[data-nav-dismiss]") ? "0 0 100 100" : ""))
       .split(" ")
       .map(Number);
-    return new DOMRect(x, y - scrolled, w, h);
+    // The bars at the top stay there as the page scrolls.
+    return new DOMRect(x, this.closest("[data-tv=bar]") ? y : y - scrolled, w, h);
   });
   vi.spyOn(window, "scrollBy").mockImplementation(((to: ScrollToOptions) => (scrolled += to.top!)) as never);
   vi.spyOn(window, "scrollY", "get").mockImplementation(() => scrolled);
@@ -454,4 +455,114 @@ test("Back closes an open folder picker, not the page", async () => {
   await waitFor(() => expect(focused()).toBe("Add a folder"));
   press("GoBack");
   expect(back).toHaveBeenCalledTimes(1);
+});
+
+test("a folder opened keeps the page where it is: the list holds its height until the next is read", async () => {
+  let answer = () => {};
+  const items = [{ name: "Films", path: "/media/Films" }];
+  serve({
+    "GET /api/v1/folders": async (_body, url) => {
+      const path = url.searchParams.get("path");
+      if (path) await new Promise<void>((done) => (answer = done));
+      return { status: 200, body: { path: path ?? "/media", parent: path && "/media", items, more: false } };
+    },
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FolderPicker onChoose={() => {}} buttonLabel="Add a folder" label="Folders" />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByText("Add a folder"));
+  const picker = await screen.findByLabelText("Folders");
+  const focus = vi.spyOn(HTMLElement.prototype, "focus");
+  fireEvent.click(await screen.findByRole("button", { name: "Films" }));
+  expect(document.activeElement).toBe(picker);
+  expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+  const list = picker.querySelector("ul")!;
+  expect(list.style.minHeight).toBe("200px");
+  await waitFor(() => {
+    answer();
+    expect(list.style.minHeight).toBe("");
+  });
+});
+
+const seen = { outlineWidth: "4px", outlineOffset: "4px" };
+
+test("a title's page scrolled down to Play leaves its link back under the top bar whole, if Play stays in sight", () => {
+  // As the browser does it: no further than shows the element whole.
+  Element.prototype.scrollIntoView = function (this: Element) {
+    const { bottom } = this.getBoundingClientRect();
+    if (bottom > innerHeight) scrolled += bottom - innerHeight;
+  };
+  const page = (play: number) => (
+    <>
+      <header data-tv="bar" data-at="0 0 900 60" />
+      <main>
+        <a href="/movies" data-at="100 80 80 40">
+          Movies
+        </a>
+        <button className="action" data-page-start="" style={seen} data-at={`100 ${play} 80 40`}>
+          Play
+        </button>
+      </main>
+    </>
+  );
+  try {
+    // 40 down brings Play in, with the link at 40 to 80, half under the bar.
+    const { unmount } = render(page(innerHeight));
+    press("ArrowDown");
+    expect([focused(), scrolled]).toEqual(["Play", 60]);
+    unmount();
+    // Far enough down already, it goes no further.
+    scrolled = 0;
+    render(page(innerHeight + 40));
+    press("ArrowDown");
+    expect([focused(), scrolled]).toEqual(["Play", 80]);
+  } finally {
+    // @ts-expect-error -- jsdom has none: the fake, gone again.
+    delete Element.prototype.scrollIntoView;
+  }
+});
+
+test("a settings page scrolls no further than shows its link low in the list, and the link's ring", () => {
+  render(
+    <main>
+      <nav data-tv="list">
+        <a href="/backups" aria-current="page" style={seen} data-at={`0 ${innerHeight - 20} 100 40`}>
+          Backups
+        </a>
+      </nav>
+      <button data-at="300 0 100 40">Back up now</button>
+    </main>,
+  );
+  press("ArrowDown");
+  expect([focused(), scrolled]).toEqual(["Backups", 28]);
+});
+
+test("the player's help and details are read to their end with Up and Down", () => {
+  const box = { overflowY: "auto" } as const;
+  render(
+    <section className="player">
+      <button data-at="0 900 80 40">Pause</button>
+      <div role="dialog">
+        <div style={box}>
+          <button data-at="800 0 40 40">Close help</button>
+        </div>
+      </div>
+      <aside data-tv="panel" style={box}>
+        <button data-at="800 0 40 40">Close details</button>
+      </aside>
+    </section>,
+  );
+  for (const name of ["Close help", "Close details"]) {
+    const area = named(name).parentElement!;
+    Object.defineProperties(area, { scrollHeight: { value: 500 }, clientHeight: { value: 200 } });
+    area.scrollBy = ((to: ScrollToOptions) => (area.scrollTop += to.top!)) as never;
+    named(name).focus();
+    expect(press("ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown")).toEqual(Array(4).fill(name));
+    expect(area.scrollTop).toBeGreaterThanOrEqual(300);
+    press("ArrowUp");
+    expect(area.scrollTop).toBeLessThan(300);
+  }
 });

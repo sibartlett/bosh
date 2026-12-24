@@ -310,6 +310,8 @@ test("the player says why a work plays as it does, or doesn't", async () => {
     within(details).getByText("Direct Stream: the file's video and audio, repackaged for streaming."),
   ).toBeTruthy();
   expect(within(details).getByText("This browser doesn't open the file's format.")).toBeTruthy();
+  // A remote reads down from here.
+  expect(document.activeElement).toBe(within(details).getByRole("button", { name: "Close details" }));
   await user.click(screen.getByRole("button", { name: "Close details" }));
   expect(screen.queryByRole("complementary", { name: "How it plays" })).toBeNull();
   cleanup();

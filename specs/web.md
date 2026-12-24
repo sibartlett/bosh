@@ -2639,17 +2639,27 @@ confirmed web-client session:
   A menu opened by its trigger (How it plays, More) is brought into sight
   whole, below the top bar and clear of search, no taller than the room
   there; its choices scroll within it, and moving focus among them
-  doesn't scroll the page.
+  doesn't scroll the page. It moves clear of the server bar if that comes
+  down while it's open. A page that ends above the menu's end is longer
+  until the menu closes.
   Dismissing a program returns focus to the guide cell that opened it.
   If that cell's row was scrolled out of those drawn, it's drawn again; if
   the row is gone, as when the last favorite's star is taken away, focus
   goes to the last row left in its section.
 - **Where a page starts** is marked on the page (`data-page-start`; the
   rules are in `web/src/navigation/start.ts`), not listed by page name.
+  The page scrolls no further than shows that control and its ring. One
+  exception: a link back that would be cut by the top bar goes under it
+  whole, if the start stays in sight.
+- **While a page has nothing to focus yet**, focus waits in the sidebar or
+  the top bar. The page takes it from there once it has something, unless
+  a key, a click or a scroll came first.
 - **Past a page's last control**, Down scrolls a step while anything
   written or drawn is still out of sight, then does nothing. Up comes back
   to that control before moving on. From the sidebar or a list of areas
-  nothing scrolls; from the top bar a page with nothing to focus does. Down from an open disclosure goes to the controls it
+  nothing scrolls; from the top bar a page with nothing to focus does.
+  The player's help and its details panel, which takes focus as it opens,
+  are read the same way. Down from an open disclosure goes to the controls it
   opened, or scrolls to the end of what it opened, before passing it.
 - **Fields on a TV**: the arrows leave a date or a time until OK starts
   editing it. Then all four are for its parts, until OK again or until
@@ -2662,6 +2672,10 @@ confirmed web-client session:
 - **Right to left**, the sidebar is at the right: Right leads to it, and
   shelves, tabs and the carousel turn round with it. The guide still runs
   left to right, so Left from a channel is what leads out of it.
+- **A focus ring** is whole wherever its control is: inside the rows of a
+  list that scrolls, and along the edge of the guide for a program that
+  runs past it. While a controller moves focus, the pointer left resting on
+  a card marks nothing.
 - **Shelves** suspend scroll snapping while focused in every layout.
   Horizontal directions reveal the selected card immediately. When a
   shelf changes width, keep the focused card in view. An unavailable card

@@ -5,7 +5,8 @@
 import { topOfPage } from "../ui/focusable";
 import { across, type Handler } from "./direction";
 
-const overlays = "dialog, [role=dialog], .p-queue";
+// A panel over the page (the player's details) too: what's read in it is its own.
+const overlays = "dialog, [role=dialog], [data-tv=panel], .p-queue";
 
 /** One press's share of a box `height` tall. */
 const step = (height: number) => Math.min(height * 0.4, 120);

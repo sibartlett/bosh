@@ -153,6 +153,8 @@ function forgetPlace() {
   railReturn = listReturn = null;
   landing = currentList;
   following?.();
+  forgetStandIn?.();
+  standIn = null;
 }
 /**
  * The nearest target that way, preferring ones in line with focus. Into
@@ -382,6 +384,62 @@ function pageStart() {
   return currentOf(markedStart(main, available) ?? pageControls(main)[0]);
 }
 
+/** Calls `then` once the person acts: a key, a click, a wheel or a touch. Returns how to stop waiting. */
+function onceActed(then: () => void) {
+  const acts = ["keydown", "pointerdown", "wheel", "touchstart"] as const;
+  const stop = () => {
+    for (const type of acts) window.removeEventListener(type, acted, true);
+  };
+  const acted = () => {
+    stop();
+    then();
+  };
+  for (const type of acts) window.addEventListener(type, acted, { capture: true, passive: true });
+  return stop;
+}
+
+// Where focus waits, in the sidebar or the top bar, while the page has
+// nothing for it: nobody chose it, so the page that comes takes it from there.
+let standIn: Element | null = null;
+let forgetStandIn: (() => void) | undefined;
+function standInAt(el: Element) {
+  forgetStandIn?.();
+  standIn = el;
+  forgetStandIn = onceActed(() => (standIn = null));
+}
+
+/** How far an element's focus ring reaches past it, as drawn (a TV's zoom draws it larger). */
+function ringOf(el: HTMLElement) {
+  const { outlineWidth, outlineOffset } = getComputedStyle(el);
+  const scale = el.offsetHeight ? el.getBoundingClientRect().height / el.offsetHeight : 1;
+  return Math.max(0, (parseFloat(outlineWidth) || 0) + (parseFloat(outlineOffset) || 0)) * scale;
+}
+
+/** Scrolls the page no further than shows `el` and its ring whole, so what's at its top (its heading) stays. */
+function showWhole(el: HTMLElement) {
+  const box = el.getBoundingClientRect();
+  const ring = ringOf(el);
+  const by = Math.max(box.bottom + ring - window.innerHeight, 0) || Math.min(box.top - ring, 0);
+  if (by) window.scrollBy?.({ top: Math.ceil(by), behavior: "instant" });
+}
+
+/**
+ * A page scrolled to its start can leave a control above it (the link back)
+ * cut by the top bar: it goes on until that's under the bar whole, as far as
+ * the start stays in sight.
+ */
+function clearTheBar(main: Element, start: HTMLElement) {
+  if (window.scrollY <= 0) return;
+  const bar = topOfPage();
+  const under = pageControls(main)
+    .filter((el) => el !== start)
+    .map((el) => el.getBoundingClientRect())
+    .filter((box) => box.top < bar && box.bottom > bar);
+  const by = Math.ceil(Math.max(0, ...under.map((box) => box.bottom - bar)));
+  if (by && start.getBoundingClientRect().top - ringOf(start) - by >= bar)
+    window.scrollBy?.({ top: by, behavior: "instant" });
+}
+
 let following: (() => void) | undefined;
 
 /** A page that scrolls itself to a section after opening leaves a focused link behind: follow it. */
@@ -393,16 +451,15 @@ function followScroll(kept: HTMLElement, sight: (el: HTMLElement) => boolean, ne
     stop();
     next()?.focus({ preventScroll: true });
   };
-  // Until the person acts (a key, a click, a wheel or a touch), or for 10 s: a page can scroll itself once its data arrives.
-  const acts = ["keydown", "pointerdown", "wheel", "touchstart"] as const;
   const stop = () => {
     window.removeEventListener("scroll", moved);
-    for (const type of acts) window.removeEventListener(type, stop, true);
+    unheard();
     clearTimeout(timer);
     following = undefined;
   };
   window.addEventListener("scroll", moved, { passive: true });
-  for (const type of acts) window.addEventListener(type, stop, { capture: true, passive: true });
+  // Until the person acts, or for 10 s: a page can scroll itself once its data arrives.
+  const unheard = onceActed(stop);
   // A slow page's own scroll comes within seconds; a scroll much later isn't one.
   const timer = setTimeout(stop, 10_000);
   following = stop;
@@ -421,7 +478,8 @@ function shellStart() {
 function focusFirst(key?: string) {
   cancelPending();
   following?.();
-  if (!nowhere(document.activeElement) || isRestoring()) return;
+  const here = document.activeElement;
+  if (!(nowhere(here) || here === standIn) || isRestoring()) return;
   if (scope() !== document) {
     candidates(null).find(available)?.focus({ preventScroll: true });
     return;
@@ -458,11 +516,7 @@ function focusFirst(key?: string) {
   // A page opened part-way down (Appearance) starts on what's in sight instead.
   if (kept && (sight(kept) || window.scrollY === 0)) {
     kept.focus({ preventScroll: true });
-    // Clear of the window's edge, so the ring shows whole.
-    const box = kept.getBoundingClientRect();
-    const by = Math.max(box.bottom - (window.innerHeight - 24), 0) || Math.min(box.top - 24, 0);
-    if (by && (box.top < 12 || box.bottom > window.innerHeight - 12))
-      window.scrollBy?.({ top: by, behavior: "instant" });
+    showWhole(kept);
     followScroll(kept, sight, inSight);
     return;
   }
@@ -489,7 +543,10 @@ function focusFirst(key?: string) {
   if (start) return start.focus({ preventScroll: true });
   if (!to) {
     const fallback = shellStart();
-    if (fallback) move(fallback, "ArrowLeft");
+    if (fallback) {
+      move(fallback, "ArrowLeft");
+      standInAt(fallback);
+    }
     // With nothing better than the top bar, the page takes focus once it has something.
     if (fallback && part(fallback) === "bar") {
       pending = new MutationObserver(() => {
@@ -508,12 +565,13 @@ function focusFirst(key?: string) {
   // Play may sit below a tall title: brought into sight from the top.
   if (to === first && (play || window.scrollY === 0)) {
     const reveal = () => {
-      if (document.activeElement === to)
-        (startRow(to) ?? to).scrollIntoView?.({
-          block: "nearest",
-          inline: "nearest",
-          behavior: "instant",
-        });
+      if (document.activeElement !== to) return;
+      (startRow(to) ?? to).scrollIntoView?.({
+        block: "nearest",
+        inline: "nearest",
+        behavior: "instant",
+      });
+      clearTheBar(main, to);
     };
     reveal();
     if (startRow(to)) void document.fonts?.ready.then(reveal);
@@ -555,6 +613,7 @@ function onKey(e: KeyboardEvent) {
     const next = nearest(here, e.key);
     e.preventDefault();
     if (next) move(next, e.key);
+    else scrollStep(here, e.key);
     return;
   }
   if (back) {
@@ -648,7 +707,10 @@ export function keepSidebarFocus() {
   if (!directional() || !(here instanceof HTMLElement)) return false;
   if (here.matches("[data-tv=rail] a[aria-current=page]")) return true;
   // So does a list of areas, a tab or a choice that's still there on the new page.
-  return !!here.closest("main") && here.matches("nav a, input[type=radio]") && available(here);
+  if (!here.closest("main") || !here.matches("nav a, input[type=radio]") || !available(here)) return false;
+  // The new page starts at its top, which can leave an area low in the list below the window's foot.
+  if (part(here) === "list") showWhole(here);
+  return true;
 }
 
 function desktopPage() {

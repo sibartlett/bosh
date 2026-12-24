@@ -210,6 +210,7 @@
   // beside Settings' and Account's pages: Left reaches it from the page, on
   // the area you're in, and Right returns.
   const areas = ".settings-page:not(.at-index) > .settings-nav";
+  const playerPanel = ".p-help, .p-details";
   const part = (el) =>
     el.closest(".rail") ? "rail" : el.closest(".toolbar") ? "bar" : el.closest(areas) ? "list" : "page";
   const currentArea = () => [...document.querySelectorAll(`:is(${areas}) [aria-current=page]`)].find(shown);
@@ -217,7 +218,8 @@
   function reachable(from, key, all) {
     if (from.closest("[popover], dialog, details.mock")) return [all];
     const player = from.closest("section.player:not(.mini)");
-    if (player) return [all.filter((el) => player.contains(el))];
+    // Its help and details keep the arrows while they're read.
+    if (player) return [all.filter((el) => (from.closest(playerPanel) || player).contains(el))];
     const here = part(from);
     const of = (...parts) => all.filter((el) => parts.includes(part(el)));
     if (across(key)) {
@@ -310,7 +312,7 @@
     if (!vertical(key) || part(el) !== "page") return false;
     const down = key === "ArrowDown";
     const step = (height) => (down ? 1 : -1) * Math.min(height * 0.4, 120);
-    const top = el.closest("dialog, [popover], .p-queue") || el.closest("main");
+    const top = el.closest(`dialog, [popover], .p-queue, ${playerPanel}`) || el.closest("main");
     for (let box = el; box && top?.contains(box); box = box.parentElement) {
       if (box.scrollHeight <= box.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(box).overflowY)) continue;
       if (down ? box.scrollTop + box.clientHeight >= box.scrollHeight - 1 : box.scrollTop <= 0) continue;
@@ -776,6 +778,7 @@
       const next = nearest(here, e.key);
       e.preventDefault();
       if (next) move(next, e.key);
+      else scrollStep(here, e.key);
       return;
     }
     if (back) {
@@ -902,6 +905,11 @@
         if (document.activeElement !== first) return;
         const row = first.closest(".sheet-actions") || first;
         row.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+        // The link back isn't left cut by the top bar: it goes on until that's under the bar whole.
+        const back = document.querySelector("main .back")?.getBoundingClientRect();
+        const bar = topOfPage();
+        const by = scrollY > 0 && back && back.top < bar ? Math.ceil(back.bottom - bar) : 0;
+        if (by > 0 && first.getBoundingClientRect().top - by >= bar + 12) scrollBy({ top: by, behavior: "instant" });
       };
       reveal();
       document.fonts.ready.then(reveal);
