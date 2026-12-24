@@ -30,6 +30,7 @@ import {
   Problem,
   Skeleton,
   useErrorFocus,
+  useSent,
 } from "../ui";
 import { AreaHead, fieldError, Section, useFlash, useSay } from "./common";
 import { takeBack, targetQuery, useTakeBackLeft, type Tested } from "./tested";
@@ -470,14 +471,17 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const [found, setFound] = useState<Said[] | null>(saved ? [] : null);
   // Why the last Test or save was refused, until the next: Radarr's or Sonarr's own reason, its name's, or what else went wrong.
   const [refused, setRefused] = useState<Error | null>(null);
+  const sent = useSent({ name: named, address, key });
   // Its address or key changed since that was sent: the answer isn't about what's there now.
-  const [changed, setChanged] = useState(false);
+  const changed = () => sent.changed("address") || sent.changed("key");
   const asking = () => {
     setRefused(null);
-    setChanged(false);
+    sent.send();
   };
   const failed = whyNot(refused);
-  const nameRefused = failed ? undefined : fieldError(refused, "name");
+  const ofName = failed ? undefined : fieldError(refused, "name");
+  // A name changed since isn't the one refused: why is said, and the field isn't marked.
+  const nameRefused = sent.changed("name") ? undefined : ofName;
   const problem = failed || nameRefused ? null : refused?.message;
   const [profile, setProfile] = useState(setting(saved, "quality_profile"));
   const [root, setRoot] = useState(setting(saved, "root_folder"));
@@ -573,13 +577,15 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       }
       setId(answer.connection.id);
       if (!saved) unfinished.current = answer.connection;
+      afterChange();
+      if (!sent.changed("key")) setKey("");
+      // What answered isn't what's there now: that's still to be tested.
+      if (changed()) return setFound(saved ? [] : null);
       const facts = factsOf(answer);
       setFound(facts);
       // What it chose for itself, until another is picked.
       const folder = facts.find((f) => f.key === "fulfiller.root_folder")?.values.path;
       if (!root && folder) setRoot(folder);
-      setKey("");
-      afterChange();
     },
     onError: setRefused,
   });
@@ -628,7 +634,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   });
   // Why it failed is said under Test: the field it's about is marked, and described by it.
   const whyId = useId();
-  const about = failed && !changed && FIELD_OF[failed.key];
+  const about = failed && !changed() && FIELD_OF[failed.key];
   const marked = (field: typeof about) => (about === field ? { invalid: true, describedBy: whyId } : {});
   const [form] = useErrorFocus({
     error: refused,
@@ -636,7 +642,6 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   });
   // Its address or key changed: what the last Test or save said was of what was there before.
   const untested = () => {
-    setChanged(true);
     if (failed) setRefused(null);
     if (test.isSuccess) test.reset();
     if (!saved) setFound(null);
@@ -689,7 +694,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           error={nameRefused}
           onChange={(e) => {
             setTyped(e.target.value);
-            if (nameRefused) setRefused(null);
+            if (ofName) setRefused(null);
           }}
           autoComplete="off"
         />

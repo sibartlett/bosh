@@ -12,7 +12,7 @@ import { api, call, Failure, type Me } from "../api";
 import { browserOf } from "../account/data";
 import { useHeldOpen } from "../account/parts";
 import { when } from "../format";
-import { Section } from "../settings/common";
+import { fieldError, Section } from "../settings/common";
 import { meQuery } from "../signin/session";
 import { useDroppedOnSwitch } from "../ui/backOut";
 import {
@@ -41,6 +41,7 @@ import {
   Skeleton,
   Spinner,
   useErrorFocus,
+  useSent,
 } from "../ui";
 import { ownPasskeysQuery, PASSKEYS_AT_MOST, usePasskeysWhere, working, type Passkey } from "./data";
 import { makePasskey } from "./webauthn";
@@ -390,6 +391,7 @@ function NameForm(props: {
   const client = useQueryClient();
   const [name, setName] = useState(guessName);
   const [problem, setProblem] = useState<string | undefined>();
+  const sent = useSent({ name });
   const add = useMutation({
     mutationFn: (named: string) =>
       call(api.POST("/api/v1/account/passkeys", { body: { credential: props.credential, name: named } })),
@@ -405,7 +407,6 @@ function NameForm(props: {
     },
     onError: (error) => {
       if (error instanceof Failure && error.code === "passkey_refused" && error.reason === "gone") props.onGone();
-      else if (error instanceof Failure && error.fields.name) setProblem(error.fields.name);
     },
   });
   // Made in the browser, the server still to be told of it.
@@ -418,10 +419,13 @@ function NameForm(props: {
       return toError();
     }
     setProblem(undefined);
+    sent.send();
     add.mutate(name.trim());
   };
   const [form, toError] = useErrorFocus(add);
-  const other = add.error && !(add.error instanceof Failure && add.error.fields.name) ? add.error : null;
+  const refused = fieldError(add.error, "name");
+  // A name changed since it was sent isn't the one refused: why is said, and the field isn't marked.
+  const marked = sent.changed("name") ? undefined : refused;
   return (
     <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-4">
       <Field
@@ -433,13 +437,14 @@ function NameForm(props: {
         onFocus={(event) => event.target.select()}
         hint={t("passkeys.nameHint")}
         value={name}
-        error={problem}
+        error={problem ?? marked}
         onChange={(event) => {
           setName(event.target.value);
           setProblem(undefined);
+          if (refused) add.reset();
         }}
       />
-      {other && <Problem error={asError(other)} />}
+      {add.error && !marked && <Problem error={asError(add.error)} />}
       <div className="flex justify-end">
         <Button type="submit" kind="primary" busy={add.isPending && t("passkeys.saving")}>
           {t("passkeys.save")}
@@ -455,6 +460,7 @@ function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (sai
   const client = useQueryClient();
   const [name, setName] = useState(props.passkey.name);
   const [problem, setProblem] = useState<string | undefined>();
+  const sent = useSent({ name });
   const rename = useMutation({
     mutationFn: (named: string) =>
       call(
@@ -467,18 +473,18 @@ function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (sai
       void client.invalidateQueries({ queryKey: ownPasskeysQuery.queryKey });
       props.onDone(t("passkeys.renamedNow", { name: named }));
     },
-    onError: (error) => {
-      if (error instanceof Failure && error.fields.name) setProblem(error.fields.name);
-    },
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (rename.isPending) return;
     if (!name.trim()) return setProblem(t("passkeys.giveName"));
     setProblem(undefined);
+    sent.send();
     rename.mutate(name.trim());
   };
-  const other = rename.error && !(rename.error instanceof Failure && rename.error.fields.name) ? rename.error : null;
+  const refused = fieldError(rename.error, "name");
+  // A name changed since it was sent isn't the one refused: why is said, and the field isn't marked.
+  const marked = sent.changed("name") ? undefined : refused;
   return (
     <Dialog
       open
@@ -497,13 +503,14 @@ function NameDialog(props: { passkey: Passkey; onClose: () => void; onDone: (sai
           onFocus={(event) => event.target.select()}
           hint={t("passkeys.nameHint")}
           value={name}
-          error={problem}
+          error={problem ?? marked}
           onChange={(event) => {
             setName(event.target.value);
             setProblem(undefined);
+            if (refused) rename.reset();
           }}
         />
-        {other && <Problem error={asError(other)} />}
+        {rename.error && !marked && <Problem error={asError(rename.error)} />}
         <DialogFoot sticky>
           <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
           <DialogSave busy={rename.isPending && t("passkeys.saving")}>{t("passkeys.save")}</DialogSave>
