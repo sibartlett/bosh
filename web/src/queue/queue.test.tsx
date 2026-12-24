@@ -6,6 +6,7 @@ import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { SWITCHED } from "../askedAs";
 import { at, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
 import { forgetCollecting, seeHere } from "../downloads/collector";
 import { forgetSession, noteSession } from "../player/store";
@@ -229,6 +230,17 @@ test("a row is removed, and Undo puts it back where it was", async () => {
   expect(sent[1]!.body).toEqual({ works: ["w3"], at: "last" });
   expect(sent[2]!.body).toEqual({ after: "e1" });
   await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
+});
+
+test("a change refused as the session switched and came back doesn't say the queue changed", async () => {
+  const server = queueServer();
+  server.routes["DELETE /api/v1/playback/s1/queue/e2"] = () => ({
+    status: 409,
+    body: { code: SWITCHED, message: "The server can't answer that now. Try again." },
+  });
+  await view(server);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Remove Alien from the queue" }));
+  await vi.waitFor(() => expect(screen.getByRole("status").textContent).toContain("Try again."));
 });
 
 test("Move up and Move down put a row after the one before, and can't go past the ends", async () => {

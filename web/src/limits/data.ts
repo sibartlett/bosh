@@ -11,6 +11,7 @@ import { api, call } from "../api";
 import { date } from "../format";
 import { currentLanguage, locale, t, type Language } from "../i18n";
 import type { components } from "../schema";
+import { meQuery } from "../signin/session";
 
 export { labelsQuery } from "./labelData";
 export { LABELS_AT_MOST, sameLabel, hasLabel } from "./labelNames";
@@ -296,10 +297,7 @@ export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem
 
 /** The server's country (Settings → Server), where a rating's country starts: from who's signed in, which the app has asked already, followed as it's asked again. */
 export function useServerCountry(): string | null {
-  return (
-    useQuery({ queryKey: ["me"], queryFn: () => call(api.GET("/api/v1/me")), retry: false, enabled: false }).data
-      ?.server?.country ?? null
-  );
+  return useQuery({ ...meQuery, enabled: false }).data?.server?.country ?? null;
 }
 
 /** A rating as a choice: "12A: Suitable for 12 and over", in the server's words; "12A: 12 and over" where it gives none. */

@@ -5,8 +5,17 @@
 // must stay live (who's signed in, Activity, Live TV, a scan, the moves
 // and tasks, settings and administration) is asked for on every visit, as
 // before.
-import { infiniteQueryOptions, QueryClient, type QueryKey } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  MutationCache,
+  QueryClient,
+  type Mutation,
+  type MutationOptions,
+  type MutationState,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { retry } from "./api";
+import { begunFor, movedOnFrom, profileNow } from "./askedAs";
 
 /** How long an answer is current. */
 export const FRESH_FOR = 60_000;
@@ -37,9 +46,42 @@ const LIVE = [
   "backup-check",
 ] as const;
 
+/**
+ * Changes, each its profile's as it was made (askedAs.ts), though it waits
+ * its turn (a `scope`) or for the network, and the page has another profile
+ * by then. Failed once the page has another, what it drew ahead isn't put
+ * back: that was forgotten with the profile. A page drawn again meanwhile
+ * gives the change its new options, which are held to the same.
+ */
+export class Changes extends MutationCache {
+  override build<TData, TError, TVariables, TOnMutateResult>(
+    client: QueryClient,
+    options: MutationOptions<TData, TError, TVariables, TOnMutateResult>,
+    state?: MutationState<TData, TError, TVariables, TOnMutateResult>,
+  ): Mutation<TData, TError, TVariables, TOnMutateResult> {
+    const profile = profileNow();
+    const named = (given: typeof options): typeof options => {
+      const { mutationFn, onError } = given;
+      if (!profile) return given;
+      return {
+        ...given,
+        ...(mutationFn && {
+          mutationFn: (variables, context) => begunFor(profile, () => mutationFn(variables, context)),
+        }),
+        ...(onError && { onError: (...failed) => (movedOnFrom(profile) ? undefined : onError(...failed)) }),
+      };
+    };
+    const change = super.build(client, named(options), state);
+    const setOptions = change.setOptions.bind(change);
+    change.setOptions = (given) => setOptions(named(given));
+    return change;
+  }
+}
+
 /** The client's one query client. */
 export function newQueryClient(): QueryClient {
   const client = new QueryClient({
+    mutationCache: new Changes(),
     defaultOptions: {
       // A return to the window asks again only for what's older than a
       // minute: a TV or a tab left a while catches up; one glanced away

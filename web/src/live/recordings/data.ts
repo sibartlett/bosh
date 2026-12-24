@@ -5,6 +5,7 @@
 // everyone's, each named with whose it is.
 import { useQuery } from "@tanstack/react-query";
 import { api, call, Failure } from "../../api";
+import { forNow } from "../../askedAs";
 import { locale, t } from "../../i18n";
 import type { components } from "../../schema";
 import { programLine } from "../player/data";
@@ -154,11 +155,12 @@ function stillStopping(error: unknown): boolean {
  * asked again a few times before it's said.
  */
 export async function putBack(recording: Pick<Recording, "id">): Promise<Recording | null> {
+  const restore = forNow(() =>
+    call(api.POST("/api/v1/live/recordings/{id}/restore", { params: { path: { id: recording.id } } })),
+  );
   for (let tried = 1; ; tried++) {
     try {
-      const answer = await call(
-        api.POST("/api/v1/live/recordings/{id}/restore", { params: { path: { id: recording.id } } }),
-      );
+      const answer = await restore();
       return answer.recording ?? null;
     } catch (error) {
       if (tried >= STOPPING_TRIES || !stillStopping(error)) throw error;

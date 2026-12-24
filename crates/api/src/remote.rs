@@ -202,6 +202,10 @@ pub(crate) enum RemoteIn {
         id: Option<u64>,
         target: Uuid,
         command: Command,
+        /// The profile it's sent as: refused with `profile_switched` once
+        /// the session is on another. Left out, it's the socket's.
+        #[serde(default)]
+        profile: Option<Uuid>,
     },
     /// The player's answer to a `command` it was sent, by that command's
     /// `id`, within 5 seconds: carried out, or why not.
@@ -1260,9 +1264,16 @@ impl Remote {
                 }
                 Next::Carry
             }
-            RemoteIn::Command { id, target, command } => {
+            RemoteIn::Command { id, target, command, profile } => {
+                let asked_as = profile.unwrap_or(self.viewer.profile);
                 if let close @ Next::Close(..) = self.still_signed_in(true).await {
                     return close;
+                }
+                // Sent before the client heard of a switch: the command was
+                // the profile's before.
+                if self.viewer.profile != asked_as {
+                    let refused = ApiError::profile_switched();
+                    return Next::say(RemoteOut::error(self.language, id, refused.code, refused.message));
                 }
                 if answers.len() >= COMMANDS_IN_FLIGHT {
                     return Next::say(RemoteOut::error(

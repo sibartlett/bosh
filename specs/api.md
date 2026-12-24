@@ -459,6 +459,7 @@ Every answer that isn't a success carries:
 | `confirmation_required` | 403 | Administration needs the account's password, a passkey or a single sign-on sign-in again ([accounts.md](accounts.md#confirming-for-administration)); `POST /api/v1/auth/confirm` confirms |
 | `not_found` | 404 | Not there, or not the profile's to see |
 | `method_not_allowed` | 405 | The route doesn't take that method |
+| `profile_switched` | 409 | The session is on another profile than the one the request names ([The profile a request is for](#the-profile-a-request-is-for)); nothing was read or changed |
 | `conflict` | 409 | The thing changed meanwhile, or the action can't happen now (`details` says why: every Live TV connection in use, say) |
 | `gone` | 410 | A session or stream that was ended (taken over, stopped from elsewhere) |
 | `precondition_failed` | 412 | `If-Match` didn't match |
@@ -1176,6 +1177,45 @@ then says the name the person gave that browser
 ([playback.md](playback.md#an-accounts-devices)), else its browser and
 system from `User-Agent`. It's the browser's own word, used for nothing
 else.
+
+## The profile a request is for
+
+A browser's tabs share one session, and any of them can switch its
+profile ([accounts.md](accounts.md#switching-profile)). A request begun
+before a switch in another tab would then be answered, or change
+something, as a profile it was never meant for. So a request can name the
+profile it's for:
+
+- **How**: `X-Bosh-Profile` with the profile's id, or `for_profile` in the
+  query for an address the browser opens itself, with no header of the
+  page's (an `EventSource`). With both, the header counts. An id that
+  can't be read answers `bad_request` (400).
+- **Refused**: while the session is on another profile, the answer is
+  `profile_switched` (409), with no `details`: it says neither which
+  profile the session is on nor whether the one named exists. The route
+  isn't run: nothing is read, written or counted as administration being
+  used.
+- **No gap**: the profile is compared on the session's own record each
+  time the request reads it. A switch that comes while a change's body is
+  still arriving is seen by the read the route goes by, and refused too.
+  One that comes just after a change was made leaves it made, and its
+  answer says so.
+- **A check, never a choice**: the session's profile decides what a
+  request may see and do, whatever it names.
+- **Naming none** works as it did before: other clients, older web
+  clients, and addresses that carry a key of their own. So does a request
+  with no session cookie (a token, an app). A server from before this
+  ignores the name.
+- **Streams** (the events, the logs being followed) are refused as they're
+  opened, and one already open ends within 30 seconds of the switch.
+- The remote control's socket names none as it opens: it
+  [switches in place](#remote-control). Each command it's sent can name
+  one (`profile`), refused with `profile_switched` the same way. One that
+  names none is refused only where the command is itself what finds the
+  switch.
+
+What the web client names, and what it does when it's refused, is in
+[web.md](web.md#two-tabs-one-session).
 
 ## The OpenAPI document
 
