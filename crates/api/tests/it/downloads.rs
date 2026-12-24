@@ -36,7 +36,7 @@ use tokio::runtime::{Handle, RuntimeFlavor};
 use tower::ServiceExt;
 use transcoder_api::{
     API_VERSION, Capabilities, ConversionState, ConversionStatus, JobRequest, Limits, MediaInfo, MediaStream,
-    StreamKind, SubtitleRequest, TranscoderInfo,
+    SUBTITLES_COMPLETE_HEADER, StreamKind, SubtitleRequest, TranscoderInfo,
 };
 use uuid::Uuid;
 
@@ -92,11 +92,34 @@ struct Fake {
     deleted: Arc<Mutex<Vec<String>>>,
     reprobe: Arc<Mutex<Option<db::Db>>>,
     subtitles: Arc<Mutex<Vec<SubtitleRequest>>>,
+    /// What goes wrong next, once each.
+    wrong: Arc<Mutex<Vec<Wrong>>>,
     /// Conversions whose wait [`Server::look`] hasn't skipped yet.
     waiting: Arc<Mutex<HashSet<String>>>,
 }
 
+/// What can go wrong with a conversion.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Wrong {
+    /// A read error cuts its film short.
+    FilmCut,
+    /// A read error cuts its subtitles short.
+    SubtitlesCut,
+    /// Its subtitles never come.
+    SubtitlesHang,
+    /// The transcoder is stopping as its subtitles are asked for.
+    SubtitlesBusy,
+    /// The transcoder can't make it.
+    Film,
+}
+
 impl Fake {
+    /// Whether one of `wrongs` is what goes wrong now: it doesn't again.
+    fn goes_wrong(&self, wrongs: &[Wrong]) -> Option<Wrong> {
+        let mut next = self.wrong.lock().unwrap();
+        next.last().is_some_and(|wrong| wrongs.contains(wrong)).then(|| next.pop()).flatten()
+    }
+
     /// A converted file.
     fn converted(&self) -> Vec<u8> {
         let mut file = (0..253).collect::<Vec<u8>>().repeat(self.size.div_ceil(253));
@@ -161,6 +184,12 @@ async fn status(State(fake): State<Fake>, Path(id): Path<String>) -> Response {
             .unwrap();
         tx.commit().await.unwrap();
     }
+    if let Some(wrong) = fake.goes_wrong(&[Wrong::FilmCut, Wrong::Film]) {
+        let unread = wrong == Wrong::FilmCut;
+        let error = Some("it went wrong".into());
+        return Json(ConversionStatus { id, state: ConversionState::Failed, error, unread, ..Default::default() })
+            .into_response();
+    }
     let mut status = done(&id, fake.size);
     status.learned.push(transcoder_api::LearnedVideo {
         index: 0,
@@ -181,7 +210,17 @@ async fn file(State(fake): State<Fake>) -> Response {
 
 async fn subtitles(State(fake): State<Fake>, Json(request): Json<SubtitleRequest>) -> Response {
     fake.subtitles.lock().unwrap().push(request.clone());
-    format!("WEBVTT\n\n00:00.000 --> 00:01.000\nTrack {}\n", request.stream_index.unwrap_or(-1)).into_response()
+    let whole = match fake.goes_wrong(&[Wrong::SubtitlesCut, Wrong::SubtitlesHang, Wrong::SubtitlesBusy]) {
+        Some(Wrong::SubtitlesHang) => std::future::pending().await,
+        Some(Wrong::SubtitlesBusy) => {
+            let error = json!({ "code": "busy", "message": "the transcoder is shutting down" });
+            return (StatusCode::SERVICE_UNAVAILABLE, Json(error)).into_response();
+        }
+        Some(_) => "0",
+        None => "1",
+    };
+    let text = format!("WEBVTT\n\n00:00.000 --> 00:01.000\nTrack {}\n", request.stream_index.unwrap_or(-1));
+    ([(SUBTITLES_COMPLETE_HEADER, whole)], text).into_response()
 }
 
 pub(crate) struct Server {
@@ -197,6 +236,7 @@ pub(crate) struct Server {
     pub(crate) clock: Arc<ManualClock>,
     playback: playback::Playback,
     pub(crate) downloads: playback::Downloads,
+    jobs: jobs::Jobs,
 }
 
 /// A disk with room for anything, whatever the real one has.
@@ -315,7 +355,7 @@ async fn server_converting(size: usize) -> Server {
         let jobs = jobs.clone();
         async move { jobs.run().await.unwrap() }
     });
-    let api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs, Arc::new(ByHeader))
+    let api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(ByHeader))
         .with_playback(playback.clone())
         .with_downloads(downloads.clone());
     // Downloads are off until allowed.
@@ -336,6 +376,7 @@ async fn server_converting(size: usize) -> Server {
         clock,
         playback,
         downloads,
+        jobs,
     }
 }
 
@@ -458,6 +499,29 @@ impl Server {
             self.look(&list).await;
         }
         panic!("never {state}: {}", self.list("sam").await);
+    }
+
+    /// Waits for `count` jobs to have failed once.
+    async fn tried(&self, count: usize) {
+        for _ in 0..2_000 {
+            let jobs = self.jobs.list(9).await.unwrap();
+            if jobs.iter().filter(|job| job.attempts == 1 && !job.running).count() == count {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("never {count} tried");
+    }
+
+    /// Waits for `conversions/` to hold just `files`.
+    async fn holds(&self, files: &[String]) {
+        for _ in 0..1_000 {
+            if files_in(&self.conversions) == files {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(files_in(&self.conversions), files);
     }
 
     fn state_of(&self, list: &Value, download: &str) -> String {
@@ -1974,21 +2038,29 @@ async fn copy_becomes_hevc(s: &Server) {
 /// An original of the film for Sam's phone, its file converting when the
 /// server stopped: `(file, download)`.
 async fn original_cut_short(s: &Server) -> (Uuid, Uuid) {
-    let (file, download) = (Uuid::from_u128(0xf1), Uuid::from_u128(0xd1));
+    download_left(s, 1, "original", "converting").await
+}
+
+/// Sam's `n`th download of the film for his phone, at `size`, in `state` when the
+/// server stopped, as is its file: `(file, download)`.
+async fn download_left(s: &Server, n: u8, size: &str, state: &str) -> (Uuid, Uuid) {
+    let (file, download) = (Uuid::from_u128(0xf0 + u128::from(n)), Uuid::from_u128(0xd0 + u128::from(n)));
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
         "INSERT INTO download_files (id, copy_id, size, audio, burned, state, created)
-         VALUES (?1, ?2, 'original', 1, -1, 'converting', 0)",
+         VALUES (?1, ?2, ?3, 1, -1, ?4, 0)",
     )
     .bind(file)
     .bind(s.copy)
+    .bind(size)
+    .bind(state)
     .execute(&mut *tx)
     .await
     .unwrap();
     sqlx::query(
         "INSERT INTO downloads (id, account_id, profile_id, device_id, work_id, copy_id, size, audio, burned,
              file_id, state, asked)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'original', 1, -1, ?7, 'converting', 0)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, -1, ?8, ?9, ?10)",
     )
     .bind(download)
     .bind(SAM.account)
@@ -1996,12 +2068,167 @@ async fn original_cut_short(s: &Server) -> (Uuid, Uuid) {
     .bind(SAMS_PHONE)
     .bind(s.work)
     .bind(s.copy)
+    .bind(size)
     .bind(file)
+    .bind(state)
+    .bind(n)
     .execute(&mut *tx)
     .await
     .unwrap();
     tx.commit().await.unwrap();
     (file, download)
+}
+
+/// The files made of `file`, whole, with its subtitles.
+fn made_of(file: Uuid) -> [String; 2] {
+    [format!("{}.3.vtt", file.simple()), format!("{}.mp4", file.simple())]
+}
+
+/// A download whose film, or whose subtitles, a read error cuts short is tried
+/// again, nothing of it kept, and its person's others go on meanwhile.
+#[tokio::test]
+async fn a_download_cut_short_by_a_read_error_is_tried_again_and_the_next_goes_on() {
+    for (wrong, conversions) in [(Wrong::FilmCut, 2), (Wrong::SubtitlesCut, 1)] {
+        let s = server().await;
+        s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+        s.fake.wrong.lock().unwrap().push(wrong);
+        let (cut_file, cut) = download_left(&s, 1, "720p", "queued").await;
+        let (next_file, next) = download_left(&s, 2, "540p", "queued").await;
+        s.downloads.resume().await.unwrap();
+        let list = s.until(&next.to_string(), "ready").await;
+        assert_eq!(s.state_of(&list, &cut.to_string()), "queued", "{wrong:?}");
+        s.holds(&made_of(next_file)).await;
+        // One whose subtitles can't be read isn't converted for nothing.
+        assert_eq!(s.fake.conversions.lock().unwrap().len(), conversions, "{wrong:?}");
+
+        s.clock.advance(Duration::from_secs(60));
+        s.jobs.wake();
+        s.until(&cut.to_string(), "ready").await;
+        let mut made = [made_of(cut_file), made_of(next_file)].concat();
+        made.sort();
+        s.holds(&made).await;
+    }
+}
+
+/// Where none of a person's can be read, two are in line at most, whatever they
+/// asked for: others' turns come as well.
+#[tokio::test]
+async fn two_downloads_of_a_person_that_cannot_be_read_are_in_line_at_most() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    *s.fake.wrong.lock().unwrap() = vec![Wrong::SubtitlesCut; 3];
+    for (n, size) in [(1, "720p"), (2, "540p"), (3, "360p")] {
+        download_left(&s, n, size, "queued").await;
+    }
+    s.downloads.resume().await.unwrap();
+    s.tried(2).await;
+    // The second's failure is written after it would have queued a third.
+    assert_eq!(s.jobs.list(9).await.unwrap().len(), 2);
+    s.fake.wrong.lock().unwrap().clear();
+    s.clock.advance(Duration::from_secs(60));
+    s.jobs.wake();
+    s.ready("sam").await;
+}
+
+/// Where someone else still waits for one that can't be read, the person whose
+/// turn it was has their next go on.
+#[tokio::test]
+async fn a_download_that_cannot_be_read_lets_the_next_of_whose_turn_it_was_go_on() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.add_kid().await;
+    s.fake.wrong.lock().unwrap().push(Wrong::SubtitlesCut);
+    let (cut_file, _) = download_left(&s, 1, "720p", "queued").await;
+    let (next_file, next) = download_left(&s, 2, "540p", "queued").await;
+    let mut tx = s.db.write().await.unwrap();
+    for (query, id) in [
+        ("UPDATE download_files SET turn_of = ?1 WHERE id = ?2", cut_file),
+        ("UPDATE downloads SET profile_id = ?1 WHERE id = ?2", next),
+    ] {
+        sqlx::query(query).bind(SAMS_KID.profile).bind(id).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    s.downloads.resume().await.unwrap();
+    s.holds(&made_of(next_file)).await;
+}
+
+/// One whose subtitles the transcoder was away for isn't made without them.
+#[tokio::test]
+async fn a_download_waits_for_its_subtitles_while_the_transcoder_is_away() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.fake.wrong.lock().unwrap().push(Wrong::SubtitlesBusy);
+    let (file, download) = download_left(&s, 1, "720p", "queued").await;
+    s.downloads.resume().await.unwrap();
+    s.tried(1).await;
+    assert!(s.fake.conversions.lock().unwrap().is_empty());
+    s.clock.advance(Duration::from_secs(60));
+    s.jobs.wake();
+    s.until(&download.to_string(), "ready").await;
+    s.holds(&made_of(file)).await;
+}
+
+/// One canceled while its subtitles are read out lets the next go on.
+#[tokio::test]
+async fn a_download_canceled_while_its_subtitles_are_read_makes_way() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.fake.wrong.lock().unwrap().push(Wrong::SubtitlesHang);
+    let first = s.ask_size("720p").await;
+    for _ in 0..2_000 {
+        if !s.fake.subtitles.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let next = s.ask_size("540p").await;
+    let canceled = s.send("sam", Method::DELETE, &format!("/api/v1/conversions/{first}"), None, None).await;
+    assert_eq!(canceled.status(), StatusCode::NO_CONTENT);
+    s.until(&next, "ready").await;
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 1);
+}
+
+/// One whose file can't be read to its end at the last try either is given up
+/// on, as any that can't be made for days is.
+#[tokio::test]
+async fn a_download_cut_short_at_every_try_fails_in_the_end() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    *s.fake.wrong.lock().unwrap() = vec![Wrong::SubtitlesCut; 2];
+    let download = s.ask_size("720p").await;
+    let mut failed = false;
+    for _ in 0..2_000 {
+        failed = s.jobs.list(1).await.unwrap().first().is_some_and(|job| job.attempts == 1 && !job.running);
+        if failed {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(failed);
+    // As if every try but the last had been.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE jobs SET attempts = ?1, again = 0").bind(jobs::ATTEMPTS - 1).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    s.clock.advance(Duration::from_secs(60));
+    s.jobs.wake();
+    let list = s.until(&download, "failed").await;
+    assert_eq!(list["downloads"][0]["error"], "gave_up");
+    assert_eq!(s.fake.subtitles.lock().unwrap().len(), 2);
+    assert!(s.fake.conversions.lock().unwrap().is_empty());
+    s.holds(&[]).await;
+}
+
+/// One the transcoder can't make, its file read, fails at once.
+#[tokio::test]
+async fn a_download_that_cannot_be_made_is_not_tried_again() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.fake.wrong.lock().unwrap().push(Wrong::Film);
+    let download = s.ask_size("720p").await;
+    let list = s.until(&download, "failed").await;
+    assert_eq!(list["downloads"][0]["error"], "conversion");
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 1);
+    s.holds(&[]).await;
 }
 
 #[tokio::test]

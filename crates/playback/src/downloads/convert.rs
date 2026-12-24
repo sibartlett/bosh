@@ -13,6 +13,7 @@
 //! transcoder can't go on with a file from partway, so one that gave way
 //! starts again from the start when its turn comes back.
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use catalog::Access;
@@ -29,7 +30,7 @@ use uuid::Uuid;
 use super::clear::{Room, estimate};
 use super::{DOWNLOADS, Downloads, SUBTITLES_AT_MOST, Size, State, TRANSCODER_SLOT, why};
 use crate::sidecars;
-use crate::transcoder::{Transcoder, TranscoderError, Unlocated};
+use crate::transcoder::{Transcoder, TranscoderError, Unlocated, WHOLE_SUBTITLES_TIMEOUT};
 
 /// How often a conversion is asked how far it has come.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
@@ -37,6 +38,8 @@ const LOOK_EVERY: Duration = Duration::from_secs(2);
 /// two writes of its progress: about every 6 seconds, as the queue is
 /// shown, rather than at every look.
 const QUEUE_EVERY: u32 = 3;
+/// How often a download whose subtitles are read out looks whether to stop.
+const STOP_LOOK_EVERY: Duration = Duration::from_secs(1);
 /// How long a conversion that gave way waits before it's tried again.
 const GIVE_WAY: Duration = Duration::from_secs(60);
 /// A share of progress worth telling.
@@ -141,7 +144,7 @@ impl Downloads {
                 self.failed(file, why, None).await.map_err(retry)?;
                 return Ok(Done::Finished);
             }
-            Err(Unmade::Later(why)) => return Err(JobError::retry(why)),
+            Err(Unmade::Later(why)) => return Err(self.unread(file, why).await),
         };
         // Below the data folder's disk-space warning, kept files go, oldest
         // kept first, then new conversions wait (ops.md#disk-space); past the
@@ -187,6 +190,12 @@ impl Downloads {
         if !self.room_for(estimated, Room::Low).await.map_err(retry)?.0 {
             return Ok(self.waits(job, file, "disk_space"));
         }
+        // Before the conversion, which takes far longer: one of a file that
+        // can't be read to its end would be for nothing.
+        let subtitles = match self.read_out_subtitles(job, &transcoder, file, &input, &media).await? {
+            Ok(subtitles) => subtitles,
+            Err(stopped) => return Ok(stopped),
+        };
         let request = request(&row, &input, &media);
         let status = match transcoder.create_conversion(&request).await {
             Ok(status) => status,
@@ -194,6 +203,7 @@ impl Downloads {
                 self.failed(file, why::CONVERSION, Some(&err.to_string())).await.map_err(retry)?;
                 return Ok(Done::Finished);
             }
+            Err(err) if err.is_unread() => return Err(self.unread(file, err).await),
             Err(err) => return Err(JobError::retry(err.to_string())),
         };
         let id = status.id;
@@ -223,7 +233,7 @@ impl Downloads {
                 return Err(JobError::retry(format!("the converted file can't be taken: {err}")));
             }
         };
-        let subtitles = self.read_out_subtitles(&transcoder, file, &input, &media).await;
+        let subtitles = subtitles.keep().await;
         self.ready(file, bytes, &chunks, &subtitles).await.map_err(retry)?;
         job.item_done(file);
         tracing::info!(%file, bytes, "a converted download was made");
@@ -312,6 +322,9 @@ impl Downloads {
                 }
                 ConversionState::Failed => {
                     let message = status.error.unwrap_or_default();
+                    if status.unread {
+                        return Err(self.unread(file, message).await);
+                    }
                     self.failed(file, why::CONVERSION, Some(&message)).await.map_err(retry)?;
                     return Ok(Some(Done::Finished));
                 }
@@ -521,7 +534,7 @@ impl Downloads {
     async fn take(&self, transcoder: &Transcoder, id: &str, file: Uuid) -> std::io::Result<(u64, Vec<String>)> {
         tokio::fs::create_dir_all(&self.inner.folder).await?;
         let path = self.file_path(file);
-        let part = path.with_extension("mp4.part");
+        let part = part(&path);
         let result = async {
             let mut response = transcoder.conversion_file(id).await.map_err(std::io::Error::other)?;
             let mut out = tokio::fs::File::create(&part).await?;
@@ -549,37 +562,61 @@ impl Downloads {
         result
     }
 
-    /// Reads the copy's text subtitles out beside the file as WebVTT, each
-    /// as streaming makes them: the tracks made. One that can't be is left
-    /// out.
+    /// Reads the copy's text subtitles out as WebVTT, each as streaming makes
+    /// them, for the file about to be made; or how it stopped, as a conversion
+    /// does ([`Downloads::follow`]). One that can't be made is left out; a file
+    /// that can't be read to its end now, or a transcoder that is away, is an
+    /// error.
     async fn read_out_subtitles(
         &self,
+        job: &JobCx,
         transcoder: &Transcoder,
         file: Uuid,
         input: &str,
         media: &MediaInfo,
-    ) -> Vec<i64> {
+    ) -> Result<Result<ReadOut, Done>, JobError> {
         let tracks = media.streams.iter().filter(|s| s.kind == StreamKind::Subtitle && crate::subtitles::is_text(s));
-        let mut made = Vec::new();
+        let mut read = ReadOut::default();
         for track in tracks.take(SUBTITLES_AT_MOST) {
             let request = SubtitleRequest {
                 path: input.to_owned(),
                 stream_index: Some(track.index),
                 ..SubtitleRequest::default()
             };
-            let text = match transcoder.whole_subtitles(&request).await {
+            // The transcoder goes on reading for whoever asks next.
+            let clock = self.inner.playback.context().clock();
+            let asked = clock.elapsed();
+            let answer = transcoder.whole_subtitles(&request);
+            tokio::pin!(answer);
+            let answer = loop {
+                tokio::select! {
+                    answer = &mut answer => break answer,
+                    () = tokio::time::sleep(STOP_LOOK_EVERY) => {}
+                }
+                if self.let_go_unneeded(file).await? {
+                    return Ok(Err(Done::Finished));
+                }
+                if job.should_stop() || self.streams_need_it() {
+                    return Ok(Err(Done::GaveWay(GIVE_WAY)));
+                }
+            };
+            let text = match answer {
                 Ok(text) => text,
+                Err(err) if err.is_unread() => return Err(self.unread(file, err).await),
+                // Not one that took too long, which would again.
+                Err(err) if err.is_away() && clock.elapsed().saturating_sub(asked) < WHOLE_SUBTITLES_TIMEOUT => {
+                    return Err(JobError::retry(err.to_string()));
+                }
                 Err(err) => {
                     tracing::warn!(%file, track = track.index, "a converted download's subtitles can't be read out: {err}");
                     continue;
                 }
             };
-            match tokio::fs::write(self.subtitle_path(file, track.index), &text).await {
-                Ok(()) => made.push(track.index),
-                Err(err) => tracing::warn!(%file, "a converted download's subtitles can't be written: {err}"),
+            if let Err(err) = read.add(track.index, self.subtitle_path(file, track.index), &text).await {
+                tracing::warn!(%file, "a converted download's subtitles can't be written: {err}");
             }
         }
-        made
+        Ok(Ok(read))
     }
 
     /// The file is converting, this far: so are its downloads waiting on it.
@@ -629,6 +666,24 @@ impl Downloads {
         tx.commit().await?;
         self.tell(moved);
         Ok(())
+    }
+
+    /// The copy's file can't be read now, or not to its end, `why`: queued, and
+    /// tried again as often as any that fails. Its person's next download goes on
+    /// meanwhile (queue_next): a bad spot on a disk may be there for good.
+    async fn unread(&self, file: Uuid, why: impl std::fmt::Display) -> JobError {
+        let marked = async {
+            let mut tx = self.db().write().await?;
+            sqlx::query!("UPDATE download_files SET error = ?2 WHERE id = ?1", file, super::UNREAD)
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+            self.queued_again(file).await
+        };
+        if let Err(err) = marked.await {
+            tracing::warn!(%file, "a converted download that can't be read can't be queued again: {err}");
+        }
+        JobError::retry(format!("the copy's file can't be read: {why}"))
     }
 
     /// Records what the copy's file is as its conversion starts, so a
@@ -698,14 +753,15 @@ impl Downloads {
     }
 
     /// Queues the next turn of each person with a download of `file`, and
-    /// of the one whose turn it was.
+    /// of the one whose turn it was, or is while it can't be read.
     async fn after(&self, file: Uuid) -> Result<(), db::DbError> {
         let mut profiles: Vec<Uuid> =
             sqlx::query_scalar!(r#"SELECT DISTINCT profile_id AS "id!: Uuid" FROM downloads WHERE file_id = ?1"#, file)
                 .fetch_all(self.db().read())
                 .await?;
         let turn: Option<Uuid> = sqlx::query_scalar!(
-            r#"SELECT turn_of AS "turn?: Uuid" FROM download_files WHERE id = ?1 AND state IN ('ready', 'failed')"#,
+            r#"SELECT turn_of AS "turn?: Uuid" FROM download_files
+               WHERE id = ?1 AND (state IN ('ready', 'failed') OR error IS NOT NULL)"#,
             file
         )
         .fetch_optional(self.db().read())
@@ -764,6 +820,59 @@ async fn move_downloads(
     .fetch_all(&mut **tx)
     .await?;
     Ok(moved.into_iter().map(|r| (r.profile, r.id)).collect())
+}
+
+/// The text subtitles read out for a file being made, by track, each beside its
+/// place in `conversions/` until the file is there. Removed otherwise.
+#[derive(Default)]
+struct ReadOut(Vec<(i64, PathBuf)>);
+
+impl ReadOut {
+    async fn add(&mut self, track: i64, path: PathBuf, text: &[u8]) -> std::io::Result<()> {
+        let part = part(&path);
+        if let Some(folder) = part.parent() {
+            tokio::fs::create_dir_all(folder).await?;
+        }
+        let written = tokio::fs::write(&part, text).await;
+        match written {
+            Ok(()) => self.0.push((track, path)),
+            Err(_) => drop(tokio::fs::remove_file(&part).await),
+        }
+        written
+    }
+
+    /// Puts each in its place: the tracks there.
+    async fn keep(mut self) -> Vec<i64> {
+        let mut kept = Vec::new();
+        for (track, path) in std::mem::take(&mut self.0) {
+            match tokio::fs::rename(part(&path), &path).await {
+                Ok(()) => kept.push(track),
+                Err(err) => {
+                    tracing::warn!("a converted download's subtitles can't be kept: {err}");
+                    let _ = tokio::fs::remove_file(part(&path)).await;
+                }
+            }
+        }
+        kept
+    }
+}
+
+impl Drop for ReadOut {
+    fn drop(&mut self) {
+        let left = std::mem::take(&mut self.0);
+        if let (false, Ok(runtime)) = (left.is_empty(), tokio::runtime::Handle::try_current()) {
+            runtime.spawn_blocking(move || {
+                for (_, path) in left {
+                    let _ = std::fs::remove_file(part(&path));
+                }
+            });
+        }
+    }
+}
+
+/// Where a file for `path` is until all of it is there.
+fn part(path: &Path) -> PathBuf {
+    path.with_added_extension("part")
 }
 
 /// Why a file can't be made now.

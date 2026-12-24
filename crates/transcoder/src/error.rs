@@ -6,6 +6,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use transcoder_api::ErrorBody;
 
+use crate::probe::Unread;
+
 #[derive(Debug)]
 pub enum ApiError {
     BadRequest(String),
@@ -43,6 +45,7 @@ impl ApiError {
             ApiError::Busy(_) => "busy",
             ApiError::Timeout(_) => "timeout",
             ApiError::Failed(_) => "ffmpeg_failed",
+            ApiError::Internal(err) if err.is::<Unread>() => "unread",
             ApiError::Internal(_) => "internal",
         }
     }
@@ -60,6 +63,7 @@ impl ApiError {
             Self::Busy(m) => Self::Busy(m.clone()),
             Self::Timeout(m) => Self::Timeout(m.clone()),
             Self::Failed(m) => Self::Failed(m.clone()),
+            Self::Internal(err) if err.is::<Unread>() => Self::Internal(Unread::again(err).into()),
             Self::Internal(err) => Self::Internal(anyhow::anyhow!("{err:#}")),
         }
     }
@@ -128,6 +132,11 @@ mod tests {
             (ApiError::Timeout("slow".into()), 504, "timeout"),
             (ApiError::Failed("unreadable".into()), 500, "ffmpeg_failed"),
             (ApiError::Internal(anyhow::anyhow!("boom")), 500, "internal"),
+            (
+                ApiError::Internal(anyhow::Error::from(Unread::no_answer("film.mkv".as_ref())).context("probe failed")),
+                500,
+                "unread",
+            ),
         ] {
             // Each request that waited on the work gets the same answer.
             let again = answer(err.again()).await;
