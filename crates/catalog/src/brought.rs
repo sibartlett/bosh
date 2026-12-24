@@ -37,8 +37,9 @@ pub struct Brought {
     pub rating: Option<i64>,
 }
 
-/// What [`Catalog::bring`] brought: each counts the works whose data came
-/// from Plex (found here already so counts too, as it stays).
+/// What [`Catalog::bring`] brought: each counts the titles whose data came
+/// from Plex (found here already so counts too, as it stays). Two of Plex's
+/// that are one work here count as two.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BroughtCounts {
     pub watched: u64,

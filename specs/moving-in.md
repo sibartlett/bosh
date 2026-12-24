@@ -339,8 +339,8 @@ each Plex title among the server's works:
   person already has there stays, as when [moving in
   again](#moving-in-again): one they've watched keeps its times watched and
   when it was last, and a rating isn't replaced. Where Plex has the
-  duplicate too and both are brought together, what it knows of that one
-  comes first. The plays of both are in History.
+  duplicate too, what it knows of that one comes first if it's been found by
+  then. The plays of both are in History.
 - Plex refusing one person's data marks theirs incomplete in the report;
   the move goes on.
 

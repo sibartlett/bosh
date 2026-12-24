@@ -34678,7 +34678,7 @@
               "string",
               "null"
             ],
-            "description": "Why it couldn't be made, as the catalog's reason, or\n`plex_unreadable` when Plex wouldn't give what it holds."
+            "description": "Why it couldn't be made, as the catalog's reason, or\n`plex_unreadable` when Plex wouldn't give what it holds. On one that\nwas, `catalog.collections.tooManyWorks` when it had no room for all."
           },
           "rows": {
             "type": "array",
@@ -34697,7 +34697,7 @@
           "works": {
             "type": "integer",
             "format": "int64",
-            "description": "Titles it holds that were found here, and those that weren't.",
+            "description": "Titles it holds that were found here, and those that weren't. Those\nfound that it had no room for are in neither.",
             "minimum": 0
           }
         }
