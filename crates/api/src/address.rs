@@ -74,6 +74,9 @@ pub(crate) enum BrowserAt {
     Tailscale,
     /// Away: the check from home can't run from here.
     Away,
+    /// Behind a trusted proxy that gave no address for it, at home or away:
+    /// the check runs, and says so.
+    Hidden,
 }
 
 /// This browser, as the server sees the request.
@@ -143,8 +146,9 @@ pub(crate) struct AddressView {
     /// through, the one Reverse proxies suggests: the checks can't tell
     /// where they are until it's trusted.
     untrusted: Option<SuggestedProxy>,
-    /// The proxy Bosh doesn't trust that the last check from home came
-    /// through, when that's what it found.
+    /// The proxy that hid the browser from the last check from home, when
+    /// that's what it found: one Bosh doesn't trust, or for `proxy_silent`
+    /// a trusted one that gave no address.
     home_proxy: Option<SuggestedProxy>,
     /// This browser, as the server sees it.
     browser: BrowserView,
@@ -176,8 +180,7 @@ async fn view(state: &AppState, away: &Away, owner: bool, client: &Client) -> Re
     };
     let browser = browser(state, client);
     let set_by = away.configured().then_some(SetBy::Environment);
-    let home_proxy = found.home.as_ref().filter(|home| home.outcome == away::HomeOutcome::Proxy);
-    let home_proxy = home_proxy.and_then(|home| home.proxy.as_deref()?.parse().ok());
+    let home_proxy = found.home.as_ref().and_then(away::HomeReport::hidden_by);
     Json(AddressView {
         daily: found.daily,
         way: found.address.way,
@@ -211,6 +214,8 @@ fn browser(state: &AppState, client: &Client) -> BrowserView {
     // A nearby proxy must still be able to run the diagnostic that offers to trust it.
     let at = if client.path_home == Some(true) {
         BrowserAt::Home
+    } else if client.gave_none().is_some() {
+        return BrowserView { at: BrowserAt::Hidden, address: None, place: None };
     } else if addresses::tailscale(ip) {
         BrowserAt::Tailscale
     } else if places::network::at_home(ip, &home) {
@@ -572,7 +577,7 @@ pub(crate) async fn start_home_check(State(state): State<AppState>, headers: Hea
         return ApiError::new(ErrorCode::Conflict, "address.notAtHome").into_response();
     }
     let Some(name) = away.address().name else { return away_error(AwayError::NotSet) };
-    match away.start_home() {
+    match away.start_home(client.gave_none()) {
         Ok(nonce) => {
             let url = format!("https://{name}/.well-known/away-check?nonce={nonce}");
             Json(HomeCheckStarted { nonce, url }).into_response()
@@ -640,7 +645,7 @@ pub(crate) fn arrival(state: &AppState, client: &Client) -> Arrival {
         _ => ArrivalNetwork::Private,
     };
     let learnable = client.address.is_some_and(|ip| ip != proxies::UNKNOWN_CLIENT) && !forwarded_unnamed;
-    Arrival { client: client.address, via: client.via, untrusted, network, learnable }
+    Arrival { client: client.address, via: client.via, untrusted, silent: client.gave_none(), network, learnable }
 }
 
 /// The host a request asked for: a named proxy's word for it, else its own.

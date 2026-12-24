@@ -47,6 +47,7 @@
     ["home-running", "From home: checking"],
     ["home-long", "From home: the long way, through the internet"],
     ["home-proxy", "From home: through a proxy Bosh doesn’t trust"],
+    ["home-silent", "From home: a trusted proxy didn’t say where this browser is"],
     ["home-unreach", "From home: the name doesn’t work at home"],
     ["home-away", "From home: this browser is away"],
     ["funnel-long", "Funnel: a TV at home through Funnel’s relay"],
@@ -108,6 +109,7 @@
     "away-proxy-file": { seen: "127.0.0.1", as: "file" },
     "away-proxy-silent": { seen: "127.0.0.1", list: [["127.0.0.1", "just now"]], direct: true },
     "home-proxy": { seen: "127.0.0.1" },
+    "home-silent": { seen: "127.0.0.1", list: [["127.0.0.1", "just now"]], direct: true },
     "environment-proxy": { seen: "127.0.0.1", as: "env" },
     "lan-proxy": { seen: "127.0.0.1" },
   };
@@ -410,9 +412,10 @@
   }
 
   // The phone came through a proxy on the list that gave no address for it: nothing to trust, so no notice.
+  const silentFix = `<p class="ad-status">Set it to send ${mono("X-Forwarded-For")}, then check again.</p>`;
   const silentBody = () =>
     `${steps([["warn", "Your proxy didn’t say where the phone is", `Through ${mono(AD.proxy)} (${window.boshProxies.place(AD.proxy)})`]], "What Bosh found")}
-      <p class="ad-status">Set it to send ${mono("X-Forwarded-For")}, then check again.</p>
+      ${silentFix}
       <p class="ad-when">A phone tried ${WHEN.replace("Today", "today")}.</p>
       <div class="row-actions"><button type="button" class="btn secondary" data-ad-away>Check again</button></div>`;
 
@@ -542,6 +545,14 @@
           `Through ${mono(window.boshProxies.yours())} (${window.boshProxies.place(window.boshProxies.yours())}), which says it’s passing on ${mono("192.168.1.20")}`,
         ],
       ];
+    if (r === "silent")
+      return [
+        [
+          "warn",
+          "Your proxy didn’t say where this browser is",
+          `Through ${mono(PROXY[scene].seen)} (${window.boshProxies.place(PROXY[scene].seen)})`,
+        ],
+      ];
     if (r === "unreach") return [["bad", `This browser couldn’t open ${n}`, "At home, the name leads nowhere"]];
     return [];
   }
@@ -554,6 +565,7 @@
 
   function homeFix(r) {
     const n = mono(AD.name);
+    if (r === "silent") return silentFix;
     if (r === "long" && AD.way === "funnel")
       return `<div class="ad-fix"><h4>What to do</h4><ul>
         <li>Install Tailscale on the TV where it can run (Apple TV, Android TV and Fire TV can).</li>
@@ -592,7 +604,7 @@
     return `${report}
       ${homeFix(r)}
       <p class="ad-when">${ok ? "Last checked" : "Checked"} ${WHEN.replace("Today", "today")}.</p>
-      <div class="row-actions"><button type="button" class="btn ${ok ? "secondary" : "primary"}" data-ad-home>Check again</button></div>`;
+      <div class="row-actions"><button type="button" class="btn ${ok || r === "silent" ? "secondary" : "primary"}" data-ad-home>Check again</button></div>`;
   }
 
   function homePill() {
@@ -601,6 +613,7 @@
       {
         none: "",
         running: `<span class="pill">${svg("busy", "spin")}Checking</span>`,
+        silent: '<span class="pill late">Not checked</span>',
         pass: overTailscale() ? '<span class="pill late">Over Tailscale</span>' : '<span class="pill ok">Passed</span>',
       }[homeNow()] ?? '<span class="pill bad">Failed</span>'
     );
@@ -754,7 +767,7 @@
         ? "pending"
         : "failed";
   const homeIs = () =>
-    homeNow() === "pass" ? "passed" : ["none", "running"].includes(homeNow()) ? "pending" : "failed";
+    homeNow() === "pass" ? "passed" : ["none", "running", "silent"].includes(homeNow()) ? "pending" : "failed";
   function summary() {
     const both = [awayIs(), homeIs()],
       bad = both.includes("failed");

@@ -60,6 +60,7 @@ export function homeStanding(view: AddressView): Standing {
   if (!outcome) return "pending";
   // Devices at home that came the long way this week fail it, though this browser came directly.
   if (view.home?.long_way?.length) return "failed";
+  if (outcome === "proxy_silent") return "pending";
   return outcome === "passed" || outcome === "tailscale" ? "passed" : "failed";
 }
 

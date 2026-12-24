@@ -538,6 +538,11 @@ the home's, came the long way.
   (sharing a Tailscale container's network among them), where it can't
   see the home's networks to tell one.
   This check grants no sign-in rights.
+  Through a named proxy that gives no address for the browser, it can't
+  tell either: the check says so, neither passed nor failed, and the result
+  ends as [the phone's](#through-a-trusted-proxy-that-sends-no-address)
+  does. Settings opened through that proxy may still run it, though the
+  browser may be away, so no address is learned from it as the home's.
   A browser away from home is told to run it from
   home; one that can't open the name at home fails with the same fixes as
   the long way.

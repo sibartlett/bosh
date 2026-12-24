@@ -1264,6 +1264,7 @@
       "passedSaid": "The check from home passed. Devices at home reach Bosh directly.",
       "tailscaleSaid": "The check from home is done. Bosh couldn’t confirm a direct connection over Tailscale at home, so this browser counts as away.",
       "failedSaid": "The check from home failed.",
+      "silentSaid": "Your proxy didn’t say where this browser is.",
       "step": {
         "direct": "This browser reached Bosh directly",
         "directFrom": "From <mono>{{from}}</mono>, at home",
@@ -1274,6 +1275,7 @@
         "longWayMore": "It reached Bosh from <mono>{{from}}</mono>, your home’s own address: out to the internet and back",
         "proxy": "This browser came through a proxy Bosh doesn’t trust",
         "proxyMore": "Through <mono>{{proxy}}</mono>, which says it’s passing on <mono>{{from}}</mono>",
+        "silent": "Your proxy didn’t say where this browser is",
         "unreachable": "This browser couldn’t open <mono>{{name}}</mono>",
         "unreachableMore": "At home, the name leads nowhere",
         "otherNetwork": "This browser reached Bosh from another network",

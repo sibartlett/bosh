@@ -762,9 +762,7 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
           busy={codeAgain.isPending}
           onCheck={() => codeAgain.mutate()}
         >
-          <p className="text-base text-ink-soft">
-            <T k="address.away.silentDo" />
-          </p>
+          <SilentDo />
         </Hidden>
       ) : report && !cantTell(report.outcome) ? (
         <AwayReport view={view} report={report} starting={start.isPending} onStart={(force) => start.mutate(force)} />
@@ -786,6 +784,13 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
     </Section>
   );
 }
+
+/** What to do about a trusted proxy that gave no address. */
+const SilentDo = () => (
+  <p className="text-base text-ink-soft">
+    <T k="address.away.silentDo" />
+  </p>
+);
 
 /**
  * Bosh can't tell a phone at home from one away: every one comes through a
@@ -1200,7 +1205,9 @@ function HomeSection({ view, changed, again }: { view: AddressView; changed: boo
           ? t("address.home.failedSaid")
           : answer.home?.outcome === "tailscale"
             ? t("address.home.tailscaleSaid")
-            : t("address.home.passedSaid"),
+            : answer.home?.outcome === "proxy_silent"
+              ? t("address.home.silentSaid")
+              : t("address.home.passedSaid"),
       );
     },
   });
@@ -1233,6 +1240,8 @@ function HomeSection({ view, changed, again }: { view: AddressView; changed: boo
     </Badge>
   ) : !report ? null : standing === "failed" ? (
     <Badge tone="bad">{t("address.pill.failed")}</Badge>
+  ) : report.outcome === "proxy_silent" ? (
+    <Badge tone="caution">{t("address.pill.notChecked")}</Badge>
   ) : report.outcome === "tailscale" ? (
     <Badge tone="caution">{t("address.pill.tailscale")}</Badge>
   ) : (
@@ -1370,6 +1379,21 @@ function HomeReport(props: {
         detail: <T k={`${p}proxyMore`} values={{ proxy: report.proxy ?? "", from }} />,
       };
       break;
+    case "proxy_silent":
+      first = {
+        state: "warn",
+        title: t(`${p}silent`),
+        detail: view.home_proxy && (
+          <T
+            k="address.away.proxyThrough"
+            values={{
+              address: view.home_proxy.address,
+              place: t(`network.proxies.placeIn.${view.home_proxy.place}`),
+            }}
+          />
+        ),
+      };
+      break;
     case "unreachable":
       first = { state: "bad", title: <T k={`${p}unreachable`} values={{ name }} />, detail: t(`${p}unreachableMore`) };
       break;
@@ -1381,8 +1405,11 @@ function HomeReport(props: {
       };
       break;
   }
-  const steps = report.outcome === "unreachable" || report.outcome === "proxy" ? [first] : [first, devices];
   const failed = homeStanding(view) === "failed";
+  // It says nothing of this browser, though others may have come the long way.
+  const silent = report.outcome === "proxy_silent";
+  const steps =
+    report.outcome === "unreachable" || report.outcome === "proxy" || (silent && !failed) ? [first] : [first, devices];
   const dns = server ? (
     <T key="d" k="address.home.fix.dns" values={{ name, server }} />
   ) : (
@@ -1416,7 +1443,7 @@ function HomeReport(props: {
       />
     );
   }
-  const passed = !failed;
+  const passed = !failed && !silent;
   return (
     <>
       {passed ? (
@@ -1434,9 +1461,10 @@ function HomeReport(props: {
       ) : (
         <Steps steps={steps} label={t("address.home.title")} />
       )}
+      {silent && <SilentDo />}
       {fixes}
       <p className="text-sm text-muted">
-        {failed ? t("address.checked", { when: at(report.at) }) : t("address.lastChecked", { when: at(report.at) })}
+        {!passed ? t("address.checked", { when: at(report.at) }) : t("address.lastChecked", { when: at(report.at) })}
       </p>
       <div>
         <Button kind={failed ? "primary" : "secondary"} onClick={props.onRun}>

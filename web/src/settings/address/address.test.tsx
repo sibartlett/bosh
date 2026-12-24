@@ -312,6 +312,35 @@ test("a trusted proxy that gave no address is said, with what to set, and nothin
   expect(sent.some((s) => s.route === "POST /api/v1/network/address/away-check/again")).toBe(true);
 });
 
+test("a browser its trusted proxy says nothing of is a caution too, and may check", async () => {
+  let view: object = { ...proxy, browser: { at: "hidden", address: null, place: null } };
+  signedIn(() => ({ status: 200, body: view }), {
+    "POST /api/v1/network/address/home-check": () => ({
+      status: 200,
+      body: { nonce: "n1", url: "https://bosh.example.com/.well-known/away-check?nonce=n1" },
+    }),
+    "GET /.well-known/away-check": () => ({ status: 200, body: {} }),
+    "POST /api/v1/network/address/home-check/n1": () => {
+      view = {
+        ...view,
+        home: { outcome: "proxy_silent", at: NOW, name: proxy.name, proxy: nearby.address, long_way: [] },
+        home_proxy: nearby,
+      };
+      return { status: 200, body: view };
+    },
+  });
+  start("/settings/network/address");
+  const home = await homeSection();
+  expect(home.queryByText(/away from home/)).toBeNull();
+  await userEvent.click(home.getByRole("button", { name: "Check from this browser" }));
+  expect(await home.findByText("Your proxy didn’t say where this browser is")).toBeTruthy();
+  expect(home.getByText("X-Forwarded-For")).toBeTruthy();
+  expect(home.getByText("Not checked")).toBeTruthy();
+  expect(home.queryByText("Failed")).toBeNull();
+  expect(home.queryByRole("button", { name: /^Trust / })).toBeNull();
+  expect(await screen.findByText("Your proxy didn’t say where this browser is.")).toBeTruthy();
+});
+
 test("a pass from before Bosh could tell is in doubt, and one that stands isn't asked over", async () => {
   const passed = { outcome: "passed", by: "phone", at: NOW, name: proxy.name, mbps: 41, in_doubt: true };
   signedIn(() => ({ status: 200, body: { ...proxy, untrusted: nearby, away: passed } }));

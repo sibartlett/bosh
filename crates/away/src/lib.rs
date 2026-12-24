@@ -302,6 +302,8 @@ pub struct Arrival {
     pub via: Option<IpAddr>,
     /// A nearby peer that isn't named but sent forwarded headers.
     pub untrusted: Option<IpAddr>,
+    /// The named proxy it came through, when it gave no address for it.
+    pub silent: Option<IpAddr>,
     pub network: ArrivalNetwork,
     /// Whether `client` is the home's own address if it came the long way:
     /// false when a named proxy gave no address, or a peer Bosh doesn't
@@ -371,6 +373,8 @@ struct HomeCheck {
     nonce: String,
     name: String,
     started: i64,
+    /// The trusted proxy that gave no address for the browser that started it.
+    hidden_by: Option<IpAddr>,
     arrival: Option<Arrival>,
 }
 
@@ -660,9 +664,12 @@ impl Away {
                 }
                 _ => false,
             });
-            kept.home.take_if(|home| {
-                home.outcome == HomeOutcome::Proxy
-                    && home.proxy.as_deref().and_then(|p| p.parse().ok()).is_some_and(&trusted)
+            kept.home.take_if(|home| match home.outcome {
+                HomeOutcome::Proxy => home.hidden_by().is_some_and(&trusted),
+                HomeOutcome::ProxySilent => {
+                    !home.hidden_by().is_some_and(&trusted) || !(0..HIDDEN_FOR_MS).contains(&(now - home.at))
+                }
+                _ => false,
             });
         };
         let before = self.kept();
@@ -826,7 +833,9 @@ impl Away {
 
     /// Starts a check from home: the nonce the browser fetches the signed
     /// answer at Bosh's address with.
-    pub fn start_home(&self) -> Result<String, AwayError> {
+    /// `hidden_by` is the trusted proxy that gave no address for the browser
+    /// asking, which may then be away.
+    pub fn start_home(&self, hidden_by: Option<IpAddr>) -> Result<String, AwayError> {
         let Some(name) = self.address().name else { return Err(AwayError::NotSet) };
         let nonce = self.random_id();
         let now = self.now();
@@ -836,7 +845,7 @@ impl Away {
         if homes.len() >= 8 {
             homes.remove(0);
         }
-        homes.push(HomeCheck { nonce: nonce.clone(), name, started: now, arrival: None });
+        homes.push(HomeCheck { nonce: nonce.clone(), name, started: now, hidden_by, arrival: None });
         Ok(nonce)
     }
 
@@ -868,6 +877,9 @@ impl Away {
         let outcome = match arrival {
             None => HomeOutcome::Unreachable,
             Some(a) if a.untrusted.is_some() => HomeOutcome::Proxy,
+            Some(a) if a.silent.is_some() => HomeOutcome::ProxySilent,
+            // From the internet, by a browser that may not be at home: no sign of the long way.
+            Some(a) if a.network == ArrivalNetwork::Public && home.hidden_by.is_some() => HomeOutcome::ProxySilent,
             Some(a) => match a.network {
                 ArrivalNetwork::Home => HomeOutcome::Passed,
                 ArrivalNetwork::Tailscale => HomeOutcome::Tailscale,
@@ -875,6 +887,7 @@ impl Away {
                 ArrivalNetwork::Private => HomeOutcome::OtherNetwork,
             },
         };
+        let hidden = outcome == HomeOutcome::ProxySilent;
         let learned = arrival.filter(|a| outcome == HomeOutcome::LongWay && a.learnable).and_then(|a| a.client);
         if outcome == HomeOutcome::Passed {
             // Fixed: those noted before came the long way before the fix.
@@ -885,9 +898,11 @@ impl Away {
             outcome,
             at: self.now(),
             name: home.name,
-            from: arrival.and_then(|a| a.client).map(|ip| ip.to_string()),
+            from: arrival.filter(|_| !hidden).and_then(|a| a.client).map(|ip| ip.to_string()),
             via: arrival.and_then(|a| a.via).map(|ip| ip.to_string()),
-            proxy: arrival.and_then(|a| a.untrusted).map(|ip| ip.to_string()),
+            proxy: arrival
+                .and_then(|a| a.untrusted.or(a.silent).or(home.hidden_by.filter(|_| hidden)))
+                .map(|ip| ip.to_string()),
             long_way: self.long_way(),
         };
         let kept = report.clone();

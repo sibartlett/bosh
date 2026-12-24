@@ -30844,7 +30844,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SuggestedProxy",
-                "description": "The proxy Bosh doesn't trust that the last check from home came\nthrough, when that's what it found."
+                "description": "The proxy that hid the browser from the last check from home, when\nthat's what it found: one Bosh doesn't trust, or for `proxy_silent`\na trusted one that gave no address."
               },
               {
                 "type": "null"
@@ -33177,7 +33177,8 @@
         "enum": [
           "home",
           "tailscale",
-          "away"
+          "away",
+          "hidden"
         ]
       },
       "BrowserView": {
@@ -38580,6 +38581,7 @@
           "tailscale",
           "long_way",
           "proxy",
+          "proxy_silent",
           "unreachable",
           "other_network"
         ]
@@ -38624,7 +38626,7 @@
               "string",
               "null"
             ],
-            "description": "The proxy Bosh doesn't trust that it came through."
+            "description": "The proxy that hid it: one Bosh doesn't trust, or a trusted one that\ngave no address."
           },
           "via": {
             "type": [

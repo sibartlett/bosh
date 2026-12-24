@@ -5836,7 +5836,7 @@ home. Designed in SEC5. `address.js` and `address.css`, with
 `choose-proxy`, `choose-tailscale`, `saved`, `pass`, `away-waiting`,
 `away-running`, `away-noshow`, `away-dns`, `away-elsewhere`,
 `away-unreach`, `away-cert`, `away-other`, `away-slow`, `away-home`,
-`away-wifi`, `home-running`, `home-long`, `home-proxy`, `home-unreach`,
+`away-wifi`, `home-running`, `home-long`, `home-proxy`, `home-silent`, `home-unreach`,
 `home-away`, `funnel-long`, `lan`, `lan-proxy`, `admin`, `environment`,
 `environment-proxy`; and for [a proxy Bosh doesn't trust](#checking-through-a-proxy-bosh-doesnt-trust),
 `away-proxy-first`, `away-proxy-other`, `away-proxy`, `away-proxy-trusted`,
@@ -6135,6 +6135,10 @@ trusted already. The code isn't used up. It's the same for every
 administrator, and wherever the list is set. It ends as
 [remote.md](specs/remote.md#through-a-trusted-proxy-that-sends-no-address)
 says.
+
+**The check from home** (`home-silent`) says the same about this browser:
+"Your proxy didn't say where this browser is", with the same pill, fix and
+secondary button, never "This browser is away from home".
 
 The phone's page (`?scene=proxy-silent`) is the one above without its
 sentence about a proxy Bosh doesn't trust.

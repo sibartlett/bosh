@@ -787,3 +787,40 @@ async fn a_failed_check_from_home_ends_once_its_proxy_is_trusted() {
     let view = server.view("owner", "192.168.1.20").await;
     assert_eq!((&view["home"], &view["home_proxy"]), (&Value::Null, &Value::Null));
 }
+
+#[tokio::test]
+async fn a_browser_a_trusted_proxy_says_nothing_of_is_neither_at_home_nor_away() {
+    let server = server().await;
+    server.set("proxy", "bosh.example.com").await;
+    assert_eq!(server.trust("owner", "127.0.0.1", false).await.0, StatusCode::OK);
+    // Settings opened through it isn't said to be away, and may check.
+    let view = server.view("owner", "127.0.0.1").await;
+    assert_eq!(view["browser"], json!({ "at": "hidden", "address": null, "place": null }));
+    for settings in ["127.0.0.1", "192.168.1.20"] {
+        let view = check_from_home(&server, settings, "127.0.0.1", &[]).await;
+        assert_eq!((&view["home"]["outcome"], &view["home"]["from"]), (&json!("proxy_silent"), &Value::Null));
+        assert_eq!(view["home_proxy"], json!({ "address": "127.0.0.1", "place": "this_computer", "gateway": false }));
+        assert_eq!(view["home_address"], Value::Null, "nothing is learned of the home");
+    }
+    // It ends after a day, or once the proxy is off the list.
+    server.clock.advance(std::time::Duration::from_secs(24 * 3600));
+    assert_eq!(server.view("owner", "192.168.1.20").await["home"], Value::Null);
+    check_from_home(&server, "192.168.1.20", "127.0.0.1", &[]).await;
+    let gone = "/api/v1/network/proxies?network=127.0.0.1";
+    assert_eq!(server.send("owner", "192.168.1.20", Method::DELETE, gone, None).await.0, StatusCode::OK);
+    assert_eq!(server.view("owner", "192.168.1.20").await["home"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_hidden_browser_that_comes_from_the_internet_teaches_no_home_address() {
+    let server = server().await;
+    server.set("proxy", "bosh.example.com").await;
+    assert_eq!(server.trust("owner", "127.0.0.1", false).await.0, StatusCode::OK);
+    // It may be away: its address isn't the home's, whose phones would then count as at home.
+    let view = check_from_home(&server, "127.0.0.1", "203.0.113.7", &[]).await;
+    assert_eq!(view["home"]["outcome"], "proxy_silent");
+    assert_eq!(view["home_address"], Value::Null);
+    let (id, _) = server.open().await;
+    let (_, told) = server.phone("203.0.113.7", "bosh.example.com", &id).await;
+    assert_eq!(told["result"], "check", "{told}");
+}
