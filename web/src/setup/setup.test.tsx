@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, me, serve, settled, start, type Route } from "../testing";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { alex, at, DROPPED, me, serve, settled, start, twoTabs, type Route } from "../testing";
 import { held } from "../forms/testing";
 import { formatCode } from "./FirstAccount";
 import { encoderNames } from "./PlaybackStep";
@@ -134,6 +134,8 @@ function newServer(routes: Record<string, Route> = {}) {
     "GET /api/v1/server/settings": () => ({ status: 200, body: settings }),
     "PATCH /api/v1/server/settings": (body) => {
       settings = { ...settings, ...(body as object) };
+      // None sent leaves the host's.
+      settings.time_zone ??= hostZone;
       return { status: 200, body: { settings, refetch: [] } };
     },
     "GET /api/v1/integrations": () => ({
@@ -488,6 +490,45 @@ test("a build without TMDB's key asks for the owner's, and says when TMDB refuse
     integration: "tmdb",
     name: "TMDB",
     settings: { api_key: "abc" },
+  });
+});
+
+describe("Your server, as another tab switches profile between its settings and TMDB's key", () => {
+  const SETTINGS = "PATCH /api/v1/server/settings";
+  const typeKey = async () => {
+    midway(
+      {},
+      {
+        "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: [] }] } }),
+      },
+    );
+    const tabs = twoTabs();
+    const { client } = start("/setup/server");
+    await userEvent.type(await screen.findByLabelText("TMDB API key (optional)"), "abc");
+    return { ...tabs, client };
+  };
+
+  test("says the key wasn't saved, and sends it as nobody else", async () => {
+    const { client, done, refused, switchAfter } = await typeKey();
+    switchAfter(SETTINGS, client);
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(DROPPED)).toBeTruthy();
+    expect(at.current).toBe("/");
+    expect(done).toEqual([`Sam: ${SETTINGS}`]);
+    expect(refused).toEqual([]);
+  });
+
+  test("says so in setup to another administrator, until the next step, with nothing typed left there", async () => {
+    const { client, done, switchAfter } = await typeKey();
+    switchAfter(SETTINGS, client, alex);
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(DROPPED)).toBeTruthy();
+    expect(at.current).toBe("/setup/server");
+    expect((screen.getByLabelText("TMDB API key (optional)") as HTMLInputElement).value).toBe("");
+    expect(done).toEqual([`Sam: ${SETTINGS}`]);
+    await userEvent.click(screen.getByRole("button", { name: "Skip for now" }));
+    expect(await screen.findByRole("heading", { name: "How do you want to start?" })).toBeTruthy();
+    expect(screen.queryByText(DROPPED)).toBeNull();
   });
 });
 

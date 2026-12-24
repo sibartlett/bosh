@@ -14,6 +14,7 @@ import { andList } from "../format";
 import { t } from "../i18n";
 import { Announcer, useSay } from "../settings/common";
 import { Door } from "../signin/Door";
+import { useDropped } from "../shell/Dropped";
 import { endedState, meQuery, setupQuery, signedOut } from "../signin/session";
 import { Button, Notice, Problem, Spinner, WindowTitle } from "../ui";
 import { FirstAccount } from "./FirstAccount";
@@ -71,7 +72,8 @@ function Setup() {
   if (!me.data) return <Waiting />;
   // Setup's later steps are the server's settings: for administrators.
   if (!isAdmin(me.data)) return <Navigate to="/" replace />;
-  return <AfterAccount me={me.data} />;
+  // By profile: another tab may switch, to another administrator.
+  return <AfterAccount key={me.data.profile.id} me={me.data} />;
 }
 
 function AfterAccount({ me }: { me: Me }) {
@@ -102,7 +104,7 @@ function Resume({ progress, account }: { progress: Progress | null; account: str
 export type StepProps = {
   me: Me;
   progress: Progress;
-  /** What the step says first: welcome back, or the step skipped before it. */
+  /** What the step says first: a change another tab's switch dropped, welcome back, or the step skipped before it. */
   notice: ReactNode;
   /** Submitted: on to the next step, or the end. */
   next: () => void;
@@ -121,6 +123,7 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: Chang
   const navigate = useNavigate();
   const location = useLocation();
   const say = useSay();
+  const dropped = useDropped("mt-6");
   const id = isLaterStep(step) ? step : null;
   const progress = props.progress ?? fresh;
   // Opened when setup was already finished: the steps live in Settings.
@@ -200,7 +203,12 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: Chang
     );
     navigate(`/setup/${to}`);
   };
-  const notice = stepNotice(id, progress, welcome === id);
+  const notice = (
+    <>
+      {dropped}
+      {stepNotice(id, progress, welcome === id)}
+    </>
+  );
   const stepProps: StepProps = { me: props.me, progress, notice, next, skip, leave, choose };
   return (
     <Door side={<Steps at={id} progress={progress} />} appearance steps>

@@ -134,6 +134,9 @@ export const me = { account: { id: "a", name: "Sam" }, profile: { id: "p", name:
 /** Another profile of Sam's account. */
 export const kid = { ...me, profile: { id: "kid", name: "Kid", role: "member" } };
 
+/** Another administrator of Sam's account, who may do all that Sam may. */
+export const alex = { ...me, profile: { id: "alex", name: "Alex", role: "administrator" } };
+
 /** What's said of a change another tab's switch of profile dropped (specs/web.md#two-tabs-one-session). */
 export const DROPPED = "Bosh switched to another profile in another tab, so this wasn't saved.";
 
@@ -146,7 +149,7 @@ export const DROPPED = "Bosh switched to another profile in another tab, so this
 export function twoTabs(session: { who: typeof me } = { who: me }) {
   const done: string[] = [];
   const refused: string[] = [];
-  let after: { route: string; client: QueryClient } | null = null;
+  let after: { route: string; client: QueryClient; to: typeof me } | null = null;
   let before: string | null = null;
   const answer = globalThis.fetch;
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -169,9 +172,9 @@ export function twoTabs(session: { who: typeof me } = { who: me }) {
     const answered = await answer(request);
     if (route === "GET /api/v1/me" && who !== me) return new Response(JSON.stringify(who));
     if (after?.route === route) {
-      const { client } = after;
+      const { client, to } = after;
       after = null;
-      session.who = kid;
+      session.who = to;
       await client.invalidateQueries({ queryKey: ["me"] });
     }
     return answered;
@@ -181,11 +184,11 @@ export function twoTabs(session: { who: typeof me } = { who: me }) {
     done,
     refused,
     /**
-     * The other tab switches to Kid once the server has done `route`, when
-     * it's next asked, and this tab has Kid before it hears the answer:
+     * The other tab switches to `to` (Kid) once the server has done `route`, when
+     * it's next asked, and this tab has them before it hears the answer:
      * exactly between that request and what comes after it.
      */
-    switchAfter: (route: string, client: QueryClient) => void (after = { route, client }),
+    switchAfter: (route: string, client: QueryClient, to: typeof me = kid) => void (after = { route, client, to }),
     /** The other tab switches to `who`, and this one hears of it. */
     switchTo: async (who: typeof me, client: QueryClient) => {
       session.who = who;

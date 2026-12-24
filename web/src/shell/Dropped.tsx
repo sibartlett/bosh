@@ -8,7 +8,8 @@ import { useLocation, useNavigationType } from "react-router";
 import { droppedRead, isDropped, onDropped } from "../askedAs";
 import { Notice } from "../ui";
 
-export function Dropped() {
+/** The notice, on a page's own spacing: held by what stays as its pages change, as that's when it goes. */
+export function useDropped(className: string) {
   const { t } = useTranslation();
   const dropped = useSyncExternalStore(onDropped, isDropped);
   // Where the page was scrolled to was the last profile's.
@@ -24,5 +25,9 @@ export function Dropped() {
     // Sent on from a page this profile hasn't, they've gone nowhere yet.
     if (how !== "REPLACE") droppedRead();
   }, [pathname, how]);
-  return dropped && <Notice tone="problem" alert className="mb-6" title={t("server.switched")} />;
+  return dropped && <Notice tone="problem" alert className={className} title={t("server.switched")} />;
+}
+
+export function Dropped() {
+  return useDropped("mb-6");
 }
