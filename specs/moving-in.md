@@ -588,8 +588,10 @@ anything away:
 - Overrides made here, and matches fixed here, stay.
 - A collection or playlist found again (the one an earlier move made from
   it, else one by its title) gets the titles it lacks; nothing is
-  reordered or removed, and a row it was taken off stays as it is. One
-  an earlier move made and that was removed here since stays removed.
+  reordered or removed, and a row it was taken off stays as it is. A
+  smart one here keeps its rule and gets no titles, even when this
+  version can't read the rule (it's from a newer one). One an earlier
+  move made and that was removed here since stays removed.
 - An edit, a picture or a marker brought before and changed here since
   stays as it was changed; one taken back here since isn't brought again.
   An edit or picture Plex locked that no move brought yet (an earlier move

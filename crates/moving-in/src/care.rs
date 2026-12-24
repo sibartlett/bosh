@@ -217,6 +217,12 @@ fn has_overlay(item: &Item) -> bool {
     item.labels.iter().any(|l| l.tag.trim().eq_ignore_ascii_case(OVERLAY_LABEL))
 }
 
+/// Whether a playlist here is smart, its rule readable by this version or
+/// not.
+fn is_smart(playlist: &catalog::Playlist) -> bool {
+    playlist.rule.is_some() || playlist.unreadable.is_some()
+}
+
 /// The fields Plex has locked on an item, read whole: listings leave them
 /// out.
 fn locked(item: &Item) -> HashSet<&str> {
@@ -744,9 +750,9 @@ impl MovingIn {
             };
             // Halted before it was made smart in place: as if found again,
             // below, which makes it smart if it still may be.
-            let unmade = made.made_smart && collection.as_ref().is_some_and(|c| c.rule.is_none());
+            let unmade = made.made_smart && collection.as_ref().is_some_and(|c| c.kind == CollectionKind::Manual);
             if let Some(collection) = collection.filter(|_| !unmade) {
-                if made.how == BroughtAs::Smart && collection.rule.is_none() {
+                if made.how == BroughtAs::Smart && collection.kind == CollectionKind::Manual {
                     made.how = BroughtAs::AsListed;
                 }
                 made.collection = Some(collection.id);
@@ -793,7 +799,8 @@ impl MovingIn {
                         };
                         // Not changed here while Plex was asked.
                         let now = catalog.collection(earlier.id).await?;
-                        let same = now.is_some_and(|c| c.updated == earlier.updated && c.rule.is_none());
+                        let same =
+                            now.is_some_and(|c| c.updated == earlier.updated && c.kind == CollectionKind::Manual);
                         let changed = match same {
                             true => self.write(run, catalog.change_collection(earlier.id, change)).await?,
                             false => Ok(None),
@@ -913,7 +920,8 @@ impl MovingIn {
     /// it holds already are skipped), its order and sort title, and a
     /// smart one checked against what Plex lists. `works` is `None` when
     /// Plex wouldn't give its titles: a manual one then holds what it
-    /// held, saying so, and a smart one isn't checked.
+    /// held, saying so, and a smart one isn't checked. Nor is one whose
+    /// rule can't be read.
     async fn finish_collection(
         &self,
         run: &Run,
@@ -924,31 +932,30 @@ impl MovingIn {
         mut outcome: CollectionBrought,
     ) -> Result<CollectionBrought, Halt> {
         let catalog = &self.inner.catalog;
-        match (&made.rule, works) {
-            (None, None) => outcome.problem = Some("plex_unreadable".to_owned()),
-            (Some(_), None) => {}
-            (None, Some(works)) => {
-                // Refused, it's kept as far as it got, `problem` saying why.
-                self.add_works(run, made.id, works, &mut outcome).await?;
+        let manual = made.kind == CollectionKind::Manual;
+        if manual {
+            match works {
+                Some(works) => {
+                    self.add_works(run, made.id, works, &mut outcome).await?;
+                }
+                None => outcome.problem = Some("plex_unreadable".to_owned()),
             }
+        } else if let (Some(rule), Some(works)) = (&made.rule, works) {
             // Checked against what Plex lists, by the works found here.
-            (Some(rule), Some(works)) => {
-                let at_most = catalog::COLLECTION_WORKS_AT_MOST as u32;
-                let scope = RuleScope::Library(here.library);
-                let seer =
-                    limits::Seer::new(self.inner.limits.clone(), std::sync::Arc::new(self.inner.accounts.clone()));
-                let access = seer.effective(run.profile, false).await.map_err(failed)?.access;
-                let listed = catalog.evaluate_rule(&access, run.profile, rule, scope, 0, at_most).await?;
-                let ours: HashSet<Uuid> = listed.items.iter().map(|w| w.id).collect();
-                let plex: HashSet<Uuid> = works.iter().copied().collect();
-                let differs = Differs {
-                    only_here: ours.difference(&plex).count() as u64,
-                    only_on_plex: plex.difference(&ours).count() as u64,
-                };
-                outcome.differs = (differs != Differs::default()).then_some(differs);
-            }
+            let at_most = catalog::COLLECTION_WORKS_AT_MOST as u32;
+            let scope = RuleScope::Library(here.library);
+            let seer = limits::Seer::new(self.inner.limits.clone(), std::sync::Arc::new(self.inner.accounts.clone()));
+            let access = seer.effective(run.profile, false).await.map_err(failed)?.access;
+            let listed = catalog.evaluate_rule(&access, run.profile, rule, scope, 0, at_most).await?;
+            let ours: HashSet<Uuid> = listed.items.iter().map(|w| w.id).collect();
+            let plex: HashSet<Uuid> = works.iter().copied().collect();
+            let differs = Differs {
+                only_here: ours.difference(&plex).count() as u64,
+                only_on_plex: plex.difference(&ours).count() as u64,
+            };
+            outcome.differs = (differs != Differs::default()).then_some(differs);
         }
-        if made.rule.is_none() {
+        if manual {
             let sort = match item.collection_sort.as_deref() {
                 Some("0") => Some("release"),
                 Some("1") => Some("title"),
@@ -1277,7 +1284,7 @@ impl MovingIn {
                 let id = playlist.id;
                 made.playlist = Some(id);
                 // On from the entries added before the halt, repeats kept.
-                if playlist.rule.is_none() {
+                if !is_smart(&playlist) {
                     let held = catalog.playlist_entries(&everything, &playlist).await?.len();
                     for chunk in works.get(held..).unwrap_or_default().chunks(catalog::ADDED_AT_MOST) {
                         self.write(run, catalog.add_to_playlist(&everything, profile, id, chunk, None)).await??;
@@ -1357,7 +1364,7 @@ impl MovingIn {
         playlist: &catalog::Playlist,
         works: &[Uuid],
     ) -> Result<(), Halt> {
-        if playlist.rule.is_some() {
+        if is_smart(playlist) {
             return Ok(());
         }
         let catalog = &self.inner.catalog;
