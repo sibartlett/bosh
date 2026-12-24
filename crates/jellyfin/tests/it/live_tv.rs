@@ -526,8 +526,6 @@ async fn swiftfin_plays_a_program_on_its_channel() {
         "filters=IsFavorite",
         "searchTerm=bbc",
         "genres=Drama",
-        "artists=Queen",
-        "isPlaceHolder=true",
         "mediaTypes=Audio",
     ] {
         let uri = format!("/Items?ids={bbc}&{asked}");

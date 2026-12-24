@@ -196,7 +196,7 @@ impl Q {
     }
 
     pub(crate) fn flag(&self, name: &str) -> Option<bool> {
-        self.get(name).map(|v| v.eq_ignore_ascii_case("true") || v == "1")
+        self.get(name).map(str::trim).filter(|v| !v.is_empty()).map(|v| v.eq_ignore_ascii_case("true") || v == "1")
     }
 
     pub(crate) fn number(&self, name: &str) -> Option<i64> {

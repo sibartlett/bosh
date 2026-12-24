@@ -435,9 +435,9 @@ watch AS MATERIALIZED (
                                             IFNULL(w."index", 99999)) || IFNULL(w.date, '')
                            FROM works r, works s WHERE r.id = w.root_id AND s.id = w.parent_id)
                          WHEN w.kind = 'season' THEN (
-                           -- A season before its episodes.
+                           -- A season by its show, then its number: Specials first, as a library lists them.
                            SELECT lower(r.sort_title) || char(0) || hex(r.id) || char(0)
-                                  || printf('%05d', CASE WHEN IFNULL(w."index", 0) = 0 THEN 99999 ELSE w."index" END)
+                                  || printf('%05d', IFNULL(w."index", 0))
                            FROM works r WHERE r.id = w.root_id)
                          ELSE lower(w.sort_title) END
                        WHEN 'year' THEN w.year

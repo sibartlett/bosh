@@ -343,9 +343,11 @@ fn asked<T>(q: &Q, name: &str, read: impl Fn(&str) -> Option<T>) -> Option<Optio
 fn age_of(q: &Q, name: &str, unread: u8) -> Option<u8> {
     let rating = q.get(name).filter(|r| !catalog::ratings::is_unrated(r))?;
     // An age past any rating's is no limit, not one that can't be read.
+    // `25+` too, as Jellyfin reads it.
     let rating = rating.trim();
-    if rating.bytes().all(|b| b.is_ascii_digit()) {
-        return Some(rating.parse().unwrap_or(u8::MAX));
+    let digits = rating.trim_end_matches('+');
+    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Some(digits.parse().unwrap_or(u8::MAX));
     }
     let read = |kind: &str| catalog::ratings::age_of(rating, None, "US", kind);
     Some(read("movie").or_else(|| read("show")).unwrap_or(unread))

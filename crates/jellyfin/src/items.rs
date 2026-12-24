@@ -56,36 +56,19 @@ const WORKS_ONLY: &[&str] = &[
     "StudioIds",
     "Tags",
     "OfficialRatings",
-    "AudioLanguages",
-    "SubtitleLanguages",
     "ParentId",
     "AlbumIds",
-    "Albums",
     "ArtistIds",
-    "Artists",
-    "IsPlaceHolder",
     "MinCommunityRating",
     "MinCriticRating",
     "MinPremiereDate",
     "MaxPremiereDate",
     "HasSubtitles",
     "HasTrailer",
-    "HasSpecialFeature",
-    "HasThemeSong",
-    "HasThemeVideo",
     "IsHd",
     "Is4K",
-    "Is3D",
     "VideoTypes",
     "SeriesStatus",
-    "MaxOfficialRating",
-    "MinOfficialRating",
-    "HasParentalRating",
-    "ImageTypes",
-    "IsUnaired",
-    "ParentIndexNumber",
-    "AlbumArtistIds",
-    "ContributingArtistIds",
 ];
 /// Continue Watching's length, unless `Limit` says.
 const RESUME: usize = 50;
@@ -1424,13 +1407,14 @@ async fn gathered(
             let rating = |w: &Listed| details.get(&w.id).and_then(|d| d.audience_rating);
             works.sort_by(|a, b| rating(a).partial_cmp(&rating(b)).unwrap_or(std::cmp::Ordering::Equal));
         }
-        WorksSort::Folders => works.sort_by_key(|w| is_folder(&w.kind)),
+        // Either way, those alike stay by name.
+        WorksSort::Folders => works.sort_by_key(|w| is_folder(&w.kind) != descending),
         WorksSort::Random => browse::shuffle(&mut works, browse::seed_for(jellyfin, caller, q), |w| w.id),
         // A season's and an episode's place is their name's order; the
         // rest have nothing to sort by here.
         _ => {}
     }
-    if descending && sort != WorksSort::Random {
+    if descending && !matches!(sort, WorksSort::Random | WorksSort::Folders) {
         works.reverse();
     }
     if !live.is_empty() {

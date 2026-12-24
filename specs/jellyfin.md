@@ -582,7 +582,8 @@ finds none.
   `MaxPremiereDate` (by the day written), `IsUnaired` (a title with no date
   is neither), `ParentIndexNumber` (episodes, also with no item types),
   `SeriesStatus`, `ImageTypes`, `IsHd`, `Is4K` and `HasSubtitles` (a file's, or any of a
-  show's or a season's episodes' that the profile sees).
+  show's or a season's episodes' that the profile sees; set false,
+  `SubtitleLanguages` isn't read).
 - **A filter never lists everything because it can't be met.**
   `HasTrailer`, `HasSpecialFeature`, `HasThemeSong`, `HasThemeVideo`, `Is3D`
   and `IsPlaceHolder` set true, `VideoTypes` without `VideoFile`,

@@ -124,13 +124,13 @@ async fn what_a_list_holds_is_sorted_and_filtered_and_keeps_its_order_unasked() 
             (of(&collection, "Recursive=true&Filters=IsNotFolder,IsFavorite"), &["Alpha"]),
             (
                 of(&collection, "Recursive=true&IncludeItemTypes=Season&SortBy=SortName"),
-                &["Season 1", "Season 1", "Specials"],
+                &["Season 1", "Specials", "Season 1"],
             ),
             (of(&collection, "Recursive=true&IncludeItemTypes=Season&IsPlayed=true"), &[]),
             (of(&collection, "Recursive=true&IncludeItemTypes=Season&IsSeries=false"), &[]),
             (
                 of(&collection, "Recursive=true&IncludeItemTypes=Season,Movie&SortBy=IsFolder,SortName"),
-                &["Alpha", "Zulu", "Season 1", "Season 1", "Specials"],
+                &["Alpha", "Zulu", "Season 1", "Specials", "Season 1"],
             ),
             // Its own route takes neither, as Jellyfin's doesn't.
             (
@@ -347,6 +347,7 @@ async fn a_filter_apps_send_is_applied_or_finds_nothing_never_everything() {
         // A number is an age, however high.
         (titles("MaxOfficialRating=99"), all),
         (titles("MaxOfficialRating=9999999999"), all),
+        (titles("MaxOfficialRating=25%2B&HasSubtitles=%20"), all),
         (titles("MaxOfficialRating=NR"), all),
         // One that can't be read is the strictest, not none.
         (titles("MaxOfficialRating=nonsense"), &["Bluey", "Film"]),
@@ -382,6 +383,19 @@ async fn a_filter_apps_send_is_applied_or_finds_nothing_never_everything() {
                 "Season 1",
                 "Specials",
                 "Season 1",
+            ],
+        ),
+        (
+            "/Items?Recursive=true&IncludeItemTypes=Season,Episode&SortBy=IsFolder&SortOrder=Descending".into(),
+            &[
+                "Season 1",
+                "Specials",
+                "Season 1",
+                "Magic Xylophone",
+                "Good News About Hell",
+                "Half Loop",
+                "In Perpetuity",
+                "Main Title",
             ],
         ),
         ("/Items?Recursive=true&ParentIndexNumber=%20".into(), all),
