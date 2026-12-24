@@ -376,12 +376,13 @@ async fn record_playlist(
     store::Store::set_brought_in(tx, &run.server_id, "playlist", key, Some(id), Some(&value)).await
 }
 
-/// Counts the titles a collection didn't take as it was written.
+/// Counts the titles a collection didn't take as it was written. Those it
+/// had no room for are here, so they aren't counted as not found.
 fn left_out(outcome: &mut CollectionBrought, written: &CollectionWritten) {
-    outcome.works = outcome.works.saturating_sub(written.left_out as u64);
+    outcome.works = outcome.works.saturating_sub((written.left_out + written.no_room) as u64);
     outcome.not_found += written.left_out as u64;
-    if let Some(why) = written.refused {
-        outcome.problem = Some(why.to_owned());
+    if written.no_room > 0 {
+        outcome.problem = Some("catalog.collections.tooManyWorks".to_owned());
     }
 }
 
@@ -696,7 +697,6 @@ impl MovingIn {
         let unread = items.is_none();
         let items = items.unwrap_or_default();
         let (works, not_found) = self.works_of(found, &items, Some(here.library), true).await?;
-        let works: Vec<Uuid> = works.into_iter().take(catalog::COLLECTION_WORKS_AT_MOST).collect();
         outcome.works = works.len() as u64;
         outcome.not_found = not_found;
         let seasons = items.iter().filter(|i| i.kind == "season").count();
@@ -973,7 +973,7 @@ impl MovingIn {
         let scope = RuleScope::Library(library);
         let listed = self.inner.catalog.evaluate_rule(&access, run.profile, rule, scope, 0, at_most).await?;
         let ours: HashSet<Uuid> = listed.items.iter().map(|w| w.id).collect();
-        let plex: HashSet<Uuid> = works.iter().copied().collect();
+        let plex: HashSet<Uuid> = works.iter().copied().take(catalog::COLLECTION_WORKS_AT_MOST).collect();
         let differs = Differs {
             only_here: ours.difference(&plex).count() as u64,
             only_on_plex: plex.difference(&ours).count() as u64,

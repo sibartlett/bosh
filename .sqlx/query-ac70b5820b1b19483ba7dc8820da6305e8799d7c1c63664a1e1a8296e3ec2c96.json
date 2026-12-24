@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\" FROM works\n           WHERE id = IFNULL((SELECT id FROM works WHERE id = ?1), (SELECT work_id FROM copies WHERE id = ?2))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ac70b5820b1b19483ba7dc8820da6305e8799d7c1c63664a1e1a8296e3ec2c96"
+}

@@ -10,11 +10,9 @@ use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
-use crate::collections::{Tx, add_works, delete_collection, place_row, row_of, set_rule};
+use crate::collections::{Added, Tx, add_works, delete_collection, place_row, row_of, set_rule};
 use crate::playlists::{append, read_playlist, still_there, touch};
-use crate::{
-    Access, CHANGED_AT_MOST, Catalog, CatalogError, NewCollection, Picture, RowPlace, SmartRule, TITLE_AT_MOST,
-};
+use crate::{Access, Catalog, CatalogError, NewCollection, Picture, RowPlace, SmartRule, TITLE_AT_MOST};
 use crate::{ids_json, next_seq};
 
 /// The marker kinds moving in brings (playback.md#progress-and-markers).
@@ -57,8 +55,8 @@ pub struct CollectionWritten {
     pub updated: i64,
     /// Titles left out, gone from its library since they were found.
     pub left_out: usize,
-    /// Why it wouldn't take the rest of its titles.
-    pub refused: Option<&'static str>,
+    /// Titles left out, as it holds as many as it can: the last of them.
+    pub no_room: usize,
     /// Its library, when it's on a row that shows the change
     /// ([`Catalog::tell_moved_collection`]).
     row: Option<Uuid>,
@@ -86,7 +84,8 @@ impl Catalog {
     }
 
     /// Makes the collection `new`, whole: its titles, but for those gone
-    /// from its library by now, and what `care` gives it. The caller
+    /// from its library by now and those past the most it holds
+    /// ([`crate::COLLECTION_WORKS_AT_MOST`]), and what `care` gives it. The caller
     /// records it in the same transaction, so there's never part of one.
     pub async fn make_moved_collection(
         &self,
@@ -95,9 +94,9 @@ impl Catalog {
         care: &CollectionCare,
     ) -> Result<CollectionWritten, CatalogError> {
         let id = self.insert_collection(tx, new).await?;
-        let mut left_out = 0;
+        let mut titles = Added::default();
         if new.rule.is_none() {
-            left_out = add_works(tx, id, new.library, &new.works, true).await?.1;
+            titles = add_works(tx, id, new.library, &new.works, true).await?;
             if let Some(sort) = care.sort {
                 sqlx::query!("UPDATE collections SET sort = ?2 WHERE id = ?1", id, sort).execute(&mut **tx).await?;
             }
@@ -105,15 +104,15 @@ impl Catalog {
         set_sort_title(tx, id, care.sort_title.as_deref()).await?;
         Self::bring_collection_art(tx, id, care.poster.as_ref(), care.backdrop.as_ref()).await?;
         let at = updated(tx, id).await?.unwrap_or_default();
-        Ok(CollectionWritten { id, was: at, updated: at, left_out, refused: None, row: None })
+        let Added { left_out, no_room, .. } = titles;
+        Ok(CollectionWritten { id, was: at, updated: at, left_out, no_room, row: None })
     }
 
     /// Gives collection `id`, here already, those of `works` it lacks, but
-    /// for those gone from its library by now, if it's a manual one; and
-    /// `care`'s pictures, shown where none was chosen here. The works are
-    /// added a thousand at a time, until so many have no room. `None` if
-    /// there's no such collection. The caller records it in the same
-    /// transaction.
+    /// for those gone from its library by now, if it's a manual one, in
+    /// order for as long as it has room; and `care`'s pictures, shown where
+    /// none was chosen here. `None` if there's no such collection. The
+    /// caller records it in the same transaction.
     pub async fn fill_moved_collection(
         &self,
         tx: &mut Tx,
@@ -129,23 +128,13 @@ impl Catalog {
             return Ok(None);
         };
         Self::bring_collection_art(tx, id, care.poster.as_ref(), care.backdrop.as_ref()).await?;
-        let (mut added, mut left_out, mut refused) = (0, 0, None);
         let works = if row.kind == "manual" { works } else { &[] };
-        for chunk in works.chunks(CHANGED_AT_MOST) {
-            match add_works(tx, id, row.library, chunk, true).await {
-                Ok((more, gone)) => (added, left_out) = (added + more, left_out + gone),
-                Err(CatalogError::Invalid { why, .. }) => {
-                    refused = Some(why);
-                    break;
-                }
-                Err(err) => return Err(err),
-            }
-        }
+        let Added { added, left_out, no_room } = add_works(tx, id, row.library, works, true).await?;
         let (was, mut updated, mut on_row) = (row.updated, row.updated, None);
         if added > 0 {
             (updated, on_row) = self.changed_by_move(tx, id).await?;
         }
-        Ok(Some(CollectionWritten { id, was, updated, left_out, refused, row: on_row }))
+        Ok(Some(CollectionWritten { id, was, updated, left_out, no_room, row: on_row }))
     }
 
     /// Makes the manual collection `id` smart, in place, and gives it what
@@ -179,7 +168,7 @@ impl Catalog {
         set_sort_title(tx, id, care.sort_title.as_deref()).await?;
         Self::bring_collection_art(tx, id, care.poster.as_ref(), care.backdrop.as_ref()).await?;
         let (updated, row) = self.changed_by_move(tx, id).await?;
-        Ok(Some(CollectionWritten { id, was: unchanged_since, updated, left_out: 0, refused: None, row }))
+        Ok(Some(CollectionWritten { id, was: unchanged_since, updated, left_out: 0, no_room: 0, row }))
     }
 
     /// Deletes collection `id`, made by a move, unless it changed here
