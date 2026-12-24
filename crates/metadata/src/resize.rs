@@ -25,7 +25,8 @@
 //!   served as it's stored.
 //! - **After a start** no picture's size is known, and reading it reads and
 //!   hashes the whole picture. A copy asked for by width alone is found
-//!   without it ([`plan_by_width`]).
+//!   without it ([`plan_by_width`]). For any other, the picture's size is
+//!   kept beside its copies ([`size_record`]).
 //! - **Card copies made ahead**: a poster or still fetched is made at
 //!   [`CARD_WIDTHS`] beside the requests ([`Resizer::prepare`]), one at a
 //!   time, so a grid's first screen is served from the cache rather than
@@ -41,9 +42,9 @@
 //!   `Content-Type` saying which.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
-use std::future::Future;
+use std::future::{Future, Ready};
 use std::io::{self, Cursor, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -56,13 +57,17 @@ use fast_image_resize as fir;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::metadata::Orientation;
-use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageReader, Limits, RgbImage, RgbaImage};
+use image::{
+    ColorType, DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageReader, Limits, RgbImage, RgbaImage,
+};
 use jobs::CpuPool;
 use tokio::sync::Semaphore;
+use tracing::Instrument;
 
 use crate::blobs::{hash_of, is_hash};
 use crate::picture::{self, Format};
 use crate::plate::Bounds;
+use crate::webp;
 
 /// The widths a picture is made: what's asked for is rounded up to the
 /// next, each at most a quarter wider than the one before.
@@ -111,6 +116,13 @@ const TOUCHED: Duration = Duration::from_secs(24 * 60 * 60);
 const SIZES_KEPT: usize = 20_000;
 /// The most variants and covers remembered as ones that can't be made.
 const FAILED_KEPT: usize = 4096;
+/// What ends the name of a picture's size in the cache, after its hash.
+const SIZE: &str = "-size";
+/// A size's bytes, near enough: they're counted without asking the disk.
+const SIZE_LENGTH: u64 = 75;
+/// How long something in the cache that seems left behind stays there: it
+/// may still be being written, or what it's for still being made.
+const LEFT: Duration = Duration::from_secs(60 * 60);
 
 /// What an app asks of a picture. Every size is a bound: none makes it
 /// larger, and its shape is kept.
@@ -333,12 +345,20 @@ struct Inner {
     pruned: tokio::sync::Notify,
     /// The variants being made, so two requests for one make it once.
     making: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
-    /// Pictures' sizes as they're seen (turned as their EXIF says), by
-    /// their hash.
-    sizes: Mutex<Remembered<(u32, u32)>>,
+    /// Pictures' sizes, by their hash.
+    sizes: Mutex<Remembered<Size>>,
     /// The variants that couldn't be made, by name (and the covers, by
     /// key): they won't be the next time either.
     failed: Mutex<Remembered<()>>,
+}
+
+/// A picture's size as it's seen (turned as its EXIF says).
+#[derive(Debug, Clone, Copy)]
+struct Size {
+    width: u32,
+    height: u32,
+    /// Whether it's been written to the cache, so it isn't at each request.
+    written: bool,
 }
 
 /// What's remembered of pictures, and the order it was first remembered in:
@@ -437,7 +457,8 @@ impl Resizer {
             return Ok(Made::stored(bytes));
         }
         let (hash, bytes) = self.hashed(move || (hash_of(&bytes), bytes)).await?;
-        let made = self.made(&hash, ask, async { Ok(Some(bytes)) }).await?;
+        let source = Source::<Ready<_>> { load: None, bytes: Some(Some(Arc::new(bytes))) };
+        let made = self.made_from(&hash, ask, source).await?;
         Ok(made.unwrap_or_else(|| Made::stored(Vec::new())))
     }
 
@@ -447,28 +468,41 @@ impl Resizer {
     where
         F: Future<Output = io::Result<Option<Vec<u8>>>>,
     {
-        let mut source = Source { load: Some(load), bytes: None };
+        self.made_from(hash, ask, Source { load: Some(load), bytes: None }).await
+    }
+
+    async fn made_from<F>(&self, hash: &str, ask: &Ask, mut source: Source<F>) -> io::Result<Option<Made>>
+    where
+        F: Future<Output = io::Result<Option<Vec<u8>>>>,
+    {
         if ask.is_plain() || !is_hash(hash) {
             return Ok(source.take().await?.map(Made::stored_arc));
         }
+        let by_width = plan_by_width(ask);
+        // Its size on the disk saves reading the picture: no use when it's
+        // been read, or the copy's name is known without it.
+        let on_disk = by_width.is_none() && source.bytes.is_none();
         let known = self.inner.sizes.lock().unwrap_or_else(PoisonError::into_inner).seen.get(hash).copied();
-        let (width, height) = match known {
+        let kept = if known.is_none() && on_disk { self.kept_size(hash).await } else { None };
+        let size = match known.or(kept) {
             Some(size) => size,
             None => {
-                if let Some(plan) = plan_by_width(ask)
+                if let Some(plan) = by_width
                     && let Some(made) = self.kept(&format!("{hash}-{}", plan.name())).await
                 {
                     return Ok(Some(made));
                 }
                 let Some(bytes) = source.get().await? else { return Ok(None) };
                 // Its header's: quick, and a copy already made waits for it.
-                let Some(size) = self.run_soon(move || seen_size(&bytes)).await? else {
+                let Some((width, height)) = self.run_soon(move || seen_size(&bytes)).await? else {
                     return Ok(source.take().await?.map(Made::stored_arc));
                 };
+                let size = Size { width, height, written: false };
                 self.remember(hash, size);
                 size
             }
         };
+        let Size { width, height, written } = size;
         let too_big = u64::from(width) * u64::from(height) > MAX_PIXELS || width.max(height) > MAX_SIDE;
         let Some(plan) = plan(width, height, ask).filter(|_| !too_big) else {
             return Ok(source.take().await?.map(Made::stored_arc));
@@ -478,6 +512,9 @@ impl Resizer {
             return Ok(source.take().await?.map(Made::stored_arc));
         }
         if let Some(made) = self.kept(&name).await {
+            if on_disk && !written {
+                self.keep_size(hash, size).await;
+            }
             return Ok(Some(made));
         }
         // Made once, however many ask at once.
@@ -493,12 +530,12 @@ impl Resizer {
         // a request given up on doesn't free its turn while the picture is
         // still being made, and what it made is kept for the next.
         let resizer = self.clone();
-        let task_name = name.clone();
+        let (task_name, task_hash) = (name.clone(), hash.to_owned());
         // Given up on while still waiting its turn (the request, and so
         // `_waiting`, dropped), it's never made; once its turn comes, it's
         // made and kept.
         let (_waiting, given_up) = tokio::sync::oneshot::channel::<()>();
-        let task = tokio::spawn(async move {
+        let work = async move {
             let _making = making;
             let turn = tokio::select! {
                 biased;
@@ -512,12 +549,20 @@ impl Resizer {
                 })
                 .await?;
             match &made {
-                Ok((made, _)) => resizer.keep(&task_name, made).await,
+                Ok((made, _)) => {
+                    resizer.keep(&task_name, made, true).await;
+                    // Again if it was before: it goes with a picture's last
+                    // copy, and this may be its first since.
+                    if on_disk || written {
+                        resizer.keep_size(&task_hash, size).await;
+                    }
+                }
                 // Before the next to ask for it has its turn (`_making`).
                 Err(_) => resizer.failed(&task_name),
             }
             Ok::<_, io::Error>(made)
-        });
+        };
+        let task = tokio::spawn(work.in_current_span());
         // Not made, it's served as it's stored.
         match task.await.map_err(io::Error::other).flatten() {
             Ok(Ok((made, format))) => {
@@ -556,7 +601,7 @@ impl Resizer {
         let Ok(waiting) = self.inner.waiting.clone().try_acquire_owned() else {
             return;
         };
-        self.remember(hash, size);
+        self.remember(hash, Size { width, height, written: false });
         let (resizer, hash) = (self.clone(), hash.to_owned());
         tokio::spawn(async move {
             let _waiting = waiting;
@@ -622,8 +667,11 @@ impl Resizer {
         self.inner.used.load(Ordering::Relaxed) > self.inner.limit / 20 * 19
     }
 
-    fn remember(&self, hash: &str, size: (u32, u32)) {
-        self.inner.sizes.lock().unwrap_or_else(PoisonError::into_inner).insert(hash, size);
+    /// Remembers a picture's size: still as one written, if it was.
+    fn remember(&self, hash: &str, mut size: Size) {
+        let mut sizes = self.inner.sizes.lock().unwrap_or_else(PoisonError::into_inner);
+        size.written |= sizes.seen.get(hash).is_some_and(|known| known.written);
+        sizes.insert(hash, size);
     }
 
     /// Remembers that what `name` names (a variant, or a cover's key) can't
@@ -688,33 +736,60 @@ impl Resizer {
         self.inner.context.as_ref().map(|c| c.clock().now())
     }
 
-    /// A variant already made, if it's whole; its time is recorded again,
-    /// so the cache keeps what's served. One cut short (by a power cut) is
-    /// removed.
+    /// A variant already made, if it's whole.
     async fn kept(&self, name: &str) -> Option<Made> {
+        let bytes = self.cached(name, |bytes| whole(&bytes).then_some(bytes)).await?;
+        Some(Made { format: Format::of(&bytes), bytes, variant: Some(name.to_owned()) })
+    }
+
+    /// The size of the picture `hash`, if it's on the disk, and remembers it.
+    async fn kept_size(&self, hash: &str) -> Option<Size> {
+        let of = hash.to_owned();
+        let read = move |record: Vec<u8>| read_size(&of, &record);
+        let (width, height) = self.cached(&format!("{hash}{SIZE}"), read).await?;
+        let size = Size { width, height, written: true };
+        self.remember(hash, size);
+        Some(size)
+    }
+
+    /// Puts the size of the picture `hash` on the disk, for the next start.
+    /// Not tried again at each request if it can't be.
+    async fn keep_size(&self, hash: &str, size: Size) {
+        self.remember(hash, Size { written: true, ..size });
+        let record = size_record(hash, size.width, size.height);
+        self.keep(&format!("{hash}{SIZE}"), record.as_bytes(), false).await;
+    }
+
+    /// What `read` makes of the file `name` in the cache; its time is
+    /// recorded again, so the cache keeps what's served. One that `read`
+    /// makes nothing of (cut short by a power cut, say) is removed.
+    async fn cached<T: Send + 'static>(
+        &self,
+        name: &str,
+        read: impl FnOnce(Vec<u8>) -> Option<T> + Send + 'static,
+    ) -> Option<T> {
         let path = self.path_of(name)?;
         let now = self.now()?;
         self.clean_daily(now);
         let read = tokio::task::spawn_blocking(move || {
-            let bytes = std::fs::read(&path).ok()?;
-            if !whole(&bytes) {
+            let Some(made) = read(std::fs::read(&path).ok()?) else {
                 let _ = std::fs::remove_file(&path);
                 return None;
-            }
+            };
             let stale = std::fs::metadata(&path)
                 .and_then(|m| m.modified())
                 .is_ok_and(|at| now.duration_since(at).is_ok_and(|age| age > TOUCHED));
             if stale && let Ok(file) = std::fs::File::options().append(true).open(&path) {
                 let _ = file.set_modified(now);
             }
-            Some(bytes)
+            Some(made)
         });
-        let bytes = read.await.ok().flatten()?;
-        Some(Made { format: Format::of(&bytes), bytes, variant: Some(name.to_owned()) })
+        read.await.ok().flatten()
     }
 
-    /// Keeps a variant just made, written whole or not at all.
-    async fn keep(&self, name: &str, bytes: &[u8]) {
+    /// Keeps a variant just made, or a picture's size, as `name`, written
+    /// whole or not at all: after a power cut too if `synced`.
+    async fn keep(&self, name: &str, bytes: &[u8], synced: bool) {
         let Some(path) = self.path_of(name) else { return };
         let len = bytes.len() as u64;
         if len > self.inner.limit / 4 {
@@ -722,7 +797,8 @@ impl Resizer {
         }
         let Some(now) = self.now() else { return };
         let bytes = bytes.to_vec();
-        let written = tokio::task::spawn_blocking(move || write(&path, &bytes, now)).await.map_err(io::Error::other);
+        let written =
+            tokio::task::spawn_blocking(move || write(&path, &bytes, now, synced)).await.map_err(io::Error::other);
         match written.and_then(|w| w) {
             Ok(()) => {
                 self.inner.written.fetch_add(len, Ordering::Relaxed);
@@ -791,7 +867,7 @@ pub fn seen(bytes: &[u8]) -> Option<(Format, u32, u32)> {
 
 /// Whether a picture's EXIF turns it on its side.
 fn turned(bytes: &[u8], format: Format) -> bool {
-    open(bytes, format, BOUNDS).is_ok_and(|(_, orientation)| on_its_side(orientation))
+    open(bytes, format, BOUNDS).is_ok_and(|opened| on_its_side(opened.orientation))
 }
 
 /// Reads a picture's header as [`seen`] does, but panics where its decoder
@@ -801,6 +877,34 @@ pub fn read_header(bytes: &[u8]) {
     if let Some((format, _, _)) = picture::read(bytes) {
         turned(bytes, format);
     }
+}
+
+/// Decodes a picture as resizing it does: for the fuzz tests of what its
+/// decoder holds.
+#[cfg(feature = "test-util")]
+pub fn read_whole(bytes: &[u8]) {
+    if let Some((format, width, height)) = picture::read(bytes)
+        && u64::from(width) * u64::from(height) <= MAX_PIXELS
+        && let Ok(opened) = open(bytes, format, BOUNDS)
+    {
+        let _ = opened.decode();
+    }
+}
+
+/// Counts a WebP's tables as decoding it does: for the fuzz test that looks
+/// for a panic.
+#[cfg(feature = "test-util")]
+pub fn count_tables(bytes: &[u8]) {
+    if picture::read(bytes).is_some_and(|(_, w, h)| u64::from(w) * u64::from(h) <= MAX_PIXELS) {
+        webp::tables(bytes);
+    }
+}
+
+/// A lossless WebP of 500 by 750 whose decoder would hold `groups` times
+/// 87 KB for its tables.
+#[cfg(feature = "test-util")]
+pub fn webp_with_tables(groups: u32) -> Vec<u8> {
+    webp::written::with_tables(groups)
 }
 
 fn seen_size(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -823,16 +927,46 @@ pub(crate) fn caught<T>(work: impl FnOnce() -> T) -> Option<T> {
     catch_unwind(AssertUnwindSafe(work)).ok()
 }
 
-/// A picture's decoder, its header read, and how its EXIF says to turn it:
-/// every picture decoded is opened here. Whatever a header says, reading it
-/// takes memory of a few times the picture's own bytes, and time that grows
+/// A picture with its header read ([`open`]), to be decoded.
+pub(crate) struct Opened<'a, D> {
+    bytes: &'a [u8],
+    format: Format,
+    decoder: D,
+    /// How its EXIF says to turn it.
+    pub(crate) orientation: Orientation,
+}
+
+impl<D: ImageDecoder> Opened<'_, D> {
+    /// Its size as it's stored.
+    pub(crate) fn dimensions(&self) -> (u32, u32) {
+        self.decoder.dimensions()
+    }
+
+    pub(crate) fn color_type(&self) -> ColorType {
+        self.decoder.color_type()
+    }
+
+    /// The bytes it takes decoded.
+    pub(crate) fn total_bytes(&self) -> u64 {
+        self.decoder.total_bytes()
+    }
+
+    /// Decodes it, not turned. Refuses one whose decoder would hold more
+    /// than [`webp::MAX_TABLES`] beside the picture, which its size says
+    /// nothing of.
+    pub(crate) fn decode(self) -> Result<DynamicImage, RenderError> {
+        if self.format == Format::Webp && webp::tables(self.bytes).ok_or(RenderError::Tables)? > webp::MAX_TABLES {
+            return Err(RenderError::TooLarge);
+        }
+        Ok(DynamicImage::from_decoder(self.decoder)?)
+    }
+}
+
+/// Reads a picture's header: every picture decoded is opened here. Whatever
+/// a header says, reading it takes memory of a few times the picture's own bytes, and time that grows
 /// no faster than they do. It may panic ([`caught`]). Of `bounds`, the
 /// pixels are the caller's to check.
-pub(crate) fn open(
-    bytes: &[u8],
-    format: Format,
-    bounds: Bounds,
-) -> Result<(impl ImageDecoder, Orientation), RenderError> {
+pub(crate) fn open(bytes: &[u8], format: Format, bounds: Bounds) -> Result<Opened<'_, impl ImageDecoder>, RenderError> {
     #[cfg(test)]
     tests::panic_on_purpose(bytes);
     if format == Format::Jpeg && picture::slow_jpeg(bytes) {
@@ -863,7 +997,7 @@ pub(crate) fn open(
         Format::Webp => picture::webp_exif(bytes).and_then(Orientation::from_exif_chunk),
         _ => decoder.orientation().ok(),
     };
-    Ok((decoder, orientation.unwrap_or(Orientation::NoTransforms)))
+    Ok(Opened { bytes, format, decoder, orientation: orientation.unwrap_or(Orientation::NoTransforms) })
 }
 
 /// Whether a variant is all there: a JPEG to its end marker, a PNG to its
@@ -899,16 +1033,34 @@ impl<F: Future<Output = io::Result<Option<Vec<u8>>>>> Source<F> {
     }
 }
 
-/// Writes a variant, its time the clock's.
-fn write(path: &Path, bytes: &[u8], now: SystemTime) -> io::Result<()> {
+/// A picture's size as it's kept in the cache: the size, and a sum of it and
+/// the picture's hash, so one damaged, or another picture's, isn't taken.
+fn size_record(hash: &str, width: u32, height: u32) -> String {
+    let size = format!("{width}x{height}");
+    let sum = hash_of(format!("{hash} {size}").as_bytes());
+    format!("{size} {sum}")
+}
+
+/// The size a [`size_record`] of the picture `hash` gives.
+fn read_size(hash: &str, record: &[u8]) -> Option<(u32, u32)> {
+    let record = std::str::from_utf8(record).ok()?;
+    let (width, height) = record.split_once(' ')?.0.split_once('x')?;
+    let (width, height) = (width.parse().ok()?, height.parse().ok()?);
+    (record == size_record(hash, width, height)).then_some((width, height))
+}
+
+/// Writes a file of the cache, its time the clock's; on the disk before it's
+/// in place if `synced`.
+fn write(path: &Path, bytes: &[u8], now: SystemTime, synced: bool) -> io::Result<()> {
     let folder = path.parent().ok_or_else(|| io::Error::other("a variant's path has no folder"))?;
     std::fs::create_dir_all(folder)?;
     let mut file = tempfile::Builder::new().prefix(".new-").tempfile_in(folder)?;
     file.write_all(bytes)?;
     file.as_file().set_modified(now)?;
-    // On the disk before it's renamed into place, so a power cut never
-    // leaves a variant cut short under its name.
-    file.as_file().sync_all()?;
+    // So a power cut never leaves a variant cut short under its name.
+    if synced {
+        file.as_file().sync_all()?;
+    }
     match file.persist(path) {
         Ok(_) => Ok(()),
         // Windows won't rename over an open file: one already there is as
@@ -918,37 +1070,47 @@ fn write(path: &Path, bytes: &[u8], now: SystemTime) -> io::Result<()> {
     }
 }
 
-/// Cleans `cache` and answers the bytes left in it.
+/// Cleans `cache` and answers the bytes left in it. A picture's size goes
+/// with the last of its copies, however long ago it was read: it's no use
+/// without them, and is remembered while the server runs.
 fn prune(cache: &Path, now: SystemTime, limit: u64) -> u64 {
-    let mut kept = Vec::new();
+    let (mut kept, mut sizes) = (Vec::new(), Vec::new());
     let folders = std::fs::read_dir(cache).into_iter().flatten().flatten();
     for entry in folders.flat_map(|folder| std::fs::read_dir(folder.path()).into_iter().flatten().flatten()) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Some(hash) = name.strip_suffix(SIZE) {
+            sizes.push((hash.to_owned(), entry));
+            continue;
+        }
         let Ok(meta) = entry.metadata() else { continue };
         if !meta.is_file() {
             continue;
         }
         let at = meta.modified().unwrap_or(now);
-        let old = now.duration_since(at).is_ok_and(|age| age > KEPT);
-        // A temporary file left by a write that stopped part way.
-        let left = entry.file_name().to_string_lossy().starts_with(".new-")
-            && now.duration_since(at).is_ok_and(|age| age > Duration::from_secs(3600));
-        if old || left {
+        let older = |than| now.duration_since(at).is_ok_and(|age| age > than);
+        if older(KEPT) || (name.starts_with(".new-") && older(LEFT)) {
+            // The second is a temporary file, of a write that stopped part way.
             let _ = std::fs::remove_file(entry.path());
         } else {
-            kept.push((at, meta.len(), entry.path()));
+            kept.push((at, name, meta.len(), entry.path()));
         }
     }
-    let mut total: u64 = kept.iter().map(|(_, len, _)| len).sum();
-    if total > limit {
-        kept.sort_by_key(|(at, _, _)| *at);
-        let target = limit / 10 * 9;
-        for (_, len, path) in kept {
-            if total <= target {
-                break;
-            }
-            if std::fs::remove_file(&path).is_ok() {
-                total -= len;
-            }
+    let mut total = kept.iter().map(|(_, _, len, _)| len).sum::<u64>() + sizes.len() as u64 * SIZE_LENGTH;
+    let target = if total > limit { limit / 10 * 9 } else { limit };
+    kept.sort_by_key(|(at, ..)| *at);
+    let mut copied = HashSet::new();
+    for (_, name, len, path) in &kept {
+        if total > target && std::fs::remove_file(path).is_ok() {
+            total -= len;
+        } else if let Some((hash, _)) = name.split_once('-') {
+            copied.insert(hash);
+        }
+    }
+    for (_, entry) in sizes.iter().filter(|(hash, _)| !copied.contains(hash.as_str())) {
+        let written = entry.metadata().and_then(|meta| meta.modified());
+        let left = written.is_ok_and(|at| now.duration_since(at).is_ok_and(|age| age > LEFT));
+        if left && std::fs::remove_file(entry.path()).is_ok() {
+            total -= SIZE_LENGTH;
         }
     }
     total
@@ -967,6 +1129,8 @@ pub(crate) enum RenderError {
     TooLarge,
     #[error("its header would take too long to read")]
     Slow,
+    #[error("its tables can't be read")]
+    Tables,
     #[error("its decoder panicked")]
     Panicked,
 }
@@ -996,12 +1160,13 @@ fn held(decoded: u64, eight_bit: bool, stored: (u32, u32), made: (u32, u32), alp
 fn render(bytes: &[u8], plan: Plan) -> Result<(Vec<u8>, Format), RenderError> {
     let format = Format::of(bytes).ok_or(RenderError::NotOne)?;
     // Turned as its EXIF says, as the EXIF isn't written again.
-    let (decoder, orientation) = open(bytes, format, BOUNDS)?;
+    let opened = open(bytes, format, BOUNDS)?;
+    let orientation = opened.orientation;
     let turned = on_its_side(orientation);
-    let color = decoder.color_type();
+    let color = opened.color_type();
     let alpha = color.has_alpha();
     // Its shape as it's stored, and as it's seen, from its header.
-    let stored = decoder.dimensions();
+    let stored = opened.dimensions();
     let (w, h) = if turned { (stored.1, stored.0) } else { stored };
     if w == 0 || h == 0 {
         return Err(RenderError::NotOne);
@@ -1012,11 +1177,11 @@ fn render(bytes: &[u8], plan: Plan) -> Result<(Vec<u8>, Format), RenderError> {
     // Made smaller as it's stored, turned after.
     let target = if turned { (height, width) } else { (width, height) };
     // The whole resize within its bound, before anything's decoded.
-    let eight_bit = matches!(color, image::ColorType::Rgb8 | image::ColorType::Rgba8);
-    if held(decoder.total_bytes(), eight_bit, stored, target, alpha) > MAX_HELD {
+    let eight_bit = matches!(color, ColorType::Rgb8 | ColorType::Rgba8);
+    if held(opened.total_bytes(), eight_bit, stored, target, alpha) > MAX_HELD {
         return Err(RenderError::TooLarge);
     }
-    let decoded = DynamicImage::from_decoder(decoder)?;
+    let decoded = opened.decode()?;
     // An 8-bit RGB or RGBA picture is taken as it is, not copied.
     let source = if alpha {
         DynamicImage::ImageRgba8(decoded.into_rgba8())
@@ -1338,6 +1503,126 @@ pub(crate) mod tests {
         assert_eq!(after.made(&hash, &high, async { Ok(Some(poster)) }).await.unwrap(), made);
     }
 
+    /// Started with its cache just cleaned. The cleaning at a start goes by the
+    /// tests' clock, which may be weeks past the disk's: a file being written,
+    /// its time not set yet, would look left behind and be removed.
+    fn started_clean(cache: &Path) -> Resizer {
+        let resizer = Resizer::new(context(), cache, CpuPool::new(1));
+        let now = resizer.now().unwrap().duration_since(SystemTime::UNIX_EPOCH).unwrap();
+        resizer.inner.cleaned.store(now.as_secs(), Ordering::Relaxed);
+        resizer
+    }
+
+    /// Asked for as Jellyfin's web client asks: a box to cover.
+    fn covering(width: u32, height: u32) -> Ask {
+        Ask { fill_width: Some(width), fill_height: Some(height), ..Ask::default() }
+    }
+
+    async fn unread() -> io::Result<Option<Vec<u8>>> {
+        Err(io::Error::other("read"))
+    }
+
+    #[tokio::test]
+    async fn after_a_start_a_copy_asked_for_by_height_is_served_without_its_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let started = || started_clean(dir.path());
+        let poster = on_its_side(&jpeg_of(1500, 1000));
+        let hash = hash_of(&poster);
+        let record = dir.path().join(&hash[..2]).join(format!("{hash}-size"));
+        let ask = covering(200, 450);
+        let made = started().made(&hash, &ask, async { Ok(Some(poster.clone())) }).await.unwrap().unwrap();
+        assert_eq!(made.variant, Some(format!("{hash}-w320-q90-b0-a")));
+        assert_eq!(started().made(&hash, &ask, unread()).await.unwrap().as_ref(), Some(&made));
+        // Its shape as it's seen, for whatever is asked next.
+        let whole = std::fs::read_to_string(&record).unwrap();
+        assert!(whole.starts_with("1000x1500 "), "{whole}");
+        // A copy made for a width, then asked for by height: from then on.
+        std::fs::remove_file(&record).unwrap();
+        let resizer = started();
+        resizer.made(&hash, &self::ask(300), unread()).await.unwrap().unwrap();
+        assert!(!record.exists(), "no use to a width");
+        assert!(resizer.made(&hash, &ask, unread()).await.is_err());
+        resizer.made(&hash, &ask, async { Ok(Some(poster.clone())) }).await.unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(&record).unwrap(), whole);
+        // Both cleaned away, and the copy made again for a width: once written,
+        // its size is written again whoever asks, after the picture's fetched
+        // again too.
+        for fetched in [false, true] {
+            std::fs::remove_dir_all(record.parent().unwrap()).unwrap();
+            if fetched {
+                resizer.prepare(&hash, (1000, 1500), &[], unread);
+            }
+            resizer.made(&hash, &self::ask(300), async { Ok(Some(poster.clone())) }).await.unwrap().unwrap();
+            assert_eq!(std::fs::read_to_string(&record).unwrap(), whole);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_size_that_isnt_its_pictures_isnt_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let started = || started_clean(dir.path());
+        let poster = jpeg_of(1000, 1500);
+        let hash = hash_of(&poster);
+        let record = dir.path().join(&hash[..2]).join(format!("{hash}-size"));
+        let ask = covering(200, 450);
+        let made = started().made(&hash, &ask, async { Ok(Some(poster.clone())) }).await.unwrap();
+        let whole = std::fs::read(&record).unwrap();
+        let other = size_record(&"a".repeat(64), 1000, 1500).into_bytes();
+        let larger = String::from_utf8(whole.clone()).unwrap().replace("1000x", "3000x").into_bytes();
+        for wrong in [other, larger, vec![], whole[..20].to_vec(), [&whole[..], b" "].concat(), vec![0xFF; 80]] {
+            std::fs::write(&record, &wrong).unwrap();
+            assert!(started().made(&hash, &ask, unread()).await.is_err(), "it's read again");
+            assert!(!record.exists(), "{}", wrong.escape_ascii());
+            let again = started().made(&hash, &ask, async { Ok(Some(poster.clone())) }).await.unwrap();
+            assert_eq!(again, made);
+            assert_eq!(std::fs::read(&record).unwrap(), whole);
+        }
+        // Random and cut short, as any file there may be.
+        let mut seed = 1_u32;
+        for length in 0..300 {
+            let random: Vec<u8> = std::iter::repeat_with(|| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                b"0123456789x -\xFF"[(seed >> 16) as usize % 14]
+            })
+            .take(length)
+            .collect();
+            assert_eq!(read_size(&hash, &random), None);
+            assert_eq!(read_size(&hash, whole.get(..length.min(whole.len() - 1)).unwrap()), None);
+        }
+    }
+
+    #[test]
+    fn a_size_is_kept_as_long_as_a_copy_of_its_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let day = Duration::from_secs(24 * 60 * 60);
+        let now = SystemTime::UNIX_EPOCH + day * 20_000;
+        let put = |name: &str, bytes: usize, age: Duration| {
+            write(&dir.path().join("ab").join(name), &vec![0; bytes], now - age, false).unwrap();
+        };
+        let left = || {
+            let mut left: Vec<String> = std::fs::read_dir(dir.path().join("ab"))
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            left.sort();
+            left
+        };
+        // Sizes read when the server started, 90 days ago: one with a copy
+        // served since, one whose copy wasn't. And one just written, its
+        // copy still being made.
+        put("a-size", 75, day * 90);
+        put("a-w240", 1000, day);
+        put("b-size", 75, day * 90);
+        put("b-w240", 1000, day * 31);
+        put("c-size", 75, Duration::ZERO);
+        assert_eq!(prune(dir.path(), now, 10_000), 1000 + 2 * SIZE_LENGTH);
+        assert_eq!(left(), ["a-size", "a-w240", "c-size"]);
+        // Its copies gone for room, it goes too; and it's counted.
+        put("d-w240", 1000, Duration::ZERO);
+        assert_eq!(prune(dir.path(), now, 2100), 1000 + SIZE_LENGTH);
+        assert_eq!(left(), ["c-size", "d-w240"]);
+    }
+
     #[tokio::test]
     async fn a_picture_whose_decoder_panics_is_served_as_its_stored() {
         let dir = tempfile::tempdir().unwrap();
@@ -1381,14 +1666,13 @@ pub(crate) mod tests {
         });
         let png = png_with_profile(&picture, vec![7; 16 << 20]);
         assert!(png.len() < 1 << 20, "{}", png.len());
-        assert_eq!(open(&png, Format::Png, BOUNDS).unwrap().0.icc_profile().unwrap(), None);
+        assert_eq!(open(&png, Format::Png, BOUNDS).unwrap().decoder.icc_profile().unwrap(), None);
         // The picture is the same without it, turned as its EXIF says.
         assert_eq!(seen_size(&png), Some((600, 900)));
         let mut whole = image::codecs::png::PngDecoder::new(Cursor::new(&png)).unwrap();
         assert_eq!(whole.icc_profile().unwrap().map(|p| p.len()), Some(16 << 20));
         assert_eq!(DynamicImage::from_decoder(whole).unwrap().into_rgb8(), picture);
-        let read = open(&png, Format::Png, BOUNDS).unwrap().0;
-        assert_eq!(DynamicImage::from_decoder(read).unwrap().into_rgb8(), picture);
+        assert_eq!(open(&png, Format::Png, BOUNDS).unwrap().decode().unwrap().into_rgb8(), picture);
     }
 
     #[test]
@@ -1403,6 +1687,23 @@ pub(crate) mod tests {
         };
         assert!(open(&webp(500), Format::Webp, BOUNDS).is_ok());
         assert!(matches!(open(&webp(16_383), Format::Webp, BOUNDS), Err(RenderError::TooLarge)));
+    }
+
+    #[tokio::test]
+    async fn a_webp_with_too_many_tables_isnt_decoded() {
+        let few = webp::written::with_tables(3);
+        let many = webp::written::with_tables(1000);
+        let asked = plan(500, 750, &ask(300)).unwrap();
+        // Both are cut short after their tables: only one gets that far.
+        assert!(matches!(render(&few, asked), Err(RenderError::Image(_))));
+        assert!(matches!(render(&many, asked), Err(RenderError::TooLarge)));
+        assert_eq!(seen(&many), Some((Format::Webp, 500, 750)));
+        let served = Resizer::uncached().bytes(many.clone(), &ask(300)).await.unwrap();
+        assert_eq!((served.bytes, served.variant), (many, None));
+        // An ordinary one is.
+        let real = include_bytes!("../tests/fixtures/lossless.webp").to_vec();
+        let served = Resizer::uncached().bytes(real, &ask(160)).await.unwrap();
+        assert_eq!(picture::read(&served.bytes), Some((Format::Jpeg, 160, 240)));
     }
 
     #[tokio::test]
@@ -1617,11 +1918,12 @@ pub(crate) mod tests {
     #[test]
     fn sizes_past_the_bound_forget_the_oldest() {
         let resizer = Resizer::uncached();
+        let size = Size { width: 1, height: 1, written: false };
         for i in 0..=SIZES_KEPT {
-            resizer.remember(&format!("{i:064x}"), (1, 1));
+            resizer.remember(&format!("{i:064x}"), size);
         }
         // Remembered again, it keeps its place.
-        resizer.remember(&format!("{:064x}", 1), (1, 1));
+        resizer.remember(&format!("{:064x}", 1), size);
         let sizes = resizer.inner.sizes.lock().unwrap();
         assert_eq!(sizes.seen.len(), SIZES_KEPT);
         assert!(!sizes.seen.contains_key(&format!("{:064x}", 0)), "the oldest forgotten");

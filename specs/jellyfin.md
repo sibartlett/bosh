@@ -677,16 +677,22 @@ a time and full-size pictures are slow on an Apple TV.
 - **Bounded work**: at most two pictures are resized at once, on the
   processor pool. A picture's size is read from its header first, not
   behind the pool's work, so a copy already made doesn't wait for other
-  pictures' resizes. After the server starts, that reads and checks the
-  whole picture once. A copy already made and asked for by width alone
-  (`maxWidth`, `width`, `fillWidth`) is served without it. A picture
+  pictures' resizes. A copy asked for by width alone (`maxWidth`, `width`,
+  `fillWidth`) is found without it. For the rest, the size is kept on the
+  disk beside the picture's copies once one has been asked for so. After
+  the server starts, a copy already made is served without reading the
+  picture itself. A size on the disk that's damaged, or isn't that
+  picture's, is read from the picture again. A picture
   over 24 million pixels (or 16,384 on a side) is served as it's stored,
   never decoded; one that can't be decoded, or whose decoder fails on it,
   is served as stored too, and isn't tried again at that size until the
   server next starts. Reading a header takes at most a few times the
   picture's own size in memory (a PNG's color profile and text are left
   out, as they aren't used); a JPEG whose header is made to take
-  long to read is served as it's stored. So is
+  long to read is served as it's stored. So is a lossless WebP whose
+  decoder would hold more than 64 MiB for its code tables, which are
+  counted before it's decoded (an ordinary one needs a few MiB), a still
+  WebP with an animation's frame in it (nothing writes one), and
   one whose resize would hold more than 192 MiB at once, the decoded
   picture and every copy made of it counted (a 16-bit picture near the
   cap): a picture is made smaller as it's stored and turned as its EXIF

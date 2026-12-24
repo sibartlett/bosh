@@ -27,7 +27,8 @@ url.workspace = true
 uuid.workspace = true
 
 [features]
-# `resize::read_header`, for the scan's fuzz test of pictures' headers.
+# What the scan's fuzz tests of pictures use: `resize::read_header`,
+# `resize::read_whole`, `resize::count_tables` and `resize::webp_with_tables`.
 test-util = []
 
 [dev-dependencies]

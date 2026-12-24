@@ -284,13 +284,21 @@ pub struct Blobs {
     repairs: Repairs,
     /// Blobs stored lately, which a removal leaves.
     stored: Stored,
+    /// The covers being made, to be kept here.
+    pub(crate) covers: crate::cover::Making,
 }
 
 impl Blobs {
     /// The store in `root`: `<data>/blobs`. It's made when the first blob
     /// is written.
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into(), resizer: Resizer::uncached(), repairs: Repairs::default(), stored: Stored::default() }
+        Self {
+            root: root.into(),
+            resizer: Resizer::uncached(),
+            repairs: Repairs::default(),
+            stored: Stored::default(),
+            covers: crate::cover::Making::default(),
+        }
     }
 
     /// The store timing what it stored lately by `context`'s clock (the

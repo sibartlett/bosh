@@ -491,6 +491,41 @@ mod tests {
     }
 
     #[test]
+    fn a_lossless_webp_is_decoded_within_bounds() {
+        // Three pictures of its pixels, and its tables: 64 MiB at most.
+        let limit = |picture: &crate::fuzz::Bytes| {
+            let (_, width, height) = metadata::picture::read(&picture.0).unwrap_or((Format::Webp, 0, 0));
+            let pixels = width as usize * height as usize;
+            header_limit(picture) + pixels * 12 + (64 << 20)
+        };
+        // Each is cut short after its tables: 174 KB, which its decoder would
+        // hold 90 MB for, and 2 KB.
+        let many = std::cell::Cell::new(metadata::resize::webp_with_tables(1000));
+        let once = move |_: &mut crate::fuzz::Rng| crate::fuzz::Bytes(many.take());
+        crate::fuzz::check("a WebP's tables", 1, once, limit, |picture| metadata::resize::read_whole(&picture.0));
+        let whole: [Vec<u8>; 4] = [
+            webp(),
+            include_bytes!("../../metadata/tests/fixtures/lossless.webp").to_vec(),
+            include_bytes!("../../metadata/tests/fixtures/lossless-palette.webp").to_vec(),
+            metadata::resize::webp_with_tables(10),
+        ];
+        crate::fuzz::check(
+            "lossless WebPs",
+            1000,
+            move |rng| {
+                let picture = rng.pick(&whole);
+                crate::fuzz::Bytes(rng.mutate(picture))
+            },
+            limit,
+            |picture| {
+                metadata::resize::count_tables(&picture.0);
+                // As resizing does, a panic of its decoder's aside.
+                let _ = std::panic::catch_unwind(|| metadata::resize::read_whole(&picture.0));
+            },
+        );
+    }
+
+    #[test]
     fn a_webp_that_says_it_has_4_gb_of_exif_is_read_within_bounds() {
         read_within_bounds("a WebP's EXIF", extended_webp(0xFFFF_FFF0));
     }
