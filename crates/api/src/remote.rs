@@ -47,6 +47,7 @@ use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
+use futures_util::{Sink, SinkExt};
 use i18n::Text;
 use playback::downloads::{Naming, OpenDevice};
 use serde::{Deserialize, Serialize};
@@ -103,9 +104,10 @@ const ANSWER_ON_ITS_WAY_PART: u32 = 5;
 /// of the same tab takes its place: one that answers is a live tab's, and
 /// the newcomer is its copy.
 const STILL_THERE_WITHIN: Duration = Duration::from_secs(2);
-/// How long a socket the server closes may take to send its close to a
-/// client that doesn't read, before it's let go without.
-const CLOSE_SENT_WITHIN: Duration = Duration::from_secs(10);
+/// How long a client may take to take in one message: past it, it doesn't
+/// read, and its socket is given up rather than left to hold its loop and
+/// its player on the list. One that reads slowly has this long for each.
+const SENT_WITHIN: Duration = Duration::from_secs(10);
 /// How long a socket that closes is read on, dropping what comes, until its
 /// connection ends. One the server closes waits so for the client's close
 /// in answer: let go with the client's messages unread, the connection is
@@ -976,9 +978,10 @@ impl Remote {
                         Some(player) => player.probe.notified().await,
                         None => std::future::pending().await,
                     }
-                } => match socket.send(Message::Ping(Default::default())).await {
-                    Ok(()) => Next::Carry,
-                    Err(_) => return,
+                } => if send_within(&mut socket, Message::Ping(Default::default())).await {
+                    Next::Carry
+                } else {
+                    return;
                 },
                 Some(answer) = answers.join_next() => match answer {
                     Ok(answer) => Next::say(answer),
@@ -1029,8 +1032,7 @@ impl Remote {
                     drop(self);
                     drop(answers);
                     let frame = CloseFrame { code, reason: Utf8Bytes::from_static(reason) };
-                    let sent = tokio::time::timeout(CLOSE_SENT_WITHIN, socket.send(Message::Close(Some(frame)))).await;
-                    if matches!(sent, Ok(Ok(()))) {
+                    if send_within(&mut socket, Message::Close(Some(frame))).await {
                         read_out(&mut socket).await;
                     }
                     return;
@@ -1106,7 +1108,7 @@ impl Remote {
             return close;
         }
         self.silent += 1;
-        if self.silent >= SILENT_CHECKS || socket.send(Message::Ping(Default::default())).await.is_err() {
+        if self.silent >= SILENT_CHECKS || !send_within(socket, Message::Ping(Default::default())).await {
             return Next::Close(CLOSE_NO_ANSWER, "No answer.");
         }
         // A player is told the socket's clock now and then, so it always
@@ -1528,10 +1530,16 @@ async fn read_out(socket: &mut WebSocket) {
     let _ = tokio::time::timeout(CLOSE_ANSWERED_WITHIN, read).await;
 }
 
-/// Sends `message`; false when the socket is gone.
+/// Sends `message`; false when the socket is gone or its client doesn't
+/// take it in within [`SENT_WITHIN`].
+async fn send_within<S: Sink<Message> + Unpin>(socket: &mut S, message: Message) -> bool {
+    matches!(tokio::time::timeout(SENT_WITHIN, socket.send(message)).await, Ok(Ok(())))
+}
+
+/// [`send_within`], for `message` as JSON.
 async fn send(socket: &mut WebSocket, message: &RemoteOut) -> bool {
     match serde_json::to_string(message) {
-        Ok(text) => socket.send(Message::Text(text.into())).await.is_ok(),
+        Ok(text) => send_within(socket, Message::Text(text.into())).await,
         Err(err) => {
             tracing::error!("a remote message can't be written: {err}");
             true
@@ -1748,6 +1756,27 @@ mod tests {
         // And its remote is told it's on another profile, not that it went.
         let told = serde_json::to_value(RemoteOut::refused(Lang("en"), Some(1), &switched)).unwrap();
         assert_eq!(told["code"], "other_profile", "{told}");
+    }
+
+    /// A client that takes `each` to take a message in.
+    fn client_taking(each: Duration) -> std::pin::Pin<Box<impl Sink<Message>>> {
+        Box::pin(futures_util::sink::unfold((), move |(), _: Message| async move {
+            tokio::time::sleep(each).await;
+            Ok::<(), std::convert::Infallible>(())
+        }))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_doesnt_read_is_given_up_and_a_slow_one_isnt() {
+        for too_long in [SENT_WITHIN + Duration::from_millis(1), Duration::MAX] {
+            let mut stuck = client_taking(too_long);
+            assert!(!send_within(&mut stuck, Message::Ping(Default::default())).await);
+        }
+        // Just within it each time, however long it takes them all.
+        let mut slow = client_taking(SENT_WITHIN - Duration::from_millis(1));
+        for _ in 0..5 {
+            assert!(send_within(&mut slow, Message::Ping(Default::default())).await);
+        }
     }
 
     #[tokio::test]
