@@ -664,10 +664,6 @@ export default function CastRemote(props: {
       aria-labelledby="lv-p-title"
     >
       <div className="p-frame lv-castframe" onClick={() => mini && props.onExpand()}>
-        <span className="p-noframe lv-plate" aria-hidden="true">
-          <ChannelLogo {...logo} className="lv-plate-logo" />
-          <span>{programTitle ?? name}</span>
-        </span>
         <span className="lv-castframe-mark" aria-hidden="true">
           <PIcon name="cast" />
           <span>{device}</span>

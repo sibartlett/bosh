@@ -3004,7 +3004,7 @@
     // Said once, where the pause buffer's bar would be: what the device can't do, and the way to it.
     const note = ownPlayer(i) ? `Pause and rewind on ${d} itself.` : `${d} plays from live, with no pause or rewind.`;
     lp.innerHTML = `
-      <div class="p-frame lv-castframe">${frameFor(c, p)}<span class="lv-castframe-mark" aria-hidden="true">${icon("cast")}<span>${d}</span></span></div>
+      <div class="p-frame lv-castframe">${workOf(p) ? frameFor(c, p) : ""}<span class="lv-castframe-mark" aria-hidden="true">${icon("cast")}<span>${d}</span></span></div>
       <div class="p-scrim" aria-hidden="true"></div>
       <div class="p-top">
         <button class="p-button" data-lv-p="leave" aria-label="${LP.state ? "Back to the guide" : `Leave the remote (${d} keeps playing)`}" title="${LP.state ? "Back to the guide" : "Leave the remote"}">${icon(LP.state ? "left" : "minimize")}</button>

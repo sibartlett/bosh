@@ -1399,3 +1399,12 @@ test("a channel moved back before it has moved is given up at the second device"
   expect(stopped(socket)).toEqual(["t-den"]);
   expect(sent.filter((s) => s.route === "POST /api/v1/cast/channel")).toHaveLength(1);
 });
+
+test("the remote draws nothing behind where the channel plays", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  start("/live/watch/ch101?on=t-kitchen");
+  await connected(sockets, [playing(kitchen)]);
+  await screen.findByText("Playing on");
+  expect(document.querySelector(".p-frame .lv-plate")).toBeNull();
+});
