@@ -6141,7 +6141,7 @@
         "tags": [
           "cast"
         ],
-        "summary": "Pairs with an AirPlay device, with the PIN it shows: the pairing is the\nserver's, for every cast, until forgotten. 5 wrong PINs in 15 minutes\nat most.",
+        "summary": "Pairs with an AirPlay device, with the PIN it shows: the pairing is the\nserver's, for every cast, until forgotten. In 15 minutes, 5 wrong PINs\nfor the device at most, and 20 of the account's.",
         "operationId": "pair_cast_device",
         "parameters": [
           {

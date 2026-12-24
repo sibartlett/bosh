@@ -305,8 +305,8 @@ pub(crate) async fn show_pin(
 }
 
 /// Pairs with an AirPlay device, with the PIN it shows: the pairing is the
-/// server's, for every cast, until forgotten. 5 wrong PINs in 15 minutes
-/// at most.
+/// server's, for every cast, until forgotten. In 15 minutes, 5 wrong PINs
+/// for the device at most, and 20 of the account's.
 #[utoipa::path(
     post,
     path = "/cast/devices/{id}/pairing",
@@ -332,14 +332,14 @@ pub(crate) async fn pair(
     path: Result<Path<String>, PathRejection>,
     body: Result<Json<PairingBody>, JsonRejection>,
 ) -> Response {
-    let (casting, _) = take!(caster(&state, &headers).await);
+    let (casting, viewer) = take!(caster(&state, &headers).await);
     let Some(id) = device_path(path).map(|id| casting.device_key(&id)) else {
         return ApiError::not_found().into_response();
     };
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "casting.notAPin").into_response();
     };
-    match casting.pair(&id, &body.pin).await {
+    match casting.pair(viewer.account, &id, &body.pin).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(CastError::Invalid(why)) => crate::libraries::invalid("pin", i18n::Text::new(why)),
         Err(err) => cast_error(err),

@@ -210,13 +210,12 @@ them by model, as Pley does. Each model is a device profile for playback:
   until an administrator forgets it or the device is unpaired or reset. Its
   keys are encrypted with `secret.key` ([ops.md](ops.md#keys)).
 - A wrong PIN answers `wrong_pin` (422). Wrong PINs: 5 in 15 minutes per
-  device, then `too_many_requests`; a new PIN is shown at most every 3
-  seconds. The server keeps the counts of 256 devices at most: with every
-  one recent, a device no longer listed loses its count first (the one
-  tried longest ago), since it can't be paired with until it's found
-  again; a device at its limit keeps its count, listed or not. Only when
-  every count is a listed device's or one at its limit is pairing refused
-  until counts expire.
+  device, and 20 in 15 minutes per account whatever the device, then
+  `too_many_requests`; a new PIN is shown at most every 3 seconds. A
+  device's count goes only with time or once it's paired with, never to make
+  room for another's: the accounts' limit is what keeps the counts few, so
+  devices made up on the network neither clear a real one's count nor keep
+  anyone else from pairing with it.
 - A device open to everyone on its network needs no PIN.
 
 ## DLNA TVs

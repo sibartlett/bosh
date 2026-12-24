@@ -66,6 +66,9 @@ const LOOK_FOR: Duration = Duration::from_millis(1500);
 const CASTS_A_SECOND: usize = 10;
 /// Wrong PINs to one device at most, in [`WRONG_PINS_FOR`].
 const WRONG_PINS: usize = 5;
+/// Wrong PINs one account types at most in [`WRONG_PINS_FOR`], whatever the
+/// device: it bounds how many devices have a count.
+const WRONG_PINS_OF_ACCOUNT: usize = 20;
 const WRONG_PINS_FOR: Duration = Duration::from_secs(15 * 60);
 /// How often a device may be asked to show a PIN: each ask shows a new one.
 const PIN_EVERY: Duration = Duration::from_secs(3);
@@ -249,28 +252,35 @@ pub struct Device {
     pub added: bool,
 }
 
+/// A PIN tried, counted as a wrong one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Try {
+    at: Duration,
+    /// Whose profile typed it.
+    account: Uuid,
+}
+
 /// A try at a PIN counted as a wrong one, taken back when dropped unless
 /// kept.
 struct CountedTry<'a> {
     casting: &'a Casting,
     key: &'a str,
-    /// When it was counted.
-    at: Option<Duration>,
+    counted: Option<Try>,
 }
 
 impl CountedTry<'_> {
     /// The PIN was wrong: it stays counted.
     fn keep(&mut self) {
-        self.at = None;
+        self.counted = None;
     }
 }
 
 impl Drop for CountedTry<'_> {
     fn drop(&mut self) {
-        let Some(at) = self.at else { return };
+        let Some(counted) = self.counted else { return };
         let mut state = self.casting.state();
         if let Some(wrong) = state.wrong.get_mut(self.key)
-            && let Some(at) = wrong.iter().rposition(|t| *t == at)
+            && let Some(at) = wrong.iter().rposition(|t| *t == counted)
         {
             wrong.remove(at);
         }
@@ -326,7 +336,7 @@ pub(crate) struct State {
     asked: HashMap<String, Duration>,
     /// Wrong PINs typed for each device, by when, with the pairings under
     /// way counted as wrong until they finish.
-    wrong: HashMap<String, VecDeque<Duration>>,
+    wrong: HashMap<String, Vec<Try>>,
     /// Casts to each device in the last second.
     casts: HashMap<String, VecDeque<Duration>>,
     /// The cast starting on each device, by key: a newer one replaces it.
@@ -784,9 +794,10 @@ impl Casting {
         })
     }
 
-    /// Pairs with the AirPlay device of `key`, with the `pin` it shows:
-    /// 5 wrong ones in 15 minutes at most.
-    pub async fn pair(&self, key: &str, pin: &str) -> Result<(), CastError> {
+    /// Pairs with the AirPlay device of `key`, with the `pin` it shows, as
+    /// typed by a profile of `account`: 5 wrong ones for the device, and 20
+    /// of the account's, in 15 minutes at most.
+    pub async fn pair(&self, account: Uuid, key: &str, pin: &str) -> Result<(), CastError> {
         let pin = pin.trim();
         if pin.is_empty() || pin.chars().count() > PIN_AT_MOST || pin.chars().any(char::is_control) {
             return Err(CastError::Invalid("casting.invalid.pin"));
@@ -796,7 +807,7 @@ impl Casting {
         // tries at once can't pass the limit together.
         // Taken back however it ends but with a wrong PIN, even should the
         // caller go away.
-        let mut tried = self.try_pin(key)?;
+        let mut tried = self.try_pin(account, key)?;
         let paired = match self.pair_with(&device, pin).await {
             Ok(paired) => paired,
             Err(err) => {
@@ -825,49 +836,33 @@ impl Casting {
         Ok(())
     }
 
-    /// Counts a try at pairing with `key` as a wrong PIN, unless 5 were
-    /// wrong in the last 15 minutes. With every count kept fresh (no more
-    /// are kept), the count of a device no longer listed goes, the one
-    /// tried longest ago first: only a listed device can be paired with, so
-    /// a device's own count never goes while it can be tried.
-    fn try_pin<'a>(&'a self, key: &'a str) -> Result<CountedTry<'a>, CastError> {
+    /// Counts `account`'s try at pairing with `key` as a wrong PIN, unless 5
+    /// were wrong for the device in the last 15 minutes, or 20 of the
+    /// account's, whatever the device. A device's count goes only as its
+    /// tries expire: the accounts' limit keeps the counts few, so none ever
+    /// makes room for another, however many devices the network has or
+    /// pretends to have, and an account past its own keeps no one else from
+    /// pairing.
+    fn try_pin<'a>(&'a self, account: Uuid, key: &'a str) -> Result<CountedTry<'a>, CastError> {
         let now = self.now();
         let mut state = self.state();
-        let fresh = |times: &mut VecDeque<Duration>| {
-            while times.front().is_some_and(|t| now.saturating_sub(*t) >= WRONG_PINS_FOR) {
-                times.pop_front();
-            }
+        state.wrong.retain(|_, tries| {
+            tries.retain(|t| now.saturating_sub(t.at) < WRONG_PINS_FOR);
+            !tries.is_empty()
+        });
+        // With `most` counted, the next may come once the oldest expires.
+        let past = |tries: Vec<Duration>, most: usize| {
+            let first = tries.iter().min().filter(|_| tries.len() >= most)?;
+            Some(WRONG_PINS_FOR.saturating_sub(now.saturating_sub(*first)))
         };
-        if !state.wrong.contains_key(key) && state.wrong.len() >= KNOWN_AT_MOST {
-            state.wrong.retain(|_, times| {
-                fresh(times);
-                !times.is_empty()
-            });
-            if state.wrong.len() >= KNOWN_AT_MOST {
-                let listed: HashSet<String> = state.kept.listed(now).iter().map(Found::key).collect();
-                let unlisted = state
-                    .wrong
-                    .iter()
-                    // A device at its limit keeps its count, listed or not:
-                    // it may be listed again before the count expires.
-                    .filter(|(k, times)| !listed.contains(*k) && times.len() < WRONG_PINS)
-                    .min_by_key(|(_, times)| times.back().copied())
-                    .map(|(k, _)| k.clone());
-                // Never a try uncounted: with every count a listed
-                // device's or one at its limit, refused until counts
-                // expire.
-                let Some(unlisted) = unlisted else { return Err(CastError::TooMany(WRONG_PINS_FOR)) };
-                state.wrong.remove(&unlisted);
-            }
+        let of_device = state.wrong.get(key).into_iter().flatten().map(|t| t.at).collect();
+        let of_account = state.wrong.values().flatten().filter(|t| t.account == account).map(|t| t.at).collect();
+        if let Some(wait) = past(of_device, WRONG_PINS).max(past(of_account, WRONG_PINS_OF_ACCOUNT)) {
+            return Err(CastError::TooMany(wait));
         }
-        let wrong = state.wrong.entry(key.to_owned()).or_default();
-        fresh(wrong);
-        if wrong.len() >= WRONG_PINS {
-            let first = wrong.front().copied().unwrap_or(now);
-            return Err(CastError::TooMany(WRONG_PINS_FOR.saturating_sub(now.saturating_sub(first))));
-        }
-        wrong.push_back(now);
-        Ok(CountedTry { casting: self, key, at: Some(now) })
+        let this = Try { at: now, account };
+        state.wrong.entry(key.to_owned()).or_default().push(this);
+        Ok(CountedTry { casting: self, key, counted: Some(this) })
     }
 
     async fn pair_with(&self, device: &Found, pin: &str) -> Result<pairing::Paired, CastError> {
