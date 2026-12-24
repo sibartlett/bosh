@@ -810,17 +810,23 @@ test("Undo after a series' Stop waits for the stop to finish, then records the r
 });
 
 test("Undo after a one-off's Stop makes its rule again", async () => {
+  let by = "r1";
   const sent = signedIn({
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
     "GET /api/v1/live/schedule": () => ({
       status: 200,
       body: {
-        items: [recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 })],
+        items: [
+          recording({ rule: by, state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 }),
+        ],
       },
     }),
     "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
     "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
-    "POST /api/v1/live/rules": () => ({ status: 201, body: rule({ id: "r2" }) }),
+    "POST /api/v1/live/rules": () => {
+      by = "r2";
+      return { status: 201, body: rule({ id: "r2" }) };
+    },
     // Still stopping once, then finished: its rule's gone, so nothing's put back.
     "POST /api/v1/live/recordings/rec1/restore": () =>
       sent.filter((s) => s.route.endsWith("/restore")).length === 1
@@ -908,4 +914,51 @@ test("a skip put back with nothing to record says only that it's put back", asyn
   await userEvent.click(await screen.findByRole("button", { name: "Skip this one: Silo" }));
   await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
   expect(await screen.findByText("Put back Silo.", { selector: ".lv-notice span" })).toBeTruthy();
+});
+
+test.each([
+  ["lands in a conflict", [{ state: "conflict", reason: "conflict" }], "Put back Silo, but it will be missed."],
+  ["finds nothing to record", [], "Put back Silo."],
+])("a one-off's Undo whose rule %s says so", async (_, after, words) => {
+  let made = false;
+  // Another rule's recording of a program by the same name says nothing of this one.
+  const other = recording({ id: "rec9", rule: "r9", channel: "ch102" });
+  const remade = after.map((more) => recording({ id: "rec2", rule: "r2", ...more }));
+  signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: made ? [other, ...remade] : [recording()] } }),
+    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
+    "POST /api/v1/live/rules": () => {
+      made = true;
+      return { status: 201, body: rule({ id: "r2" }) };
+    },
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Don’t record: Silo" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(await screen.findByText(words, { selector: ".lv-notice span" })).toBeTruthy();
+});
+
+test("a one-off's Undo whose schedule can't be read says it's put back, and makes its rule once", async () => {
+  let made = 0;
+  let broken = false;
+  signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
+    "GET /api/v1/live/schedule": () =>
+      broken
+        ? { status: 500, body: { code: "internal", message: "It broke." } }
+        : { status: 200, body: { items: [recording()] } },
+    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
+    "POST /api/v1/live/rules": () => {
+      made += 1;
+      broken = true;
+      return { status: 201, body: rule({ id: "r2" }) };
+    },
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Don’t record: Silo" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Put back Silo.", { selector: ".lv-notice span" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  expect(made).toBe(1);
 });
