@@ -2592,10 +2592,10 @@ html.tv .lv-cell:not(.is-short):focus-visible::after {
   margin-inline: calc(var(--pr) - var(--gap)) calc(-4px - var(--pr));
 }
 /* A run's words are centered: the bars keep to its ends, and share what's left. */
-html.tv .lv-cell-run:focus-visible::before {
+html.tv .lv-cell.lv-cell-run:focus-visible::before {
   margin-inline-end: auto;
 }
-html.tv .lv-cell-run:focus-visible::after {
+html.tv .lv-cell.lv-cell-run:focus-visible::after {
   margin-inline-start: auto;
 }
 html.tv .lv-chan-link:focus-visible {
