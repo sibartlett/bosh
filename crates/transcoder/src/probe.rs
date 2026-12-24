@@ -386,6 +386,8 @@ impl<K: Clone + Eq + Hash> Turns<K> {
 /// Slots for work that reads files: so many at once in all, and fewer for
 /// files on one drive, so that one that hangs leaves the others some.
 pub struct Slots {
+    /// How many there are in all.
+    most: usize,
     all: Arc<Semaphore>,
     each: Turns<Drive>,
 }
@@ -400,14 +402,19 @@ impl Slots {
         Self::new(2 * each, each)
     }
 
-    /// `all` at once at most, and `each` for one drive.
-    pub fn new(all: usize, each: usize) -> Self {
-        Self { all: Arc::new(Semaphore::new(all)), each: Turns::new(each) }
+    /// `all` at once at most, and half of them for one drive, rounded up:
+    /// one that hangs leaves the others the rest, where there is more than one.
+    pub fn half_for_each_drive(all: usize) -> Self {
+        Self::new(all, all.div_ceil(2))
     }
 
-    /// How many of `all` are taken.
-    pub fn taken(&self, all: usize) -> usize {
-        all.saturating_sub(self.all.available_permits())
+    fn new(all: usize, each: usize) -> Self {
+        Self { most: all, all: Arc::new(Semaphore::new(all)), each: Turns::new(each) }
+    }
+
+    /// How many are taken.
+    pub fn taken(&self) -> usize {
+        self.most.saturating_sub(self.all.available_permits())
     }
 
     /// The drive's turn comes first: one waiting for it holds no slot, and
@@ -484,13 +491,13 @@ struct ProbeCache {
 impl Prober {
     pub fn new(ff: Arc<Ffmpeg>, metrics: Arc<Metrics>, concurrency: usize) -> Self {
         let concurrency = concurrency.max(1);
-        let limiter = Slots::new(concurrency, concurrency.div_ceil(2));
+        let limiter = Slots::half_for_each_drive(concurrency);
         Self {
             ff,
             metrics,
-            beside: Slots { all: limiter.all.clone(), each: Turns::new(1) },
+            beside: Slots { most: limiter.most, all: limiter.all.clone(), each: Turns::new(1) },
             limiter,
-            urgent: Slots::new(URGENT_PROBES, URGENT_PROBES.div_ceil(2)),
+            urgent: Slots::half_for_each_drive(URGENT_PROBES),
             look_ups: Asks::new(ASKED_AT_ONCE, ASKED_AT_ONCE),
             heads: Asks::new(ASKED_AT_ONCE, ASKED_AT_ONCE),
             looks: Asks::new(URGENT_PROBES, concurrency),

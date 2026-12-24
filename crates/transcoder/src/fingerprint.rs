@@ -31,15 +31,13 @@ pub struct Fingerprinter {
     ff: Arc<Ffmpeg>,
     prober: Arc<Prober>,
     background: Arc<Background>,
-    /// Files read at once: half of them on one drive at most, rounded up, so
-    /// that one that hangs leaves others the rest.
+    /// Files read at once, half of them on one drive.
     limiter: Slots,
 }
 
 impl Fingerprinter {
     pub fn new(ff: Arc<Ffmpeg>, prober: Arc<Prober>, background: Arc<Background>, concurrency: usize) -> Self {
-        let concurrency = concurrency.max(1);
-        Self { ff, prober, background, limiter: Slots::new(concurrency, concurrency.div_ceil(2)) }
+        Self { ff, prober, background, limiter: Slots::half_for_each_drive(concurrency.max(1)) }
     }
 
     pub async fn fingerprint(&self, req: &FingerprintRequest) -> ApiResult<Fingerprint> {
@@ -359,19 +357,20 @@ mod tests {
         )
     }
 
+    /// A fingerprinter whose FFmpeg is `ffmpeg`, for files not probed.
+    fn fingerprinter_with(dir: &Path, ffmpeg: std::path::PathBuf, concurrency: usize) -> Fingerprinter {
+        let caps = transcoder_api::Capabilities { chromaprint: true, ..Default::default() };
+        let ff = Arc::new(Ffmpeg { ffmpeg, ffprobe: dir.join("no-ffprobe"), caps, segment_times_relative: true });
+        let prober = Arc::new(Prober::new(ff.clone(), Arc::default(), 1));
+        Fingerprinter::new(ff, prober, Background::new(), concurrency)
+    }
+
     /// A drive that hangs holds one turn, of fingerprints and credits' key
     /// frames together: those of files on another are read meanwhile.
     #[tokio::test]
     async fn a_drive_that_hangs_holds_up_none_of_another() {
         let dir = crate::testing::tempdir();
-        let ff = Arc::new(Ffmpeg {
-            ffmpeg: crate::testing::hanging(dir.path()),
-            ffprobe: dir.path().join("no-ffprobe"),
-            caps: transcoder_api::Capabilities { chromaprint: true, ..Default::default() },
-            segment_times_relative: true,
-        });
-        let prober = Arc::new(Prober::new(ff.clone(), Arc::default(), 1));
-        let fingerprinter = Arc::new(Fingerprinter::new(ff, prober, Background::new(), 2));
+        let fingerprinter = Arc::new(fingerprinter_with(dir.path(), crate::testing::hanging(dir.path()), 2));
         std::fs::create_dir(dir.path().join("hung")).unwrap();
         let file = |name: &str| {
             let film = dir.path().join(name);
@@ -392,7 +391,7 @@ mod tests {
                 async move { fingerprinter.frames(&second).await.map(|_| ()) }
             }),
         ];
-        crate::testing::eventually(|| fingerprinter.limiter.taken(2) == 1).await;
+        crate::testing::eventually(|| fingerprinter.limiter.taken() == 1).await;
         // FFmpeg fails at once on these: they had their turns.
         let soon = Duration::from_secs(8);
         let (audio, video) = (audio("a.mkv"), video("b.mkv"));
@@ -400,7 +399,7 @@ mod tests {
         assert!(matches!(read, Err(ApiError::Failed(_))));
         let read = tokio::time::timeout(soon, fingerprinter.frames(&video)).await.expect("not held up");
         assert!(matches!(read, Err(ApiError::Failed(_))));
-        assert_eq!(fingerprinter.limiter.taken(2), 1, "one of the drive that hangs at a time");
+        assert_eq!(fingerprinter.limiter.taken(), 1, "one of the drive that hangs at a time");
         stuck.iter().for_each(|read| read.abort());
     }
 
@@ -410,15 +409,7 @@ mod tests {
     #[tokio::test]
     async fn what_a_read_error_cuts_short_is_not_taken_for_whole() {
         let dir = crate::testing::tempdir();
-        let caps = transcoder_api::Capabilities { chromaprint: true, ..Default::default() };
-        let ff = Arc::new(Ffmpeg {
-            ffmpeg: ffmpeg(dir.path()),
-            ffprobe: dir.path().join("no-ffprobe"),
-            caps,
-            segment_times_relative: true,
-        });
-        let prober = Arc::new(Prober::new(ff.clone(), Arc::default(), 1));
-        let fingerprinter = Fingerprinter::new(ff, prober, Background::new(), 1);
+        let fingerprinter = fingerprinter_with(dir.path(), ffmpeg(dir.path()), 1);
         let film = dir.path().join("film.mkv");
         std::fs::write(&film, b"not really a film").unwrap();
         let path = film.to_string_lossy().into_owned();

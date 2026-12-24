@@ -45,10 +45,7 @@ pub fn open_file(path: &Path) -> std::io::Result<File> {
 /// A damaged spot of a disk, for tests: reading the bytes `at` of the file
 /// `path` fails for as long as this is kept.
 #[cfg(test)]
-pub struct Spot(std::sync::Arc<Damage>);
-
-#[cfg(test)]
-pub struct Damage {
+pub struct Spot {
     path: std::path::PathBuf,
     at: std::ops::Range<u64>,
     /// The share drops rather: the first read there renames the file to this,
@@ -58,40 +55,37 @@ pub struct Damage {
 }
 
 #[cfg(test)]
-static SPOTS: parking_lot::Mutex<Vec<std::sync::Weak<Damage>>> = parking_lot::Mutex::new(Vec::new());
+static SPOTS: parking_lot::Mutex<Vec<std::sync::Weak<Spot>>> = parking_lot::Mutex::new(Vec::new());
 
 #[cfg(test)]
 impl Spot {
-    pub fn at(path: &Path, at: std::ops::Range<u64>, drops: Option<std::path::PathBuf>) -> Self {
-        let spot = std::sync::Arc::new(Damage { path: path.to_owned(), at, drops, hits: Default::default() });
+    pub fn at(path: &Path, at: std::ops::Range<u64>, drops: Option<&Path>) -> std::sync::Arc<Self> {
+        let (path, drops) = (path.to_owned(), drops.map(Path::to_owned));
+        let spot = std::sync::Arc::new(Self { path, at, drops, hits: Default::default() });
         SPOTS.lock().push(std::sync::Arc::downgrade(&spot));
-        Self(spot)
+        spot
     }
 
     /// The reads that failed.
     pub fn hits(&self) -> usize {
-        self.0.hits.load(std::sync::atomic::Ordering::SeqCst)
+        self.hits.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn of(path: &Path) -> Option<std::sync::Arc<Damage>> {
+    fn of(path: &Path) -> Option<std::sync::Arc<Self>> {
         SPOTS.lock().iter().filter_map(|spot| spot.upgrade()).find(|spot| spot.path == path)
     }
-}
 
-#[cfg(test)]
-impl Damage {
     /// Reads up to the spot, as a disk does, and fails on it.
     fn read(&self, file: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
-        use std::sync::atomic::Ordering::SeqCst;
         let pos = file.stream_position()?;
-        let gone = self.drops.is_some() && self.hits.load(SeqCst) > 0;
+        let gone = self.drops.is_some() && self.hits() > 0;
         if gone || pos >= self.at.end || pos + buf.len() as u64 <= self.at.start {
             return file.read(buf);
         }
         if pos < self.at.start {
             return file.read(&mut buf[..(self.at.start - pos) as usize]);
         }
-        self.hits.fetch_add(1, SeqCst);
+        self.hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if let Some(away) = &self.drops {
             std::fs::rename(&self.path, away)?;
         }
@@ -103,7 +97,7 @@ impl Damage {
 pub enum Source {
     File(File),
     #[cfg(test)]
-    Damaged(File, std::sync::Arc<Damage>),
+    Damaged(File, std::sync::Arc<Spot>),
     Remote(Remote),
 }
 

@@ -251,6 +251,12 @@ pub fn failing(dir: &Path) -> PathBuf {
     )
 }
 
+/// Has the file at `path` last written `age` ago.
+pub fn set_age(path: &Path, age: Duration) {
+    let file = std::fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(std::time::SystemTime::now() - age).unwrap();
+}
+
 /// A stand-in for FFmpeg in `dir` that runs on for ten seconds over a file in a
 /// folder `hung`, and fails at once over others.
 pub fn hanging(dir: &Path) -> PathBuf {

@@ -1341,6 +1341,15 @@ fn cluster_time(time: u64, timecode: i16) -> Option<u64> {
     u64::try_from(cluster).ok()
 }
 
+/// `text`, as [`text_tracks`] gives it, as a block of a track with the ID
+/// [`text_codec_id`] says: WebM's WebVTT has a name and settings before it.
+pub fn text_block(codec: TextCodec, text: Vec<u8>) -> Vec<u8> {
+    match codec {
+        TextCodec::Webvtt => [b"\n\n", &text[..]].concat(),
+        _ => text,
+    }
+}
+
 /// The text of a WebM WebVTT block (`id\nsettings\ntext`), as FFmpeg's
 /// demuxer takes it.
 fn webm_cue_text(data: &[u8]) -> Option<&[u8]> {
@@ -1940,9 +1949,7 @@ pub(crate) mod tests {
                 assert!(cues.end <= file.0.len() as u64 && points.is_sorted(), "{cues:?} {points:?}");
             }
             let (fonts, _) = attached_fonts(&path, 1 << 20);
-            {
-                assert!(fonts.len() <= MAX_FONTS && fonts.iter().map(|f| f.data.len()).sum::<usize>() <= 1 << 20);
-            }
+            assert!(fonts.len() <= MAX_FONTS && fonts.iter().map(|f| f.data.len()).sum::<usize>() <= 1 << 20);
             let budget = || Budget::new(16 << 20, Duration::from_secs(5));
             let _ = text_tracks(&path, &movie_media(), &[2, 4], &budget());
             let _ = picture_tracks(&path, &movie_media(), &[3], &budget(), (0, i64::MAX), &|_| {}, |_| Ok(()));
@@ -3097,5 +3104,6 @@ pub(crate) mod tests {
         assert_eq!(webm_cue_text(b"id\nsettings\ntext\n"), Some(b"text".as_slice()));
         assert_eq!(webm_cue_text(b"\r\n\r\nline\r\nline 2\r\n"), Some(b"line\r\nline 2".as_slice()));
         assert_eq!(webm_cue_text(b"only text"), None);
+        assert_eq!(webm_cue_text(&text_block(TextCodec::Webvtt, b"text".to_vec())), Some(b"text".as_slice()));
     }
 }

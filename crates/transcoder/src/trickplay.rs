@@ -113,10 +113,8 @@ pub struct Trickplay {
     dir: PathBuf,
     /// `runs` generations at once: the server sends no more, and asks
     /// for what it wants first. Further requests wait their turn. Files on
-    /// one drive take half of those, rounded up: one that hangs leaves
-    /// others the rest (where there is more than one).
+    /// one drive take half of those.
     limiter: Slots,
-    runs: usize,
     /// One generation per set, the lock forgotten however it ends.
     locks: Locks,
     /// Sheets fetched so far, per set.
@@ -407,8 +405,7 @@ impl Trickplay {
             prober,
             background,
             dir,
-            limiter: Slots::new(runs, runs.div_ceil(2)),
-            runs,
+            limiter: Slots::half_for_each_drive(runs),
             locks: Mutex::default(),
             served: Mutex::default(),
             read_errors: Mutex::default(),
@@ -434,7 +431,7 @@ impl Trickplay {
     /// Sets being made now, those paused or waiting for a playback's start
     /// or a transcode included.
     pub fn running(&self) -> usize {
-        self.limiter.taken(self.runs)
+        self.limiter.taken()
     }
 
     pub fn sheet_path(&self, id: &str, n: u32) -> Option<PathBuf> {

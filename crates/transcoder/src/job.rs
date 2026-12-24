@@ -1245,7 +1245,7 @@ impl JobManager {
         let unmade = Unmade(std::iter::once(dir.clone()).chain(memory_dir.clone()).collect());
         let mut fonts = None;
         if let Some(Burn::Text { source, file_name, .. }) = &plan.burn {
-            // The file's fonts are read while the track is extracted.
+            // The file's fonts are read meanwhile.
             let ass = dir.join(file_name);
             let extracted = self.extractor.extract_ass(&found, &media, source, &ass);
             let attached = async { Ok(self.extractor.attached_fonts(&found).await) };

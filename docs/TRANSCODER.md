@@ -1998,7 +1998,9 @@ that went away, say), the frame is grabbed as it is.
   - An embedded track of a Matroska file is read through the file's Cues, as
     [for players](#subtitle-extraction), into a small `.mks` in `subtitles/`
     that FFmpeg converts and later jobs use. A read that outlasts the job's
-    request goes on, for the next job.
+    request goes on, and a job that asks again joins it. It may take a minute,
+    or 1 s per 100 MB of the file when that is longer (10 minutes for an
+    address).
   - Where the Cues can't give it ([FFmpeg fallback](#ffmpeg-fallback)),
     FFmpeg reads the whole file. That ends with the job's request, so
     the job fails where it takes more than the minute: a big file on a slow
@@ -2025,8 +2027,10 @@ that went away, say), the frame is grabbed as it is.
     read now, leaves this job without them, and the next one tries again.
   - A font on a damaged part of the disk is left out, with a warning in the
     log, and the others are used. It is tried again after a day, or when the
-    file changes. To tell damage from a share that dropped, the
-    transcoder looks at the rest of the file and reads the fonts once more.
+    file changes, without a job waiting for it. To tell damage from a share
+    that dropped, the transcoder looks at the rest of the file and reads the
+    fonts once more. What it could read is in
+    `subtitles/<file key>.some.fonts/`.
 
 ### Audio
 
