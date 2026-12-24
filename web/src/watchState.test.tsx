@@ -231,7 +231,7 @@ function slowContinue(...titles: string[]) {
   const off = new Set<string>();
   // Played on another device as its × is saved: on Home again.
   const played = new Set<string>();
-  const server = { hold: false, homes: [] as (() => void)[], saves: [] as (() => void)[] };
+  const server = { hold: false, down: false, homes: [] as (() => void)[], saves: [] as (() => void)[] };
   const save = (id: string) => (body: unknown) =>
     new Promise<{ status: number; body: unknown }>((answer) => {
       const { hidden } = body as { hidden: boolean };
@@ -246,6 +246,7 @@ function slowContinue(...titles: string[]) {
     "GET /api/v1/home": async () => {
       const items = works.filter((w) => !off.has(w.id) || played.has(w.id));
       if (server.hold) await new Promise<void>((answer) => server.homes.push(answer));
+      if (server.down) return { status: 400, body: { code: "bad_request", message: "Not now." } };
       return { status: 200, body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items }] } };
     },
     ...Object.fromEntries(works.map((w) => [`PUT /api/v1/works/${w.id}/hidden`, save(w.id)])),
@@ -301,6 +302,24 @@ test("a work taken off stays off when another's × stops Home being read again",
   await vi.waitFor(() => expect(server.homes).toHaveLength(1));
   await remove("Tenet");
   await act(() => new Promise((heard) => setTimeout(heard, 0)));
+  expect(cards()).toHaveLength(0);
+});
+
+test("Home that couldn't be read again after a × says so, without the work", async () => {
+  const { server, remove, cards, homes } = slowContinue("Heat", "Ronin");
+  const { client } = start();
+  await remove("Heat");
+  await remove("Ronin");
+  const before = homes();
+  server.saves[0]!();
+  await vi.waitFor(() => expect(homes()).toBe(before + 1));
+  await settled(client);
+  // What's kept of Home lists Ronin.
+  server.down = true;
+  server.saves[1]!();
+  expect(await screen.findByRole("button", { name: "Retry" })).toBeTruthy();
+  await settled(client);
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   expect(cards()).toHaveLength(0);
 });
 

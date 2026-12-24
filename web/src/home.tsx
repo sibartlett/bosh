@@ -256,14 +256,14 @@ async function reread(client: QueryClient, work: string) {
   while (client.isFetching(home) > 0) await client.refetchQueries(home, { cancelRefetch: false });
 }
 
-/** Home as it's kept, with `work` off Continue Watching: still to be read again, as it isn't the server's. */
+/**
+ * Home as it's kept, with `work` off Continue Watching. It isn't the
+ * server's, so whether it's to be read again, or couldn't be, stays as it was.
+ */
 function dropFromHome(client: QueryClient, work: string) {
-  client.setQueryData<{ rows: HomeRow[] }>(homeQuery.queryKey, (home) =>
-    home?.rows.some((row) => row.kind === "continue_watching" && row.items.some(({ id }) => id === work))
-      ? { ...home, rows: without(home.rows, new Set([work])) }
-      : undefined,
-  );
-  void client.invalidateQueries({ queryKey: homeQuery.queryKey, refetchType: "none" });
+  const query = client.getQueryCache().find<{ rows: HomeRow[] }>({ queryKey: homeQuery.queryKey });
+  const home = query?.state.data;
+  if (home) query.setState({ data: { ...home, rows: without(home.rows, new Set([work])) } });
 }
 
 /** `rows` with the works in `off` taken off Continue Watching. */
@@ -336,6 +336,7 @@ function ContinueRow({
     // Home as the server has it, whatever else was taken off meanwhile.
     void client.invalidateQueries({ queryKey: homeQuery.queryKey });
     setRemoved({ problem: error instanceof Error ? error.message : String(error) });
+    undoing.current = null;
     // Undo goes: what had it is the problem's to say.
     setFocusNext(document.activeElement === undoButton.current ? NOTE : null);
   };
