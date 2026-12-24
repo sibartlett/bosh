@@ -105,23 +105,24 @@ impl Waits {
     }
 }
 
-/// Who waits for work that others may join: a player from when one does.
+/// Who waits for work that others may join, as how many of them are players:
+/// a player from when one does.
 #[derive(Clone, Default)]
-pub struct Waiting(Arc<watch::Sender<Waits>>);
+pub struct Waiting(Arc<watch::Sender<usize>>);
 
 impl Waiting {
     pub fn new(waits: Waits) -> Self {
-        Self(Arc::new(watch::Sender::new(waits)))
+        Self(Arc::new(watch::Sender::new(usize::from(waits == Waits::Player))))
     }
 
     pub fn now(&self) -> Waits {
-        *self.0.borrow()
+        Waits::of(*self.0.borrow() > 0)
     }
 
     /// Another waits for the work too.
     pub fn join(&self, waits: Waits) {
         if waits == Waits::Player {
-            self.0.send_replace(waits);
+            self.0.send_modify(|players| *players += 1);
         }
     }
 
@@ -132,7 +133,7 @@ impl Waiting {
             return ask(Waits::Player).await;
         }
         let joined = async {
-            let _ = self.0.subscribe().wait_for(|waits| *waits == Waits::Player).await;
+            self.player().await;
             ask(Waits::Player).await
         };
         tokio::select! {
@@ -140,6 +141,36 @@ impl Waiting {
             done = ask(Waits::Background) => done,
             done = joined => done,
         }
+    }
+
+    /// `work`, some of which `shared` waits for: who waits for this one joins
+    /// that until it is done.
+    pub async fn sharing<T>(&self, shared: &Self, work: impl Future<Output = T>) -> T {
+        let joining = async {
+            self.player().await;
+            shared.join(Waits::Player);
+            let _joined = Joined(shared);
+            std::future::pending::<std::convert::Infallible>().await
+        };
+        tokio::select! {
+            biased;
+            never = joining => match never {},
+            done = work => done,
+        }
+    }
+
+    /// Until a player waits.
+    async fn player(&self) {
+        let _ = self.0.subscribe().wait_for(|players| *players > 0).await;
+    }
+}
+
+/// A player's share in what others wait for too, over with their own work.
+struct Joined<'a>(&'a Waiting);
+
+impl Drop for Joined<'_> {
+    fn drop(&mut self) {
+        self.0.0.send_modify(|players| *players -= 1);
     }
 }
 
@@ -1676,6 +1707,22 @@ mod tests {
     use futures::FutureExt as _;
 
     use super::*;
+
+    /// A player who waits for a pass shared with the background's work has it
+    /// done as a player's, until their own is done.
+    #[tokio::test]
+    async fn a_player_shares_what_others_wait_for_until_their_own_is_done() {
+        let (track, pass) = (Waiting::default(), Waiting::default());
+        let shared = track.sharing(&pass, async {
+            tokio::task::yield_now().await;
+            assert_eq!(pass.now(), Waits::Background);
+            track.join(Waits::Player);
+            tokio::task::yield_now().await;
+            assert_eq!(pass.now(), Waits::Player);
+        });
+        shared.await;
+        assert_eq!(pass.now(), Waits::Background);
+    }
 
     /// A prober whose ffprobe isn't there, of so many files at once.
     fn without_ffprobe(dir: &Path, concurrency: usize) -> Prober {

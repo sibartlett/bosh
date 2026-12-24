@@ -539,7 +539,7 @@ impl Trickplay {
             return Ok(info);
         }
         let entry = Lock::acquire(&self.locks, &id);
-        let _guard = entry.lock.lock().await;
+        let _guard = entry.held.lock.lock().await;
         if let Some(info) = read_index(&dir) {
             touch(&dir.join("index.json"));
             return Ok(info);

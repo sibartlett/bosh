@@ -320,7 +320,8 @@ transcoder does at once, and files on the others go on:
   Two that hang can hold all of a row. Subtitle files, fonts and a file's own
   index have no limit for all drives.
 - Two shares count apart, on one NAS too.
-- An extraction that a player joins has a player's turns from then on.
+- An extraction that a player joins has a player's turns from then on, and so
+  has a pass over the file that a player's track waits for.
 - What waits for a turn holds no other: the drive's comes first, then the one
   all drives share.
 - Two shares that hang at once can take every slot for probes, until FFprobe

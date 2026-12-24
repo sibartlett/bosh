@@ -1969,8 +1969,8 @@ pub struct SubtitleRequest {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub after: u64,
     /// A player waits for it: the probe the track may need first isn't in line
-    /// behind a library scan's. Taken by the request that starts the reading
-    /// of the track.
+    /// behind a library scan's. Reading the track that a request without it
+    /// started isn't either once one with it asks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub urgent: bool,
 }
