@@ -22,6 +22,7 @@ import { useTranslation } from "react-i18next";
 import { Link, matchPath, NavLink, useLocation, useMatch } from "react-router";
 import { api, call, Failure, isAdmin, usesServerTransport, type Library, type Me } from "../api";
 import { locale } from "../i18n";
+import { initialOf } from "../initial";
 import {
   BrandIcon,
   Icon,
@@ -649,20 +650,6 @@ function useRailTips(collapsed: boolean, moving: boolean) {
     },
   };
   return { rail, toggle, tip, handlers };
-}
-
-const segmenters = new Map<string, Intl.Segmenter>();
-
-/** A name's first letter as its reader sees it (a grapheme), in capitals. */
-function initialOf(name: string, tag: string): string {
-  const text = name.trim();
-  let first: string | undefined;
-  if (typeof Intl.Segmenter === "function") {
-    let segmenter = segmenters.get(tag);
-    if (!segmenter) segmenters.set(tag, (segmenter = new Intl.Segmenter(tag, { granularity: "grapheme" })));
-    first = segmenter.segment(text)[Symbol.iterator]().next().value?.segment;
-  } else first = Array.from(text)[0];
-  return (first ?? "").toLocaleUpperCase(tag);
 }
 
 /**
