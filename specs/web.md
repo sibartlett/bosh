@@ -327,8 +327,8 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   offline"). "Can't be had"
   is no answer at all, an answer not begun within 5 seconds (a weak
   signal), a `5xx` (a reverse proxy's 502 with Bosh down), or a `404`
-  without Bosh's `X-Request-Id` ([api.md](api.md#errors)) while Bosh's own
-  address, asked then, isn't answered by Bosh either (a proxy with
+  while Bosh's own address, asked then, has no answer of Bosh's either
+  ([api.md](api.md#errors); a proxy with
   nowhere to send it; a sign-in proxy that answers there counts as an
   answer). A captive
   portal on a train's Wi-Fi shows as no answer: it can't answer for a
@@ -479,8 +479,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   number from one look to the next, and Other devices lists them in that
   order, in the places they have between them, other devices keeping
   theirs: "(2nd, opened this minute)". This device is never numbered nor
-  counted among them, since it's "This device", unless the profile may
-  not download to it, which lists it there too. There's no record of when a device
+  counted among them, since it's "This device", unless it can't keep
+  the profile's downloads now, which lists it there too. There's no record of when a device
   was added to number them by.
 - **Who sees Rename, Remove and "remove once watched"**: only a profile that manages the account's downloads and
   devices, as the devices list says (`may_manage`); for the rest they

@@ -231,10 +231,6 @@ describe("opening a page", () => {
       Object.defineProperty(new Response(null), "status", { value: 0 }),
     ])
       expect(await (await answerPage(opening("/grafana/x"), down(own))).text()).toBe("nope");
-    // A page Bosh itself says isn't there is passed on, and Bosh isn't asked.
-    const fetch = vi.fn(async () => html("nope", { status: 404, headers: { "X-Request-Id": "r1" } }));
-    expect((await answerPage(opening("/works/abc"), { ...place, fetch })).status).toBe(404);
-    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("is the browser's own early request, where it made one", async () => {

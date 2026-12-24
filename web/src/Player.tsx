@@ -950,7 +950,6 @@ export function PlayerPage(props: {
   const thisDevice = useQuery({ ...thisDeviceQuery(), refetchInterval: false, staleTime: 60_000 });
   const ownDevice = givenName(thisDevice.data) ?? wordedName(browserCodes());
   const goNext = () => (coming ? playEntry(coming.entry) : say(t("queue:upNextCard.nothingNext")));
-  // Counted once the video says where it is: from the 0 before, the count would be over at once.
   // Where a kept one got to is asked as it's named, near the end, so that it needn't wait for Bosh at its turn.
   const nextWork = nextUp?.entry.work;
   useEffect(() => {
@@ -959,6 +958,7 @@ export function PlayerPage(props: {
       if (kept) void client.prefetchQuery({ ...workQuery(nextWork), staleTime: 0 });
     });
   }, [nextWork]);
+  // Counted once the video says where it is: from the 0 before, the count would be over at once.
   const upNext = useUpNext(nextUp, media.time, live && media.known, autoplay.on, (entry) => playEntry(entry, true));
   // Played to its end while counting: what's next plays now.
   const wasCounting = useRef(false);

@@ -449,7 +449,6 @@ export function Downloads(props: { online: boolean; profile?: string }) {
   }, [props.online, props.profile]);
   const [asking, setAsking] = useState<Asking | null>(null);
   const toHeading = useToHeading(asking !== null);
-  const page = useRef<HTMLDivElement>(null);
   const now = Date.now();
   const myProfile = access.me?.profile.id ?? here.profile ?? props.profile ?? "";
   const me = { id: myProfile, name: access.me?.profile.name ?? "" };
@@ -526,7 +525,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
   // Remove all: what's shown; "of yours" where others' are here too and not shown.
   const othersOnDevice = here.all.some((k) => k.profile !== myProfile && k.state === "on_device");
   return (
-    <div className="dl-page" ref={page}>
+    <div className="dl-page">
       <PageHead manages={manages} whose={whose} onWhose={setWhose} />
       {props.online && <Tabs />}
       {!props.online && (

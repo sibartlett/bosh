@@ -1578,7 +1578,9 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   streaming makes it; a picture subtitle is burned in, one at most.
   Not named, they're the usual: the track that shows
   as it plays ([Subtitles](#subtitles)), if it's the file's (one beside
-  it, none). A show's
+  it, none). Asked for by a language with a region or script, they're
+  that one's track where the file has it, else the language's; of
+  several, text before pictures, a full track before a forced one. A show's
   season or a playlist can be asked for at once, as one download per
   episode, and sent to another device so: the audio and subtitles the
   person picked apply to every one, and those not picked follow the

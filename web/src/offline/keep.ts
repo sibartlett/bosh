@@ -161,9 +161,6 @@ export function handles(request: Request, place: Place): "page" | "server" | "fi
   return null;
 }
 
-/** Whether an answer is Bosh's own: each of them has its request's id (crates/api's layers.rs). */
-export const saysItsBosh = (answer: Response) => answer.headers.has("X-Request-Id");
-
 /**
  * Whether an answer to opening a page came from something at Bosh's
  * address: anything but a `5xx` (a reverse proxy's 502 with Bosh down).
@@ -213,7 +210,7 @@ export async function answerPage(
   asked = ask(request, place),
 ): Promise<Response> {
   const answer = await within(asked, wait);
-  if (answer && reached(answer) && (answer.status !== 404 || saysItsBosh(answer) || (await boshAnswers(place, wait)))) {
+  if (answer && reached(answer) && (answer.status !== 404 || (await boshAnswers(place, wait)))) {
     place.offlineAt = undefined;
     return answer;
   }

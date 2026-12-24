@@ -55,18 +55,19 @@ pub struct DownloadSubtitles {
     pub burned: bool,
 }
 
-/// The languages of the subtitles in the file, each once however its tracks
-/// code it, as the first of them does. Pictures only where it has no text,
+/// The languages of the subtitles in the file, each region's or script's
+/// apart, and each once however its tracks code it, as the first of them
+/// does. Pictures only where it has no text,
 /// which comes first ([`crate::downloads::subtitles_in`]).
 pub(crate) fn download_subtitles(media: &MediaInfo) -> Vec<DownloadSubtitles> {
     let mut found: Vec<(String, DownloadSubtitles)> = Vec::new();
     for track in subtitles::tracks(media).filter(|s| !s.external) {
-        let Some(spoken) = subtitles::language(track) else { continue };
+        let Some(tag) = subtitles::tag(track) else { continue };
         let pictures = !subtitles::is_text(track);
-        if let Some((_, there)) = found.iter_mut().find(|(language, _)| *language == spoken) {
+        if let Some((_, there)) = found.iter_mut().find(|(there, _)| *there == tag) {
             there.burned &= pictures;
         } else if let Some(language) = SubtitleTrack::of(track).language {
-            found.push((spoken, DownloadSubtitles { language, burned: pictures }));
+            found.push((tag, DownloadSubtitles { language, burned: pictures }));
         }
     }
     found.into_iter().map(|(_, subtitles)| subtitles).collect()

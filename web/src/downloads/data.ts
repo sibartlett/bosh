@@ -9,7 +9,7 @@ import { t } from "../i18n";
 import { languageCode } from "../names";
 import { deviceId } from "../profile";
 import { qualityName } from "../quality";
-import { deviceName } from "./device";
+import { cantKeep, deviceName } from "./device";
 import type { components } from "../schema";
 import type { Here } from "./collector";
 import type { Kept, Rung, Size } from "./kept";
@@ -288,7 +288,7 @@ export function hasTwin<D extends { id: string; name: string }>(
  * that's the same too, numbered: by id, so each keeps its number from one
  * look to the next (there's no record of when a device was added). This
  * device isn't counted among the others: it's "This device", or not listed,
- * unless the profile may not download to it, which lists it as any other.
+ * unless it can't keep the profile's downloads now, which lists it as any other.
  */
 function twinNote(
   d: AccountDevice,
@@ -300,7 +300,7 @@ function twinNote(
   const when = ago(d.seen);
   const me = deviceId();
   const same = devices
-    .filter((o) => (o.id !== me || !o.may_download) && of(o) === of(d) && ago(o.seen) === when)
+    .filter((o) => (o.id !== me || !o.may_download || cantKeep()) && of(o) === of(d) && ago(o.seen) === when)
     .map((o) => o.id);
   if (!same.includes(d.id) || same.length < 2)
     return t(line ? "downloads:device.openedLine" : "downloads:device.opened", { when });

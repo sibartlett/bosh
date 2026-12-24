@@ -284,13 +284,15 @@ pub struct SizeOffered {
 }
 
 /// The track in the file that subtitles asked for in `language` come from:
-/// text, which goes beside the download, before pictures, which are burned
-/// in; the full track before a forced one, in each kind.
+/// its own region's or script's (Brazilian Portuguese) before another's;
+/// of those, text, which goes beside the download, before pictures, which
+/// are burned in; the full track before a forced one, in each kind.
 fn subtitles_in<'a>(media: &'a MediaInfo, language: &str) -> Option<&'a MediaStream> {
     let wanted = language::normalized(language)?;
+    let tag = language::tag(language);
     crate::subtitles::tracks(media)
         .filter(|s| !s.external && crate::subtitles::language(s).as_ref() == Some(&wanted))
-        .min_by_key(|s| (!crate::subtitles::is_text(s), s.forced))
+        .min_by_key(|s| (crate::subtitles::tag(s) != tag, !crate::subtitles::is_text(s), s.forced))
 }
 
 /// Where a download is.
@@ -2445,6 +2447,18 @@ mod tests {
         let said: Vec<_> =
             crate::offered::download_subtitles(&media).into_iter().map(|s| (s.language, s.burned)).collect();
         assert_eq!(said, [("eng".to_owned(), false), ("cze".to_owned(), true)]);
+        // One region isn't another, though they're one language where the file has no other.
+        let regions = MediaInfo {
+            streams: vec![track(1, "subrip", "pt-PT"), track(2, "hdmv_pgs_subtitle", "pt-BR")],
+            ..MediaInfo::default()
+        };
+        let asked = |language| subtitles_in(&regions, language).map(|s| s.index);
+        assert_eq!([asked("pt-BR"), asked("por"), asked("pt-AO")], [Some(2), Some(1), Some(1)]);
+        let said = crate::offered::download_subtitles(&regions);
+        assert_eq!(
+            said.iter().map(|s| (s.language.as_str(), s.burned)).collect::<Vec<_>>(),
+            [("pt-PT", false), ("pt-BR", true)]
+        );
     }
 
     #[test]

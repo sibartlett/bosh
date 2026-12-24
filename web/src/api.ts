@@ -5,7 +5,6 @@ import createClient from "openapi-fetch";
 import { asksAChange, hearWhoItIs, movedOnFrom, nameOn, noteIfMovedOn, profileNow, SWITCHED } from "./askedAs";
 import { administering, answers, confirmAdministration, isAsking, readsAsk } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
-import { saysItsBosh } from "./offline/keep";
 import { deviceId, newUuid } from "./profile";
 import type { components, paths } from "./schema";
 
@@ -237,16 +236,13 @@ async function codeOf(response: Response): Promise<string | undefined> {
 
 /**
  * Whether a refusal came from a proxy in front of the server that couldn't
- * have its answer, rather than from Bosh: a `5xx`, or the proxy's own page
- * for what isn't there, with nothing Bosh always sends (its error's code,
- * the request's id; specs/api.md#errors). Not a sign-in proxy's `401` or
- * `403`: it answers whether Bosh does or not.
+ * have its answer, rather than from Bosh, whose errors each have a code
+ * (specs/api.md#errors): a `5xx`, or the proxy's own page for what isn't
+ * there. Not a sign-in proxy's `401` or `403`: it answers whether Bosh does
+ * or not.
  */
 async function notBoshs(response: Response): Promise<boolean> {
-  if (response.status !== 404 && response.status < 500) return false;
-  // A proxy that couldn't reach Bosh may give its page an id of its own.
-  if (saysItsBosh(response) && ![502, 503, 504].includes(response.status)) return false;
-  return (await codeOf(response)) === undefined;
+  return (response.status === 404 || response.status >= 500) && (await codeOf(response)) === undefined;
 }
 
 /** A work's page: its details, copies and credits. */

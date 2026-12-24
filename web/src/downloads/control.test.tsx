@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { me, serve, start, type Handler, type Route } from "../testing";
 import { forgetCollecting, readHere, type Here } from "./collector";
-import { controlWords, downloadsOf, menuTitle, seasonShares, seasonWords } from "./Control";
+import { controlWords, downloadsOf, goneOf, menuTitle, seasonShares, seasonWords } from "./Control";
 import { seen, type Download, type AccountDevice } from "./data";
 import { deviceId } from "../profile";
 import { forgetStored, keptDownload, storeKept } from "./testing";
@@ -203,6 +203,20 @@ describe("a season's shares", () => {
     ]);
     // The failed one is replaced by the converting one: none left to go with Download the other N.
     expect(shares[1]!.failed).toEqual([]);
+  });
+
+  it("asks again for what failed or the browser cleared here, never another device's or one still coming", () => {
+    const list = [
+      download("cleared", deviceId(), "on_device", { work: "e1" }),
+      download("failed", IPAD, "failed", { work: "e1" }),
+      download("theirs", IPAD, "on_device", { work: "e2" }),
+      download("coming", deviceId(), "queued", { work: "e2" }),
+      download("elsewhere", deviceId(), "failed", { work: "e9" }),
+    ];
+    const ids = (here: Here) => goneOf(list, ["e1", "e2"], here).map((d) => d.id);
+    expect(ids({ ...nothingHere, read: true })).toEqual(["cleared", "failed"]);
+    // Not read yet, nothing is known to be cleared.
+    expect(ids({ ...nothingHere, read: false })).toEqual(["failed"]);
   });
 
   it("count as there on this device only what's kept here, as its size does", () => {

@@ -410,6 +410,14 @@ export interface SeasonShare {
   coming: number;
 }
 
+/** Failed, or cleared here by the browser, whatever the server last heard: to be downloaded again, in its place. */
+const isGone = (here: Here) => (s: Seen) =>
+  s.shown === "failed" || (s.mine && here.read && s.shown === "on_device" && s.kept?.state !== "on_device");
+
+/** The downloads of `works` that asking for them again takes the place of. */
+export const goneOf = (list: Download[] | undefined, works: string[], here: Here): Download[] =>
+  (list ?? []).filter((d) => works.includes(d.work) && isGone(here)(seen(d, here)));
+
 /** Each device's share of a season, this device's first where it keeps them, then as the server lists them. */
 export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, here: Here, keeps: boolean) {
   const works = new Set(eps.map((e) => e.id));
@@ -419,9 +427,7 @@ export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, h
     here,
     (d) => `${d.device} ${d.work}`,
   );
-  // Failed, or cleared here by the browser, whatever the server last heard: it's to be downloaded again.
-  const gone = (s: Seen) =>
-    s.shown === "failed" || (s.mine && here.read && s.shown === "on_device" && s.kept?.state !== "on_device");
+  const gone = isGone(here);
   const shares = new Map<string, SeasonShare>();
   for (const s of best) {
     const d = s.download;
@@ -543,7 +549,7 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
               devices={devices}
               here={here}
               skip={shares.map((x) => x.device)}
-              failed={(list ?? []).filter((d) => d.state === "failed" && subject.works.includes(d.work))}
+              failed={goneOf(list, subject.works, here)}
               onShown={menu.toAnother}
               onClose={menu.close}
             />
@@ -704,7 +710,7 @@ function Chooser(props: {
   here: Here;
   /** The devices it's on or coming to already, left out of For; with any, it was opened from the menu's list. */
   skip?: string[];
-  /** The profile's failed downloads of a season's episodes, on any device: those on the one chosen go once it's asked for again. */
+  /** The profile's failed downloads of a season's episodes, and those cleared here by the browser, on any device: those on the one chosen go once it's asked for again. */
   failed?: Download[];
   /** Shown: the menu keeps it, as what it sends comes into the list (for the ask that may follow). */
   onShown?: () => void;
