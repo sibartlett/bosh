@@ -238,8 +238,8 @@ test("on TV, an open menu clears a bar that comes down, and a page too short for
     const { container, rerender } = render(page(true));
     const shell = container.querySelector<HTMLElement>(".shell")!;
     const menu = screen.getByRole("dialog", { name: "More" });
-    // To the menu's end at 800, and what's kept clear under it.
-    expect(shell.style.minHeight).toBe("816px");
+    // To the menu's end. What's kept clear under it is the stylesheet's.
+    expect(shell.style.minHeight).toBe("800px");
     expect(menu.style.getPropertyValue("--bars")).toBe("60px");
     expect(watched).toEqual([menu, screen.getByTestId("bar")]);
     resized();

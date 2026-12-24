@@ -6,7 +6,7 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "./cx";
-import { remote, topOfPage } from "./focusable";
+import { drawnScale, remote, topOfPage } from "./focusable";
 import { markOpened } from "./modal";
 
 /** The menus open now, newest last: Escape closes only the newest. */
@@ -74,16 +74,12 @@ const starts = [
   "a[href], button:not(:disabled), input:not(:disabled), select, textarea",
 ];
 
-/** What's kept clear under a menu (shell/tv.css). */
-const MARGIN = 16;
-
 /**
  * With a remote or a controller: brings a menu into sight whole, below the
  * top bar and any bar held under it, which shell/tv.css sizes it to fit.
  */
 export function showMenu(menu: HTMLElement) {
-  // In the page's own sizes: a TV's zoom scales what's measured.
-  const scale = menu.offsetHeight ? menu.getBoundingClientRect().height / menu.offsetHeight : 1;
+  const scale = drawnScale(menu);
   // A bar's own menu reckons from that bar alone.
   const own = menu.closest("[data-tv=bar]");
   const bottom = own ? Math.max(0, own.getBoundingClientRect().bottom) : topOfPage();
@@ -92,7 +88,8 @@ export function showMenu(menu: HTMLElement) {
   // One that hangs past the end of a short page: the page is that long while it's
   // open, so there's page under the menu and the sidebar beside it to their ends.
   const shell = menu.closest<HTMLElement>(".shell");
-  const past = shell ? menu.getBoundingClientRect().bottom + MARGIN * scale - shell.getBoundingClientRect().bottom : 0;
+  const clear = parseFloat(getComputedStyle(menu).scrollMarginBottom) || 0;
+  const past = shell ? menu.getBoundingClientRect().bottom + clear * scale - shell.getBoundingClientRect().bottom : 0;
   if (shell && past > 0) shell.style.minHeight = `${Math.ceil(shell.offsetHeight + past / scale)}px`;
   menu.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
@@ -136,19 +133,18 @@ export function Menu(props: {
     };
     show();
     const shell = menu.closest<HTMLElement>(".shell");
-    const shorten = () => shell?.style.removeProperty("min-height");
     // A menu that grows while open (another level, another view) is shown whole
     // again. So is one a bar comes down over (the server out of reach).
-    if (typeof ResizeObserver === "undefined") return shorten;
     let sized = false;
-    const grown = new ResizeObserver(() => {
+    const resized = () => {
       if (sized) show();
       sized = true;
-    });
-    for (const el of [menu, ...document.querySelectorAll("[data-tv=bar]")]) grown.observe(el);
+    };
+    const grown = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(resized);
+    for (const el of [menu, ...document.querySelectorAll("[data-tv=bar]")]) grown?.observe(el);
     return () => {
-      grown.disconnect();
-      shorten();
+      grown?.disconnect();
+      shell?.style.removeProperty("min-height");
     };
   }, [props.open]);
   if (!props.open) return null;

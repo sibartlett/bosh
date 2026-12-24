@@ -459,11 +459,12 @@ test("Back closes an open folder picker, not the page", async () => {
 
 test("a folder opened keeps the page where it is: the list holds its height until the next is read", async () => {
   let answer = () => {};
+  const read = new Promise<void>((done) => (answer = done));
   const items = [{ name: "Films", path: "/media/Films" }];
   serve({
     "GET /api/v1/folders": async (_body, url) => {
       const path = url.searchParams.get("path");
-      if (path) await new Promise<void>((done) => (answer = done));
+      if (path) await read;
       return { status: 200, body: { path: path ?? "/media", parent: path && "/media", items, more: false } };
     },
   });
@@ -481,10 +482,8 @@ test("a folder opened keeps the page where it is: the list holds its height unti
   expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
   const list = picker.querySelector("ul")!;
   expect(list.style.minHeight).toBe("200px");
-  await waitFor(() => {
-    answer();
-    expect(list.style.minHeight).toBe("");
-  });
+  answer();
+  await waitFor(() => expect(list.style.minHeight).toBe(""));
 });
 
 const seen = { outlineWidth: "4px", outlineOffset: "4px" };
@@ -514,11 +513,11 @@ test("a title's page scrolled down to Play leaves its link back under the top ba
     press("ArrowDown");
     expect([focused(), scrolled]).toEqual(["Play", 60]);
     unmount();
-    // Far enough down already, it goes no further.
+    // Far enough down already with Play's ring in sight, it goes no further.
     scrolled = 0;
     render(page(innerHeight + 40));
     press("ArrowDown");
-    expect([focused(), scrolled]).toEqual(["Play", 80]);
+    expect([focused(), scrolled]).toEqual(["Play", 88]);
   } finally {
     // @ts-expect-error -- jsdom has none: the fake, gone again.
     delete Element.prototype.scrollIntoView;

@@ -26,7 +26,7 @@ import { scrollStep } from "../navigation/scroll";
 import { segmentInput } from "../navigation/segments";
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
-import { focusable, shown, topOfPage } from "../ui/focusable";
+import { drawnScale, focusable, shown, topOfPage } from "../ui/focusable";
 import { showMenu } from "../ui/Menu";
 import { matches, PHONE, prefersStill } from "../ui/media";
 import { afterRestore, isRestoring } from "./scrollPlace";
@@ -153,7 +153,6 @@ function forgetPlace() {
   railReturn = listReturn = null;
   landing = currentList;
   following?.();
-  forgetStandIn?.();
   standIn = null;
 }
 /**
@@ -298,7 +297,7 @@ function move(el: HTMLElement, key: string) {
     // Scrolling the whole page moves the content behind this sticky rail.
     const box = rail.getBoundingClientRect();
     const item = el.getBoundingClientRect();
-    const scale = rail.offsetHeight ? box.height / rail.offsetHeight : 1;
+    const scale = drawnScale(rail);
     const above = (item.top - box.top) / scale - 12;
     const below = (item.bottom - box.bottom) / scale + 12;
     rail.scrollTop += Math.min(0, above) || Math.max(0, below);
@@ -401,18 +400,11 @@ function onceActed(then: () => void) {
 // Where focus waits, in the sidebar or the top bar, while the page has
 // nothing for it: nobody chose it, so the page that comes takes it from there.
 let standIn: Element | null = null;
-let forgetStandIn: (() => void) | undefined;
-function standInAt(el: Element) {
-  forgetStandIn?.();
-  standIn = el;
-  forgetStandIn = onceActed(() => (standIn = null));
-}
 
 /** How far an element's focus ring reaches past it, as drawn (a TV's zoom draws it larger). */
 function ringOf(el: HTMLElement) {
   const { outlineWidth, outlineOffset } = getComputedStyle(el);
-  const scale = el.offsetHeight ? el.getBoundingClientRect().height / el.offsetHeight : 1;
-  return Math.max(0, (parseFloat(outlineWidth) || 0) + (parseFloat(outlineOffset) || 0)) * scale;
+  return Math.max(0, (parseFloat(outlineWidth) || 0) + (parseFloat(outlineOffset) || 0)) * drawnScale(el);
 }
 
 /** Scrolls the page no further than shows `el` and its ring whole, so what's at its top (its heading) stays. */
@@ -431,11 +423,13 @@ function showWhole(el: HTMLElement) {
 function clearTheBar(main: Element, start: HTMLElement) {
   if (window.scrollY <= 0) return;
   const bar = topOfPage();
-  const under = pageControls(main)
-    .filter((el) => el !== start)
-    .map((el) => el.getBoundingClientRect())
-    .filter((box) => box.top < bar && box.bottom > bar);
-  const by = Math.ceil(Math.max(0, ...under.map((box) => box.bottom - bar)));
+  let by = 0;
+  // Measured first: few of a page's controls are cut, and the rest needn't be looked at further.
+  for (const el of main.querySelectorAll<HTMLElement>(focusable)) {
+    const box = el.getBoundingClientRect();
+    if (box.top < bar && box.bottom > bar && part(el) === "page" && available(el))
+      by = Math.max(by, Math.ceil(box.bottom - bar));
+  }
   if (by && start.getBoundingClientRect().top - ringOf(start) - by >= bar)
     window.scrollBy?.({ top: by, behavior: "instant" });
 }
@@ -545,7 +539,8 @@ function focusFirst(key?: string) {
     const fallback = shellStart();
     if (fallback) {
       move(fallback, "ArrowLeft");
-      standInAt(fallback);
+      standIn = fallback;
+      onceActed(() => (standIn = null));
     }
     // With nothing better than the top bar, the page takes focus once it has something.
     if (fallback && part(fallback) === "bar") {
@@ -571,6 +566,7 @@ function focusFirst(key?: string) {
         inline: "nearest",
         behavior: "instant",
       });
+      showWhole(to);
       clearTheBar(main, to);
     };
     reveal();

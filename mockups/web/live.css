@@ -2555,7 +2555,8 @@ html.tv .lv-times {
   height: 52px;
 }
 html.tv .lv-cell {
-  gap: 14px;
+  --gap: 14px;
+  gap: var(--gap);
   --pl: 14px;
   --pr: 14px;
 }
@@ -2570,9 +2571,10 @@ html.tv .lv-cell:focus-visible {
 /* A focused program that runs past the guide's edge, or under the channels, has
    its ring's side there: a bar each end, just outside the cell where its own
    ring is (so clipped away), that sticks to what's in view. Together with
-   their gap they take no room, so nothing in the cell moves. */
-html.tv .lv-cell:focus-visible::before,
-html.tv .lv-cell:focus-visible::after {
+   their gap they take no room, so nothing in the cell moves. A short program
+   has its dot there instead, and is too narrow to need them. */
+html.tv .lv-cell:not(.is-short):focus-visible::before,
+html.tv .lv-cell:not(.is-short):focus-visible::after {
   content: "";
   position: sticky;
   z-index: 1;
@@ -2581,13 +2583,13 @@ html.tv .lv-cell:focus-visible::after {
   width: 4px;
   background: var(--color-focus);
 }
-html.tv .lv-cell:focus-visible::before {
+html.tv .lv-cell:not(.is-short):focus-visible::before {
   left: var(--chw);
-  margin-inline: calc(-4px - var(--pl)) calc(var(--pl) - 14px);
+  margin-inline: calc(-4px - var(--pl)) calc(var(--pl) - var(--gap));
 }
-html.tv .lv-cell:focus-visible::after {
+html.tv .lv-cell:not(.is-short):focus-visible::after {
   right: 0;
-  margin-inline: calc(var(--pr) - 14px) calc(-4px - var(--pr));
+  margin-inline: calc(var(--pr) - var(--gap)) calc(-4px - var(--pr));
 }
 html.tv .lv-chan-link:focus-visible {
   outline: 4px solid var(--color-focus);

@@ -2652,7 +2652,8 @@ confirmed web-client session:
   exception: a link back that would be cut by the top bar goes under it
   whole, if the start stays in sight.
 - **While a page has nothing to focus yet**, focus waits in the sidebar or
-  the top bar. The page takes it from there once it has something, unless
+  the top bar. From the top bar the page takes it once it has something,
+  unless focus moved meanwhile. The next page takes it from either, unless
   a key, a click or a scroll came first.
 - **Past a page's last control**, Down scrolls a step while anything
   written or drawn is still out of sight, then does nothing. Up comes back
@@ -2674,8 +2675,8 @@ confirmed web-client session:
   left to right, so Left from a channel is what leads out of it.
 - **A focus ring** is whole wherever its control is: inside the rows of a
   list that scrolls, and along the edge of the guide for a program that
-  runs past it. While a controller moves focus, the pointer left resting on
-  a card marks nothing.
+  runs past it. While a controller moves focus, the title under a pointer
+  left resting isn't underlined.
 - **Shelves** suspend scroll snapping while focused in every layout.
   Horizontal directions reveal the selected card immediately. When a
   shelf changes width, keep the focused card in view. An unavailable card
