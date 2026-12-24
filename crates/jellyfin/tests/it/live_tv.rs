@@ -1868,24 +1868,22 @@ async fn a_search_that_finds_a_page_of_titles_leaves_room_for_each_other_type() 
     };
     assert_ne!(names(&shuffled), names(whole));
     assert_eq!(sorted(&shuffled), sorted(whole));
-    // And where what's shown is excluded too.
-    let mut shown: Vec<Value> = Vec::new();
-    while shown.len() < 138 {
-        let ids: Vec<&str> = shown.iter().map(|i| i["Id"].as_str().unwrap()).collect();
-        let uri = format!("{mixed}&sortBy=Random&startIndex={}&limit=60&excludeItemIds={}", ids.len(), ids.join(","));
-        let answer = s.get(WEB, &token, &uri).await;
-        assert_eq!(answer["TotalRecordCount"], 138);
-        let page = answer["Items"].as_array().unwrap();
-        assert_eq!(page.len(), 60.min(138 - shown.len()));
-        shown.extend(page.clone());
+    // And where what's shown is excluded: from where it was, and from the
+    // start, as Swiftfin asks, of what's left.
+    for by_start in [true, false] {
+        let mut shown: Vec<Value> = Vec::new();
+        while shown.len() < 138 {
+            let ids: Vec<&str> = shown.iter().map(|i| i["Id"].as_str().unwrap()).collect();
+            let start = if by_start { shown.len() } else { 0 };
+            let uri = format!("{mixed}&sortBy=Random&startIndex={start}&limit=60&excludeItemIds={}", ids.join(","));
+            let answer = s.get(WEB, &token, &uri).await;
+            assert_eq!(answer["TotalRecordCount"], json!(138 - if by_start { 0 } else { shown.len() }));
+            let page = answer["Items"].as_array().unwrap();
+            assert_eq!(page.len(), 60.min(138 - shown.len()));
+            shown.extend(page.clone());
+        }
+        assert_eq!(sorted(&shown), sorted(whole));
     }
-    assert_eq!(sorted(&shown), sorted(whole));
-    // One not yet shown gives its place to the next.
-    let playlist = shown.iter().find(|i| i["Type"] == "Playlist").unwrap()["Id"].as_str().unwrap();
-    let uri = format!("{mixed}&sortBy=Random&limit=100&excludeItemIds={playlist}");
-    let answer = s.get(WEB, &token, &uri).await;
-    assert_eq!((answer["Items"].as_array().unwrap().len(), &answer["TotalRecordCount"]), (100, &json!(137)));
-    assert!(answer["Items"].as_array().unwrap().iter().all(|i| i["Id"] != playlist));
     // Far past the end, none.
     let past = s.get(WEB, &token, &format!("{mixed}&startIndex=9223372036854775807&limit=100")).await;
     assert_eq!((&past["Items"], &past["TotalRecordCount"]), (&json!([]), &json!(138)));

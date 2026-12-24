@@ -638,7 +638,7 @@ pub(crate) async fn of_types(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> [Jf
 /// Collections, box sets and playlists as `/Items` lists them, to be paged.
 pub(crate) struct Listed {
     items: Vec<(Uuid, Item)>,
-    /// What's left out of a shuffle, once it's paged.
+    /// What's left out of a shuffle past where it's paged from.
     except: HashSet<Uuid>,
 }
 
@@ -664,14 +664,14 @@ impl Listed {
             sorts.push((WorksSort::Name, browse::first_descends(q)));
         }
         let mut except: HashSet<Uuid> = ids_of(q, "ExcludeItemIds").into_iter().collect();
-        if random {
-            browse::shuffle(&mut items, browse::seed_for(jellyfin, caller, q), |(id, _)| *id);
-        } else {
+        if !random || start_index(q) == 0 {
             items.retain(|(id, _)| !except.contains(id));
             except.clear();
-            if !sorts.is_empty() {
-                items.sort_by_cached_key(|(id, i)| (catalog::sort_title(i.name()), *id));
-            }
+        }
+        if random {
+            browse::shuffle(&mut items, browse::seed_for(jellyfin, caller, q), |(id, _)| *id);
+        } else if !sorts.is_empty() {
+            items.sort_by_cached_key(|(id, i)| (catalog::sort_title(i.name()), *id));
         }
         // The last first: what's alike by one stays as those after it have it.
         for (sort, descending) in sorts.iter().rev() {

@@ -79,21 +79,21 @@ pub(crate) async fn search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfRes
         return Ok(None);
     }
     let (start, limit) = (items::start_index(q), items::page_limit(q));
-    // One shuffle for every type, by where this page starts, not where it
-    // does in each. What's excluded has its place in it, and is left out of
-    // the page alone: an app that excludes what it has shown would else find
-    // the types shared out differently, and miss some. So as many more are
-    // read.
-    let shuffled = browse::sorts_of(q).iter().any(|(sort, _)| *sort == WorksSort::Random);
     let mut except = HashSet::new();
     let mut whole = None;
-    if shuffled {
+    if browse::sorts_of(q).iter().any(|(sort, _)| *sort == WorksSort::Random) {
+        // One shuffle for every type, by where this page starts, not where
+        // it does in each.
         browse::seed_for(jellyfin, caller, q);
-        except.extend(lists::ids_of(q, "ExcludeItemIds"));
-        whole = Some(q.without(&["ExcludeItemIds"]));
+        // Past its start, what's excluded keeps its place and is left out of
+        // the page alone. An app that excludes what it has shown would else
+        // find the types shared out differently, and miss some.
+        if start > 0 {
+            except.extend(lists::ids_of(q, "ExcludeItemIds"));
+            whole = Some(q.without(&["ExcludeItemIds"]));
+        }
     }
     let q = whole.as_ref().unwrap_or(q);
-    let read = (limit + except.len()).min(items::LIMIT_AT_MOST);
 
     let asked = if live { or_none("channels", Asks::of(jellyfin, q).await) } else { None };
     let channels_from = async |first: usize, many: usize| {
@@ -102,8 +102,8 @@ pub(crate) async fn search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfRes
         let found = live_tv::list_channels(jellyfin, caller, asked, page).await;
         or_none("channels", found.map(QueryResult::into_parts))
     };
-    // One channel is read as they're counted: where the guide can't be read
-    // they aren't counted, on a page with none of them either, so every page
+    // One channel is read as they're counted, so where the guide can't be
+    // read none is counted, on a page that would hold none too: every page
     // shares its places out alike.
     let ([collections, box_sets, playlists], (_, channels)) =
         tokio::join!(lists::of_types(jellyfin, caller, q), channels_from(0, 1));
@@ -115,11 +115,11 @@ pub(crate) async fn search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfRes
     // How many titles there are is known once they're read. Until there are
     // no more of them the pages are the same however many that is, and past
     // that none are found.
-    let (before, runs) = page([usize::MAX, sets.total(), playlists.total(), channels], start, read);
+    let (before, runs) = page([usize::MAX, sets.total(), playlists.total(), channels], start, limit);
     let titles = items::found(jellyfin, caller, &q.paged(before[0], held(&runs, 0))).await?;
     let (titles, titles_total) = titles.into_parts();
     let totals = [titles_total, sets.total(), playlists.total(), channels];
-    let (before, runs) = page(totals, start, read);
+    let (before, runs) = page(totals, start, limit);
     let live = match held(&runs, 3) {
         0 => Vec::new(),
         many => channels_from(before[3], many).await.0,
@@ -136,14 +136,8 @@ pub(crate) async fn search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfRes
     for (part, many) in runs {
         items.extend(parts[part].by_ref().take(many));
     }
-    let mut total = totals.iter().sum::<usize>();
-    if !except.is_empty() {
-        let read = items.len();
-        items.retain(|item| !parse(item.hex_id()).is_some_and(|id| except.contains(&id)));
-        total -= read - items.len();
-        items.truncate(limit);
-    }
-    Ok(Some(QueryResult::new(items, total, start)))
+    items.retain(|item| !parse(item.hex_id()).is_some_and(|id| except.contains(&id)));
+    Ok(Some(QueryResult::new(items, totals.iter().sum(), start)))
 }
 
 #[cfg(test)]
