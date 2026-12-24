@@ -626,8 +626,8 @@ export function TaskRow(props: {
   const name = workName(card.id);
   const nameId = `wl-${card.id}`;
   const progress = card.progress;
-  // None of the failures it was about is left: they're made, or being tried again.
-  useForgotten(visit, card.id, "retry", !card.fails);
+  // The failures it was about are being tried again, or gone.
+  useForgotten(visit, card.id, "retry", !!card.trying || !card.fails);
   return (
     <li className={`wl-row is-${card.tone}`} aria-labelledby={nameId}>
       <p className="wl-who">

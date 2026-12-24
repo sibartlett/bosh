@@ -370,8 +370,9 @@ impl From<&Bucket> for StatsBucketView {
 pub(crate) struct KindStatsView {
     kind: String,
     /// Runs, and of them those that failed (once or for good) or had
-    /// items that failed, not counting a backlog's run whose failed items
-    /// a later one named again the same night.
+    /// items that failed; not counting one that only tried an item again,
+    /// nor a backlog's whose failed items a later one named again the same
+    /// night.
     runs: u64,
     failed_runs: u64,
     /// Items done, failed and left for later.

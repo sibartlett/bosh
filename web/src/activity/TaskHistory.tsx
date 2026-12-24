@@ -248,7 +248,8 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
   }
   const shownDays = [...days.values()].sort((a, b) => b.day.localeCompare(a.day));
   // Nights whose failures were all made since can fill a page of Failed: on to the next by itself.
-  const goesOn = shownDays.length === 0 && runs.hasNextPage && !runs.isPlaceholderData && !runs.error;
+  const empty = shownDays.length === 0;
+  const goesOn = empty && runs.hasNextPage && !runs.isPlaceholderData && !runs.error;
   const { fetchNextPage, isFetching } = runs;
   useEffect(() => {
     if (goesOn && !isFetching) void fetchNextPage();
@@ -300,15 +301,18 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
       {kind && chosenStats && <StatStrip kind={kind} stats={chosenStats} />}
       {kind === "previews" && <Nights />}
       <p className="sr-only" role="status">
-        {runs.isPlaceholderData || goesOn ? "" : t("tasks.history.count", { count: rows.length })}
+        {runs.isPlaceholderData || (empty && runs.hasNextPage) ? "" : t("tasks.history.count", { count: rows.length })}
       </p>
       {runs.error && !runs.isFetchNextPageError && <Problem error={runs.error} retry={() => void runs.refetch()} />}
-      {runs.isPending || goesOn ? (
+      {runs.isPending || goesOn || (empty && runs.isPlaceholderData) ? (
         <Skeleton className="h-48 rounded-lg" />
-      ) : shownDays.length === 0 ? (
-        <p className="tk-none">
-          {failed ? t("tasks.history.noneFailed") : kind ? t("tasks.history.noneKind") : t("tasks.history.none")}
-        </p>
+      ) : empty ? (
+        // Not while earlier ones couldn't be read: they may say otherwise.
+        !runs.hasNextPage && (
+          <p className="tk-none">
+            {failed ? t("tasks.history.noneFailed") : kind ? t("tasks.history.noneKind") : t("tasks.history.none")}
+          </p>
+        )
       ) : (
         <div aria-busy={runs.isPlaceholderData || undefined}>
           {shownDays.map((day) => {
