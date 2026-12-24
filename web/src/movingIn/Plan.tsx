@@ -119,13 +119,13 @@ export function PlanPage({ me }: { me: Me }) {
   }, [answer, say, t]);
   if (!isPlanStep(step)) return <Navigate to={`${area}/plan/libraries`} replace />;
   // A restart forgot the sign-in: what was found is kept, and the choices.
-  const shown = answer?.plan ?? (forgot ? kept : undefined);
+  const shown = forgot ? kept : answer?.plan;
   const title = shown ? t(`plan.titles.${step}`, { name: shown.server.name }) : t("looking.title");
   const head = <AreaHead area="moving-in" title={title} back={back} />;
   if (!shown) {
-    if (forgot && !kept) return <Navigate to={area} replace />;
+    if (forgot) return <Navigate to={area} replace />;
     if (noServer && !again.isPending && (again.isError || !kept)) return <Navigate to={`${area}/server`} replace />;
-    if (plan.error && !noServer && !forgot) {
+    if (plan.error && !noServer) {
       return (
         <div className="flex flex-col gap-section">
           {head}
@@ -1016,21 +1016,23 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
   const checked = usePins();
   const navigate = useNavigate();
   const client = useQueryClient();
-  const say = useSay();
   const c = coming(plan, chosen, checked);
   const libraries = plan.libraries.filter((l) => comes(l, chosen));
   const start = useMutation({
     mutationFn: () => call(api.POST("/api/v1/moving-in/plex/start", { body: startRequest(plan, chosen, checked) })),
     onSuccess: () => {
       forgetChoices();
-      say(t("check.startedSaid"));
       void client.invalidateQueries({ queryKey: moveQuery.queryKey });
-      navigate(area, { replace: true });
-    },
-    onError: (error) => {
-      if (codeOf(error) === "move_running") navigate(area, { replace: true });
     },
   });
+  const moveIn = () =>
+    start.mutate(undefined, {
+      // Not once the page has been left.
+      onSuccess: () => navigate(area, { replace: true, state: { said: t("check.startedSaid") } }),
+      onError: (error) => {
+        if (codeOf(error) === "move_running") navigate(area, { replace: true });
+      },
+    });
   const comesList: { icon: IconName; text: string }[] = [
     ...(libraries.length ? [{ icon: "movie" as const, text: nameList(libraries.map((l) => l.title)) }] : []),
     ...(c.people.length ? [{ icon: "person" as const, text: nameList(c.people.map((p) => p.name)) }] : []),
@@ -1209,7 +1211,7 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
             aria-disabled={signedOutNow || missingFolder || undefined}
             aria-describedby={signedOutNow ? "mv-start-why" : attention.length ? "mv-unresolved" : undefined}
             onClick={() => {
-              if (!signedOutNow && !missingFolder) start.mutate();
+              if (!signedOutNow && !missingFolder) moveIn();
             }}
           >
             {t("check.moveIn")}

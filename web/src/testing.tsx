@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { Fragment, StrictMode, useLayoutEffect } from "react";
 import { expect, onTestFinished, vi } from "vitest";
-import { MemoryRouter, useLocation, useNavigate } from "react-router";
+import { MemoryRouter, useLocation, useNavigate, type NavigateOptions } from "react-router";
 import { App } from "./App";
 import { i18n } from "./i18n";
 import { forgetPins } from "./live/guide/pins";
@@ -49,7 +49,7 @@ export const at: {
   current: string;
   state: unknown;
   visited: string[];
-  navigate: (to: string) => void;
+  navigate: (to: string, options?: NavigateOptions) => void;
   /** Back (-1) or Forward (1) through the history, as the browser's buttons go. */
   go: (delta: number) => void;
 } = {
@@ -64,7 +64,7 @@ function Where() {
   const location = useLocation();
   // Follows a link from outside the page under test, as one in the shell would.
   const navigate = useNavigate();
-  at.navigate = (to) => void navigate(to);
+  at.navigate = (to, options) => void navigate(to, options);
   at.go = (delta) => void navigate(delta);
   const path = location.pathname + location.search;
   at.current = path;

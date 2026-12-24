@@ -12,6 +12,7 @@ export type RunInfo = Schemas["RunInfo"];
 export type Progress = Schemas["Progress"];
 export type PersonProgress = Schemas["PersonProgress"];
 export type Plan = Schemas["Plan"];
+export type PlanAnswer = Schemas["PlanAnswer"];
 export type PlanLibrary = Schemas["PlanLibrary"];
 export type PlanPerson = Schemas["PlanPerson"];
 export type PlanFolder = Schemas["PlanFolder"];
@@ -226,13 +227,17 @@ export function chooseBring(change: Partial<Bring>) {
 /** Keeps what looking through Plex found, for the server it's of. */
 export function keepPlan(plan: Plan) {
   if (choices.plan === plan) return;
-  // Choices are by Plex's section and user ids, which another server may use too.
-  // A plan of another server than the one chosen here (a cached one, or
-  // another tab's) isn't kept: the page chooses its own again.
-  if (choices.server && choices.server !== plan.server.id) return;
-  const was = choices;
-  choices = { ...was, server: plan.server.id, plan };
+  // Choices are by Plex's section and user ids, which another server may use
+  // too: the plan is the server's own word on which is chosen, and theirs
+  // alone are applied to it.
+  choicesFor(plan.server.id);
+  choices = { ...choices, plan };
   changed();
+}
+
+/** Whether there are choices to go on with, signed in again: made for `server`, or, with none said, for any. */
+export function choicesKeptFor(server: string | undefined): boolean {
+  return choices.plan !== undefined && (server === undefined || server === choices.server);
 }
 
 export function setPin(plexUser: string, pin: string | null) {

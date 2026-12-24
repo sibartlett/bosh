@@ -5,12 +5,14 @@ import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
 import { describedAs, focused, goElsewhere, held, press, refused, type } from "../forms/testing";
 import { at, DROPPED, me, serve, settled, start, twoTabs, type Route } from "../testing";
-import { choicesFor, chooseLibrary, forgetChoices } from "./data";
+import { choicesFor, chooseLibrary, forgetChoices, keepPlan, type Plan } from "./data";
 import { forgetSignInPage } from "./SignIn";
+import { minutes, move, progress, run } from "./testing";
 import { libraryProblem, notFoundWhy, notKeptLines, personNotKept, pinOutcome, stepName } from "./words";
 
 const server = { id: "m1", name: "DS920", owned: true, reachable: true, version: "1.41.0" };
-const minutes = (n: number) => Date.UTC(2026, 10, 23, 15, n);
+
+const attic = { ...server, id: "m2", name: "Attic" };
 
 const library = (more: object = {}) => ({
   section: "1",
@@ -90,86 +92,6 @@ function plan(more: object = {}) {
       ...more,
     },
   };
-}
-
-const progress = (more: object = {}) => ({
-  libraries: [{ section: "1", title: "Movies", library: "lib-movies", made: false }],
-  people: [
-    {
-      plex_user: "u-sam",
-      name: "Sam",
-      state: "read",
-      becomes: "profile",
-      profile: "p",
-      watched: 400,
-      resume_points: 12,
-      ratings: 30,
-      playlists: 2,
-      plays: 950,
-      plays_not_found: 4,
-    },
-    {
-      plex_user: "u-robin",
-      name: "Robin",
-      state: "read",
-      becomes: "account",
-      account: "a2",
-      profile: "p2",
-      watched: 120,
-      resume_points: 4,
-      ratings: 9,
-      playlists: 0,
-      plays: 1,
-      plays_not_found: 0,
-    },
-  ],
-  titles: { read: 900, found: 890, not_found: 10 },
-  care: {
-    collections: [],
-    playlists: [],
-    recording_rules: [],
-    edits: { fields: 0, labeled: 0, works: 0, kept_here: 0, not_kept: {} },
-    artwork: { pictures: 0, kept_here: 0, overlays_left: 0, unreadable: 0 },
-    markers: { copies: 0, had_own: 0, parts: 0 },
-    done: [],
-    problems: [],
-  },
-  steps: [],
-  ...more,
-});
-
-const STEPS = [
-  "backup",
-  "libraries",
-  "people",
-  "reading",
-  "finding",
-  "plays",
-  "collections",
-  "playlists",
-  "edits",
-  "artwork",
-  "markers",
-  "recordings",
-  "report",
-];
-
-function run(more: object = {}) {
-  return {
-    id: "r1",
-    kind: "first",
-    server_id: "m1",
-    server_name: "DS920",
-    started: minutes(0),
-    step: "reading",
-    steps: STEPS,
-    progress: progress(),
-    ...more,
-  };
-}
-
-function move(more: object = {}) {
-  return { state: "none", signed_in: false, report: false, run: null, undo: null, ...more };
 }
 
 function signedIn(routes: Record<string, Route> = {}, who: object = me) {
@@ -1316,6 +1238,88 @@ describe("choosing the server", () => {
     expect(focused()).toBe(screen.getByRole("radio", { name: /Attic/ }));
   });
 
+  test("nor is the first gone on with once it's answered: the one picked by then is, when it's continued with", async () => {
+    const it = held();
+    let chosen: object | null = null;
+    const sent = choosing({
+      "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, server: chosen } }),
+      "GET /api/v1/moving-in/plex/servers": () => ({
+        status: 200,
+        body: [server, { ...attic, reachable: true }],
+      }),
+      "POST /api/v1/moving-in/plex/server": it.route,
+      "GET /api/v1/moving-in/plex/plan": () => ({ status: 200, body: plan({ server: chosen }) }),
+    });
+    const { client } = start("/settings/moving-in/server");
+    await press("Continue with DS920");
+    await it.sent();
+    await pick(/Attic/);
+    const picked = focused();
+    chosen = server;
+    await it.answer({ status: 200, body: server });
+    await settled(client);
+    expect(at.current).toBe("/settings/moving-in/server");
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: /Attic/ }).checked).toBe(true);
+    expect(focused()).toBe(picked);
+    chosen = attic;
+    await press("Continue with Attic");
+    await it.answer({ status: 200, body: attic });
+    expect(await screen.findByRole("heading", { level: 1, name: "Libraries on Attic" })).toBeTruthy();
+    expect(sentTo(sent, "POST /api/v1/moving-in/plex/server").map((s) => s.body)).toEqual([{ id: "m1" }, { id: "m2" }]);
+  });
+
+  test.each(["connect", "connect/token"])("%s, to another account: the one before's aren't offered", async (path) => {
+    const it = held();
+    const sign = { status: 200, body: { signed_in: true, account: "kim@plex" } };
+    signedIn({
+      "GET /api/v1/moving-in/plex/sign-in": () => sign,
+      "POST /api/v1/moving-in/plex/sign-in": () => sign,
+      "GET /api/v1/moving-in/plex/servers": it.route,
+    });
+    const { client } = start("/settings/moving-in");
+    await settled(client);
+    client.setQueryData(["moving-in", "servers"], [server]);
+    act(() => at.navigate(`/settings/moving-in/${path}`));
+    if (path === "connect/token") {
+      await type("Plex server address", "192.168.1.20:32400");
+      await type("Plex token", "token");
+      await press("Connect");
+    }
+    await it.sent();
+    expect(at.current).toBe("/settings/moving-in/server");
+    expect(screen.queryByRole("radio", { name: /DS920/ })).toBeNull();
+    await it.answer({ status: 200, body: [{ ...attic, reachable: true }] });
+    expect(await screen.findByRole("button", { name: "Continue with Attic" })).toBeTruthy();
+  });
+
+  test("the address typed for one isn't sent for another", async () => {
+    const { sent, client, answer } = page();
+    await type("DS920's address", "192.168.1.20:32400");
+    await press("Continue with DS920");
+    await sent();
+    await pick(/Attic/);
+    expect(screen.getByLabelText<HTMLInputElement>("Attic's address").value).toBe("");
+    await answer({ status: 200, body: server });
+    await settled(client);
+    await press("Continue with Attic");
+    expect(await screen.findByText(/Enter Attic's address/)).toBeTruthy();
+    expect(at.current).toBe("/settings/moving-in/server");
+    await pick(/DS920/);
+    expect(screen.getByLabelText<HTMLInputElement>("DS920's address").value).toBe("192.168.1.20:32400");
+  });
+
+  test("picked again before the first is answered, it's gone on with", async () => {
+    const { answer, sent, client } = page();
+    await type("DS920's address", "192.168.1.20:32400");
+    await press("Continue with DS920");
+    await sent();
+    await pick(/Attic/);
+    await pick(/DS920/);
+    await answer({ status: 200, body: server });
+    await settled(client);
+    expect(at.current).toBe("/settings/moving-in/plan/libraries");
+  });
+
   test("the sign-in ended while it's open goes back to signing in", async () => {
     const { end, client } = page();
     await screen.findByRole("radio", { name: /DS920/ });
@@ -1386,7 +1390,6 @@ describe("the Plex server chosen again as another tab switches profile", () => {
 });
 
 describe("a server chosen, or signed in to with a token, while another's plan is open", () => {
-  const attic = { ...server, id: "m2", name: "Attic" };
   const sending = (path: string, fill: () => Promise<void>, answer: object) => ({ path, fill, answer });
   test.each([
     sending("server", () => press("Continue with DS920"), server),
@@ -1446,4 +1449,160 @@ test("signed in again to go on, the choices are as they were, whichever server t
   await settled(client);
   expect(at.current).toBe("/settings/moving-in/again");
   expect(JSON.parse(sessionStorage.getItem("bosh-moving-in")!)).toMatchObject({ server: "m2" });
+});
+
+describe("signed in again for choices already made", () => {
+  const KEPT = "Signed in with Plex. Your choices are as you left them.";
+  const PLAN = "GET /api/v1/moving-in/plex/plan";
+  const SIGN_IN = "GET /api/v1/moving-in/plex/sign-in";
+  const kept = () => JSON.parse(sessionStorage.getItem("bosh-moving-in")!);
+  const anime = { bring: false };
+  /** DS920's choices, made and looked through, in a tab whose sign-in the server has since forgotten. */
+  const made = () => {
+    choicesFor("m1");
+    keepPlan(plan().plan as unknown as Plan);
+    chooseLibrary("2", anime, { bring: true });
+  };
+  /** Signs in by the token's form, for a server whose sections are numbered as DS920's are. */
+  const signInTo = async (chosen: object) => {
+    const it = held();
+    let now: object | null = null;
+    signedIn({
+      [SIGN_IN]: () => ({ status: 200, body: { signed_in: now !== null, server: now } }),
+      [PLAN]: () => ({ status: 200, body: plan({ server: now }) }),
+      "POST /api/v1/moving-in/plex/sign-in": it.route,
+    });
+    made();
+    const { client } = start("/settings/moving-in/connect/token", { state: { after: "keep" } });
+    await type("Plex server address", "192.168.1.20:32400");
+    await type("Plex token", "token");
+    await press("Connect");
+    now = chosen;
+    await it.answer({ status: 200, body: { signed_in: true, server: chosen } });
+    return client;
+  };
+
+  test("with a token for another server, its own start over, and none are said to be as they were", async () => {
+    const client = await signInTo(attic);
+    expect(await screen.findByRole("heading", { level: 1, name: "Libraries on Attic" })).toBeTruthy();
+    await settled(client);
+    expect(at.current).toBe("/settings/moving-in/plan/libraries");
+    expect(screen.queryByText(KEPT)).toBeNull();
+    // Attic's section 2 isn't DS920's.
+    expect(kept()).toMatchObject({ server: "m2", libraries: {}, people: {} });
+  });
+
+  test("with a token for the same one, they're as they were, and said to be", async () => {
+    const client = await signInTo(server);
+    expect(await screen.findByText(KEPT)).toBeTruthy();
+    await settled(client);
+    expect(at.current).toBe("/settings/moving-in/plan/check");
+    expect(kept()).toMatchObject({ server: "m1", libraries: { 2: anime } });
+  });
+
+  // Plex's page signs in to an account, and the server is chosen again by the page.
+  test.each([
+    ["that has the server, they're as they were", true],
+    ["without the server, another is asked for", false],
+  ])("on Plex's page, to an account %s", async (_, has) => {
+    let chosen = false;
+    const sent = signedIn({
+      [SIGN_IN]: () => ({ status: 200, body: { signed_in: true, server: chosen ? server : null } }),
+      [PLAN]: () =>
+        chosen
+          ? { status: 200, body: plan() }
+          : { status: 409, body: { code: "conflict", message: "Choose the Plex server to move in from first." } },
+      "GET /api/v1/moving-in/plex/servers": () => ({ status: 200, body: [has ? server : attic] }),
+      "POST /api/v1/moving-in/plex/server": () => {
+        chosen = has;
+        return has
+          ? { status: 200, body: server }
+          : { status: 422, body: { code: "invalid", message: "That server isn't one of yours." } };
+      },
+    });
+    made();
+    // DS920's plan, still held from before.
+    const { client } = start("/settings/moving-in");
+    await settled(client);
+    client.setQueryData(["moving-in", "plan"], plan());
+    act(() => at.navigate("/settings/moving-in/connect", { state: { after: "keep" } }));
+    await waitFor(() => expect(at.current).toBe(`/settings/moving-in/${has ? "plan/check" : "server"}`));
+    await settled(client);
+    expect(sentTo(sent, "POST /api/v1/moving-in/plex/server")[0]?.body).toEqual({ id: "m1" });
+    if (has) {
+      expect(await screen.findByText(KEPT)).toBeTruthy();
+      expect(kept()).toMatchObject({ server: "m1", libraries: { 2: anime } });
+    } else {
+      expect(await screen.findByRole("button", { name: "Continue with Attic" })).toBeTruthy();
+      expect(screen.queryByText(KEPT)).toBeNull();
+    }
+  });
+
+  test("a plan of another server than theirs starts them over", async () => {
+    // Signed in to Attic to move in again: DS920's choices stay until there's a plan they aren't for.
+    signedIn({
+      [SIGN_IN]: () => ({ status: 200, body: { signed_in: true, server: attic } }),
+      [PLAN]: () => ({ status: 200, body: plan({ server: attic }) }),
+    });
+    made();
+    const { client } = start("/settings/moving-in/plan/libraries");
+    expect(await screen.findByRole("heading", { level: 1, name: /Attic/ })).toBeTruthy();
+    await settled(client);
+    expect(kept()).toMatchObject({ server: "m2", libraries: {}, people: {} });
+  });
+});
+
+test("moving in again never offers another server's libraries", async () => {
+  const it = held();
+  let chosen = attic;
+  signedIn({
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: move({ state: "finished", signed_in: true, run: run({ step: "report", ended: minutes(40) }) }),
+    }),
+    "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, server: chosen } }),
+    "GET /api/v1/moving-in/plex/plan": it.route,
+    "POST /api/v1/moving-in/plex/server": () => {
+      chosen = server;
+      return { status: 200, body: server };
+    },
+  });
+  const { client } = start("/settings/moving-in");
+  await settled(client);
+  client.setQueryData(["moving-in", "plan"], plan({ server: attic }));
+  act(() => at.navigate("/settings/moving-in/again"));
+  // DS920 is chosen again, and looked through; Attic's Anime isn't its.
+  await it.sent();
+  expect(screen.getByText("Looking through DS920…")).toBeTruthy();
+  expect(screen.queryByRole("switch", { name: "Bring Anime" })).toBeNull();
+  await it.answer({ status: 200, body: plan() });
+  await settled(client);
+  expect(await screen.findByRole("switch", { name: "Bring Anime" })).toBeTruthy();
+});
+
+test("a plan's step gone back to while the move starts goes to the move, not to a sign-in ended", async () => {
+  const it = held();
+  let started = false;
+  choosing({
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: started ? move({ state: "running", signed_in: true, run: run() }) : move({ signed_in: true }),
+    }),
+    "GET /api/v1/moving-in/plex/plan": () =>
+      started
+        ? { status: 409, body: { code: "plex_signed_out", message: "Sign in with Plex first." } }
+        : { status: 200, body: plan({ libraries: [library()] }) },
+    "POST /api/v1/moving-in/plex/start": it.route,
+  });
+  const { client } = start("/settings/moving-in/plan/check");
+  await press("Move in now");
+  await it.sent();
+  act(() => at.navigate("/settings/moving-in/plan/people"));
+  await screen.findByRole("heading", { level: 1, name: "People on DS920" });
+  started = true;
+  await it.answer({ status: 202, body: run() });
+  await settled(client);
+  // Still theirs, until it's asked for again.
+  await act(() => client.invalidateQueries({ queryKey: ["moving-in", "plan"] }));
+  await waitFor(() => expect(at.current).toBe("/settings/moving-in"));
 });
