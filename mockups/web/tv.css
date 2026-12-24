@@ -38,6 +38,7 @@ html:is(.tv, .pad)
     .lg-row,
     .lv-cell,
     .lv-chan-link,
+    .settings-nav a,
     .lv-pg-row,
     .flyout :is(a, button, [aria-current])
   ):focus {

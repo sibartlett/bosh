@@ -68,6 +68,7 @@ html:is(.tv, [data-pad-focus])
 html:is(.tv, [data-pad-focus])
   :is(
     .rail a,
+    [data-tv="list"] a,
     .section-links a,
     nav.tabs a,
     .ring-inside,
