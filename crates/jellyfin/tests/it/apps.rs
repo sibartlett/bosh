@@ -1428,6 +1428,51 @@ async fn an_apps_device_is_among_the_accounts_and_a_profile_downloads_there_as_i
     assert_eq!((&listed[0]["id"], &listed[0]["name"]), (&json!(tv), &json!("Infuse · Apple TV")));
 }
 
+/// Device ids are compared exactly, as Jellyfin compares them signing in
+/// and removing: two that differ only in case are two devices, each with
+/// its own name, downloads and sign-in.
+#[tokio::test]
+async fn two_apps_whose_device_ids_differ_only_in_case_are_two_devices() {
+    let s = server().await;
+    let sign_in = async |device_id: &str| {
+        let app = format!(r#"MediaBrowser Client="Infuse", Device="{device_id}", DeviceId="{device_id}", Version="8""#);
+        let body = json!({ "Username": "sam", "Pw": PASSWORD });
+        let answer = s.send(Method::POST, "/Users/AuthenticateByName", Some(body), &[("authorization", &app)]).await;
+        json(answer).await["AccessToken"].as_str().unwrap().to_owned()
+    };
+    let (upper, lower) = (sign_in("ATV-A").await, sign_in("atv-a").await);
+    // One writing its own id in another case, signed in, is still itself.
+    let shouting = format!(r#"MediaBrowser Client="Infuse", DeviceId="ATV-A", Token="{lower}""#);
+    let asked = s.send(Method::GET, "/System/Info", None, &[("authorization", &shouting)]).await;
+    assert_eq!(asked.status(), StatusCode::OK);
+    assert_eq!(s.app(Method::GET, "/System/Info", None, &upper).await.status(), StatusCode::OK);
+    let named = async || {
+        let devices = json(s.web(Method::GET, "/api/v1/devices", None).await).await;
+        let devices = devices["devices"].as_array().unwrap().iter();
+        let mut named: Vec<(String, Uuid)> = devices
+            .map(|d| (d["name"].as_str().unwrap().to_owned(), d["id"].as_str().unwrap().parse().unwrap()))
+            .collect();
+        named.sort();
+        named
+    };
+    let listed = named().await;
+    let [(first, removed), (second, stays)] = listed.as_slice() else { panic!("{listed:?}") };
+    assert_eq!((first.as_str(), second.as_str()), ("Infuse · ATV-A", "Infuse · atv-a"));
+
+    // The other's name and its place among a profile's chosen devices stay.
+    let rename = Some(json!({ "name": "Bedroom" }));
+    assert_eq!(s.web(Method::PATCH, &format!("/api/v1/devices/{stays}"), rename).await.status(), StatusCode::OK);
+    let profile: Uuid = sqlx::query_scalar("SELECT id FROM profiles").fetch_one(s.db.read()).await.unwrap();
+    let chosen = limits::Limits { download_devices: Some(vec![*removed, *stays]), ..limits::Limits::default() };
+    s.limits.set(profile, chosen).await.unwrap();
+    let gone = s.web(Method::DELETE, &format!("/api/v1/devices/{removed}"), None).await;
+    assert_eq!(gone.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.app(Method::GET, "/System/Info", None, &upper).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(s.app(Method::GET, "/System/Info", None, &lower).await.status(), StatusCode::OK, "still signed in");
+    assert_eq!(named().await, [("Bedroom".to_owned(), *stays)]);
+    assert_eq!(s.limits.of(profile).await.unwrap().download_devices, Some(vec![*stays]));
+}
+
 #[tokio::test]
 async fn an_account_with_two_step_sign_in_is_sent_to_quick_connect() {
     let s = server().await;

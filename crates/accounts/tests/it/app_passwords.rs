@@ -358,6 +358,37 @@ async fn a_long_device_id_signing_in_again_still_replaces_its_sign_in() {
     assert_eq!(s.accounts.apps(&sam).await.unwrap().jellyfin.len(), 2);
 }
 
+/// As Jellyfin compares them, and as the account's devices are listed.
+#[tokio::test]
+async fn devices_whose_ids_differ_only_in_case_keep_their_own_sign_ins() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let made = s.accounts.make_app_password(&sam, "Home Assistant").await.unwrap();
+    let mut tokens = Vec::new();
+    for id in ["Kitchen", "kitchen", "kitchen"] {
+        let app = AppDevice { device_id: id.into(), ..home_assistant() };
+        tokens.push(s.accounts.jellyfin_sign_in("sam", made.password.expose(), &app, &device()).await.unwrap().token);
+    }
+    let mut good = Vec::new();
+    for token in &tokens {
+        good.push(s.accounts.jellyfin_token(token.expose()).await.unwrap().is_some());
+    }
+    assert_eq!(good, [true, false, true], "only the same id's earlier sign-in ends");
+
+    // One removed, its next sign-in is news again, though the other stays.
+    let notices = async || {
+        let count = "SELECT COUNT(*) FROM notification_events WHERE kind='security' AND detail LIKE '%Home Assistant%'";
+        sqlx::query_scalar::<_, i64>(count).fetch_one(s.db.read()).await.unwrap()
+    };
+    assert_eq!(notices().await, 2, "each new once");
+    let mut tx = s.db.write().await.unwrap();
+    s.accounts.end_jellyfin_device(&mut tx, sam.account, "Kitchen").await.unwrap();
+    tx.commit().await.unwrap();
+    let app = AppDevice { device_id: "Kitchen".into(), ..home_assistant() };
+    s.accounts.jellyfin_sign_in("sam", made.password.expose(), &app, &device()).await.unwrap();
+    assert_eq!(notices().await, 3);
+}
+
 #[tokio::test]
 async fn an_app_sending_no_device_id_signing_in_again_replaces_its_sign_in() {
     let s = setup().await;

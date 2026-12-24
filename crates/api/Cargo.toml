@@ -71,7 +71,7 @@ zeroize.workspace = true
 base64 = "0.22.1"
 context = { workspace = true, features = ["test-util"] }
 image.workspace = true
-integrations.workspace = true
+integrations = { workspace = true, features = ["test-util"] }
 jiff.workspace = true
 live-api = { workspace = true, features = ["conformance"] }
 live-m3u.workspace = true

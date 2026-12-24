@@ -251,7 +251,6 @@ impl Accounts {
             MadeBy::QuickConnect { approved_by } => ("quick_connect", Some(approved_by), None),
             MadeBy::AppPassword { id } => ("app_password", None, Some(id)),
         };
-        let marker = device_id.to_ascii_lowercase();
         let sign_in_device = crate::NewSignIn {
             device: crate::SignInDevice::App(
                 [app_name.as_str(), &device_name].into_iter().filter(|n| !n.is_empty()).collect::<Vec<_>>().join(" · "),
@@ -260,7 +259,7 @@ impl Accounts {
             path_home,
             at: now,
         }
-        .remember(tx, account, &marker, false)
+        .remember(tx, account, &device_id, false)
         .await?;
         // Every account's ended tokens go, not only this one's.
         self.write_uses_pending(tx).await?;
@@ -464,9 +463,9 @@ impl Accounts {
     }
 
     /// Ends every Jellyfin token of `account` signed in from the app's
-    /// device `device_id` (as the app names it): its device removed from
-    /// the account's (jellyfin.md#downloads). The caller removes the device
-    /// in the same transaction, then tells of it
+    /// device `device_id`, as the app names it, letter case and all: its
+    /// device removed from the account's (jellyfin.md#downloads). The caller
+    /// removes the device in the same transaction, then tells of it
     /// ([`Accounts::sign_ins_may_have_ended`]).
     pub async fn end_jellyfin_device(
         &self,
@@ -475,8 +474,7 @@ impl Accounts {
         device_id: &str,
     ) -> Result<(), AccountsError> {
         let devices = sqlx::query_scalar!(
-            "DELETE FROM jellyfin_tokens WHERE account_id = ?1 AND device_id = ?2 COLLATE NOCASE
-             RETURNING sign_in_device",
+            "DELETE FROM jellyfin_tokens WHERE account_id = ?1 AND device_id = ?2 RETURNING sign_in_device",
             account,
             device_id
         )
