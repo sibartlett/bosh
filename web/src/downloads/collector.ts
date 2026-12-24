@@ -12,7 +12,7 @@ import { api, BACKGROUND, call, Failure, type Me } from "../api";
 import { begunFor, profileNow } from "../askedAs";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
-import { cancelDownload, sayWhatItIs, type Download } from "./data";
+import { sayWhatItIs, type Download } from "./data";
 import { FILED, handOver, inBackground, stopBackground } from "./background";
 import { collectChunks, Mismatch } from "./chunks";
 import { noteLastHere } from "./device";
@@ -784,35 +784,14 @@ async function tellRemoved(profile: string, k: Kept): Promise<void> {
 }
 
 /**
- * Try again: asked anew with its copy (unless that went),
- * size and device, and the subtitles kept with it where it was here; then
- * the ended one goes, and this device checks in.
+ * Try again: the server asks anew for a failed download with what it was
+ * first asked with, for its device, and lets the failed one go; where it's
+ * this one, it then checks in. What's kept of it here has no say.
  */
-export async function askAgain(d: components["schemas"]["DownloadView"], kept: Kept | null): Promise<void> {
-  const subtitles = [...new Set((kept?.subtitles ?? []).flatMap((s) => (s.language ? [s.language] : [])))];
-  const ask = (copy: string | undefined) =>
-    call(
-      api.POST("/api/v1/conversions", {
-        body: {
-          works: [d.work],
-          ...(copy ? { copy } : {}),
-          size: d.size,
-          device: d.device,
-          from: deviceId(),
-          // Those kept with it here; else, as nothing says what was asked, or they've no language to ask by, the profile's usual ones.
-          ...(kept?.subtitles.every((s) => s.language) ? { subtitles } : {}),
-        },
-      }),
-    );
-  // Its copy, unless that went (replaced, or gone from the library): then the server chooses.
-  const copy = d.error === "copy_gone" ? undefined : d.copy;
-  await ask(copy).catch((error: unknown) => {
-    if (copy && error instanceof Failure && error.status === 404) return ask(undefined);
-    throw error;
-  });
-  // Asked anew either way; the ended one goes where it can.
-  await cancelDownload(d).catch(() => undefined);
-  void checkIn();
+export async function askAgain(d: Pick<Download, "id" | "device">): Promise<void> {
+  const params = { path: { id: d.id } };
+  await call(api.POST("/api/v1/conversions/{id}/again", { params, body: { from: deviceId() } }));
+  if (d.device === deviceId()) void checkIn();
 }
 
 /**

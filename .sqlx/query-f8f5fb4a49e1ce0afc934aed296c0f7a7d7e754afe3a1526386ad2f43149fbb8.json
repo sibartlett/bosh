@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO downloads (id, account_id, profile_id, device_id, work_id, copy_id, size, audio, burned,\n                     subtitles, file_id, state, asked, ready, ask_size, ask_copy, ask_audio, ask_subtitles)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 18
+    },
+    "nullable": []
+  },
+  "hash": "f8f5fb4a49e1ce0afc934aed296c0f7a7d7e754afe3a1526386ad2f43149fbb8"
+}

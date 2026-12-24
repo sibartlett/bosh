@@ -722,6 +722,236 @@ async fn subtitles_not_asked_for_are_those_the_profiles_setting_shows() {
     assert_eq!(asked, [(2, "[3]"), (1, "[]"), (2, "[]")]);
 }
 
+/// The film's subtitles in German are pictures too, burned into a download.
+async fn add_german_pictures(s: &Server) {
+    s.execute(
+        "UPDATE files SET probe = json_insert(probe, '$.streams[#]',
+             json('{\"index\":4,\"kind\":\"subtitle\",\"codec\":\"hdmv_pgs_subtitle\",\"language\":\"ger\"}'))",
+    )
+    .await;
+}
+
+/// Asks as Sam, on his phone for it, for the film with `more`: the
+/// download's id, once it failed.
+async fn asked_and_failed(s: &Server, more: Value) -> String {
+    let mut body = json!({ "works": [s.work], "size": "720p", "device": SAMS_PHONE, "from": SAMS_PHONE });
+    body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let answer = s.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await;
+    assert_eq!(answer.status(), StatusCode::CREATED);
+    let id = json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned();
+    s.until(&id, "ready").await;
+    fail(s).await;
+    id
+}
+
+/// Every download and its file fail.
+async fn fail(s: &Server) {
+    s.execute(
+        "UPDATE downloads SET state = 'failed', error = 'conversion', ended = 1;
+         UPDATE download_files SET state = 'failed', error = 'conversion';",
+    )
+    .await;
+}
+
+/// Another copy of the film, added since and in English alone: the one the
+/// server takes for a size where none is named.
+async fn add_a_newer_copy(s: &Server) {
+    s.execute(
+        "INSERT INTO files (id, location_id, path, size, probe, probe_version, change_seq, added)
+         SELECT x'000000000000000000000000000000d2', location_id, 'Newer.mkv', size, json_remove(probe, '$.streams[2]'),
+             probe_version, change_seq, added FROM files;
+         INSERT INTO copies (id, work_id, origin, added, seq)
+         SELECT x'000000000000000000000000000000d3', work_id, 'scan', added + 1, seq + 1 FROM copies;
+         INSERT INTO copy_parts (copy_id, position, file_id)
+         VALUES (x'000000000000000000000000000000d3', 0, x'000000000000000000000000000000d2');",
+    )
+    .await;
+}
+
+/// Asks again, as `who` on `from`, for the failed `download`.
+async fn again(s: &Server, who: &str, download: &str, from: Uuid) -> Response {
+    let uri = format!("/api/v1/conversions/{download}/again");
+    s.send(who, Method::POST, &uri, Some(json!({ "from": from })), None).await
+}
+
+/// What each download is made of, the first made first: its id, size, audio
+/// track, subtitle burned in and those beside it.
+async fn made_of_each(s: &Server) -> Vec<(String, String, i64, i64, String)> {
+    let rows: Vec<(Uuid, String, i64, i64, String)> =
+        sqlx::query_as("SELECT id, size, audio, burned, subtitles FROM downloads ORDER BY rowid")
+            .fetch_all(s.db.read())
+            .await
+            .unwrap();
+    rows.into_iter().map(|(id, size, audio, burned, beside)| (id.to_string(), size, audio, burned, beside)).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_download_is_asked_for_again_as_it_was_first_asked_for() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    add_german_pictures(&s).await;
+    let cases = [
+        // A track of its own language, and pictures burned in.
+        (json!({ "audio": "fr", "subtitles": ["de"] }), (2, 4, "[]")),
+        (json!({ "audio": "fr", "subtitles": ["en", "de"], "copy": s.copy }), (2, 4, "[3]")),
+        // The usual over it, and none, which isn't the usual.
+        (json!({ "audio": "fr" }), (2, -1, "[3]")),
+        (json!({ "audio": "fr", "subtitles": [] }), (2, -1, "[]")),
+        // All the usual.
+        (json!({}), (1, -1, "[]")),
+    ];
+    for (asked, (audio, burned, beside)) in cases {
+        let mut failed = asked_and_failed(&s, asked.clone()).await;
+        // Asked for again, and once more: still what was asked first.
+        for _ in 0..2 {
+            let answer = again(&s, "sam", &failed, SAMS_PHONE).await;
+            assert_eq!(answer.status(), StatusCode::CREATED, "{asked}");
+            let id = json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned();
+            assert_ne!(id, failed);
+            // The failed one went with it.
+            let made = (id.clone(), "720p".to_owned(), audio, burned, beside.to_owned());
+            assert_eq!(made_of_each(&s).await, [made], "{asked}");
+            s.until(&id, "ready").await;
+            fail(&s).await;
+            failed = id;
+        }
+        s.execute("DELETE FROM downloads").await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_asked_for_again_is_the_size_asked_for_not_the_one_it_was_made_at() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    // Burned in, it can't be the original: 1080p instead.
+    add_german_pictures(&s).await;
+    let first = asked_and_failed(&s, json!({ "size": "original", "subtitles": ["de"] })).await;
+    assert_eq!(made_of_each(&s).await, [(first.clone(), "1080p".into(), 1, 4, "[]".into())]);
+    // The copy's subtitles are gone since: the original can be made.
+    s.execute("UPDATE files SET probe = json_remove(probe, '$.streams[4]')").await;
+    let answer = again(&s, "sam", &first, SAMS_PHONE).await;
+    assert_eq!(answer.status(), StatusCode::CREATED);
+    assert_eq!(json(answer).await["downloads"][0]["size"], "original");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_whose_named_copy_went_is_asked_for_again_of_one_the_server_chooses() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let first = asked_and_failed(&s, json!({ "copy": s.copy, "audio": "fr" })).await;
+    s.execute(
+        "UPDATE downloads SET copy_id = x'00000000000000000000000000000009',
+             ask_copy = x'00000000000000000000000000000009'",
+    )
+    .await;
+    let answer = again(&s, "sam", &first, SAMS_PHONE).await;
+    assert_eq!(answer.status(), StatusCode::CREATED);
+    let made = json(answer).await["downloads"][0].clone();
+    assert_eq!(made["copy"], s.copy.to_string());
+    let (id, _, audio, ..) = made_of_each(&s).await.remove(0);
+    assert_eq!((json!(id), audio), (made["id"].clone(), 2));
+
+    // One that was only away for a while, its file back: still the copy named.
+    s.until(made["id"].as_str().unwrap(), "ready").await;
+    fail(&s).await;
+    add_a_newer_copy(&s).await;
+    s.execute("UPDATE downloads SET error = 'copy_gone', ask_copy = copy_id").await;
+    let answer = again(&s, "sam", made["id"].as_str().unwrap(), SAMS_PHONE).await;
+    assert_eq!(answer.status(), StatusCode::CREATED);
+    let made = json(answer).await["downloads"][0].clone();
+    assert_eq!(made["copy"], s.copy.to_string());
+
+    // Still listed, but not to be read: the other, not the same failure again.
+    s.until(made["id"].as_str().unwrap(), "ready").await;
+    fail(&s).await;
+    s.execute(
+        "UPDATE downloads SET error = 'copy_gone', ask_copy = copy_id;
+         UPDATE files SET missing_since = 1 WHERE id <> x'000000000000000000000000000000d2'",
+    )
+    .await;
+    let answer = again(&s, "sam", made["id"].as_str().unwrap(), SAMS_PHONE).await;
+    assert_eq!(answer.status(), StatusCode::CREATED);
+    let made = json(answer).await["downloads"][0].clone();
+    assert_eq!(made["copy"], Uuid::from_u128(0xd3).to_string());
+    // Nor once the other, which has no file here, fails for another reason.
+    s.until(made["id"].as_str().unwrap(), "failed").await;
+    fail(&s).await;
+    let answer = again(&s, "sam", made["id"].as_str().unwrap(), SAMS_PHONE).await;
+    assert_eq!(answer.status(), StatusCode::CREATED);
+    assert_eq!(json(answer).await["downloads"][0]["copy"], made["copy"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_from_before_what_was_asked_was_kept_is_asked_for_again_as_it_was_made() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    // With nothing kept of what it was asked with, as the update leaves it.
+    let (_, old) = download_left(&s, 1, "540p", "failed").await;
+    let answer = again(&s, "sam", &old.to_string(), SAMS_PHONE).await;
+    assert_eq!(answer.status(), StatusCode::CREATED);
+    let made = json(answer).await["downloads"][0].clone();
+    assert_eq!((&made["size"], &made["copy"]), (&json!("540p"), &json!(s.copy)));
+    // The usual tracks.
+    let id = made["id"].as_str().unwrap().to_owned();
+    assert_eq!(made_of_each(&s).await, [(id, "540p".into(), 1, -1, "[]".into())]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn asking_again_is_checked_as_a_new_ask_is_and_leaves_the_failed_one_when_refused() {
+    let s = server().await;
+    s.add_kid().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    let answer = s.ask("kid", SAMS_PHONE).await;
+    assert_eq!(answer.status(), StatusCode::CREATED);
+    let robins = json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned();
+    // Not failed: nothing to ask again for.
+    assert_eq!(again(&s, "kid", &robins, SAMS_PHONE).await.status(), StatusCode::CONFLICT);
+    s.ready("kid").await;
+    fail(&s).await;
+
+    // Another profile's is nobody's to repeat: not a manager's of the account, nor another account's.
+    assert_eq!(again(&s, "sam", &robins, SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(again(&s, "alex", &robins, SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
+    // From another device, only with leave to send.
+    let refused = again(&s, "kid", &robins, SAMS_LAPTOP).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert_eq!(json(refused).await["details"]["reason"], "not_sent");
+    // To its device, only while the profile downloads there.
+    let set = |limits| s.api.seer().limits().set(SAMS_KID.profile, limits);
+    set(limits::Limits { downloads: true, download_devices: Some(vec![SAMS_LAPTOP]), ..limits::Limits::default() })
+        .await
+        .unwrap();
+    let refused = again(&s, "kid", &robins, SAMS_PHONE).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert_eq!(json(refused).await["details"]["reason"], "not_there");
+    set(limits::Limits { downloads: false, ..limits::Limits::default() }).await.unwrap();
+    assert_eq!(again(&s, "kid", &robins, SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(s.state_of(&s.list("kid").await, &robins), "failed", "still there, for later");
+
+    set(limits::Limits { downloads: true, ..limits::Limits::default() }).await.unwrap();
+    assert_eq!(again(&s, "kid", &robins, SAMS_PHONE).await.status(), StatusCode::CREATED);
+    // Asked for already: gone.
+    assert_eq!(again(&s, "kid", &robins, SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(s.list("kid").await["downloads"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_download_its_device_has_still_to_remove_goes_as_its_asked_for_again() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let first = asked_and_failed(&s, json!({})).await;
+    s.execute("UPDATE downloads SET remove = 1").await;
+    assert_eq!(again(&s, "sam", &first, SAMS_PHONE).await.status(), StatusCode::CREATED);
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    // Its device, no longer told of it, drops what it has of it.
+    let told = check_in["downloads"].as_array().unwrap();
+    assert_eq!(told.len(), 1);
+    assert_ne!(told[0]["download"]["id"], first.as_str());
+    // Not to be asked for a second time.
+    assert_eq!(again(&s, "sam", &first, SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
+}
+
 /// What `who` is told of the usual subtitles of downloads of `works`, `asked` for so.
 async fn usual(s: &Server, who: &str, works: &str, asked: &str) -> (StatusCode, Value) {
     let uri = format!("/api/v1/conversions/usual?works={works}&{asked}");

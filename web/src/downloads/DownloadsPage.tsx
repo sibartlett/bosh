@@ -509,14 +509,6 @@ export function Downloads(props: { online: boolean; profile?: string }) {
       },
       (error: Error) => announce(error.message),
     );
-  const again = (s: Seen, title: string) =>
-    void askAgain(s.download, s.kept).then(
-      () => {
-        void client.invalidateQueries({ queryKey: ["downloads"] });
-        announce(t("said.again", { title }));
-      },
-      (error: Error) => announce(error.message),
-    );
   const nothing = here.read && !onDevice.length && !coming.length && !keptComing.length && !failed.length;
   const groups = groupsOf(onDevice);
   const owner = lastHere()?.owner ?? null;
@@ -625,7 +617,6 @@ export function Downloads(props: { online: boolean; profile?: string }) {
                 seen={s}
                 me={everyone ? me : null}
                 askable={!s.owner}
-                onAgain={(title) => again(s, title)}
                 onClear={(title) => cancel(s.download, t("said.cleared", { title }))}
               />
             ))}
@@ -798,12 +789,35 @@ function KeptComingRow({ kept }: { kept: Kept }) {
   );
 }
 
+/** Try again, for a failed row: under way meanwhile, so a second press doesn't ask for one that's gone. */
+function useRetry(download: Download, title: string) {
+  const { t } = useTranslation("downloads");
+  const client = useQueryClient();
+  const [retrying, setRetrying] = useState(false);
+  const retry = async () => {
+    if (retrying) return;
+    setRetrying(true);
+    // Refused, too: it may be gone, asked for again or cleared elsewhere.
+    const listed = () => client.invalidateQueries({ queryKey: ["downloads"] });
+    try {
+      await askAgain(download);
+      await listed();
+      announce(t("said.again", { title }));
+    } catch (error) {
+      announce((error as Error).message);
+      void listed();
+    } finally {
+      setRetrying(false);
+    }
+  };
+  return { retrying, retry };
+}
+
 /** Failed for this device: why; Try again (the profile's own), and × to clear it. */
 function FailedRow(props: {
   seen: Seen;
   me: { id: string; name: string } | null;
   askable: boolean;
-  onAgain: (title: string) => void;
   onClear: (title: string) => void;
 }) {
   const { t } = useTranslation("downloads");
@@ -811,6 +825,7 @@ function FailedRow(props: {
   const info = useInfo(s.kept, s.download);
   const w = wordsOf(s, undefined, null);
   const name = named(info, s.owner);
+  const { retrying, retry } = useRetry(s.download, name);
   return (
     <Row
       info={info}
@@ -822,12 +837,18 @@ function FailedRow(props: {
       end={
         <>
           {props.askable && (
-            <button type="button" className="dl-small-button is-secondary" onClick={() => props.onAgain(name)}>
+            <button
+              type="button"
+              className="dl-small-button is-secondary"
+              aria-disabled={retrying}
+              onClick={() => void retry()}
+            >
               {t("tryAgain")}
             </button>
           )}
           <EndButton
             icon="close"
+            busy={retrying}
             label={t("end.clear", { title: name })}
             title={t("row.clear")}
             onClick={() => props.onClear(name)}
@@ -1366,24 +1387,11 @@ function ElsewhereRow(props: {
   onGone: (on: boolean) => void;
 }) {
   const { t } = useTranslation("downloads");
-  const client = useQueryClient();
-  const [retrying, setRetrying] = useState(false);
   const s = props.seen;
   const info = useInfo(null, s.download);
   const name = named(info, s.owner);
   const under = STAGE.includes(s.shown);
-  const retry = async () => {
-    setRetrying(true);
-    try {
-      await askAgain(s.download, null);
-      await client.invalidateQueries({ queryKey: ["downloads"] });
-      announce(t("said.again", { title: name }));
-    } catch (error) {
-      announce((error as Error).message);
-    } finally {
-      setRetrying(false);
-    }
-  };
+  const { retrying, retry } = useRetry(s.download, name);
   if (props.gone)
     return (
       <Row

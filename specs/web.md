@@ -446,7 +446,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   left; one on the device goes at its next check-in, and the row says
   so); offline, none of it, as it's the server's. A failed download offers
   **Try again** for the current profile when it can still send to that
-  device. It keeps the destination and quality.
+  device. Wherever it's offered, the server asks for the same again
+  (`POST /api/v1/conversions/{id}/again`): the destination, quality,
+  audio and subtitles first asked for, whatever this device kept.
 - **Removing a device** (built, DL4b and DL4d): Remove on each of Other devices'
   headings, for a profile that manages, asked first, forgets it
   (`DELETE /api/v1/devices/{id}`): its downloads end, every profile's
@@ -505,6 +507,13 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   picked is sent: left alone, the server chooses for each episode; Off
   sends none (`subtitles: []`), also where it shows because the server
   couldn't be asked.
+- **Audio picked at Original** that would come with burned-in subtitles
+  leaves Original for the size suggested, and stays picked: where a
+  size's copy doesn't have the language, the download is asked for from
+  the original's copy (`copy`), at any size. For several episodes at
+  once, whose copies the server chooses, the size is instead the one
+  suggested where its copy has the language, else the largest whose copy
+  does, going by the first episode; with none, the audio is the usual.
 - **A season's menu** lists every device with some of it, one where every
   download failed too ("2 failed"): Try again asks for each again, one by
   one, as the Downloads page's does, and × clears them. One the server

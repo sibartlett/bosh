@@ -91,6 +91,8 @@ pub const KEY_LASTS_MS: i64 = 24 * 60 * 60 * 1000;
 pub(crate) const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// Text subtitle tracks made beside a file, at most.
 pub const SUBTITLES_AT_MOST: usize = 32;
+/// The longest language code kept with a download: longer names none.
+const LANGUAGE_AT_MOST: usize = 35;
 /// Reports of what was watched offline in one request, at most.
 pub const PLAYED_AT_MOST: usize = 500;
 /// A profile's downloads listed, at most: the newest.
@@ -845,6 +847,61 @@ impl Downloads {
     /// first. Each takes the file made for the same already, or waits on
     /// its conversion; the first's conversion is Waiting.
     pub async fn ask(&self, asker: &Asker, ask: Ask) -> Result<Vec<Download>, DownloadError> {
+        self.make(asker, ask, None).await
+    }
+
+    /// Asks again, from the device `from`, for a failed download of the
+    /// asker's, with what it was asked with, as a new ask is made and
+    /// checked ([`Downloads::ask`]). The failed one goes with the new one
+    /// made. A copy named that the work no longer has, or that was gone and
+    /// can't be read yet, is left for the server to choose.
+    pub async fn ask_again(
+        &self,
+        asker: &Asker,
+        download: Uuid,
+        from: Option<Uuid>,
+    ) -> Result<Vec<Download>, DownloadError> {
+        // The asker's own alone, one that manages the account's included: a
+        // new one would be its own, not the other profile's.
+        let row = sqlx::query!(
+            r#"SELECT work_id AS "work!: Uuid", device_id AS "device!: Uuid", copy_id AS "copy!: Uuid", size, state,
+                      error, ask_size, ask_copy AS "ask_copy?: Uuid", ask_audio, ask_subtitles
+               FROM downloads WHERE id = ?1 AND account_id = ?2 AND profile_id = ?3"#,
+            download,
+            asker.account,
+            asker.profile
+        )
+        .fetch_optional(self.db().read())
+        .await?
+        .ok_or(DownloadError::NotFound)?;
+        if State::of(&row.state) != Some(State::Failed) {
+            return Err(DownloadError::NotNow);
+        }
+        let gone = row.error.as_deref() == Some(why::COPY_GONE);
+        // The copy named was gone, now or at an earlier try, which another
+        // was then made of.
+        let went = gone || row.ask_copy.is_some_and(|named| named != row.copy);
+        // One from before what was asked was kept: what it was made of, but
+        // for a copy that went, with the usual tracks.
+        let (size, copy) = match row.ask_size {
+            Some(size) => (size, row.ask_copy),
+            None => (row.size, (!gone).then_some(row.copy)),
+        };
+        let ask = Ask {
+            works: vec![row.work],
+            copy,
+            size: Size::of(&size).ok_or(DownloadError::NotFound)?,
+            audio: row.ask_audio,
+            subtitles: row.ask_subtitles.as_deref().map(parse_words),
+            device: row.device,
+            from,
+        };
+        self.make(asker, ask, Some(Again { download, went })).await
+    }
+
+    /// [`Downloads::ask`], in place of the failed download `again` where
+    /// it's one asked for again.
+    async fn make(&self, asker: &Asker, ask: Ask, again: Option<Again>) -> Result<Vec<Download>, DownloadError> {
         if !asker.allowed {
             return Err(DownloadError::NotFound);
         }
@@ -883,12 +940,17 @@ impl Downloads {
         let mut plans = Vec::with_capacity(works.len());
         for work in &works {
             let found = catalog.work_to_play(&asker.access, *work).await?.ok_or(DownloadError::NotFound)?;
+            let named = ask.copy.filter(|copy| {
+                again.is_none_or(|again| found.copies.iter().any(|c| c.id == *copy && (!again.went || c.reachable())))
+            });
             let addressed = self.at_an_address(&found).await?;
             let audio = wanted.audio.languages(found.original_language.as_deref());
             let subtitles = Wanted::kept(chosen.get(work).cloned(), wanted.subtitles.clone());
-            plans.push((found.id, plan(&found, ask.copy, &ask, &audio, &subtitles, &addressed)?));
+            plans.push((found.id, plan(&found, named, &ask, &audio, &subtitles, &addressed)?));
         }
         let now = self.now();
+        let (ask_size, ask_audio, ask_subtitles) =
+            (ask.size.as_str(), ask.audio.as_deref().filter(|language| may_be_kept(language)), kept_subtitles(&ask));
         let mut made = Vec::with_capacity(plans.len());
         let mut first_file = None;
         let mut stale = Vec::new();
@@ -897,6 +959,10 @@ impl Downloads {
         if held_in(&mut tx, asker.profile).await?.saturating_add(works.len()) > PER_PROFILE {
             return Err(DownloadError::LimitReached);
         }
+        let replaced = match again {
+            Some(failed) => replace(&mut tx, failed.download).await?,
+            None => None,
+        };
         for (n, (work, plan)) in plans.iter().enumerate() {
             let (file, state) =
                 find_or_make_file(&mut tx, self.inner.playback.context(), plan, now, &mut stale).await?;
@@ -905,8 +971,8 @@ impl Downloads {
             let ready = (state == State::Ready).then_some(now);
             sqlx::query!(
                 "INSERT INTO downloads (id, account_id, profile_id, device_id, work_id, copy_id, size, audio, burned,
-                     subtitles, file_id, state, asked, ready)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                     subtitles, file_id, state, asked, ready, ask_size, ask_copy, ask_audio, ask_subtitles)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
                 id,
                 asker.account,
                 asker.profile,
@@ -920,7 +986,11 @@ impl Downloads {
                 file,
                 state_name,
                 now,
-                ready
+                ready,
+                ask_size,
+                ask.copy,
+                ask_audio,
+                ask_subtitles
             )
             .execute(&mut *tx)
             .await?;
@@ -931,11 +1001,14 @@ impl Downloads {
         }
         tx.commit().await?;
         self.remove_stale(stale).await;
+        if let Some(file) = replaced {
+            self.release(file).await?;
+        }
         if let (Some(file), Some(jobs)) = (first_file, self.inner.jobs.get()) {
             jobs.queue(DOWNLOADS, &file.to_string(), Class::Waiting, true).await?;
         }
         self.queue_next(asker.profile).await?;
-        self.changed(asker.profile, made.clone());
+        self.changed(asker.profile, made.iter().copied().chain(again.map(|a| a.download)).collect());
         let listed = self.list(asker.profile).await?;
         Ok(listed.into_iter().filter(|d| made.contains(&d.id)).collect())
     }
@@ -1464,7 +1537,7 @@ impl Downloads {
                                     key_expires: now.saturating_add(KEY_LASTS_MS),
                                     bytes,
                                     chunk_bytes: CHUNK_BYTES,
-                                    chunks: row.chunks.as_deref().map(parse_hashes).unwrap_or_default(),
+                                    chunks: row.chunks.as_deref().map(parse_words).unwrap_or_default(),
                                     subtitles: asked
                                         .into_iter()
                                         .filter(|t| made.contains(t))
@@ -2110,6 +2183,44 @@ fn sizes_of(copies: &[(&CopyToPlay, Convertible)]) -> Vec<SizeOffered> {
         .collect()
 }
 
+/// `asked`, as kept with a download: not where it's too long to be a
+/// language's code, which no track has.
+fn may_be_kept(asked: &str) -> bool {
+    asked.len() <= LANGUAGE_AT_MOST
+}
+
+/// The subtitles `ask` names, as kept with its downloads: `None` for the
+/// usual ones, which isn't none.
+fn kept_subtitles(ask: &Ask) -> Option<String> {
+    let languages = ask.subtitles.as_ref()?.iter().filter(|language| may_be_kept(language));
+    serde_json::to_string(&languages.take(SUBTITLES_AT_MOST).collect::<Vec<_>>()).ok()
+}
+
+/// The failed download a new one is made in place of.
+#[derive(Clone, Copy)]
+struct Again {
+    download: Uuid,
+    /// The copy it named was gone: taken again only if it can be read now.
+    went: bool,
+}
+
+/// Removes the failed download `again`, asked for again in `tx`: its file,
+/// for the caller to let go. A device drops what it has of one its check-in
+/// no longer names. One cleared or asked for again meanwhile isn't found.
+async fn replace(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    again: Uuid,
+) -> Result<Option<Uuid>, DownloadError> {
+    let row = sqlx::query!(
+        r#"DELETE FROM downloads WHERE id = ?1 AND state = 'failed' RETURNING file_id AS "file?: Uuid""#,
+        again
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(DownloadError::NotFound)?;
+    Ok(row.file)
+}
+
 /// A download whose file went before its device collected it: `waiting`,
 /// made again when its device next checks in, its keys gone.
 async fn waiting_again(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, download: Uuid) -> Result<(), DbError> {
@@ -2284,7 +2395,7 @@ fn parse_tracks(text: &str) -> Vec<i64> {
     serde_json::from_str(text).unwrap_or_default()
 }
 
-fn parse_hashes(text: &str) -> Vec<String> {
+fn parse_words(text: &str) -> Vec<String> {
     serde_json::from_str(text).unwrap_or_default()
 }
 

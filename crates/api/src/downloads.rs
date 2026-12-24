@@ -360,7 +360,62 @@ pub(crate) async fn ask(
         device: body.device,
         from: body.from,
     };
-    match downloads.ask(&asker, ask).await {
+    made(downloads.ask(&asker, ask).await)
+}
+
+/// Where a failed download is asked for again from.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DownloadAgainBody {
+    /// The device asking, its own id, as asking for one names it. Left out,
+    /// the download is for another device.
+    from: Option<Uuid>,
+}
+
+/// Asks again for one of the profile's failed downloads, for the same
+/// device, with what it was first asked with: the copy where one was named
+/// (while the work has it), the size, the audio and the subtitles, or the
+/// usual ones where none were named. Checked as a new ask is; the failed
+/// one goes once the new one is made.
+#[utoipa::path(
+    post,
+    path = "/conversions/{id}/again",
+    operation_id = "ask_download_again",
+    tag = "playback",
+    params(("id" = Uuid, Path, description = "The failed download's id")),
+    request_body = DownloadAgainBody,
+    responses(
+        (status = 201, description = "Asked for: the download made", body = DownloadsView),
+        (status = 400, description = "The body isn't a request", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`details.reason`: `not_there`, the profile's limits don't let it download to the device; `not_sent`, it's for another device than the one asking, and the profile doesn't send downloads", body = ApiError),
+        (status = 404, description = "No such download of the profile's, its work or device is gone, or the profile may not download", body = ApiError),
+        (status = 409, description = "It hasn't failed", body = ApiError),
+        (status = 422, description = "`not_playable`: no copy of the work can be downloaded, `details.reasons` says why", body = ApiError),
+        (status = 429, description = "`limit_reached`: the profile has 20 downloads waiting or kept on the server", body = ApiError),
+        (status = 503, description = "Downloads aren't available yet", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn ask_again(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<DownloadAgainBody>, JsonRejection>,
+) -> Response {
+    let viewer = take!(viewer(&state, &headers).await);
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Json(body)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "downloads.notARequest").into_response();
+    };
+    let downloads = take!(downloads_of(&state));
+    let asker = take!(asker(&state, &viewer).await);
+    made(downloads.ask_again(&asker, id, body.from).await)
+}
+
+/// The downloads an ask made, or why it made none.
+fn made(asked: Result<Vec<Download>, DownloadError>) -> Response {
+    match asked {
         Ok(made) => {
             (StatusCode::CREATED, Json(DownloadsView { downloads: made.into_iter().map(DownloadView::of).collect() }))
                 .into_response()
