@@ -17,9 +17,18 @@ export function forward(el: Element, key: string) {
   return (key === "ArrowRight") !== (getComputedStyle(el).direction === "rtl");
 }
 
-/** Past a row's last stop: Left goes to the sidebar, Right stays. */
+/**
+ * Whether the key moves toward the sidebar: Left, or Right where the page
+ * reads right to left and the sidebar is on that side. By the page's own
+ * direction: a field of an address keeps its own in either.
+ */
+export function outward(key: string) {
+  return across(key) && !forward(document.documentElement, key);
+}
+
+/** Past a row's last stop: toward the sidebar goes to it, away from it stays. */
 export function edge(key: string, rail: Navigation["rail"]): Direction {
-  return key === "ArrowLeft" ? (rail() ?? "exit") : "handled";
+  return outward(key) ? (rail() ?? "exit") : "handled";
 }
 
 // Stateful components can handle a move with their own current state.

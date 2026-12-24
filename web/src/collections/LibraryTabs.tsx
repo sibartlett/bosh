@@ -42,7 +42,7 @@ export function LibrarySections({ library }: { library: Pick<Library, "id" | "na
   return (
     <nav ref={tabs} className="section-links library-sections" aria-label={t("sections.label", { name: library.name })}>
       {sections.map((section) => (
-        <NavLink data-section-link="" key={section.to} to={section.to} end={section.end}>
+        <NavLink data-page-start="" key={section.to} to={section.to} end={section.end}>
           {section.label}
         </NavLink>
       ))}
@@ -165,7 +165,9 @@ export function CollectionsTab({ library, me }: { library: Library; me: Me }) {
     return (
       <>
         {/* An order that failed keeps Sort, so one that worked can be chosen again. */}
-        <div className="tools cl-tabtools">{sortPick}</div>
+        <div className="tools cl-tabtools" data-nav-toolbar="">
+          {sortPick}
+        </div>
         <Problem error={all.error} retry={() => void all.refetch()} />
       </>
     );
@@ -214,7 +216,7 @@ export function CollectionsTab({ library, me }: { library: Library; me: Me }) {
         retry={() => void list.refetch()}
       />
       <h2 className="sr-only">{t("tab.heading", { name: library.name })}</h2>
-      <div className="tools cl-tabtools">
+      <div className="tools cl-tabtools" data-nav-toolbar="">
         {sortPick}
         {searchable && (
           <span className="cl-find">

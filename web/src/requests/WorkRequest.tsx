@@ -76,7 +76,7 @@ export function useFilmRequest(work: WorkDetail, me: Me | undefined): WorkReques
       ),
       remove: null,
     };
-  return { lead: can ? <RequestButton subject={subject} size="page" /> : null, remove: null };
+  return { lead: can ? <RequestButton subject={subject} size="page" pageStart /> : null, remove: null };
 }
 
 /** A show's seasons with episodes missing, its own (specials apart). */

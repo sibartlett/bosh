@@ -879,6 +879,7 @@ function GuidePage({
             label={t("guide.label", { day: `${dayName}, ${dayLine}` })}
             admin={admin}
             marks={marks}
+            covered={!!program || !!rule || !!menu || picker}
           />
           {typed && (
             <p className="lv-jump" role="status">

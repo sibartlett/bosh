@@ -6374,8 +6374,8 @@ What the mockup uses, and the rules for the client:
   touch puts Remove beside the title, Down reaches it and Up goes back.
   A text
   field keeps Left and Right until its caret reaches the end; a date
-  or a time keeps Right for its parts and gives up Left, and a number
-  gives up both; radios and
+  or a time gives up its arrows until OK starts editing its parts, and
+  OK again, or leaving, ends it; a number gives up Left and Right; radios and
   tabs keep Left and Right. OK on a dropdown opens the choices with the
   current one checked and focused. Up and Down move through available
   choices. OK applies the choice and Back cancels. Both return to the field.
@@ -6411,7 +6411,8 @@ What the mockup uses, and the rules for the client:
 - **Live TV's keys**: the guide is one stop in the tab order (a roving
   focus): the arrows move by program across and by channel down, Home and
   End to a row's ends, Enter opens the program, a channel's cell watches
-  it; numbers typed go to that channel. On TV, Down into today's guide
+  it. Its star is a stop between the channel and its programs (phones draw
+  none), and Up and Down on one go along the stars. Numbers typed go to that channel. On TV, Down into today's guide
   starts on the current program, and Left from a channel's cell returns
   to the sidebar. With desktop arrow navigation, Up from
   the first channel returns to the toolbar. Arrows in program details move

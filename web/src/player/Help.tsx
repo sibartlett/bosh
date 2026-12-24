@@ -3,6 +3,7 @@
 // back to where it was when it closes.
 import { Fragment, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { markOpened } from "../ui/modal";
 import { PIcon } from "./icons";
 import { KEYS } from "./keys";
 
@@ -16,7 +17,7 @@ export function Help({ onClose }: { onClose: () => void }) {
     return () => before?.focus?.({ preventScroll: true });
   }, []);
   return (
-    <div className="p-help" role="dialog" aria-modal="true" aria-labelledby="p-help-title">
+    <div ref={markOpened} className="p-help" role="dialog" aria-modal="true" aria-labelledby="p-help-title">
       <div className="p-help-card">
         <div className="p-view-head">
           <h3 id="p-help-title">{t("help.title")}</h3>

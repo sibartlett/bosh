@@ -1525,9 +1525,12 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - A channel with no guide shows "No guide" across its row and still
     plays; where a guide runs out, its rows say so from there on.
   - The keyboard: the guide is one stop in the tab order; the arrows move
-    by program and channel. Up and Down keep the selected time. Home and
+    by program and channel. A channel's star is between it and its
+    programs (a phone draws none), and Up and Down on one go along the
+    stars. Up and Down keep the selected time. Home and
     End move to the ends of the row. Enter opens a program. A TV remote
-    moves the same way. On TV, entering today's grid starts on what is
+    moves the same way. Focus put elsewhere while a move waits for its
+    row to load stays there. On TV, entering today's grid starts on what is
     airing now. Re-entering preserves a deliberate choice until Now is
     selected. On TV the full title and time of the focused
     program appear above the grid.
@@ -2615,11 +2618,36 @@ confirmed web-client session:
   whole, below the top bar and clear of search, no taller than the room
   there; its choices scroll within it, and moving focus among them
   doesn't scroll the page.
-  Dismissing a program returns focus to the guide cell that opened it
-  when that cell is still available.
+  Dismissing a program returns focus to the guide cell that opened it.
+  If that cell's row was scrolled out of those drawn, it's drawn again; if
+  the row is gone, as when the last favorite's star is taken away, focus
+  goes to the last row left in its section.
+- **Where a page starts** is marked on the page (`data-page-start`; the
+  rules are in `web/src/navigation/start.ts`), not listed by page name.
+- **Past a page's last control**, Down scrolls a step while anything
+  written or drawn is still out of sight, then does nothing. Up comes back
+  to that control before moving on. From the sidebar or a list of areas
+  nothing scrolls; from the top bar a page with nothing to focus does. Down from an open disclosure goes to the controls it
+  opened, or scrolls to the end of what it opened, before passing it.
+- **Fields on a TV**: the arrows leave a date or a time until OK starts
+  editing it. Then all four are for its parts, until OK again or until
+  focus leaves. A text box of several lines keeps Up and Down between its
+  lines and gives them up on its first and last. An arrow that selects
+  text, with Shift, never leaves the field.
+- **The dialog or menu opened last** has the arrows and Back, wherever it
+  is in the page. Back closes an open folder picker before it leaves
+  the page.
+- **Right to left**, the sidebar is at the right: Right leads to it, and
+  shelves, tabs and the carousel turn round with it. The guide still runs
+  left to right, so Left from a channel is what leads out of it.
 - **Shelves** suspend scroll snapping while focused in every layout.
   Horizontal directions reveal the selected card immediately. When a
-  shelf changes width, keep the focused card in view.
+  shelf changes width, keep the focused card in view. An unavailable card
+  is a stop too, so its Remove can be reached.
+- **A library's tools** (`data-nav-toolbar`): Left and Right move along
+  the row, such as Filters and Scan now, however far apart they are, and
+  a desktop's pass Sort, which would keep them. Down from the tabs goes to
+  Sort, though a desktop's goes to New collection in Collections.
 - **Poster grids** keep horizontal moves on the current row. Up and Down
   visit the adjacent row before leaving the grid, including a short last
   row before Show more. Left at the edge can return to the sidebar.

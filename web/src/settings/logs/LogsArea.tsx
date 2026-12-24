@@ -19,6 +19,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from "react-router";
 import { Failure, streamsEvents } from "../../api";
 import { locale } from "../../i18n";
+import { across, outward } from "../../navigation/direction";
 import { useTvMode } from "../../shell/tv";
 import {
   Button,
@@ -366,8 +367,8 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   // the newest stops following); Right reaches Jump to newest; Up from the
   // first line, the bar and then the filters.
   const onLinesKey = (event: KeyboardEvent<HTMLElement>) => {
-    if (!["ArrowDown", "ArrowUp", "ArrowRight"].includes(event.key)) return;
-    if (event.key === "ArrowRight") {
+    if (!event.key.startsWith("Arrow") || outward(event.key)) return;
+    if (across(event.key)) {
       const button = paneRef.current?.querySelector<HTMLElement>(".lg-jump");
       if (button) {
         event.preventDefault();

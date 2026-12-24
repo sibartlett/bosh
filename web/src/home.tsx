@@ -32,7 +32,7 @@ import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale, usePageTitle }
 import { hideFromContinue, refreshWatchState } from "./watchState";
 import { ComingCard, EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
-import { bindDirection } from "./navigation/direction";
+import { across, bindDirection, outward } from "./navigation/direction";
 import { onTv } from "./shell/tv";
 import { drawnLogo, TitleBox } from "./titleLogo";
 
@@ -480,9 +480,10 @@ function HomeCarousel({
     const link = detailsLink.current;
     if (!link) return;
     return bindDirection(link, ({ key, rail }) => {
-      if (key === "ArrowLeft" && index === 0) return rail() ?? "handled";
-      if (key !== "ArrowLeft" && key !== "ArrowRight") return;
-      move(key === "ArrowLeft" ? -1 : 1);
+      if (!across(key)) return;
+      const back = outward(key);
+      if (back && index === 0) return rail() ?? "handled";
+      move(back ? -1 : 1);
       return "handled";
     });
   });
@@ -527,7 +528,7 @@ function HomeCarousel({
         <div className="feature-top">
           <p className="feature-library">{name ? t("hero.newIn", { library: name }) : t("hero.recentlyAdded")}</p>
           {items.length > 1 && (
-            <div className="feature-controls">
+            <div className="feature-controls" data-nav-skip="">
               <button
                 type="button"
                 aria-label={t("hero.previous")}
@@ -571,6 +572,7 @@ function HomeCarousel({
                 <Link
                   ref={i === index ? detailsLink : undefined}
                   className="detail-link"
+                  data-page-start="arrivals"
                   to={details}
                   aria-label={t("hero.detailsFor", { title: work.title })}
                 >

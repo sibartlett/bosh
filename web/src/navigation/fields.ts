@@ -54,18 +54,72 @@ export function forgetField() {
 
 const parted = "input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=week])";
 
+// The date or time field whose arrows are for its parts.
+let editing: Element | null = null;
+
+/**
+ * OK on a date or a time: the arrows are for its parts until OK again, or
+ * focus leaves. Until then they leave it, as they leave any other control:
+ * the browser never says which part has focus, so no arrow could tell that
+ * it had reached the last. Whether `el` is such a field.
+ */
+export function editParts(el: Element | null, repeat: boolean) {
+  if (!(el instanceof HTMLInputElement) || !el.matches(parted)) return false;
+  if (repeat) return true;
+  const start = editing !== el;
+  editing = start ? el : null;
+  if (start)
+    el.addEventListener(
+      "blur",
+      () => {
+        if (editing === el) editing = null;
+      },
+      { once: true },
+    );
+  return true;
+}
+
+/** Selecting text with Shift: the arrow is the field's, even where the selection can go no further. */
+export const selecting = (el: Element | null, e: KeyboardEvent) =>
+  e.shiftKey && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.selectionStart !== null;
+
+// The text box the browser couldn't move the caret further in.
+let stuck: Element | null = null;
+
+/**
+ * An arrow the browser has in a text box of several lines: on the first or
+ * the last line, which only the browser knows once they wrap, the caret
+ * stays where it is, and the arrow leaves.
+ */
+export function leaveWhenStuck(el: Element | null, key: string, leave: () => void) {
+  if (!(el instanceof HTMLTextAreaElement) || across(key)) return;
+  const { selectionStart, selectionEnd } = el;
+  // Once the browser has done what it does with the key.
+  setTimeout(() => {
+    if (document.activeElement !== el || el.selectionStart !== selectionStart || el.selectionEnd !== selectionEnd)
+      return;
+    stuck = el;
+    leave();
+    stuck = null;
+  });
+}
+
 // Keyboard input uses native editing. Synthetic controller events need
 // an explicit caret move or selection collapse, including at either edge.
 export function fieldOwns(el: Element, key: string, pad: boolean) {
   if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return false;
   if (el.matches("input:is([type=radio],[type=checkbox],[type=range],[type=button],[type=submit])")) return false;
-  if (!pad && el instanceof HTMLTextAreaElement) return true;
+  // A date or a time has parts and no caret: its arrows are for them once OK has started editing.
+  if (!pad && el === editing) return true;
+  if (!pad && el instanceof HTMLTextAreaElement && !across(key))
+    return (
+      el !== stuck &&
+      !(el.selectionStart === el.selectionEnd && el.selectionEnd === (key === "ArrowUp" ? 0 : el.value.length))
+    );
   if (!across(key)) return false;
   const start = el.selectionStart,
     end = el.selectionEnd;
-  // A date or a time has parts and no caret: a remote's Right moves through
-  // them and Left leaves, as before. A number has none and gives up both.
-  if (start === null || end === null) return !pad && key === "ArrowRight" && el.matches(parted) && !!el.value;
+  if (start === null || end === null) return false;
   const forward = toward(el, key);
   const caret = forward ? end : start;
   const next = start !== end ? caret : caret + (forward ? 1 : -1);

@@ -1,0 +1,457 @@
+// The arrows a remote has, over whole pages: each part's own way through it
+// (the modules beside this one), as shell/tv.ts asks them.
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useState, type ReactNode } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { setTvMode, startTv, stopTv } from "../shell/tv";
+import { serve } from "../testing";
+import { FolderPicker } from "../ui/FolderPicker";
+import { showModal } from "../ui/modal";
+
+// What a test lays out: data-at="x y width height". jsdom lays nothing out.
+beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const [x = 0, y = 0, w = 0, h = 0] = (this.dataset.at ?? (this.matches("[data-nav-dismiss]") ? "0 0 100 100" : ""))
+      .split(" ")
+      .map(Number);
+    return new DOMRect(x, y - scrolled, w, h);
+  });
+  vi.spyOn(window, "scrollBy").mockImplementation(((to: ScrollToOptions) => (scrolled += to.top!)) as never);
+  vi.spyOn(window, "scrollY", "get").mockImplementation(() => scrolled);
+  vi.spyOn(document.documentElement, "scrollHeight", "get").mockImplementation(() => pageHeight);
+  startTv();
+  setTvMode(true);
+});
+
+afterEach(() => {
+  stopTv();
+  cleanup();
+  scrolled = 0;
+  pageHeight = 2000;
+  document.documentElement.removeAttribute("dir");
+  sessionStorage.clear();
+  localStorage.removeItem("bosh-tv");
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+let scrolled = 0;
+let pageHeight = 2000;
+const named = (name: string) => screen.getByText(name, { selector: "a, button, summary" });
+const focused = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+/** Presses each key in turn from what has focus, and says where each led. */
+const press = (...keys: string[]) =>
+  keys.map((key) => {
+    fireEvent.keyDown(document.activeElement!, { key });
+    return focused();
+  });
+
+const rail = (at: string) => (
+  <nav data-tv="rail">
+    <a href="/" aria-current="page" data-at={at}>
+      Home
+    </a>
+  </nav>
+);
+
+test("right to left, a shelf ends at the left and the sidebar is past its first card", () => {
+  document.documentElement.dir = "rtl";
+  render(
+    <>
+      {rail("900 0 100 40")}
+      <main>
+        <div className="poster-row">
+          {["One", "Two", "Three"].map((name, i) => (
+            <a key={name} href={`/${name}`} className="entry" data-at={`${700 - i * 100} 0 80 80`}>
+              {name}
+            </a>
+          ))}
+        </div>
+      </main>
+    </>,
+  );
+  named("One").focus();
+  expect(press("ArrowLeft", "ArrowLeft", "ArrowLeft")).toEqual(["Two", "Three", "Three"]);
+  expect(press("ArrowRight", "ArrowRight", "ArrowRight")).toEqual(["Two", "One", "Home"]);
+});
+
+test("right to left, a row's controls and a short shelf's link are met as they're drawn", () => {
+  document.documentElement.dir = "rtl";
+  render(
+    <>
+      {rail("900 0 100 40")}
+      <main>
+        <div data-nav-rows="">
+          <button data-at="100 0 80 40">Left</button>
+          <button data-at="300 0 80 40">Middle</button>
+          <button data-at="500 0 80 40">Right</button>
+        </div>
+        <section className="shelf">
+          <div className="heading">
+            <a href="/all" data-at="100 100 80 40">
+              All
+            </a>
+          </div>
+          <div className="poster-row">
+            <a href="/one" className="entry" data-at="700 150 80 80">
+              One
+            </a>
+            <a href="/two" className="entry" data-at="600 150 80 80">
+              Two
+            </a>
+          </div>
+        </section>
+      </main>
+    </>,
+  );
+  named("Middle").focus();
+  expect(press("ArrowLeft", "ArrowRight", "ArrowRight", "ArrowRight")).toEqual(["Left", "Middle", "Right", "Home"]);
+  named("Two").focus();
+  expect(press("ArrowUp")).toEqual(["All"]);
+});
+
+test("an unavailable Continue Watching card is a stop, so its Remove can be reached", () => {
+  render(
+    <main>
+      <div className="poster-row">
+        {["One", "Two", "Three"].map((name, i) => (
+          <div key={name} className="resume-item">
+            <button className="resume-card" aria-disabled={name === "Two" || undefined} data-at={`${i * 100} 50 80 80`}>
+              {name}
+            </button>
+            <button data-at={`${i * 100 + 50} 0 30 30`}>Remove {name}</button>
+          </div>
+        ))}
+      </div>
+    </main>,
+  );
+  named("One").focus();
+  expect(press("ArrowRight", "ArrowUp")).toEqual(["Two", "Remove Two"]);
+});
+
+test("a library's Collections: Down from the tabs reaches Sort, and its tools move sideways", () => {
+  render(
+    <>
+      {rail("0 0 80 40")}
+      <main className="library">
+        <nav className="library-sections">
+          <a href="/recommended" data-at="100 0 100 40">
+            Recommended
+          </a>
+          <a href="/library" data-at="500 0 100 40">
+            Library
+          </a>
+          <a href="/collections" aria-current="page" data-at="700 0 100 40">
+            Collections
+          </a>
+        </nav>
+        <div data-nav-toolbar="">
+          <select aria-label="Sort" data-at="100 60 100 40">
+            <option>A to Z</option>
+          </select>
+          <a href="/new" data-at="800 60 100 40">
+            New collection
+          </a>
+        </div>
+        <a href="/c/1" className="entry" data-at="300 120 100 100">
+          Film night
+        </a>
+      </main>
+    </>,
+  );
+  named("Collections").focus();
+  expect(press("ArrowDown")).toEqual(["Sort"]);
+  expect(press("ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft")).toEqual([
+    "New collection",
+    "New collection",
+    "Sort",
+    "Home",
+  ]);
+});
+
+test("on a desktop, Down from a library's tabs passes a Sort that's its only tool", () => {
+  setTvMode(false);
+  render(
+    <main className="library" data-browse="">
+      <nav className="library-sections">
+        <a href="/collections" aria-current="page" data-at="100 0 100 40">
+          Collections
+        </a>
+      </nav>
+      <div data-nav-toolbar="">
+        <select aria-label="Sort" data-at="100 60 100 40" />
+      </div>
+      <a href="/c/1" className="entry" data-at="100 120 100 100">
+        Film night
+      </a>
+    </main>,
+  );
+  named("Collections").focus();
+  expect(press("ArrowDown")).toEqual(["Film night"]);
+});
+
+test("Up comes back to a poster read on from, before the row above it", () => {
+  render(
+    <main data-at="0 0 900 1400">
+      <ul className="poster-grid">
+        {["One", "Two"].map((name, i) => (
+          <li key={name}>
+            <a href={`/${name}`} className="entry" data-at={`0 ${50 + i * 110} 100 100`}>
+              {name}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p data-at="0 1200 900 100">What this library leaves out</p>
+    </main>,
+  );
+  named("Two").focus();
+  press("ArrowDown", "ArrowDown", "ArrowDown");
+  expect(scrolled).toBe(360);
+  // From 160, it's in sight again below the top after two.
+  expect(press("ArrowUp", "ArrowUp", "ArrowUp")).toEqual(["Two", "Two", "One"]);
+});
+
+test("a library's tools move sideways past what's nearer above and below them", () => {
+  render(
+    <main className="library">
+      <div data-nav-toolbar="">
+        <button data-at="300 60 100 40">Filters</button>
+        <button data-at="1600 60 100 40">Scan now</button>
+      </div>
+      <a href="#H" data-at="500 110 20 40">
+        H
+      </a>
+    </main>,
+  );
+  named("Filters").focus();
+  expect(press("ArrowRight", "ArrowLeft")).toEqual(["Scan now", "Filters"]);
+});
+
+test("a text box keeps Up and Down between its lines, and gives them up at its ends", async () => {
+  render(
+    <main>
+      <button data-at="0 0 100 40">Above</button>
+      <textarea aria-label="Message" defaultValue={"one\ntwo"} data-at="0 50 100 40" />
+      <button data-at="0 100 100 40">Below</button>
+    </main>,
+  );
+  const box = screen.getByLabelText<HTMLTextAreaElement>("Message");
+  box.focus();
+  box.setSelectionRange(7, 7);
+  expect(press("ArrowDown")).toEqual(["Below"]);
+  box.focus();
+  box.setSelectionRange(0, 0);
+  expect(press("ArrowUp")).toEqual(["Above"]);
+  // In the middle the key is the browser's, which here moves the caret a line.
+  box.focus();
+  box.setSelectionRange(1, 1);
+  expect(fireEvent.keyDown(box, { key: "ArrowDown" })).toBe(true);
+  box.setSelectionRange(5, 5);
+  await new Promise((done) => setTimeout(done));
+  expect(focused()).toBe("Message");
+  // On the last line it moves nothing, and the arrow leaves.
+  expect(fireEvent.keyDown(box, { key: "ArrowDown" })).toBe(true);
+  await waitFor(() => expect(focused()).toBe("Below"));
+});
+
+test("selecting text to a field's end stays in the field, and asks nothing more of it", async () => {
+  render(
+    <main>
+      <button data-at="0 0 100 40">Above</button>
+      <textarea aria-label="Message" defaultValue={"one\ntwo"} data-at="0 50 100 40" />
+      <button data-at="0 100 100 40">Below</button>
+    </main>,
+  );
+  const box = screen.getByLabelText<HTMLTextAreaElement>("Message");
+  box.focus();
+  const timers = vi.spyOn(window, "setTimeout");
+  for (const [key, from, to] of [
+    ["ArrowDown", 4, 7],
+    ["ArrowDown", 7, 7],
+    ["ArrowLeft", 0, 3],
+  ] as const) {
+    box.setSelectionRange(from, to);
+    expect(fireEvent.keyDown(box, { key, shiftKey: true })).toBe(true);
+  }
+  // Without Shift as well, Left and Right are the caret's while there's a selection to leave.
+  expect(fireEvent.keyDown(box, { key: "ArrowLeft" })).toBe(true);
+  expect(timers).not.toHaveBeenCalled();
+  expect(focused()).toBe("Message");
+});
+
+test("Down past the last control scrolls only to what's still unread, never from the sidebar or a list", () => {
+  render(
+    <>
+      {rail("0 0 80 40")}
+      <main data-at="100 0 900 2000">
+        <nav data-tv="list">
+          <a href="/logs" data-at="100 0 100 40">
+            Logs
+          </a>
+        </nav>
+        <button data-at="300 0 100 40">Save</button>
+        <p data-at="300 900 100 100">What saving does.</p>
+      </main>
+    </>,
+  );
+  for (const name of ["Home", "Logs"]) {
+    named(name).focus();
+    // Not the browser's either, which would scroll the page a line.
+    expect(fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" })).toBe(false);
+    expect(scrolled).toBe(0);
+  }
+  named("Save").focus();
+  press("ArrowDown", "ArrowDown");
+  expect(scrolled).toBe(240);
+  press("ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown");
+  const end = scrolled;
+  // The last line, at 1000, is in sight in a window of 768. Not the empty rest of the page.
+  expect(end).toBeGreaterThanOrEqual(1000 - innerHeight);
+  expect(end).toBeLessThan(1000 - innerHeight + 120);
+  expect(focused()).toBe("Save");
+  // Up comes back to the control before it moves on.
+  press("ArrowUp", "ArrowUp");
+  expect(scrolled).toBe(end - 240);
+});
+
+test("a list with keys of its own doesn't pass an opened line as Down scrolls through it", () => {
+  const moved = vi.fn();
+  render(
+    <main data-at="0 0 900 1400">
+      <div data-tv-arrows="" onKeyDown={moved}>
+        <button aria-expanded="true" aria-controls="line" data-at="0 600 200 40">
+          A line
+        </button>
+        <p id="line" data-at="0 640 900 300">
+          What it says
+        </p>
+      </div>
+    </main>,
+  );
+  named("A line").focus();
+  press("ArrowDown", "ArrowDown");
+  expect([scrolled, moved.mock.calls.length]).toEqual([240, 0]);
+  press("ArrowDown");
+  expect([scrolled, moved.mock.calls.length]).toEqual([240, 1]);
+});
+
+test("a page with nothing to focus is read from the bar above it", () => {
+  render(
+    <>
+      <header data-tv="bar">
+        <button data-at="0 0 100 40">Menu</button>
+      </header>
+      <main data-at="0 40 900 1400">
+        <h1 data-at="0 50 900 60">A long page</h1>
+        <p data-at="0 900 900 100">The end of a long page</p>
+      </main>
+    </>,
+  );
+  named("Menu").focus();
+  press("ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown");
+  expect(scrolled).toBeGreaterThanOrEqual(1000 - innerHeight);
+  press("ArrowUp", "ArrowUp", "ArrowUp");
+  expect(scrolled).toBeLessThan(120);
+});
+
+test("a page that can't scroll keeps no arrow for what's cut off below it", () => {
+  pageHeight = innerHeight;
+  render(
+    <main data-at="0 0 900 760">
+      <details open data-at="0 100 900 600">
+        <summary data-at="0 100 200 40">Show as a table</summary>
+        <p data-at="0 700 900 300">Ten rows, clipped</p>
+        <select aria-label="Saving" disabled data-at="0 150 100 40" />
+      </details>
+      <button data-at="0 720 100 40">Next</button>
+    </main>,
+  );
+  named("Show as a table").focus();
+  expect(press("ArrowDown")).toEqual(["Next"]);
+});
+
+test("Down from an open disclosure reads what it opened before passing it", () => {
+  const page = (inside: ReactNode) => (
+    <main data-at="0 0 900 1400">
+      <details open data-at="0 600 900 500">
+        <summary data-at="0 600 200 40">Show as a table</summary>
+        {inside}
+      </details>
+      <button data-at="0 1200 100 40">Next</button>
+    </main>
+  );
+  const { rerender } = render(page(<p>Ten rows</p>));
+  named("Show as a table").focus();
+  // It ends at 1100, in a window of 768: three steps of 120.
+  expect(press("ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown")).toEqual([
+    "Show as a table",
+    "Show as a table",
+    "Show as a table",
+    "Next",
+  ]);
+  expect(scrolled).toBeGreaterThanOrEqual(1100 - innerHeight);
+  scrolled = 0;
+  rerender(
+    page(
+      <button data-at="700 700 100 40" type="button">
+        Inside
+      </button>,
+    ),
+  );
+  named("Show as a table").focus();
+  expect(press("ArrowDown")).toEqual(["Inside"]);
+});
+
+test("the arrows and Back are for the dialog opened last, wherever it is in the page", () => {
+  render(
+    <main>
+      <dialog aria-label="Second">
+        <button data-at="0 0 100 40">Two</button>
+        <button data-at="0 50 100 40">Two more</button>
+      </dialog>
+      <dialog aria-label="First">
+        <button data-at="0 0 100 40">One</button>
+        <button data-at="0 50 100 40">One more</button>
+      </dialog>
+    </main>,
+  );
+  const dialog = (name: string) => document.querySelector<HTMLDialogElement>(`[aria-label=${name}]`)!;
+  showModal(dialog("First"));
+  showModal(dialog("Second"));
+  named("Two").focus();
+  expect(press("ArrowDown")).toEqual(["Two more"]);
+  press("GoBack");
+  expect([dialog("First").hasAttribute("open"), dialog("Second").hasAttribute("open")]).toEqual([true, false]);
+});
+
+test("Back closes an open folder picker, not the page", async () => {
+  serve({
+    "GET /api/v1/folders": () => ({ status: 200, body: { path: "/", parent: null, items: [], folders: [] } }),
+  });
+  const back = vi.spyOn(history, "back").mockImplementation(() => {});
+  function Form() {
+    const [name, setName] = useState("");
+    return (
+      <main>
+        <input aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <FolderPicker onChoose={() => {}} buttonLabel="Add a folder" label="Folders" />
+      </main>
+    );
+  }
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Form />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Films" } });
+  fireEvent.click(screen.getByText("Add a folder"));
+  await screen.findByLabelText("Folders");
+  press("GoBack");
+  expect(screen.queryByLabelText("Folders")).toBeNull();
+  expect(back).not.toHaveBeenCalled();
+  await waitFor(() => expect(focused()).toBe("Add a folder"));
+  press("GoBack");
+  expect(back).toHaveBeenCalledTimes(1);
+});

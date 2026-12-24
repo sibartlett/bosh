@@ -212,6 +212,23 @@ test("a show's page plays its next episode, counts its episodes, and opens on th
   expect(await screen.findByText("3 episodes · 2022 · 1 not in the library")).toBeTruthy();
 });
 
+test("the arrows move along the seasons as they're drawn, right to left too", async () => {
+  signedIn();
+  start("/works/s1");
+  const selected = () => document.querySelector("[role=tab][aria-selected=true]")?.textContent;
+  (await screen.findByRole("tab", { name: "Season 1" })).focus();
+  await userEvent.keyboard("{ArrowRight}");
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Season 2"));
+  document.documentElement.dir = "rtl";
+  try {
+    await userEvent.keyboard("{ArrowRight}");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Season 1"));
+    expect(selected()).toBe("Season 1");
+  } finally {
+    document.documentElement.removeAttribute("dir");
+  }
+});
+
 test("a show with only its creators has them in the byline and no Cast & crew row", async () => {
   signedIn({
     "GET /api/v1/shows/s1": () => ({

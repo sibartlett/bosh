@@ -292,6 +292,7 @@ export function PlayButton(props: {
         <button
           type="button"
           className="action"
+          data-page-start=""
           aria-disabled={!plays || undefined}
           aria-describedby={plays ? undefined : `${props.work}-unavailable`}
           // Resume plays from the place; Play from the start (a download, from where it got to here).
@@ -306,6 +307,7 @@ export function PlayButton(props: {
           ref={more}
           type="button"
           className="action play-where"
+          data-page-start=""
           aria-label={t("play.moreWays")}
           title={t("play.moreWays")}
           aria-expanded={open}

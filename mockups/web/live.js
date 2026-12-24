@@ -1703,6 +1703,8 @@
   const sectNone = (name) =>
     `<p class="lv-sect-none">${name === "Favorites" ? "Star a channel to keep it here." : "None yet."}</p>`;
   const VIRTUAL_OVER = 120;
+  // What the arrows stop at in a row: the channel, its star (not drawn on phones) and what's on.
+  const guideStops = ".lv-chan-link, .lv-chan .lv-star, .lv-cell";
   // A guide cell's key, to find it again once redrawn: its program, a run's programs, or its channel.
   const cellKey = (el) =>
     el?.dataset?.lvProgram
@@ -1711,7 +1713,9 @@
         ? `[data-lv-run="${CSS.escape(el.dataset.lvRun)}"]`
         : el?.dataset?.lvWatch
           ? `.lv-chan-link[data-lv-watch="${CSS.escape(el.dataset.lvWatch)}"]`
-          : null;
+          : el?.dataset?.lvStar
+            ? `[data-lv-star="${CSS.escape(el.dataset.lvStar)}"]`
+            : null;
   let V = null;
   // The rows in view, and six rows' worth either side; spacers above and below keep the scroll its full height.
   function vOffsets() {
@@ -1744,7 +1748,7 @@
     const keyOf = cellKey;
     const act = document.activeElement,
       focusKey = win.contains(act) ? keyOf(act) : null;
-    V.stop = keyOf(win.querySelector('.lv-cell[tabindex="0"], .lv-chan-link[tabindex="0"]')) || V.stop;
+    V.stop = keyOf(win.querySelector(`:is(${guideStops})[tabindex="0"]`)) || V.stop;
     V.i0 = lo;
     V.i1 = i1;
     win.innerHTML = `<div aria-hidden="true" style="height:${off[lo]}px"></div>${V.flat
@@ -1924,7 +1928,7 @@
       g.querySelector(".lv-cell.is-now") ||
       g.querySelector(".lv-cell:not(.is-past)") ||
       cells[0];
-    g.querySelectorAll('.lv-cell[tabindex="0"], .lv-chan-link[tabindex="0"]').forEach((x) => {
+    g.querySelectorAll(`:is(${guideStops})[tabindex="0"]`).forEach((x) => {
       x.tabIndex = -1;
     });
     if (first) first.tabIndex = 0;
@@ -1934,11 +1938,13 @@
         const program = cell.dataset.lvProgram && progById(cell.dataset.lvProgram);
         selection.textContent = program
           ? program.title + " · " + span(program.at, program.at + program.len)
-          : cell.getAttribute("aria-label");
+          : cell.matches(".lv-star")
+            ? ""
+            : cell.getAttribute("aria-label");
       };
       if (first) describe(first);
       g.addEventListener("focusin", (event) => {
-        if (event.target.matches(".lv-cell, .lv-chan-link")) describe(event.target);
+        if (event.target.matches(guideStops)) describe(event.target);
       });
     }
     if (focusId && first) {
@@ -1967,15 +1973,16 @@
       guideAnchor?.cell === from ? guideAnchor.time : from.matches(".is-now") ? NOW : FROM + from.offsetLeft / PPM();
     let to = null;
     if (key === "ArrowLeft" || key === "ArrowRight") {
-      const here = [...row.querySelectorAll(".lv-chan-link, .lv-cell")];
+      const here = [...row.querySelectorAll(guideStops)].filter((x) => x.offsetWidth);
       to = here[here.indexOf(from) + (key === "ArrowRight" ? 1 : -1)];
     } else if (key === "Home" || key === "End") {
-      const here = [...row.querySelectorAll(".lv-chan-link, .lv-cell")];
+      const here = [...row.querySelectorAll(guideStops)].filter((x) => x.offsetWidth);
       to = key === "Home" ? here[0] : here[here.length - 1];
     } else {
       const next = rows[rows.indexOf(row) + (key === "ArrowDown" ? 1 : -1)];
       if (!next) return false;
-      if (from.matches(".lv-chan-link")) to = next.querySelector(".lv-chan-link");
+      if (from.matches(".lv-star")) to = next.querySelector(".lv-star");
+      else if (from.matches(".lv-chan-link")) to = next.querySelector(".lv-chan-link");
       else {
         const cs = [...next.querySelectorAll(".lv-cell")];
         const x = (time - FROM) * PPM();
@@ -1984,7 +1991,7 @@
     }
     if (!to) return false;
     g.querySelectorAll('[tabindex="0"]').forEach((x) => {
-      if (x.matches(".lv-cell, .lv-chan-link")) x.tabIndex = -1;
+      if (x.matches(guideStops)) x.tabIndex = -1;
     });
     guideAnchor = step ? { cell: to, time } : null;
     to.tabIndex = 0;
@@ -1998,7 +2005,7 @@
     }
     to.scrollIntoView({
       block: "nearest",
-      inline: to.matches(".lv-chan-link") ? "nearest" : "center",
+      inline: to.matches(".lv-chan-link, .lv-star") ? "nearest" : "center",
       behavior: V || matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
     });
     return true;
@@ -2049,7 +2056,7 @@
     const link = g.querySelector(`.lv-chan-link[data-lv-watch="${CSS.escape(c.id)}"]`),
       to = link?.closest(".lv-row")?.querySelector(".lv-cell.is-now") || link;
     if (!to) return;
-    g.querySelectorAll('.lv-cell[tabindex="0"], .lv-chan-link[tabindex="0"]').forEach((x) => {
+    g.querySelectorAll(`:is(${guideStops})[tabindex="0"]`).forEach((x) => {
       x.tabIndex = -1;
     });
     to.tabIndex = 0;
@@ -3999,7 +4006,7 @@
     nf.setSelectionRange(pos, pos);
   });
   view.addEventListener("keydown", (e) => {
-    const cell = e.target.closest?.(".lv-cell, .lv-chan-link");
+    const cell = e.target.closest?.(guideStops);
     // The guide moves its own focus, a remote's arrows too; at its edges tv.js takes over (to the toolbar and the rail).
     if (
       cell &&

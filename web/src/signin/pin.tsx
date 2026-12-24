@@ -180,6 +180,7 @@ export function PinPad(props: {
         ref={props.inputRef}
         id={id}
         className="pin-input"
+        data-page-start=""
         type="password"
         inputMode="numeric"
         pattern="[0-9]*"

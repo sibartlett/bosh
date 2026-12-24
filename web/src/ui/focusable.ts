@@ -18,3 +18,10 @@ export function shown(el: Element): boolean {
   }
   return getComputedStyle(el).visibility !== "hidden";
 }
+
+/** Where the page begins to show: below the top bar, and the server's own under it. */
+export const topOfPage = () =>
+  Math.max(0, ...[...document.querySelectorAll("[data-tv=bar]")].map((bar) => bar.getBoundingClientRect().bottom));
+
+/** With a TV's remote or a controller, whose OK opens a dropdown. A desktop's arrows are the dropdown's own. */
+export const remote = () => document.documentElement.matches(".tv, [data-pad-focus]");

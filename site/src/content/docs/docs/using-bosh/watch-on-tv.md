@@ -65,5 +65,8 @@ On the TV, select your profile picture and choose **TV mode** if it isn’t
 already on. Use the arrow buttons to move between titles and press the
 center button to select one. Move left to reach the sidebar.
 
+To change a date or a time, press the center button, use the arrow
+buttons, then press the center button again.
+
 To return to the regular layout, select your profile picture and choose
 **Exit TV mode**. Changing the layout doesn’t change where movies play.
