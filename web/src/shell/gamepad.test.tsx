@@ -205,6 +205,54 @@ test("on TV, a menu comes into sight whole and focus moves within it, the page s
   }
 });
 
+test("on TV, an open menu clears a bar that comes down, and a page too short for it is longer until it closes", () => {
+  setTvMode(true);
+  const watched: Element[] = [];
+  let resized = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(then: () => void) {
+        resized = then;
+      }
+      observe = (el: Element) => void watched.push(el);
+      disconnect = () => {};
+    },
+  );
+  let bar = 60;
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+    if (this.matches("[data-tv=bar]")) return new DOMRect(0, 0, 900, bar);
+    if (this.matches("[data-menu]")) return new DOMRect(0, 50, 300, 750);
+    return new DOMRect(0, 0, 900, 750);
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(750);
+  const page = (open: boolean) => (
+    <div className="shell">
+      <div data-tv="bar" data-testid="bar" />
+      <Menu label="More" open={open} onClose={() => {}} trigger={{ current: null }}>
+        <button type="button">Mark as watched</button>
+      </Menu>
+    </div>
+  );
+  try {
+    const { container, rerender } = render(page(true));
+    const shell = container.querySelector<HTMLElement>(".shell")!;
+    const menu = screen.getByRole("dialog", { name: "More" });
+    // To the menu's end at 800, and what's kept clear under it.
+    expect(shell.style.minHeight).toBe("816px");
+    expect(menu.style.getPropertyValue("--bars")).toBe("60px");
+    expect(watched).toEqual([menu, screen.getByTestId("bar")]);
+    resized();
+    bar = 120;
+    resized();
+    expect(menu.style.getPropertyValue("--bars")).toBe("120px");
+    rerender(page(false));
+    expect(shell.style.minHeight).toBe("");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test("off TV, a menu's choice takes focus as before", () => {
   const focus = vi.spyOn(HTMLElement.prototype, "focus");
   render(

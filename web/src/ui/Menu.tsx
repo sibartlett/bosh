@@ -74,6 +74,9 @@ const starts = [
   "a[href], button:not(:disabled), input:not(:disabled), select, textarea",
 ];
 
+/** What's kept clear under a menu (shell/tv.css). */
+const MARGIN = 16;
+
 /**
  * With a remote or a controller: brings a menu into sight whole, below the
  * top bar and any bar held under it, which shell/tv.css sizes it to fit.
@@ -86,6 +89,11 @@ export function showMenu(menu: HTMLElement) {
   const bottom = own ? Math.max(0, own.getBoundingClientRect().bottom) : topOfPage();
   const room = `${Math.round(bottom / scale)}px`;
   if (menu.style.getPropertyValue("--bars") !== room) menu.style.setProperty("--bars", room);
+  // One that hangs past the end of a short page: the page is that long while it's
+  // open, so there's page under the menu and the sidebar beside it to their ends.
+  const shell = menu.closest<HTMLElement>(".shell");
+  const past = shell ? menu.getBoundingClientRect().bottom + MARGIN * scale - shell.getBoundingClientRect().bottom : 0;
+  if (shell && past > 0) shell.style.minHeight = `${Math.ceil(shell.offsetHeight + past / scale)}px`;
   menu.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 }
 
@@ -127,15 +135,21 @@ export function Menu(props: {
         focused.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     };
     show();
-    // A menu that grows while open (another level, another view) is shown whole again.
-    if (typeof ResizeObserver === "undefined") return;
+    const shell = menu.closest<HTMLElement>(".shell");
+    const shorten = () => shell?.style.removeProperty("min-height");
+    // A menu that grows while open (another level, another view) is shown whole
+    // again. So is one a bar comes down over (the server out of reach).
+    if (typeof ResizeObserver === "undefined") return shorten;
     let sized = false;
     const grown = new ResizeObserver(() => {
       if (sized) show();
       sized = true;
     });
-    grown.observe(menu);
-    return () => grown.disconnect();
+    for (const el of [menu, ...document.querySelectorAll("[data-tv=bar]")]) grown.observe(el);
+    return () => {
+      grown.disconnect();
+      shorten();
+    };
   }, [props.open]);
   if (!props.open) return null;
   return (
