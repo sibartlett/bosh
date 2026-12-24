@@ -478,7 +478,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   number from one look to the next, and Other devices lists them in that
   order, in the places they have between them, other devices keeping
   theirs: "(2nd, opened this minute)". This device is never numbered nor
-  counted among them, since it's "This device". There's no record of when a device
+  counted among them, since it's "This device", unless the profile may
+  not download to it, which lists it there too. There's no record of when a device
   was added to number them by.
 - **Who sees Rename, Remove and "remove once watched"**: only a profile that manages the account's downloads and
   devices, as the devices list says (`may_manage`); for the rest they
@@ -528,7 +529,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   suggested, and gone while the subtitles chosen are pictures in its
   copy, as the server says. Each size names the copy it's made of, and
   the audio and subtitles offered are that copy's: a language picked
-  stays picked where the next size's copy has it. A season's rest is asked for at the
+  stays picked where the next size's copy has it, and is let go where it
+  hasn't. A season's rest is asked for at the
   original where any of its downloads is one (the rest may have fallen
   back to the ladder), sized from the originals made so far. The one suggested is the largest that fits this
   screen's long side in real pixels and decodes smoothly (the Media
@@ -683,10 +685,11 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   streaming player's autoplay, to the work's page; so does a stream
   started from it. In the streaming
   player, autoplay's next title plays from its download where one is
-  kept here and Play would play it: away from home, or with the server
-  known to be out of reach, at once and without asking the server; else
+  kept here and Play would play it: away from home, or with the browser
+  offline, at once and without asking the server; else
   the server is asked first, and the download plays where it doesn't
-  answer (not from the small player in a
+  answer. It starts from the later of where it got to here and where the
+  server said, asked once it's known to be next (not from the small player in a
   corner, which streams rather than take the page over); else it
   streams, as before. A player opened at its address reads what's kept
   here itself. Stopped offline, once Bosh answers it goes on to

@@ -215,6 +215,15 @@ describe("opening a page", () => {
     // The proxy's own page for Bosh's address too.
     const gone = await answerPage(opening("/works/abc"), { ...place, fetch: beside({}) });
     expect(await gone.text()).toContain(offlineMark);
+    // Another app's, beside a Bosh whose id a proxy drops, or that has none while it waits for its keys.
+    const theirs = await answerPage(opening("/grafana/x"), {
+      ...place,
+      fetch: async (request: Request) =>
+        new URL(request.url).pathname === "/api/v1/server"
+          ? new Response(JSON.stringify({ version: "1.0.0" }))
+          : html("nope", { status: 404 }),
+    });
+    expect(await theirs.text()).toBe("nope");
     // A page Bosh itself says isn't there is passed on, and Bosh isn't asked.
     const fetch = vi.fn(async () => html("nope", { status: 404, headers: { "X-Request-Id": "r1" } }));
     expect((await answerPage(opening("/works/abc"), { ...place, fetch })).status).toBe(404);

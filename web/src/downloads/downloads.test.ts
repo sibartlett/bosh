@@ -103,6 +103,9 @@ describe("sizes", () => {
     // One picked of another copy is this one's of its language, however each file codes it.
     expect(spokenAs("fr", copy.download_subtitles)).toBe("fre");
     expect(spokenAs("de", copy.download_subtitles)).toBeNull();
+    // A dub of one region isn't another's, where the copy has both.
+    const dubs = [{ language: "pt" }, { language: "pt-BR" }];
+    expect(["pt-BR", "pt", "por"].map((language) => spokenAs(language, dubs))).toEqual(["pt-BR", "pt", "pt"]);
   });
 
   it("are never bigger than the copy", () => {

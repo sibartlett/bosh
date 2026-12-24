@@ -444,7 +444,9 @@ Every answer that isn't a success carries:
   ([ops.md](ops.md#logs)). Every answer, a success too, has it in
   `X-Request-Id`. A `404` or `5xx` with neither that nor a `code` is
   something else's at Bosh's address, such as a proxy's own page while
-  Bosh is down: clients take it for no answer.
+  Bosh is down: clients take it for no answer. (A server waiting for a
+  restored backup's keys sends no `X-Request-Id`; its errors have their
+  `code`.)
 - Validation errors list every field that failed: `"details": { "fields": [{
   "field": "name", "code": "too_long", "max": 100 }] }`.
 

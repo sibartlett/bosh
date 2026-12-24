@@ -231,7 +231,10 @@ export async function answerPage(
 async function boshAnswers(place: Place, wait: number): Promise<boolean> {
   const asked = place.fetch(new Request(`${place.origin}/api/v1/server`, { cache: "no-store" }));
   const answer = await within(asked, wait);
-  return answer !== null && saysItsBosh(answer);
+  if (!answer) return false;
+  // A proxy may drop the id, and Bosh has none while it waits for a restored backup's keys.
+  const said = (await answer.json().catch(() => null)) as { version?: unknown } | null;
+  return saysItsBosh(answer) || (answer.ok && typeof said?.version === "string");
 }
 
 /** The kept page, marked as opened offline. */

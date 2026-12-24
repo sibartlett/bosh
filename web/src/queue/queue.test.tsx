@@ -11,6 +11,7 @@ import { at, me, remoteSockets, serve, start, type FakeSocket, type Handler } fr
 import { forgetCollecting, seeHere } from "../downloads/collector";
 import { forgetStored, keptDownload, storeKept } from "../downloads/testing";
 import { forgetSession, noteSession } from "../player/store";
+import { forgetPageVersion, noteLost } from "../shell/serverReach";
 import { queueQuery, type Entry, type Queue } from "./data";
 import { QueueView } from "./QueueView";
 
@@ -23,6 +24,13 @@ vi.mock("hls.js", () => ({
     destroy() {}
   },
 }));
+
+// The player for downloads isn't tested here: only what it was opened with.
+const downloaded = vi.hoisted(() => ({ opened: [] as unknown[] }));
+vi.mock("../downloads/OfflinePlayer", async () => {
+  const { useLocation } = await import("react-router");
+  return { OfflinePlayer: () => (downloaded.opened.push(useLocation().state), null) };
+});
 
 vi.mock("../downloads/kept", async (actual) =>
   (await import("../downloads/testing")).keptInMemory(await actual<typeof import("../downloads/kept")>()),
@@ -384,7 +392,6 @@ test("autoplay plays the next episode's download kept here when Bosh can't be re
     video().dispatchEvent(new Event("playing"));
     await screen.findByRole("region", { name: "The Thing" });
     video().dispatchEvent(new Event("ended"));
-    // (The download's player finds nothing in this test's storage, and goes on to Downloads.)
     await vi.waitFor(() => expect(at.visited).toContain(answers ? "/play/w2" : "/play/w2/downloaded"));
     if (answers) {
       await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
@@ -429,6 +436,24 @@ test("autoplay plays the next's download kept here away from home, not asking Bo
   });
   expect(to).toBe("/play/w2/downloaded");
   expect(askedAt).not.toContain("/play/w1");
+});
+
+test("autoplay's download starts from where the server says it got to elsewhere, asked before its turn", async () => {
+  storeKept(keptDownload({ work: "w2", resumeMs: 1000 }));
+  const place = { position_ms: 1_500_000, duration_ms: 6_000_000 };
+  await playedOn({
+    "GET /api/v1/me": () => ({ status: 200, body: { ...me, server: { home: false } } }),
+    "GET /api/v1/works/w2": () => ({ status: 200, body: { ...heat, id: "w2", title: "The Thing", resume: place } }),
+  });
+  await vi.waitFor(() => expect(downloaded.opened.at(-1)).toEqual({ fromMs: 1_500_000 }));
+});
+
+test("autoplay streams at home though the pages behind the player last found Bosh lost", async () => {
+  storeKept(keptDownload({ work: "w2" }));
+  onTestFinished(forgetPageVersion);
+  noteLost(true);
+  const to = await playedOn({ "GET /api/v1/server": () => ({ status: 200, body: { version: "1", name: null } }) });
+  expect(to).toBe("/play/w2");
 });
 
 test("a player opened at its address knows what's kept here: autoplay plays it with Bosh out of reach", async () => {

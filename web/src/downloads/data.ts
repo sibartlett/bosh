@@ -106,9 +106,13 @@ export function sizeWords(size: Size, picture?: string | null): string {
   return picture ? `${qualityName("original")} · ${picture}` : qualityName("original");
 }
 
-/** `language` as one of a copy's `tracks` names it ("eng" for "en"), or null with none in it. */
-export const spokenAs = (language: string, tracks: { language?: string | null }[]): string | null =>
-  tracks.find((track) => track.language && languageCode(track.language) === languageCode(language))?.language ?? null;
+/** `language` as one of a copy's `tracks` names it: that very one, else another of its language ("eng" for "en"); null with none in it. */
+export function spokenAs(language: string, tracks: { language?: string | null }[]): string | null {
+  const track =
+    tracks.find((track) => track.language === language) ??
+    tracks.find((track) => track.language && languageCode(track.language) === languageCode(language));
+  return track?.language ?? null;
+}
 
 /** A copy as a download takes it: whether the subtitles asked for are burned in, as the server says. */
 type Burning = Pick<components["schemas"]["CopyInfo"], "download_subtitles" | "download_burns">;
@@ -283,7 +287,8 @@ export function hasTwin<D extends { id: string; name: string }>(
  * Another of the same name, told apart by when it last opened Bosh; where
  * that's the same too, numbered: by id, so each keeps its number from one
  * look to the next (there's no record of when a device was added). This
- * device isn't counted among the others: it's "This device", or not listed.
+ * device isn't counted among the others: it's "This device", or not listed,
+ * unless the profile may not download to it, which lists it as any other.
  */
 function twinNote(
   d: AccountDevice,
@@ -294,8 +299,10 @@ function twinNote(
   if (!hasTwin(d, devices, of)) return null;
   const when = ago(d.seen);
   const me = deviceId();
-  const same = devices.filter((o) => o.id !== me && of(o) === of(d) && ago(o.seen) === when).map((o) => o.id);
-  if (d.id === me || same.length < 2)
+  const same = devices
+    .filter((o) => (o.id !== me || !o.may_download) && of(o) === of(d) && ago(o.seen) === when)
+    .map((o) => o.id);
+  if (!same.includes(d.id) || same.length < 2)
     return t(line ? "downloads:device.openedLine" : "downloads:device.opened", { when });
   const count = same.sort().indexOf(d.id) + 1;
   return t("downloads:device.openedNth", { when, count, ordinal: true });

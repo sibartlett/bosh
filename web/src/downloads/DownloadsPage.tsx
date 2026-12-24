@@ -448,6 +448,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
     if (!props.online) void readHere(props.profile, lastHere()?.account);
   }, [props.online, props.profile]);
   const [asking, setAsking] = useState<Asking | null>(null);
+  const toHeading = useToHeading(asking !== null);
   const page = useRef<HTMLDivElement>(null);
   const now = Date.now();
   const myProfile = access.me?.profile.id ?? here.profile ?? props.profile ?? "";
@@ -656,13 +657,28 @@ export function Downloads(props: { online: boolean; profile?: string }) {
           reachable={props.online}
           onDone={(said) => {
             setAsking(null);
-            if (said) announce(said);
-            page.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+            if (!said) return;
+            announce(said);
+            toHeading();
           }}
         />
       )}
     </div>
   );
+}
+
+/**
+ * Sends focus to the page's heading once a dialog has closed and what
+ * opened it is gone: while the dialog's open, all else is inert.
+ */
+function useToHeading(open: boolean): () => void {
+  const wanted = useRef(false);
+  useEffect(() => {
+    if (open || !wanted.current) return;
+    wanted.current = false;
+    document.querySelector<HTMLElement>(".dl-page h1")?.focus({ preventScroll: true });
+  }, [open]);
+  return () => void (wanted.current = true);
 }
 
 /** "Friday, 6:40 PM": when an offline limit ends. */
@@ -1155,6 +1171,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
   const [gone, setGone] = useGone();
   const [renaming, setRenaming] = useState<AccountDevice | null>(null);
   const [removing, setRemoving] = useState<AccountDevice | null>(null);
+  const toHeading = useToHeading(removing !== null);
   // Who chooses devices: the main profile, this one when it's the main profile itself. Removing
   // is online, once the profiles are read.
   const main = useMainName();
@@ -1261,8 +1278,8 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
           main={mainName}
           onDone={(removed) => {
             setRemoving(null);
-            // Its ⋯ went with it: to the page's heading, as where downloads are removed.
-            if (removed) document.querySelector<HTMLElement>(".dl-page h1")?.focus({ preventScroll: true });
+            // Its ⋯ went with it.
+            if (removed) toHeading();
           }}
         />
       )}

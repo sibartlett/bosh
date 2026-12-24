@@ -766,9 +766,11 @@ function Chooser(props: {
   const [pickedSubs, setSubs] = useState<string | null>(null);
   const subsOn = (copy: CopyInfo | null) =>
     pickedSubs ? spokenAs(pickedSubs, copy?.download_subtitles ?? []) : pickedSubs;
-  // The copy's own video first, where it can be copied as it is: never suggested.
+  // The copy's own video first, where it can be copied as it is: never suggested. Not while the subtitles
+  // picked are pictures in it: those of a size chosen since, whose copy has none of them, count for nothing.
   const originalCopy = copyFor("original");
-  const original = originalCopy !== null && !burnsIn(originalCopy, subsOn(originalCopy));
+  const pickHolds = pickedSize === "original" || subsOn(copyFor(pickedSize ?? suggested)) !== null;
+  const original = originalCopy !== null && !burnsIn(originalCopy, pickHolds ? subsOn(originalCopy) : null);
   const offered = original ? sizes : sizes.filter(({ size }) => size !== "original");
   const chosen = pickedSize && offered.some(({ size }) => size === pickedSize) ? pickedSize : suggested;
   // The tracks are those of the copy the size chosen is made of.
@@ -964,7 +966,12 @@ function Chooser(props: {
                 name="dl-size"
                 value={size}
                 checked={chosen === size}
-                onChange={() => setPicked(size)}
+                onChange={() => {
+                  setPicked(size);
+                  // Picks this size's copy hadn't are gone, as shown, rather than back with another size.
+                  if (audio === null) setAudio(null);
+                  if (subs === null) setSubs(null);
+                }}
               />
               <span className="dl-opt-mark">
                 <Icon name="check" />
@@ -1041,7 +1048,11 @@ function Chooser(props: {
                 label: trackName(s.language, null),
               })),
             ],
-            setSubs,
+            (language) => {
+              setSubs(language);
+              // Pictures, so no longer the original: a size chosen after it, not it again.
+              if (chosen === "original" && best && burnsIn(best, language)) setPicked(null);
+            },
           )}
         </div>
         {free && <p className="dl-free">{free}</p>}

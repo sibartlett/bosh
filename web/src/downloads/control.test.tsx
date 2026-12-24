@@ -558,6 +558,34 @@ describe("a film's Size list", () => {
     expect(body.audio ?? []).not.toContain("de");
   });
 
+  test("picture subtitles picked on the original leave a way back to it, though the next size's copy has none", async () => {
+    const works = {
+      ...withOriginal,
+      copies: [{ ...copy, id: "c4k", width: 3840, height: 2160 }, withOriginal.copies[0]!],
+      downloads: [
+        { size: "original", copy: "c1", kbps: 9_692 },
+        { size: "1080p", copy: "c4k", kbps: 8_192 },
+      ],
+    };
+    signedIn([download("x1", MAC, "on_device")], { "GET /api/v1/works/w1": () => ({ status: 200, body: works }) });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    const original = () => within(choose).getByRole<HTMLInputElement>("radio", { name: /^Original/ });
+    const subtitles = () => within(choose).getByLabelText<HTMLSelectElement>("Subtitles");
+    await within(choose).findByRole("radio", { name: /^1080p/ });
+    await user.click(original());
+    await user.selectOptions(subtitles(), "fr");
+    // They'd be burned in: 1080p now, of a copy without them, as the menu says.
+    expect(within(choose).getByRole<HTMLInputElement>("radio", { name: /^1080p/ }).checked).toBe(true);
+    expect(subtitles().value).toBe("");
+    await user.click(original());
+    expect(original().checked).toBe(true);
+    expect(subtitles().value).toBe("");
+  });
+
   test("leaves it out where the server says the video can't be copied", async () => {
     signedIn([download("x1", MAC, "on_device")]);
     const user = userEvent.setup();

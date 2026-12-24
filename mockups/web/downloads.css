@@ -749,18 +749,18 @@ button.dl-main {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--color-night) 55%, transparent);
+  background: color-mix(in srgb, var(--color-night) 72%, transparent);
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity 0.2s;
 }
 .dl-art .play-mark::after {
   content: "";
   position: absolute;
-  left: 11px;
-  top: 8px;
-  border: 7px solid transparent;
-  border-left: 11px solid var(--color-on-night);
-  border-right: 0;
+  top: 50%;
+  left: calc(50% + 1px);
+  translate: -50% -50%;
+  border-block: calc(20px / 3) solid transparent;
+  border-left: 10px solid var(--color-on-night);
 }
 @media (hover: none) {
   a.dl-main .play-mark {

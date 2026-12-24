@@ -332,6 +332,28 @@ test("a numbered device keeps to its own places in the list, and this device isn
   ]);
 });
 
+test("this device is numbered with its twins where the profile may not download to it, as it's listed with them", async () => {
+  const at = Date.now() - 2 * DAY;
+  localStorage.setItem("bosh.device", "d0");
+  const devices = [
+    {
+      ...device("d0", "Android · Chrome", at, [{ profile: "p1", name: "Alex", count: 1, bytes: 1 }]),
+      may_download: false,
+    },
+    device("d5", "Android · Chrome", at, []),
+  ];
+  signedIn(alexMe, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      body: { downloads: [download("n1", "d5", "Dune", "on_device")], others: [] },
+    }),
+    "GET /api/v1/devices": () => ({ status: 200, body: { devices, may_send: true, may_manage: true, chosen: [IPAD] } }),
+  });
+  start("/downloads");
+  await screen.findByRole("heading", { level: 2, name: /^Android · Chrome \(1st/ });
+  expect(screen.getByRole("heading", { level: 2, name: /^Android · Chrome \(2nd/ })).toBeTruthy();
+});
+
 test("in Safari on an iPhone, a profile that downloads only on chosen devices gets one list, saying where it downloads", async () => {
   Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => IPHONE_SAFARI });
   try {

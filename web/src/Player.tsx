@@ -20,7 +20,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { api, call, Failure, isAdmin, type Me } from "./api";
+import { api, call, Failure, isAdmin, workQuery, type Me, type WorkDetail } from "./api";
 import { refreshWatchState } from "./watchState";
 import { audioLabel, clock, timeLeft } from "./format";
 import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
@@ -79,7 +79,9 @@ import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
 import { keptBy } from "./downloads/collector";
 import { givenName, thisDeviceQuery } from "./downloads/data";
-import { downloadedPath, keptFor, playsFrom, useAway, useReachable } from "./downloads/playHere";
+import { downloadedPath, keptFor, useAway } from "./downloads/playHere";
+import type { DownloadedChoice } from "./play";
+import { answerWithin, within } from "./offline/keep";
 import { reachable } from "./offline/reach";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
 import { episodeCode } from "./shows/episodes";
@@ -888,7 +890,19 @@ export function PlayerPage(props: {
   const showing = queue.data?.now?.kind === "episode" ? (queue.data.now.show ?? null) : null;
   const coming = nextUp ? { entry: nextUp.entry, fromSource: nextUp.from_source } : upcoming(queue.data);
   const away = useAway();
-  const inReach = useReachable();
+  /** Whether a download of a title is kept here: no, where the browser's storage doesn't say in time. */
+  const isKept = async (title: string) => {
+    const kept = me && (await within(keptBy(me), answerWithin));
+    return !!kept && !!keptFor(kept, title);
+  };
+  // Where a kept one got to is asked before its turn, so that it needn't wait for Bosh then.
+  const comingWork = coming?.entry.work;
+  useEffect(() => {
+    if (!comingWork) return;
+    void isKept(comingWork).then((kept) => {
+      if (kept) void client.prefetchQuery(workQuery(comingWork));
+    });
+  }, [comingWork]);
   // The entry autoplay is asking Bosh about before it plays: any other play, or leaving, drops the ask.
   const asking = useRef<Entry | null>(null);
   useEffect(() => () => void (asking.current = null), []);
@@ -907,16 +921,20 @@ export function PlayerPage(props: {
     // Autoplay plays a download of the next kept here away from home, or when Bosh can't be reached (downloads/playHere.ts).
     asking.current = entry;
     const downloadPlays = async () => {
-      if (!me || !keptFor(await keptBy(me), entry.work)) return false;
-      const from = playsFrom({ kept: true, casting: false, reachable: inReach, away });
-      // Bosh is asked only where it'd stream: the page may not know yet that it's gone.
-      return from === "downloaded" || !(await reachable());
+      if (!(await isKept(entry.work))) return false;
+      // Asked only where it could stream, and afresh: what the pages last found is from before the player opened.
+      return away || navigator.onLine === false || !(await reachable());
     };
     void downloadPlays().then((plays) => {
       if (asking.current !== entry) return;
       asking.current = null;
       if (!plays) return streamEntry(entry, true);
-      void navigate(downloadedPath(entry.work), { replace: true });
+      // From where the server last said it got to, if that's later than here.
+      const fromMs = client.getQueryData<WorkDetail>(workQuery(entry.work).queryKey)?.resume?.position_ms;
+      void navigate(downloadedPath(entry.work), {
+        replace: true,
+        state: { fromMs } satisfies DownloadedChoice,
+      });
       closePlayer();
     });
   };
