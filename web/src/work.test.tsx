@@ -190,6 +190,36 @@ test("See all is Cast & crew as a page of its own, which a person's page goes ba
   expect(at.current).toBe("/works/w1/cast");
 });
 
+test("an episode's Cast & crew lists its guest stars with the cast, by whom they play", async () => {
+  const credits = [
+    { person: "p1", name: "Ada Ferris", role: "cast", character: "Captain Orla Finch" },
+    { person: "p2", name: "Bram Hale", role: "guest", character: "The Harbormaster" },
+    { person: "p3", name: "Cleo Marsh", role: "guest" },
+    { person: "p4", name: "Dev Okoro", role: "director" },
+  ];
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, kind: "episode", title: "Fog Signal", credits } }),
+  });
+  start("/works/w1/cast");
+  const cast = await screen.findByRole("region", { name: "Cast" });
+  expect(
+    within(cast)
+      .getAllByRole("listitem")
+      .map((li) => li.querySelector(".credit-name")!.textContent),
+  ).toEqual([
+    "Ada FerrisCaptain Orla Finch",
+    "Bram HaleThe Harbormaster",
+    // One whose character isn't known is a guest, as on their own page.
+    "Cleo MarshGuest",
+  ]);
+  const crew = screen.getByRole("region", { name: "Crew" });
+  expect(
+    within(crew)
+      .getAllByRole("link")
+      .map((a) => a.textContent),
+  ).toEqual(["Dev Okoro"]);
+});
+
 test("the details say what the library holds and the facts it has, and leave out the rest", async () => {
   signedIn({
     "GET /api/v1/works/w1": () => ({
