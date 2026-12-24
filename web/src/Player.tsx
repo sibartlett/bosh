@@ -779,16 +779,17 @@ export function PlayerPage(props: {
   const root = useRef<HTMLElement>(null);
   // The seek bar and buttons, which subtitles keep clear of while they show.
   const bottom = useRef<HTMLDivElement>(null);
+  const panelButton = (name: PanelName) => (name === "tracks" ? tracksButton : settingsButton).current;
   const closePanel = (focus = true) => {
     if (!panel) return;
-    const trigger = panel.name === "tracks" ? tracksButton : settingsButton;
-    if (focus) giveBack([trigger.current], { preventScroll: true });
+    if (focus) giveBack([panelButton(panel.name)], { preventScroll: true });
     setPanel(null);
   };
   const togglePanel = (name: PanelName) => {
+    if (panel?.name === name) return closePanel();
     setDetails(false);
     setQueueOpen(false);
-    setPanel(panel?.name === name ? null : { name, view: "main" });
+    setPanel({ name, view: "main" });
   };
   // One panel at a time: the queue, the menus and How it plays close each other.
   const openQueue = (from?: HTMLElement | null) => {
@@ -1226,6 +1227,9 @@ export function PlayerPage(props: {
       slower: () => stepRate(-1),
       faster: () => stepRate(1),
       help: () => {
+        // Focus in a panel goes to what opened it first, for the keys to give it back to.
+        const from = panel ? panelButton(panel.name) : queueOpen ? queueFrom.current : null;
+        if (document.activeElement?.closest(".p-panel, .p-queue")) from?.focus({ preventScroll: true });
         setPanel(null);
         setQueueOpen(false);
         setHelp(true);
@@ -1611,10 +1615,7 @@ export function PlayerPage(props: {
               className="p-button p-help-button"
               aria-label={t("player:help.title")}
               title={t("player:ui.withKey", { what: t("player:help.title"), key: "?" })}
-              onClick={() => {
-                setPanel(null);
-                setHelp(true);
-              }}
+              onClick={() => run("help")}
             >
               <PIcon name="keyboard" />
             </button>

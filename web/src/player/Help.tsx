@@ -1,23 +1,20 @@
 // The keyboard shortcuts, listed with `?` (DESIGN.md#focus-and-keyboard): a
 // dialog over the player that keeps the focus on its Close, and gives it
 // back to where it was when it closes.
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { markOpened } from "../ui/modal";
+import { useOpenedOver } from "../ui/modal";
 import { PIcon } from "./icons";
 import { KEYS } from "./keys";
 
 export function Help({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation("player");
+  const box = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const keyName = (key: string) => (i18n.exists(`player:help.keys.${key}`) ? t(`help.keys.${key as "space"}`) : key);
-  useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
-    close.current?.focus();
-    return () => before?.focus?.({ preventScroll: true });
-  }, []);
+  useOpenedOver(box, close);
   return (
-    <div ref={markOpened} className="p-help" role="dialog" aria-modal="true" aria-labelledby="p-help-title">
+    <div ref={box} className="p-help" role="dialog" aria-modal="true" aria-labelledby="p-help-title">
       <div className="p-help-card">
         <div className="p-view-head">
           <h3 id="p-help-title">{t("help.title")}</h3>
