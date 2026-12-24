@@ -71,7 +71,9 @@ impl Listening {
                 SocketAddr::V6(_) => SocketAddr::from((Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1), 9)),
             };
             if self.base_url(network).is_some() {
-                return base_url(network);
+                // The way out may be the bridge's, beside an address at home.
+                let others = home.own.iter().filter(|own| own.is_ipv4() == ip.is_ipv4());
+                return base_url(network).or_else(|| others.map(|own| (*own, 9).into()).find_map(base_url));
             }
         }
         base_url(service)

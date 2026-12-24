@@ -1157,11 +1157,12 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     - So a home network that is a 192.168 /20, or a /16 in 172.17 to
       172.31, is known on macvlan, and on the host's network in Podman
       with none of its bridges up.
-    - Two cases read wrong. A host that is itself a container (LXC) has a
+    - Three cases read wrong. A host that is itself a container (LXC) has a
       `veth` for its card: on its network, with such a home and no bridge
       in sight, the server is said to be cut off. A container run as a
       virtual machine of its own (Kata) has a card on Docker's bridge, so
-      it's said not to be.
+      it's said not to be; nor is one on a macvlan network made with no
+      subnet or parent of the home's, as its link looks the same.
     - What counts as home goes by the addresses alone, never the links: a
       misread one would make home of a bridge's gateway, which connections
       from outside may come from.
