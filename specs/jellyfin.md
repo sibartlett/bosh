@@ -416,14 +416,18 @@ catalog's shows, seasons and episodes ([catalog.md](catalog.md)), with the
 same limits as the server's own API: an episode is seen where its show is.
 
 - **Browsing**: `/Items` with `ParentId` a library (its shows; with
-  `Recursive` and `IncludeItemTypes`, its seasons or episodes too), a show
+  `IncludeItemTypes`, its seasons or episodes too, unless `Recursive` is
+  `false`: as in Jellyfin 12, item types search a library where `Recursive`
+  isn't given), a show
   (its seasons; with `Recursive`, its episodes) or a season (its
   episodes); `IncludeItemTypes` `Series`, `Season`, `Episode`; sorted by
   `SortName`, `PremiereDate`, `DateCreated`, `DatePlayed` or
   `ProductionYear`; filtered by `IsPlayed` (a season is played when
   every episode here is; a show, every one here but its specials, as
   [catalog.md](catalog.md#next-up) counts, or its specials when they're
-  all it has here) and `IsResumable`. Items named by `Ids`
+  all it has here) and `IsResumable` (movies and episodes, also with no item
+  types; the shows and seasons partly watched that Jellyfin 12 lists too
+  aren't). Items named by `Ids`
   come in the order asked unless a sort is.
 - **`/Shows/{id}/Seasons`**, with `IsMissing`, `IsSpecialSeason` and
   `AdjacentTo`; **`/Shows/{id}/Episodes`**, with `SeasonId` (Swiftfin
@@ -533,11 +537,11 @@ finds none.
   document says they page it, but Jellyfin itself doesn't. `Ids`,
   `IncludeItemTypes`, `ExcludeItemTypes`, `MediaTypes`, `IsMissing` (`false`
   too) or any of the filters below make it a search of every library, as if `Recursive` were asked, as
-  in Jellyfin 12 (Jellyfin 10.11 searches only with `Recursive` or `Ids`). A
-  filter that isn't applied here (`MinCommunityRating`, `LocationTypes`)
-  doesn't, as it would list everything, nor does what says only how a list
-  is shown (`Fields`, `SortBy`, `Limit`, `EnableImageTypes`): an app's home
-  still has its libraries.
+  in Jellyfin 12 (Jellyfin 10.11 searches only with `Recursive` or `Ids`).
+  `MaxOfficialRating` by itself doesn't, as in Jellyfin. Nor does a filter
+  that isn't applied here (`LocationTypes`), as it would list everything, or
+  what says only how a list is shown (`Fields`, `SortBy`, `Limit`,
+  `EnableImageTypes`): an app's home still has its libraries.
 - **`MediaTypes`** keeps what is of those types: movies, episodes, playlists
   and channels are `Video`, and shows, seasons, collections and box sets
   `Unknown`. With `Recursive` and no `IncludeItemTypes`, `Video` lists movies
@@ -567,9 +571,33 @@ finds none.
   `|`, and its Kotlin and Swift SDKs repeat the parameter. A genre asked for by name and by id (or
   as the parent) keeps what has both.
   Watch-state filters (`IsPlayed`, `IsResumable`, `IsFavorite`,
-  `Filters=`) apply to what the query found. A filter the catalog has no
-  data for answers none, never everything: `Tags` for a profile that
-  doesn't see labels.
+  `Filters=`, with `IsFolder` and `IsNotFolder`) and those below apply to
+  what the query found, before it's paged and counted.
+- **Filters on what a title has**, as Jellyfin 12 applies them:
+  `MaxOfficialRating` and `MinOfficialRating` (a US rating, `PG-13` or
+  `TV-14`, or an age, `13`, against the age a title's own rating is for; a
+  title with none stays, unless `HasParentalRating=true` asks for only rated
+  ones, where Jellyfin keeps it anyway), `HasParentalRating`,
+  `MinCommunityRating`, `MinCriticRating` (out of 100), `MinPremiereDate`,
+  `MaxPremiereDate` (by the day written), `IsUnaired` (a title with no date
+  is neither), `ParentIndexNumber` (episodes, also with no item types),
+  `SeriesStatus`, `ImageTypes`, `IsHd`, `Is4K` and `HasSubtitles` (a file's, or any of a
+  show's or a season's episodes' that the profile sees; set false,
+  `SubtitleLanguages` isn't read).
+- **A filter never lists everything because it can't be met.**
+  `HasTrailer`, `HasSpecialFeature`, `HasThemeSong`, `HasThemeVideo`, `Is3D`
+  and `IsPlaceHolder` set true, `VideoTypes` without `VideoFile`,
+  `ArtistIds`, `AlbumArtistIds`, `ContributingArtistIds`, `AlbumIds`,
+  `Artists` and `Albums` find nothing, as the catalog has none of these, and
+  so does `Tags` for a profile that doesn't see labels, and a number or a
+  date that can't be read. An age rating nobody knows as a limit is the
+  strictest one. Empty values, and flags set to
+  what every title here is (`IsPlaceHolder=false`, `HasTrailer=false`,
+  `ExcludeLocationTypes=Virtual`), change nothing. These filters are still
+  ignored: `LocationTypes`, `Person`, `PersonTypes`, `HasOverview`,
+  `HasImdbId`, `HasTmdbId`, `HasTvdbId`, `HasOfficialRating`, `IndexNumber`,
+  `MinDateLastSaved`, `MinDateLastSavedForUser`, `IsLocked`, `MinWidth`,
+  `MaxWidth`, `MinHeight` and `MaxHeight`.
 - **Tags are labels**, for the profiles that see them (administrators,
   main profiles, and profiles not members: as the web client shows them).
 - **Genre and studio ids** are keyed hashes of their names, so the same
@@ -581,7 +609,9 @@ finds none.
   `CommunityRating` (the audience rating), `CriticRating`, `Runtime`,
   `PlayCount`, `DatePlayed`, `IsPlayed`, `IsUnplayed`, `OfficialRating`
   (by the age it's for), `Studio`, `IsFolder`, `IsFavoriteOrLiked`,
-  `ParentIndexNumber`, `IndexNumber`, and `Random`. Another is by name.
+  `ParentIndexNumber`, `IndexNumber`, and `Random`. Another is by name. A
+  library sorts by the first of `SortBy`'s, then by name; a collection, a box
+  set or a playlist by each in turn.
   Shows sorted by `PlayCount` or `DatePlayed` count only the episodes
   the profile sees, as `IsPlayed` does, in a library, a box set or by
   `Ids` alike; `DatePlayed` takes when progress was last saved too.
@@ -1468,7 +1498,19 @@ As Pley does it:
   each show stands, in the show's run's order, specials last: so
   jellyfin-web, which plays a box set by `Recursive` and `MediaTypes`, plays
   its shows' episodes. An episode it holds itself comes once, in its own
-  place, and a show a playlist holds twice is opened once, where it's first. `/Playlists/{id}/Items` takes neither types, as in Jellyfin. A box set's or playlist's `Primary` picture is the one the web
+  place, and a show a playlist holds twice is opened once, where it's first.
+  The [sorts and filters](#browsing) of a library apply to all of that, before
+  it's paged and counted, as Jellyfin 12 sorts and filters what a folder
+  holds: each of `SortBy`'s sorts in turn, what's alike in the list's own
+  order, and with no `SortBy` (or `Default`) the list's own order alone. A
+  shuffle gives every entry a place, also two of one title.
+  `/Playlists/{id}/Items` takes no types, sorts or filters, as in Jellyfin.
+  A list of collections or playlists themselves is narrowed by `SearchTerm`,
+  the `NameStartsWith` filters, `ImageTypes` and `ExcludeItemIds`; a filter
+  only a title can meet (`IsFavorite`, `Genres`, `IsPlayed=true`, an age
+  limit) finds none of them. They come in one order, whatever `SortBy`
+  asks. An episode whose file is gone keeps its place in
+  a list, whatever `IsMissing=false` says. A box set's or playlist's `Primary` picture is the one the web
   client shows: its chosen poster, else the cover the server composes
   ([catalog.md](catalog.md#a-collections-cover)); an empty one has no
   `Primary` image tag, as on Jellyfin's own server, and the app draws its
@@ -1491,7 +1533,8 @@ As Pley does it:
   `/Playlists/{id}/Users` (nobody else) are answered too. `Ids` in
   `UpdatePlaylistDto` replaces the entries the token sees, the new ones
   taking their places in order: entries hidden from it stay where they
-  were among them.
+  were among them. Its `Name` and `Ids` are saved together: a name that's
+  refused changes neither.
 - **Collection and playlist pictures without a token**: apps load
   pictures without one, and a work's id then opens its pictures
   ([Pictures](#pictures)), but a composed cover shows several works and

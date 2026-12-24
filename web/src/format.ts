@@ -169,12 +169,23 @@ export function count(n: number): string {
 
 const dates = new Map<string, Intl.DateTimeFormat>();
 
-/** A date or time as the language shown writes it. */
-export function date(time: Date | number, options: Intl.DateTimeFormatOptions): string {
-  const key = `${locale()} ${JSON.stringify(options)}`;
+/** What writes dates and times in the language shown, kept: making one takes far longer than using it. */
+export function dateFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  // One that names no zone keeps the one it was made in, so a device that
+  // changes zone needs another. Its clocks now, in January and in July tell
+  // zones apart for less than asking the zone's name.
+  const now = new Date();
+  const year = now.getFullYear();
+  const clocks = [now, new Date(year, 0), new Date(year, 6)].map((at) => at.getTimezoneOffset());
+  const key = `${locale()} ${clocks} ${JSON.stringify(options)}`;
   let format = dates.get(key);
   if (!format) dates.set(key, (format = new Intl.DateTimeFormat(locale(), options)));
-  return format.format(time);
+  return format;
+}
+
+/** A date or time as the language shown writes it. */
+export function date(time: Date | number, options: Intl.DateTimeFormatOptions): string {
+  return dateFormat(options).format(time);
 }
 
 /** A time of day as the language shown writes it: "10:42 PM"; by `zone`'s clock, given one. */

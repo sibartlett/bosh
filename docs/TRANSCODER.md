@@ -47,7 +47,7 @@ bosh-transcoder [OPTIONS]
 | `--max-hw-jobs <N>` | `BOSH_TRANSCODER_MAX_HW_JOBS` | 8 | Concurrent hardware encoder sessions. Extra jobs encode in software. |
 | `--cpu-decode <auto\|never>` | `BOSH_TRANSCODER_CPU_DECODE` | `auto` | Whether the CPU may decode jobs the GPU can't keep ahead ([Sharing the GPU](#sharing-the-gpu)). |
 | `--probe-concurrency <N>` | – | 8 | Concurrent probes, half of them at most for files on one drive. Subtitle extractions and other quick FFmpeg runs take half as many for each drive, and as many again for players ([Drives that don't answer](#drives-that-dont-answer)). |
-| `--max-previews <N>` | `BOSH_TRANSCODER_MAX_PREVIEWS` | 5 (1 where runs can't be paused: macOS) | Seek-preview sets made at once, 1 to 16 ([Media](#media)). Pley's server sent no more: one for a title someone opens, four for the libraries. 1 makes them one at a time. |
+| `--max-previews <N>` | `BOSH_TRANSCODER_MAX_PREVIEWS` | 5 (1 where runs can't be paused: macOS) | Seek-preview sets made at once, 1 to 16; files on one drive have half of them, rounded up, and both of two ([Media](#media)). Pley's server sent no more: one for a title someone opens, four for the libraries. 1 makes them one at a time. |
 | `--announce` | – | off | Print `{"event":"listening","addr":"…"}` on stdout once ready. |
 | `--exit-with-parent` | – | off | Exit when stdin closes (managed mode). |
 | `--redetect` | – | off | Ignore the cached capability detection. |
@@ -96,7 +96,7 @@ or `~/.cache/bosh-transcoder` on Linux.
 | `live/<id>/` | a live channel's segments | a sliding window; emptied at start |
 | `conversions/` | converted files | unused 7 days, then past 64 GB |
 | `keyframes/` | keyframe indexes | unused 90 days, then past 256 MB |
-| `subtitles/` | converted and extracted subtitles, picture tracks as `.mks`, fonts attached to files | unused 60 days, then past 512 MB |
+| `subtitles/` | converted and extracted subtitles, picture tracks and burned-in text tracks as `.mks`, fonts attached to files | unused 60 days, then past 512 MB |
 | `trickplay/` | seek-preview sheets | unused 1 day, then past 1 GB |
 | `libplacebo/` | libplacebo's compiled shaders | unused 30 days, then past 128 MB |
 | `capabilities.json` | the cached encoder and filter detection | see [Encoders](#encoders) |
@@ -309,16 +309,23 @@ transcoder does at once, and files on the others go on:
 | Reading ahead | 1 |
 | FFmpeg over a whole file for its subtitles | 1, and 2 that someone waits for |
 | FFmpeg's quick runs (thumbnails, cover art, subtitle files) | half of `--probe-concurrency`, rounded up (4), and as many that someone waits for |
+| Seek-preview sets | half of `--max-previews`, rounded up (3), and both of two; 1 on macOS |
+| Fingerprints and the key frames of credits, together | 1 |
 
 - The first three each hold a thread until the drive answers, never one that
   answers requests: 26 at most for each drive by default. A subtitle track or
   the pictures at a seek hold 17, reading ahead 5, and the other reads one
   each: about 320 in all for a drive that hangs, were every turn taken. An
   FFmpeg that hangs is stopped at its time limit.
-- From subtitle tracks on, all drives together have twice what one has: one
-  drive alone loses nothing, and one that hangs leaves the others as much.
-  Two that hang can hold all of a row. Subtitle files, fonts and a file's own
-  index have no limit for all drives.
+- From subtitle tracks to FFmpeg's quick runs, all drives together have twice
+  what one has: one drive alone loses nothing, and one that hangs leaves the
+  others as much. Two that hang can hold all of a row. Subtitle files, fonts
+  and a file's own index have no limit for all drives.
+- Seek previews, fingerprints and the key frames of credits take the
+  processor, so all drives together have `--max-previews` sets and 2 of the
+  others, and one drive alone doesn't have them all. With `--max-previews`
+  at 1 (macOS's default) or 2, a drive that hangs can hold every set's turn
+  until their time limit.
 - Two shares count apart, on one NAS too.
 - An extraction that a player joins has a player's turns from then on, and so
   has a pass over the file that a player's track waits for.
@@ -342,9 +349,6 @@ transcoder does at once, and files on the others go on:
   Linux, the folder in `/Volumes` on macOS, the drive's letter or the share on
   Windows. A path through a symbolic link counts where the link is. Once it
   is found, the system says which drive it is on.
-- Seek previews, fingerprints and the key frames of credits have no limit for
-  each drive, only those of their kind, which are the processor's: a share that
-  hangs in the middle of one holds its turn until its time limit.
 
 #### Remote inputs
 
@@ -413,8 +417,10 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   file's failure; where software makes it, or the GPU took too long, that
   codec's sets are made in software until a restart.
   The log's line for each set says which it took.
-- Up to `trickplay_runs` sets are made at once (`--max-previews`); further
-  requests wait their turn. Like other background work, sets wait for and
+- Up to `trickplay_runs` sets are made at once (`--max-previews`), half of
+  them, rounded up (both of two), for files on one drive
+  ([Drives that don't answer](#drives-that-dont-answer)); further requests
+  wait their turn. Like other background work, sets wait for and
   pause through playback starts, transcodes and reads of a player's
   subtitles ([Background work and playback](#background-work-and-playback)).
 - A set may run for an hour, or 1 s per 10 MB of its file when that is
@@ -1987,9 +1993,21 @@ that went away, say), the frame is grabbed as it is.
   to the end only where the video goes on (`eof_action=pass`). Where the
   GPU fails there, the job's next process blends them on the CPU.
 - **Text subtitles** (SRT, ASS) are rendered by libass from an `.ass` file
-  extracted into the job folder when the job is created. Extracting an
-  embedded track reads the whole file, and ends with the job's request: the
-  server waits a minute for the job.
+  extracted into the job folder when the job is created, which the server
+  waits a minute for.
+  - An embedded track of a Matroska file is read through the file's Cues, as
+    [for players](#subtitle-extraction), into a small `.mks` in `subtitles/`
+    that FFmpeg converts and later jobs use. A read that outlasts the job's
+    request goes on, for two minutes in all, and a job that asks again joins
+    it.
+  - After 12 seconds of that (3 for an address), FFmpeg reads the whole file
+    beside it, and the first to be done counts: each block is a seek, which a
+    cloud's drive or an address may take longer over than the file. A whole
+    read that an error cuts short is used only where the Cues give nothing.
+  - Where the Cues can't give it ([FFmpeg fallback](#ffmpeg-fallback)),
+    FFmpeg reads the whole file at once. That ends with the job's request, so
+    the job fails where it takes more than the minute: a big file on a slow
+    share.
 - NVIDIA's GPU and the Mac's lay text on frames they decoded, where their
   start-up tests passed (`cuda_subtitles`, `vt_subtitles`). On NVIDIA's,
   pley-ffmpeg's `subtitles_cuda` renders with libass and uploads only the
@@ -2007,8 +2025,15 @@ that went away, say), the frame is grabbed as it is.
   file's attachments while the track is extracted and kept in
   `subtitles/<file key>.fonts/` (256 MB at most per file). Subtitle files
   next to the video use the video's fonts too. Without them libass uses a
-  system font. A read that fails, or takes over 30 seconds, leaves this job
-  without them, and the next one tries again.
+  system font.
+  - A read that takes over 30 seconds, or fails because the file can't be
+    read now, leaves this job without them, and the next one tries again.
+  - A font on a damaged part of the disk is left out, with a warning in the
+    log, and the others are used. It is tried again after an hour, or when the
+    file changes, without a job waiting for it. To tell damage from a share
+    that dropped, the transcoder looks at the rest of the file and reads the
+    fonts once more. What it could read is in
+    `subtitles/<file key>.some.fonts/`.
 
 ### Audio
 
@@ -2267,9 +2292,9 @@ episodes' fingerprints to find shared intros and credits.
 - Runs FFmpeg's `chromaprint` muxer (`-f chromaprint -fp_format raw`) on the
   audio downmixed to mono 11025 Hz. Each value covers 1365 samples (0.124 s,
   `item_seconds`).
-- Two requests run at a time, at below-normal priority, paused while a
-  playback starts, a transcode runs or a player's subtitles are read
-  ([Background work and playback](#background-work-and-playback)).
+- Two requests run at a time, one for files on each drive, at below-normal
+  priority, paused while a playback starts, a transcode runs or a player's
+  subtitles are read ([Background work and playback](#background-work-and-playback)).
 - A part that can't be read to its end (a share drops, a bad sector) answers
   `internal`, to be asked for again later, though FFmpeg exits as if what it
   has read were all of it: its log tells, as for [seek previews](#media). So

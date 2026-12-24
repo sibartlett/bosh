@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { audioLabel, size as sized } from "./format";
+import { afterEach, expect, test, vi } from "vitest";
+import { audioLabel, size as sized, timeOfDay } from "./format";
 
 // The catalog keeps the number and its unit together with a no-break space.
 const size = (bytes: number) => sized(bytes).replace(/\u00a0/g, " ");
@@ -33,4 +33,19 @@ test("an audio track says the marks the server names, in its order", () => {
   expect(audioLabel({ id: 3, label_marks: ["audio_description", "commentary"] })).toBe(
     "Track 3 · Audio description · Commentary",
   );
+});
+
+afterEach(() => vi.unstubAllEnvs());
+
+test("a time follows the device into another zone", () => {
+  const at = Date.UTC(2026, 5, 1, 12);
+  vi.stubEnv("TZ", "UTC");
+  expect(timeOfDay(at)).toMatch(/^12:00/);
+  vi.stubEnv("TZ", "America/New_York");
+  expect(timeOfDay(at)).toMatch(/^8:00/);
+  // The same time in winter, but not in summer.
+  vi.stubEnv("TZ", "America/Denver");
+  expect(timeOfDay(at)).toMatch(/^6:00/);
+  vi.stubEnv("TZ", "America/Phoenix");
+  expect(timeOfDay(at)).toMatch(/^5:00/);
 });

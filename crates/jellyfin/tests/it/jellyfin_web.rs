@@ -698,6 +698,11 @@ async fn a_filter_with_no_parent_searches_every_library() {
         ("IsMissing=false".into(), all),
         ("ExcludeItemTypes=Audio".into(), all),
         ("IsResumable=true".into(), &[]),
+        ("IsUnaired=true".into(), &[]),
+        ("SeriesStatus=Continuing".into(), &["Severance"]),
+        ("Filters=IsFolder".into(), &["Bluey", "Severance"]),
+        // Something no title here has.
+        ("HasTrailer=true".into(), &[]),
         // Its first value empty.
         ("Genres=&Genres=Animation".into(), &["Bluey"]),
     ];
@@ -720,8 +725,7 @@ async fn a_filter_with_no_parent_searches_every_library() {
         "SearchTerm=%20",
         // Filters that aren't applied here don't list everything.
         "LocationTypes=Virtual",
-        "IsUnaired=true",
-        "MinCommunityRating=9&HasTrailer=true&SeriesStatus=Ended",
+        "HasTmdbId=true&MinWidth=1920",
     ] {
         for uri in [format!("/Items?{asked}"), format!("/Users/{user}/Items?{asked}")] {
             let listed = s.items(&token, &uri).await;

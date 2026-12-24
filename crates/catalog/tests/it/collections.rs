@@ -994,12 +994,15 @@ async fn replacing_a_playlists_entries_keeps_those_the_caller_doesnt_see_in_plac
     // Seen through Movies alone: Heat and Up, replaced by Up, Inception,
     // Heat; Paddington stays between where the first two were.
     let seen: Vec<Uuid> = f.catalog.playlist_entries(&hidden, &playlist).await.unwrap().iter().map(|e| e.id).collect();
-    f.catalog.replace_playlist_entries(&hidden, PROFILE, playlist.id, &seen, &[up, inception, heat]).await.unwrap();
+    f.catalog
+        .replace_playlist_entries(&hidden, PROFILE, playlist.id, &seen, &[up, inception, heat], None)
+        .await
+        .unwrap();
     let works: Vec<Uuid> = f.catalog.playlist_entries(&all, &playlist).await.unwrap().iter().map(|e| e.work).collect();
     assert_eq!(works, [up, paddington, inception, heat]);
     // Fewer than were seen: the rest's places go.
     let seen: Vec<Uuid> = f.catalog.playlist_entries(&hidden, &playlist).await.unwrap().iter().map(|e| e.id).collect();
-    f.catalog.replace_playlist_entries(&hidden, PROFILE, playlist.id, &seen, &[heat]).await.unwrap();
+    f.catalog.replace_playlist_entries(&hidden, PROFILE, playlist.id, &seen, &[heat], None).await.unwrap();
     let works: Vec<Uuid> = f.catalog.playlist_entries(&all, &playlist).await.unwrap().iter().map(|e| e.work).collect();
     assert_eq!(works, [heat, paddington]);
 }

@@ -173,17 +173,13 @@ fn remove(path: &Path, is_dir: bool, size: u64, pruned: &mut Pruned) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::set_age;
 
     fn file(dir: &Path, name: &str, bytes: usize, age: Duration) -> PathBuf {
         let path = dir.join(name);
         std::fs::write(&path, vec![b'x'; bytes]).unwrap();
         set_age(&path, age);
         path
-    }
-
-    fn set_age(path: &Path, age: Duration) {
-        let file = std::fs::File::options().write(true).open(path).unwrap();
-        file.set_modified(SystemTime::now() - age).unwrap();
     }
 
     #[test]

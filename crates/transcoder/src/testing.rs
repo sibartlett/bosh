@@ -251,6 +251,22 @@ pub fn failing(dir: &Path) -> PathBuf {
     )
 }
 
+/// Has the file at `path` last written `age` ago.
+pub fn set_age(path: &Path, age: Duration) {
+    let file = std::fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(std::time::SystemTime::now() - age).unwrap();
+}
+
+/// A stand-in for FFmpeg in `dir` that runs on for ten seconds over a file in a
+/// folder `hung`, and fails at once over others.
+pub fn hanging(dir: &Path) -> PathBuf {
+    program(
+        dir,
+        "case \"$*\" in */hung/*) exec sleep 10;; esac\nexit 1",
+        "echo %*| findstr \\hung\\ >nul && ping -n 11 127.0.0.1 >nul\nexit /b 1",
+    )
+}
+
 /// Serves `served` as a file of `len` bytes, once: its address. With
 /// less than `len`, the connection is cut there.
 pub async fn serve_once(served: Vec<u8>, len: usize) -> String {

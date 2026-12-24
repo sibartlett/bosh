@@ -145,8 +145,13 @@ interface DoneNote {
   /** Each note's own, so its Undo starts afresh. */
   id: number;
   words: string;
-  /** `run` answers what to say once it's undone. */
-  undo?: { run: () => Promise<string> };
+  undo?: { run: () => Promise<Undone> };
+}
+
+/** What to say once it's undone, and whether what came back will be missed all the same. */
+interface Undone {
+  words: string;
+  missed?: boolean;
 }
 
 /**
@@ -165,10 +170,11 @@ function undoOf(
   const oneOff = rule && (rule.kind === "program" || rule.kind === "movie");
   const again = stopped ? t("rec.undoneStop", { title: r.title }) : t("rec.undoneRecord", { title: r.title });
   /** What to say of what the schedule has for it now. */
-  const saidOf = (back: Recording | null) => {
+  const saidOf = (back: Recording | null): Undone => {
     // Nothing on the schedule for it (the library has it, or the schedule's still being worked out).
-    if (!back) return t("rec.undonePutBack", { title: r.title });
-    return back.state === "conflict" ? t("rec.undoneWillMiss", { title: r.title }) : again;
+    if (!back) return { words: t("rec.undonePutBack", { title: r.title }) };
+    if (back.state === "conflict") return { words: t("rec.undoneWillMiss", { title: r.title }), missed: true };
+    return { words: again };
   };
   if (oneOff) {
     if (rule.profile !== context.profile) return undefined;
@@ -309,10 +315,11 @@ function Done({ done }: { done: DoneNote }) {
     mutationFn: () => done.undo!.run(),
     onSettled: () => client.invalidateQueries({ queryKey: recordingsKey }),
   });
+  const missed = !!undo.data?.missed;
   return (
-    <div className="lv-notice good lv-done-note" role="status">
-      <Icon name="check" className="lv-icon" />
-      <span className="lv-grow">{undo.data ?? done.words}</span>
+    <div className={`lv-notice ${missed ? "caution" : "good"} lv-done-note`} role="status">
+      <Icon name={missed ? "alert" : "check"} className="lv-icon" />
+      <span className="lv-grow">{undo.data?.words ?? done.words}</span>
       {done.undo && !undo.isSuccess && (
         <button type="button" className="lv-btn quiet" disabled={undo.isPending} onClick={() => undo.mutate()}>
           {undo.isPending && <Spinner />}
@@ -477,7 +484,9 @@ function ClashCard(props: {
             await call(
               api.PATCH("/api/v1/live/rules/{id}", { params: { path: { id: changed.id } }, body: { priority: was } }),
             );
-            return t("rec.raisedUndone", { title: changed.title, priority: priorityWords(was).toLowerCase() });
+            return {
+              words: t("rec.raisedUndone", { title: changed.title, priority: priorityWords(was).toLowerCase() }),
+            };
           },
         },
       });
