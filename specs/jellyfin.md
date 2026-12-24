@@ -566,9 +566,9 @@ finds none.
   `IsKids`, `IsNews` and `IsSports` set true (a genre that would make a
   guide's program of that kind: "Kids", "Animation", "News", "Sport").
   A double file's episode, one item, is found by its second's title and
-  people too. A subtitle language is found by any of its codes, two letters
-  or three (`fr`, `fre`, `fra`), and whatever its file's region: `por` finds
-  `pt-BR`, which itself finds only that.
+  people too. A language is found by any of its codes, two letters or three
+  (`fr`, `fre`, `fra`), and whatever region a track or a subtitle file is
+  tagged with: `por` finds `pt-BR`, which itself finds only that.
   Names are joined by `|` or the parameter repeated, as Jellyfin takes
   them (a name may hold a comma): Jellyfin's web client joins them by
   `|`, and its Kotlin and Swift SDKs repeat the parameter. A genre asked for by name and by id (or
@@ -644,7 +644,8 @@ finds none.
 - **`/Items/Filters2`** and **`/Items/Filters`**: the genres, tags (as
   above), years, age ratings and audio and subtitle languages of what the
   profile sees within the `ParentId` (a library, or every one) and
-  `IncludeItemTypes`. Languages are named in English.
+  `IncludeItemTypes`. Languages are named in English, each once, whichever
+  codes and regions its tracks and files are tagged with.
 - **Fields**: `Genres` and `GenreItems`, `Studios`, `People` (with their
   ids, roles and photos' tags), `Taglines`, `OfficialRating` and
   `CommunityRating`, as `Fields` asks; an item opened by id has them all.

@@ -611,9 +611,8 @@ async fn works_query(
         labels,
         years,
         ratings: q.names("OfficialRatings"),
-        audio_languages: q.list("AudioLanguages").iter().map(|l| l.to_lowercase()).collect(),
-        // A subtitle file's name gives its language in any of its codes.
-        subtitle_languages: items::subtitle_languages(q).iter().flat_map(|l| crate::languages::codes_of(l)).collect(),
+        audio_languages: crate::languages::every_code(&q.list("AudioLanguages")),
+        subtitle_languages: crate::languages::every_code(&items::subtitle_languages(q)),
         name_starts_with: names.starts_with,
         name_before: names.before,
         name_from: names.from,
@@ -898,9 +897,17 @@ struct QueryFiltersDto {
     subtitle_languages: Vec<NameValue>,
 }
 
-/// A language code with its English name, where it's known.
-fn language(code: String) -> NameValue {
-    NameValue { name: crate::languages::name_of(&code).map_or_else(|| code.clone(), str::to_owned), value: code }
+/// The languages of `codes`, each once whichever of its codes they are, with
+/// its English name where it's known.
+fn languages(codes: &[String]) -> Vec<NameValue> {
+    let codes: BTreeSet<String> = codes.iter().map(|code| crate::languages::code_of(code)).collect();
+    codes
+        .into_iter()
+        .map(|code| NameValue {
+            name: crate::languages::name_of(&code).map_or_else(|| code.clone(), str::to_owned),
+            value: code,
+        })
+        .collect()
 }
 
 /// `/Items/Filters2`: the genres, labels (as `Tags`, for a profile that
@@ -913,8 +920,8 @@ async fn filters(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRe
     Ok(Json(QueryFiltersDto {
         genres: filters.genres.iter().map(|g| items::NameId::new(&jellyfin, "genre", g)).collect(),
         tags: filters.labels,
-        audio_languages: filters.audio_languages.into_iter().map(language).collect(),
-        subtitle_languages: subtitles.into_iter().map(language).collect(),
+        audio_languages: languages(&filters.audio_languages),
+        subtitle_languages: languages(&filters.subtitle_languages),
     }))
 }
 
