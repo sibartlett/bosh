@@ -19,7 +19,7 @@
 //! it's listed, so an app can ask for one again; one listed before a
 //! restart is listed again under the same id.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use axum::body::Body as HttpBody;
 use axum::extract::{Path, State};
@@ -765,15 +765,15 @@ pub(crate) struct Asks<'a> {
     favorite: Option<bool>,
     played: Option<bool>,
     resumable: bool,
-    genres: Vec<String>,
-    years: Vec<i64>,
-    ratings: Vec<String>,
+    genres: HashSet<String>,
+    years: HashSet<i64>,
+    ratings: HashSet<String>,
     age_at_most: Option<u8>,
     age_at_least: Option<u8>,
     rated: Option<bool>,
     season: Option<i64>,
     pictured: bool,
-    except: Vec<Uuid>,
+    except: HashSet<Uuid>,
     /// The server's country, which the guide's age ratings are read by;
     /// `None` where nothing is asked of them.
     country: Option<String>,
@@ -789,7 +789,7 @@ impl<'a> Asks<'a> {
         let Traits { played, resumable, favorite, likes, dislikes, favorite_or_likes } = Traits::of(q);
         let both = favorite_or_likes && favorite == Some(false);
         let never = likes || dislikes || both || items::of_folders(q) == Some(true);
-        let years: Vec<i64> = q.list("Years").iter().filter_map(|y| y.parse().ok()).collect();
+        let years: HashSet<i64> = q.list("Years").iter().filter_map(|y| y.parse().ok()).collect();
         let unread = years.is_empty() && !q.list("Years").is_empty();
         if elsewhere || never || unread || items::of_works_only(q) {
             return Ok(None);
@@ -827,13 +827,13 @@ impl<'a> Asks<'a> {
             resumable,
             genres: q.names("Genres").iter().map(|g| catalog::alike(g)).collect(),
             years,
-            ratings: q.names("OfficialRatings"),
+            ratings: q.names("OfficialRatings").into_iter().collect(),
             age_at_most,
             age_at_least,
             rated,
             season,
             pictured,
-            except: crate::lists::ids_of(q, "ExcludeItemIds"),
+            except: crate::lists::ids_of(q, "ExcludeItemIds").into_iter().collect(),
             country,
         }))
     }
@@ -1280,7 +1280,7 @@ pub(crate) async fn search_channels(
         limit,
         search: Some(term),
         with_logo: asks.pictured,
-        except: asks.except.clone(),
+        except: asks.except.iter().copied().collect(),
         ..AppChannelQuery::default()
     };
     answer_channels(jellyfin, caller, tuning, &seeing, &query, true).await
