@@ -1470,8 +1470,8 @@ has the room it needs and a phone gets the whole screen. Its title at
   as checkboxes with where each goes.
 - The foot: **Make the collection** (or Save) and Cancel.
 - **Unsaved changes**: Cancel and the way back leave as they say. Any
-  other link away, the browser's Back, searching from the top bar or Sign
-  out, with something changed, asks first in the usual
+  other link away, the browser's Back, searching from the top bar,
+  switching profile or Sign out, with something changed, asks first in the usual
   question ([Confirming before what can't be undone](#confirming-before-what-cant-be-undone)):
   "Leave without saving?", "Your changes to Late Night aren’t saved." (or
   "The new collection isn’t made yet."), **Leave without saving** in
@@ -5572,7 +5572,7 @@ there, following.
   stick under the toolbar as one line saying what's chosen ("Everything ·
   All areas · Last hour"), which opens the four fields in place, with the
   bar under it.
-- **Filters**, in one row (two columns on phones, behind their summary): **Level** (Everything
+- **Filters**, in one row (two on a TV; two columns on phones, behind their summary): **Level** (Everything
   written, Info and up, Warnings and errors, Errors), **Area** (the log's
   own: the server's Requests, Sign-in, Scan, Metadata, Playback, Live TV,
   Background work, Backups, Connections, Database, Settings (who changed
@@ -5652,12 +5652,13 @@ there, following.
 - **Phones**: a line puts its time, level and area on one row and the
   message under them; the Transcoder tab's "Not connected" shrinks to its
   `caution` dot (still read out).
-- **TV**: the filters in one row and no lede, so the lines get the
-  height; wider columns for the larger text. Focus starts on Logs' link in
+- **TV**: the filters in two rows, Level, Area and Time then Find across
+  the page, as the larger text needs; no lede, so the lines get the
+  height; wider columns. Focus starts on Logs' link in
   the list, as on every other settings page, with the newest line in view
   and followed. The remote moves through
   lines with Up and Down, one at a time, the area scrolling with focus;
-  moving up off the newest line stops following, as scrolling does.
+  any move up through the lines stops following, as scrolling does.
   **Jump to newest** is reached with Right from any line (a line has
   nothing else to its right); Enter on it goes to the newest line, with
   focus there, and follows again. Enter on a line opens it; Up from the
