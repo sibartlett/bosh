@@ -878,6 +878,33 @@ test("the starting limits are saved as they change", async () => {
   );
 });
 
+test("the starting limit keeps its age when its rating's country changes, and comes back with it (#491)", async () => {
+  const start_ = provider({
+    new_accounts: {
+      who: "group",
+      group: "bosh-users",
+      starting: { libraries: null, age_limit: { kind: "rating", country: "US", rating: "G" }, home: false },
+    },
+  });
+  const sent = settings(start_, {
+    "PATCH /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: start_ }),
+  });
+  start("/settings/users/sign-in");
+  const saves = async (field: string, value: string, age_limit: object) => {
+    await userEvent.selectOptions(await screen.findByLabelText(field), value);
+    await waitFor(() =>
+      expect(sentTo(sent, "PATCH /api/v1/sign-in/providers/oidc").at(-1)?.body).toMatchObject({
+        new_accounts: { starting: { age_limit: { kind: "rating", ...age_limit } } },
+      }),
+    );
+  };
+  await saves("Ratings of", "GB", { country: "GB", rating: "U" });
+  await saves("Ratings of", "US", { country: "US", rating: "G" });
+  await saves("Up to", "R", { country: "US", rating: "R" });
+  await saves("Ratings of", "GB", { country: "GB", rating: "15" });
+  await saves("Ratings of", "US", { country: "US", rating: "R" });
+});
+
 test("a starting limit that couldn't be saved says so once, for the whole of New accounts", async () => {
   const start_ = provider({
     new_accounts: { who: "group", group: "bosh-users", starting: { libraries: null, age_limit: null, home: false } },

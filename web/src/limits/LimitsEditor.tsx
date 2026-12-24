@@ -39,6 +39,7 @@ import {
   type Limits,
   type LimitsInfo,
   type RatingSystem,
+  useRatingChange,
   useServerCountry,
 } from "./data";
 import { Labels } from "./Labels";
@@ -635,7 +636,7 @@ function RatingPick(props: {
   const { t } = useTranslation(["limits", "common"]);
   const countries = [...props.systems].sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)));
   const system = props.systems.find((s) => s.country === props.value.country);
-  const held = system?.ratings.find((r) => sameLabel(r.rating, props.value.rating))?.age ?? null;
+  const change = useRatingChange(props.systems, props.value, props.most ?? undefined);
   return (
     <>
       <p className="text-sm text-muted">{t("age.ratingMeans")}</p>
@@ -644,11 +645,7 @@ function RatingPick(props: {
           label={t("age.country")}
           value={props.value.country}
           choices={countries.map((s) => ({ value: s.country, label: countryName(s.country) }))}
-          onChange={(country) => {
-            const next = props.systems.find((s) => s.country === country);
-            const keep = Math.min(held ?? 12, props.most ?? AGE_AT_MOST);
-            props.onChange({ how: "rating", country, rating: ratingFor(next, keep) ?? "" });
-          }}
+          onChange={(country) => props.onChange({ how: "rating", ...change.toCountry(country) })}
         />
         <div className="flex min-w-[14rem] flex-1 flex-col gap-1.5">
           <RatingSelect
@@ -656,7 +653,7 @@ function RatingPick(props: {
             value={props.value.rating}
             most={props.most}
             main={props.main}
-            onChange={(rating) => props.onChange({ ...props.value, rating })}
+            onChange={(rating) => props.onChange({ how: "rating", ...change.toRating(rating) })}
           />
         </div>
       </div>

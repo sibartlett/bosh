@@ -1,10 +1,19 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { stopTv, turnOnTv } from "../shell/tv";
 import { events, serve, start, type Handler } from "../testing";
-import { ageOf, birthdayAge, countryInWords, nextBirthday, ratingFor, ratingWithin } from "./data";
+import {
+  ageOf,
+  birthdayAge,
+  countryInWords,
+  nextBirthday,
+  ratingAge,
+  ratingFor,
+  ratingWithin,
+  useRatingChange,
+} from "./data";
 import { forgetLabelsOpened, labelsLine } from "./Labels";
 import { forgetSeesOpened } from "./SeesPanel";
 import { limitsServer, ratings } from "./testing";
@@ -127,6 +136,70 @@ test("an age limit comes down to an age, however it's set", () => {
   // None is within an age below a country's youngest, though one to pick there must be.
   expect([0, 2, 3, 21].map((age) => ratingWithin(portugal, age))).toEqual([null, null, "M/3", "M/18"]);
   expect(ratingFor(portugal, 0)).toBe("M/3");
+});
+
+test("another country's ratings never loosen a limit, and going back gives the rating that was there (#491)", () => {
+  // Two names for an age, as the server's table has them, and the one country whose youngest isn't for all ages.
+  const gb = { country: "GB", ratings: [...ratings.items[0]!.ratings, { rating: "12", age: 12 }] };
+  const systems = [gb, ratings.items[1]!, portugal];
+  const age = (r: { country: string; rating: string }) => ratingAge(systems, r.country, r.rating)!;
+  for (const from of systems)
+    for (const { rating } of from.ratings) {
+      const picked = { country: from.country, rating };
+      const { result, rerender } = renderHook((shown) => useRatingChange(systems, shown), { initialProps: picked });
+      const go = (country: string) => {
+        const to = result.current.toCountry(country);
+        rerender(to);
+        return to;
+      };
+      // Through every other country, each from the rating picked, and home.
+      for (const { country, ratings: theirs } of systems.filter((s) => s !== from)) {
+        const to = go(country);
+        expect(to.country).toBe(country);
+        const within = theirs.filter((r) => r.age <= age(picked)).map((r) => r.age);
+        // Portugal's youngest is all there is for a limit below it (question 102 in #492).
+        expect(age(to), `${from.country} ${rating} in ${country}`).toBe(within.at(-1) ?? theirs[0]!.age);
+      }
+      expect(go(from.country)).toEqual(picked);
+    }
+});
+
+test("a limit moves country from the rating picked last, within its main profile's, a rating not known from all ages (#491)", () => {
+  const change = (country: string, rating: string, most?: number) => {
+    const { result, rerender } = renderHook((shown) => useRatingChange(ratings.items, shown, most), {
+      initialProps: { country, rating },
+    });
+    return (how: "toCountry" | "toRating", value: string) => {
+      const to = result.current[how](value);
+      rerender(to);
+      return to.rating;
+    };
+  };
+  // R gave 15; 15 then picked for itself is 15, not R.
+  const r = change("US", "R");
+  expect([r("toCountry", "GB"), r("toRating", "12A"), r("toRating", "15"), r("toCountry", "US")]).toEqual([
+    "15",
+    "12A",
+    "15",
+    "PG-13",
+  ]);
+  // Set wider by an administrator than its main profile's 12: never past it, going back too.
+  const wide = change("US", "R", 12);
+  expect([wide("toCountry", "GB"), wide("toCountry", "US")]).toEqual(["12A", "PG"]);
+  // Held to all ages while Bosh doesn't know it, so it goes to the youngest.
+  const gone = change("GB", "X");
+  expect([gone("toCountry", "US"), gone("toCountry", "GB")]).toEqual(["G", "U"]);
+});
+
+test("a profile's limit saves the same rating again when its country is changed back (#491)", async () => {
+  const sent = signedIn(limitsServer(KIDS, { age: { how: "rating", country: "US", rating: "PG-13" } }).routes);
+  start(kidsPage);
+  const country = await screen.findByLabelText("Ratings of");
+  await userEvent.selectOptions(country, "GB");
+  await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "rating", country: "GB", rating: "12A" }));
+  await screen.findByText("Kids is held to age 12.");
+  await userEvent.selectOptions(screen.getByLabelText("Ratings of"), "US");
+  await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "rating", country: "US", rating: "PG-13" }));
 });
 
 test("an age's readout names no rating where a country's youngest is past it (#491)", async () => {

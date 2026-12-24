@@ -652,6 +652,52 @@ test("a new invitation's rating starts in the server's country, each rating with
   ).toEqual(["U: Suitable for all", "12A: Suitable for 12 and over"]);
 });
 
+test("an invitation's rating keeps its age when its country changes, and comes back with it (#491)", async () => {
+  const sent = signedIn(
+    {
+      ...limitsServer("none").routes,
+      "POST /api/v1/invitations": (body) => ({
+        status: 201,
+        body: {
+          code: "K7QM-3XRP-9TWD-H4NB",
+          path: "/invite/K7QM-3XRP-9TWD-H4NB",
+          invitation: { ...waiting, ...(body as object), expires: "2026-12-03T10:00:00Z" },
+        },
+      }),
+    },
+    { ...ownerMe, server: { country: "US" } },
+  );
+  start("/settings/users/invitations/new");
+  const age = await screen.findByRole("group", { name: "Age limit" });
+  await userEvent.click(within(age).getByLabelText("A rating"));
+  const rating = () => (screen.getByLabelText("Up to") as HTMLSelectElement).value;
+  const inCountry = async (country: string) => {
+    await userEvent.selectOptions(screen.getByLabelText("Ratings of"), country);
+    return rating();
+  };
+  for (const [us, gb] of [
+    ["NC-17", "18"],
+    ["PG-13", "12A"],
+    ["G", "U"],
+  ] as const) {
+    await userEvent.selectOptions(screen.getByLabelText("Up to"), us);
+    expect(await inCountry("GB")).toBe(gb);
+    expect(await inCountry("US")).toBe(us);
+  }
+  // The age beside it is its own choice, neither read nor changed.
+  await inCountry("GB");
+  await userEvent.click(within(age).getByLabelText("An age"));
+  expect((screen.getByLabelText("Age") as HTMLInputElement).value).toBe("12");
+  await userEvent.click(within(age).getByLabelText("A rating"));
+  expect(rating()).toBe("U");
+  await userEvent.click(screen.getByRole("button", { name: "Make the invitation" }));
+  await waitFor(() =>
+    expect(sentTo(sent, "POST /api/v1/invitations")[0]?.body).toMatchObject({
+      limits: { age_limit: { kind: "rating", country: "GB", rating: "U" } },
+    }),
+  );
+});
+
 test("withdrawing an invitation used meanwhile says so for the administrator, and the list moves it to used (#224)", async () => {
   let list = [waiting];
   signedIn({

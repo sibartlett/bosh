@@ -22,6 +22,7 @@ import {
   ratingFor,
   ratingsQuery,
   startingCountry,
+  useRatingChange,
   useServerCountry,
   type Month,
   type RatingSystem,
@@ -697,6 +698,7 @@ export function InviteAge(props: {
   const say = useSay();
   const { draft, systems } = props;
   const system = systems.find((s) => s.country === draft.country);
+  const change = useRatingChange(systems, draft);
   return (
     <div className="flex flex-col gap-3">
       <Segmented<Draft["how"]>
@@ -721,22 +723,13 @@ export function InviteAge(props: {
               .sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)))
               .map((s) => ({ value: s.country, label: countryName(s.country) }))}
             disabled={props.disabled}
-            onChange={(next) =>
-              props.onChange({
-                country: next,
-                rating:
-                  ratingFor(
-                    systems.find((s) => s.country === next),
-                    draft.age,
-                  ) ?? "",
-              })
-            }
+            onChange={(country) => props.onChange(change.toCountry(country))}
           />
           <Choose
             label={t("limits:age.upTo")}
             value={draft.rating}
             choices={(system?.ratings ?? []).map((r) => ({ value: r.rating, label: ratingChoice(r) }))}
-            onChange={(rating) => props.onChange({ rating })}
+            onChange={(rating) => props.onChange(change.toRating(rating))}
             disabled={props.disabled}
           />
         </div>

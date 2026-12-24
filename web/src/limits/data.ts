@@ -5,6 +5,7 @@
 // profile ever reach these: a child's profile never reads labels, limits
 // or a birthday.
 import { useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
 import { limits } from "../../../crates/i18n/locales/en.json";
 import { api, call } from "../api";
 import { date } from "../format";
@@ -120,6 +121,49 @@ export function ratingWithin(system: RatingSystem | undefined, age: number): str
 /** The rating to pick for an age, where one must be: the one within it (`ratingWithin`), else the system's youngest. */
 export function ratingFor(system: RatingSystem | undefined, age: number): string | null {
   return ratingWithin(system, age) ?? system?.ratings[0]?.rating ?? null;
+}
+
+/** A rating in a country's system, as a limit names it. */
+type Rating = { country: string; rating: string };
+
+/**
+ * A limit's rating in another country's system: the one within the same age
+ * (`ratingFor`), never past `most`. A rating the table doesn't know holds to
+ * all ages (`ageOf`), so it moves to the country's youngest.
+ */
+export function ratingIn(
+  systems: readonly RatingSystem[],
+  from: Rating,
+  country: string,
+  most: number = AGE_AT_MOST,
+): Rating {
+  const age = ratingAge(systems, from.country, from.rating);
+  if (country === from.country && age !== null && age <= most) return { country, rating: from.rating };
+  const system = systems.find((s) => s.country === country);
+  return { country, rating: ratingFor(system, Math.min(age ?? 0, most)) ?? "" };
+}
+
+/**
+ * Changes a limit's rating or its country, wherever one is chosen. Changing
+ * the country again starts from the rating someone last picked, not from what
+ * the last change gave, so a country whose ratings are further apart takes
+ * nothing away: going back gives what was there.
+ */
+export function useRatingChange(systems: readonly RatingSystem[], shown: Rating, most: number = AGE_AT_MOST) {
+  const moved = useRef<{ from: Rating; to: Rating } | null>(null);
+  return {
+    toCountry: (country: string): Rating => {
+      const last = moved.current;
+      const from = last && last.to.country === shown.country && last.to.rating === shown.rating ? last.from : shown;
+      const to = ratingIn(systems, from, country, most);
+      moved.current = { from, to };
+      return to;
+    },
+    toRating: (rating: string): Rating => {
+      moved.current = null;
+      return { country: shown.country, rating };
+    },
+  };
 }
 
 /** Whether a rating's name carries `age` as a number of its own ("12A", "FSK 16"; not "R"). */
