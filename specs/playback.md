@@ -1318,7 +1318,7 @@ plays):
 
 ```
 GET    /api/v1/playback/{session}/queue                  → Queue
-POST   /api/v1/playback/{session}/queue                  { works: Id[], at: "next" | "last" } → Queue
+POST   /api/v1/playback/{session}/queue                  { works: Id[], at: "next" | "last" | "then" } → Queue
 POST   /api/v1/playback/{session}/queue/shuffle          → Queue
 POST   /api/v1/playback/{session}/queue/{entry}/move     { after: Id | null } → Queue   // null: first
 DELETE /api/v1/playback/{session}/queue/{entry}          → Queue
@@ -1352,12 +1352,21 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   it's sent to (Play from a playlist while casting), and `then`, up to
   100 titles that go in Up next once it plays (a list shuffled, or in
   another order than its own, while casting): the player adds them, a cast
-  device's are added by the server within the caster's limits (what can't
-  be queued left out), and a Jellyfin app is sent them for its own queue. A
+  device's are added by the server within the caster's limits, and a
+  Jellyfin app is sent them for its own queue. A
   player that doesn't know `then` plays the title alone. Its
   decision says `queue_kept` when it picked up its device's queue from
   earlier, for the player to say so once; a play of one of that queue's
   entries knows it, and isn't told.
+- **What follows a list's first title** (shuffled, or in another order than
+  its own) goes last in Up next, in place of the source, also when that
+  title was playing already: the list it was played from doesn't come back
+  after. What can't be queued is left out and the rest go in, and Up next
+  takes as many as it has room for. The web client adds them with
+  `at: "then"`, once the title plays. When the title is the one its
+  player plays now, it plays on where it is, and only what follows
+  changes. A play sent to another player doesn't carry an empty `then`:
+  that player, playing the title from a list already, keeps the list.
 - A report's answer names what plays next from the credits (else 30
   seconds before the end, never later): `next: { entry, from_source,
   autoplay, count_s, still_watching }`, with `autoplay` false where the
@@ -1369,7 +1378,8 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   (a replace, or a session named within 30 seconds of its end), and a
   queue picked up from earlier starts it again.
 - A title of a kind never queued answers `not_supported` (422), unless it
-  comes inside a collection or playlist, which skips it; more than 100
+  comes inside a collection or playlist, which skips it, or with
+  `at: "then"`; more than 100
   ids in one add answer `bad_request`; an add that doesn't fit answers
   `queue_full` and adds none of it; more than 10 changes a second by a
   profile answer `too_many_requests`.

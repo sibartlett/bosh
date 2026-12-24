@@ -1351,6 +1351,84 @@ test("Shuffle while casting plays on the player chosen, with the rest to follow,
   expect(await screen.findByText("Can't play on Kitchen TV: It's busy.")).toBeTruthy();
 });
 
+/** What the player and its queue ask of the server, for a title of `fivePlaylist` played here. */
+function playsHere(): Record<string, Handler> {
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  const quality = { chosen: "auto", playing: "original", offered: [], server_choice: "original" };
+  const decision = {
+    session: "s1",
+    copy: "c1",
+    method: "direct",
+    url: "/api/v1/streams/k3y/file.mp4",
+    seekable: true,
+    start_ms: 0,
+    duration_ms: 6_000_000,
+    quality,
+    reasons: [],
+    subtitle_tracks: [],
+    parts: [],
+  };
+  const queue = { session: "s1", version: 1, kind: "video", now: null, next: [], held_by: "server", autoplay: true };
+  return {
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...card("w1", "Tenet"), library: movies, genres: [], credits: [], copies: [] },
+    }),
+    "POST /api/v1/play": () => ({ status: 200, body: decision }),
+    "GET /api/v1/playback/s1/queue": () => ({ status: 200, body: queue }),
+    "POST /api/v1/playback/s1/queue": () => ({ status: 200, body: queue }),
+  };
+}
+
+/** Leaves a shuffled list in the order it was in. */
+const shufflesToItself = () => vi.spyOn(Math, "random").mockReturnValue(0.999);
+
+test("Shuffle that starts with the title playing here plays it on, the shuffled titles in its old list's place", async () => {
+  const sent = signedIn({ ...fivePlaylist().routes, ...playsHere() });
+  const user = userEvent.setup();
+  start("/playlists/p1", { strict: true });
+  await screen.findByRole("list", { name: "Titles in Family Night" });
+  await user.click(screen.getByRole("button", { name: "Play" }));
+  const video = await screen.findByLabelText("Video");
+  const plays = () => sent.filter((s) => s.route === "POST /api/v1/play");
+  expect(plays()).toHaveLength(1);
+  expect(plays()[0]!.body).toMatchObject({ work: "w1", from: { kind: "playlist", id: "p1", at: 0 } });
+  await user.click(screen.getByRole("button", { name: "Leave the player (it keeps playing)" }));
+  await screen.findByRole("list", { name: "Titles in Family Night" });
+
+  const reports = () => sent.filter((s) => s.route === "POST /api/v1/playback/s1/report").length;
+  const before = reports();
+  shufflesToItself();
+  await user.click(screen.getByRole("button", { name: "Shuffle" }));
+  const added = () => sent.filter((s) => s.route === "POST /api/v1/playback/s1/queue").map((s) => s.body);
+  await waitFor(() => expect(added()).toEqual([{ works: ["w2", "w3", "w4", "w5"], at: "then" }]));
+  // The same video, never asked for again nor stopped.
+  expect(at.current).toBe("/play/w1");
+  expect(screen.getByLabelText("Video")).toBe(video);
+  expect(plays()).toHaveLength(1);
+  expect(reports()).toBe(before);
+  // Its address no longer says so: a reload, or Back here, doesn't shuffle again.
+  await waitFor(() => expect(at.state).toEqual({ title: "Tenet" }));
+  expect(added()).toHaveLength(1);
+});
+
+test("Shuffle here sends the rest to follow the title it starts with, in its order", async () => {
+  const sent = signedIn({ ...fivePlaylist().routes, ...playsHere() });
+  const user = userEvent.setup();
+  start("/playlists/p1");
+  await screen.findByRole("list", { name: "Titles in Family Night" });
+  shufflesToItself();
+  await user.click(screen.getByRole("button", { name: "Shuffle" }));
+  await screen.findByLabelText("Video");
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "POST /api/v1/playback/s1/queue").map((s) => s.body)).toEqual([
+      { works: ["w2", "w3", "w4", "w5"], at: "then" },
+    ]),
+  );
+  expect(sent.find((s) => s.route === "POST /api/v1/play")!.body).toMatchObject({ work: "w1", start_ms: 0 });
+});
+
 test("a smart playlist's rows are numbered on across pages", async () => {
   const items = Array.from({ length: 4 }, (_, i) => ({ id: `w${i + 1}`, work: card(`w${i + 1}`, `Film ${i + 1}`) }));
   signedIn({

@@ -21525,7 +21525,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Play next or Add to queue: by the session's own profile, each title\nchecked against that profile's limits. A title it doesn't see answers\n`not_found`, and nothing is added.",
+        "summary": "Play next or Add to queue: by the session's own profile, each title\nchecked against that profile's limits. A title it doesn't see answers\n`not_found`, and nothing is added, except with `then`, which leaves it\nout.",
         "operationId": "add_to_queue",
         "parameters": [
           {
@@ -30519,7 +30519,7 @@
         "properties": {
           "at": {
             "$ref": "#/components/schemas/AtName",
-            "description": "`next` puts them at the front of Up next, in the order given (Play\nnext); `last` at its end (Add to queue)."
+            "description": "`next` puts them at the front of Up next, in the order given (Play\nnext); `last` at its end (Add to queue). `then` puts them at its end\nas what follows the title playing (the rest of a list shuffled, or in\nanother order than its own): in place of the list the session was\nplayed from, and with what can't be queued left out, a collection or\na playlist among them."
           },
           "works": {
             "type": "array",
@@ -31718,7 +31718,8 @@
         "type": "string",
         "enum": [
           "next",
-          "last"
+          "last",
+          "then"
         ]
       },
       "AudioFormatInfo": {

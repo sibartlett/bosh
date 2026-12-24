@@ -401,6 +401,7 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
           key={`${playing.work}:${playing.key}`}
           work={playing.work}
           opened={playing.opened}
+          list={playing.list}
           mini={!full}
           onLeave={back}
           onClose={() => {

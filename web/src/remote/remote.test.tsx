@@ -616,7 +616,7 @@ test("a remote's Play of a list shuffled plays here, with the titles that follow
   socket.say({ type: "command", id: 1, command });
   await vi.waitFor(() => expect(at.current).toBe("/play/w1"));
   await vi.waitFor(() =>
-    expect(sent.find((s) => /^POST .*\/queue$/.test(s.route))?.body).toMatchObject({ works: ["w3", "w2"], at: "last" }),
+    expect(sent.find((s) => /^POST .*\/queue$/.test(s.route))?.body).toMatchObject({ works: ["w3", "w2"], at: "then" }),
   );
 });
 

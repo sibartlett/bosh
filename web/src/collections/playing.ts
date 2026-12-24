@@ -21,7 +21,7 @@ export interface Source {
   id: string;
 }
 
-/** The most titles a Play sent to another player carries to follow it: the server takes no more. */
+/** The most titles that follow the one a Play starts with: the server takes no more. */
 const THEN_AT_MOST = 100;
 
 /** A random order of `items` (Fisher–Yates). */
@@ -37,12 +37,13 @@ export function shuffled<T>(items: readonly T[], random: () => number = Math.ran
 /**
  * What Up next takes of a list: its films and episodes, and each whole show,
  * which the server puts in as the profile's next episode of it, in turn
- * (one with none left passed over).
+ * (one with none left passed over). Its first THEN_AT_MOST.
  */
 function queueable(works: WorkInfo[]): string[] {
   return works
     .filter((w) => w.kind === "show" || (w.available && (w.kind === "movie" || w.kind === "episode")))
-    .map((w) => w.id);
+    .map((w) => w.id)
+    .slice(0, THEN_AT_MOST);
 }
 
 /** Plays a list from a place in it, or shuffled; says false when there's nothing it can play. */
@@ -74,9 +75,8 @@ export function usePlayList() {
       void navigate(`/play/${id}`, { state });
       return;
     }
-    const then = opened.then?.slice(0, THEN_AT_MOST);
     try {
-      await sendCommand(target.id, { type: "play", work: id, title, ...opened, ...(then ? { then } : {}) });
+      await sendCommand(target.id, { type: "play", work: id, title, ...opened });
     } catch (failed) {
       throw new Error(t("player:play.cantPlayOn", { name: target.name, why: (failed as Error).message }));
     }

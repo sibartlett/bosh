@@ -66,6 +66,7 @@ import {
   entryLabel,
   entryName,
   entryPictures,
+  queueKey,
   queueQuery,
   upcoming,
   type Entry,
@@ -362,6 +363,8 @@ function coarse(): boolean {
 export function PlayerPage(props: {
   work: string;
   opened: Opened | null;
+  /** A list started since with this work, playing already: it plays on, and the list's rest follows it. */
+  list?: Opened;
   /** Small in a corner, while the person browses. */
   mini: boolean;
   /** Leaves the player, which plays on in a corner. */
@@ -372,7 +375,7 @@ export function PlayerPage(props: {
   onExpand: (title?: string) => void;
 }) {
   const { t } = useTranslation(["common", "player", "queue"]);
-  const { work, mini } = props;
+  const { work, mini, list } = props;
   const location = useLocation();
   const navigate = useNavigate();
   // What the page chose counts for the first request only: a reload, or
@@ -380,14 +383,15 @@ export function PlayerPage(props: {
   const [opened] = useState(() => props.opened);
   useEffect(() => {
     if (location.pathname !== `/play/${work}`) return;
-    if (opened && Object.keys(opened).some((key) => key !== "title")) {
+    const chosen = list ?? opened;
+    if (chosen && Object.keys(chosen).some((key) => key !== "title")) {
       navigate(location.pathname + location.search + location.hash, {
         replace: true,
-        state: opened.title ? { title: opened.title } : null,
+        state: chosen.title ? { title: chosen.title } : null,
       });
     }
-    // Once, as the player opens.
-  }, []);
+    // Once, as the player opens, and as each list starts with what it plays.
+  }, [list]);
   const client = useQueryClient();
   const me = client.getQueryData<Me>(["me"]);
   const admin = isAdmin(me);
@@ -424,8 +428,8 @@ export function PlayerPage(props: {
   const [prompt, setPrompt] = useState<{ at: number; length: number | null } | null>(null);
   // The next request: what the page chose, else held until it's known whether to ask.
   const [ask, setAsk] = useState<Ask | null>(() => (chose(opened) ? firstAsk(opened) : null));
-  // Whether a shuffled list's rest has gone to Up next.
-  const thenAdded = useRef(false);
+  // What last put the rest of a list in Up next: the opening, or a list started since.
+  const followed = useRef<Opened | null>(null);
   // The audio the person chose, of the copy it's in: asked for again while that copy plays.
   const audioPicked = useRef<{ track: number; copy: string } | undefined>(
     opened && typeof opened.audio === "number" && typeof opened.copy === "string"
@@ -560,15 +564,6 @@ export function PlayerPage(props: {
           // Played again after a failure, it still does.
           setAutoplayed((was) => (ask.autoplayed || (!!ask.replaces && ask.replaces === was) ? decided.session : null));
           setDecision(decided);
-          // A list shuffled: the rest of it in Up next, once, in its order.
-          const rest = opened?.then;
-          if (rest?.length && !thenAdded.current) {
-            thenAdded.current = true;
-            void queueChange.add(decided.session, rest.slice(0, 100), "last").then(
-              () => void client.invalidateQueries({ queryKey: ["queue", decided.session] }),
-              () => undefined,
-            );
-          }
           // A queue this device left earlier, picked up: said once.
           if (decided.queue_kept) setKept(decided.queue_kept);
         }
@@ -842,6 +837,18 @@ export function PlayerPage(props: {
   const live = !!decision && !ended && !error;
 
   // ---- The queue (specs/playback.md#the-queue): the session's, on the server ----
+  // A list shuffled, or in another order than its own: the rest of it in Up
+  // next, once, in its order. While another stream is made ready the queue
+  // is that one's already, so it waits for it to take over.
+  const starts = list ?? opened;
+  useEffect(() => {
+    if (!session || !live || busy || !starts?.then || followed.current === starts) return;
+    followed.current = starts;
+    queueChange.follow(session, starts.then).then(
+      () => void client.invalidateQueries({ queryKey: queueKey(session) }),
+      (failed: Error) => setNotice(asSaid(failed.message)),
+    );
+  }, [session, live, busy, starts]);
   // A title's More adds to this session's queue while it plays.
   useEffect(() => {
     if (!session) return;
@@ -1097,6 +1104,12 @@ export function PlayerPage(props: {
     if (video.paused) void video.play()?.catch(() => undefined);
     else video.pause();
   };
+  // A list started with what plays here plays it on, paused or not.
+  useEffect(() => {
+    if (!list) return;
+    touched.current = true;
+    if (!blocked) void handle?.video.play()?.catch(() => undefined);
+  }, [list]);
   const seekTo = (ms: number, announce = false) => {
     if (!handle || !decision?.seekable || blocked) return;
     const to = Math.max(0, length > 0 ? Math.min(ms, length - 1000) : ms);
