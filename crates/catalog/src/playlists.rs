@@ -122,16 +122,7 @@ impl Catalog {
     /// `profile`'s playlist `id`: `None` if there's no such playlist, or
     /// it's another profile's.
     pub async fn playlist(&self, profile: Uuid, id: Uuid) -> Result<Option<Playlist>, CatalogError> {
-        let row = sqlx::query_as!(
-            PlaylistRow,
-            r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", title, rule, created, updated
-               FROM playlists WHERE id = ?1 AND profile_id = ?2"#,
-            id,
-            profile
-        )
-        .fetch_optional(self.db.read())
-        .await?;
-        Ok(row.map(Playlist::from))
+        read_playlist(self.db.read(), profile, id).await
     }
 
     /// The profile whose playlist `id` is, if it's there: for its cover,
@@ -209,27 +200,38 @@ impl Catalog {
         let title = title.map(clean_title).transpose()?;
         let made_a_list = matches!(rule, Some(None));
         let Some(mut before) = self.playlist(profile, id).await? else { return Ok(None) };
-        let (mut tx, mut kept) = loop {
+        let mut looked_again = false;
+        let (mut tx, kept) = loop {
             // Made a list, it would hold nothing, and its rule be lost.
             if let Some(problem) = before.unreadable.take_if(|_| made_a_list) {
                 return Err(CatalogError::Rule(problem));
             }
-            let kept: Vec<Uuid> = if made_a_list && before.rule.is_some() {
+            let found: Vec<Uuid> = if made_a_list && before.rule.is_some() {
                 self.playlist_entries(access, &before).await?.into_iter().map(|e| e.work).collect()
             } else {
                 Vec::new()
             };
-            let tx = self.db.write().await?;
+            let mut tx = self.db.write().await?;
             // As it is now, with the write held: what it found is found
             // again should its rule have changed meanwhile.
-            let Some(now) = self.playlist(profile, id).await? else { return Ok(None) };
+            let Some(now) = read_playlist(&mut *tx, profile, id).await? else { return Ok(None) };
             let same = (&now.rule, &now.unreadable) == (&before.rule, &before.unreadable);
             before = now;
-            if same || !made_a_list {
-                break (tx, kept);
+            if !made_a_list {
+                break (tx, found);
+            }
+            if same {
+                let kept = still_there(&mut tx, access, &found).await?;
+                // One gone may be here as another by now (merged into its
+                // duplicate): found again, once, then left out.
+                if looked_again || kept.len() == found.len() {
+                    break (tx, kept);
+                }
+                looked_again = true;
             }
         };
-        if title.is_none() && made_a_list && before.rule.is_none() {
+        // It's that list already.
+        if made_a_list && before.rule.is_none() && title.as_ref().is_none_or(|t| *t == before.title) {
             return Ok(Some(before));
         }
         let now = self.context.now_ms();
@@ -244,9 +246,6 @@ impl Catalog {
             }
             Some(None) if before.rule.is_some() => {
                 sqlx::query!("UPDATE playlists SET rule = NULL WHERE id = ?1", id).execute(&mut *tx).await?;
-                // A title gone since it was found is left out.
-                let there = self.sees_all(access, &kept).await?;
-                kept.retain(|w| there.contains(w));
                 append(&mut tx, &self.context, id, &kept).await?;
             }
             _ => {}
@@ -604,6 +603,42 @@ impl Catalog {
         }
         Ok(works.to_vec())
     }
+}
+
+/// `profile`'s playlist `id` ([`Catalog::playlist`]).
+async fn read_playlist(
+    db: impl sqlx::SqliteExecutor<'_>,
+    profile: Uuid,
+    id: Uuid,
+) -> Result<Option<Playlist>, CatalogError> {
+    let row = sqlx::query_as!(
+        PlaylistRow,
+        r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", title, rule, created, updated
+               FROM playlists WHERE id = ?1 AND profile_id = ?2"#,
+        id,
+        profile
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(Playlist::from))
+}
+
+/// Those of `works` still in a library `access` sees, in the order given.
+async fn still_there(tx: &mut Tx, access: &Access, works: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
+    let (ids, libraries) = (crate::ids_json(works), access.libraries_json());
+    let there: HashSet<Uuid> = sqlx::query_scalar!(
+        r#"SELECT w.id AS "id!: Uuid" FROM works w
+           WHERE w.id IN (SELECT unhex(value) FROM json_each(?1))
+             AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                         AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))"#,
+        ids,
+        libraries
+    )
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .collect();
+    Ok(works.iter().copied().filter(|w| there.contains(w)).collect())
 }
 
 /// Names `profile`'s playlist `title`, unless another of its has that name.

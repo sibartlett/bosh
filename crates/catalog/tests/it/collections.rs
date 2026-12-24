@@ -882,36 +882,77 @@ async fn a_smart_playlist_made_a_list_twice_at_once_holds_its_titles_once() {
     // Nor does asking later count as a change to it.
     f.clock.advance(std::time::Duration::from_secs(60));
     assert_eq!(ask().await.unwrap().unwrap(), second);
+    let named = f.catalog.change_playlist(&all, PROFILE, made.id, Some("Family"), Some(None)).await;
+    assert_eq!(named.unwrap().unwrap(), second);
     assert_eq!(f.playlist_works(made.id).await, [paddington, up]);
 }
+
+/// Asks for a smart collection of Movies by year to be made manual, and a
+/// playlist by the same rule a list, `statements` (of Up and `twin`, a
+/// duplicate of it in no library) each time committed just before the
+/// change is written: the works each then holds.
+async fn made_manual_as_up_goes(statements: &[&'static str]) -> [Vec<Uuid>; 2] {
+    let all = Access::everything();
+    let mut held = [Vec::new(), Vec::new()];
+    for (n, held) in held.iter_mut().enumerate() {
+        let (mut f, [_, _, up, _]) = movies().await;
+        let twin = f.movie("Up", 2009, &[], 8.0, MOVIES, 400).await;
+        assert_eq!(twin, TWIN);
+        f.sql("DELETE FROM library_works WHERE work_id = ?1 AND work_id = ?2", twin, twin).await;
+        let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "sort": { "by": "year" } })).unwrap();
+        let new = NewCollection { rule: Some(rule.clone()), ..manual("By year") };
+        let collection = f.catalog.add_collection(new).await.unwrap();
+        let playlist = f.catalog.add_playlist(&all, PROFILE, "By year", Some(&rule), &[]).await.unwrap();
+        let mut other = f.db.write().await.unwrap();
+        for statement in statements {
+            sqlx::query(*statement).bind(up).bind(twin).execute(&mut *other).await.unwrap();
+        }
+        *held = if n == 0 {
+            let change = f.catalog.change_collection(collection.id, made_manual());
+            let kept = f.as_it_waits_to_write(change, other).await.unwrap().unwrap();
+            assert_eq!(kept.kind, CollectionKind::Manual);
+            f.catalog.collection_works(&all, PROFILE, &kept, None, 0, 10).await.unwrap().0
+        } else {
+            let change = f.catalog.change_playlist(&all, PROFILE, playlist.id, None, Some(None));
+            let kept = f.as_it_waits_to_write(change, other).await.unwrap().unwrap();
+            assert_eq!(kept.rule, None);
+            // Its entries as they're kept, one that isn't shown too.
+            sqlx::query_scalar("SELECT work_id FROM playlist_entries WHERE playlist_id = ?1 ORDER BY position")
+                .bind(playlist.id)
+                .fetch_all(f.db.read())
+                .await
+                .unwrap()
+        };
+    }
+    held
+}
+
+/// What [`movies`] and the duplicate are made as.
+const INCEPTION: Uuid = Uuid::from_u128(1);
+const HEAT: Uuid = Uuid::from_u128(2);
+const PADDINGTON: Uuid = Uuid::from_u128(4);
+const TWIN: Uuid = Uuid::from_u128(5);
 
 /// A title a scan removes just as a smart list is made one chosen by hand
 /// is left out, and the rest are kept.
 #[tokio::test]
 async fn a_smart_list_made_manual_leaves_out_a_title_gone_meanwhile() {
-    let (f, [inception, heat, up, paddington]) = movies().await;
-    let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "sort": { "by": "year" } })).unwrap();
-    let all = Access::everything();
-    let collection =
-        f.catalog.add_collection(NewCollection { rule: Some(rule.clone()), ..manual("By year") }).await.unwrap();
-    let playlist = f.catalog.add_playlist(&all, PROFILE, "By year", Some(&rule), &[]).await.unwrap();
+    let left = [vec![HEAT, INCEPTION], vec![HEAT, INCEPTION, PADDINGTON]];
+    // Gone from its library, its record kept for now; and its record too.
+    let from_library = "DELETE FROM library_works WHERE work_id = ?1 AND ?2 IS NOT NULL";
+    assert_eq!(made_manual_as_up_goes(&[from_library]).await, left);
+    assert_eq!(made_manual_as_up_goes(&["DELETE FROM works WHERE id = ?1 AND ?2 IS NOT NULL"]).await, left);
+}
 
-    // Gone from the library, its record still there.
-    let mut other = f.db.write().await.unwrap();
-    sqlx::query("DELETE FROM library_works WHERE work_id = ?1").bind(up).execute(&mut *other).await.unwrap();
-    let change = f.catalog.change_collection(collection.id, made_manual());
-    let kept = f.as_it_waits_to_write(change, other).await.unwrap().unwrap();
-    assert_eq!(kept.kind, CollectionKind::Manual);
-    let (works, _) = f.catalog.collection_works(&all, PROFILE, &kept, None, 0, 10).await.unwrap();
-    assert_eq!(works, [heat, inception]);
-
-    // Its record gone too.
-    let mut other = f.db.write().await.unwrap();
-    sqlx::query("DELETE FROM works WHERE id = ?1").bind(inception).execute(&mut *other).await.unwrap();
-    let change = f.catalog.change_playlist(&all, PROFILE, playlist.id, None, Some(None));
-    let kept = f.as_it_waits_to_write(change, other).await.unwrap().unwrap();
-    assert_eq!(kept.rule, None);
-    assert_eq!(f.playlist_works(playlist.id).await, [heat, paddington]);
+/// One merged into its duplicate meanwhile is kept, as that.
+#[tokio::test]
+async fn a_smart_list_made_manual_keeps_a_title_merged_meanwhile() {
+    let merged = [
+        "UPDATE library_works SET work_id = ?2, root_id = ?2 WHERE work_id = ?1",
+        "DELETE FROM works WHERE id = ?1 AND ?2 IS NOT NULL",
+    ];
+    let held = made_manual_as_up_goes(&merged).await;
+    assert_eq!(held, [vec![HEAT, TWIN, INCEPTION], vec![HEAT, TWIN, INCEPTION, PADDINGTON]]);
 }
 
 /// A smart collection or playlist whose rule this version can't read isn't

@@ -1256,7 +1256,8 @@ none answers `404`, as a work it can't see does
   `PATCH /playlists/{id}` with `"rule": null` keep what the rule finds
   then ([catalog.md](catalog.md#smart-rules)). A playlist that's a list
   already isn't changed by it. A rule this version of the server can't
-  read answers `422`, as a refused rule does, and nothing is saved.
+  read, or a collection's that finds more than 1,000 titles, answers
+  `422`, and nothing is saved.
 - **Moving one**: `PUT /collections/{id}/works/{work}/position` and
   `PUT /playlists/{id}/entries/{entry}/position` take `{ "index": n }`
   (from 0; past the end is last) or `{ "after": "<id>" }` (right after

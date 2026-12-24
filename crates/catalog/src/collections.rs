@@ -804,7 +804,8 @@ impl Catalog {
         let (by, access) = change.by.unwrap_or_default();
         let made_manual = matches!(change.rule, Some(None));
         let Some(mut before) = self.collection(id).await? else { return Ok(None) };
-        let (mut tx, mut kept) = loop {
+        let mut looked_again = false;
+        let (mut tx, kept) = loop {
             // Made manual, it would hold nothing, and its rule be lost.
             if let Some(problem) = before.unreadable.take_if(|_| made_manual) {
                 return Err(CatalogError::Rule(problem));
@@ -813,7 +814,7 @@ impl Catalog {
             // making it so sees it (its own data, for a rule about the
             // person looking), and refused if it's more than a collection
             // holds.
-            let kept: Vec<Uuid> = match &before.rule {
+            let mut kept: Vec<Uuid> = match &before.rule {
                 Some(rule) if made_manual => {
                     let at_most = u32::try_from(CHANGED_AT_MOST).unwrap_or(u32::MAX);
                     let scope = RuleScope::Library(before.library);
@@ -827,15 +828,26 @@ impl Catalog {
                 }
                 _ => Vec::new(),
             };
-            let tx = self.db.write().await?;
+            let mut tx = self.db.write().await?;
             // As it is now, with the write held: what's compared is what's
             // written over. What it found is found again should its rule or
             // order have changed meanwhile.
             let Some(now) = self.collection(id).await? else { return Ok(None) };
             let same = (now.kind, &now.rule, &now.sort) == (before.kind, &before.rule, &before.sort);
             before = now;
-            if same || !made_manual {
+            if !made_manual {
                 break (tx, kept);
+            }
+            if same {
+                let found = kept.len();
+                let there = in_library(&mut tx, before.library, &kept).await?;
+                kept.retain(|w| there.contains(w));
+                // One gone may be here as another by now (merged into its
+                // duplicate): found again, once, then left out.
+                if looked_again || kept.len() == found {
+                    break (tx, kept);
+                }
+                looked_again = true;
             }
         };
         let now = self.context.now_ms();
@@ -904,9 +916,6 @@ impl Catalog {
                 sqlx::query!("UPDATE collections SET kind = 'manual', rule = NULL, sort = ?2 WHERE id = ?1", id, sort)
                     .execute(&mut *tx)
                     .await?;
-                // A title that left the library since it was found is left out.
-                let there = in_library(&mut tx, before.library, &kept).await?;
-                kept.retain(|w| there.contains(w));
                 insert_works(&mut tx, id, &kept).await?;
             }
             _ => {}
