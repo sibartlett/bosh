@@ -442,6 +442,9 @@ Every answer that isn't a success carries:
   a request that can't be read at all.
 - `request_id` is the request's id, as its log lines carry it
   ([ops.md](ops.md#logs)).
+- A `404` or `5xx` without a `code` is something else's at Bosh's address,
+  such as a proxy's own page while Bosh is down: clients take it for no
+  answer.
 - Validation errors list every field that failed: `"details": { "fields": [{
   "field": "name", "code": "too_long", "max": 100 }] }`.
 

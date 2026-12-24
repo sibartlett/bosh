@@ -123,6 +123,8 @@ function Loaded({
     ...workQuery(plays?.id ?? ""),
     enabled: !!plays,
   });
+  // The next episode's own copies, not whether any of the show's plays; until they're read, the show's.
+  const playsNow = playsDetail.data?.available ?? show.available;
   // A copy or track chosen was for that episode's file: another episode starts afresh.
   const [choiceFor, setChoiceFor] = useState(plays?.id);
   if (choiceFor !== plays?.id) {
@@ -221,7 +223,7 @@ function Loaded({
             work={plays.id}
             title={t("player.title", { show: show.title, code, title })}
             resume={resume}
-            available={show.available}
+            available={playsNow}
             choice={choice}
             code={going ? code : undefined}
             note={playNote}
@@ -235,7 +237,7 @@ function Loaded({
             work={plays.id}
             title={t("player.title", { show: show.title, code, title })}
             label={t("next.fromStartOf", { code })}
-            available={show.available}
+            available={playsNow}
             choice={choice}
           />
         )}

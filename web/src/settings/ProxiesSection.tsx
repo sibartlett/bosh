@@ -13,7 +13,7 @@ import { proxiesChanged, useProxies } from "./proxies";
 import { andList, count, date } from "../format";
 import { t as translate } from "../i18n";
 import type { components } from "../schema";
-import { AskFirst, Button, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import { AskFirst, Button, Field, Icon, Notice, Problem, Skeleton, useErrorFocus } from "../ui";
 import type { SuggestedProxy } from "./address/data";
 import { aboutFields, asError, fieldError, LockedLine, Section, useSay } from "./common";
 import { mono, SetByEnvironment } from "./setBy";
@@ -120,9 +120,11 @@ function Body({ proxies, setSaved }: { proxies: Proxies; setSaved: (saved: boole
     event.preventDefault();
     const text = typed.trim();
     setEmpty(!text);
-    if (text && !add.isPending) add.mutate({ add: text, internet: false, from: "field" });
+    if (!text) return toError();
+    if (!add.isPending) add.mutate({ add: text, internet: false, from: "field" });
   };
   const fieldSent = add.variables?.from === "field";
+  const [form, toError] = useErrorFocus({ ...add, error: fieldSent && add.error });
   const error = empty ? t("network.proxies.empty") : fieldSent && !asking ? fieldError(add.error, "add") : undefined;
   // A reason the suggestion's Trust was refused has no field to sit beside.
   const suggestionRefused = fieldSent || asking ? undefined : fieldError(add.error, "add");
@@ -158,7 +160,13 @@ function Body({ proxies, setSaved }: { proxies: Proxies; setSaved: (saved: boole
       )}
       <Locked proxies={proxies} />
       {proxies.changes && (
-        <form onSubmit={submit} noValidate data-nav-row="" className="flex max-w-[36rem] flex-wrap items-end gap-3">
+        <form
+          ref={form}
+          onSubmit={submit}
+          noValidate
+          data-nav-row=""
+          className="flex max-w-[36rem] flex-wrap items-end gap-3"
+        >
           <Field
             ref={field}
             label={t("network.proxies.field")}

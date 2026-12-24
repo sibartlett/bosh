@@ -3,7 +3,8 @@ import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-libr
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, me, serve, start, type Handler } from "../testing";
+import { at, me, serve, settled, start, type Route } from "../testing";
+import { held } from "../forms/testing";
 import { formatCode } from "./FirstAccount";
 import { encoderNames } from "./PlaybackStep";
 import { forgetDoorShown } from "../signin/Door";
@@ -73,7 +74,7 @@ const hardware = {
  * A new server: no account until the setup code and an account are sent,
  * then signed in as its owner; `routes` over the rest.
  */
-function newServer(routes: Record<string, Handler> = {}) {
+function newServer(routes: Record<string, Route> = {}) {
   let made = false;
   let libraries: { id: string; name: string; kind: string }[] = [];
   let settings = {
@@ -186,7 +187,7 @@ function newServer(routes: Record<string, Handler> = {}) {
 const sentTo = (sent: ReturnType<typeof serve>, route: string) => sent.filter((s) => s.route === route);
 
 /** Signed in as the owner, setup's progress kept at `progress`. */
-function midway(progress: Partial<Progress>, routes: Record<string, Handler> = {}) {
+function midway(progress: Partial<Progress>, routes: Record<string, Route> = {}) {
   const server = newServer(routes);
   server.madeAlready();
   writeProgress(me.account.id, { at: "server", done: [], skipped: [], ...progress });
@@ -1040,6 +1041,34 @@ test("a library added closes its form at once, so it isn't sent twice", async ()
   await waitFor(() => expect(screen.queryByRole("button", { name: "Add library" })).toBeNull());
   expect(within(screen.getByRole("main")).getByText(/Added Movies\. Its first scan has started/)).toBeTruthy();
   expect(sentTo(sent, "POST /api/v1/libraries")).toHaveLength(1);
+});
+
+test("a form opened again after a canceled one's still being saved stays open for another library", async () => {
+  const it = held();
+  const movies = { id: "l1", name: "Movies", kind: "movies" };
+  midway(
+    { at: "libraries" },
+    {
+      "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
+      "POST /api/v1/libraries": it.route,
+    },
+  );
+  const user = userEvent.setup();
+  const { client } = start("/setup/libraries");
+  await user.click(await screen.findByRole("button", { name: "Add another library" }));
+  await user.type(await screen.findByLabelText("Name"), "Shows");
+  await user.click(await screen.findByRole("button", { name: "Choose folder…" }));
+  await user.click(await screen.findByRole("button", { name: "Use this folder" }));
+  await user.click(screen.getByRole("button", { name: "Add library" }));
+  expect(await screen.findByRole("button", { name: "Adding…" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: "Add another library" }));
+  await user.type(await screen.findByLabelText("Name"), "Films");
+  await it.answer({ status: 201, body: { id: "l2", name: "Shows", kind: "movies", locations: [] } });
+  await settled(client);
+  // The one added is said, and the form for the next is as it was.
+  expect(within(screen.getByRole("main")).getByText(/Added Shows\./)).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Films");
 });
 
 test("setup offers only scannable kinds and starts reading shows", async () => {

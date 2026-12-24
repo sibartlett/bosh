@@ -45,7 +45,8 @@
 //! offered) and copies in locations that aren't folders on this server.
 //! Their locations aren't queued, and their files aren't counted in what's
 //! left ([`Previews::without_previews`]); a copy's row says why
-//! ([`CopyPreviews::None`]).
+//! ([`CopyPreviews::None`]). Nor do files only in copies in several files
+//! (`cd1`, `cd2`), as nothing shows them: the catalog leaves those out.
 //!
 //! While a set is made, the transcoder says how far it has read the file
 //! ([`Making::progress`]), for Activity → Tasks and the copy's row.

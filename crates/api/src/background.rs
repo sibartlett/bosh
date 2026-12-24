@@ -77,7 +77,9 @@ pub(crate) struct QuietHoursView {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct BackgroundKind {
     kind: BackgroundKindName,
-    /// The files it applies to: videos in the libraries that have it on.
+    /// The files it applies to: videos in the libraries that have it on,
+    /// but those that get none whatever the switch (`.strm` copies, copies
+    /// in several files, and those not in a folder on this server).
     files: u64,
     /// Of them, those it's done for.
     done: u64,
@@ -658,7 +660,7 @@ pub(crate) async fn failed(
         (status = 202, description = "Trying again"),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
-        (status = 404, description = "There's no such kind, or the file hadn't failed", body = ApiError),
+        (status = 404, description = "There's no such kind, or the file isn't among those it couldn't do", body = ApiError),
         (status = 503, description = "The server makes no background work", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),

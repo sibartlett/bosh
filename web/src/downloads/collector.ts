@@ -94,12 +94,18 @@ export function useHere(): Here {
   return useSyncExternalStore(watch, () => here);
 }
 
-/** This profile's downloads here now, read when needed rather than drawn. */
-export const keptNow = (): Kept[] => here.kept;
-
 /** One thing of them, drawn again only when it changes; `of` gives a value compared by identity. */
 export function useHereOf<T>(of: (here: Here) => T): T {
   return useSyncExternalStore(watch, () => of(here));
+}
+
+/**
+ * This profile's downloads here, read now where nothing has yet: a player
+ * opened at its address has no page that collects behind it.
+ */
+export async function keptBy(me: Pick<Me, "account" | "profile">): Promise<Kept[]> {
+  if (here.profile !== me.profile.id) await readHere(me.profile.id, me.account.id);
+  return here.kept;
 }
 
 /** Who collects: the profile signed in, on this device. */
@@ -842,7 +848,7 @@ export async function watchedHere(profile: string, work: string, positionMs: num
 
 /** For tests: this device's downloads, as reading them would show them. */
 export function seeHere(kept: Kept[]) {
-  show({ kept, all: kept, read: true });
+  show({ kept, all: kept, read: true, profile: kept[0]?.profile ?? null });
 }
 
 /** For tests: forgets who collects and what was shown. */

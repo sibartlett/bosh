@@ -140,7 +140,7 @@
      form's other fields get the same (bar-room), for going back through it
      by keyboard. Less below on a screen too short for it all, as a phone on
      its side: it would push the field up under the bar. */
-  :is([aria-invalid="true"], :user-invalid):not([data-tv="bar"] *, [role="search"] *),
+  :is([aria-invalid="true"], [data-in-error], :user-invalid):not([data-tv="bar"] *, [role="search"] *),
   .bar-room :is(input, select, textarea) {
     scroll-margin-block: 96px clamp(0px, 100vh - 200px, 256px);
   }

@@ -33,6 +33,7 @@ import {
   type ShowMode,
 } from "../limits/data";
 import { BirthdayPick } from "../limits/LimitsEditor";
+import { FieldProblem } from "../limits/parts";
 import { AreaHead, aboutFields, asError, Choose, fieldError, useFlash, useSay } from "../settings/common";
 import { librariesQuery } from "../shell/Shell";
 import {
@@ -50,6 +51,7 @@ import {
   Switch,
   Segmented,
   NamesIn,
+  useErrorFocus,
 } from "../ui";
 import {
   accountsQuery,
@@ -467,14 +469,15 @@ function Form(props: {
     if (make.isPending) return;
     if (member && !draft.every && draft.libraries.length === 0) {
       setProblem(t("new.oneLibrary"));
-      return;
+      return toError();
     }
     setProblem(undefined);
     make.mutate();
   };
+  const [form, toError] = useErrorFocus(make);
   const expiry = (days: number) => date(Date.now() + days * 86_400_000, { month: "long", day: "numeric" });
   return (
-    <form noValidate onSubmit={submit} className="flex max-w-[44rem] flex-col gap-6">
+    <form ref={form} noValidate onSubmit={submit} className="flex max-w-[44rem] flex-col gap-6">
       <OrAddProfile accounts={accounts.data?.filter((a) => !a.disabled && mayManage(props.me, a)) ?? []} />
       <Field
         label={t("new.note")}
@@ -642,6 +645,8 @@ export function InviteLibraries(props: {
             checked={draft.every === choice.every}
             disabled={props.disabled}
             onChange={() => props.onChange({ every: choice.every })}
+            aria-describedby={props.error && `${name}-error`}
+            data-in-error={props.error && draft.every === choice.every ? "" : undefined}
             className="mt-1 size-4 accent-primary"
           />
           <span className="flex flex-col">
@@ -677,12 +682,7 @@ export function InviteLibraries(props: {
           </li>
         ))}
       </ul>
-      {props.error && (
-        <p role="alert" className="flex items-center gap-1.5 text-sm text-danger">
-          <Icon name="alert" className="size-4" />
-          {props.error}
-        </p>
-      )}
+      <FieldProblem id={`${name}-error`} error={props.error} />
     </fieldset>
   );
 }
@@ -701,6 +701,7 @@ export function InviteAge(props: {
 }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const say = useSay();
+  const id = useId();
   const { draft, systems } = props;
   const now = invitationMonth();
   const rate = ({ country, rating }: RatingPicked) => ({
@@ -731,6 +732,7 @@ export function InviteAge(props: {
         legend={t("new.age")}
         value={draft.how}
         onChange={setBy}
+        errorId={props.error && `${id}-error`}
         choices={[
           { value: "none", label: t("limits:age.none"), disabled: props.disabled },
           { value: "rating", label: t("limits:age.rating"), disabled: props.disabled },
@@ -781,12 +783,7 @@ export function InviteAge(props: {
           }}
         />
       )}
-      {props.error && (
-        <p role="alert" className="flex items-center gap-1.5 text-sm text-danger">
-          <Icon name="alert" className="size-4" />
-          {props.error}
-        </p>
-      )}
+      <FieldProblem id={`${id}-error`} error={props.error} />
     </div>
   );
 }

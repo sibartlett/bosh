@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, useLocation } from "react-router";
 import { api, call, usesServerTransport, workQuery } from "../api";
 import { movedOnFrom, profileNow } from "../askedAs";
+import { PlayMark } from "../browse";
 import { ago, andList as andWords, orList, size as bytesWords, timeOfDay } from "../format";
 import { t as i18nOf } from "../i18n";
 import { deviceId } from "../profile";
@@ -272,7 +273,7 @@ function Art({ info, plays }: { info: RowInfo; plays: boolean }) {
   return (
     <span className={cx("dl-art", info.poster && "is-poster")}>
       {info.picture && <img src={info.picture} alt="" loading="lazy" />}
-      {plays && <i className="play-mark" aria-hidden="true" />}
+      {plays && <PlayMark round />}
     </span>
   );
 }
@@ -447,7 +448,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
     if (!props.online) void readHere(props.profile, lastHere()?.account);
   }, [props.online, props.profile]);
   const [asking, setAsking] = useState<Asking | null>(null);
-  const page = useRef<HTMLDivElement>(null);
+  const toHeading = useToHeading(asking !== null);
   const now = Date.now();
   const myProfile = access.me?.profile.id ?? here.profile ?? props.profile ?? "";
   const me = { id: myProfile, name: access.me?.profile.name ?? "" };
@@ -524,7 +525,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
   // Remove all: what's shown; "of yours" where others' are here too and not shown.
   const othersOnDevice = here.all.some((k) => k.profile !== myProfile && k.state === "on_device");
   return (
-    <div className="dl-page" ref={page}>
+    <div className="dl-page">
       <PageHead manages={manages} whose={whose} onWhose={setWhose} />
       {props.online && <Tabs />}
       {!props.online && (
@@ -655,13 +656,28 @@ export function Downloads(props: { online: boolean; profile?: string }) {
           reachable={props.online}
           onDone={(said) => {
             setAsking(null);
-            if (said) announce(said);
-            page.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+            if (!said) return;
+            announce(said);
+            toHeading();
           }}
         />
       )}
     </div>
   );
+}
+
+/**
+ * Sends focus to the page's heading once a dialog has closed and what
+ * opened it is gone: while the dialog's open, all else is inert.
+ */
+function useToHeading(open: boolean): () => void {
+  const wanted = useRef(false);
+  useEffect(() => {
+    if (open || !wanted.current) return;
+    wanted.current = false;
+    document.querySelector<HTMLElement>(".dl-page h1")?.focus({ preventScroll: true });
+  }, [open]);
+  return () => void (wanted.current = true);
 }
 
 /** "Friday, 6:40 PM": when an offline limit ends. */
@@ -1154,6 +1170,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
   const [gone, setGone] = useGone();
   const [renaming, setRenaming] = useState<AccountDevice | null>(null);
   const [removing, setRemoving] = useState<AccountDevice | null>(null);
+  const toHeading = useToHeading(removing !== null);
   // Who chooses devices: the main profile, this one when it's the main profile itself. Removing
   // is online, once the profiles are read.
   const main = useMainName();
@@ -1172,15 +1189,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
       (!props.access.here || d.id !== deviceId()) &&
       (server.mayManage || d.may_download || mine.some((x) => x.device === d.id)),
   );
-  // Twins whose names and last openings match are numbered (data.ts's twinNote): listed in that order.
-  const at = new Map<string, number>();
-  ids.forEach((d, i) => {
-    const key = `${d.name}\n${ago(d.seen)}`;
-    if (!at.has(key)) at.set(key, i);
-  });
-  const place = (d: AccountDevice) => at.get(`${d.name}\n${ago(d.seen)}`) ?? 0;
-  ids.sort((a, b) => place(a) - place(b) || (a.id < b.id ? -1 : 1));
-  const groups = ids.map((device) => ({
+  const groups = twinsInOrder(ids).map((device) => ({
     device,
     list: all
       .filter((s) => s.download.device === device.id)
@@ -1261,10 +1270,32 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
       )}
       {renaming && <RenameDevice device={renaming} devices={server.devices} onDone={() => setRenaming(null)} />}
       {removing && (
-        <RemoveDevice device={removing} server={server} me={me.id} main={mainName} onDone={() => setRemoving(null)} />
+        <RemoveDevice
+          device={removing}
+          server={server}
+          me={me.id}
+          main={mainName}
+          onDone={(removed) => {
+            setRemoving(null);
+            // Its ⋯ went with it.
+            if (removed) toHeading();
+          }}
+        />
       )}
     </>
   );
+}
+
+/**
+ * Twins whose names and last openings match are numbered (data.ts's
+ * twinNote): in that order, in the places they have among them, so none
+ * comes before a device opened since.
+ */
+function twinsInOrder(devices: AccountDevice[]): AccountDevice[] {
+  return devices.map((d) => {
+    const same = devices.filter((o) => o.name === d.name && ago(o.seen) === ago(d.seen));
+    return [...same].sort((a, b) => (a.id < b.id ? -1 : 1))[same.indexOf(d)]!;
+  });
 }
 
 /** A heading's text with its count, the count kept on the line of the text's last word. */
@@ -1455,7 +1486,7 @@ function RemoveDevice(props: {
   me: string;
   /** The account's main profile's name, who chooses devices. */
   main: string;
-  onDone: () => void;
+  onDone: (removed?: boolean) => void;
 }) {
   const { t } = useTranslation("downloads");
   const client = useQueryClient();
@@ -1488,7 +1519,7 @@ function RemoveDevice(props: {
     try {
       await call(api.DELETE("/api/v1/devices/{id}", { params: { path: { id: d.id } } }));
       await client.invalidateQueries({ queryKey: ["downloads"] });
-      props.onDone();
+      props.onDone(true);
       announce(t("device.removed", { name }));
     } catch (error) {
       setProblem(error as Error);
@@ -1502,7 +1533,7 @@ function RemoveDevice(props: {
       kind="danger-fill"
       busy={busy ? t("remove.removing") : false}
       error={problem}
-      onCancel={props.onDone}
+      onCancel={() => props.onDone()}
       onConfirm={() => void remove()}
     >
       <p>{[ends, again, ...narrowed].filter(Boolean).join(" ")}</p>

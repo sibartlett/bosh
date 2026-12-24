@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { forgetCollecting, seeHere } from "../downloads/collector";
+import { keptDownload } from "../downloads/testing";
 import { at, me, serve, settled, start, type Route } from "../testing";
 
 // The player isn't tested here.
@@ -210,6 +212,24 @@ test("a show's page plays its next episode, counts its episodes, and opens on th
   expect(tabs.map((tab) => tab.textContent)).toEqual(["Season 1", "Season 2", "Specials"]);
   expect(screen.getByRole("tab", { name: "Season 1" }).getAttribute("aria-selected")).toBe("true");
   expect(await screen.findByText("3 episodes · 2022 · 1 not in the library")).toBeTruthy();
+});
+
+test("Play's ▾ offers no stream of a next episode Bosh can't reach, though others of the show play", async () => {
+  onTestFinished(forgetCollecting);
+  seeHere([keptDownload({ work: "e2", title: "Work Drinks" })]);
+  // Away from home, where the download plays.
+  const away = { ...me, server: { home: false } };
+  const e2 = (available: boolean) => ({
+    "GET /api/v1/works/e2": () => ({ status: 200, body: { ...showWork, id: "e2", kind: "episode", available } }),
+  });
+  for (const available of [true, false]) {
+    signedIn(e2(available), away);
+    const { client } = start("/works/s1");
+    await userEvent.click(await screen.findByRole("button", { name: "More ways to play" }));
+    await settled(client);
+    expect(screen.queryAllByRole("button", { name: /^Stream/ })).toHaveLength(available ? 1 : 0);
+    cleanup();
+  }
 });
 
 test("the arrows move along the seasons as they're drawn, right to left too", async () => {

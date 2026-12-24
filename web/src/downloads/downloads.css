@@ -641,6 +641,10 @@ button.dl-main {
 :is(a, button).dl-main:hover {
   background: var(--color-well);
 }
+/* With no picture to show, still a box on the row's color. */
+:is(a, button).dl-main:hover .dl-art {
+  background: var(--color-raised);
+}
 :is(a, button).dl-main:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 0;
@@ -666,27 +670,8 @@ button.dl-main {
   display: block;
 }
 .dl-art .play-mark {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 30px;
-  height: 30px;
-  /* Not the plain mark's triangle, drawn with borders: a round button, its triangle the ::after. */
-  border: 0;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--color-night) 55%, transparent);
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.dl-art .play-mark::after {
-  content: "";
-  position: absolute;
-  /* Centred, then 1.5px right, as a play triangle's weight sits left of its box's middle. */
-  left: 11px;
-  top: 8px;
-  border: 7px solid transparent;
-  border-left: 11px solid var(--color-on-night);
-  border-right: 0;
+  --mark-size: 30px;
+  --mark-triangle: 10px;
 }
 a.dl-main:is(:hover, :focus-visible) .play-mark {
   opacity: 1;

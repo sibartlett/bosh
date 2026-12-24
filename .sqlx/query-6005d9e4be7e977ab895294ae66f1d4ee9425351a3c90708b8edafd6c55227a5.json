@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT p.copy_id AS \"id!: Uuid\" FROM copy_parts p JOIN files f ON f.id = p.file_id\n               WHERE p.copy_id IN (SELECT unhex(value) FROM json_each(?1)) AND f.strm_address IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copy_parts",
+            "name": "copy_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6005d9e4be7e977ab895294ae66f1d4ee9425351a3c90708b8edafd6c55227a5"
+}

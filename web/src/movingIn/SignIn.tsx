@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
-import { Badge, Button, cx, Field, Icon, Notice, Problem, Skeleton, Spinner } from "../ui";
+import { Badge, Button, cx, Field, Icon, Notice, Problem, Skeleton, Spinner, useErrorFocus } from "../ui";
 import { codeOf, serversQuery, signInEvery, signInQuery, type ServerInfo, type SignInState } from "./data";
 
 /** Plex's sign-in page, once asked for: opened again from here. */
@@ -123,11 +123,12 @@ export function TokenForm(props: { onSignedIn: (state: SignInState) => void; can
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!address.trim()) return setMissing("address");
-    if (!token.trim()) return setMissing("token");
-    setMissing(null);
+    const empty = !address.trim() ? "address" : !token.trim() ? "token" : null;
+    setMissing(empty);
+    if (empty) return toError();
     send.mutate();
   };
+  const [form, toError] = useErrorFocus(send);
   const error = send.error;
   const code = codeOf(error);
   const fields = error instanceof Failure ? error.fields : {};
@@ -135,7 +136,7 @@ export function TokenForm(props: { onSignedIn: (state: SignInState) => void; can
     missing === "token" ? t("token.tokenMissing") : code === "plex_refused" ? t("token.refused") : fields.token;
   const addressError = missing === "address" ? t("token.addressMissing") : fields.address;
   return (
-    <form className="flex max-w-[34rem] flex-col gap-5" noValidate onSubmit={submit}>
+    <form ref={form} className="flex max-w-[34rem] flex-col gap-5" noValidate onSubmit={submit}>
       {code === "plex_unreachable" && (
         <Notice tone="trouble" icon="offline" title={t("token.unreachableTitle", { address: address.trim() })}>
           {t("token.unreachableLine")}
@@ -203,6 +204,7 @@ export function ServerChoice(props: {
       ),
     onSuccess: props.onChosen,
   });
+  const [form, toError] = useErrorFocus(choose);
   if (servers.isPending) return <Skeleton className="h-40 w-full max-w-[44rem]" />;
   if (servers.error && !servers.data) return <Problem error={servers.error} retry={() => void servers.refetch()} />;
   const shared = servers.data!.filter((s) => !s.owned);
@@ -231,14 +233,15 @@ export function ServerChoice(props: {
   }
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (chosen && !chosen.reachable && !address.trim()) return setMissing(true);
-    setMissing(false);
+    const empty = !!chosen && !chosen.reachable && !address.trim();
+    setMissing(empty);
+    if (empty) return toError();
     choose.mutate();
   };
   const code = codeOf(choose.error);
   const fields = choose.error instanceof Failure ? choose.error.fields : {};
   return (
-    <form className="flex max-w-[44rem] flex-col gap-5" noValidate onSubmit={submit}>
+    <form ref={form} className="flex max-w-[44rem] flex-col gap-5" noValidate onSubmit={submit}>
       {props.account && (
         <p className="text-base text-ink-soft">
           <Trans

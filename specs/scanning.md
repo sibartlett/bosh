@@ -1098,8 +1098,11 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   locations aren't folders the transcoder reads by path (network servers'
   and buckets'), whatever their library's switches: the transcoder reads
   local paths only (decided in #467). The locations it can't read are
-  never queued, and `.strm` copies and theirs are left out of the
-  backlog's numbers. Each such copy says so ("None: …"). The library's
+  never queued, and all of these copies are left out of the backlog, its
+  numbers and its failures. Each such copy says so ("None: …"). A file
+  that is also a copy of its own gets them. A copy that comes to be in one file gets them too, from the
+  next hourly look; what was made for a part before is kept as any set is
+  ([Seek previews](#seek-previews)). The library's
   `strm` switch is kept in the API but not offered.
 - **Quiet hours** are learned (above), or the administrator's own: from
   and to, on the server's clock. One choice for the whole server.
@@ -1151,7 +1154,7 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
 - **What Activity → Tasks shows** for each kind (Settings keeps the
   settings, and Settings → Libraries a line on how it's going): the files done of those it
   applies to (videos in the libraries that have it on, without `.strm`
-  copies or copies in locations the transcoder doesn't read by path, and
+  copies, copies in several files or copies in locations the transcoder doesn't read by path, and
   without metered locations unless allowed),
   what it's doing now or why it waits (playing, waiting its turn on the
   disk or for a free slot, the transcoder away, quiet hours and when they
@@ -1265,8 +1268,8 @@ its first episode.
   out ([ops.md](ops.md#backups)): after a restore, sets whose sheets are
   gone are forgotten at the next hourly look and made again.
 - **Which files**: videos, not music or books; not a recording until it's
-  imported; not `.strm` copies or copies the transcoder can't read by
-  path (above); not metered locations unless allowed
+  imported; not `.strm` copies, copies in several files or copies the
+  transcoder can't read by path (above); not metered locations unless allowed
   (above). A file whose fingerprint another file shares uses the same
   set.
 - **When**: in the Idle class, as above; a title someone opens (its page,
