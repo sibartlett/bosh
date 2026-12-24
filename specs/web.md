@@ -2237,7 +2237,10 @@ See [notifier settings](notifications.md#the-notifier-role).
   work waiting with its path, what was read from it, and the candidate
   list ([DESIGN.md](../DESIGN.md#the-candidate-list)), with the works
   named alike in its folder ticked to go with a choice; a choice is said
-  where the work was. Its search, look-up and choice are Fix the match's
+  where the work was. A work to be looked up again (its library changed
+  language) says what it waits for: "Waiting for a metadata provider (Settings →
+  Connections)" while none is set up, else "To be looked up again".
+  Its search, look-up and choice are Fix the match's
   routes. Seek previews' progress is one line under Libraries' tabs
   ("Seek previews: 941 of 7,162 made, about 47 nights to go." with See
   Tasks); how the work goes is Activity → Tasks', quiet hours are
