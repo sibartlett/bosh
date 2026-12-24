@@ -299,6 +299,21 @@ async function guide({ page, focus, key, pad }) {
   await covered.waitFor({ state: "attached" });
   assert.equal(await covered.locator("span").evaluate((el) => getComputedStyle(el).visibility), "hidden");
   assert.equal(await covered.evaluate((el) => getComputedStyle(el).visibility), "visible");
+  // The page's own styles leave a profile's initial, shown without a photo, in the middle of its circle.
+  const off = await page
+    .locator("header .avatar")
+    .first()
+    .evaluate((photo) => {
+      const avatar = photo.cloneNode();
+      avatar.textContent = "A";
+      photo.after(avatar);
+      const letter = document.createRange();
+      letter.selectNodeContents(avatar);
+      const [circle, text] = [avatar.getBoundingClientRect(), letter.getBoundingClientRect()];
+      avatar.remove();
+      return Math.abs(circle.top + circle.height / 2 - text.top - text.height / 2);
+    });
+  assert.ok(off < 1, "a profile's initial is " + off + "px from the middle of its circle");
   if (await page.locator("html.tv").count()) await focus("a[aria-current]");
   else await key("ArrowDown", "a");
   await key("ArrowDown", "input");

@@ -18,13 +18,13 @@ export function initial(name: string): string {
   return [...name.trim()][0]?.toUpperCase() ?? "?";
 }
 
-/** Decorative: whatever holds it names the profile. */
+/** Decorative: whatever holds it names the profile. Its class isn't `face`: that's a card of Cast & crew (work.css). */
 export function Face(props: { id: string; name: string; picture?: string | null; lock?: boolean; className?: string }) {
   return (
     <span
       aria-hidden="true"
       className={cx(
-        "face relative grid shrink-0 place-items-center rounded-full font-brand font-semibold text-ink italic",
+        "avatar relative grid shrink-0 place-items-center rounded-full font-brand font-semibold text-ink italic",
         !props.picture && toneOf(props.id),
         props.className,
       )}
