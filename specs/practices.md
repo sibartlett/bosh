@@ -264,8 +264,9 @@ Checked by hand, in two tiers:
     when a change touches focus or the keyboard.
 - **The Web workflow** runs client checks and tests in one job. Beside it, the build job builds the client and
   demo, tests the demo and navigation, then builds the site with the demo and checks the guides.
-- **Repository rules** run on every pull request, including description and label changes. For `visible`
-  pull requests they require a matching before and after pair on desktop, phone and TV (desktop and
+- **Repository rules** run on every pull request, including description and label changes, and check it as
+  it is by then. No run cancels another. For `visible`
+  pull requests that aren't drafts they require a matching before and after pair on desktop, phone and TV (desktop and
   phone when the change is to the public website and nothing the client shows). Reviewers check the
   content and coverage. They also run on `main`, where two pull requests that passed alone can break a
   link between them. The rules check migration numbers
@@ -338,7 +339,7 @@ Checked by hand, in two tiers:
   and Repository workflows, which a release needs, also run on pushes to
   `release/**`, for the same paths as on `main`. Repository runs the scripts'
   tests there, as Repository rules does elsewhere. A new push
-  to a pull request cancels its running checks; runs on pushes to `main`
+  to a pull request cancels its running checks, but for Repository rules; runs on pushes to `main`
   and release branches are never canceled. See [Merging](../AGENTS.md#merging) for when to update a branch.
   Pull requests
   from forks run with `pull_request` (never `pull_request_target`), a

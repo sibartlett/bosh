@@ -124,9 +124,27 @@ export function checkRules(pr) {
   return errors;
 }
 
+// The event has the pull request as it was. Its labels, description and state may have changed since,
+// and a run started again gets the same event. The commits stay the ones checked out.
+export function asItIsNow(pr, get = (path) => execFileSync("gh", ["api", path], { encoding: "utf8" }), wait = 2000) {
+  if (!pr) return;
+  for (let tries = 1; ; tries++) {
+    try {
+      const now = JSON.parse(get("repos/" + pr.base.repo.full_name + "/pulls/" + pr.number));
+      const { body, labels, draft, state } = now;
+      return { ...pr, body, labels, draft, state };
+    } catch (err) {
+      if (tries === 4) throw err;
+      Bun.sleepSync(wait * tries);
+    }
+  }
+}
+
 if (import.meta.main) {
   const event = process.env.GITHUB_EVENT_PATH;
-  const errors = checkRules(event ? JSON.parse(readFileSync(event, "utf8")).pull_request : undefined);
+  const pr = asItIsNow(event ? JSON.parse(readFileSync(event, "utf8")).pull_request : undefined);
+  // The branch of one merged or closed may be gone.
+  const errors = pr?.state === "closed" ? [] : checkRules(pr);
   for (const error of errors) console.error(error);
   if (errors.length) process.exitCode = 1;
   else console.log("Repository rules passed.");

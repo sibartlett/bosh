@@ -99,8 +99,9 @@ export function gallery(rows, urls = new Map()) {
   return parts.join("\n\n") + "\n\n";
 }
 
+// A draft can still be waiting for its screenshots. Publishing them marks it ready.
 export function screenshotError(pr, site) {
-  if (!pr?.labels?.some((label) => label.name === "visible")) return;
+  if (pr?.draft || !pr?.labels?.some((label) => label.name === "visible")) return;
   const body = sectionIn(pr.body ?? "")?.[0] ?? "";
   // gh can save a partial edit. Pending batches still contain local file names.
   if (/!\[(?:before|after) [^\]]+\]\((?:before|after)-/.test(body))
@@ -205,5 +206,6 @@ if (import.meta.main) {
   if (flags.length) {
     const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
     console.log("Verified " + publish(number, resolve(dir), rows, head) + " screenshots.");
+    run(["pr", "ready", number]);
   } else console.log(gallery(rows));
 }
