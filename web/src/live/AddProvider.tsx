@@ -52,6 +52,8 @@ export function AddProvider() {
   const [limit, setLimit] = useState(1);
   const [tuner, setTuner] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
+  // Added or tested while Bosh still looks for tuners: the address is asked for, and one found since needs none.
+  const [asked, setAsked] = useState(false);
   const [missing, setMissing] = useState<string[]>([]);
   const connections = useQuery(connectionsQuery);
   const found = useQuery({ ...discoverQuery, enabled: kind === "hdhomerun" });
@@ -65,6 +67,7 @@ export function AddProvider() {
   const chosenTuner =
     tuners.find((x) => x.device_id === tuner && !added.has(x.device_id)) ??
     (tuner === null ? (tuners.find((x) => !added.has(x.device_id)) ?? null) : null);
+  const picked = kind === "hdhomerun" && !manual ? chosenTuner : null;
   const set = (name: string, value: string) => {
     setFields({ ...fields, [name]: value });
     setMissing(missing.filter((m) => m !== name));
@@ -87,10 +90,11 @@ export function AddProvider() {
       case "m3u":
         return need([source]) ? { [source]: v(source) } : null;
       case "hdhomerun":
-        if (!manual && chosenTuner) return { address: chosenTuner.address, device_id: chosenTuner.device_id };
+        if (picked) return { address: picked.address, device_id: picked.device_id };
         if (need(["address"])) return { address: v("address") };
-        // The field in error is shown, to take focus, unless a tuner may still be found.
-        if (!found.isPending) setManual(true);
+        // The field in error is shown, to take focus.
+        if (found.isPending) setAsked(true);
+        else setManual(true);
         return null;
     }
   };
@@ -153,12 +157,13 @@ export function AddProvider() {
   const kindChange = (next: Kind) => {
     setFields({});
     setMissing([]);
+    setAsked(false);
     test.reset();
     add.reset();
     navigate(`/settings/live-tv/providers/new/${next}`, { replace: true });
   };
   const missingWords = (name: string) =>
-    missing.includes(name) ? t("add.needed") : fieldError(add.error ?? test.error, name);
+    missing.includes(name) && !picked ? t("add.needed") : fieldError(add.error ?? test.error, name);
   const big = large && !add.isPending;
   return (
     <div className="flex flex-col gap-section">
@@ -328,10 +333,11 @@ export function AddProvider() {
                           type="radio"
                           name="live-tuner"
                           disabled={already}
-                          checked={!already && !manual && chosenTuner?.device_id === x.device_id}
+                          checked={!already && picked?.device_id === x.device_id}
                           onChange={() => {
                             setTuner(x.device_id);
                             setManual(false);
+                            setAsked(false);
                             test.reset();
                           }}
                           className="mt-1 size-4 accent-primary"
@@ -355,8 +361,14 @@ export function AddProvider() {
               )}
             </div>
             <details
-              open={manual || (found.data !== undefined && tuners.length === 0)}
-              onToggle={(e) => setManual((e.currentTarget as HTMLDetailsElement).open)}
+              open={manual || asked || (found.data !== undefined && tuners.length === 0)}
+              onToggle={(e) => {
+                const { open } = e.currentTarget as HTMLDetailsElement;
+                // Opened by asking: a tuner found is still the one chosen, until an address is typed.
+                if (open && asked) return;
+                setAsked(false);
+                setManual(open);
+              }}
               className="flex flex-col gap-3"
             >
               <summary className="min-h-11 cursor-pointer content-center text-base font-semibold text-primary-strong">
@@ -365,7 +377,10 @@ export function AddProvider() {
               <Field
                 label={t("providers.form.hdhomerun.address")}
                 value={fields.address ?? ""}
-                onChange={(e) => set("address", e.target.value)}
+                onChange={(e) => {
+                  setManual(true);
+                  set("address", e.target.value);
+                }}
                 placeholder={t("add.tunerPlaceholder")}
                 hint={t("add.tunerHint")}
                 error={missingWords("address")}
