@@ -73,6 +73,7 @@ html:is(.tv, [data-pad-focus])
     .ring-inside,
     .lv-cell,
     .lv-chan-link,
+    .lv-pg-row,
     [data-tv="panel"] :is(a, button, [aria-current])
   ):focus {
   outline-offset: -4px;
