@@ -1286,9 +1286,7 @@ Home and each library's home are lists of rows the server composes
 Jellyfin-compatible API show the same. From Pley's rows, where most rows
 are collections.
 
-Home also has a carousel of the six latest playable movie and show arrivals
-across the profile's visible libraries. A show appears once, ordered by
-its newest eligible episode's arrival.
+Home also has a [carousel](#homes-carousel) of six recent arrivals.
 
 **Home's rows**, in this order, empty rows left out:
 
@@ -1304,6 +1302,28 @@ its newest eligible episode's arrival.
 
 **A library's home**: Continue Watching for that library, then the
 collections put on that library's home, in their order.
+
+### Home's carousel
+
+Up to six movies and shows that lately arrived, are here and play
+(decided by the owner, 2026-12-11; built in HC1):
+
+- **Libraries take turns**, in the profile's order of them, leaving out
+  those it hides from Home: each one's newest arrival, then each one's
+  next, until there are six. So a TV library whose episodes come every
+  week doesn't crowd out the films. A library with none left gives its
+  turns to the others.
+- **An arrival** is a movie, or a show by its newest episode in that
+  library that has aired, plays and is one the profile may see. A new
+  episode of a show already here counts. Each title is shown once,
+  however many libraries it's in.
+- **Left out**: movies the profile has watched, shows whose
+  [watch state](#a-shows-watch-state) is Watched, and what's on
+  Continue Watching's row or was taken off it (until it's played again).
+  So a show the profile keeps up with leaves the carousel: its new
+  episode is on Continue Watching. A title left out, or hidden by the
+  profile's limits, takes no turn.
+- With nothing left there's no carousel.
 
 ### Because you watched and Coming soon
 

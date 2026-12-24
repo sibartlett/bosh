@@ -4,6 +4,7 @@
 mod box_sets;
 mod collections;
 mod covers;
+mod home_arrivals;
 mod home_rows;
 mod libraries;
 mod not_here;

@@ -173,6 +173,61 @@ fn titles(row: &Value) -> Vec<&str> {
     row["items"].as_array().unwrap().iter().map(|w| w["title"].as_str().unwrap()).collect()
 }
 
+fn carousel(home: &Value) -> Vec<&str> {
+    home["featured"].as_array().map_or(Vec::new(), |f| f.iter().map(|f| f["work"]["title"].as_str().unwrap()).collect())
+}
+
+/// The carousel (catalog.md#homes-carousel): the profile's libraries take
+/// turns in its own order, without what it watched or took off Continue
+/// Watching.
+#[tokio::test]
+async fn homes_carousel_takes_turns_between_libraries_and_leaves_out_whats_watched() {
+    let s = server().await;
+    let new = NewLibrary {
+        name: "Classics".into(),
+        kind: "movies".into(),
+        language: "en".into(),
+        country: "US".into(),
+        locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/Classics".into() }],
+    };
+    let classics = s.catalog.add_library(new).await.unwrap();
+    let mut films = Vec::new();
+    for (n, title) in [(1, "Casablanca"), (2, "Laura"), (3, "Gilda")] {
+        let path = format!("{title}.mkv");
+        let file = FileFacts { path, size: 9, modified: None, version: None, fingerprint: Some(vec![9, n]) };
+        let title = title.to_owned();
+        let guess = Guess { kind: "movie", title, year: None, ids: Vec::new(), edition: None, episode: None };
+        let part = vec![NewPart { file, position: 0 }];
+        let film = s.catalog.add_copy(classics.locations[0].id, part, &guess).await.unwrap();
+        s.exec(
+            "UPDATE library_works SET added = (SELECT max(added) + 1 FROM library_works) WHERE work_id = ?1",
+            &[film],
+        )
+        .await;
+        films.push(film);
+    }
+    s.exec("UPDATE library_works SET added = 0 WHERE work_id = ?1", &[s.ronin]).await;
+    let classics = classics.library.id;
+    // Alex has watched nothing; Sam is part way through Heat.
+    let alex = s.json(ALEX, "/api/v1/home").await;
+    assert_eq!(carousel(&alex), ["Heat", "Gilda", "Ronin", "Laura", "Casablanca"], "{alex}");
+    let shown = async || {
+        let home = s.json(SAM, "/api/v1/home").await;
+        carousel(&home).into_iter().map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(shown().await, ["Ronin", "Gilda", "Laura", "Casablanca"]);
+    // Taken off Continue Watching, Heat isn't put above it instead.
+    s.catalog.hide_from_continue(SAM.profile, s.heat, true).await.unwrap();
+    assert_eq!(shown().await, ["Ronin", "Gilda", "Laura", "Casablanca"]);
+    s.catalog.mark_watched(SAM.profile, films[2], catalog::Mark::Watched).await.unwrap();
+    assert_eq!(shown().await, ["Ronin", "Laura", "Casablanca"]);
+    // Its own order of the libraries, and none of one it hides.
+    s.catalog.set_profile_libraries(SAM.profile, Some(&[classics, s.library]), &[]).await.unwrap();
+    assert_eq!(shown().await, ["Laura", "Ronin", "Casablanca"]);
+    s.catalog.set_profile_libraries(SAM.profile, Some(&[classics, s.library]), &[classics]).await.unwrap();
+    assert_eq!(shown().await, ["Ronin"]);
+}
+
 #[tokio::test]
 async fn home_continues_what_the_profile_was_watching_then_what_arrived() {
     let s = server().await;
@@ -182,7 +237,8 @@ async fn home_continues_what_the_profile_was_watching_then_what_arrived() {
     assert_eq!(s.hinted(ALEX).await["resume_layout"], false);
     let home = s.json(SAM, "/api/v1/home").await;
     let featured = home["featured"].as_array().unwrap();
-    assert_eq!(featured.len(), 2, "{home}");
+    // The carousel leaves Heat to Continue Watching.
+    assert_eq!(carousel(&home), ["Ronin"], "{home}");
     assert!(featured.iter().all(|item| item["library"] == s.library.to_string() && item["work"]["available"] == true));
     let rows = home["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 2, "{home}");

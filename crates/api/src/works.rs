@@ -33,7 +33,7 @@ use crate::play::SubtitleTrackInfo;
 use crate::search::EpisodeShow;
 
 /// How many arrivals Home's carousel shows.
-const FEATURED_AT_MOST: u32 = 6;
+const FEATURED_AT_MOST: usize = 6;
 /// How many works Continue Watching holds.
 pub(crate) const CONTINUE_AT_MOST: u32 = 20;
 /// How many works Home's My List holds: its newest (catalog.md#home-and-rows).
@@ -45,7 +45,8 @@ const ROW_AT_MOST: u32 = 30;
 #[derive(Serialize, ToSchema)]
 pub(crate) struct Home {
     rows: Vec<HomeRow>,
-    /// The latest playable arrivals across the profile's visible libraries.
+    /// The latest arrivals that play and that the profile hasn't watched or
+    /// got on Continue Watching, at most six, its libraries taking turns.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     featured: Vec<HomeFeature>,
     /// The line above the rows while a move from Plex runs
@@ -187,26 +188,41 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
         }),
         None => None,
     };
+    // What Continue Watching holds, read once: its row shows it, and the
+    // carousel leaves it out.
+    let continuing = Continued::default();
     // The carousel's arrivals, read once beside the rows: the carousel
     // shows them, and Because you watched leaves them out.
     let arrivals = async {
-        state.catalog.home_arrivals(&access.here, FEATURED_AT_MOST).await.unwrap_or_else(|err| {
+        let of: Vec<Uuid> = shown.iter().map(|library| library.id).collect();
+        let read = async {
+            let continuing = continuing.read(&state, viewer.profile, &access).await?;
+            state.catalog.home_arrivals(&access.all, viewer.profile, &of, continuing, FEATURED_AT_MOST).await
+        };
+        read.await.unwrap_or_else(|err| {
             tracing::warn!("Home can't read the latest arrivals: {err}");
             Vec::new()
         })
     }
     .shared();
-    let (rows, featured) =
-        tokio::join!(rows(&state, language, viewer.profile, &access, shown, beyond, arrivals.clone()), async {
-            home_features(&state, viewer.profile, &access, arrivals.clone().await).await
-        });
+    let (row, rows, featured) = tokio::join!(
+        async {
+            let continuing = continuing.read(&state, viewer.profile, &access).await?;
+            continue_watching(&state, language, viewer.profile, &access, continuing).await
+        },
+        rows(&state, language, viewer.profile, &access, &shown, beyond, arrivals.clone()),
+        async { home_features(&state, viewer.profile, &access, arrivals.clone().await).await }
+    );
     let featured = featured.unwrap_or_else(|err| {
         tracing::warn!("Home can't feature the latest arrivals: {err}");
         Vec::new()
     });
-    match rows {
-        Ok(rows) => Json(Home { rows, featured, moving_in }).into_response(),
-        Err(err) => internal(&err),
+    match (row, rows) {
+        (Ok(row), Ok(rows)) => {
+            let rows = row.into_iter().chain(rows).collect();
+            Json(Home { rows, featured, moving_in }).into_response()
+        }
+        (Err(err), _) | (_, Err(err)) => internal(&err),
     }
 }
 
@@ -221,6 +237,23 @@ struct RowAccess {
     /// elsewhere, of what's been watched and whether it plays
     /// (catalog.md#availability-and-wants).
     all: Access,
+}
+
+/// What Continue Watching holds, for one request: read by whichever asks
+/// first.
+#[derive(Default)]
+struct Continued(tokio::sync::OnceCell<Vec<catalog::Continuing>>);
+
+impl Continued {
+    async fn read(
+        &self,
+        state: &AppState,
+        profile: Uuid,
+        access: &RowAccess,
+    ) -> Result<&[catalog::Continuing], CatalogError> {
+        let read = || state.catalog.continue_watching(&access.here, profile, CONTINUE_AT_MOST);
+        Ok(self.0.get_or_try_init(read).await?)
+    }
 }
 
 /// `access` without the libraries the profile hides from its Home: their
@@ -260,38 +293,39 @@ async fn home_features(
         .collect())
 }
 
+/// Home's rows after Continue Watching, in order.
 async fn rows(
     state: &AppState,
     language: Lang,
     profile: Uuid,
     access: &RowAccess,
-    libraries: Vec<catalog::Library>,
+    libraries: &[catalog::Library],
     beyond: bool,
     carousel: impl Future<Output = Vec<catalog::HomeArrival>>,
 ) -> Result<Vec<HomeRow>, CatalogError> {
     // Each row reads on its own, so they're read together, then put in
     // Home's order.
-    let (continuing, because, coming, listed, pinned) = tokio::try_join!(
-        continue_watching(state, language, profile, access),
+    let (because, coming, listed, pinned) = tokio::try_join!(
         async {
             let carousel: HashSet<Uuid> = carousel.await.into_iter().map(|a| a.work).collect();
             because_you_watched(state, language, profile, access, &carousel).await
         },
         coming_soon(state, language, profile, access),
         my_list(state, language, profile, access, beyond),
-        pinned_rows(state, language, profile, access, &libraries),
+        pinned_rows(state, language, profile, access, libraries),
     )?;
-    Ok([continuing, because, coming, listed].into_iter().flatten().chain(pinned).collect())
+    Ok([because, coming, listed].into_iter().flatten().chain(pinned).collect())
 }
 
-/// Continue Watching, none when nothing's part way through.
+/// Continue Watching's row of `continuing`, none when nothing's part way
+/// through.
 async fn continue_watching(
     state: &AppState,
     language: Lang,
     profile: Uuid,
     access: &RowAccess,
+    continuing: &[catalog::Continuing],
 ) -> Result<Option<HomeRow>, CatalogError> {
-    let continuing = state.catalog.continue_watching(&access.here, profile, CONTINUE_AT_MOST).await?;
     let ids: Vec<Uuid> = continuing.iter().map(|c| c.work).collect();
     let mut found = state.catalog.work_summaries(&access.all, &ids).await?;
     let works = ids.iter().filter_map(|id| found.remove(id)).collect();
@@ -580,7 +614,8 @@ async fn library_rows(
         if !matches!(library.kind.as_str(), "movies" | "shows" | "videos") {
             return Ok(None);
         }
-        let row = continue_watching(state, language, profile, access).await?;
+        let continuing = state.catalog.continue_watching(&access.here, profile, CONTINUE_AT_MOST).await?;
+        let row = continue_watching(state, language, profile, access, &continuing).await?;
         Ok(row.map(|row| HomeRow { library: Some(library.id), ..row }))
     };
     let (continuing, pinned) =
