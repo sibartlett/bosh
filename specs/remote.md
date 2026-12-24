@@ -278,8 +278,10 @@ says.
   who comes through it would then count as at home (`home_if_removed`).
   That's so for a proxy that sends no forwarded header at all, whose own
   address counts as home: off the list, its clients look like a device at
-  that address. One that sends any forwarded header, with an address in it
-  or not, is noticed instead, and its clients count as away.
+  that address (but not for the owner's password, whose home is
+  [stricter](accounts.md#password-sign-in)). One that sends any forwarded
+  header, with an address in it or not, is noticed instead, and its clients
+  count as away.
   - An entry sends none when requests came without one, and none has come
     with one since, nor in the last day: a browser on the proxy's own
     computer sends none either. Checks of the server's health don't count,

@@ -927,6 +927,8 @@ impl Api {
         let router = router.layer(recognize);
         // And who reaches Bosh's address the long way (remote.md#from-home).
         let router = router.layer(axum::middleware::from_fn_with_state(self.state.clone(), address::note_arrivals));
+        // And where pages on HTTPS come from, for the owner's password at home.
+        let router = router.layer(axum::middleware::from_fn_with_state(self.state.clone(), two_step::note_https));
         // Outside that: who each request is from, as every route reads it.
         let proxies = self.state.proxies.get().cloned().unwrap_or_default();
         proxies::layer(router, proxies)

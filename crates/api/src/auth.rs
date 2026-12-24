@@ -397,6 +397,14 @@ pub(crate) fn page_is_https(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v.starts_with("https://"))
 }
 
+/// Whether the request itself was asked for on HTTPS: by a page on HTTPS that
+/// the browser says is at the same address. Browsers say so only over HTTPS,
+/// and no page can. A page on HTTPS elsewhere may send a device here over
+/// HTTP, at a name of its own too, so the names alone don't tell.
+pub(crate) fn asked_over_https(headers: &HeaderMap) -> bool {
+    page_is_https(headers) && headers.get("sec-fetch-site").is_some_and(|site| site == "same-origin")
+}
+
 /// The session's cookies, for a page on HTTPS when `https`: for an answer
 /// whose request says nothing of the page (a provider sending the browser
 /// back).
@@ -1312,6 +1320,25 @@ mod tests {
                 async move { tokio::spawn(still_as_asked(found(kid, StatusCode::FORBIDDEN))).await.unwrap() },
             );
         assert_eq!(apart.await.status(), StatusCode::CONFLICT);
+    }
+
+    #[test]
+    fn a_request_was_asked_over_https_when_the_browser_says_its_page_is_there() {
+        let says = |pairs: &[(&'static str, &'static str)]| {
+            let mut headers = HeaderMap::new();
+            for (name, value) in pairs {
+                headers.insert(*name, HeaderValue::from_static(value));
+            }
+            asked_over_https(&headers)
+        };
+        let same = ("sec-fetch-site", "same-origin");
+        assert!(says(&[("origin", "https://bosh.example"), same]));
+        assert!(says(&[("host", "192.168.1.10"), ("referer", "https://bosh.example/"), same]), "whatever the host");
+        assert!(!says(&[("origin", "http://localhost:2674"), same]), "this computer's needs no HTTPS");
+        assert!(!says(&[same]), "no page to go by");
+        assert!(!says(&[("origin", "https://auth.example"), ("sec-fetch-site", "cross-site")]));
+        // A page on HTTPS that gave its own name Bosh's address.
+        assert!(!says(&[("host", "other.example:2674"), ("referer", "https://other.example:2674/")]));
     }
 
     #[test]

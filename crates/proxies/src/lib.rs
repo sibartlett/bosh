@@ -20,6 +20,7 @@
 //! address, shared by all such clients for the sign-in limits.
 
 pub mod check;
+mod https;
 mod store;
 
 use std::collections::HashMap;
@@ -62,6 +63,9 @@ const BARE_KEPT: usize = 8;
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
 const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
+/// Headers besides the chain in which a proxy names its client, which one
+/// after it may pass on as they are.
+const NAMES_A_CLIENT: [&str; 2] = ["x-real-ip", "cf-connecting-ip"];
 
 /// An address, or a network of them (`10.0.0.0/8`, `fd00::/8`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -201,6 +205,12 @@ impl Trusted {
         self.0.iter().any(|network| network.contains(ip))
     }
 
+    /// Whether `ip` itself is named, not just a network holding it, where a
+    /// configured list may have devices too.
+    fn names(&self, ip: IpAddr) -> bool {
+        self.0.contains(&Network::one(ip))
+    }
+
     /// Whether `ip` is a named proxy's without `network` on the list.
     fn contains_without(&self, network: &Network, ip: IpAddr) -> bool {
         self.0.iter().any(|other| other != network && other.contains(ip))
@@ -303,6 +313,8 @@ struct Inner {
     /// The nearby peer noticed sending forwarded headers while it wasn't
     /// named.
     noticed: Mutex<Option<Noticed>>,
+    /// Where pages on HTTPS came from with no forwarded header.
+    https: https::HttpsPeers,
     /// Whether the log told of one this run.
     told: AtomicBool,
     /// Held while the list changes: one change at a time.
@@ -388,6 +400,7 @@ impl Default for Inner {
             set_by: None,
             listed: RwLock::default(),
             noticed: Mutex::default(),
+            https: https::HttpsPeers::default(),
             told: AtomicBool::new(false),
             changing: tokio::sync::Mutex::default(),
         }
@@ -462,6 +475,23 @@ impl Proxies {
         if noticed.is_none_or(|n| n.peer == peer || !self.still_noticed(&n)) {
             *noticed = Some(Noticed { peer, last: self.0.context.now_ms() });
         }
+    }
+
+    /// Notes that a page on HTTPS came from `peer` with no forwarded header.
+    pub fn note_https(&self, peer: IpAddr) {
+        self.0.https.note(peer.to_canonical(), self.0.context.now_ms());
+    }
+
+    /// Whether one did in the last month from `client`'s address, so a proxy
+    /// is there, named or not, and requests from it may be anyone's. Or in
+    /// the last day from the named proxy it came through: one that adds no
+    /// header may pass on what the client wrote in it. Only a day, so that
+    /// one set to add it is soon believed.
+    pub fn hides_client(&self, client: &Client) -> bool {
+        let within = |ip: Option<IpAddr>, time| {
+            ip.is_some_and(|ip| self.0.https.within(ip.to_canonical(), time, self.0.context.now_ms()))
+        };
+        within(client.address, https::KEPT_FOR) || within(client.via, NOTICED_FOR)
     }
 
     /// Adds what `typed` names (addresses and networks separated by commas
@@ -625,6 +655,10 @@ pub struct Client {
     /// also recognize a direct Tailscale path at home. Otherwise use
     /// the address. This never establishes identity or proxy trust.
     pub path_home: Option<bool>,
+    /// Whether what a named proxy forwarded names another client than
+    /// `address`: something there passed the request on, or the client says
+    /// so itself. Also when `address` itself is named as a proxy.
+    pub passed_on: bool,
 }
 
 impl Client {
@@ -662,6 +696,7 @@ impl Client {
             None => true,
         });
         let address = chosen.and_then(|(_, hop)| hop.client).unwrap_or(UNKNOWN_CLIENT);
+        let before = chosen.map_or(&[][..], |(at, _)| &hops[..at]);
         // What it asked for, from the same family of headers as its address.
         let (proto, host) = match chosen {
             _ if x_forwarded => (first(headers, &X_FORWARDED_PROTO), first(headers, &X_FORWARDED_HOST)),
@@ -676,6 +711,7 @@ impl Client {
             https,
             host,
             path_home: None,
+            passed_on: trusted.names(address) || names_another(headers, before, address, trusted),
             address_outside: address != UNKNOWN_CLIENT && !nearby(address),
         }
     }
@@ -786,6 +822,21 @@ fn forwarded_hops(headers: &HeaderMap) -> Vec<Hop<'_>> {
             hop
         })
         .collect()
+}
+
+/// Whether `headers` name another client than `address`: one `before` it in
+/// their chain, or one in another header that isn't a named proxy, as the
+/// one after that may name it there. One that can't be read is another: a
+/// client's odd bytes mustn't hide what a proxy added.
+fn names_another(headers: &HeaderMap, before: &[Hop<'_>], address: IpAddr, trusted: &Trusted) -> bool {
+    let another = |ip: Option<IpAddr>| ip != Some(address);
+    let mut beside = NAMES_A_CLIENT
+        .into_iter()
+        .flat_map(|name| headers.get_all(name))
+        .map(|value| value.to_str().ok().and_then(node_address))
+        .chain(forwarded_hops(headers).into_iter().map(|hop| hop.client));
+    before.iter().any(|hop| another(hop.client))
+        || beside.any(|ip| another(ip) && !ip.is_some_and(|ip| trusted.contains(ip)))
 }
 
 /// The first of a list header's values, if it's text.
@@ -1084,6 +1135,7 @@ mod tests {
                 https: false,
                 host: None,
                 path_home: None,
+                passed_on: true,
                 address_outside: true
             }
         );
@@ -1096,6 +1148,43 @@ mod tests {
         let mut forwarded = HeaderMap::new();
         forwarded.insert(header::FORWARDED, HeaderValue::from_bytes(b"for=\xff").unwrap());
         assert_eq!(Client::of(Some(ip("127.0.0.1")), &forwarded, &trusted("127.0.0.1")).address, Some(UNKNOWN_CLIENT));
+    }
+
+    #[test]
+    fn a_trusted_proxy_may_name_another_than_the_client() {
+        let passed_on = |list: &str, chain: &str, beside: Option<(&str, &str)>| {
+            let mut pairs = vec![("x-forwarded-for", chain)];
+            pairs.extend(beside);
+            client("192.168.1.2", list, &pairs).passed_on
+        };
+        let list = "192.168.1.2, 192.168.1.3";
+        // Past trusted proxies, and one that adds the client again.
+        for chain in ["192.168.1.5", "192.168.1.5, 192.168.1.3", "192.168.1.5, 192.168.1.5"] {
+            assert!(!passed_on(list, chain, None), "{chain}");
+        }
+        // Another before it, a trusted proxy too: that sent it nothing of
+        // its client. Or only a trusted proxy.
+        for chain in ["203.0.113.9, 192.168.1.5", "unknown, 192.168.1.5", "192.168.1.3, 192.168.1.5", "192.168.1.3"] {
+            assert!(passed_on(list, chain, None), "{chain}");
+        }
+        // A trusted network may hold devices, whatever it should.
+        for chain in ["192.168.1.5", "192.168.1.5, 192.168.1.3"] {
+            assert!(!passed_on("192.168.1.0/24", chain, None), "{chain}");
+        }
+        for (name, value, another) in [
+            ("x-real-ip", "192.168.1.5", false),
+            ("x-real-ip", "192.168.1.3", false),
+            ("x-real-ip", "203.0.113.9", true),
+            ("x-real-ip", "203.0.113.9, 192.168.1.5", true),
+            ("cf-connecting-ip", "2001:db8::9", true),
+            ("forwarded", "for=192.168.1.5;proto=https", false),
+            ("forwarded", "for=203.0.113.9, for=192.168.1.5", true),
+            ("forwarded", "for=unknown", true),
+            // A client's unclosed quote mustn't hide what's after it.
+            ("forwarded", "for=192.168.1.5;host=\", for=203.0.113.9", true),
+        ] {
+            assert_eq!(passed_on(list, "192.168.1.5", Some((name, value))), another, "{name}: {value}");
+        }
     }
 
     #[test]
@@ -1119,6 +1208,7 @@ mod tests {
                 https: false,
                 host: Some("media.example.org".into()),
                 path_home: None,
+                passed_on: false,
                 address_outside: true,
             }
         );
@@ -1177,6 +1267,23 @@ mod tests {
         let db = db::migrated(&dir.path().join("bosh.db")).await;
         let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(1)));
         (dir, Proxies::kept(context, db).await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_proxy_that_adds_nothing_hides_its_clients_for_a_day_once_it_does() {
+        let clock = Arc::new(ManualClock::at_unix_secs(1_000));
+        let (_dir, proxies) = kept_at(&clock).await;
+        let of = |peer: &str, list: &str, pairs: &[(&str, &str)]| client(peer, list, pairs);
+        let there = of("192.168.1.2", "", &[]);
+        let through = of("192.168.1.2", "192.168.1.2", &[("x-forwarded-for", "192.168.1.5")]);
+        assert!(!proxies.hides_client(&there) && !proxies.hides_client(&through), "nothing came from it yet");
+        proxies.note_https(ip("::ffff:192.168.1.2"));
+        assert!(proxies.hides_client(&there) && proxies.hides_client(&through));
+        assert!(!proxies.hides_client(&of("192.168.1.5", "", &[])), "another device");
+        clock.advance(NOTICED_FOR);
+        assert!(proxies.hides_client(&there) && !proxies.hides_client(&through));
+        clock.advance(https::KEPT_FOR);
+        assert!(!proxies.hides_client(&there));
     }
 
     #[tokio::test]

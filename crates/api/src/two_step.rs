@@ -12,8 +12,9 @@ use accounts::two_step::{
 use std::net::IpAddr;
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -30,36 +31,52 @@ pub(crate) const TICKET_COOKIE: CookieName = CookieName { plain: "bosh_two_step"
 /// Whether a request is from the home network, for password sign-in's
 /// exception for the owner: stricter than playing's home, as a proxy or
 /// tunnel that brings everyone from one address must not make them home.
-/// Not home: an address that isn't known; this computer's own (loopback
-/// among them); one on its bridges for containers and virtual machines, or
-/// in its container's own bridge (the gateway and other containers); and a
-/// request through a proxy nobody named. Home: the
-/// server's own networks, a link-local address, and in a container's
-/// bridge, which can't see the home's networks, any other private address.
+/// Not home: an address that isn't known, or isn't on the home network
+/// ([`on_home_network`]); a request through a proxy nobody named, seen by
+/// its forwarded headers, or by the pages on HTTPS that come from its
+/// address ([`note_https`]); and one through a named proxy that says
+/// nothing of its client, or names another too.
 pub(crate) fn at_home(state: &AppState, client: &proxies::Client) -> bool {
-    if client.forwarded_unnamed() {
+    !client.forwarded_unnamed()
+        && !client.passed_on
+        && !state.proxies.get().is_some_and(|proxies| proxies.hides_client(client))
+        && client.address.is_some_and(|ip| on_home_network(state, ip))
+}
+
+/// Notes a page on HTTPS that came with no forwarded header through a named
+/// proxy, or from an address on the home network. No others: a proxy that
+/// counts here is one or the other, and only so many are kept.
+pub(crate) async fn note_https(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    if crate::auth::asked_over_https(headers)
+        && !proxies::forwards(headers)
+        && let Some(proxies) = state.proxies.get()
+        && let client = proxies::Client::of_request(request.extensions())
+        && let Some(peer) = client.peer()
+        && (client.via.is_some() || on_home_network(&state, peer))
+    {
+        proxies.note_https(peer);
+    }
+    next.run(request).await
+}
+
+/// Whether `ip` is a device's on the home network: on the server's own
+/// networks, a link-local address, or in a container's bridge, which can't
+/// see the home's networks, any other private address. Not this computer's
+/// own (loopback among them), nor one on its bridges for containers and
+/// virtual machines, or in its container's own bridge (the gateway and
+/// other containers).
+fn on_home_network(state: &AppState, ip: IpAddr) -> bool {
+    let home = crate::places::home(state);
+    let ip = ip.to_canonical();
+    let on_subnet = home.subnets.iter().any(|s| s.contains(ip));
+    if ip.is_loopback() || home.is_own(ip) || home.bridges.iter().any(|b| b.contains(ip)) {
         return false;
     }
-    let home = crate::places::home(state);
-    client.address.is_some_and(|ip| {
-        let ip = ip.to_canonical();
-        let on_subnet = home.subnets.iter().any(|s| s.contains(ip));
-        if ip.is_loopback() || home.is_own(ip) || home.bridges.iter().any(|b| b.contains(ip)) {
-            return false;
-        }
-        let link_local = match ip {
-            IpAddr::V4(ip) => ip.is_link_local(),
-            IpAddr::V6(ip) => ip.is_unicast_link_local(),
-        };
-        if link_local {
-            return true;
-        }
-        if home.bridged {
-            !on_subnet && places::network::network(ip, &home) == places::Network::Home
-        } else {
-            on_subnet
-        }
-    })
+    if addresses::link_local(ip) {
+        return true;
+    }
+    if home.bridged { !on_subnet && places::network::network(ip, &home) == places::Network::Home } else { on_subnet }
 }
 
 /// The second step given: a passkey (answering the challenge given to

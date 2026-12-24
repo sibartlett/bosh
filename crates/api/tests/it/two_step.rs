@@ -254,41 +254,125 @@ async fn requiring_two_step_signs_people_out_and_they_set_it_up_before_anything_
 
 #[tokio::test]
 async fn with_password_sign_in_off_only_the_owners_password_signs_in_and_only_at_home() {
-    let s = with_home(setup().await).await;
-    let (owner, _) = s.owner_with_provider().await;
-    let off = json!({ "password_sign_in": false });
-    let changed = send(&s.api, Method::PATCH, "/api/v1/sign-in/settings", &[&owner], Some(off)).await;
-    assert_eq!(changed.status(), StatusCode::OK);
-    assert_eq!(json(changed).await["password_sign_in"], false);
-
+    let (s, _) = passwords_off().await;
     let options = |peer: &'static str| {
         let s = &s;
         async move { json(send_from(s, Method::GET, "/api/v1/auth/sign-in-options", &[], None, peer).await).await }
     };
     let away = options("203.0.113.9").await;
     assert_eq!((away["password"].as_bool(), away["owner_password"].as_bool()), (Some(false), Some(false)));
-    let home = options("192.168.1.5").await;
-    assert_eq!((home["owner_password"].as_bool(), home["home"].as_bool()), (Some(true), Some(true)));
+    assert_eq!(owner_home(&s, "192.168.1.5", LOCAL).await, HOME);
 
     let body = json!({ "name": "Sam", "password": PASSWORD });
     let away = send_from(&s, Method::POST, "/api/v1/auth/sign-in", &[], Some(body.clone()), "203.0.113.9").await;
     assert_eq!(away.status(), StatusCode::FORBIDDEN);
     assert_eq!(json(away).await["details"]["reason"], "password_sign_in_off");
-    let unknown = send(&s.api, Method::POST, "/api/v1/auth/sign-in", &[], Some(body.clone())).await;
+    let unknown = send(&s.api, Method::POST, "/api/v1/auth/sign-in", &[], Some(body)).await;
     assert_eq!(unknown.status(), StatusCode::FORBIDDEN, "an address that isn't known isn't home");
     // Through a proxy nobody named, on the home network: everyone looks
     // home.
-    let mut proxied = web_request(Method::POST, "/api/v1/auth/sign-in", &[], Some(body.clone()));
-    proxied.headers_mut().insert("x-real-ip", "203.0.113.9".parse().unwrap());
-    let peer: std::net::SocketAddr = "192.168.1.5:50000".parse().unwrap();
-    proxied.extensions_mut().insert(axum::extract::ConnectInfo(peer));
-    let proxied = s.api.router().oneshot(proxied).await.unwrap();
-    assert_eq!(proxied.status(), StatusCode::FORBIDDEN, "a proxy nobody named isn't home");
+    assert_eq!(owner_home(&s, "192.168.1.5", &[("x-real-ip", "203.0.113.9")]).await, NOT_HOME);
     // Nor this computer: a proxy or tunnel on it brings everyone from it.
     for own in ["127.0.0.1", "192.168.1.10"] {
-        let from = send_from(&s, Method::POST, "/api/v1/auth/sign-in", &[], Some(body.clone()), own).await;
-        assert_eq!(from.status(), StatusCode::FORBIDDEN, "{own}");
+        assert_eq!(owner_home(&s, own, LOCAL).await, NOT_HOME, "{own}");
     }
-    let home = send_from(&s, Method::POST, "/api/v1/auth/sign-in", &[], Some(body), "192.168.1.5").await;
-    assert_eq!(home.status(), StatusCode::OK);
+}
+
+/// Password sign-in is off, and `peer` asks with `headers`: whether the
+/// sign-in page offers the owner's password there, and whether it signs in.
+async fn owner_home(s: &Setup, peer: &str, headers: &[(&'static str, &str)]) -> (bool, StatusCode) {
+    let ask = async |method, uri, body: Option<Value>| {
+        let mut request = web_request(method, uri, &[], body);
+        request.headers_mut().remove(header::ORIGIN);
+        for (name, value) in headers {
+            request.headers_mut().insert(*name, value.parse().unwrap());
+        }
+        let peer: std::net::SocketAddr = (peer.parse::<std::net::IpAddr>().unwrap(), 50000).into();
+        request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
+        s.api.router().oneshot(request).await.unwrap()
+    };
+    let options = json(ask(Method::GET, "/api/v1/auth/sign-in-options", None).await).await;
+    let body = json!({ "name": "Sam", "password": PASSWORD });
+    let signed_in = ask(Method::POST, "/api/v1/auth/sign-in", Some(body)).await;
+    assert_eq!(options["home"], options["owner_password"], "the page is told the same of both");
+    (options["owner_password"].as_bool().unwrap(), signed_in.status())
+}
+
+/// Bosh at its own address on the home network, as a browser there asks.
+const LOCAL: &[(&str, &str)] = &[("host", "192.168.1.10:2674"), ("origin", "http://192.168.1.10:2674")];
+const HOME: (bool, StatusCode) = (true, StatusCode::OK);
+const NOT_HOME: (bool, StatusCode) = (false, StatusCode::FORBIDDEN);
+
+/// A server with its home network, password sign-in off, and the proxies
+/// it trusts.
+async fn passwords_off() -> (Setup, proxies::Proxies) {
+    let mut s = with_home(setup().await).await;
+    let db = db::Db::open(&s.dir.path().join("bosh.db")).await.unwrap();
+    let proxies = proxies::Proxies::kept(context::Context::system(), db).await.unwrap();
+    s.api = s.api.with(|api| api.with_proxies(proxies.clone()));
+    let (owner, _) = s.owner_with_provider().await;
+    let off = json!({ "password_sign_in": false });
+    let changed = send(&s.api, Method::PATCH, "/api/v1/sign-in/settings", &[&owner], Some(off)).await;
+    assert_eq!(changed.status(), StatusCode::OK);
+    assert_eq!(json(changed).await["password_sign_in"], false);
+    (s, proxies)
+}
+
+#[tokio::test]
+async fn the_owners_password_isnt_offered_where_https_pages_come_from() {
+    let (s, _) = passwords_off().await;
+    // An HTTPS page, as browsers say it: Bosh itself speaks HTTP.
+    let same = ("sec-fetch-site", "same-origin");
+    let pages = [
+        ("192.168.1.2", [("host", "bosh.example"), ("origin", "https://bosh.example"), same]),
+        ("fe80::5", [("host", "192.168.1.10"), ("referer", "https://bosh.example/sign-in"), same]),
+    ];
+    for (peer, page) in pages {
+        assert_eq!(owner_home(&s, peer, LOCAL).await, HOME, "{peer}: nothing came from it yet");
+        assert_eq!(owner_home(&s, peer, &page).await, NOT_HOME, "{peer}");
+        assert_eq!(owner_home(&s, peer, LOCAL).await, NOT_HOME, "{peer}: whatever is asked from it next");
+    }
+    // Every other device at home still can, one that a page elsewhere sent
+    // here too.
+    let elsewhere = [("host", "192.168.1.10:2674"), ("origin", "https://auth.example")];
+    assert_eq!(owner_home(&s, "192.168.1.5", &elsewhere).await, HOME);
+}
+
+#[tokio::test]
+async fn through_a_trusted_proxy_the_owners_password_goes_by_the_whole_chain() {
+    let (s, proxies) = passwords_off().await;
+    proxies.add("192.168.1.2, 192.168.1.3", &[], None, 0).await.unwrap();
+    // What names another client is `proxies`' to tell.
+    for (chain, home) in [
+        ("192.168.1.5", HOME),
+        ("192.168.1.5, 192.168.1.3", HOME),
+        ("203.0.113.9, 192.168.1.5", NOT_HOME),
+        ("203.0.113.9", NOT_HOME),
+    ] {
+        let page = [
+            ("host", "bosh.example"),
+            ("origin", "https://bosh.example"),
+            ("sec-fetch-site", "same-origin"),
+            ("x-forwarded-for", chain),
+        ];
+        assert_eq!(owner_home(&s, "192.168.1.2", &page).await, home, "{chain}");
+    }
+    assert_eq!(owner_home(&s, "192.168.1.5", LOCAL).await, HOME, "that device straight");
+}
+
+#[tokio::test]
+async fn a_trusted_proxy_that_sent_nothing_isnt_home_for_the_owners_password_once_removed() {
+    let (s, proxies) = passwords_off().await;
+    proxies.add("192.168.1.2", &[], None, 0).await.unwrap();
+    let page = [("host", "bosh.example"), ("origin", "https://bosh.example"), ("sec-fetch-site", "same-origin")];
+    assert_eq!(owner_home(&s, "192.168.1.2", &page).await, NOT_HOME, "it gives no address");
+    // So a header there is the client's own, on this computer too.
+    let own_header = [("host", "bosh.example"), ("x-forwarded-for", "192.168.1.5")];
+    assert_eq!(owner_home(&s, "192.168.1.2", &own_header).await, NOT_HOME);
+    proxies.add("127.0.0.1", &[], None, 0).await.unwrap();
+    assert_eq!(owner_home(&s, "127.0.0.1", &own_header).await, HOME, "nothing says it adds none");
+    assert_eq!(owner_home(&s, "127.0.0.1", &page).await, NOT_HOME);
+    assert_eq!(owner_home(&s, "127.0.0.1", &own_header).await, NOT_HOME);
+    proxies.remove("192.168.1.2").await.unwrap();
+    assert_eq!(owner_home(&s, "192.168.1.2", LOCAL).await, NOT_HOME);
 }
