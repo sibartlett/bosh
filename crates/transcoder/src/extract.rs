@@ -903,7 +903,8 @@ impl Extractor {
                 return Err(ApiError::Failed("subtitle conversion produced no output".into()));
             }
             let converted = tokio::task::spawn_blocking(move || as_vtt(out)).await;
-            Ok((converted.map_err(|err| ApiError::Internal(err.into()))?, log))
+            let text = converted.map_err(|err| ApiError::Internal(err.into()))?;
+            Ok((text.ok_or_else(|| ApiError::Failed("the subtitles are too long".into()))?, log))
         };
         let (mut text, mut log) = convert(&ext).await?;
         if text.contains(SCRIPT_ENDED) {
@@ -1281,7 +1282,9 @@ impl Extractor {
             let part = self.subs_dir.join(format!("{key}_{}.vtt.part", stream.index));
             // Each cue is written as soon as it is read, for `subtitle_so_far`.
             cmd.args(["-map", &format!("0:{}", stream.index), "-flush_packets", "1"]);
-            cmd.args(text_output(if long { "webvtt" } else { &stream.codec })).arg(&part);
+            cmd.args(text_output(if long { "webvtt" } else { &stream.codec }));
+            // Stopped just past the most that is kept.
+            cmd.args(["-fs", &(MAX_EXTRACTED + 1).to_string()]).arg(&part);
             outputs.push((part, kept));
         }
         let pass = async {
@@ -1918,15 +1921,16 @@ fn text_output(codec: &str) -> &'static [&'static str] {
     }
 }
 
-/// The WebVTT of what FFmpeg writes with [`text_output`], as far as it has.
-fn as_vtt(written: Vec<u8>) -> String {
+/// The WebVTT of what FFmpeg writes with [`text_output`], as far as it has;
+/// `None` where a script makes too much of it.
+fn as_vtt(written: Vec<u8>) -> Option<String> {
     let text = String::from_utf8(written).unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned());
-    if text.starts_with("WEBVTT") { text } else { webvtt::script_to_webvtt(&text) }
+    if text.starts_with("WEBVTT") { Some(text) } else { webvtt::script_to_webvtt(&text, MAX_CAPTURE) }
 }
 
 /// [`as_vtt`] of what is at `path`.
 async fn vtt_at(path: PathBuf) -> Option<String> {
-    tokio::task::spawn_blocking(move || std::fs::read(path).ok().map(as_vtt)).await.ok()?
+    tokio::task::spawn_blocking(move || std::fs::read(path).ok().and_then(as_vtt)).await.ok()?
 }
 
 /// What FFmpeg wrote to `part`, there as WebVTT where it is a script.
@@ -1934,7 +1938,11 @@ async fn rewrite_as_vtt(part: &Path) -> std::io::Result<()> {
     let part = part.to_owned();
     let rewrite = move || {
         let written = std::fs::read(&part)?;
-        if written.starts_with(b"WEBVTT") { Ok(()) } else { write_atomically(&part, as_vtt(written).as_bytes()) }
+        if written.starts_with(b"WEBVTT") {
+            return Ok(());
+        }
+        let text = as_vtt(written).ok_or_else(|| std::io::Error::other("the subtitles are too long"))?;
+        write_atomically(&part, text.as_bytes())
     };
     tokio::task::spawn_blocking(rewrite).await?
 }
@@ -5565,7 +5573,10 @@ Hi
 
         // Without the line being written, which stops at its `\N`.
         let begun = format!("{head}{}{}{}", lines[1], lines[0], &lines[3][..60]);
-        assert_eq!(whole_cues(&as_vtt(begun.into_bytes())), "WEBVTT\n\n00:01.000 --> 00:02.050\nBeside it\n\n");
+        assert_eq!(
+            whole_cues(&as_vtt(begun.into_bytes()).unwrap()),
+            "WEBVTT\n\n00:01.000 --> 00:02.050\nBeside it\n\n"
+        );
 
         // Later than FFmpeg writes a script's times.
         std::fs::write(&script, format!("{head}{}", lines[0].replace("0:00:0", "11:00:0"))).unwrap();

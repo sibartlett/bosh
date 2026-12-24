@@ -90,7 +90,9 @@ pub fn to_webvtt(
 
 /// An ASS script as FFmpeg writes one (`-c:s ass -f ass`), as WebVTT. One still
 /// being written gives the cues it has so far, without the line that isn't whole.
-pub fn script_to_webvtt(script: &str) -> String {
+/// `None` past `most` bytes, as its codes can come to many times their length in
+/// tags; an event past [`MAX_SCRIPT_EVENT`] is left out.
+pub fn script_to_webvtt(script: &str, most: usize) -> Option<String> {
     let (mut header, mut events) = (String::new(), Vec::<Option<Event>>::new());
     let written = script.rfind('\n').map_or("", |end| &script[..=end]);
     let last = written.rfind("\nDialogue: ").map_or(0, |at| at + 1);
@@ -115,11 +117,27 @@ pub fn script_to_webvtt(script: &str) -> String {
         after_blank = said.is_empty();
         at += line.len();
     }
-    let events: Vec<Event> = events.into_iter().flatten().collect();
-    let convert = |header: &str| to_webvtt(TextCodec::Ass, header.as_bytes(), &events, |_| Ok(()));
-    // With more styles than are read here: its words, in none.
-    convert(&header).or_else(|_| convert("")).unwrap_or_default()
+    let events: Vec<Event> =
+        events.into_iter().flatten().filter(|event| event.data.len() <= MAX_SCRIPT_EVENT).collect();
+    let too_long = std::cell::Cell::new(false);
+    let convert = |header: &str| {
+        let go_on = |len| {
+            too_long.set(len > most);
+            if too_long.get() { Err("too long".to_owned()) } else { Ok(()) }
+        };
+        to_webvtt(TextCodec::Ass, header.as_bytes(), &events, go_on)
+    };
+    match convert(&header) {
+        Ok(text) => Some(text),
+        // With more styles than are read here: its words, in none.
+        Err(_) if !too_long.get() => convert("").ok(),
+        Err(_) => None,
+    }
 }
+
+/// The longest event of a script that is read, as of a block read through the
+/// Cues.
+const MAX_SCRIPT_EVENT: usize = 1 << 20;
 
 /// How the lines of a script begin that aren't an event's text: its other
 /// sections, and what else was among its events. FFmpeg writes them after the
@@ -1230,7 +1248,20 @@ mod tests {
             (3_000, 4_050, "One line\n[door slams]\nand another\nComment: as said"),
             (5_000, 6_000, "Last\n[a sigh]"),
         ];
-        assert_eq!(script_to_webvtt(script), ffmpeg_file(&words));
+        assert_eq!(script_to_webvtt(script, 1 << 20).unwrap(), ffmpeg_file(&words));
+    }
+
+    /// A script whose codes would make far more WebVTT than it is long is given
+    /// up, and an event too long for one is left out.
+    #[test]
+    fn a_script_makes_so_much_webvtt_at_most() {
+        let head = "[V4+ Styles]\nFormat: Name, Bold, Italic, Underline\nStyle: Default,-1,-1,-1\n\n[Events]\n";
+        let event = |text: &str| format!("Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{text}\n");
+        let long = event(&"x".repeat(MAX_SCRIPT_EVENT));
+        let said = script_to_webvtt(&format!("{head}{long}{}", event("Said")), 1 << 20).unwrap();
+        assert_eq!(said, ffmpeg_file(&[(1_000, 2_000, "<b><i><u>Said</u></i></b>")]));
+        let codes = event(&format!("{{{}}}Said", r"\r".repeat(1 << 10)));
+        assert!(script_to_webvtt(&format!("{head}{}", codes.repeat(100)), 1 << 20).is_none());
     }
 
     #[test]
