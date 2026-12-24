@@ -252,7 +252,8 @@ function LanguagesPart({ profile, serverLanguage }: { profile: Profile; serverLa
       : undefined;
   return (
     <Section id="account-languages" title={t("profile.languages")} saved={saved && !change.isPending}>
-      <div className="grid max-w-[40rem] gap-4 sm:grid-cols-2">
+      {/* Two to a row where two fit: a narrow window, beside the areas' list, has room for one. */}
+      <div className="grid max-w-[40rem] gap-4 sm:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]">
         <Choose
           label={t("profile.own")}
           hint={t("profile.ownHint")}

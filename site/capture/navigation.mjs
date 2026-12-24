@@ -415,34 +415,19 @@ async function guideUnderPlayer(at) {
   await wholeRows(at, [911, 433], false);
 }
 
-
-/**
- * On a phone, what a finger can hit of each icon button, tab and link in a note is 44px tall
- * (DESIGN.md#buttons), however small it's drawn: as the page answers a tap, not as it measures.
- */
-async function touch(browser) {
-  const scenario = "touch";
+/** Opens each page in a context of its own and looks at it, once `ready` is there. */
+async function look(browser, scenario, options, pages, run) {
   if (process.env.ONLY && !process.env.ONLY.split(",").includes(scenario)) return;
   const context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    hasTouch: true,
-    isMobile: true,
     serviceWorkers: "block",
     locale: "en-US",
     timezoneId: "UTC",
     reducedMotion: "reduce",
+    ...options,
   });
   try {
     await context.route("**/*", serve);
-    for (const [path, ready] of [
-      ["settings/libraries", "main li button[title]"],
-      ["settings/live-tv", "main button[title]"],
-      ["settings/live-tv/channels", "main li button[title]"],
-      ["settings/live-tv/groups", "main li button[title]"],
-      ["settings/playback", "main button[title]"],
-      ["settings/server", "main a.tap-line"],
-      ["account/profile", "main li button[title]"],
-    ]) {
+    for (const [path, ready] of pages) {
       const page = await context.newPage();
       page.setDefaultTimeout(8000);
       await page.clock.setFixedTime(new Date("2026-12-15T08:55:00Z"));
@@ -450,6 +435,34 @@ async function touch(browser) {
       await page.goto(new URL(path, base).href);
       await page.locator(ready).first().waitFor();
       await page.locator(".demo-tools-trigger").evaluate((el) => el.remove());
+      await run(page, path);
+      await page.close();
+    }
+    console.log(browser.browserType().name(), scenario, "passed");
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * On a phone, what a finger can hit of each icon button, tab and link in a note is 44px tall
+ * (DESIGN.md#buttons), however small it's drawn: as the page answers a tap, not as it measures.
+ */
+const touch = (browser) =>
+  look(
+    browser,
+    "touch",
+    { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+    [
+      ["settings/libraries", "main li button[title]"],
+      ["settings/live-tv", "main button[title]"],
+      ["settings/live-tv/channels", "main li button[title]"],
+      ["settings/live-tv/groups", "main li button[title]"],
+      ["settings/playback", "main button[title]"],
+      ["settings/server", "main a.tap-line"],
+      ["account/profile", "main li button[title]"],
+    ],
+    async (page, path) => {
       const { looked, small } = await page.evaluate(() => {
         const looked = [];
         const small = [];
@@ -468,18 +481,37 @@ async function touch(browser) {
       });
       assert.ok(looked.length > 0, path + " has something to look at");
       assert.deepEqual(small, [], path + ": under 44px to a finger");
-      await page.close();
-    }
-    console.log(browser.browserType().name(), scenario, "passed");
-  } finally {
-    await context.close();
-  }
-}
+    },
+  );
+
+/** In the narrowest window with a sidebar, a page is no wider than the window, and a log's lines can be read. */
+const narrow = (browser) =>
+  look(
+    browser,
+    "narrow",
+    { viewport: { width: 683, height: 900 } },
+    [
+      ["account/profile", "main select"],
+      ["settings/backups", "main li button"],
+      ["settings/logs", ".lg-row"],
+      ["settings/logs/request/d2ef25c4-c46c-40c3-9c95-a985bc69fb00", ".lg-row"],
+      ["live/recordings/recorded", ".lv-srow"],
+    ],
+    async (page, path) => {
+      const { wide, message } = await page.evaluate(() => ({
+        wide: document.documentElement.scrollWidth - innerWidth,
+        message: document.querySelector(".lg-msg")?.clientWidth ?? null,
+      }));
+      assert.equal(wide, 0, path + ": wider than the window");
+      assert.ok(message === null || message > 200, path + ": no room for a log's message");
+    },
+  );
 
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch();
   try {
     await touch(browser);
+    await narrow(browser);
     for (const tv of [false, true]) {
       const mode = tv ? "TV" : "desktop";
       await journey(browser, mode + " shelf", "", tv, shelf);

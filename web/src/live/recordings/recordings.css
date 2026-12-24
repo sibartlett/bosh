@@ -419,6 +419,23 @@
   padding: 6px 12px;
   font-size: var(--text-sm);
 }
+/* In a window too narrow for a recording and its three buttons on one line,
+   the buttons go on the next, under its name. */
+.lv-slist.is-recorded {
+  container-type: inline-size;
+}
+@container (max-width: 760px) {
+  .is-recorded > .lv-srow {
+    row-gap: 6px;
+  }
+  .lv-sstate {
+    grid-column: 4 / -1;
+  }
+  .lv-srow-acts {
+    grid-column: 3 / -1;
+    flex-wrap: wrap;
+  }
+}
 /* A conflict comes first: what will be missed, why, and the ways to fix it */
 .lv-clash {
   margin-bottom: 28px;

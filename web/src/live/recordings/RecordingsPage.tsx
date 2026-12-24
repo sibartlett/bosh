@@ -755,7 +755,7 @@ function Recorded({ query, items, context }: { query: RecordedQuery; items: Reco
         {([day, list]) => (
           <section className="lv-sday" aria-labelledby={`lv-rd-${day}`}>
             <h2 id={`lv-rd-${day}`}>{dayName(day)}</h2>
-            <ul className="lv-slist">
+            <ul className="lv-slist is-recorded">
               {list.map((r) => (
                 <RecordedRow key={r.id} recording={r} context={context} />
               ))}
