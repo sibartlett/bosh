@@ -1696,7 +1696,10 @@ async fn add_works(
     if works.is_empty() {
         return Ok((0, 0));
     }
-    let there = in_library(tx, library, works).await?;
+    // One named twice takes one place.
+    let mut seen = HashSet::new();
+    let works: Vec<Uuid> = works.iter().copied().filter(|w| seen.insert(*w)).collect();
+    let there = in_library(tx, library, &works).await?;
     let fit: Vec<Uuid> = works.iter().copied().filter(|w| !leave_out || there.contains(w)).collect();
     // Beside these: those in it already take no more room.
     let ids = crate::ids_json(&fit);

@@ -854,7 +854,7 @@ async fn titles_brought_as_one_is_removed_leave_it_out_alone() {
 }
 
 /// A collection as full as it may be takes the titles it holds again,
-/// which add none, and refuses one more.
+/// which add none, and refuses one more; a title named twice is one.
 #[tokio::test]
 async fn a_full_collection_has_room_for_what_it_holds() {
     let (f, [inception, heat, ..]) = movies().await;
@@ -878,6 +878,15 @@ async fn a_full_collection_has_room_for_what_it_holds() {
     assert_eq!(f.catalog.add_to_collection(made.id, &[inception], None).await.unwrap(), Some(0));
     let one_more = f.catalog.add_to_collection(made.id, &[inception, heat], None).await;
     assert!(matches!(one_more, Err(CatalogError::Invalid { why: "catalog.collections.tooManyWorks", .. })));
+    // With room for one, one named twice is one.
+    f.sql(
+        "DELETE FROM collection_works WHERE collection_id = ?1 AND work_id =
+             (SELECT work_id FROM collection_works WHERE work_id <> ?2 LIMIT 1)",
+        made.id,
+        inception,
+    )
+    .await;
+    assert_eq!(f.catalog.add_to_collection(made.id, &[heat, inception, heat], None).await.unwrap(), Some(1));
 }
 
 /// What `change` returns, with `others` done while it runs. They're to be
