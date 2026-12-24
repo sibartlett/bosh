@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
-import { at, events, me, serve, start, type Handler } from "../testing";
+import { at, events, me, nextFrame, serve, start, type Handler } from "../testing";
 import { askEvery, longerAfter } from "./backups";
 
 const day = (d: number, h = 3) => new Date(2026, 10, d, h, 0).toISOString();
@@ -136,6 +136,9 @@ test("Back up now follows the backup to its end, from the events and the list", 
   ];
   stream.send("backups_changed", { file: "bosh-2026-11-26-1012.backup" });
   expect(await screen.findByText("Backed up and checked.")).toBeTruthy();
+  // Said once, by the notice alone: the page's other live region speaks a frame later (#482).
+  await nextFrame();
+  expect(screen.getByText("Backed up and checked.")).toBeTruthy();
   expect(screen.getByText("bosh-2026-11-26-1012.backup")).toBeTruthy();
   // Kept apart, in a group of its own, until the next backup (#195).
   const manual = screen.getByRole("heading", { name: /^Made with Back up now Kept apart until the next backup/ })
@@ -238,9 +241,25 @@ test("the passphrase is set twice over, 12 characters at least; without one, bac
       { passphrase: "correct horse battery" },
     ]),
   );
-  expect((await screen.findAllByText("Passphrase set. The next backup carries the keys.")).length).toBeGreaterThan(0);
+  expect(await screen.findByText("Passphrase set. The next backup carries the keys.")).toBeTruthy();
+  // Said once, by the notice alone.
+  await nextFrame();
+  expect(screen.getByText("Passphrase set. The next backup carries the keys.")).toBeTruthy();
   await waitFor(() => expect(screen.queryByText("Backups leave out the server's keys.")).toBeNull());
-  expect(screen.getByRole("button", { name: "Change the passphrase…" })).toBeTruthy();
+
+  // Changed again, it's put in anew, to be heard again.
+  const before = screen.getByText("Passphrase set. The next backup carries the keys.");
+  await userEvent.click(screen.getByRole("button", { name: "Change the passphrase…" }));
+  const again = await screen.findByRole("dialog");
+  await userEvent.type(within(again).getByLabelText("Passphrase"), "another horse battery");
+  await userEvent.type(within(again).getByLabelText("The same again"), "another horse battery");
+  await userEvent.click(
+    within(again)
+      .getAllByRole("button")
+      .find((b) => /passphrase$/.test(b.textContent))!,
+  );
+  await waitFor(() => expect(before.isConnected).toBe(false));
+  expect(screen.getByText("Passphrase set. The next backup carries the keys.")).toBeTruthy();
 });
 
 test("the time and the folder save; a folder that isn't a full path isn't sent", async () => {

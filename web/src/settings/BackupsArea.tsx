@@ -109,7 +109,6 @@ export function BackupsArea() {
           <span className="font-mono text-sm">{made.id}</span>
         </Notice>,
       );
-      say(t("now.doneSaid"));
     } else if (failure && failure.at !== asked.failed) {
       setAsked(null);
       say(t("now.failedSaid", { why: failedBecause(failure) }));
@@ -165,9 +164,9 @@ export function BackupsArea() {
           )
         }
       />
-      {/* Always in the page, so what fills it is heard. */}
-      <div role="status" className={flash ? "max-w-[44rem]" : "contents"}>
-        {flash}
+      {/* Always in the page, so what fills it is heard: `say` would have it heard twice. */}
+      <div role="status" className="contents">
+        {flash && <div className="max-w-[44rem]">{flash}</div>}
       </div>
       {backUp.error != null && <Problem error={asError(backUp.error)} className="max-w-[44rem]" />}
       {stopped && <Notice tone="problem" title={t("screen.stopped")} className="max-w-[44rem]" />}
@@ -226,8 +225,10 @@ export function BackupsArea() {
           onClose={() => setPassphrase(false)}
           onSet={() => {
             setPassphrase(false);
-            setFlash(<Notice tone="good" title={t("passphrase.setDone")} live={false} />);
-            say(t("passphrase.setDone"));
+            // Once the page is reachable again behind the dialog, and its own each time, so it's always heard.
+            requestAnimationFrame(() =>
+              setFlash(<Notice key={Date.now()} tone="good" title={t("passphrase.setDone")} live={false} />),
+            );
           }}
         />
       )}
