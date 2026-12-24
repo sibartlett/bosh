@@ -48,7 +48,7 @@ from each accessible library and filters the current profile’s playlists by
 name. A failed lookup can be retried without hiding the other results.
 The event stream, for libraries changed, their
 works changed (`works_changed`: found or lost by a scan, matched, by hand
-too, their pictures fetched or refreshed in another language, or their
+too, their details or artwork edited, their pictures fetched or refreshed in another language, or their
 files probed, forgotten or removed, asked for again wherever they
 show, once for an event however many libraries it names), the profile's own marks and place on a work (`work_changed`, from
 another tab, a play or a Jellyfin app: its watched badge and place are

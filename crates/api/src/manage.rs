@@ -610,6 +610,15 @@ pub(crate) async fn fix_and_tell(
     fixed
 }
 
+/// Has open pages, and Jellyfin apps, read again what shows `work`, whose
+/// details or pictures were just edited.
+async fn edited(state: &AppState, work: Uuid) {
+    match state.catalog.libraries_seen_by(work).await {
+        Ok(libraries) => state.hub.works_edited(&libraries),
+        Err(err) => tracing::warn!(%work, "an edited work's libraries can't be read, so open pages aren't told: {err}"),
+    }
+}
+
 // ---- Edit details ---------------------------------------------------------
 
 /// A work's details that can be edited, with where each came from.
@@ -769,6 +778,9 @@ pub(crate) async fn change_fields(
     state.search.refresh();
     // A rating changed changes who may see the work, now playing too.
     crate::profile_limits::end_what_isnt_seen(&state, changing).await;
+    if !edits.is_empty() {
+        edited(&state, work).await;
+    }
     match provider_of(&state, work).await {
         Ok(provider) => Json(work_fields(fields, provider)).into_response(),
         Err(err) => internal(&err),
@@ -1001,7 +1013,8 @@ pub(crate) async fn choose_artwork(
     };
     match state.catalog.choose_artwork(work, &kind, request.option).await {
         Ok(true) => {
-            // The picture chosen may not be fetched yet.
+            edited(&state, work).await;
+            // The picture chosen may not be fetched yet: told again once it is.
             if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
                 tracing::warn!("fetching pictures can't be queued: {err}");
             }
@@ -1082,7 +1095,8 @@ pub(crate) async fn choose_artworks(
         // Nothing chosen: nothing to fetch.
         Ok(true) if choices.is_empty() => StatusCode::NO_CONTENT.into_response(),
         Ok(true) => {
-            // A picture chosen may not be fetched yet.
+            edited(&state, work).await;
+            // A picture chosen may not be fetched yet: told again once it is.
             if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
                 tracing::warn!("fetching pictures can't be queued: {err}");
             }

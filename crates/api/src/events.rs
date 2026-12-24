@@ -20,7 +20,7 @@
 //! The hub starts here, in `api`, the one part that reads it; it moves to
 //! a crate of its own when the first other part publishes to it.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
@@ -94,7 +94,8 @@ pub enum EventType {
     /// that changed with them have a `works_changed` of their own.
     LibraryChanged,
     /// Works changed, came or went, by a scan, a recording, a match, a
-    /// refresh, labels, pictures fetched, or files probed or forgotten:
+    /// refresh, labels, details or artwork edited, pictures fetched, or
+    /// files probed or forgotten:
     /// `libraries`, the ids of those they're in that the viewer sees (empty when only works
     /// in no library changed), and `library` too when that's one and only
     /// works in it changed; or, without `libraries`, works in any library
@@ -598,6 +599,9 @@ pub struct Hub {
     /// When `home_changed` was last sent, or is to be sent next, by library
     /// (`None`: Home's rows).
     homes: Arc<Mutex<HashMap<Option<Uuid>, Duration>>>,
+    /// Works an administrator edited, told at most so often
+    /// ([`Hub::works_edited`]).
+    edits: Arc<Mutex<Edits>>,
     /// Each library that changed ([`Hub::library_changes`]), for other
     /// parts of the server to tell their own clients.
     libraries: broadcast::Sender<Uuid>,
@@ -611,6 +615,22 @@ pub struct Hub {
 /// rows): an administrator arranging a collection sends several changes in
 /// a row, and each would have every client ask for Home again.
 pub const HOME_CHANGED_EVERY: Duration = Duration::from_secs(10);
+
+/// How often edits to works' details and pictures are told at most: a tool
+/// that goes through a library edits one after another, and each telling
+/// has every open page read its titles again.
+pub const EDITS_TOLD_EVERY: Duration = Duration::from_secs(10);
+
+/// Edited works' libraries, gathered to be told as one.
+#[derive(Default)]
+struct Edits {
+    /// When some were last told; `None` before the first.
+    told: Option<Duration>,
+    /// Those to tell of next, once [`EDITS_TOLD_EVERY`] has passed: nothing
+    /// is waiting when there are none and no work in none was edited.
+    libraries: BTreeSet<Uuid>,
+    elsewhere: bool,
+}
 
 /// What a client missed since the number it gave.
 enum Since {
@@ -632,6 +652,7 @@ impl Hub {
             ring: Arc::new(Mutex::new(Ring { events: VecDeque::new(), next: first, scanning: HashMap::new() })),
             latest: Arc::new(watch::Sender::new(first - 1)),
             homes: Arc::default(),
+            edits: Arc::default(),
             libraries: broadcast::Sender::new(LIBRARY_CHANGES_HELD),
             languages: Arc::new(watch::Sender::new(())),
         }
@@ -724,11 +745,47 @@ impl Hub {
         seq
     }
 
+    /// Tells of a work in `libraries` (none: in no library) whose details
+    /// or pictures an administrator edited, as [`Hub::works_settled`] does:
+    /// at once, unless one was told less than [`EDITS_TOLD_EVERY`] ago, when
+    /// all that are edited until that's passed are told as one.
+    pub(crate) fn works_edited(&self, libraries: &[Uuid]) {
+        let now = self.context.clock().elapsed();
+        let mut edits = self.edits.lock().unwrap_or_else(PoisonError::into_inner);
+        let waiting = edits.elsewhere || !edits.libraries.is_empty();
+        let next = edits.told.map_or(now, |told| told + EDITS_TOLD_EVERY);
+        if !waiting && next <= now {
+            edits.told = Some(now);
+            drop(edits);
+            return self.works_settled(libraries);
+        }
+        edits.libraries.extend(libraries);
+        edits.elsewhere |= libraries.is_empty();
+        drop(edits);
+        if waiting {
+            return;
+        }
+        let hub = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(next - now).await;
+            let mut edits = hub.edits.lock().unwrap_or_else(PoisonError::into_inner);
+            edits.told = Some(hub.context.clock().elapsed());
+            let libraries: Vec<Uuid> = std::mem::take(&mut edits.libraries).into_iter().collect();
+            let elsewhere = std::mem::take(&mut edits.elsewhere);
+            drop(edits);
+            hub.tell_works(&libraries, elsewhere);
+        });
+    }
+
     /// Tells of works matched by hand, or made the owner's own, in
     /// `libraries` (none: in no library): one `works_changed`, and other
     /// parts of the server of each library, as a `library_changed` would.
     pub(crate) fn works_settled(&self, libraries: &[Uuid]) {
-        if let Some(event) = Event::works_changed(libraries, libraries.is_empty()) {
+        self.tell_works(libraries, libraries.is_empty());
+    }
+
+    fn tell_works(&self, libraries: &[Uuid], elsewhere: bool) {
+        if let Some(event) = Event::works_changed(libraries, elsewhere) {
             self.publish(event);
         }
         for library in libraries {
@@ -739,7 +796,7 @@ impl Hub {
     /// The libraries whose changes other parts of the server tell their own
     /// clients of, from now on: one `library_changed` is published for
     /// (added, changed or removed, or its collections changed), or with
-    /// works matched by hand ([`Hub::works_settled`]).
+    /// works matched or edited by hand ([`Hub::works_settled`]).
     pub fn library_changes(&self) -> broadcast::Receiver<Uuid> {
         self.libraries.subscribe()
     }
@@ -1135,6 +1192,45 @@ mod tests {
         let second = hub.latest();
         hub.home_changed(Some(library));
         assert_eq!(sent(second), [Audience::Library(library)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn many_edits_are_told_at_most_once_every_ten_seconds() {
+        let (clock, hub) = hub();
+        let (a, b) = (Uuid::from_u128(7), Uuid::from_u128(8));
+        let sent = |since: u64| match hub.since(since) {
+            Since::Events(events) => events.iter().map(|e| e.audience.clone()).collect::<Vec<_>>(),
+            Since::TooMuch { .. } => panic!("all kept"),
+        };
+        let told = |libraries: &[Uuid], everyone| Audience::Libraries { libraries: libraries.into(), everyone };
+        let mut others = hub.library_changes();
+        let before = hub.latest();
+        hub.works_edited(&[a]);
+        assert_eq!(sent(before), [told(&[a], false)], "the first at once");
+
+        // A tool edits on: one more, naming every library, once ten seconds have passed.
+        let first = hub.latest();
+        for _ in 0..200 {
+            hub.works_edited(&[b]);
+            hub.works_edited(&[a]);
+        }
+        hub.works_edited(&[]);
+        tokio::time::sleep(EDITS_TOLD_EVERY - Duration::from_millis(1)).await;
+        assert_eq!(sent(first), []);
+        clock.advance(EDITS_TOLD_EVERY);
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        tokio::task::yield_now().await;
+        assert_eq!(sent(first), [told(&[a, b], true)]);
+        let heard: Vec<_> = std::iter::from_fn(|| others.try_recv().ok()).collect();
+        assert_eq!(heard, [a, a, b], "Jellyfin apps with them");
+
+        // And the next after another ten seconds at once.
+        let second = hub.latest();
+        clock.advance(EDITS_TOLD_EVERY);
+        tokio::time::sleep(EDITS_TOLD_EVERY * 2).await;
+        assert_eq!(sent(second), [], "nothing more after it");
+        hub.works_edited(&[b]);
+        assert_eq!(sent(second), [told(&[b], false)]);
     }
 
     #[test]
