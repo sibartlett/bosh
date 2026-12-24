@@ -47,6 +47,8 @@ async fn collections_box_sets_and_playlists_are_sorted_as_asked() {
         (both("SortBy=DateCreated,SortName&SortOrder=Descending"), &["The Zoo", "Bag", "Yard", "Attic", "The Films"]),
         // None has a year: by name.
         (both("SortBy=ProductionYear&SortOrder=Descending"), by_name),
+        // Nor is there such a sort.
+        (both("SortBy=VideoBitRate"), by_name),
         (of("BoxSet", "SortBy=SortName&SortOrder=Descending"), &["The Zoo", "The Films", "Attic"]),
         (of("Playlist", "SortBy=SortName"), &["Bag", "Yard"]),
         (
@@ -245,8 +247,26 @@ async fn titles_asked_for_by_id_are_sorted_by_every_sort() {
         (of("SortBy=Studio"), &["Gamma", "Alpha", "Beta"]),
         (of("SortBy=IsFavoriteOrLiked&SortOrder=Descending"), &["Gamma", "Alpha", "Beta"]),
         (of("SortBy=ProductionYear,CriticRating&SortOrder=Descending"), &["Gamma", "Beta", "Alpha"]),
+        // None has a place in a show.
+        (of("SortBy=IndexNumber,CriticRating"), &["Alpha", "Gamma", "Beta"]),
     ];
     finds(&s, &token, &table).await;
+    // Shuffled, the pages after one shown leave none of the rest out, also
+    // of those the catalog keeps.
+    for film in &films {
+        run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'genre', 'Drama')", *film).await;
+    }
+    let mut shown: Vec<String> = Vec::new();
+    for start in 0..3 {
+        let uri =
+            of(&format!("Genres=Drama&SortBy=Random&Limit=1&StartIndex={start}&ExcludeItemIds={}", shown.join(",")));
+        let page = s.items(&token, &uri).await;
+        assert_eq!(page.len(), 1, "{uri}");
+        shown.push(page[0]["Id"].as_str().unwrap().to_owned());
+    }
+    shown.sort();
+    shown.dedup();
+    assert_eq!(shown.len(), 3);
     // An episode that isn't here has a place among those that are, its age
     // rating and studio its show's.
     let show = work(&s.db, "show", "Severance").await;
@@ -254,11 +274,13 @@ async fn titles_asked_for_by_id_are_sorted_by_every_sort() {
     run(&s.db, "DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'studio'", show).await;
     run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'studio', 'Endeavor')", show).await;
     let (gone, half) = (work(&s.db, "episode", "The Grim Barbarity").await, work(&s.db, "episode", "Half Loop").await);
+    run(&s.db, "UPDATE works SET runtime = 5400000 WHERE id = ?1", gone).await;
     let of = |asked: &str| format!("/Items?Ids={}&{asked}", ids(&[half, gone, films[0]]));
     let table: Vec<(String, &[&str])> = vec![
         (of("SortBy=PremiereDate&SortOrder=Descending"), &["The Grim Barbarity", "Half Loop", "Alpha"]),
         (of("SortBy=PlayCount,PremiereDate"), &["Alpha", "Half Loop", "The Grim Barbarity"]),
         (of("SortBy=OfficialRating,PremiereDate"), &["Half Loop", "The Grim Barbarity", "Alpha"]),
+        (of("SortBy=Runtime&SortOrder=Descending"), &["The Grim Barbarity", "Half Loop", "Alpha"]),
         (of("SortBy=Studio,PremiereDate"), &["Half Loop", "The Grim Barbarity", "Alpha"]),
         (
             of("SortBy=IsPlayed,DateCreated,PremiereDate&SortOrder=Descending").replace(&hex(films[0]), ""),
@@ -266,6 +288,15 @@ async fn titles_asked_for_by_id_are_sorted_by_every_sort() {
         ),
     ];
     finds(&s, &token, &table).await;
+    // A season without a date has its first episode's, as its item says.
+    run(&s.db, "UPDATE works SET date = NULL, year = NULL WHERE root_id = ?1 AND kind = 'season'", show).await;
+    for (order, first) in [("Ascending", "Specials"), ("Descending", "Season 1")] {
+        let uri = format!("/Items?ParentId={}&SortBy=PremiereDate&SortOrder={order}", hex(show));
+        let seasons = s.items(&token, &uri).await;
+        let dates: Vec<&str> = seasons.iter().map(|i| i["PremiereDate"].as_str().unwrap()).collect();
+        assert_eq!(names(&seasons)[0], first, "{dates:?}");
+        assert_eq!(dates.is_sorted(), order == "Ascending", "{dates:?}");
+    }
 }
 
 #[tokio::test]
@@ -294,8 +325,10 @@ async fn subtitle_files_are_found_by_their_language() {
         ("", r#"UPDATE files SET sidecars = replace(sidecars, '"pt-BR"', 'null') WHERE ?1 IS NOT NULL"#),
     ] {
         run(&s.db, sql, first).await;
-        let found = s.items(&token, &of("Episode", "SubtitleLanguages=por")).await;
-        assert_eq!(found.len(), usize::from(!language.is_empty()), "{language}");
+        for asked in ["por", "pt-BR"] {
+            let found = s.items(&token, &of("Episode", &format!("SubtitleLanguages={asked}"))).await;
+            assert_eq!(found.len(), usize::from(!language.is_empty()), "{asked}, {language}");
+        }
         let filters = s.get(&token, "/Items/Filters2?IncludeItemTypes=Series").await;
         let last = filters["SubtitleLanguages"].as_array().unwrap().last().unwrap()["Value"].clone();
         assert_eq!(last, if language.is_empty() { "eng" } else { language });

@@ -619,7 +619,7 @@ finds none.
   `PlayCount`, `DatePlayed`, `IsPlayed`, `IsUnplayed`, `OfficialRating`
   (by the age it's for), `Studio`, `IsFolder`, `IsFavoriteOrLiked`,
   `ParentIndexNumber`, `IndexNumber`, and `Random`. Another is skipped.
-  `SortBy`'s sorts apply in turn, the first four of them, each in its own
+  `SortBy`'s sorts apply in turn, the first four and a shuffle, each in its own
   `SortOrder` (else the first's), in a library, by `Ids`, and in a
   collection, a box set or a playlist. What's alike by all of them comes by
   name, ascending whichever way they go, as in Jellyfin; inside a

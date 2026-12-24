@@ -626,6 +626,10 @@ fn lists_kept(jellyfin: &Jellyfin, caller: &Caller, mut items: Vec<Item>, q: &Q)
     let mut items: Vec<(Uuid, Item)> = items.into_iter().filter_map(|i| Some((parse(i.hex_id())?, i))).collect();
     let mut sorts = browse::sorts_of(q);
     let random = sorts.pop_if(|(sort, _)| *sort == WorksSort::Random).is_some();
+    // By name for a sort the catalog doesn't have, as titles are.
+    if sorts.is_empty() && !random && q.list("SortBy").iter().any(|s| !s.eq_ignore_ascii_case("Default")) {
+        sorts.push((WorksSort::Name, browse::first_descends(q)));
+    }
     let start = start_index(q);
     let except: HashSet<Uuid> = ids_of(q, "ExcludeItemIds").into_iter().collect();
     if random {

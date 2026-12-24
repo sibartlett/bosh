@@ -816,6 +816,21 @@ impl Listed {
         }
     }
 
+    /// A season's or an episode's place in its show's run, specials after,
+    /// as one number; none for a movie or a show.
+    fn place(&self) -> Option<i64> {
+        // More than a season has episodes, or a show seasons.
+        const MANY: i64 = 1_000_000;
+        match (&self.season, &self.episode) {
+            (Some(season), _) => Some(season.number * MANY),
+            (_, Some(episode)) => {
+                let season = Some(episode.row.season_number).filter(|n| *n > 0).unwrap_or(MANY);
+                Some(season * MANY + episode.row.number.unwrap_or(MANY - 1))
+            }
+            _ => None,
+        }
+    }
+
     /// When it aired or was released, `YYYY-MM-DD`, where its listing
     /// knows.
     fn date(&self) -> Option<&str> {
@@ -1418,7 +1433,7 @@ async fn sort_gathered(
     // None the catalog has: by name.
     let by_name = [(WorksSort::Name, browse::first_descends(q))];
     let sorts = if sorts.is_empty() { &by_name[..] } else { sorts };
-    if matches!(sorts, [(WorksSort::Name | WorksSort::Place, false)]) {
+    if matches!(sorts, [(WorksSort::Name, false)]) {
         return Ok(());
     }
     let mut keys = browse::Keys::with_capacity(sorts.len());
@@ -1443,18 +1458,22 @@ async fn keys_of(
     works: &[Listed],
     sort: (WorksSort, bool),
 ) -> JfResult<HashMap<Uuid, SortKey>> {
-    let text = |t: &str| SortKey::Text(t.to_owned());
     let number = |n: Option<i64>| n.map_or(SortKey::Null, SortKey::Int);
     let each = |key: &dyn Fn(&Listed) -> SortKey| works.iter().map(|w| (w.id, key(w))).collect();
     match sort.0 {
-        // A season's and an episode's place is their name's order.
-        WorksSort::Name | WorksSort::Place => return Ok(each(&|w| text(&w.sort_key))),
+        WorksSort::Name => return Ok(each(&|w| SortKey::Text(w.sort_key.clone()))),
+        WorksSort::Place => return Ok(each(&|w| number(w.place()))),
         WorksSort::Year => return Ok(each(&|w| number(w.year))),
         WorksSort::Folders => return Ok(each(&|w| SortKey::Int(is_folder(&w.kind).into()))),
         _ => {}
     }
     let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
     let mut keys = browse::keys_by(jellyfin, caller, &ids, sort).await?;
+    if sort.0 == WorksSort::Released {
+        // The date it's listed with: a season without its own has its
+        // episodes'.
+        keys.extend(works.iter().filter_map(|w| Some((w.id, SortKey::Text(w.date()?.to_owned())))));
+    }
     let rest: Vec<&Listed> = works.iter().filter(|w| !keys.contains_key(&w.id)).collect();
     if rest.is_empty() {
         return Ok(keys);
@@ -1472,10 +1491,8 @@ async fn keys_of(
     for work in rest {
         let own = data.get(&work.id);
         let key = match sort.0 {
-            WorksSort::Released => {
-                let date = work.date().map(str::to_owned).or_else(|| work.year.map(|y| y.to_string()));
-                date.map_or(SortKey::Null, SortKey::Text)
-            }
+            WorksSort::Released => work.year.map_or(SortKey::Null, |y| SortKey::Text(y.to_string())),
+            WorksSort::Runtime => number(work.episode.as_ref().and_then(|e| e.row.runtime)),
             WorksSort::TimesWatched => SortKey::Int(own.map_or(0, |d| d.times_watched)),
             WorksSort::LastPlayed => number(own.and_then(|d| d.last_watched.max(d.resume.as_ref().map(|r| r.updated)))),
             WorksSort::Watched => SortKey::Int(own.is_some_and(|d| d.watched).into()),

@@ -252,19 +252,20 @@ pub(crate) fn first_descends(q: &Q) -> bool {
 
 /// Every sort `SortBy` names that the catalog has, in turn, each with
 /// whether it's descending: by its own `SortOrder`, else the first, as
-/// Jellyfin reads them. What comes after a shuffle sorts nothing. The first
-/// [`SORTS_AT_MOST`] of them.
+/// Jellyfin reads them. The first [`SORTS_AT_MOST`] of them, and a shuffle
+/// wherever it is: what comes after it sorts nothing.
 pub(crate) fn sorts_of(q: &Q) -> Vec<(WorksSort, bool)> {
     let orders = q.list("SortOrder");
     let mut sorts: Vec<(WorksSort, bool)> = Vec::new();
     for (n, name) in q.list("SortBy").iter().enumerate() {
         let Some((sort, flipped)) = sort_named(name) else { continue };
-        if sorts.iter().any(|(s, _)| *s == sort) {
+        let past = sorts.len() == SORTS_AT_MOST && sort != WorksSort::Random;
+        if past || sorts.iter().any(|(s, _)| *s == sort) {
             continue;
         }
         let descending = orders.get(n).or(orders.first()).is_some_and(|o| descends(o));
         sorts.push((sort, descending != flipped));
-        if sort == WorksSort::Random || sorts.len() == SORTS_AT_MOST {
+        if sort == WorksSort::Random {
             break;
         }
     }
@@ -512,6 +513,8 @@ pub(crate) async fn named_kept(jellyfin: &Jellyfin, caller: &Caller, q: &Q, ids:
         return Ok(HashSet::new());
     };
     query.only = Some(ids.to_vec());
+    // Left out by the caller, for a shuffle once it's paged.
+    query.except = Vec::new();
     query.offset = 0;
     query.limit = catalog::QUERIED_AT_MOST;
     let page = jellyfin.inner.catalog.query_works(&caller.limits.access, &query).await?;
@@ -1105,6 +1108,11 @@ mod tests {
         // One said twice sorts once, and what follows a shuffle nothing.
         assert_eq!(sorts("SeriesSortName,SortName", ""), [(WorksSort::Name, false)]);
         assert_eq!(sorts("Random,SortName", ""), [(WorksSort::Random, false)]);
+        // Four at most, and the shuffle after them.
+        let many: Vec<WorksSort> =
+            sorts("IsFolder,ProductionYear,Studio,Runtime,PlayCount,Random", "").into_iter().map(|(s, _)| s).collect();
+        let kept = [WorksSort::Folders, WorksSort::Year, WorksSort::Studio, WorksSort::Runtime, WorksSort::Random];
+        assert_eq!(many, kept);
     }
 
     #[test]
