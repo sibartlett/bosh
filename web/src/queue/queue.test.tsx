@@ -272,9 +272,13 @@ test("Shuffle and Clear say what they did, and Undo puts the order and the title
   const server = queueServer();
   const { sent } = await view(server);
   const user = userEvent.setup();
+  // The line is there before anything's said in it, so it's heard when something is.
+  const said = screen.getByRole("status");
+  expect(said.textContent).toBe("");
   await user.click(screen.getByRole("button", { name: "Shuffle" }));
   await vi.waitFor(() => expect(rowNames()).toEqual(["Slow Horses", "Alien", "The Thing"]));
-  expect(screen.getByRole("status").textContent).toContain("Up next is shuffled.");
+  expect(screen.getByRole("status")).toBe(said);
+  expect(said.textContent).toContain("Up next is shuffled.");
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await vi.waitFor(() => expect(server.titles).toEqual(["The Thing", "Alien", "Missiles"]));
   expect(
