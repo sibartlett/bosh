@@ -25,7 +25,7 @@ import { refreshWatchState } from "./watchState";
 import { audioLabel, clock, timeLeft } from "./format";
 import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
 import { Measurer } from "./measure";
-import { cuesOfPart, outputAt, partAt, playsParts, type Part } from "./parts";
+import { cuesOfPart, joinedAt, outputAt, outputsRead, partAt, playsParts, type Part } from "./parts";
 import { Details, SettingsPanel, TracksPanel, type PanelName } from "./player/panels";
 import { modeWords, playsAs } from "./player/playbackWords";
 import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
@@ -165,6 +165,8 @@ function firstAsk(opened: Opened | null): Ask {
 export interface Failed {
   decode: boolean;
   track: "audio" | "video" | null;
+  /** How far the stream had been read, in ms, where that's known: what was refused may be ahead of what played. */
+  read?: number;
 }
 
 /** Codecs this browser failed to decode in a work, by the server's names. */
@@ -596,7 +598,7 @@ export function PlayerPage(props: {
     // failure again and doesn't count: the server gets to AAC and H.264
     // however many it converted to on the way. A video codec is left out
     // once, and an audio codec once between two of them, so this ends.
-    if (!(why?.decode && refuse(d, why.track, copy, position))) failures.current += 1;
+    if (!(why?.decode && refuse(d, why, copy, position))) failures.current += 1;
     if (failures.current > RETRIES) {
       setDecision(null);
       setNext(null);
@@ -607,30 +609,34 @@ export function PlayerPage(props: {
       again(position, d.session);
     }
   };
+  /** The file `d` plays at `at`, of a copy of several parts: the one playing. */
+  const sourceAt = (d: Decision, at: number) =>
+    // Of files played one after the other, the player knows which.
+    (part && playsParts(d) ? d.parts[part.index] : joinedAt(d.parts, at))?.source ?? null;
   /**
    * A decoder refused what `d` sent it at `at`, as it is, copied or
    * converted: that codec is left out of the profile for the rest of the
    * work, and the server converts to another. The track the browser named,
    * else the audio first, then the video; never AAC or H.264, the last the
-   * server converts to. With the video left out, the audio left out on a
-   * guess before it wasn't it, and comes back. Whether there was one to
-   * leave out.
+   * server converts to. Of several parts joined, those read by then, the
+   * furthest first: the next is read while this one plays. With the video
+   * left out, the audio left out on a guess before it wasn't it, and comes
+   * back. Whether there was one to leave out.
    */
-  const refuse = (d: Decision, track: "audio" | "video" | null, copy: CopyInfo | undefined, at: number): boolean => {
+  const refuse = (d: Decision, why: Failed, copy: CopyInfo | undefined, at: number): boolean => {
     const r = refused.current;
-    const out = outputAt(d, at);
+    const { track } = why;
+    const source = d.method === "direct" ? sourceAt(d, at) : null;
     const audioTrack = copy?.audio_tracks.find((t) => t.id === (d.audio ?? copy.audio));
-    const audio = d.method === "direct" ? audioTrack?.codec : out?.audio?.codec;
-    const video = d.method === "direct" ? copy?.video_codec : out?.video?.codec;
-    const candidates: ["audio" | "video", string | null | undefined][] =
-      track === "video"
-        ? [["video", video]]
-        : track === "audio"
-          ? [["audio", audio]]
-          : [
-              ["audio", audio],
-              ["video", video],
-            ];
+    const sent =
+      d.method === "direct"
+        ? [{ audio: source?.audio ?? audioTrack, video: source?.video ?? { codec: copy?.video_codec } }]
+        : outputsRead(d, at, why.read ?? at);
+    const candidates = sent.flatMap((out) =>
+      (["audio", "video"] as const)
+        .filter((kind) => !track || kind === track)
+        .map((kind) => [kind, out[kind]?.codec] as const),
+    );
     for (const [kind, codec] of candidates) {
       if (!canLeaveOut(kind, codec) || r[kind].includes(codec)) continue;
       if (kind === "audio") {
@@ -1307,12 +1313,12 @@ export function PlayerPage(props: {
   const copy = info.data?.copies.find((c) => c.id === decision?.copy);
   const audioTracks = (copy?.audio_tracks ?? []).map((t) => ({ id: t.id, label: audioLabel(t) }));
   const audioPlaying = decision?.audio ?? copy?.audio ?? null;
+  const audioTrack = copy?.audio_tracks.find((t) => t.id === audioPlaying);
   const subtitleTracks = textTracks.map((t) => ({ id: t.id, label: subtitleLabel(t) }));
-  // How it plays now: of several parts joined, the one playing says what it sends.
-  const plays = decision && {
-    ...decision,
-    output: outputAt(decision, media.known ? media.time : decision.start_ms),
-  };
+  // How it plays now: of several parts, the one playing says what it is and, joined, what it sends.
+  const playsAt = media.known ? media.time : (decision?.start_ms ?? 0);
+  const plays = decision && { ...decision, output: outputAt(decision, playsAt) };
+  const source = decision && sourceAt(decision, playsAt);
   const playing = [decision, next].filter((d): d is Decision => d !== null);
   const paused = media.paused;
   const playLabel = paused ? t("player:ui.play") : t("player:ui.pause");
@@ -1940,7 +1946,16 @@ export function PlayerPage(props: {
             <Details
               decision={plays}
               copy={copy}
-              audio={audioTracks.find((t) => t.id === audioPlaying)?.label ?? null}
+              picture={source?.video ?? copy}
+              audio={
+                audioTrack
+                  ? audioLabel({
+                      ...audioTrack,
+                      language: source?.audio?.language ?? audioTrack.language,
+                      channels: source?.audio?.channels ?? audioTrack.channels,
+                    })
+                  : null
+              }
               subtitles={subtitleTracks.find((t) => t.id === decision.subtitles?.track)?.label ?? null}
               lastStep={lastStep && worded(lastStep)}
               loadedAhead={media.loadedTo === null ? null : media.loadedTo - media.time}
@@ -2194,6 +2209,12 @@ function Playing(props: {
     const position = () =>
       early ?? (started ? partStart() + (pending ?? Math.round(video.currentTime * 1000)) : decision.start_ms);
     where.current = position;
+    /** How far the stream has been read past where it plays, in ms: as the browser has it, else as it last said, if it's been nowhere else. */
+    const readTo = () => {
+      const at = position();
+      const end = parts ? null : (bufferedEnd(video) ?? (sought ? null : loadedTo));
+      return end === null ? at : Math.max(at, end * 1000);
+    };
     /** Plays part `index` from `offset` ms into it. */
     const openPart = (index: number, offset: number) => {
       if (!parts) return;
@@ -2319,8 +2340,9 @@ function Playing(props: {
             const decode = REFUSED_CODEC.includes(data.details) || said.decode;
             const buffer = data.sourceBufferName ?? "";
             const track = buffer === "audio" || buffer === "video" ? buffer : said.track;
+            const read = Math.max(readTo(), (data.frag?.start ?? 0) * 1000);
             hls.destroy();
-            on.current.onFailed(position(), { decode, track });
+            on.current.onFailed(position(), { decode, track, read });
           }
         });
         hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
@@ -2398,12 +2420,14 @@ function Playing(props: {
       // played or only just, in one size (another's segment may be the
       // one that failed).
       const stream = decision.method !== "direct";
-      const out = outputAt(decision, at);
-      const countable = canLeaveOut("audio", out?.audio?.codec) || canLeaveOut("video", out?.video?.codec);
+      const read = readTo();
+      const countable = outputsRead(decision, at, read).some(
+        (out) => canLeaveOut("audio", out.audio?.codec) || canLeaveOut("video", out.video?.codec),
+      );
       const justPlayed = Math.max(at, playedTo) - decision.start_ms < JUST_PLAYED_MS;
       const known = !sought && (!started || (!decision.adaptive && justPlayed));
       if (why.decode || !saysNothing(video.error) || !src || (stream && !(countable && known))) {
-        on.current.onFailed(at, why);
+        on.current.onFailed(at, { ...why, read });
         return;
       }
       // Safari's silent refusal: a decoder's if what failed answers.
@@ -2411,7 +2435,7 @@ function Playing(props: {
       const to = decision.adaptive ? at : Math.max(at, loadedTo * 1000);
       const loaded = stream ? { from: decision.start_ms, to, ahead: started || to > at } : null;
       void answers(src, loaded, asking.signal).then((answered) => {
-        if (!closed) on.current.onFailed(at, { decode: answered, track: null });
+        if (!closed) on.current.onFailed(at, { decode: answered, track: null, read });
       });
     };
     const progress = () => (loadedTo = Math.max(loadedTo, bufferedEnd(video) ?? 0));

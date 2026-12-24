@@ -493,6 +493,8 @@ export function OfflineSettingsPanel(props: {
 export function Details(props: {
   decision: Decision;
   copy: CopyInfo | undefined;
+  /** What goes in: the copy's picture, or of several parts that of the one playing. */
+  picture: Pick<CopyInfo, "width" | "height" | "dynamic_range"> | undefined;
   audio: string | null;
   subtitles: string | null;
   /** Automatic's last step during this title, down or up, as it was said. */
@@ -514,10 +516,11 @@ export function Details(props: {
       close.current?.focus({ preventScroll: true });
   }, []);
   const method = playsAs(decision);
-  const picture = copy
+  const { picture: into } = props;
+  const picture = into
     ? [
-        copy.width && copy.height ? `${copy.width}×${copy.height}` : null,
-        copy.dynamic_range ? rangeName(copy.dynamic_range) : null,
+        into.width && into.height ? `${into.width}×${into.height}` : null,
+        into.dynamic_range ? rangeName(into.dynamic_range) : null,
       ]
         .filter(Boolean)
         .join(" · ")

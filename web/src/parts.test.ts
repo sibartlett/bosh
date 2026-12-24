@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cuesOfPart, outputAt, partAt, playsParts } from "./parts";
+import { cuesOfPart, outputAt, outputsRead, partAt, playsParts } from "./parts";
 
 const parts = [
   { url: "/a/part1.mkv", start_ms: 0, duration_ms: 3_000 },
@@ -28,6 +28,35 @@ test("a stream of parts joined sends what the part there does, as far as where t
   // One file says it for the whole stream; played as it is, none does.
   expect(sends([{ start_ms: 0, duration_ms: 3_000 }], 0)).toBe(9);
   expect(outputAt({ parts }, 0)).toBeNull();
+});
+
+test("a stream read into the next part had been sent what both do, the furthest first", () => {
+  const output = (codec: string) => ({ segments: "fmp4" as const, audio: { codec, copied: true } });
+  const joined = ["aac", "mp3"].map((codec, i) => ({
+    start_ms: i * 30_000,
+    duration_ms: 30_000,
+    output: output(codec),
+  }));
+  const read = (ms: number, to: number, of: { start_ms: number; duration_ms: number | null }[] = joined) =>
+    outputsRead({ output: output("ac3"), parts: of }, ms, to).map((sent) => sent.audio?.codec);
+  expect(read(10_000, 20_000)).toEqual(["aac"]);
+  expect(read(10_000, 45_000)).toEqual(["mp3", "aac"]);
+  // Read to the join, or as good as: what failed is the next part's.
+  expect(read(10_000, 30_000)).toEqual(["mp3", "aac"]);
+  expect(read(10_000, 29_500)).toEqual(["mp3", "aac"]);
+  // Playing the second, the first has nothing to do with it.
+  expect(read(31_000, 45_000)).toEqual(["mp3"]);
+  // Where the second starts isn't known.
+  expect(
+    read(
+      10_000,
+      45_000,
+      joined.map((part, i) => ({ ...part, start_ms: 0, duration_ms: i ? 30_000 : null })),
+    ),
+  ).toEqual(["aac"]);
+  // One file says it for the whole stream.
+  expect(read(10_000, 45_000, [{ start_ms: 0, duration_ms: 60_000 }])).toEqual(["ac3"]);
+  expect(outputsRead({ parts: [] }, 0, 0)).toEqual([]);
 });
 
 test("only a copy of several files played as it is plays them one after the other", () => {
