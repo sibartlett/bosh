@@ -72,9 +72,9 @@ Settled with the owner:
   A friend's Plex is the exception: if it's supported at all, it goes only
   into a library of its own ([Open questions](#open-questions)).
 - **Plex only for the household's own server, during a move** (decided
-  2026-12-20), signed in as its owner on the local network. Friends' Plex
-  shares are decided after two hand checks, PLX-2 and PLX-3
-  ([Open questions](#open-questions)).
+  2026-12-20), signed in as its owner on the local network; setup refuses
+  one away from it (decided 2026-12-24). Friends' Plex shares are decided
+  after two hand checks, PLX-2 and PLX-3 ([Open questions](#open-questions)).
 - **Movies and shows first** (decided 2026-12-20). Music and audiobooks
   come once those work, since they bring their own matching (MusicBrainz).
   Plex exempts music from its remote pass only in its own Plexamp, so that
@@ -577,10 +577,13 @@ What others report since:
 - **Nothing exempts a server reading another**: Bosh is one more client.
 
 So: the household's own Plex, with Bosh on the same subnet, needs no
-pass. A friend's Plex across the internet works only if the friend has
-Plex Pass, or the account Bosh signs in with has Plex Pass or a Remote
-Watch Pass. Whether the refusal covers conversions too (very likely) is
-part of **PLX-3**. Bosh never works around it: not by hiding where its
+pass. Setup refuses one away from the local network, as Plex may refuse
+to play from there without a pass. One on the local network that Plex
+still counts as remote, as above, may be refused at play all the same. A
+friend's Plex across the internet works only if the friend has Plex
+Pass, or the account Bosh signs in with has Plex Pass or a Remote Watch
+Pass. Whether the refusal covers conversions too (very likely) is part
+of **PLX-3**. Bosh never works around it: not by hiding where its
 requests come from, and not by asking the owner to list Bosh's network
 as local. Plex's terms forbid circumventing its security mechanisms, and
 it would cost the account. A friend's server reached over a network both
@@ -617,9 +620,9 @@ decision ([Open questions](#open-questions)).
   friend's, it comes with a library of its own already chosen, and one
   short line under the choice says what merging means: "Merged, it shows
   to everyone who sees Movies." Either way the administrator may choose
-  the other. Setup for Plex takes only the household's own server; if
-  friends' Plex shares are added, a library of its own is their only
-  choice.
+  the other. Setup for Plex takes only the household's own server, on the
+  local network ([Plex](#plex)); if friends' Plex shares are added, a
+  library of its own is their only choice.
 - **A library of its own for a friend's share** is marked as one when
   it's made, and a marked library isn't part of "all" in profiles'
   libraries limit: setup asks which profiles see it, none chosen to
@@ -672,11 +675,12 @@ decision ([Open questions](#open-questions)).
 - **Their limits**: their server limits the account (Plex's per-share
   limits and remote quality, Jellyfin's and Emby's streams at once and
   bitrate limit). Bosh can't see all of these, so a connection has its
-  own setting for streams at once, counted across every profile. It is 1
-  by default (decided 2026-12-20), raised by the administrator, so Bosh
-  never takes more of someone else's server than one person watching
-  would. A play past it tries the next copy or says the server is
-  busy. A refusal from their server is read the same way.
+  own setting for streams at once, counted across every profile, which
+  the administrator may change. For a friend's server it is 1 by default
+  (decided 2026-12-20), so Bosh never takes more of someone else's server
+  than one person watching would. For the household's own it starts higher
+  (decided 2026-12-24; how high is chosen when it's built). A play past it
+  tries the next copy or says the server is busy. A refusal from their server is read the same way.
 - **Speed**: Automatic measures the path to the player as for any copy,
   and the path from their server too, from the last plays' throughput, so
   it chooses between the original and their conversion before a first
@@ -709,8 +713,8 @@ decision ([Open questions](#open-questions)).
   there; one set up with a local address (the household's own server)
   may reach the local network. Plex's `plex.direct` names resolve to
   whatever address the server reports, private ones included, so for
-  Plex the reach follows the connection the administrator chose (local or
-  remote), not the name.
+  Plex the reach follows the connection the administrator chose, not the
+  name: for the household's own server, always a local one.
 - **TLS**: HTTPS, with certificates checked, for any public address; plain
   HTTP only on a private address, as single sign-on allows
   ([accounts.md](../accounts.md#single-sign-on)). A certificate that
@@ -832,7 +836,8 @@ The owner answered these on 2026-12-20, each as recommended:
   Connections ([What the household sees](#what-the-household-sees)).
 - **Letting them convert, and streams at once**: their server converts by
   default, 1 stream at once ([Their conversion](#their-conversion),
-  [What the household sees](#what-the-household-sees)).
+  [What the household sees](#what-the-household-sees)). Since 2026-12-24,
+  the 1 is for friends' servers, and the household's own starts higher.
 - **Pley**: through its Jellyfin-compatible API, not its own
   ([Pley](#pley)).
 - **Kinds**: movies and shows first ([The direction](#the-direction)).

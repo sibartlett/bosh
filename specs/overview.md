@@ -402,10 +402,9 @@ scripts.
 Each part has a narrow interface, in one Rust workspace. Phases 0 to 1b
 started with these crates: `db`, `context`, `catalog`, `scan`, `metadata`,
 `accounts`, `playback`, `jobs`, `api`, `integrations`, `sources-api`,
-`sources-local`, `transcoder-api` and `transcoder`. A later part starts as a
-module of the crate nearest it, when its phase begins, and becomes a
-crate of its own once its boundary has held through that phase, so
-interfaces settle before they're split.
+`sources-local`, `transcoder-api` and `transcoder`. A later part with a clear
+boundary starts as a crate of its own, as `live`, `cast`, `automation` and
+`moving-in` did.
 
 The table has every crate, and the parts still to come, marked
 *planned* or *under consideration*. "Talks to" names the main ones, not
@@ -444,7 +443,7 @@ every dependency.
 | `notifications` | Notifications: kinds, who gets them, channels, grouping, quiet hours, web push, the `ntfy` and `discord` integrations | `accounts`, `integrations`; `api` runs its worker and sends its emails through `smtp` |
 | `backups` | Making backups, on a schedule and when asked, the backup passphrase, restoring ([ops.md](ops.md#backups)) | `db`, `jobs` |
 | `logs` | The server's and the transcoder's logs: writing them, reading them back, an area in more detail for an hour ([ops.md](ops.md#logs)) | Nothing but `context`; `api` shows them |
-| `targets` | Playback targets: one model of what a remote plays on and controls (the account's players, Jellyfin apps, cast devices), the interface each implements, and who reaches which ([api.md](api.md#remote-control)). A crate from the start, like the role crates, so `cast` and `jellyfin` implement it without depending on `api` | `api`, `cast`, `jellyfin` |
+| `targets` | Playback targets: one model of what a remote plays on and controls (the account's players, Jellyfin apps, cast devices), the interface each implements, and who reaches which ([api.md](api.md#remote-control)). A crate of its own so that `cast` and `jellyfin` implement it without depending on `api` | `api`, `cast`, `jellyfin` |
 | `cast` | Finding Google Cast and AirPlay devices, their models, AirPlay pairing, sending and controlling casts; DLNA under consideration | `playback`, `catalog`, `live`, `targets`, `db` |
 | `jellyfin` | The Jellyfin-compatible API: its routes, ids, sign-in, Quick Connect, sessions, discovery | The same parts' interfaces as `api`, never `api` itself |
 | `plex` (planned) | The Plex-compatible API for tools: its routes, integer keys, editing, filters, hubs, sessions | The same parts' interfaces as `api`, never `api` itself |

@@ -824,9 +824,11 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   Edit page; "Waiting for its folder to come back" when offline. A copy
   Bosh can't make them for says so with a minus and what players do
   instead, and has no action: "None: .strm copies don't get them. The
-  seek bar shows the time and chapter, without a picture.", and for a
-  location that isn't a folder on this server (a bucket), "None: only
-  copies in folders on this server get them. …". A figure keeps its
+  seek bar shows the time and chapter, without a picture.", for one in
+  several files (`cd1`, `cd2`), "None: copies in several files don't get
+  them. The seek bar shows the time and chapter, without a picture.", and
+  for a location that isn't a folder on this server (a bucket), "None:
+  only copies in folders on this server get them. …". A figure keeps its
   unit on its line (`38&nbsp;%`), tabular. Watchers see none of this: a work's page says
   nothing about previews. The other kinds add their rows here as they're
   built ("Intro: from its chapters").
@@ -3882,8 +3884,9 @@ page in the order the work is done.
     the redirect address), and the one action (Check again, Change…).
     Off is said once, by the pill: the switch's hint stays the same in
     both positions, and a notice shows only when someone is shut out
-    meanwhile, naming the accounts with no password and no Tailscale
-    link. Counts are singular for one ("1 account").
+    meanwhile, naming the accounts that can't sign in for it (no
+    password, no passkey that works and no link through another provider
+    that signs people in now). Counts are singular for one ("1 account").
     **Set by the server's environment** (the mock's own select): the same
     facts, "Set" for the secret, over the `muted` line with a lock ("Set
     by the BOSH_OIDC_… variables in the server's environment."), as [the
@@ -3959,13 +3962,16 @@ page in the order the work is done.
   (primary, "Checking…") saves only when the issuer answers as itself;
   otherwise the error is on the issuer field: it answers as another
   issuer (`…/provider` with an issuer containing "old"), or can't be
-  reached ("unreachable"). An error keeps what was typed; Cancel drops
+  reached ("unreachable"). A name that can't be used is refused before the
+  issuer is asked, on its own field ("A name needs 1 to 64 characters,
+  none of them unprintable."). An error keeps what was typed; Cancel drops
   it. A new issuer, with accounts linked, asks first ("Change the
   issuer?"), naming who has no password to get back in with. Saved, the
   tab says so and suggests a try. Only the owner reaches the page.
 - **Removing it** asks first: "Remove Authentik?", how many are
   unlinked, that setting it up again links nobody back, and, in bold,
-  who has no password; **Remove Authentik** in `danger`.
+  who can't sign in without it, by the same rule as while it's off;
+  **Remove Authentik** in `danger`.
 - **An account's page** in Settings → Users: Signing in's facts add
   Authentik ("Linked as priya") and Tailscale ("Linked to
   priya@example.com") when each is on; with no password, the Password
