@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, call, Failure, type Me } from "../api";
 import { profileTakenUp, takeUp, takingUp } from "../askedAs";
-import { settleRemovals } from "../downloads/gone";
+import { carryOutFirst } from "../downloads/gone";
 import { settleWatching } from "../live/watch";
 import { deviceId } from "../profile";
 import { closeLive, closePlayer, lastPosition } from "../player/store";
@@ -134,7 +134,7 @@ export function useSwitchProfile(done?: (me: Me) => void) {
       // The server stops this device's channel once switched, as the
       // profile that watched it; refused (a wrong PIN), it plays on.
       // What was removed on Downloads goes first, as the one who removed it.
-      await Promise.all([settleWatching(), settleRemovals()]);
+      await Promise.all([settleWatching(), carryOutFirst(client)]);
       return call(
         api.POST("/api/v1/auth/switch", {
           body: { profile, pin: pin || null, playback: lastPosition(), device: deviceId() },

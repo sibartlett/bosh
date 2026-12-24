@@ -1,12 +1,18 @@
 // Two tabs of one browser, one session: a switch of profile in one, while
 // the other shows, or is still sending, what's the profile before's
 // (specs/web.md#two-tabs-one-session).
-import { MutationObserver as ChangeObserver, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  MutationObserver as ChangeObserver,
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, call, Failure, type Me } from "./api";
 import { forNow, forgetTakenUp, onSwitchedElsewhere, PROFILE, profileTakenUp, SWITCHED, takeUp } from "./askedAs";
+import { playlistsQuery } from "./collections/data";
 import { pageShown, promptMounted, settleConfirmation } from "./confirm/confirmation";
 import { useGone } from "./downloads/gone";
 import { askPasskey, canceled } from "./passkeys/webauthn";
@@ -14,7 +20,7 @@ import { Changes } from "./queries";
 import { uploadBackup } from "./settings/backups";
 import { askWho, nowWatching, useSwitchProfile } from "./signin/session";
 import { fetchSubtitles } from "./subtitles";
-import { me, serve, settled, start, type Route } from "./testing";
+import { at, me, serve, settled, start, type Route } from "./testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -345,6 +351,35 @@ describe("a change made before a switch", () => {
     expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" })).value).toBe("");
   });
 
+  test("the editor's, answered just before it, doesn't take the kid to what Sam made", async () => {
+    const lists = held();
+    let made = false;
+    const { session } = household({
+      "POST /api/v1/playlists": () => {
+        made = true;
+        return { status: 201, body: { id: "rainy" } };
+      },
+      "GET /api/v1/playlists": async () => {
+        if (made && session.who === me) await lists.promise;
+        return { status: 200, body: { items: [] } };
+      },
+    });
+    const { client } = start("/playlists/new");
+    const user = userEvent.setup();
+    // Shown somewhere (a picker): read again once one's made, before the editor's left.
+    const shown = new QueryObserver(client, playlistsQuery).subscribe(() => {});
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "Rainy days");
+    await user.click(screen.getByRole("button", { name: "Make the playlist" }));
+    await waitFor(() => expect(made).toBe(true));
+    session.who = kid;
+    act(() => void client.invalidateQueries({ queryKey: ["me"] }));
+    await screen.findByRole("button", { name: "User menu for Kid" });
+    lists.settle();
+    await settled(client);
+    expect(at.current).toBe("/playlists/new");
+    shown();
+  });
+
   test("a backup sent again once the password is given", async () => {
     let asked = false;
     const { session, done } = household({
@@ -391,17 +426,20 @@ describe("a switch here", () => {
     expect(here.current.gone[0].size).toBe(0);
   });
 
-  test("refused, leaves its Undo to a removal the server didn't take", async () => {
-    household({
-      "DELETE /api/v1/conversions/d1": () => ({ status: 500 }),
+  test("refused, has carried them out all the same, as leaving Downloads does, and the list is asked for again", async () => {
+    const { done } = household({
+      "DELETE /api/v1/conversions/d1": () => ({ status: 204 }),
       "POST /api/v1/auth/switch": () => ({ status: 422, body: { code: "wrong_pin", message: "Wrong PIN." } }),
     });
     takeUp("p");
-    const here = page(new QueryClient());
+    const client = new QueryClient();
+    client.setQueryData(["downloads"], []);
+    const here = page(client);
     act(() => here.current.gone[1]("d1", true));
     await act(() => expect(here.current.switching.mutateAsync({ profile: "kid" })).rejects.toBeInstanceOf(Failure));
-    expect([...here.current.gone[0].keys()]).toEqual(["d1"]);
-    act(() => here.current.gone[1]("d1", false));
+    expect(done[0]).toBe("Sam: DELETE /api/v1/conversions/d1");
+    expect(here.current.gone[0].size).toBe(0);
+    expect(client.getQueryState(["downloads"])?.isInvalidated).toBe(true);
   });
 
   test("is taken up once, heard of from a request refused before it was answered", async () => {
