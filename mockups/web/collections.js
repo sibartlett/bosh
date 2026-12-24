@@ -809,7 +809,7 @@
     const shelves = r
       .map(
         (c) =>
-          `<section class="movie-shelf"><div class="heading"><h2>${esc(c.name)}</h2><a href="#collection/${c.id}" aria-label="View ${esc(c.name)} collection">View collection</a>${shelfControls(esc(c.name))}</div><div class="poster-row">${movieCards({ items: allOf(c).slice(0, 30) })}</div></section>`,
+          `<section class="movie-shelf"><div class="heading"><h2>${esc(c.name)}</h2><a href="#collection/${c.id}">View collection${unseen(esc(c.name))}</a>${shelfControls(esc(c.name))}</div><div class="poster-row">${movieCards({ items: allOf(c).slice(0, 30) })}</div></section>`,
       )
       .join("");
     const foot =

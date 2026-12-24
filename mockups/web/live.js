@@ -1785,9 +1785,23 @@
           : "";
       const rec =
         isRecorded(p) && !past ? `<i class="lv-dot" title="${recNow(p) ? "Recording now" : "Will record"}"></i>` : "";
-      const label = `${esc(p.title)}${progLine(p) ? ", " + esc(progLine(p)) : ""}, ${span(p.at, p.at + p.len)}${now ? `, on now, ${p.at + p.len - NOW} minutes left` : ""}${p.fresh ? ", new" : ""}${p.live ? ", live" : ""}${isRecorded(p) && !past ? (recNow(p) ? ", recording now" : ", will record") : ""}${now && on !== null ? `, playing on ${esc(devName(on))}` : ""}`;
+      const line = progLine(p) && esc(progLine(p));
+      const under = `${now ? `${p.at + p.len - NOW} min left` : clock(p.at)}${line && w > 120 ? " · " + line : ""}`;
+      // Its words as shown, then what there's no room for.
+      const label = [
+        esc(p.title),
+        under,
+        p.fresh && "New",
+        p.live && "Live",
+        w <= 120 && line,
+        now && `at ${clock(p.at)}, on now`,
+        isRecorded(p) && !past && (recNow(p) ? "recording now" : "will record"),
+        now && on !== null && `playing on ${esc(devName(on))}`,
+      ]
+        .filter(Boolean)
+        .join(", ");
       return `<button type="button" class="lv-cell${now ? " is-now" : ""}${now && on !== null ? " is-cast" : ""}${past ? " is-past" : ""}${clashP === p ? " is-clash" : ""}${w <= 72 ? " is-tight" : ""}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
-        ${art}<span class="lv-cell-clip"><span class="lv-cell-words"><strong>${rec}${now && on !== null ? icon("cast", "lv-cell-cast") : ""}${esc(p.title)}</strong><small>${now ? `${p.at + p.len - NOW} min left` : clock(p.at)}${progLine(p) && w > 120 ? " · " + esc(progLine(p)) : ""}</small>${tags(p) && w > 100 ? `<span class="lv-cell-tags">${tags(p)}</span>` : ""}</span></span>
+        ${art}<span class="lv-cell-clip"><span class="lv-cell-words"><strong>${rec}${now && on !== null ? icon("cast", "lv-cell-cast") : ""}${esc(p.title)}</strong> <small>${under}</small> ${tags(p) && w > 100 ? `<span class="lv-cell-tags">${tags(p)}</span>` : ""}</span></span>
         ${now ? `<span class="lv-cell-progress" style="width:${pct}%"></span>` : ""}</button>`;
     };
     // Programs too short for words: a run of two or more is one cell, "+3", that lists them;
@@ -1802,7 +1816,7 @@
       const names = ps.map((p) => esc(p.title)).join(", ");
       const rec = !past && ps.some(isRecorded),
         clash = ps.includes(clashP);
-      return `<button type="button" class="lv-cell lv-cell-run${now ? " is-now" : ""}${past ? " is-past" : ""}${clash ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-run="${ps.map((p) => p.id).join(" ")}" tabindex="-1" aria-label="${ps.length} short programs, ${span(a, b)}: ${names}${rec ? ", one records" : ""}" aria-haspopup="dialog" role="gridcell"><span class="lv-cell-words"><span class="lv-cell-text"><strong>${rec ? '<i class="lv-dot"></i>' : ""}+${ps.length}</strong><small>${clock(a)}</small></span></span>${now ? `<span class="lv-cell-progress" style="width:${Math.round(((NOW - a) / (b - a)) * 100)}%"></span>` : ""}</button>`;
+      return `<button type="button" class="lv-cell lv-cell-run${now ? " is-now" : ""}${past ? " is-past" : ""}${clash ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-run="${ps.map((p) => p.id).join(" ")}" tabindex="-1" aria-label="+${ps.length} ${clock(a)}, ${ps.length} short programs, ${span(a, b)}: ${names}${now ? ", on now" : ""}${rec ? ", one records" : ""}" aria-haspopup="dialog" role="gridcell"><span class="lv-cell-words"><span class="lv-cell-text"><strong>${rec ? '<i class="lv-dot"></i>' : ""}+${ps.length}</strong> <small>${clock(a)}</small></span></span>${now ? `<span class="lv-cell-progress" style="width:${Math.round(((NOW - a) / (b - a)) * 100)}%"></span>` : ""}</button>`;
     };
     const inView = list.filter((p) => p.at + p.len > FROM && p.at < TO);
     const short = (p) => (Math.min(p.at + p.len, TO) - Math.max(p.at, FROM)) * ppm < SHORT_PX;
@@ -1835,7 +1849,7 @@
           : "";
     return `<div class="lv-row${c.offline ? " is-offline" : ""}" role="row" aria-rowindex="${i + 1}">
       <div class="lv-chan" role="rowheader">
-        <a class="lv-chan-link" href="#live/watch/${c.id}" data-lv-watch="${c.id}" tabindex="-1" aria-label="${watchLabel(c)}"><span class="lv-chan-plate">${logo(c)}${c.offline ? `<i class="lv-off-badge">${icon("offline")}</i>` : ""}</span><span class="lv-chan-text"><b>${esc(c.num)}</b><span class="lv-chan-name">${twinTag(c)}<span>${esc(c.name)}</span></span>${c.offline ? '<small class="lv-off">Offline</small>' : on !== null ? `<small class="lv-oncast">${icon("cast")}<span>${esc(devName(on))}</span></small>` : ""}</span></a>
+        <a class="lv-chan-link" href="#live/watch/${c.id}" data-lv-watch="${c.id}" tabindex="-1" aria-label="${watchLabel(c)}${c.offline && on !== null ? ", Offline" : ""}"><span class="lv-chan-plate">${logo(c)}${c.offline ? `<i class="lv-off-badge">${icon("offline")}</i>` : ""}</span><span class="lv-chan-text"><b>${esc(c.num)}<i> </i></b><span class="lv-chan-name">${twinTag(c)}<span>${esc(c.name)}</span></span> ${c.offline ? '<small class="lv-off">Offline</small>' : on !== null ? `<small class="lv-oncast">${icon("cast")}<span>${esc(devName(on))}</span></small>` : ""}</span></a>
         <button type="button" class="lv-star" data-lv-star="${c.id}" aria-pressed="${fav}" aria-label="${fav ? "Remove" : "Add"} ${esc(c.name)} ${fav ? "from" : "to"} Favorites" tabindex="-1">${fav ? filled("star") : icon("star")}</button>
       </div>
       <div class="lv-track">${drawn.join("")}${runOut}</div>
