@@ -9,36 +9,44 @@ import { cx, Menu } from "../ui";
  * A picker's ticks: what was ticked here, while the server catches up, one
  * change at a time for each list, undone if it's refused. `change` makes
  * one and says what it did; `settle` asks the server again after each, and
- * its answer is then shown in place of the tick.
+ * its answer is then shown in place of the tick. An answer that didn't come
+ * leaves the tick until one does.
  */
 export function useTicks<T extends { id: string }>(options: {
   held: (item: T) => boolean;
+  /** When the server's answer `held` goes by was read (its query's `dataUpdatedAt`). */
+  readAt: number;
   change: (item: T, to: boolean) => Promise<string>;
   settle: () => Promise<unknown>;
 }) {
-  const [ticked, setTicked] = useState<Record<string, boolean>>({});
+  /** Each tick, and once its change is done, the reading of the server's answer it holds over. */
+  const [ticked, setTicked] = useState<Record<string, { to: boolean; over?: number }>>({});
   const [said, setSaid] = useState("");
   const busy = useRef(new Set<string>());
-  const isIn = (item: T) => ticked[item.id] ?? options.held(item);
+  const readAt = useRef(options.readAt);
+  readAt.current = options.readAt;
+  const isIn = (item: T) => {
+    const tick = ticked[item.id];
+    return tick && (tick.over ?? options.readAt) === options.readAt ? tick.to : options.held(item);
+  };
   const toggle = async (item: T) => {
     if (busy.current.has(item.id)) return;
     busy.current.add(item.id);
-    const to = !isIn(item);
-    setTicked((was) => ({ ...was, [item.id]: to }));
+    let to = !isIn(item);
+    setTicked((was) => ({ ...was, [item.id]: { to } }));
     try {
       setSaid(await options.change(item, to));
     } catch (error) {
-      setTicked((was) => ({ ...was, [item.id]: !to }));
+      to = !to;
+      setTicked((was) => ({ ...was, [item.id]: { to } }));
       setSaid((error as Error).message);
     } finally {
       busy.current.delete(item.id);
+      const over = readAt.current;
       await options.settle();
       // Changed again meanwhile: that one's to settle.
       if (busy.current.has(item.id)) return;
-      setTicked((was) => {
-        const { [item.id]: _gone, ...rest } = was;
-        return rest;
-      });
+      setTicked((was) => ({ ...was, [item.id]: { to, over } }));
     }
   };
   return { isIn, toggle, said, setSaid };
@@ -67,7 +75,8 @@ export function PickerMenu(props: {
       trigger={props.trigger}
       className={cx("pl-pick", props.className)}
     >
-      <p className="menu-head pick-head">{props.title}</p>
+      {/* On phones the sheet's own bar says it. */}
+      <p className="menu-head max-wide:hidden">{props.title}</p>
       <p className="pick-what">
         <bdi>{props.what}</bdi>
       </p>

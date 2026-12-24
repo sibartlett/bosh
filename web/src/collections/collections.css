@@ -1054,6 +1054,10 @@
   outline: 3px solid var(--color-focus);
   outline-offset: -3px;
 }
+.pick-art {
+  width: 40px;
+  flex: none;
+}
 .pick-row > span:not(.cover):not(.pl-cover) {
   display: grid;
   min-width: 0;
@@ -1076,7 +1080,11 @@
   border: 1.5px solid var(--color-line-control);
   border-radius: var(--radius-xs);
   color: transparent;
+  fill: none;
+  stroke: currentColor;
   stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .pick-row:has(input:checked) .pick-tick {
   background: var(--color-primary);

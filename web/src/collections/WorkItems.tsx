@@ -131,6 +131,7 @@ function CollectionPicker(props: {
   const manual = (list.data?.items ?? []).filter((c) => c.made?.kind === "manual");
   const { isIn, toggle, said } = useTicks<Collection>({
     held: (c) => inThem.data?.some((i) => i.id === c.id) ?? false,
+    readAt: inThem.dataUpdatedAt,
     change: async (collection, to) => {
       if (to) await change.addWorks(collection.id, [props.work]);
       else await change.removeWork(collection.id, props.work);
