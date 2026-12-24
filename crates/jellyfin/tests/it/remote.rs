@@ -1261,6 +1261,48 @@ async fn an_app_hears_of_a_shared_titles_change_only_in_the_libraries_it_sees() 
     assert_eq!(folders(&first), json!([other.simple().to_string()]), "never of the one they don't see");
 }
 
+/// An edit that hides a title from a profile's limits tells its app to read
+/// the library again, without naming the title; an app that still sees it is
+/// told of the title.
+#[tokio::test]
+async fn an_app_hears_when_a_title_is_hidden_from_its_profile() {
+    let s = server().await;
+    let web = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    let edit = async |path: &str, method: Method, body: Value| {
+        let edited = s.send(method, &format!("/api/v1/works/{}/{path}", s.work), Some(body), &web).await;
+        assert_eq!(edited.status(), StatusCode::OK);
+        // As the hub's changes reach it, once told.
+        s.jellyfin.library_may_have_changed(s.library);
+    };
+    edit("fields", Method::PATCH, json!({ "set": { "content_rating": "G" } })).await;
+    let (_, mut sams, _) = moonfin(&s).await;
+    let (token, user) = s.sign_in(MOONFIN, "alex").await;
+    let limits = limits::Limits {
+        age: Some(limits::AgeLimit::Age { age: 12 }),
+        hidden: vec!["Scary".into()],
+        ..limits::Limits::default()
+    };
+    s.limits.set(Uuid::parse_str(&user).unwrap(), limits).await.unwrap();
+    let mut alexs = app_socket(&s, &token).await;
+    next(&mut alexs).await;
+
+    let library = s.library.simple().to_string();
+    let rating = |rating: &str| ("fields", Method::PATCH, json!({ "set": { "content_rating": rating } }));
+    let labels = |labels: Value| ("labels", Method::PUT, json!({ "labels": labels }));
+    for ((path, method, body), alex_sees) in
+        [(rating("R"), false), (rating("G"), true), (labels(json!(["Scary"])), false), (labels(json!([])), true)]
+    {
+        edit(path, method, body.clone()).await;
+        let told = next_of(&mut sams, "LibraryChanged").await;
+        assert_eq!(told["Data"]["ItemsUpdated"], json!([s.id()]), "{body}");
+        let told = next_of(&mut alexs, "LibraryChanged").await;
+        let named = if alex_sees { s.id() } else { library.clone() };
+        assert_eq!(told["Data"]["ItemsUpdated"], json!([named]), "{body}");
+        assert_eq!(told["Data"]["CollectionFolders"], json!([library]));
+        assert!(alex_sees || !told.to_string().contains(&s.id()), "{told}");
+    }
+}
+
 /// What an app's socket is sent before the answer to a keep-alive it asks
 /// for now.
 async fn until_keep_alive(socket: &mut Socket) -> Vec<Value> {

@@ -1303,10 +1303,12 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   both told apart by the catalog's change number rather than the clock
   ([catalog.md](catalog.md#changes)), so a scan written after the app was
   last told adds what it found, whenever it began; the library itself
-  updated when none did, or when something left it or a collection of it
-  changed, wherever it was changed (a Jellyfin app, the web client, a
-  tool), though not when it only moved among Home's or the library's rows; what left the library
-  isn't kept, so `ItemsRemoved` stays empty; a scan's end tells of the
+  updated when none did, or when something left it, a title there its
+  profile may not see changed (one an edited rating or label has just
+  hidden, say, which is never named) or a collection of it changed,
+  wherever it was changed (a Jellyfin app, the web client, a tool), though
+  not when it only moved among Home's or the library's rows; what left the
+  library isn't kept, so `ItemsRemoved` stays empty; a scan's end tells of the
   library scanned and, when it may have changed titles, of the others that
   hold some of the same), its
   profile's watch state (`UserDataChanged`), commands for it (`Playstate`,

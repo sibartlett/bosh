@@ -253,15 +253,12 @@ function QuickConnectLink() {
   return <Navigate to="/account/quick-connect" replace />;
 }
 
-/**
- * Settings, loaded on demand. A failure shown for one area is left behind
- * on moving to another: the boundary starts afresh at each address.
- */
+/** Settings, loaded on demand. */
 function Settings({ me }: { me: Me }) {
   const { pathname } = useLocation();
   const { t } = useTranslation("shell");
   return (
-    <LoadBoundary key={pathname} what={t("loads.settings")}>
+    <LoadBoundary at={pathname} what={t("loads.settings")}>
       <Suspense fallback={<Spinner />}>
         <SettingsPage me={me} />
       </Suspense>
@@ -279,7 +276,10 @@ function Live({ me }: { me: Me }) {
     </LoadBoundary>
   );
 }
-/** Activity, loaded on demand; like Settings, each address starts the boundary afresh. */
+/**
+ * Activity, loaded on demand. A failure shown for one tab is left behind
+ * on moving to another: the boundary starts afresh at each address.
+ */
 function Activity({ me }: { me: Me }) {
   const { pathname } = useLocation();
   const { t } = useTranslation("shell");
@@ -291,12 +291,12 @@ function Activity({ me }: { me: Me }) {
     </LoadBoundary>
   );
 }
-/** Account, loaded on demand; like Settings, each address starts the boundary afresh. */
+/** Account, loaded on demand. */
 function Account({ me }: { me: Me }) {
   const { pathname } = useLocation();
   const { t } = useTranslation("shell");
   return (
-    <LoadBoundary key={pathname} what={t("loads.account")}>
+    <LoadBoundary at={pathname} what={t("loads.account")}>
       <Suspense fallback={<Spinner />}>
         <AccountPage me={me} />
       </Suspense>
