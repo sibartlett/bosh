@@ -70,7 +70,8 @@
   const isOwner = () => window.boshUsers.U.owner && mock.profile.id === "simon";
   const ownerName = () => mainOf(accounts[0]).name;
   const live = () => SO.provider !== "none";
-  const linkedCount = (k) => accounts.filter((a) => !a.disabled && linksOf(a.id)[k]).length;
+  // Disabled accounts count: they keep their links.
+  const linkedCount = (k) => accounts.filter((a) => linksOf(a.id)[k]).length;
   // Accounts that sign in only through the provider: no password, and no Tailscale link to fall back on.
   const onlyThrough = () =>
     accounts.filter((a) => {
@@ -79,7 +80,7 @@
     });
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   // Accounts with no password: an issuer change or removing the provider leaves them to Tailscale, or nothing.
-  const noPasswordAccounts = () => accounts.filter((a) => !a.disabled && linksOf(a.id).sso && !linksOf(a.id).password);
+  const noPasswordAccounts = () => accounts.filter((a) => linksOf(a.id).sso && !linksOf(a.id).password);
   const names = (list) => {
     const n = list.map((a) => esc(mainOf(a).name));
     return n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`;
@@ -272,27 +273,38 @@
     return /^https?:$/.test(url?.protocol) && !url.username && !url.password && !/[?#]/.test(address);
   };
   const printable = (text) => text !== "" && !/\p{Cc}/u.test(text);
+  // An issuer or client id: 2048 bytes at most.
+  const credential = (text) => printable(text) && new TextEncoder().encode(text).length <= 2048;
+  // HTTP is only for a private address. The mock can't look a name up, so it goes by the names home
+  // networks and tailnets use.
+  const secure = (issuer) => {
+    const { protocol, hostname } = new URL(issuer);
+    return (
+      protocol === "https:" ||
+      /^(10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.[\d.]+$/.test(
+        hostname,
+      ) ||
+      /^\[(::1|f[cd]..:.*|fe80:.*)\]$/.test(hostname) ||
+      /^[^.[]+$|\.(local|localhost|lan|home|internal|home\.arpa|ts\.net)$/.test(hostname)
+    );
+  };
   // What the server refuses, in the order it checks: the field its error is on, and what it says.
   // The mock: an issuer with "old" in it answers as another; with "unreachable", doesn't answer.
-  // Those two say it in the mock's own words. Left out: HTTP at a public address, and text over 2048 bytes.
   function refusal({ name, address, issuer, client, secret }, newIssuer) {
     if (!printable(name) || [...name].length > 64)
       return ["so-name", "A name needs 1 to 64 characters, none of them unprintable."];
     if (!plainAddress(address))
       return ["so-address", "Enter this server's address as people open it, starting with http:// or https://."];
-    if (!printable(issuer) || !plainAddress(issuer))
+    if (!credential(issuer) || !plainAddress(issuer))
       return ["so-issuer", "The issuer can't be used. Check it and try again."];
-    if (!printable(client)) return ["so-client", "The client id can't be used. Check it and try again."];
-    if (/old/.test(issuer))
-      return [
-        "so-issuer",
-        "That address answers as https://auth.example.com/application/o/bosh/. Use the issuer exactly as the provider gives it.",
-      ];
+    if (!credential(client)) return ["so-client", "The client id can't be used. Check it and try again."];
+    if (!secure(issuer)) return ["so-issuer", "The provider must be reached over HTTPS, or HTTP on a private address."];
     if (/unreachable/.test(issuer))
       return [
         "so-issuer",
-        "Bosh couldn't reach that address: the connection timed out. Check it opens from the server's computer (in Docker, from inside the container).",
+        "The provider can't be reached. Check that its address opens from the server's computer, and that it's running.",
       ];
+    if (/old/.test(issuer)) return ["so-issuer", "The provider answers as another issuer. Check the issuer's address."];
     if (newIssuer && !secret)
       return [
         "so-secret",
@@ -601,7 +613,8 @@
       fresh = SO.provider === "none",
       issuer = draft.issuer;
     const changed = !fresh && issuer.replace(/\/$/, "") !== SO.issuer.replace(/\/$/, "");
-    const unlinks = changed && linkedCount("sso") > 0;
+    // An empty issuer is refused without asking first.
+    const unlinks = changed && issuer !== "" && linkedCount("sso") > 0;
     const check = () => {
       btn.setAttribute("aria-disabled", "true");
       btn.innerHTML = `${svg("busy", "spin")}Checking…`;
@@ -633,7 +646,7 @@
     const nopw = noPasswordAccounts();
     A.askFirst({
       title: "Change the issuer?",
-      body: `<p>Another issuer is another provider, so the ${count(linkedCount("sso"), "account")} linked now ${linkedCount("sso") === 1 ? "is" : "are"} unlinked, and each links again from their Account.</p>${nopw.length ? `<p><strong>${names(nopw)} ${nopw.length === 1 ? "has" : "have"} no password</strong>, so ${nopw.length === 1 ? "needs" : "each needs"} one set on their account to get back in.</p>` : ""}`,
+      body: `<p>Another issuer is another provider, so the ${count(linkedCount("sso"), "account")} linked now ${linkedCount("sso") === 1 ? "is unlinked, and" : "are unlinked, and each"} links again from their Account.</p>${nopw.length ? `<p><strong>${names(nopw)} ${nopw.length === 1 ? "has" : "have"} no password</strong>, so ${nopw.length === 1 ? "needs" : "each needs"} one set on their account to get back in.</p>` : ""}`,
       confirm: "Change it",
       onConfirm: check,
     });
