@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate } from "react-router";
-import { api, call, Failure } from "../api";
+import { api, BACKGROUND, call, Failure } from "../api";
 import { andList } from "../format";
 import { AreaHead, useSay } from "../settings/common";
 import { Button, buttonClass, cx, Field, Icon, kindIcon, Notice, Problem, Skeleton, Spinner, Switch } from "../ui";
@@ -111,13 +111,20 @@ function AgainSignedIn({
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const [shape, setShape] = useState<string | null>(null);
   // A catch-up looks through the same Plex server again, for libraries not brought before.
+  // `byItself`: nobody asked for it, so dropped as the profile is switched it isn't a change lost.
   const choose = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/moving-in/plex/server", { body: { id: run.server_id } })),
+    mutationFn: ({ byItself }: { byItself: boolean }) =>
+      call(
+        api.POST("/api/v1/moving-in/plex/server", {
+          body: { id: run.server_id },
+          headers: byItself ? { [BACKGROUND]: "1" } : {},
+        }),
+      ),
     onSuccess: () => void client.invalidateQueries({ queryKey: planQuery.queryKey }),
   });
   const ready = pickUp || serverChosen === run.server_id || choose.isSuccess;
   useEffect(() => {
-    if (!pickUp && serverChosen !== run.server_id && choose.isIdle) choose.mutate();
+    if (!pickUp && serverChosen !== run.server_id && choose.isIdle) choose.mutate({ byItself: true });
   }, [pickUp, serverChosen, run.server_id, choose]);
   const plan = useQuery({
     ...planQuery,
@@ -194,7 +201,7 @@ function AgainSignedIn({
           {choose.error != null ? (
             <Problem
               error={choose.error instanceof Error ? choose.error : new Error(String(choose.error))}
-              retry={() => choose.mutate()}
+              retry={() => choose.mutate({ byItself: false })}
             />
           ) : plan.error ? (
             <Problem error={plan.error} retry={() => void plan.refetch()} />
@@ -317,7 +324,7 @@ function AgainSignedIn({
               kind="secondary"
               onClick={() => {
                 start.reset();
-                choose.mutate();
+                choose.mutate({ byItself: false });
               }}
             >
               {t("again.chooseAgain", { name: run.server_name })}

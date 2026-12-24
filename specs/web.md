@@ -2921,7 +2921,8 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
     of what wasn't sent yet: the collection editor's changes, a dialog's,
     a removal with Undo still offered, the rest of a collection's save.
     Not said of what's read, or of what the page sends by itself (where a
-    film got to, a device's check-in).
+    film got to, a device's check-in, a Plex server chosen again after a
+    restart).
   - Where the session turns out to be on the page's own profile after all
     (switched there and back), what was read is asked for again, three
     times at most, and a change is refused.

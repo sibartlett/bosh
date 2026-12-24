@@ -44,8 +44,8 @@ export const ASKS = "X-Bosh-Asks";
  * Sent with a read the shell makes by itself, again and again, whatever
  * page is shown (the top bar's): its refusal never asks for the password,
  * even on an administration page. Sent with a change the page makes by
- * itself, its being dropped isn't said either (askedAs.ts). Never reaches
- * the server.
+ * itself, only its being dropped isn't said (askedAs.ts): refused, it asks
+ * for the password as any change does. Never reaches the server.
  */
 export const BACKGROUND = "X-Bosh-Background";
 
@@ -147,7 +147,8 @@ export const api = createClient<paths>({
     // A read asks for the password only where the person asked for it
     // (`ASKS`), or on an administration page; any change asks.
     const read = (request.method === "GET" || request.method === "HEAD") && !request.headers.has(ASKS);
-    const from = request.headers.has(BACKGROUND) ? "background" : read ? "read" : "action";
+    const byItself = request.headers.has(BACKGROUND);
+    const from = !read ? "action" : byItself ? "background" : "read";
     request.headers.delete(ASKS);
     request.headers.delete(BACKGROUND);
     // Kept to send again once administration is confirmed: a body is read once.
@@ -156,7 +157,7 @@ export const api = createClient<paths>({
     return confirming(() => {
       const first = !sent;
       sent = true;
-      return fetchApi(first ? request : again, from === "background");
+      return fetchApi(first ? request : again, byItself);
     }, from);
   },
 });
