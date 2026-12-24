@@ -3002,10 +3002,12 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
     together: "Bosh switched to another profile in another tab, so this
     wasn't saved." (`web/src/shell/Dropped.tsx`). It's the page's notice
     for a problem, heard by a screen reader, and names neither the
-    profiles nor the change. It goes with the next page opened. Said too
+    profiles nor the change. It goes with the next page opened, or setup's next
+    step: in setup, a step says it first. Said too
     of what wasn't sent yet: the collection editor's changes, a dialog's,
     a removal with Undo still offered, the rest of a change stopped
-    between two of its requests, a change the server refused for a reason
+    between two of its requests, a Radarr or Sonarr tested and not added, a
+    change the server refused for a reason
     of its own that came after the switch. Not said of what's read, of a
     change made whole before the switch, though its answer came after, or
     of what the page sends by itself (where a film got to, a device's
@@ -3016,6 +3018,12 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   - Where the session turns out to be on the page's own profile after all
     (switched there and back), what was read is asked for again, three
     times at most, and a change is refused.
+  - **A Radarr or Sonarr tested and not added** when the profile switches,
+    here or in another tab, can't be removed as the profile that tested it
+    any more. This browser remembers it (`web/src/settings/tested.ts`), and
+    it goes once that profile opens Settings → Automation here again. It
+    stays if anyone has saved it since (its `updated` is another), or sends
+    a library's requests to it.
 - **A page starts afresh** for the new profile: what it said to the one
   before, or offered to undo, goes with them. So does what a
   device answered the last one's command: the cast menu closes. The
