@@ -23,6 +23,9 @@
 //!   lined up the same way, but the picture doesn't wait for it. How far the
 //!   sound was read goes by them too: the two may be cut at other places, and
 //!   their durations rounded.
+//! - What either playlist skips is measured by its own timestamps: the other's
+//!   may be on another clock, or not past a break in them yet. The sound passes
+//!   over what the picture skipped, and waits after a skip of its own.
 //! - The picture leads. Audio is read alongside it, given about a segment's
 //!   time, and let be for a while after failing a few times in a row: a
 //!   provider whose audio doesn't answer leaves gaps in the sound, not in the
@@ -35,7 +38,7 @@ use crate::ts::{
 };
 
 use super::numbering::{Contents, Numbering};
-use super::{Fetch, MediaPlaylist, NO_SEGMENTS, Segment, media_playlist};
+use super::{Fetch, MediaPlaylist, Missed, NO_SEGMENTS, Segment, media_playlist};
 
 type Packet = [u8; TS_PACKET];
 
@@ -54,6 +57,9 @@ pub(super) const ROUND_BYTES: usize = 8 << 20;
 const ROUND_PACKETS: usize = (16 << 20) / TS_PACKET;
 /// How long the audio playlist may take.
 pub(super) const PLAYLIST_WAIT: Duration = Duration::from_secs(5);
+/// How long at least the sound may take after the picture's playlist skipped
+/// some: that segment of the picture is read before it.
+pub(super) const AFTER_SKIP: Duration = Duration::from_secs(1);
 /// Less time than this left for a round starts no request.
 const MIN_REQUEST: Duration = Duration::from_millis(250);
 /// Failures in a row after which the audio is let be, for so long.
@@ -80,6 +86,13 @@ const ROUNDED: f64 = 0.5;
 const LONGER_AT_MOST: f64 = 1.1;
 /// How far into a segment of the picture its first timestamp is looked for.
 const TIMED_WITHIN: usize = 2 << 20;
+/// How often a segment of sound is asked for before one after it is tried too:
+/// a provider may list its newest before it can be read. And how often in all
+/// while none after it is listed.
+const ASKED_ALONE: u32 = 2;
+const ASKED_AT_MOST: u32 = 3;
+/// How often the sound past a skip is aimed at, for one segment of the picture.
+const AIMS: u32 = 3;
 /// Packed audio segments without a timestamp, before any had one, after
 /// which the rendition is given up on.
 const UNTIMED: u32 = 3;
@@ -168,6 +181,9 @@ struct Position {
     last: Option<Timed>,
     /// The picture's last segment, the same way.
     picture: Option<Timed>,
+    /// How long the segments of each last, by their durations.
+    lengths: Lengths,
+    picture_lengths: Lengths,
     /// Seconds of audio read less those of the picture.
     ahead: f64,
     /// Seconds the timestamps took off that.
@@ -176,8 +192,36 @@ struct Position {
     /// the picture's last segment lasted: how much longer the sound put in it
     /// did, but for the last of it. The two may be rounded alike.
     held: f64,
+    /// Seconds of the sound to come that go with picture its playlist skipped:
+    /// passed over once the sound after them is listed. `ahead` lacks them.
+    skipped: f64,
+    /// The picture's playlist skipped some, and how much can't be told: what
+    /// the sound's skips in so many more seconds is taken to be the same.
+    unsure: f64,
+    /// The sound goes on after a gap in it that's counted already: `last` is
+    /// where the one after it starts.
+    gap: bool,
+    /// Sound that was waited for was gone from the playlist by when it was
+    /// due: it's always listed later than the picture, and not waited for.
+    late: bool,
+    failing: Option<Failing>,
     /// Until the two are lined up.
     lining_up: Option<LiningUp>,
+}
+
+/// The shortest and the longest segment there was, in seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Lengths {
+    short: f64,
+    long: f64,
+}
+
+impl Lengths {
+    const NONE: Self = Self { short: f64::INFINITY, long: 0.0 };
+
+    fn with(self, duration: f64) -> Self {
+        Self { short: self.short.min(duration), long: self.long.max(duration) }
+    }
 }
 
 /// Sound that's to start with the picture.
@@ -189,6 +233,16 @@ struct LiningUp {
     /// It isn't looked for further back any more, but from this segment on
     /// should one before it not come.
     from: Option<u64>,
+}
+
+/// A segment of sound that didn't come.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Failing {
+    sequence: u64,
+    /// How often it was asked for.
+    asked: u32,
+    /// It took all the time there was.
+    hung: bool,
 }
 
 /// A segment read, of the sound or the picture.
@@ -206,12 +260,39 @@ impl Timed {
         self.sequence.checked_add(1) == Some(next.sequence)
     }
 
+    /// How many segments the numbers leave out before a later `sequence`.
+    fn between(&self, sequence: u64) -> u64 {
+        sequence.saturating_sub(self.sequence).saturating_sub(1)
+    }
+
     /// Seconds it lasts longer than its duration says (below 0: less long),
     /// by when `next` starts; `None` when that can't be told.
     fn longer(&self, next: &Self) -> Option<f64> {
         let lasts = next.starts.zip(self.starts).filter(|_| self.is_before(next));
         let longer = lasts.map(|(next, this)| apart(next, this) - self.duration);
         longer.filter(|longer| longer.abs() <= LONGER_AT_MOST)
+    }
+
+    /// Seconds from the end of this one, by its duration, to `next`, which the
+    /// playlist skipped some before; `None` when that can't be told. It goes by
+    /// this stream's timestamps alone, as the other may be on another clock or
+    /// not past a break yet, and only as far as the numbers bear them out, by
+    /// the `lengths` of its segments and the seconds `listed` for those between.
+    fn until(&self, next: &Self, lengths: Lengths, listed: f64) -> Option<f64> {
+        let between = Some(self.between(next.sequence)).filter(|between| *between > 0)? as f64;
+        let until = apart(next.starts?, self.starts?) - self.duration;
+        let lengths = lengths.with(self.duration).with(next.duration);
+        let Lengths { short, long } = if listed > 0.0 { lengths.with(listed / between) } else { lengths };
+        let at_least = between * short / 2.0;
+        let at_most = between * (long * 1.5).max(long + LONGER_AT_MOST) + LONGER_AT_MOST;
+        // There may be none at all between the two.
+        (until.abs() <= LONGER_AT_MOST || (at_least..=at_most).contains(&until)).then_some(until)
+    }
+
+    /// One that would end where this starts.
+    fn one_before(&self) -> Self {
+        let starts = self.starts.map(|starts| starts.wrapping_sub((self.duration * 90_000.0) as u64) & PTS_MASK);
+        Self { sequence: self.sequence.saturating_sub(1), starts, ..*self }
     }
 }
 
@@ -221,11 +302,151 @@ impl Position {
         next: None,
         last: None,
         picture: None,
+        lengths: Lengths::NONE,
+        picture_lengths: Lengths::NONE,
         ahead: 0.0,
         lowered: 0.0,
         held: 0.0,
+        skipped: 0.0,
+        unsure: 0.0,
+        gap: false,
+        late: false,
+        failing: None,
         lining_up: Some(LiningUp { left: LINE_UP_AT_MOST, from: None }),
     };
+}
+
+impl Position {
+    /// So many more seconds of sound went by.
+    fn goes_on(&mut self, seconds: f64) {
+        self.ahead += seconds;
+        self.skipped = (self.skipped - seconds).clamp(0.0, (-self.ahead).max(0.0));
+    }
+
+    /// Whether the picture's playlist skipped some just before `sequence`, and
+    /// the sound has to do the same. Not when its own was replaced since it was
+    /// last read: it goes on with what that lists.
+    fn is_after_skip(&self, sequence: u64) -> bool {
+        self.last.is_some()
+            && self.lining_up.is_none()
+            && self.picture.is_some_and(|before| before.between(sequence) > 0)
+    }
+
+    /// Counts what the sound left out before `next`, by its timestamps: what
+    /// its playlist skipped, and what was `passed` over. False when that's
+    /// nothing.
+    fn count_gap(&mut self, next: &Timed, passed: f64) -> bool {
+        // Until the two are lined up, it's looked for by its timestamps.
+        let lined_up = self.lining_up.is_none();
+        let Some(last) = self.last.filter(|last| lined_up && last.between(next.sequence) > 0) else { return false };
+        // Not one that didn't come.
+        let own = passed == 0.0 && self.failing.is_none();
+        // Not when the picture skipped some since.
+        self.late |= self.gap && own && self.skipped == 0.0;
+        let unsure = own && std::mem::take(&mut self.unsure) > 0.0;
+        let Some(gone) = last.until(next, self.lengths, passed).filter(|_| !unsure) else {
+            // Both playlists are taken to have skipped the same.
+            self.goes_on(passed.max(self.skipped));
+            return true;
+        };
+        if passed == 0.0 && (self.late && self.ahead + gone >= 0.0 || self.ahead + gone > APART_AT_MOST) {
+            self.goes_on(self.skipped);
+        } else {
+            self.goes_on(gone);
+        }
+        true
+    }
+
+    /// Counts what the picture's playlist skipped before its next segment, by
+    /// its timestamps, but for the seconds that `lacked` there: they're counted
+    /// with it.
+    fn count_skipped(&mut self, picture: &Timed, lacked: f64) {
+        let Some(gone) = self.picture.and_then(|before| before.until(picture, self.picture_lengths, lacked)) else {
+            // Those that didn't come are taken to be all it left out.
+            if lacked == 0.0 {
+                self.unsure = APART_AT_MOST;
+            }
+            return;
+        };
+        let gone = gone - lacked;
+        self.ahead += std::mem::take(&mut self.held);
+        self.ahead -= gone;
+        if gone > ROUNDED {
+            // Some of it may have been read already; and what's from before it,
+            // not read yet, is too late to be heard with its picture.
+            self.skipped = (-self.ahead).max(0.0);
+        }
+    }
+
+    /// How many of the segments `listed` from the next on go with what the
+    /// picture's playlist skipped; none when what comes after isn't listed.
+    fn past_skip(&self, listed: &[Segment], aim: Aim) -> usize {
+        let timed = self.last.is_some_and(|last| {
+            last.starts.is_some() && last.sequence.checked_add(1) == listed.first().map(|first| first.sequence)
+        });
+        if self.skipped <= 0.0 || !timed || aim.tried >= AIMS {
+            return 0;
+        }
+        let mut starts = 0.0;
+        for (at, segment) in listed.iter().enumerate() {
+            starts += aim.each.unwrap_or(segment.duration);
+            if starts > self.skipped + rounded(segment.duration) {
+                return at;
+            }
+        }
+        0
+    }
+
+    /// Where to aim next, `None` when `next` is the one past the skip: by how
+    /// long each of the `past` before it lasts. When that can't be told, at none
+    /// (as after [`AIMS`]).
+    fn aim_again(&self, next: &Timed, past: usize, passed: f64, aim: Aim) -> Option<Aim> {
+        let Some(gone) = self.last.and_then(|last| last.until(next, self.lengths, passed)).filter(|gone| *gone > 0.0)
+        else {
+            return Some(Aim { tried: AIMS, ..aim });
+        };
+        let until = self.skipped + rounded(next.duration);
+        let each = gone / past as f64;
+        let found = (gone..gone + next.duration).contains(&until) || (until / each).floor() == past as f64;
+        (!found).then_some(Aim { each: Some(each), tried: aim.tried + 1 })
+    }
+
+    /// How often segment `sequence` was asked for and didn't come: the one that
+    /// was due, or one tried in its place, each once less than the one before it.
+    fn asked(&self, sequence: u64) -> u32 {
+        let failing = self.failing.filter(|failing| failing.sequence <= sequence);
+        failing.map_or(0, |failing| {
+            let after = u32::try_from(sequence - failing.sequence).unwrap_or(u32::MAX);
+            failing.asked.saturating_sub(after)
+        })
+    }
+
+    /// Segment `sequence`, the one due, didn't come: gives back how often it was
+    /// asked for.
+    fn didnt_come(&mut self, sequence: u64, hung: bool) -> u32 {
+        let asked = self.asked(sequence) + 1;
+        self.failing = Some(Failing { sequence, asked, hung });
+        asked
+    }
+}
+
+/// A segment of sound to ask for.
+struct Pick {
+    segment: Segment,
+    /// The seconds of those listed before it that are passed over.
+    passed: f64,
+    /// How many those are, when it's thought to be the one past a skip.
+    aimed: Option<usize>,
+    /// It's asked for in place of the one before it, which doesn't come.
+    instead: bool,
+}
+
+/// How the sound past a skip is looked for: by the durations listed, or once
+/// some of it was read, by how long each segment lasts.
+#[derive(Debug, Clone, Copy, Default)]
+struct Aim {
+    each: Option<f64>,
+    tried: u32,
 }
 
 impl Rendition {
@@ -276,9 +497,11 @@ impl Rendition {
             return;
         }
         let Some(wait) = within(PLAYLIST_WAIT, by, fetch.now()) else { return };
-        let text = match fetch.text(&self.url, wait).await {
+        let text = match fetch.sound_playlist(&self.url, wait).await {
             Ok(text) => text,
-            Err(why) => return self.failed(fetch.now(), &why),
+            // The last goes on.
+            Err(Missed::NoTurn) => return,
+            Err(Missed::Failed(why)) => return self.failed(fetch.now(), &why),
         };
         match media_playlist(&text) {
             Ok(mut playlist) => {
@@ -286,6 +509,8 @@ impl Rendition {
                     && let Some(from) = self.numbering.goes_on(before, &mut playlist)
                 {
                     self.at.next = self.at.next.map(|next| next.max(from));
+                    // What was still to be passed over went with the old one.
+                    self.at.goes_on(self.at.skipped);
                     self.at.last = None;
                 }
                 self.playlist = Some(playlist);
@@ -297,10 +522,23 @@ impl Rendition {
         }
     }
 
+    /// Whether the picture's playlist skipped some before `segment`, which is
+    /// then read before its sound: only its timestamps say how much.
+    pub(super) fn is_after_skip(&self, segment: &Segment) -> bool {
+        self.at.is_after_skip(segment.sequence)
+    }
+
+    /// The sound goes on past what the picture's playlist skipped before its
+    /// segment `picture`, but for `lacked` seconds that were listed there and
+    /// didn't come.
+    pub(super) fn skip(&mut self, picture: &Timed, lacked: f64) {
+        self.at.count_skipped(picture, lacked);
+    }
+
     /// The audio segments that cover `seconds` more of the picture, whose
     /// `beside` is read alongside, with `behind` more after it in
     /// the picture's playlist: as many as come by `by`. Each may take about
-    /// its own length; one that fails is read again next time.
+    /// its own length; for one that fails see [`pick`](Self::pick).
     pub(super) async fn take(
         &mut self,
         fetch: &Fetch,
@@ -319,62 +557,136 @@ impl Rendition {
         }
         self.at.ahead -= seconds;
         let mut out = Vec::new();
-        let mut bytes = 0;
-        let mut read = 0;
-        while let Some(segment) = self.due(beside.sequence, behind).into_iter().next() {
+        let (mut bytes, mut read) = (0, 0);
+        let (mut aim, mut failed, mut missed) = (Aim::default(), Vec::new(), None);
+        let mut left_out = false;
+        while let Some(Pick { segment, passed, aimed, instead }) = self.pick(beside.sequence, behind, aim, &failed) {
             let short = (beside.duration / segment.duration).ceil() as usize;
-            if read >= short.saturating_add(1).clamp(ROUND_SEGMENTS, SHORT_SEGMENTS) {
+            if bytes >= ROUND_BYTES || read >= short.saturating_add(1).clamp(ROUND_SEGMENTS, SHORT_SEGMENTS) {
                 break;
             }
             read += 1;
-            let Ok(url) = self.url.join(&segment.uri) else {
-                self.read(&segment);
-                continue;
-            };
             let Some(wait) = within(Duration::from_secs_f64(segment.duration.clamp(2.0, 10.0)), by, fetch.now()) else {
                 break;
             };
-            match fetch.segment(&url, wait, SEGMENT_BYTES).await {
-                Ok(data) => {
-                    self.failures = 0;
-                    bytes += data.len();
-                    if self.numbering.came_before(&segment, &data) {
-                        // The one after it is due in its place.
-                        self.at.next = Some(segment.sequence.saturating_add(1));
-                        read -= 1;
-                        if bytes >= ROUND_BYTES {
-                            break;
-                        }
-                        continue;
-                    }
-                    let sound = Sound::new(data, &segment, self.at.last);
-                    self.at.last = Some(sound.timed);
-                    self.read(&segment);
-                    out.push(sound);
-                    if bytes >= ROUND_BYTES {
-                        break;
-                    }
-                }
-                Err(why) => {
-                    if out.is_empty() {
-                        // What was found before looking further back is there.
-                        self.at.next = self.at.next.max(self.at.lining_up.and_then(|lining_up| lining_up.from));
-                    }
-                    self.failed(fetch.now(), &why);
+            let Ok(url) = self.url.join(&segment.uri) else {
+                self.at.next = Some(segment.sequence.saturating_add(1));
+                continue;
+            };
+            let data = match fetch.sound(&url, wait, SEGMENT_BYTES).await {
+                Ok(data) => data,
+                Err(Missed::NoTurn) => {
+                    tracing::debug!("a live channel's audio had no turn on the provider's connection");
                     break;
                 }
+                Err(Missed::Failed(why)) => {
+                    missed = Some(why);
+                    // What was found before looking further back is there.
+                    let from = self.at.lining_up.and_then(|lining_up| lining_up.from);
+                    if out.is_empty() && from > self.at.next {
+                        self.at.next = from;
+                        break;
+                    }
+                    let hung = within(MIN_REQUEST, by, fetch.now()).is_none();
+                    if !instead && self.at.didnt_come(segment.sequence, hung) < ASKED_ALONE {
+                        break;
+                    }
+                    failed.push(segment.sequence);
+                    continue;
+                }
+            };
+            self.failures = 0;
+            missed = None;
+            bytes += data.len();
+            let contents = self.numbering.contents;
+            if self.numbering.came_before(&segment, &data) {
+                // The one after it is due in its place.
+                self.at.next = Some(segment.sequence.saturating_add(1));
+                read -= 1;
+                continue;
+            }
+            let mut sound = Sound::new(data, &segment, self.at.last);
+            sound.follows &= !self.at.gap && !std::mem::take(&mut left_out);
+            if let Some(again) = aimed.and_then(|past| self.at.aim_again(&sound.timed, past, passed, aim)) {
+                aim = again;
+                self.numbering.contents = contents;
+                continue;
+            }
+            if self.at.count_gap(&sound.timed, passed) && self.at.ahead >= 0.0 {
+                // It isn't due yet: read again when it is.
+                (self.at.next, self.at.last) = (Some(segment.sequence), Some(sound.timed.one_before()));
+                (self.at.gap, self.at.failing) = (true, None);
+                self.numbering.contents = contents;
+                break;
+            }
+            let to_leave_out = !sound.follows && sound.timed.duration <= self.at.skipped + rounded(segment.duration);
+            (self.at.last, self.at.gap, self.at.failing) = (Some(sound.timed), false, None);
+            self.read(&segment);
+            // After a gap, it may still go with what the picture skipped.
+            left_out = to_leave_out && self.lists_past_skip();
+            if !left_out {
+                out.push(sound);
+            }
+        }
+        if let Some(why) = missed {
+            match self.at.failing.filter(|_| self.waits_for_more()) {
+                // Those listed from here on are another matter.
+                Some(Failing { hung: false, .. }) => self.failures = 0,
+                Some(_) => {}
+                None => self.failed(fetch.now(), &why),
             }
         }
         out
     }
 
-    /// The segments to read for the audio to catch up with the picture:
-    /// from the next one, [`ROUND_SEGMENTS`] at most. At first it starts at
-    /// the picture's segment when the two number their segments alike, as
-    /// packagers do (at the live edge, its own may be listed a moment
-    /// later); else as far behind its live edge as the picture.
-    fn due(&mut self, sequence: u64, behind: u64) -> Vec<Segment> {
-        let Some(playlist) = &self.playlist else { return Vec::new() };
+    /// The segment to ask for: the next one due, or the one past what the
+    /// picture's playlist skipped. When it didn't come [`ASKED_ALONE`] times, one
+    /// after it that does takes its place, a further one each time. None of
+    /// those that `failed` just now.
+    fn pick(&mut self, sequence: u64, behind: u64, aim: Aim, failed: &[u64]) -> Option<Pick> {
+        let due = self.due(sequence, behind)?;
+        let listed = &self.playlist.as_ref()?.segments[due..];
+        let past = self.at.past_skip(listed, aim);
+        let asked = self.at.asked(listed[past].sequence);
+        let after = asked.saturating_sub(ASKED_ALONE - 1) as usize;
+        let after = past + 1..(past + 1 + after).min(listed.len());
+        // The first segment of the picture waits for it only so long anyway.
+        if after.is_empty() && asked >= ASKED_AT_MOST && self.at.lining_up.is_none() {
+            return None;
+        }
+        // One that takes all the time there is isn't asked for first again.
+        let hung = asked > 0 && self.at.failing.is_some_and(|failing| failing.hung);
+        let (first, last) = if hung { (None, Some(past)) } else { (Some(past), None) };
+        let mut may = first.into_iter().chain(after).chain(last);
+        let at = may.find(|at| !failed.contains(&listed[*at].sequence))?;
+        Some(Pick {
+            segment: listed[at].clone(),
+            passed: listed[..at].iter().map(|segment| segment.duration).sum(),
+            aimed: (at == past && at > 0).then_some(at),
+            instead: at != past,
+        })
+    }
+
+    /// Whether its playlist lists more than what's still to be passed over.
+    fn lists_past_skip(&self) -> bool {
+        let segments = self.playlist.iter().flat_map(|playlist| &playlist.segments);
+        let listed = segments.filter(|segment| Some(segment.sequence) >= self.at.next);
+        listed.map(|segment| segment.duration).sum::<f64>() > self.at.skipped + ROUNDED
+    }
+
+    /// Whether the next segment was asked for as often as it may be until one
+    /// after it is listed.
+    fn waits_for_more(&self) -> bool {
+        let last = self.playlist.as_ref().map(MediaPlaylist::last_sequence);
+        self.at.failing.is_some_and(|failing| failing.asked >= ASKED_AT_MOST && Some(failing.sequence) == last)
+    }
+
+    /// Which of the listed segments the audio goes on with, while it's behind
+    /// the picture. At first that's the picture's own when the two number their
+    /// segments alike, as packagers do (at the live edge, it may be listed a
+    /// moment later); else one as far behind its live edge as the picture.
+    fn due(&mut self, sequence: u64, behind: u64) -> Option<usize> {
+        let playlist = self.playlist.as_ref()?;
         let next = *self.at.next.get_or_insert_with(|| {
             let last = playlist.last_sequence();
             let soon = behind == 0 && last.checked_add(1) == Some(sequence);
@@ -384,19 +696,7 @@ impl Rendition {
                 last.saturating_sub(behind)
             }
         });
-        let mut ahead = self.at.ahead;
-        playlist
-            .segments
-            .iter()
-            .filter(|s| s.sequence >= next)
-            .take_while(|s| {
-                let behind = ahead < 0.0;
-                ahead += s.duration;
-                behind
-            })
-            .take(ROUND_SEGMENTS)
-            .cloned()
-            .collect()
+        playlist.segments.iter().position(|s| s.sequence >= next).filter(|_| self.at.ahead < 0.0)
     }
 
     /// Takes the sound that ends before the `picture`'s segment out of
@@ -511,6 +811,8 @@ impl Rendition {
         let on = at.last.and_then(|last| last.starts).zip(picture.starts).map(|(sound, picture)| apart(sound, picture));
         let one_clock = on.is_some_and(|on| on.abs() <= APART_AT_MOST);
         let before = at.picture.replace(picture);
+        at.picture_lengths = at.picture_lengths.with(picture.duration);
+        at.unsure = (at.unsure - picture.duration).max(0.0);
         if one_clock {
             // When the picture's can't be told, it may be as much again.
             if let Some(longer) = before.and_then(|before| before.longer(&picture)) {
@@ -522,7 +824,9 @@ impl Rendition {
             at.ahead += longer.min(0.0);
             at.held = longer.max(0.0);
         }
-        let (Some(last), Some(on)) = (audio.last().map(|sound| sound.timed), on) else { return };
+        // Sound that waits after a gap wasn't put in.
+        let last = audio.last().filter(|_| !at.gap).map(|sound| sound.timed);
+        let (Some(last), Some(on)) = (last, on) else { return };
         let off = on + last.duration - picture.duration - at.ahead - at.held;
         if (ROUNDED..=last.duration + ROUNDED).contains(&off.abs()) {
             let off = off.min(at.lowered);
@@ -548,7 +852,8 @@ impl Rendition {
 
     fn read(&mut self, segment: &Segment) {
         self.at.next = Some(segment.sequence.saturating_add(1));
-        self.at.ahead += segment.duration;
+        self.at.lengths = self.at.lengths.with(segment.duration);
+        self.at.goes_on(segment.duration);
     }
 
     /// A playlist or segment didn't come: after a few in a row, the audio
@@ -1123,32 +1428,54 @@ mod tests {
     #[test]
     fn audio_is_read_as_far_as_the_picture_goes() {
         let mut r = Rendition::new("http://provider.invalid/a.m3u8".parse().unwrap());
-        assert!(r.due(10, 2).is_empty());
+        assert_eq!(r.due(10, 2), None);
         let text =
             "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:8\n".to_owned() + &"#EXTINF:2,\na.aac\n".repeat(8);
         r.playlist = Some(segments(&text));
         // It starts where the picture does, when the numbers match.
         r.at.ahead = -2.0;
-        let due = r.due(10, 2);
-        assert_eq!(due.iter().map(|s| s.sequence).collect::<Vec<_>>(), [10]);
-        r.read(&due[0]);
-        // Caught up: nothing until the picture goes on. Behind: no more than
-        // a round's worth.
-        assert!(r.due(11, 2).is_empty());
+        let due = r.pick(10, 2, Aim::default(), &[]).unwrap().segment;
+        assert_eq!(due.sequence, 10);
+        r.read(&due);
+        // Caught up: nothing until the picture goes on.
+        assert_eq!(r.due(11, 2), None);
         r.at.ahead = -60.0;
-        assert_eq!(r.due(11, 2).iter().map(|s| s.sequence).collect::<Vec<_>>(), [11, 12, 13, 14]);
+        assert_eq!(r.due(11, 2), Some(3));
         // Numbered otherwise: as far behind the live edge as the picture.
         let start = |sequence, behind| {
             let mut r = Rendition::new("http://provider.invalid/a.m3u8".parse().unwrap());
             r.playlist = Some(segments(&text));
             r.at.ahead = -2.0;
-            r.due(sequence, behind).first().map(|s| s.sequence)
+            r.pick(sequence, behind, Aim::default(), &[]).map(|pick| pick.segment.sequence)
         };
         assert_eq!(start(500, 2), Some(13));
         assert_eq!(start(500, 0), Some(15), "a connection made again goes on at the edge");
         // Numbered alike, and not listed yet: it waits for it.
         assert_eq!(start(16, 0), None);
         assert_eq!(start(16, 2), Some(13), "further behind, its numbers are others");
+    }
+
+    #[test]
+    fn a_segment_that_doesnt_come_gives_way_to_the_one_after_it() {
+        let mut r = Rendition::new("http://provider.invalid/a.m3u8".parse().unwrap());
+        r.playlist = Some(segments(&("#EXTM3U\n".to_owned() + &"#EXTINF:2,\na.aac\n".repeat(8))));
+        (r.at.next, r.at.ahead, r.at.lining_up) = (Some(5), -2.0, None);
+        let mut picked = |sequence, asked, hung, failed: &[u64]| {
+            (r.at.next, r.at.failing) = (Some(sequence), Some(Failing { sequence, asked, hung }));
+            r.pick(100, 2, Aim::default(), failed).map(|pick| pick.segment.sequence)
+        };
+        // Asked for once, the next round asks for it alone.
+        assert_eq!(picked(5, 1, false, &[]), Some(5));
+        assert_eq!(picked(5, 1, false, &[5]), None);
+        // It may be there by now, unless it takes all the time there is.
+        assert_eq!((picked(5, 2, false, &[]), picked(5, 2, false, &[5])), (Some(5), Some(6)));
+        assert_eq!((picked(5, 2, true, &[]), picked(5, 2, true, &[6])), (Some(6), Some(5)));
+        assert_eq!((picked(5, 3, true, &[]), picked(5, 3, true, &[6])), (Some(6), Some(7)));
+        // A further one each time, should that not come either.
+        assert_eq!((picked(5, 2, false, &[5, 6]), picked(5, 3, false, &[5, 6])), (None, Some(7)));
+        // The newest is asked for three times, then one after it waited for.
+        assert_eq!((picked(7, 2, false, &[]), picked(7, 3, false, &[])), (Some(7), None));
+        assert!(r.waits_for_more());
     }
 
     fn timed(sequence: u64) -> Option<Timed> {
@@ -1202,7 +1529,7 @@ mod tests {
         // Picked up at its live edge, not where it stopped: from a playlist
         // read after the pause, and not timed from before it.
         assert_eq!((r.at.next, r.at.last, r.at.ahead), (None, None, 0.0));
-        assert!(r.playlist.is_none() && r.due(5, 2).is_empty());
+        assert!(r.playlist.is_none() && r.due(5, 2).is_none());
         assert!(r.active(now + PAUSE));
     }
 

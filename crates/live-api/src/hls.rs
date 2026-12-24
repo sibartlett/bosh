@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use futures_util::StreamExt;
-use integrations::{Call, OutsideClient};
+use integrations::{Answer, Call, OutsideClient, OutsideError};
 use url::Url;
 
 use crate::{ByteStream, LiveError};
@@ -60,21 +60,52 @@ impl Fetch {
 
     async fn get(&self, url: &Url, wait: Duration, limit: usize) -> Result<Vec<u8>, String> {
         let call = Call::get(url.clone()).interactive().timeout(wait).at_most(limit);
-        let answer = self.http.send(call).await.map_err(|err| err.to_string())?;
-        if !answer.status.is_success() {
-            return Err(format!("the provider answered {}", answer.status.as_u16()));
-        }
-        Ok(answer.body)
+        body(self.http.send(call).await.map_err(|err| err.to_string())?)
     }
 
     pub(crate) async fn text(&self, url: &Url, wait: Duration) -> Result<String, String> {
-        let body = self.get(url, wait, PLAYLIST_BYTES).await?;
-        Ok(String::from_utf8_lossy(&body).into_owned())
+        self.get(url, wait, PLAYLIST_BYTES).await.map(as_text)
     }
 
     pub(crate) async fn segment(&self, url: &Url, wait: Duration, limit: usize) -> Result<Vec<u8>, String> {
         self.get(url, wait, limit).await
     }
+
+    /// Sound, which the picture may be waiting for: all of it within `wait`,
+    /// a quarter of which is kept from the wait for the connection's turn.
+    async fn sound(&self, url: &Url, wait: Duration, limit: usize) -> Result<Vec<u8>, Missed> {
+        let call = Call::get(url.clone()).interactive().waiting_at_most(wait * 3 / 4).timeout(wait).at_most(limit);
+        match tokio::time::timeout(wait, self.http.send(call)).await {
+            Ok(Ok(answer)) => body(answer).map_err(Missed::Failed),
+            Ok(Err(OutsideError::Busy)) => Err(Missed::NoTurn),
+            Ok(Err(err)) => Err(Missed::Failed(err.to_string())),
+            Err(_) => Err(Missed::Failed("the provider didn't answer in time".to_owned())),
+        }
+    }
+
+    async fn sound_playlist(&self, url: &Url, wait: Duration) -> Result<String, Missed> {
+        self.sound(url, wait, PLAYLIST_BYTES).await.map(as_text)
+    }
+}
+
+fn body(answer: Answer) -> Result<Vec<u8>, String> {
+    if answer.status.is_success() {
+        Ok(answer.body)
+    } else {
+        Err(format!("the provider answered {}", answer.status.as_u16()))
+    }
+}
+
+fn as_text(body: Vec<u8>) -> String {
+    String::from_utf8_lossy(&body).into_owned()
+}
+
+/// Why sound didn't come.
+enum Missed {
+    /// It wasn't asked for: the connection may send nothing for longer than
+    /// the sound may take, as when the provider said to slow down.
+    NoTurn,
+    Failed(String),
 }
 
 /// How far a feed served as HLS was read: kept by whoever tunes it from one
@@ -334,9 +365,21 @@ async fn read_segment(
     let started = fetch.now();
     let round = started + Duration::from_secs_f64(segment.duration.clamp(2.0, 10.0));
     let read = rendition.read_so_far();
-    let (video, mut heard) =
-        tokio::join!(video, rendition.take(fetch, segment, behind, lacked + segment.duration, round));
-    let video = video.inspect_err(|_| rendition.go_back(read))?;
+    let timed = |video: &[u8]| {
+        let starts = audio::picture_starts(video);
+        audio::Timed { sequence: segment.sequence, starts, duration: segment.duration }
+    };
+    let seconds = lacked + segment.duration;
+    let (video, mut heard) = if rendition.is_after_skip(segment) {
+        let video = video.await?;
+        rendition.skip(&timed(&video), lacked);
+        let by = round.max(fetch.now() + audio::AFTER_SKIP);
+        let heard = rendition.take(fetch, segment, behind, seconds, by).await;
+        (video, heard)
+    } else {
+        let (video, heard) = tokio::join!(video, rendition.take(fetch, segment, behind, seconds, round));
+        (video.inspect_err(|_| rendition.go_back(read))?, heard)
+    };
     if numbering.came_before(segment, &video) {
         rendition.go_back(read);
         return Ok(None);
@@ -344,8 +387,7 @@ async fn read_segment(
     // The transcoder decides from the first moment whether the channel has
     // sound: the first segment waits a little for its own, unless it has
     // sound of its own.
-    let starts = audio::picture_starts(&video);
-    let picture = audio::Timed { sequence: segment.sequence, starts, duration: segment.duration };
+    let picture = timed(&video);
     if rendition.is_first(&video) {
         let by = started + audio::FIRST_SOUND_WAIT;
         // Sound from before the picture is passed over, but there if no

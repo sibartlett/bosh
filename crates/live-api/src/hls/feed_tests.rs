@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::State;
-use axum::http::{StatusCode, Uri};
-use context::{Context, ManualClock, Random, SeededRandom, SystemRandom};
+use axum::http::{StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
+use context::{Clock, Context, ManualClock, Random, SeededRandom, SystemRandom};
 use futures_util::StreamExt;
 use integrations::Limits;
 use url::Url;
@@ -36,16 +37,25 @@ impl Provider {
     }
 }
 
-async fn answer(State(provider): State<Arc<Provider>>, uri: Uri) -> Result<Vec<u8>, StatusCode> {
-    let mut lists = provider.lists.lock().unwrap();
-    let Some(left) = lists.get_mut(uri.path().trim_start_matches('/')) else {
-        provider.asked.lock().unwrap().push(uri.path().trim_start_matches('/').to_owned());
-        let body = (provider.segment)(&uri.to_string());
-        return if body.is_empty() { Err(StatusCode::NOT_FOUND) } else { Ok(body) };
-    };
-    let list = if left.len() > 1 { left.pop_front() } else { left.front().cloned() };
-    list.map(String::into_bytes).ok_or(StatusCode::NOT_FOUND)
+async fn answer(State(provider): State<Arc<Provider>>, uri: Uri) -> Response {
+    let name = uri.path().trim_start_matches('/');
+    let listed = provider.lists.lock().unwrap().get_mut(name).map(|left| {
+        let list = if left.len() > 1 { left.pop_front() } else { left.front().cloned() };
+        list.map(String::into_bytes).unwrap_or_default()
+    });
+    let body = listed.unwrap_or_else(|| {
+        provider.asked.lock().unwrap().push(name.to_owned());
+        if name == "busy" { Vec::new() } else { (provider.segment)(&uri.to_string()) }
+    });
+    match name {
+        "busy" => (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, SLOW_DOWN.to_string())]).into_response(),
+        _ if body.is_empty() => StatusCode::NOT_FOUND.into_response(),
+        _ => body.into_response(),
+    }
 }
+
+/// Seconds the provider says to slow down for, asked for `busy`.
+const SLOW_DOWN: u64 = 120;
 
 /// What a segment holds: what follows the last `_` or `=` of its address,
 /// or all of its name, so one named otherwise can hold the same.
@@ -389,6 +399,17 @@ async fn sound_not_readable_yet_is_waited_for() {
 }
 
 #[tokio::test]
+async fn the_newest_sound_is_asked_for_as_long_as_the_first_picture_waits() {
+    // It can be read the seventh time.
+    let sound = |newest: &str| list(Some(100), ["a0", "a1", "a2", newest]);
+    let mut feed = Apart::new(sound("missing"), second).await;
+    let lists = (0..5).map(|_| sound("missing")).chain([sound("a3")]).collect();
+    feed.provider.lists.lock().unwrap().insert("sound.m3u8".to_owned(), lists);
+    let first = Segment { sequence: 103, duration: 1.0, uri: "v3".to_owned() };
+    assert_eq!(feed.read(&first, 0).await, [3]);
+}
+
+#[tokio::test]
 async fn sound_listed_again_under_other_addresses_doesnt_hold_back_whats_new() {
     // Seconds 3 to 5 came with the picture's. Its playlist is replaced by
     // one that lists 4 and 5 again, named otherwise, then 6.
@@ -460,7 +481,7 @@ impl Apart {
     /// then as `sound` gives it.
     async fn seconds(
         &mut self,
-        seconds: std::ops::Range<u64>,
+        seconds: impl IntoIterator<Item = u64>,
         behind: u64,
         sound: impl Fn(u64) -> String,
     ) -> Vec<Vec<u64>> {
@@ -481,7 +502,13 @@ impl Apart {
 
     /// The seconds of sound put in the picture's `segment`.
     async fn read(&mut self, segment: &Segment, behind: u64) -> Vec<u64> {
-        let video = read_segment(&self.fetch, &self.url, segment, (behind, 0.0), &mut self.numbering, &mut self.sound);
+        self.read_after(segment, behind, 0.0).await
+    }
+
+    /// The same, after `lacked` seconds that were listed and didn't come.
+    async fn read_after(&mut self, segment: &Segment, behind: u64, lacked: f64) -> Vec<u64> {
+        let place = (behind, lacked);
+        let video = read_segment(&self.fetch, &self.url, segment, place, &mut self.numbering, &mut self.sound);
         // Should its sound never come, the clock doesn't end the wait for it.
         let video = tokio::time::timeout(Duration::from_secs(30), video).await.expect("it waits on");
         seconds(&video.unwrap().unwrap())
@@ -493,6 +520,11 @@ impl Apart {
 fn sound_of(number: u64, starts: impl IntoIterator<Item = u64>, lasts: u32) -> String {
     let segments = starts.into_iter().map(|at| format!("a{at}"));
     list(Some(number), segments).replace("#EXTINF:1,", &format!("#EXTINF:{lasts},"))
+}
+
+/// The playlist `sound`, in which what starts at each second `at` can't be read.
+fn unreadable(sound: String, at: impl IntoIterator<Item = u64>) -> String {
+    at.into_iter().fold(sound, |sound, at| sound.replace(&format!("\na{at}\n"), "\nmissing\n"))
 }
 
 #[tokio::test]
@@ -674,12 +706,8 @@ async fn sound_in_shorter_segments_than_the_picture_starts_with_it() {
 #[tokio::test]
 async fn sound_that_starts_after_the_picture_is_heard_when_none_before_it_comes() {
     // Those it lists before can't be read, or aren't listed.
-    let sound = |last: u64, readable: u64| {
-        let missing = (0..readable).step_by(2);
-        missing.fold(sound_of(900, (0..=last).step_by(2), 2), |sound, at| {
-            sound.replace(&format!("\na{at}\n"), "\nmissing\n")
-        })
-    };
+    let sound =
+        |last: u64, readable: u64| unreadable(sound_of(900, (0..=last).step_by(2), 2), (0..readable).step_by(2));
     let mut feed = Apart::new(sound(40, 36), second).await;
     assert_eq!(feed.picture(24, 6, 2).await, [36, 38, 40]);
     feed.outage().await;
@@ -710,7 +738,7 @@ async fn sound_further_back_of_which_some_doesnt_come_is_heard_all_the_same() {
 
     // One before the picture never does, gone back to as its durations are
     // half as long as it lasts.
-    let sound = sound_of(900, (0..=60).step_by(2), 1).replace("\na20\n", "\nmissing\n");
+    let sound = unreadable(sound_of(900, (0..=60).step_by(2), 1), [20]);
     let mut feed = Apart::new(sound, second).await;
     let first = feed.picture(24, 6, 12).await;
     assert_eq!(first[..3], [36, 38, 40], "what was found first");
@@ -855,4 +883,427 @@ async fn the_bytes_of_sound_read_for_one_segment_of_the_picture_are_bounded() {
             assert!(asked <= ROUND_BYTES / SEGMENT_BYTES, "{again:?} at {at}: {asked} asked for");
         }
     }
+}
+
+#[tokio::test]
+async fn sound_skips_what_the_pictures_playlist_did() {
+    // On one clock, or an hour apart; and again soon after.
+    for clock in [0, 3_600] {
+        let sound = |at: u64| sound_of(900 + at, clock + at - 9..=clock + at + 2, 1);
+        let mut feed = Apart::new(sound(10), second).await;
+        let heard = feed.seconds((10..15).chain(23..26).chain(32..35), 2, sound).await;
+        let expected = [10, 11, 12, 13, 14, 23, 24, 25, 32, 33, 34].map(|at| [clock + at]);
+        assert_eq!(heard, expected, "{clock}");
+    }
+}
+
+#[tokio::test]
+async fn sound_past_a_skip_thats_not_listed_yet_is_gone_on_to_once_it_is() {
+    // It's listed 20 s behind the picture for three reloads.
+    let sound = |at: u64| sound_of(900, 0..=if (40..43).contains(&at) { at - 20 } else { at + 2 }, 1);
+    let mut feed = Apart::new(sound(10), second).await;
+    let heard = feed.seconds((10..13).chain(40..47), 2, sound).await;
+    // Late is better than none meanwhile.
+    assert_eq!(heard[..6].concat(), (10..23).collect::<Vec<_>>());
+    assert_eq!(heard[6..], [&[40, 41, 42, 43][..], &[44], &[45], &[46]]);
+}
+
+#[tokio::test]
+async fn sound_listed_a_little_late_is_found_past_a_skip() {
+    // A second, or three, after the picture.
+    for late in [1, 3] {
+        let sound = |at: u64| sound_of(900, 0..=at - late, 1);
+        let mut feed = Apart::new(sound(10 + late), second).await;
+        let mut heard = vec![feed.picture(10, 1, 0).await];
+        heard.extend(feed.seconds((11..15).chain(23..33), 0, sound).await);
+        // It goes on with what it lists meanwhile, then as late as ever.
+        assert_eq!(heard[8..], (26 - late..33 - late).map(|at| [at]).collect::<Vec<_>>(), "{late}");
+        if late == 1 {
+            assert_eq!(heard[5..7], [vec![14, 15, 16, 17], vec![23]], "none from the end of what was skipped");
+        }
+    }
+}
+
+#[tokio::test]
+async fn sound_whose_durations_are_short_is_found_past_a_skip() {
+    // Its segments last 2 s, twice as long as they say, so the first one
+    // tried is too far on.
+    let mut feed = Apart::new(sound_of(900, (0..80).step_by(2), 1), second).await;
+    let mut heard = Vec::new();
+    for (sequence, at) in (5..8).chain(13..17).map(|n| (n, n * 2)) {
+        heard.extend(feed.read(&Segment { sequence, duration: 2.0, uri: format!("v{at}") }, 34 - sequence).await);
+    }
+    assert_eq!(heard, [10, 12, 14, 16, 18, 26, 28, 30, 32, 34]);
+
+    // Several of them to each of the picture's.
+    let mut feed = Apart::new(sound_of(900, (0..200).step_by(2), 1), second).await;
+    let mut heard = Vec::new();
+    for (sequence, at) in (2..7).chain(9..14).map(|n| (n, n * 6)) {
+        heard.push(feed.read(&Segment { sequence, duration: 6.0, uri: format!("v{at}") }, 99 - sequence * 3).await);
+    }
+    assert_eq!(heard.concat(), (12..48).chain(54..90).step_by(2).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn sound_in_segments_of_two_lengths_is_found_past_a_skip_at_once() {
+    // Of 2 s and of 6 s in turn.
+    let sound = sound_cut(900, &(0..20).flat_map(|n| [(n * 8, 2), (n * 8 + 2, 6)]).collect::<Vec<_>>());
+    for skipped in 2..20 {
+        let mut feed = Apart::new(sound.clone(), second).await;
+        let shot = |sequence: u64| Segment { sequence, duration: 2.0, uri: format!("v{}", sequence * 2) };
+        for sequence in 4..9 {
+            feed.read(&shot(sequence), 60).await;
+        }
+        feed.provider.take_asked();
+        let after = 9 + skipped;
+        let heard = feed.read(&shot(after), 50).await;
+        // What it starts in the middle of is there too.
+        assert!(heard.iter().all(|at| (after * 2 - 6..=after * 2 + 2).contains(at)), "{skipped}: {heard:?}");
+        assert!(feed.provider.take_asked().len() <= heard.len() + 2, "{skipped}");
+    }
+}
+
+#[tokio::test]
+async fn picture_that_was_listed_and_didnt_come_isnt_taken_for_a_skip() {
+    let mut feed = Apart::new(sound_of(900, 0..40, 1), second).await;
+    assert_eq!(feed.picture(10, 1, 9).await, [10]);
+    // Seconds 11 and 12 didn't come: their sound is put in the next.
+    let next = Segment { sequence: 13, duration: 1.0, uri: "v13".to_owned() };
+    assert_eq!(feed.read_after(&next, 9, 2.0).await, [11, 12, 13]);
+    assert_eq!(feed.picture(14, 1, 9).await, [14]);
+}
+
+#[tokio::test]
+async fn a_break_in_the_timestamps_isnt_taken_for_a_skip() {
+    // The picture skips eight seconds, and its timestamps go on half a minute
+    // later than that; the sound's haven't yet.
+    let sound = |at: u64| sound_of(900, 0..=at + 2, 1);
+    let mut feed = Apart::new(sound(10), second).await;
+    let mut heard = feed.seconds(10..15, 2, sound).await.concat();
+    for at in 23..29 {
+        feed.reload(sound(at)).await;
+        let segment = Segment { sequence: at, duration: 1.0, uri: format!("v{}", at + 30) };
+        heard.extend(feed.read(&segment, 2).await);
+    }
+    assert_eq!(heard, (10..21).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn sound_in_short_segments_is_beside_the_picture_after_a_skip() {
+    let sound = |at: u64| sound_of(900, (0..=at + 16).step_by(2), 2);
+    let mut feed = Apart::new(sound(12), second).await;
+    let mut heard = Vec::new();
+    for (sequence, at) in [(2, 12), (3, 18), (6, 36), (7, 42), (8, 48)] {
+        feed.reload(sound(at)).await;
+        heard.push(feed.read(&Segment { sequence, duration: 6.0, uri: format!("v{at}") }, 2).await);
+    }
+    assert_eq!(heard, [[12, 14, 16], [18, 20, 22], [36, 38, 40], [42, 44, 46], [48, 50, 52]]);
+}
+
+/// A playlist of sound numbered from `number`: each segment starts at a second,
+/// and lasts so many.
+fn sound_cut(number: u64, segments: &[(u64, u64)]) -> String {
+    let segments: String = segments.iter().map(|(at, lasts)| format!("#EXTINF:{lasts},\na{at}\n")).collect();
+    format!("#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:{number}\n{segments}")
+}
+
+#[tokio::test]
+async fn sound_the_picture_skipped_isnt_heard_when_whats_before_it_is_gone_too() {
+    // The playlist lists ten seconds back, of the 26 that the picture skipped.
+    let sound = |at: u64| sound_of(909 + at, at - 9..=at + 2, 1);
+    let mut feed = Apart::new(sound(10), second).await;
+    let heard = feed.seconds((10..15).chain(40..44), 2, sound).await;
+    assert_eq!(heard, [10, 11, 12, 13, 14, 40, 41, 42, 43].map(|at| [at]));
+
+    // It's heard, late, while none goes with the picture yet.
+    let sound = |at: u64| if (40..42).contains(&at) { sound_of(939, 21..30, 1) } else { sound(at) };
+    let mut feed = Apart::new(sound(10), second).await;
+    let heard = feed.seconds((10..15).chain(40..44), 2, sound).await;
+    assert_eq!(heard[5..].concat(), (21..29).chain(40..44).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn sound_passes_over_segments_of_any_length_there_was() {
+    // Of six seconds, but for the first two and one the playlist lists no more
+    // past the skip.
+    let before = sound_cut(900, &[(0, 6), (6, 2), (8, 6), (14, 6), (20, 6), (26, 6)]);
+    let after = sound_cut(907, &[(34, 6), (40, 6), (46, 6), (52, 6)]);
+    let mut feed = Apart::new(before, second).await;
+    let mut heard = Vec::new();
+    for (sequence, at) in (0..5).chain(8..10).map(|n| (n, n * 6)) {
+        if sequence == 8 {
+            feed.reload(after.clone()).await;
+        }
+        heard.push(feed.read(&Segment { sequence, duration: 6.0, uri: format!("v{at}") }, 5).await);
+    }
+    // Second 46 is what covers second 48, and 52 the rest of its segment.
+    assert_eq!(heard, [vec![0], vec![6, 8], vec![14], vec![20], vec![26], vec![46, 52], vec![]]);
+}
+
+#[tokio::test]
+async fn sound_replaced_whole_at_a_skip_isnt_ahead_from_there() {
+    // Its playlist numbers nothing, and has none of what it had, in the same
+    // reload or the next.
+    for late in [0, 1] {
+        let sound = |at: u64| {
+            let shown = if at < 23 + late { 0..=16 } else { 23..=at + 2 };
+            list(None, shown.map(|n| format!("a{n}")))
+        };
+        let mut feed = Apart::new(sound(10), second).await;
+        let heard = feed.seconds((10..15).chain(23..35), 2, sound).await;
+        assert_eq!(heard[8..], (26..35).map(|at| [at]).collect::<Vec<_>>(), "{late}");
+    }
+}
+
+#[tokio::test]
+async fn picture_longer_than_the_rest_that_didnt_come_isnt_taken_for_a_skip() {
+    // Six seconds that didn't come between two of two seconds, with a break in
+    // the timestamps there or none; later the sound's playlist alone skips.
+    let sound = |at: u64| if at < 40 { sound_of(900, 0..=at + 2, 1) } else { sound_of(950, 50..=at.max(50) + 2, 1) };
+    for later in [0, 30] {
+        let mut feed = Apart::new(sound(10), second).await;
+        let mut heard = Vec::new();
+        for (sequence, at) in (5..7).chain(8..29).map(|n| (n, if n < 8 { n * 2 } else { n * 2 + 4 })) {
+            feed.reload(sound(at)).await;
+            let from = if sequence < 8 { at } else { at + later };
+            let segment = Segment { sequence, duration: 2.0, uri: format!("v{from}") };
+            heard.push(feed.read_after(&segment, 2, if sequence == 8 { 6.0 } else { 0.0 }).await);
+        }
+        assert_eq!(heard.concat(), (10..40).chain(50..62).collect::<Vec<_>>(), "{later}");
+        assert_eq!(heard[17], [50, 51], "beside second 50");
+    }
+}
+
+#[tokio::test]
+async fn sound_whose_playlist_skips_with_the_pictures_is_heard_from_there() {
+    // In the same reload, or one or two after it.
+    for late in [0, 1, 2] {
+        let sound = |at: u64| if at < 23 + late { sound_of(900, 0..=16, 1) } else { sound_of(923, 23..=at + 2, 1) };
+        let mut feed = Apart::new(sound(10), second).await;
+        let heard = feed.seconds((10..15).chain(23..30), 2, sound).await;
+        // Until then it goes on with what it lists.
+        let before = if late == 0 { 10..15 } else { 10..17 };
+        assert_eq!(heard.concat(), before.chain(23..30).collect::<Vec<_>>(), "{late}");
+        assert_eq!(heard[8..], [[26], [27], [28], [29]], "{late}");
+    }
+}
+
+#[tokio::test]
+async fn sound_doesnt_wait_after_a_skip_of_the_pictures_that_cant_be_measured() {
+    // The picture's timestamps break where it skips; the sound's playlist
+    // skips the same at the next reload.
+    let sound = |at: u64| if at < 24 { sound_of(900, 0..=16, 1) } else { sound_of(923, 23..=at + 2, 1) };
+    let mut feed = Apart::new(sound(10), second).await;
+    let mut heard = feed.seconds(10..15, 2, sound).await;
+    for at in 23..28 {
+        feed.reload(sound(at)).await;
+        let segment = Segment { sequence: at, duration: 1.0, uri: format!("v{}", at + 30) };
+        heard.push(feed.read(&segment, 2).await);
+    }
+    assert_eq!(heard.concat(), (10..16).chain(23..27).collect::<Vec<_>>());
+    assert_eq!(heard[6], [23], "as soon as it's listed");
+}
+
+#[tokio::test]
+async fn sound_that_doesnt_come_after_such_a_skip_changes_nothing() {
+    // The same, with one of the sound's before it that never comes: it's
+    // passed over, or gone from the playlist once it was asked for.
+    for from in [0, 16] {
+        let sound = |at: u64| match at {
+            ..24 => unreadable(sound_of(900, 0..=20, 1), [15]),
+            24..27 => unreadable(sound_of(900 + from, from..=20, 1), [15]),
+            _ => sound_of(926, 26..=at + 2, 1),
+        };
+        let mut feed = Apart::new(sound(10), second).await;
+        let mut heard = feed.seconds(10..15, 2, sound).await;
+        for at in 23..33 {
+            feed.reload(sound(at)).await;
+            let segment = Segment { sequence: at, duration: 1.0, uri: format!("v{}", at + 30) };
+            heard.push(feed.read(&segment, 2).await);
+        }
+        assert_eq!(heard.concat(), (10..15).chain(16..19).chain(26..32).collect::<Vec<_>>(), "{from}");
+        assert_eq!(heard[9], [26], "as soon as it's listed");
+    }
+}
+
+#[tokio::test]
+async fn sound_waits_after_a_skip_of_its_own_long_after_one_that_couldnt_be_measured() {
+    // The picture's timestamps break where it skips, second 15; the sound's
+    // playlist skips something else more than a minute later.
+    let sound =
+        |at: u64| if at < 100 { sound_of(900, 0..=at + 2, 1) } else { sound_of(1_008, 108..=at.max(108) + 2, 1) };
+    let mut feed = Apart::new(sound(10), second).await;
+    let mut heard = feed.seconds(10..15, 2, sound).await.concat();
+    for at in 23..120 {
+        feed.reload(sound(at)).await;
+        let segment = Segment { sequence: at, duration: 1.0, uri: format!("v{}", at + 3_600) };
+        heard.extend(feed.read(&segment, 2).await);
+    }
+    // The skip not made up for leaves it eight seconds late.
+    assert_eq!(heard, (10..92).chain(108..112).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn sound_waited_for_that_doesnt_come_is_waited_for_again() {
+    // Its playlist skips from second 16 to 24, and once that's due and can't
+    // be read, on to 28.
+    let sound = |at: u64| match at {
+        ..15 => sound_of(900, 0..=at + 2, 1),
+        15..24 => sound_of(924, 24..27, 1),
+        24 => unreadable(sound_of(924, 24..27, 1), [24]),
+        _ => sound_of(928, 28..=at + 5, 1),
+    };
+    let mut feed = Apart::new(sound(10), second).await;
+    let heard = feed.seconds(10..34, 2, sound).await;
+    assert_eq!(heard.concat(), (10..15).chain(28..34).collect::<Vec<_>>());
+    assert_eq!(heard[18], [28], "beside its picture");
+
+    // Gone because both playlists skipped while it waited.
+    let sound = |at: u64| match at {
+        ..15 => sound_of(900, 0..=at + 2, 1),
+        15..21 => sound_of(924, 24..27, 1),
+        _ => sound_of(930, 30..=at.max(30) + 2, 1),
+    };
+    let mut feed = Apart::new(sound(10), second).await;
+    let heard = feed.seconds((10..21).chain(26..34), 2, sound).await;
+    assert_eq!(heard.concat(), (10..15).chain(30..34).collect::<Vec<_>>());
+    assert_eq!(heard[15], [30], "beside its picture");
+}
+
+#[tokio::test]
+async fn sound_isnt_waited_for_when_its_minutes_ahead() {
+    let sound =
+        |at: u64| if at < 15 { sound_of(900, 0..=at + 2, 1) } else { sound_of(1_020 + at, at + 120..at + 130, 1) };
+    let mut feed = Apart::new(sound(10), second).await;
+    let heard = feed.seconds(10..20, 2, sound).await;
+    assert_eq!(heard.concat(), (10..15).chain(135..140).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn sound_whose_playlist_alone_skips_is_heard_beside_its_picture() {
+    for clock in [0, 3_600] {
+        let sound = |at: u64| {
+            let from = if at < 15 { 0 } else { 24 };
+            sound_of(900 + from, clock + from..=clock + at.max(from) + 2, 1)
+        };
+        let mut feed = Apart::new(sound(10), second).await;
+        let heard = feed.seconds(10..28, 2, sound).await;
+        for (at, heard) in (10..).zip(heard) {
+            let expected = if (15..24).contains(&at) { vec![] } else { vec![clock + at] };
+            assert_eq!(heard, expected, "{at}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn sound_waited_for_thats_gone_when_its_due_isnt_waited_for_again() {
+    // It lists three segments alone, ten seconds ahead of the picture.
+    let sound = |at: u64| if at < 15 { sound_of(900, 0..=at + 2, 1) } else { sound_of(910 + at, at + 10..at + 13, 1) };
+    let mut feed = Apart::new(sound(10), second).await;
+    let heard = feed.seconds(10..30, 2, sound).await;
+    for (at, heard) in (10..).zip(heard) {
+        let expected = match at {
+            ..15 => vec![at],
+            15..25 => vec![],
+            _ => vec![at + 10],
+        };
+        assert_eq!(heard, expected, "{at}");
+    }
+}
+
+#[tokio::test]
+async fn sound_that_never_comes_silences_no_other() {
+    // One segment of it, or two in a row.
+    for never in [15..16, 15..17] {
+        let sound = |at: u64| unreadable(sound_of(900, 0..=at + 2, 1), never.clone());
+        let mut feed = Apart::new(sound(10), second).await;
+        let heard = feed.seconds(10..24, 2, sound).await;
+        let there = (10..24).filter(|at| !never.contains(at));
+        assert_eq!(heard.concat(), there.collect::<Vec<_>>());
+        assert_eq!(heard[7..], [[17], [18], [19], [20], [21], [22], [23]], "{never:?}");
+    }
+}
+
+#[tokio::test]
+async fn sound_that_never_comes_and_goes_from_the_playlist_silences_no_other() {
+    // Two of its segments in a row, the first gone before it's passed over.
+    let sound = |at: u64| {
+        let from = if at < 66 { 0 } else { 56 };
+        unreadable(sound_of(900 + from / 2, (from..=at + 10).step_by(2), 2), [54, 56])
+    };
+    let mut feed = Apart::new(sound(42), second).await;
+    let mut heard = Vec::new();
+    for (sequence, at) in (7..16).map(|n| (n, n * 6)) {
+        feed.reload(sound(at)).await;
+        heard.push(feed.read(&Segment { sequence, duration: 6.0, uri: format!("v{at}") }, 2).await);
+    }
+    assert_eq!(heard.concat(), (42..54).chain(58..96).step_by(2).collect::<Vec<_>>());
+    // The one after the newest can't be read the first time.
+    let sound = |at: u64| {
+        let not_yet = if at < 32 { vec![20, 30] } else { vec![20] };
+        unreadable(sound_of(900, (0..=at).step_by(10), 10), not_yet)
+    };
+    let mut feed = Apart::new(sound(10), second).await;
+    let mut heard = Vec::new();
+    for (sequence, at) in (5..22).map(|n| (n, n * 2)) {
+        feed.reload(sound(at)).await;
+        heard.push(feed.read(&Segment { sequence, duration: 2.0, uri: format!("v{at}") }, 0).await);
+    }
+    assert_eq!(heard.concat(), [10, 30, 40]);
+}
+
+#[tokio::test]
+async fn the_newest_sound_never_coming_doesnt_silence_what_comes_after_it() {
+    // Of ten seconds each, the second one is the newest for five of the
+    // picture's segments.
+    let sound = |at: u64| unreadable(sound_of(900, (0..=at).step_by(10), 10), [20]);
+    let mut feed = Apart::new(sound(10), second).await;
+    let mut heard = Vec::new();
+    for (sequence, at) in (5..20).map(|n| (n, n * 2)) {
+        feed.reload(sound(at)).await;
+        heard.push(feed.read(&Segment { sequence, duration: 2.0, uri: format!("v{at}") }, 0).await);
+    }
+    let there: Vec<_> = (0..).zip(heard).filter(|(_, heard)| !heard.is_empty()).collect();
+    assert_eq!(there, [(0, vec![10]), (10, vec![30])], "each beside its picture");
+}
+
+#[tokio::test]
+async fn sound_listed_before_it_can_be_read_isnt_lost() {
+    // From second 14 on, its newest three can't be read yet.
+    let sound = |at: u64| {
+        let not_yet = if at < 14 { 0 } else { 3 };
+        unreadable(sound_of(900, 0..at + 3, 1), at + 3 - not_yet..at + 3)
+    };
+    let mut feed = Apart::new(sound(10), second).await;
+    let heard = feed.seconds(10..24, 2, sound).await;
+    // It's always a second late from there.
+    assert_eq!(heard[..5], [vec![10], vec![11], vec![12], vec![13], vec![]]);
+    assert_eq!(heard[5..].concat(), (14..23).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn a_provider_that_says_to_slow_down_holds_the_first_picture_no_longer_than_its_sound_may() {
+    let sound = |tenth: &str| sound_of(900, 0..20, 1).replace("\na10\n", tenth);
+    let mut feed = Apart::new(sound("\nbusy\n"), second).await;
+    let (clock, provider, fetch) = (feed.clock.clone(), feed.provider.clone(), Fetch { http: feed.fetch.http.clone() });
+    let (url, started) = (feed.url.join("v11").unwrap(), clock.elapsed());
+    {
+        let first = feed.picture(10, 1, 9);
+        tokio::pin!(first);
+        let heard = loop {
+            tokio::select! {
+                heard = &mut first => break heard,
+                () = tokio::time::sleep(Duration::from_millis(100)) => clock.advance(Duration::from_secs(1)),
+            }
+        };
+        assert!(heard.is_empty(), "{heard:?}");
+    }
+    assert!(clock.elapsed() - started < Duration::from_secs(SLOW_DOWN / 2), "it waited for the sound's turn");
+    // What's asked for later waits as long as the provider said.
+    provider.take_asked();
+    let later = tokio::time::timeout(Duration::from_millis(50), fetch.segment(&url, PAUSE, SEGMENT_BYTES)).await;
+    assert!(later.is_err() && provider.take_asked().is_empty());
+    clock.advance(Duration::from_secs(SLOW_DOWN));
+    feed.reload(sound("\na10\n")).await;
+    assert_eq!(feed.picture(11, 1, 8).await, [10, 11]);
 }
