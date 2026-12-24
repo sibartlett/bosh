@@ -624,19 +624,23 @@ async fn a_passwordless_account_cant_be_given_ownership() {
     assert!(matches!(err, AccountsError::Conflict(Clash::NoPassword)));
 }
 
-#[tokio::test]
-async fn a_new_issuer_unlinks_everyone_once_the_owner_agrees() {
-    let s = setup().await;
-    s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
-    s.sign_in(identity("sub-12", "gus", &[])).await;
-    let form = |issuer: &str, unlink, secret: Option<&str>| ProviderForm {
+/// The provider's form, as Check and save sends it.
+fn form(issuer: &str, unlink: bool, secret: Option<&str>) -> ProviderForm {
+    ProviderForm {
         kind: "oidc".into(),
         name: "Authentik".into(),
         address: "https://bosh.example".into(),
         settings: serde_json::json!({ "issuer": issuer, "client_id": "bosh" }),
         secret: secret.map(|s| zeroize::Zeroizing::new(s.to_owned())),
         unlink,
-    };
+    }
+}
+
+#[tokio::test]
+async fn a_new_issuer_unlinks_everyone_once_the_owner_agrees() {
+    let s = setup().await;
+    s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
+    s.sign_in(identity("sub-12", "gus", &[])).await;
     // A new secret or client keeps the links; the secret kept is the old one.
     let kept = s.accounts.save_sign_in_provider(&s.owner, form("https://idp.example", false, None)).await.unwrap();
     assert_eq!((kept.id, kept.linked), (s.provider, 1));
@@ -655,6 +659,32 @@ async fn a_new_issuer_unlinks_everyone_once_the_owner_agrees() {
     assert_eq!(new.linked, 0);
     assert!(new.has_secret);
     assert_eq!(new.new_accounts, NewAccounts::Anyone, "the choices stay");
+}
+
+#[tokio::test]
+async fn a_new_issuer_is_asked_about_only_once_nothing_else_is_wrong_with_the_form() {
+    let s = setup().await;
+    s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
+    s.sign_in(identity("sub-12", "gus", &[])).await;
+    let secret = Some("n3w-secret");
+    let good = || form("https://new.example", false, secret);
+    let save = async |form| s.accounts.save_sign_in_provider(&s.owner, form).await.unwrap_err();
+    let err = save(ProviderForm { name: " ".into(), ..good() }).await;
+    assert!(matches!(err, AccountsError::Invalid { field: "name", .. }), "{err:?}");
+    let err = save(ProviderForm { address: "bosh.example".into(), ..good() }).await;
+    assert!(matches!(err, AccountsError::Invalid { field: "address", .. }), "{err:?}");
+    let err = save(ProviderForm { settings: serde_json::json!({ "client_id": "bosh" }), ..good() }).await;
+    assert!(matches!(err, AccountsError::Provider(KindError::Setting("issuer"))), "{err:?}");
+    let err = save(form("https://down.example", false, secret)).await;
+    assert!(matches!(err, AccountsError::Provider(KindError::Unreachable(_))), "{err:?}");
+    let err = save(form("https://unsuitable.example", false, secret)).await;
+    assert!(matches!(err, AccountsError::Provider(KindError::Refused(_))), "{err:?}");
+    let err = save(form("https://new.example", false, None)).await;
+    assert!(matches!(err, AccountsError::Invalid { field: "secret", why: Refused::NewIssuerSecret }), "{err:?}");
+    let err = save(good()).await;
+    assert!(matches!(err, AccountsError::Conflict(Clash::IssuerChange)), "{err:?}");
+    // Asked, nobody is unlinked yet.
+    assert_eq!(s.accounts.sign_in_provider(&s.owner, "oidc").await.unwrap().unwrap().linked, 1);
 }
 
 #[tokio::test]
