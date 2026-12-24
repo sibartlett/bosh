@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, useLocation } from "react-router";
 import { api, call, usesServerTransport, workQuery } from "../api";
 import { movedOnFrom, profileNow } from "../askedAs";
+import { PlayMark } from "../browse";
 import { ago, andList as andWords, orList, size as bytesWords, timeOfDay } from "../format";
 import { t as i18nOf } from "../i18n";
 import { deviceId } from "../profile";
@@ -272,7 +273,7 @@ function Art({ info, plays }: { info: RowInfo; plays: boolean }) {
   return (
     <span className={cx("dl-art", info.poster && "is-poster")}>
       {info.picture && <img src={info.picture} alt="" loading="lazy" />}
-      {plays && <i className="play-mark" aria-hidden="true" />}
+      {plays && <PlayMark round />}
     </span>
   );
 }
@@ -1172,15 +1173,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
       (!props.access.here || d.id !== deviceId()) &&
       (server.mayManage || d.may_download || mine.some((x) => x.device === d.id)),
   );
-  // Twins whose names and last openings match are numbered (data.ts's twinNote): listed in that order.
-  const at = new Map<string, number>();
-  ids.forEach((d, i) => {
-    const key = `${d.name}\n${ago(d.seen)}`;
-    if (!at.has(key)) at.set(key, i);
-  });
-  const place = (d: AccountDevice) => at.get(`${d.name}\n${ago(d.seen)}`) ?? 0;
-  ids.sort((a, b) => place(a) - place(b) || (a.id < b.id ? -1 : 1));
-  const groups = ids.map((device) => ({
+  const groups = twinsInOrder(ids).map((device) => ({
     device,
     list: all
       .filter((s) => s.download.device === device.id)
@@ -1261,10 +1254,33 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
       )}
       {renaming && <RenameDevice device={renaming} devices={server.devices} onDone={() => setRenaming(null)} />}
       {removing && (
-        <RemoveDevice device={removing} server={server} me={me.id} main={mainName} onDone={() => setRemoving(null)} />
+        <RemoveDevice
+          device={removing}
+          server={server}
+          me={me.id}
+          main={mainName}
+          onDone={(removed) => {
+            setRemoving(null);
+            // Its ⋯ went with it: to the page's heading, as where downloads are removed.
+            if (removed) document.querySelector<HTMLElement>(".dl-page h1")?.focus({ preventScroll: true });
+          }}
+        />
       )}
     </>
   );
+}
+
+/**
+ * Twins whose names and last openings match are numbered (data.ts's
+ * twinNote): in that order, in the places they have among them, so none
+ * comes before a device opened since.
+ */
+function twinsInOrder(devices: AccountDevice[]): AccountDevice[] {
+  const twins = new Map<string, AccountDevice[]>();
+  const key = (d: AccountDevice) => `${d.name}\n${ago(d.seen)}`;
+  for (const d of devices) twins.set(key(d), [...(twins.get(key(d)) ?? []), d]);
+  for (const same of twins.values()) same.sort((a, b) => (a.id < b.id ? -1 : 1));
+  return devices.map((d) => twins.get(key(d))!.shift()!);
 }
 
 /** A heading's text with its count, the count kept on the line of the text's last word. */
@@ -1455,7 +1471,7 @@ function RemoveDevice(props: {
   me: string;
   /** The account's main profile's name, who chooses devices. */
   main: string;
-  onDone: () => void;
+  onDone: (removed?: boolean) => void;
 }) {
   const { t } = useTranslation("downloads");
   const client = useQueryClient();
@@ -1488,7 +1504,7 @@ function RemoveDevice(props: {
     try {
       await call(api.DELETE("/api/v1/devices/{id}", { params: { path: { id: d.id } } }));
       await client.invalidateQueries({ queryKey: ["downloads"] });
-      props.onDone();
+      props.onDone(true);
       announce(t("device.removed", { name }));
     } catch (error) {
       setProblem(error as Error);
@@ -1502,7 +1518,7 @@ function RemoveDevice(props: {
       kind="danger-fill"
       busy={busy ? t("remove.removing") : false}
       error={problem}
-      onCancel={props.onDone}
+      onCancel={() => props.onDone()}
       onConfirm={() => void remove()}
     >
       <p>{[ends, again, ...narrowed].filter(Boolean).join(" ")}</p>

@@ -412,7 +412,7 @@ function EpisodeRow(props: {
         onClick={() => start(resume ? undefined : 0)}
       >
         {art}
-        <PlayMark />
+        <PlayMark round />
       </button>
     );
   const looks = ["episode", `is-${kind}`, missing && kind !== "missing" ? "is-missing" : null, open ? "is-open" : null]

@@ -764,7 +764,7 @@
     const free =
       choice.device === here()
         ? `${gb(freeHere())} free on this device.`
-        : `${esc(shortName(choice.device))} last had ${gb(devices[choice.device].free)} free.`;
+        : `${esc(shortName(choice.device))} keeps them where it has room.`;
     if (choice.quality === "Original" && !canOriginal()) choice.quality = suggested(choice.device);
     const sizes = [...(canOriginal() ? [ORIGINAL] : []), ...LADDER]
       .map(

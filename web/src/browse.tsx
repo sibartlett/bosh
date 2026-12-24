@@ -438,7 +438,7 @@ export function GridSkeleton({
   );
 }
 
-/** Play's triangle, filled as the mockup draws it. */
-export function PlayMark() {
-  return <i className="play-mark" aria-hidden="true" />;
+/** Play's triangle, filled as the mockup draws it; `round`, a dark circle over a picture with the triangle in it. */
+export function PlayMark({ round }: { round?: boolean }) {
+  return <i className={round ? "play-mark is-round" : "play-mark"} aria-hidden="true" />;
 }

@@ -715,6 +715,9 @@ button.dl-main {
 :is(a, button).dl-main:hover {
   background: var(--color-well);
 }
+:is(a, button).dl-main:hover .dl-art {
+  background: var(--color-raised);
+}
 :is(a, button).dl-main:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 0;
