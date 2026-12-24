@@ -1423,10 +1423,9 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   - `PlayNow` plays `ItemIds[StartIndex]` now, and with more than one id
     puts the ones after it at the front of Up next, in order, as Play next
     would (Jellyfin's apps send an album or a season this way). To a
-    player playing nothing, they go in the queue of the played title's
-    kind, the one its session picks up. With a title of the other kind
-    among them (a track after a film), the one asked for plays and none
-    are added.
+    player playing nothing, they go in the queue its session picks up.
+    Titles of the other kind among them (a track after a film) go in a
+    queue of theirs, which the device's next track picks up.
   - What a command put in the queue is taken out again if the player
     refuses it or isn't there to be sent it; one that doesn't answer in
     time, or goes after it was sent it, may have played it, so what was
@@ -1442,10 +1441,11 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
     season's aired episodes, a playlist's or collection's items), 100 at most
     and picked from them all, in a random order,
     the first playing now, replacing the queue. To a player playing
-    nothing, the rest go first in the queue its next session picks up.
+    nothing, the rest are the queue its next session picks up. Tracks to
+    one that plays a film, or the other way round, start a new queue.
   - Each title is checked against the session's profile; one it can't
     see answers `404` and nothing is added. A full queue answers `400`,
-    naming it; a track into a queue of video, `400` too.
+    naming it; a track added to a queue of video, `400` too.
   - `GET /Sessions` reports the queue as `NowPlayingQueue`: what plays
     now, then Up next, then the source's next one, each as
     `{ "Id", "PlaylistItemId" }` (the work's id and the entry's id), and

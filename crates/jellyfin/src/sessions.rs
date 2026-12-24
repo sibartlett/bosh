@@ -1909,18 +1909,16 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         return Err(seen.err().map_or(JfError::NotFound, JfError::from));
     }
     // The rest go first in Up next before the first plays: the session
-    // that plays it takes the queue of the one it replaces, or the one kept
-    // for its device. A cast device, idle, has neither: its are added once
+    // that plays it takes the queue of the one it replaces, or the one of
+    // its kind kept for its device. A cast device, idle, has neither: its are added once
     // it plays.
     let queued = !rest.is_empty() && (session.is_some() || device.is_some());
     if queued {
         let staged = match (session, device) {
-            (Some(session), _) => playback.queue_stage(session, &changer, &rest, playback::At::Next).await,
-            // Of the played title's kind, the queue its session picks up.
+            (Some(session), _) => playback.queue_to_follow(session, &changer, &rest).await,
             (None, Some(device)) => {
-                playback
-                    .queue_for_device_next_to(caller.token.profile, device, &name, play, &rest, access.clone())
-                    .await
+                let at = playback::At::Next;
+                playback.queue_for_device(caller.token.profile, device, &name, &rest, access.clone(), at).await
             }
             (None, None) => Ok(playback::QueueUndo::default()),
         };
@@ -1952,9 +1950,11 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         && !rest.is_empty()
         && let Some(session) = jellyfin.targets().session_of(&who, id)
         && playback.queue_owner(session) == Some(caller.token.profile)
-        && let Err(err) = playback.queue_add(session, &changer, &rest, playback::At::Next).await
     {
-        tracing::debug!("titles after the one cast aren't queued: {err}");
+        match playback.queue_to_follow(session, &changer, &rest).await {
+            Ok(queued) => drop(queued),
+            Err(err) => tracing::debug!("titles after the one cast aren't queued: {err}"),
+        }
     }
     Ok(StatusCode::NO_CONTENT)
 }

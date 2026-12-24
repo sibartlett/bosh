@@ -1188,10 +1188,14 @@ all see and change the same one.
   phase, make a queue of their own kind: a queue is video or audio, never
   both, since a track would play over a dark screen and a speaker can't
   play a film. Adding the other kind is refused (`queue_kind`), and the
-  client offers to play it now instead, which starts a new queue. Extras,
-  trailers, audiobooks and Live TV channels are never queued: extras and
-  trailers play on their own, a book is never cut short (Music), and a
-  channel doesn't end. An episode still to air can't be added.
+  client offers to play it now instead, which starts a new queue. Titles
+  of both kinds sent to play together (Jellyfin's `PlayNow` and
+  `PlayShuffle`) go each in their own kind's queue: the first one's plays
+  now, and the other's waits for the next title of its kind played on that
+  device, as long as a queue left does (Ends, below), and is then picked up
+  without saying so. Extras, trailers, audiobooks and Live TV channels are
+  never queued: extras and trailers play on their own, a book is never cut
+  short (Music), and a channel doesn't end. An episode still to air can't be added.
 - **Entries**: each has its own id, so the same title can be in twice,
   and moves and removals name the entry, never a place in the list, which
   two remotes could see differently. An entry keeps who added it (the
@@ -1232,7 +1236,8 @@ all see and change the same one.
   isn't a mode that stays on). **Play now** on an entry plays it at once,
   and the entries before it stay. **Play shuffled** (Jellyfin's
   `PlayShuffle`, below) replaces the queue: the titles in a random order,
-  the first playing now, and no source.
+  the first playing now, and no source. Tracks over a queue of films, or
+  the other way round, start a new queue.
 - **What a title adds**: a film or an episode, itself. A show, its next
   episode (what its Play would play: its episode part way, its next, or
   its first). A season, a playlist or a collection, its items, in order,
