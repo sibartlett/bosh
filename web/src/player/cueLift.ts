@@ -12,6 +12,8 @@
 // placed by its own height there, above those it shows with. Left to
 // Firefox, a cue placed over another is moved down, under the controls.
 
+import { AT_ONCE } from "../subtitles";
+
 /** The cue settings this moves: VTTCue's, or a stand-in's in tests. */
 export interface Liftable {
   line: number | "auto";
@@ -69,8 +71,6 @@ export function liftCue(cue: Liftable, top: number | null) {
 
 /** How long before a cue shows it's placed, in seconds: several times what passes between two looks, at any speed. */
 const AHEAD_S = 10;
-/** The most cues placed at a time, the first to show: more fill the picture, and a file can have thousands at once. */
-const AT_ONCE = 50;
 /** How long ago a cue that still shows may have started; one longer is placed as the browser says it shows. */
 const BEHIND_S = 30;
 
@@ -148,12 +148,15 @@ export function keepCuesClear(
   lifted: boolean,
   oneByOne = placesCues(),
 ): () => void {
+  // The video fills its frame, which is zoomed on a TV as the controls are, though the video isn't (player.css). A
+  // TV's older browser measures each in px of its own zoom, so all but the lift set on the video is in the frame's.
+  const frame = video.parentElement ?? video;
   /** How far up, in px, and the picture's height. */
   const measure = () => {
-    const height = video.getBoundingClientRect().height;
+    const { bottom, height } = frame.getBoundingClientRect();
     if (!lifted || !controls || height <= 0) return { by: 0, height };
-    // The controls' top, measured from the video's bottom, and a little room.
-    const from = video.getBoundingClientRect().bottom - controls.getBoundingClientRect().top;
+    // The controls' top, measured from the picture's bottom, and a little room.
+    const from = bottom - controls.getBoundingClientRect().top;
     return { by: from > 0 ? Math.min(from + ROOM_PX, height * AT_MOST) : 0, height };
   };
   // The video's box or the controls' height can change without the window's.
@@ -213,7 +216,11 @@ export function keepCuesClear(
       }
       return false;
     };
-    const place = () => video.style.setProperty("--p-cue-lift", `${filePlaced() ? 0 : measure().by}px`);
+    const place = () => {
+      const { by, height } = measure();
+      const lift = by && !filePlaced() ? (by / height) * video.getBoundingClientRect().height : 0;
+      video.style.setProperty("--p-cue-lift", `${lift}px`);
+    };
     const stop = follow(place, place, []);
     return () => {
       stop();
