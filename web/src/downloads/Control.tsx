@@ -1043,6 +1043,7 @@ function PushAsk({ done, onAnswer }: { done: string; onAnswer: (said: string) =>
           className="dl-go"
           onClick={() =>
             void allowPush().then((on) => {
+              if (on === "switched") return;
               // The profile may have turned them off on another device.
               if (on === "on") change("download_ready", "push", true);
               onAnswer(on === "on" ? t("ask.on") : on === "refused" ? t("ask.refused") : t("ask.off"));

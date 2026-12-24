@@ -965,7 +965,7 @@ function Storage(props: {
                 if (now === "on") apply();
                 else if (now === "refused")
                   announce(t(pushRefusal() === "full" ? "storage.refusedFull" : "storage.refusedUnknown"));
-                else announce(t("storage.notifyOff"));
+                else if (now === "off") announce(t("storage.notifyOff"));
               });
             }}
           />

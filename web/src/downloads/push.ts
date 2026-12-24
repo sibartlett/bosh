@@ -8,7 +8,7 @@
 // side is nudges.ts.
 import { useSyncExternalStore } from "react";
 import { fetchApi } from "../api";
-import { forNow } from "../askedAs";
+import { forNow, movedOnFrom, noteIfMovedOn, profileNow } from "../askedAs";
 import { deviceId } from "../profile";
 import { sayWhatItIs } from "./data";
 import { cantKeep } from "./device";
@@ -83,15 +83,23 @@ export function usePushHere(): boolean {
 /** How long Allow waits to hear whether the server took the subscription, before saying it's on. */
 const HEARD_WITHIN = 4_000;
 
+/** The last Allow, sent to the server: whether it stands isn't known until it settles. */
+let allowing: Promise<unknown> | null = null;
+
 /**
  * Allow: the browser's prompt, from the tap that asked; on only if it
  * agrees, and `refused` where the server refuses the subscription (said
  * on Downloads). Sent in the background past a moment: the answer is the
- * person's at once, while a worker may still be installing.
+ * person's at once, while a worker may still be installing. `switched`:
+ * another tab switched profile before the server had it, so it isn't
+ * allowed, and what became of it isn't the next one's to be told.
  */
-export async function allowPush(): Promise<"on" | "off" | "refused"> {
+export async function allowPush(): Promise<"on" | "off" | "refused" | "switched"> {
   // For the profile that asked, however long the prompt stays open.
   const ask = forNow(subscribe);
+  const by = profileNow();
+  const was = pushAnswer();
+  allowing = null;
   let permission: NotificationPermission = "denied";
   try {
     permission = await Notification.requestPermission();
@@ -99,18 +107,33 @@ export async function allowPush(): Promise<"on" | "off" | "refused"> {
     // Refused outright.
   }
   const on = permission === "granted";
+  if (movedOnFrom(by)) {
+    if (on) noteIfMovedOn(by);
+    return "switched";
+  }
   setAnswer(on ? "on" : "off");
   if (!on) return "off";
   setRefusal(null);
+  const sending = ask(true).then((sent) => {
+    // Never kept for the one who allowed: the answer goes back, as it isn't the next one's,
+    // unless that one has answered since.
+    if (sent !== "sent" && movedOnFrom(by) && allowing === sending) setAnswer(was);
+    // Taken by the server or not, what they're told of hasn't been saved yet.
+    noteIfMovedOn(by);
+    return sent;
+  });
+  allowing = sending;
   const heard = await Promise.race([
-    ask(true),
+    sending,
     new Promise<null>((resolve) => setTimeout(() => resolve(null), HEARD_WITHIN)),
   ]);
+  if (movedOnFrom(by)) return "switched";
   return heard === "full" || heard === "unknown" ? "refused" : "on";
 }
 
 /** Not now, or the switch turned off. */
 export async function refusePush(): Promise<void> {
+  allowing = null;
   setAnswer("off");
   setRefusal(null);
   await unsubscribe();
@@ -148,6 +171,7 @@ async function here(): Promise<Subscribing | null> {
 async function subscribe(asked: boolean, downloads = true): Promise<Subscribed | null> {
   const device = deviceId();
   const say = forNow(sayWhatItIs);
+  const by = profileNow();
   try {
     const place = await here();
     if (!place) return null;
@@ -161,7 +185,8 @@ async function subscribe(asked: boolean, downloads = true): Promise<Subscribed |
     if (sent === "sent") {
       await notePushDevice(device);
       setRefusal(null);
-    } else if (sent === "full" || (sent === "unknown" && asked)) {
+    } else if (!movedOnFrom(by) && (sent === "full" || (sent === "unknown" && asked))) {
+      // Only theirs to know: the next profile isn't told what this one was refused.
       setAnswer("off");
       setRefusal(sent);
       await notePushDevice(null);
@@ -181,9 +206,12 @@ async function subscribe(asked: boolean, downloads = true): Promise<Subscribed |
  * again changes nothing there. Without `downloads`, where this device
  * doesn't collect the profile's.
  */
-export function keepSubscribed(downloads = true): Promise<void> {
-  if (!pushPossible() || pushAnswer() !== "on" || Notification.permission !== "granted") return Promise.resolve();
-  return subscribe(false, downloads).then(() => undefined);
+export async function keepSubscribed(downloads = true): Promise<void> {
+  const ask = forNow(subscribe);
+  // The last profile's Allow may yet go back.
+  if (allowing) await allowing;
+  if (!pushPossible() || pushAnswer() !== "on" || Notification.permission !== "granted") return;
+  await ask(false, downloads);
 }
 
 /**
@@ -196,6 +224,7 @@ export function keepSubscribed(downloads = true): Promise<void> {
 export async function leavePush(): Promise<() => Promise<void>> {
   const was = pushAnswer();
   if (!pushPossible()) return async () => undefined;
+  allowing = null;
   setAnswer("unasked");
   await unsubscribe();
   return async () => {
