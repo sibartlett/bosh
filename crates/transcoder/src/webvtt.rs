@@ -91,24 +91,44 @@ pub fn to_webvtt(
 /// An ASS script as FFmpeg writes one (`-c:s ass -f ass`), as WebVTT. One still
 /// being written gives the cues it has so far, without the line that isn't whole.
 pub fn script_to_webvtt(script: &str) -> String {
-    let (mut header, mut events) = (String::new(), Vec::new());
+    let (mut header, mut events) = (String::new(), Vec::<Option<Event>>::new());
     let written = script.rfind('\n').map_or("", |end| &script[..=end]);
+    // Whether the line is still the last event's, whose text may have line
+    // breaks, and whether the one before was blank.
+    let (mut in_event, mut after_blank) = (false, false);
     for line in written.split_inclusive('\n') {
-        match line.strip_prefix("Dialogue: ") {
-            Some(event) => events.extend(script_event(event.trim_end_matches(['\r', '\n']))),
-            None => header.push_str(line),
+        let said = line.trim_end_matches(['\r', '\n']);
+        if let Some(event) = said.strip_prefix("Dialogue: ") {
+            in_event = true;
+            events.push(script_event(event));
+        } else {
+            let section = said.starts_with('[') && after_blank || matches!(said, "[Fonts]" | "[Graphics]");
+            in_event &= !section && !said.starts_with("Comment: ");
+            if !in_event {
+                header.push_str(line);
+            } else if let Some(Some(event)) = events.last_mut()
+                && !said.is_empty()
+            {
+                event.data.push(b'\n');
+                event.data.extend_from_slice(said.as_bytes());
+            }
         }
+        after_blank = said.is_empty();
     }
+    let events: Vec<Event> = events.into_iter().flatten().collect();
     let convert = |header: &str| to_webvtt(TextCodec::Ass, header.as_bytes(), &events, |_| Ok(()));
     // With more styles than are read here: its words, in none.
     convert(&header).or_else(|_| convert("")).unwrap_or_default()
 }
 
-/// `Layer,Start,End,` and the rest of an event, as a Matroska block has it.
+/// `Layer,Start,End,` and the rest of an event, as a Matroska block has it. One
+/// from before the film is there from its start, if it lasts till then.
 fn script_event(line: &str) -> Option<Event> {
     let mut fields = line.splitn(4, ',');
     let (layer, start, end, rest) = (fields.next()?, fields.next()?, fields.next()?, fields.next()?);
-    let (start_ms, end_ms) = (parse_clock_ms(start)?, parse_clock_ms(end)?);
+    // FFmpeg has the sign on the seconds: `0:00:-1.50`.
+    let start_ms = if start.contains('-') { 0 } else { parse_clock_ms(start)? };
+    let end_ms = parse_clock_ms(end).filter(|_| !end.contains('-'))?;
     let duration_ms = (end_ms - start_ms).max(0);
     Some(Event { start_ms, duration_ms, data: format!("0,{layer},{rest}").into_bytes() })
 }
@@ -850,10 +870,8 @@ fn drawing_code(code: &[u8]) -> Option<bool> {
 /// word go, as a blank one would end the cue, their tags kept. `None` where none
 /// has one.
 fn beside_shapes(text: &[u8]) -> Option<Vec<u8>> {
-    let says = |line: &str| {
-        let tags = ["<b>", "<i>", "<u>", "</b>", "</i>", "</u>", "\\h"];
-        !tags.iter().fold(line.to_owned(), |line, tag| line.replace(tag, "")).trim().is_empty()
-    };
+    let without = |line: &str, codes: &[&str]| codes.iter().fold(line.to_owned(), |line, code| line.replace(code, ""));
+    let says = |line: &str| !without(line, &["<b>", "<i>", "<u>", "</b>", "</i>", "</u>", "\\h"]).trim().is_empty();
     let (mut kept, mut any) = (String::new(), false);
     for line in String::from_utf8_lossy(text).split('\n') {
         let line = line.trim();
@@ -862,8 +880,10 @@ fn beside_shapes(text: &[u8]) -> Option<Vec<u8>> {
                 kept.push('\n');
             }
             any = true;
+            kept.push_str(line);
+        } else {
+            kept.push_str(without(line, &["\\h"]).trim());
         }
-        kept.push_str(line);
     }
     any.then(|| kept.into_bytes())
 }
@@ -1145,6 +1165,7 @@ mod tests {
             (format!("Up\\N{{\\p1}}{shape}{{\\p0}}\\NDown"), "Up\nDown"),
             (format!("{{\\i1}}{{\\p1}}{shape}{{\\p0}}\\Nslanted{{\\i0}}\\N"), "<i>slanted</i>"),
             (format!("{{\\i1\\p1}}{shape}{{\\i0\\p0}}upright"), "<i></i>upright"),
+            (format!("Words{{\\p1}}{shape}{{\\p0}}\\N\\h"), "Words"),
             // Another style, a break and other tags don't end it, nor do they start one.
             (format!("{{\\p1}}{shape}{{\\r\\pos(1,2)\\pbo3}}\\N{shape}{{\\p0}}end"), "end"),
             (format!("{{\\pos(1,2)\\pbo3}}{shape}"), shape),
@@ -1171,6 +1192,23 @@ mod tests {
         // Not even with a script's codes, which SubRip may have.
         let coded = format!("{{\\an8}}{{\\p1}}{shape}");
         assert_eq!(convert(TextCodec::Subrip, "", &[(0, 1, &coded)]), ffmpeg_file(&[(0, 1, shape)]));
+    }
+
+    /// Events of a script as FFmpeg writes them: with line breaks in their text,
+    /// from before the film, and the script's other sections after them.
+    #[test]
+    fn a_script_has_its_events_as_ffmpeg_writes_them() {
+        let script = "[Events]\nDialogue: 0,0:00:-3.00,0:00:02.00,Default,,0,0,0,,There already\r\n\
+                      Dialogue: 0,0:00:-3.00,0:00:-2.00,Default,,0,0,0,,Gone\nand its rest\n\
+                      Dialogue: 0,0:00:03.00,0:00:04.05,Default,,0,0,0,,One line\n[door slams]\nand another\r\n\
+                      Comment: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,Unsaid\n\
+                      Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Last\n[a sigh]\n\n[Fonts]\nfontname: a.ttf\n";
+        let words = [
+            (0, 2_000, "There already"),
+            (3_000, 4_050, "One line\n[door slams]\nand another"),
+            (5_000, 6_000, "Last\n[a sigh]"),
+        ];
+        assert_eq!(script_to_webvtt(script), ffmpeg_file(&words));
     }
 
     #[test]

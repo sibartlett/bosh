@@ -936,7 +936,10 @@ impl Extractor {
         let track = format!("{}_{index}", file.key);
         let (file, entry) = (file.clone(), track.clone());
         let extract = move |this: Arc<Self>, waiting: Waiting, by_ffmpeg: Arc<AtomicBool>| async move {
-            if let Some(err) = this.failed_pass(&entry) {
+            // Another track's pass says nothing of this one's Cues.
+            if let Some(err) = this.failed_pass(&entry)
+                && (this.left_to_ffmpeg(&entry) || !this.failed_beside(&entry))
+            {
                 return Err(err);
             }
             Metrics::inc(&this.metrics.subtitle_extractions);
@@ -995,15 +998,25 @@ impl Extractor {
         failed.iter().find(|pass| pass.track == track && pass.is_held()).map(|pass| pass.err.clone())
     }
 
+    /// Whether the latest failed pass for `track` was only ever another's.
+    fn failed_beside(&self, track: &str) -> bool {
+        self.failed_passes.lock().iter().any(|pass| pass.track == track && !pass.asked)
+    }
+
     /// Why a pass for `track` failed, and what it `read` of it all the same.
-    /// Without, one that said so itself as it ended ([`Self::keep_or_remember`])
-    /// stands.
+    /// Without, for the track asked for: a pass that said so as it ended
+    /// ([`Self::keep_or_remember`]) stands.
     fn remember_failed_pass(&self, track: &str, err: Arc<ApiError>, read: Option<WholeTrack>) {
         let mut failed = self.failed_passes.lock();
         let before = failed.iter().position(|pass| pass.track == track);
-        if read.is_none() && before.is_some_and(|at| failed[at].is_held()) {
+        if let Some(at) = before
+            && read.is_none()
+            && failed[at].is_held()
+        {
+            failed[at].asked = true;
             return;
         }
+        let asked = read.is_none();
         let before = before.and_then(|at| failed.remove(at));
         let (before, times) = before.map_or((None, 0), |pass| (pass.read, pass.times));
         let (times, held) = match &read {
@@ -1016,8 +1029,12 @@ impl Extractor {
         if failed.len() >= FAILED_PASSES_KEPT {
             failed.pop_front();
         }
-        let read = read.map(Arc::new).or(before);
-        failed.push_back(FailedPass { track: track.to_owned(), at: Instant::now(), held, err, read, times });
+        // The most that was read: the next pass may be cut short sooner.
+        let read = match (read.map(Arc::new), before) {
+            (Some(read), Some(before)) if before.is_more_than(&read) => Some(before),
+            (read, before) => read.or(before),
+        };
+        failed.push_back(FailedPass { track: track.to_owned(), at: Instant::now(), held, err, read, times, asked });
     }
 
     /// Whether what a pass `read` of `track` is in the cache now. If not, it is
@@ -1208,11 +1225,11 @@ impl Extractor {
             let failed = || self.failed_pass(&track).map_or(Ok(()), |err| Err(err.again()));
             failed()?;
             let texts: Vec<&MediaStream> = media.streams.iter().filter(|s| s.is_text_subtitle()).collect();
-            match self.extract_vtt(file, &texts, all).await {
+            match self.extract_vtt(file, media, &texts, all).await {
                 Err(err) if retry_alone(&err, texts.len()) => {
                     tracing::debug!("subtitles of {} extracted alone: {err:?}", file.path.display());
                     let alone: Vec<_> = texts.into_iter().filter(|s| s.index == index).collect();
-                    self.extract_vtt(file, &alone, all).await?;
+                    self.extract_vtt(file, media, &alone, all).await?;
                 }
                 pass => pass?,
             }
@@ -1240,30 +1257,30 @@ impl Extractor {
 
     /// Each of the text tracks `streams` kept in the cache, or set aside where a
     /// read error cut them short.
-    async fn extract_vtt(&self, file: &Found, streams: &[&MediaStream], waiting: &Waiting) -> ApiResult<()> {
+    async fn extract_vtt(
+        &self,
+        file: &Found,
+        media: &MediaInfo,
+        streams: &[&MediaStream],
+        waiting: &Waiting,
+    ) -> ApiResult<()> {
         let (path, key) = (&file.path, &file.key);
         let mut cmd = self.ff.command();
         cmd.args(["-loglevel", "error", "-y"]).args(input_options(path)).arg("-i").arg(input_arg(path));
-        let (mut outputs, mut scripts) = (Vec::new(), Vec::new());
+        let long = media.duration_ms.is_some_and(|ms| ms >= SCRIPT_ENDS_MS);
+        let mut outputs = Vec::new();
         for stream in streams {
             let kept = self.subs_dir.join(format!("{key}_{}.vtt", stream.index));
             let part = self.subs_dir.join(format!("{key}_{}.vtt.part", stream.index));
             // Each cue is written as soon as it is read, for `subtitle_so_far`.
             cmd.args(["-map", &format!("0:{}", stream.index), "-flush_packets", "1"]);
-            cmd.args(text_output(&stream.codec)).arg(&part);
-            if is_script(&stream.codec) {
-                scripts.push(part.clone());
-            }
+            cmd.args(text_output(if long { "webvtt" } else { &stream.codec })).arg(&part);
             outputs.push((part, kept));
         }
         let pass = async {
-            let turn = waiting.first(|waits| self.passes.take(&file.drive, waits)).await.map_err(closed)?;
-            let ended = run_capture(cmd, self.whole_file_time(file)).await?;
-            drop(turn);
-            for script in scripts {
-                rewrite_as_vtt(script).await?;
-            }
-            Ok(ended)
+            let turn = waiting.first(|waits| self.passes.take(&file.drive, waits));
+            let _turn = turn.await.map_err(closed)?;
+            run_capture(cmd, self.whole_file_time(file)).await
         };
         let read = self.read_whole(file, waiting, &outputs, pass).await?;
         for (stream, read) in streams.iter().zip(read) {
@@ -1297,6 +1314,9 @@ impl Extractor {
         }
         if whole && self.is_same(file, waiting).await == Some(true) {
             for (read, (_, kept)) in read.iter_mut().zip(outputs) {
+                if kept.extension().is_some_and(|kept| kept == "vtt") && rewrite_as_vtt(&read.path).await.is_err() {
+                    continue;
+                }
                 if flush(&read.path).await.is_ok() && tokio::fs::rename(&read.path, kept).await.is_ok() {
                     (read.path, read.kept) = (kept.clone(), true);
                 }
@@ -1811,6 +1831,14 @@ struct WholeTrack {
     kept: bool,
 }
 
+impl WholeTrack {
+    /// Whether more of the track is here than in `other`, from another read.
+    fn is_more_than(&self, other: &Self) -> bool {
+        let read = |track: &Self| (track.whole, std::fs::metadata(&track.path).map_or(0, |file| file.len()));
+        read(self) > read(other)
+    }
+}
+
 impl Drop for WholeTrack {
     fn drop(&mut self) {
         if !self.kept {
@@ -1831,6 +1859,8 @@ struct FailedPass {
     read: Option<Arc<WholeTrack>>,
     /// How many passes in a row read some of it and couldn't keep it.
     times: u32,
+    /// Whether it was for this track, and not only beside another.
+    asked: bool,
 }
 
 impl FailedPass {
@@ -1858,16 +1888,15 @@ fn read_to_the_end(path: &Path, log: Option<&str>) -> bool {
     false
 }
 
-/// Whether text tracks (or subtitle files) of `codec` are ASS scripts.
-fn is_script(codec: &str) -> bool {
-    matches!(codec, "ass" | "ssa")
-}
+/// How long a film may be for its tracks to be read as scripts: FFmpeg writes no
+/// later time in one.
+const SCRIPT_ENDS_MS: i64 = 10 * 3_600_000;
 
 /// FFmpeg's options for a text track of `codec` that [`as_vtt`] reads: a script
 /// is kept as one, in the order of its times, as what it draws can't be told from
 /// its words in the WebVTT FFmpeg makes of it.
 fn text_output(codec: &str) -> &'static [&'static str] {
-    if is_script(codec) {
+    if matches!(codec, "ass" | "ssa") {
         &["-c:s", "ass", "-ignore_readorder", "1", "-f", "ass"]
     } else {
         &["-c:s", "webvtt", "-f", "webvtt"]
@@ -1885,11 +1914,14 @@ async fn vtt_at(path: PathBuf) -> Option<String> {
     tokio::task::spawn_blocking(move || std::fs::read(path).ok().map(as_vtt)).await.ok()?
 }
 
-/// The script FFmpeg wrote to `part`, there as WebVTT.
-async fn rewrite_as_vtt(part: PathBuf) -> ApiResult<()> {
-    not_too_big(&part).await?;
-    let rewrite = move || std::fs::read(&part).and_then(|script| write_atomically(&part, as_vtt(script).as_bytes()));
-    Ok(tokio::task::spawn_blocking(rewrite).await.map_err(|err| ApiError::Internal(err.into()))??)
+/// What FFmpeg wrote to `part`, there as WebVTT where it is a script.
+async fn rewrite_as_vtt(part: &Path) -> std::io::Result<()> {
+    let part = part.to_owned();
+    let rewrite = move || {
+        let written = std::fs::read(&part)?;
+        if written.starts_with(b"WEBVTT") { Ok(()) } else { write_atomically(&part, as_vtt(written).as_bytes()) }
+    };
+    tokio::task::spawn_blocking(rewrite).await?
 }
 
 /// Where a picture track's copy starts: where the player is (ms of the
@@ -4400,21 +4432,22 @@ Hi
     async fn cues_match_ffmpeg() {
         let path = PathBuf::from(std::env::var("BOSH_TEST_MKV").expect("set BOSH_TEST_MKV"));
         let dir = tempfile::tempdir().unwrap();
-        let (ff, prober, metrics, media) = tools(&path).await;
-        let texts: Vec<&MediaStream> = media.streams.iter().filter(|s| s.is_text_subtitle()).collect();
-        let streams: Vec<i64> = texts.iter().map(|s| s.index).collect();
+        let (ff, _, _, media) = tools(&path).await;
+        let streams: Vec<i64> = media.streams.iter().filter(|s| s.is_text_subtitle()).map(|s| s.index).collect();
         let started = Instant::now();
         let ours = cue_tracks(&path, &media, &streams, &no_limit()).expect("the cues list the subtitles");
         println!("{} tracks through the cues in {:?}", ours.len(), started.elapsed());
-        let extractor = Extractor::new(ff, prober, metrics, dir.path().join("subtitles"), 1);
+        let theirs = |index: &i64| dir.path().join(format!("{index}.vtt"));
+        let mut cmd = ff.command();
+        cmd.args(["-loglevel", "error", "-y"]).args(input_options(&path)).arg("-i").arg(input_arg(&path));
+        for index in &streams {
+            cmd.args(["-map", &format!("0:{index}"), "-c:s", "webvtt", "-f", "webvtt"]).arg(theirs(index));
+        }
         let started = Instant::now();
-        let file = Found::now(&path);
-        extractor.extract_vtt(&file, &texts, &Waiting::new(Waits::Player)).await.expect("ffmpeg extracts them");
+        run_capture(cmd, Duration::from_secs(20 * 60)).await.expect("ffmpeg extracts them");
         println!("{} tracks by ffmpeg in {:?}", streams.len(), started.elapsed());
         for (index, text) in &ours {
-            let theirs =
-                std::fs::read_to_string(dir.path().join("subtitles").join(format!("{}_{index}.vtt", file.key)))
-                    .unwrap();
+            let theirs = std::fs::read_to_string(theirs(index)).unwrap();
             assert_eq!(text, &theirs, "stream {index}");
             println!("stream {index}: {} cues, identical", text.matches(" --> ").count());
         }
@@ -5423,6 +5456,38 @@ Hi
         let whole = std::fs::read(dir.path().join("whole.mks")).unwrap();
         std::fs::write(part("3.mks"), &whole).unwrap();
         assert_eq!(pictures().await, (whole, false));
+    }
+
+    /// The most that was read of a track is served, though the next pass was cut
+    /// short sooner.
+    #[tokio::test]
+    async fn a_read_cut_short_sooner_takes_nothing_back() {
+        let dir = crate::testing::tempdir();
+        let extractor = Arc::new(extractor_with(dir.path(), cut_ffmpeg(dir.path())));
+        let (name, _) = movie_in(&extractor, dir.path(), &unplaced_movie());
+        std::fs::write(dir.path().join("cut"), b"").unwrap();
+        let begun = whole_cues(HALF);
+        for half in [HALF, &begun] {
+            std::fs::write(dir.path().join("half.vtt"), half).unwrap();
+            set_back(&extractor, UNREAD_PASS_KEPT);
+            assert_eq!(extractor.subtitle(&name, Some(2), Waits::Player).await.unwrap(), HALF);
+        }
+        assert_eq!(ffmpeg_runs(dir.path()).len(), 2);
+    }
+
+    /// A track is still read through its Cues where a pass for another track of
+    /// the file, which read it too, was cut short.
+    #[tokio::test]
+    async fn a_pass_cut_short_keeps_no_other_track_from_its_cues() {
+        let dir = crate::testing::tempdir();
+        let extractor = Arc::new(extractor_with(dir.path(), cut_ffmpeg(dir.path())));
+        let (name, key) = movie_in(&extractor, dir.path(), &matroska::tests::movie());
+        std::fs::write(dir.path().join("cut"), b"").unwrap();
+        extractor.unreadable.lock().push_back((format!("{key}_4"), None));
+        assert_eq!(extractor.subtitle(&name, Some(4), Waits::Player).await.unwrap(), HALF);
+        assert!(extractor.failed_pass(&format!("{key}_2")).is_some());
+        assert!(extractor.subtitle(&name, Some(2), Waits::Player).await.unwrap().contains("Hello"));
+        assert_eq!(ffmpeg_runs(dir.path()).len(), 1);
     }
 
     /// A track read whole that can't be kept (something in its way, a full disk)

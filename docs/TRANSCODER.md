@@ -553,7 +553,8 @@ minute if the file couldn't be read. One that a read error
   starting, reading the whole file as one of the
   [passes over whole files](#ffmpeg-fallback).
 - With `partial`, it answers with
-  what has been copied so far, and `X-Bosh-Complete: 0` until it is whole:
+  what has been copied so far, and `X-Bosh-Complete: 0` until it is whole
+  (or [cut short](#ffmpeg-fallback), with no more to be had for now):
   the blocks around the player as soon as they are written, else what
   FFmpeg has written within about 2 s, up to its last whole cluster. Every
   answer is a file players read (the track's header at least). A read
@@ -2290,13 +2291,16 @@ FFmpeg's passes:
   of time. A track whose pass failed answers with that error for 30 minutes.
 - An ASS track comes out as a script, whose tags say what is drawn, and the
   transcoder makes the WebVTT of it. A script's times are in hundredths of a
-  second.
+  second, and end at 10 hours: FFmpeg makes the WebVTT itself for a longer film,
+  shapes included.
 - Where a read error cuts a pass short, FFmpeg exits as if all were well, and only
   its log says so. What it read of text, picture and burned-in tracks isn't kept,
   nor is it when the log can't be read to its end. Players are served it for want
   of better, and the file is read again for the next request a minute later. Once two
   passes in a row are cut short, as a damaged spot does each time, the next is half an
   hour after the last at the soonest, and players are told not to ask on for the rest.
+  Players have the most that any of them read. The pass's other tracks count as cut
+  short too, but one whose Cues weren't tried is still read through them first.
 
 #### Subtitle files
 
