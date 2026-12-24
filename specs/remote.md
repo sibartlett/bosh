@@ -455,14 +455,15 @@ home from one away, so the check doesn't run and can't pass.
   proxy's address.
 - **The result is kept**, with the proxy's address: neither passed nor
   failed, so it never counts toward `away_unreachable`. It ends once
-  that proxy is on the list, however it got there.
+  that proxy is on the list, however it got there, or after a day.
 - **Trusting it** follows [Named proxies](#named-proxies)' rules: the owner
-  alone, one on the internet asked again, and where the configuration
-  sets the list, there. It then goes on with the check: the code that's
-  open, its 10 minutes started again, else a new one.
+  alone, one on the internet only in Reverse proxies, which asks again,
+  and where the configuration sets the list, there. Trusted from the
+  check, it goes on with it: the code that's open, its 10 minutes started
+  again, else a new one.
 - **A pass kept from before** this is built doesn't say how its phone
-  arrived. Once an unnamed proxy is known, that pass is set aside for
-  good.
+  arrived. While an unnamed proxy is noticed, it's shown as proving
+  nothing, and trusting that proxy drops it for good.
 - **Outside taken for home** is a different failure: that request carries
   no forwarded header and comes from an address at home, such as Docker
   Desktop's. There's no proxy to trust, so its fix is where the proxy runs.

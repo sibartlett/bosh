@@ -34,6 +34,7 @@
     ["away-home", "From away: taken for a device at home"],
     ["away-wifi", "From away: the phone was at home"],
     ["away-proxy-first", "From away: a proxy to trust, before any phone"],
+    ["away-proxy-other", "From away: a proxy to trust, but the phone comes another way and passes"],
     ["away-proxy", "From away: the phone came through a proxy Bosh doesn’t trust"],
     ["away-proxy-trusted", "From away: that proxy trusted, the same code again"],
     ["away-proxy-old", "From away: an earlier pass that proves nothing"],
@@ -93,6 +94,7 @@
   // The scenes with a proxy Bosh doesn't trust: its address, and what Reverse proxies then shows.
   const PROXY = {
     "away-proxy-first": { seen: "127.0.0.1" },
+    "away-proxy-other": { seen: "192.168.1.2" },
     "away-proxy": { seen: "127.0.0.1" },
     "away-proxy-trusted": { seen: "127.0.0.1", list: [["127.0.0.1", "just now"]] },
     "away-proxy-old": { seen: "127.0.0.1" },
@@ -115,6 +117,7 @@
     away: scene.startsWith("away-")
       ? ({
           "away-proxy-first": "none",
+          "away-proxy-other": "none",
           "away-proxy-trusted": "waiting",
           "away-proxy-old": "old",
         }[scene] ?? (scene.startsWith("away-proxy") ? "proxy" : scene.slice(5)))
@@ -150,7 +153,9 @@
     // read it and run the checks.
     owner: !["admin", "away-proxy-admin"].includes(scene) && !scene.startsWith("environment"),
     // The proxy the phone came through, when Bosh doesn't trust it.
-    proxy: PROXY[scene]?.seen ?? "",
+    proxy: scene === "away-proxy-other" ? "" : (PROXY[scene]?.seen ?? ""),
+    // The mockup's phone comes another way than the proxy Bosh noticed.
+    direct: scene === "away-proxy-other",
     // The proxy was trusted while the code was open: the phone can check again without scanning.
     again: scene === "away-proxy-trusted",
     // The proxy just trusted from the check, said beside it while its code shows.
@@ -164,7 +169,10 @@
       scene: as,
       list: list.map((e) => [...e]),
       seen: nearby ? seen : "",
-      you: nearby ? { peer: "127.0.0.1", forwarded: "192.168.1.20" } : { peer: "192.168.1.20", forwarded: "" },
+      you:
+        nearby && scene !== "away-proxy-other"
+          ? { peer: "127.0.0.1", forwarded: "192.168.1.20" }
+          : { peer: "192.168.1.20", forwarded: "" },
     });
   }
   // The proxy to trust, until it's on the list, wherever it was added: the one the phone came
@@ -344,18 +352,17 @@
       `<div class="notice rp-suggest ad-trust">${svg("proxy")}<div><p><strong>${title}</strong> ${why}</p>${rest}</div></div>`;
     // Another administrator can't answer for the owner, so isn't asked whose it is.
     if (!P.where() && !P.canEdit()) return notice(`Only Simon, the owner, can trust ${mono(ip)}.`, "");
-    // A service in front of Bosh answers from many addresses, so trusting this one alone wouldn't do.
-    const many = net
-      ? `<p>If it’s a service in front of Bosh, it has many addresses. Add them all in <a class="ad-guide" href="#settings/network">Reverse proxies</a> instead.</p>`
-      : "";
+    // One on the internet is added in Reverse proxies, which asks again. A service in front of Bosh
+    // answers from many addresses, so trusting this one alone wouldn't do.
+    const how = P.where()
+      ? `<p>To trust it, add it to ${P.where()}. Then restart Bosh.</p>`
+      : net
+        ? `<p>To trust it, add it in <a class="ad-guide" href="#settings/network">Reverse proxies</a>. A service in front of Bosh has many addresses, so add them all.</p>`
+        : `<button type="button" class="btn secondary small" ${attr}>Trust ${esc(ip)}</button>`;
     return notice(
       `Is ${mono(ip)} your proxy?`,
-      `<p>Trust it only if it’s yours. Bosh believes a trusted proxy about who’s at home, so the wrong one could pass a stranger off as someone at home.</p>
-      <p>Not sure? Leave it for now. ${guide("trust-the-proxy", "How to tell if it’s yours")}</p>${many}${
-        P.where()
-          ? `<p>To trust it, add it to ${P.where()}. Then restart Bosh.</p>`
-          : `<button type="button" class="btn secondary small" ${attr}>Trust ${esc(ip)}${net ? "…" : ""}</button>`
-      }`,
+      `<p>Trust it only if you run a proxy there. Bosh believes whatever a trusted proxy says about where people are, so the wrong one could pass a stranger off as someone at home.</p>
+      <p>Not sure, or Bosh runs in Docker? Leave it until you’ve read ${guide("trust-the-proxy", "how to tell if it’s yours")}.</p>${how}`,
     );
   }
 
@@ -755,11 +762,13 @@
     if (!onPage()) return;
     // A result that arrives by itself leaves focus where it was, or on its check's heading.
     const was = document.activeElement,
+      caret = was?.id === "ad-name" ? [was.selectionStart, was.selectionEnd] : null,
       check = was?.closest(".ad-check")?.getAttribute("aria-labelledby");
     route();
     if (focus) return document.querySelector(focus)?.focus();
     const back = (was?.id && document.getElementById(was.id)) || (check && document.getElementById(check));
     back?.focus({ preventScroll: true });
+    if (caret) back?.setSelectionRange?.(...caret);
   };
   // Each check keeps its own timers, so starting one never stops the other.
   const timers = { away: [], home: [] };
@@ -768,6 +777,13 @@
       timers[k].forEach(clearTimeout);
       timers[k] = [];
     });
+  // Another address, or none: nothing the checks found is about it.
+  const forget = () => {
+    clear();
+    AD.away = AD.home = "none";
+    AD.prev = AD.homePrev = AD.proxy = AD.trusted = "";
+    AD.again = false;
+  };
   const after = (which, ms, fn) => timers[which].push(setTimeout(fn, ms));
   // Leaving the page ends a check in flight; coming back shows what was there before it.
   addEventListener("hashchange", () => {
@@ -795,7 +811,7 @@
       if (AD.away !== "waiting") return;
       AD.again = false;
       // A phone through a proxy Bosh doesn't trust stops here: the code isn't used up.
-      if (untrusted()) {
+      if (untrusted() && !AD.direct) {
         AD.proxy = untrusted();
         AD.away = "proxy";
         AD.prev = "";
@@ -862,14 +878,11 @@
       return redraw("#ad-h");
     }
     const done = () => {
-      clear();
+      forget();
       AD.way = w;
       AD.name = name;
       AD.draft = "";
       AD.saved = true;
-      AD.away = "none";
-      AD.prev = "";
-      AD.home = "none";
       const S = window.boshSafety?.K;
       if (S) {
         // Passkeys move with the address when they belonged to the old name.
@@ -937,7 +950,7 @@
           body: `<p>${mono(AD.name)} stops working for everyone, at home too. Installed apps, downloads and passkeys made there stay behind.</p>`,
           confirm: "Use Bosh at home only",
           onConfirm: () => {
-            clear();
+            forget();
             const S = window.boshSafety?.K;
             if (S) S.away = S.internet = false;
             AD.way = "home";
@@ -988,17 +1001,19 @@
           startHome();
         });
       // Trusting it goes straight on to the code: the one already open, if a phone tried it.
-      if (t.closest("[data-ad-trust-away]"))
+      if (t.closest("[data-ad-trust-away]")) {
+        // The check from home may have failed for the same proxy, so it runs again too.
+        const homeToo = AD.home === "proxy" && ip === window.boshProxies.yours();
         return window.boshProxies.trust(ip, () => {
           const tried = AD.away === "proxy";
-          // The check from home failed for the same reason, so it runs again too.
-          if (AD.home === "proxy") startHome("");
+          if (homeToo) startHome("");
           startAway(
             `Trusted ${ip}. ${tried ? "Turn Wi-Fi off on the phone and press Check again there, or scan the code showing." : "A code to scan is showing. Waiting for the phone."}`,
             tried,
             ip,
           );
         });
+      }
       if (t.closest("[data-ad-change]")) {
         AD.draft = AD.way;
         AD.typed = AD.name;
