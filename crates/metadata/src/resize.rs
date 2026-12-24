@@ -56,13 +56,16 @@ use fast_image_resize as fir;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::metadata::Orientation;
-use image::{DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageReader, Limits, RgbImage, RgbaImage};
+use image::{
+    ColorType, DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageReader, Limits, RgbImage, RgbaImage,
+};
 use jobs::CpuPool;
 use tokio::sync::Semaphore;
 
 use crate::blobs::{hash_of, is_hash};
 use crate::picture::{self, Format};
 use crate::plate::Bounds;
+use crate::webp;
 
 /// The widths a picture is made: what's asked for is rounded up to the
 /// next, each at most a quarter wider than the one before.
@@ -791,7 +794,7 @@ pub fn seen(bytes: &[u8]) -> Option<(Format, u32, u32)> {
 
 /// Whether a picture's EXIF turns it on its side.
 fn turned(bytes: &[u8], format: Format) -> bool {
-    open(bytes, format, BOUNDS).is_ok_and(|(_, orientation)| on_its_side(orientation))
+    open(bytes, format, BOUNDS).is_ok_and(|opened| on_its_side(opened.orientation))
 }
 
 /// Reads a picture's header as [`seen`] does, but panics where its decoder
@@ -801,6 +804,34 @@ pub fn read_header(bytes: &[u8]) {
     if let Some((format, _, _)) = picture::read(bytes) {
         turned(bytes, format);
     }
+}
+
+/// Decodes a picture as resizing it does: for the fuzz tests of what its
+/// decoder holds.
+#[cfg(feature = "test-util")]
+pub fn read_whole(bytes: &[u8]) {
+    if let Some((format, width, height)) = picture::read(bytes)
+        && u64::from(width) * u64::from(height) <= MAX_PIXELS
+        && let Ok(opened) = open(bytes, format, BOUNDS)
+    {
+        let _ = opened.decode();
+    }
+}
+
+/// Counts a WebP's tables as decoding it does: for the fuzz test that looks
+/// for a panic.
+#[cfg(feature = "test-util")]
+pub fn count_tables(bytes: &[u8]) {
+    if picture::read(bytes).is_some_and(|(_, w, h)| u64::from(w) * u64::from(h) <= MAX_PIXELS) {
+        webp::tables(bytes);
+    }
+}
+
+/// A lossless WebP of 500 by 750 whose decoder would hold `groups` times
+/// 87 KB for its tables.
+#[cfg(feature = "test-util")]
+pub fn webp_with_tables(groups: u32) -> Vec<u8> {
+    webp::written::with_tables(groups)
 }
 
 fn seen_size(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -823,16 +854,46 @@ pub(crate) fn caught<T>(work: impl FnOnce() -> T) -> Option<T> {
     catch_unwind(AssertUnwindSafe(work)).ok()
 }
 
-/// A picture's decoder, its header read, and how its EXIF says to turn it:
-/// every picture decoded is opened here. Whatever a header says, reading it
-/// takes memory of a few times the picture's own bytes, and time that grows
+/// A picture with its header read ([`open`]), to be decoded.
+pub(crate) struct Opened<'a, D> {
+    bytes: &'a [u8],
+    format: Format,
+    decoder: D,
+    /// How its EXIF says to turn it.
+    pub(crate) orientation: Orientation,
+}
+
+impl<D: ImageDecoder> Opened<'_, D> {
+    /// Its size as it's stored.
+    pub(crate) fn dimensions(&self) -> (u32, u32) {
+        self.decoder.dimensions()
+    }
+
+    pub(crate) fn color_type(&self) -> ColorType {
+        self.decoder.color_type()
+    }
+
+    /// The bytes it takes decoded.
+    pub(crate) fn total_bytes(&self) -> u64 {
+        self.decoder.total_bytes()
+    }
+
+    /// Decodes it, not turned. Refuses one whose decoder would hold more
+    /// than [`webp::MAX_TABLES`] beside the picture, which its size says
+    /// nothing of.
+    pub(crate) fn decode(self) -> Result<DynamicImage, RenderError> {
+        if self.format == Format::Webp && webp::tables(self.bytes).ok_or(RenderError::Tables)? > webp::MAX_TABLES {
+            return Err(RenderError::TooLarge);
+        }
+        Ok(DynamicImage::from_decoder(self.decoder)?)
+    }
+}
+
+/// Reads a picture's header: every picture decoded is opened here. Whatever
+/// a header says, reading it takes memory of a few times the picture's own bytes, and time that grows
 /// no faster than they do. It may panic ([`caught`]). Of `bounds`, the
 /// pixels are the caller's to check.
-pub(crate) fn open(
-    bytes: &[u8],
-    format: Format,
-    bounds: Bounds,
-) -> Result<(impl ImageDecoder, Orientation), RenderError> {
+pub(crate) fn open(bytes: &[u8], format: Format, bounds: Bounds) -> Result<Opened<'_, impl ImageDecoder>, RenderError> {
     #[cfg(test)]
     tests::panic_on_purpose(bytes);
     if format == Format::Jpeg && picture::slow_jpeg(bytes) {
@@ -863,7 +924,7 @@ pub(crate) fn open(
         Format::Webp => picture::webp_exif(bytes).and_then(Orientation::from_exif_chunk),
         _ => decoder.orientation().ok(),
     };
-    Ok((decoder, orientation.unwrap_or(Orientation::NoTransforms)))
+    Ok(Opened { bytes, format, decoder, orientation: orientation.unwrap_or(Orientation::NoTransforms) })
 }
 
 /// Whether a variant is all there: a JPEG to its end marker, a PNG to its
@@ -967,6 +1028,8 @@ pub(crate) enum RenderError {
     TooLarge,
     #[error("its header would take too long to read")]
     Slow,
+    #[error("its tables can't be read")]
+    Tables,
     #[error("its decoder panicked")]
     Panicked,
 }
@@ -996,12 +1059,13 @@ fn held(decoded: u64, eight_bit: bool, stored: (u32, u32), made: (u32, u32), alp
 fn render(bytes: &[u8], plan: Plan) -> Result<(Vec<u8>, Format), RenderError> {
     let format = Format::of(bytes).ok_or(RenderError::NotOne)?;
     // Turned as its EXIF says, as the EXIF isn't written again.
-    let (decoder, orientation) = open(bytes, format, BOUNDS)?;
+    let opened = open(bytes, format, BOUNDS)?;
+    let orientation = opened.orientation;
     let turned = on_its_side(orientation);
-    let color = decoder.color_type();
+    let color = opened.color_type();
     let alpha = color.has_alpha();
     // Its shape as it's stored, and as it's seen, from its header.
-    let stored = decoder.dimensions();
+    let stored = opened.dimensions();
     let (w, h) = if turned { (stored.1, stored.0) } else { stored };
     if w == 0 || h == 0 {
         return Err(RenderError::NotOne);
@@ -1012,11 +1076,11 @@ fn render(bytes: &[u8], plan: Plan) -> Result<(Vec<u8>, Format), RenderError> {
     // Made smaller as it's stored, turned after.
     let target = if turned { (height, width) } else { (width, height) };
     // The whole resize within its bound, before anything's decoded.
-    let eight_bit = matches!(color, image::ColorType::Rgb8 | image::ColorType::Rgba8);
-    if held(decoder.total_bytes(), eight_bit, stored, target, alpha) > MAX_HELD {
+    let eight_bit = matches!(color, ColorType::Rgb8 | ColorType::Rgba8);
+    if held(opened.total_bytes(), eight_bit, stored, target, alpha) > MAX_HELD {
         return Err(RenderError::TooLarge);
     }
-    let decoded = DynamicImage::from_decoder(decoder)?;
+    let decoded = opened.decode()?;
     // An 8-bit RGB or RGBA picture is taken as it is, not copied.
     let source = if alpha {
         DynamicImage::ImageRgba8(decoded.into_rgba8())
@@ -1381,14 +1445,13 @@ pub(crate) mod tests {
         });
         let png = png_with_profile(&picture, vec![7; 16 << 20]);
         assert!(png.len() < 1 << 20, "{}", png.len());
-        assert_eq!(open(&png, Format::Png, BOUNDS).unwrap().0.icc_profile().unwrap(), None);
+        assert_eq!(open(&png, Format::Png, BOUNDS).unwrap().decoder.icc_profile().unwrap(), None);
         // The picture is the same without it, turned as its EXIF says.
         assert_eq!(seen_size(&png), Some((600, 900)));
         let mut whole = image::codecs::png::PngDecoder::new(Cursor::new(&png)).unwrap();
         assert_eq!(whole.icc_profile().unwrap().map(|p| p.len()), Some(16 << 20));
         assert_eq!(DynamicImage::from_decoder(whole).unwrap().into_rgb8(), picture);
-        let read = open(&png, Format::Png, BOUNDS).unwrap().0;
-        assert_eq!(DynamicImage::from_decoder(read).unwrap().into_rgb8(), picture);
+        assert_eq!(open(&png, Format::Png, BOUNDS).unwrap().decode().unwrap().into_rgb8(), picture);
     }
 
     #[test]
@@ -1403,6 +1466,23 @@ pub(crate) mod tests {
         };
         assert!(open(&webp(500), Format::Webp, BOUNDS).is_ok());
         assert!(matches!(open(&webp(16_383), Format::Webp, BOUNDS), Err(RenderError::TooLarge)));
+    }
+
+    #[tokio::test]
+    async fn a_webp_with_too_many_tables_isnt_decoded() {
+        let few = webp::written::with_tables(3);
+        let many = webp::written::with_tables(1000);
+        let asked = plan(500, 750, &ask(300)).unwrap();
+        // Both are cut short after their tables: only one gets that far.
+        assert!(matches!(render(&few, asked), Err(RenderError::Image(_))));
+        assert!(matches!(render(&many, asked), Err(RenderError::TooLarge)));
+        assert_eq!(seen(&many), Some((Format::Webp, 500, 750)));
+        let served = Resizer::uncached().bytes(many.clone(), &ask(300)).await.unwrap();
+        assert_eq!((served.bytes, served.variant), (many, None));
+        // An ordinary one is.
+        let real = include_bytes!("../tests/fixtures/lossless.webp").to_vec();
+        let served = Resizer::uncached().bytes(real, &ask(160)).await.unwrap();
+        assert_eq!(picture::read(&served.bytes), Some((Format::Jpeg, 160, 240)));
     }
 
     #[tokio::test]

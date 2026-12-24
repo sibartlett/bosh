@@ -51,6 +51,7 @@ pub mod score;
 pub mod shows;
 pub mod tmdb_lists;
 pub mod tone;
+mod webp;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};

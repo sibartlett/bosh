@@ -29,7 +29,6 @@ use std::sync::LazyLock;
 
 use fast_image_resize as fir;
 use image::codecs::jpeg::JpegEncoder;
-use image::metadata::Orientation;
 use image::{ColorType, DynamicImage, ImageDecoder, Rgb, RgbImage};
 use tokio::sync::Semaphore;
 
@@ -37,7 +36,7 @@ use catalog::{Catalog, ComposedCover, Cover, CoverShape, Picture};
 
 use crate::blobs::Blobs;
 use crate::picture::Format;
-use crate::resize::{Ask, BOUNDS, MAX_HELD, caught, on_its_side, open};
+use crate::resize::{Ask, BOUNDS, MAX_HELD, Opened, caught, on_its_side, open};
 
 /// A cover's size.
 pub const WIDTH: u32 = 960;
@@ -186,11 +185,12 @@ fn poster(posters: &[Vec<u8>]) -> Option<RgbImage> {
 /// and its copies would take more than [`MAX_HELD`].
 fn decode(bytes: &[u8]) -> Option<RgbImage> {
     let format = Format::of(bytes)?;
-    let (decoder, orientation) = open(bytes, format, BOUNDS).ok()?;
-    if held(&decoder, orientation) > MAX_HELD {
+    let opened = open(bytes, format, BOUNDS).ok()?;
+    if held(&opened) > MAX_HELD {
         return None;
     }
-    let mut decoded = DynamicImage::ImageRgb8(DynamicImage::from_decoder(decoder).ok()?.into_rgb8());
+    let orientation = opened.orientation;
+    let mut decoded = DynamicImage::ImageRgb8(opened.decode().ok()?.into_rgb8());
     decoded.apply_orientation(orientation);
     Some(decoded.into_rgb8())
 }
@@ -198,12 +198,12 @@ fn decode(bytes: &[u8]) -> Option<RgbImage> {
 /// What [`decode`] holds at once at most, in bytes, but for what the
 /// decoder makes for itself: a poster as it's decoded and its copy as RGB,
 /// then that and its copy turned.
-fn held(decoder: &impl ImageDecoder, orientation: Orientation) -> u64 {
-    let (width, height) = decoder.dimensions();
+fn held(opened: &Opened<'_, impl ImageDecoder>) -> u64 {
+    let (width, height) = opened.dimensions();
     let rgb = u64::from(width) * u64::from(height) * 3;
-    let copied = if decoder.color_type() == ColorType::Rgb8 { 0 } else { rgb };
-    let turned = if on_its_side(orientation) { rgb * 2 } else { 0 };
-    decoder.total_bytes().saturating_add(copied).max(turned)
+    let copied = if opened.color_type() == ColorType::Rgb8 { 0 } else { rgb };
+    let turned = if on_its_side(opened.orientation) { rgb * 2 } else { 0 };
+    opened.total_bytes().saturating_add(copied).max(turned)
 }
 
 /// `picture` scaled to cover `width` by `height`, cropped across the middle
@@ -295,6 +295,8 @@ async fn picture(catalog: &Catalog, blobs: &Blobs, cover: &ComposedCover) -> io:
 
 #[cfg(test)]
 mod tests {
+    use image::metadata::Orientation;
+
     use super::*;
 
     fn jpeg(width: u32, height: u32, shade: u8) -> Vec<u8> {
@@ -333,14 +335,15 @@ mod tests {
             (0..8).fold(sum ^ u32::from(*byte), |sum, _| (sum >> 1) ^ (0xEDB8_8320 * (sum & 1)))
         });
         png[29..33].copy_from_slice(&sum.to_be_bytes());
-        let (decoder, _) = open(&png, Format::Png, BOUNDS).expect("its header is right");
-        assert_eq!(held(&decoder, Orientation::NoTransforms), 768_000_000);
+        assert_eq!(open(&png, Format::Png, BOUNDS).map(|opened| held(&opened)).ok(), Some(768_000_000));
         assert!(decode(&png).is_none());
         // Decoded as RGB, it's copied only to turn it on its side.
         let small = jpeg(400, 600, 250);
-        let (decoder, _) = open(&small, Format::Jpeg, BOUNDS).expect("its header");
-        assert_eq!(held(&decoder, Orientation::Rotate180), 720_000);
-        assert_eq!(held(&decoder, Orientation::Rotate90), 1_440_000);
+        let mut opened = open(&small, Format::Jpeg, BOUNDS).expect("its header");
+        opened.orientation = Orientation::Rotate180;
+        assert_eq!(held(&opened), 720_000);
+        opened.orientation = Orientation::Rotate90;
+        assert_eq!(held(&opened), 1_440_000);
         assert_eq!(decode(&small).map(|picture| picture.dimensions()), Some((400, 600)));
     }
 

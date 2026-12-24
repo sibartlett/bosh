@@ -686,7 +686,10 @@ a time and full-size pictures are slow on an Apple TV.
   server next starts. Reading a header takes at most a few times the
   picture's own size in memory (a PNG's color profile and text are left
   out, as they aren't used); a JPEG whose header is made to take
-  long to read is served as it's stored. So is
+  long to read is served as it's stored. So is a lossless WebP whose
+  decoder would hold more than 64 MiB for its code tables, which are
+  counted before it's decoded (an ordinary one needs a few MiB), a still
+  WebP with an animation's frame in it (nothing writes one), and
   one whose resize would hold more than 192 MiB at once, the decoded
   picture and every copy made of it counted (a 16-bit picture near the
   cap): a picture is made smaller as it's stored and turned as its EXIF

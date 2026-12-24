@@ -13,8 +13,6 @@
 //! decoded; decoding has its own allocation limit; only the first frame of
 //! an animation is read. A logo that can't be read gets [`Plate::Mid`].
 
-use image::ImageDecoder;
-
 use crate::picture;
 
 /// The most pixels a logo may have to be read: 2048 by 2048, 16 MB as RGBA.
@@ -95,17 +93,17 @@ pub(crate) fn rgba(bytes: &[u8], bounds: Bounds, opaque: bool) -> Option<(u32, u
     if too_large(width, height) {
         return None;
     }
-    let (decoder, _) = crate::resize::open(bytes, format, bounds).ok()?;
-    let (w, h) = decoder.dimensions();
+    let opened = crate::resize::open(bytes, format, bounds).ok()?;
+    let (w, h) = opened.dimensions();
     // The header read again by the decoder: it's what's decoded.
     if w == 0 || h == 0 || too_large(w, h) {
         return None;
     }
     // A picture without alpha is a box of its own: nothing to decode.
-    if !opaque && !decoder.color_type().has_alpha() {
+    if !opaque && !opened.color_type().has_alpha() {
         return Some((w, h, Vec::new()));
     }
-    let decoded = image::DynamicImage::from_decoder(decoder).ok()?;
+    let decoded = opened.decode().ok()?;
     Some((w, h, decoded.into_rgba8().into_raw()))
 }
 

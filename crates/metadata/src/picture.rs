@@ -61,7 +61,7 @@ fn le16(bytes: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
 }
 
-fn le24(bytes: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn le24(bytes: &[u8], at: usize) -> Option<u32> {
     let b = bytes.get(at..at + 3)?;
     Some(u32::from(b[0]) | u32::from(b[1]) << 8 | u32::from(b[2]) << 16)
 }
@@ -70,7 +70,7 @@ fn be32(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
 }
 
-fn le32(bytes: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn le32(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 
@@ -251,6 +251,7 @@ pub(crate) fn slow_jpeg(bytes: &[u8]) -> bool {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::webp::written::chunk;
 
     /// A whole RGBA PNG of `w` by `h` `pixels`.
     pub(crate) fn rgba_png(w: u32, h: u32, pixels: &[u8]) -> Vec<u8> {
@@ -352,10 +353,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_webp_whose_picture_is_larger_than_it_says_is_told() {
-        let chunk = |name: &[u8; 4], data: &[u8]| {
-            let length = u32::try_from(data.len()).unwrap().to_le_bytes();
-            [&name[..], &length, data, &[0][..data.len() % 2]].concat()
-        };
         let webp = |chunks: &[Vec<u8>]| {
             // 500 by 750.
             [webp_of(b"VP8X", &[0, 0, 0, 0, 0xF3, 1, 0, 0xED, 2, 0]), chunks.concat()].concat()
