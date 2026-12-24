@@ -2,9 +2,10 @@
 // is a default, so it sits in a cascade layer, where a title's own line
 // height (a utility, or the base layer's h1) still wins (#227). Unlayered,
 // it would beat every layered rule, whatever their selectors.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
+import { palettes } from "./shell/look";
 import { declarations } from "./sourceChecks";
 
 const tokens = readFileSync(fileURLToPath(import.meta.url).replace(/tokens\.test\.ts$/, "tokens.css"), "utf8");
@@ -59,4 +60,72 @@ test("no script's tokens are looked for on every element drawn", () => {
       selector,
     ).toBe(true);
   }
+});
+
+/** A hex color's relative luminance (WCAG). */
+function luminance(hex: string): number {
+  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((at) => {
+    const part = parseInt(hex.slice(at, at + 2), 16) / 255;
+    return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: string, b: string): number {
+  const [low = 0, high = 0] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+  return (high + 0.05) / (low + 0.05);
+}
+
+/** `hex` under white (`on-night`) at `percent`, as color-mix with transparent draws it. */
+function whitened(hex: string, percent: number): string {
+  const parts = [1, 3, 5].map((at) => {
+    const part = parseInt(hex.slice(at, at + 2), 16);
+    return Math.round(part + ((255 - part) * percent) / 100);
+  });
+  return `#${parts.map((part) => part.toString(16).padStart(2, "0")).join("")}`;
+}
+
+test("the scrollbars' color is at 3:1 or more on what they sit on, in every theme, light and dark", () => {
+  const themes = new Map<string, Map<string, string>>();
+  for (const { within, property, value } of declarations(tokens)) {
+    const theme = /^(?::root, )?\[data-palette="(\w+)"\]/.exec(within.at(-1)!)?.[1];
+    if (theme) themes.set(theme, (themes.get(theme) ?? new Map<string, string>()).set(property, value));
+  }
+  expect([...themes.keys()]).toEqual(palettes);
+  const onNight = Number(
+    /--color-scrollbar-on-night: color-mix\(in srgb, var\(--color-on-night\) (\d+)%/.exec(tokens)?.[1],
+  );
+  for (const [theme, set] of themes) {
+    const color = (name: string) => {
+      const hexes = set.get(`--color-${name}`)?.match(/#[0-9a-f]{6}/g) ?? [];
+      // A night color is one value, the same in both.
+      return { light: hexes[0] ?? "", dark: hexes.at(-1) ?? "" };
+    };
+    // Chosen rows count too: a bar that floats over a list crosses them.
+    for (const surface of ["paper", "sunken", "well", "raised", "tint-soft", "tint", "night"])
+      for (const mode of ["light", "dark"] as const)
+        expect(
+          contrast(color("scrollbar")[mode], color(surface)[mode]),
+          `${theme}, ${mode}, on ${surface}`,
+        ).toBeGreaterThanOrEqual(3);
+    // The player's panels, and their rows: hovered (8%, 10%) and chosen (14%).
+    for (const row of [0, 8, 10, 14]) {
+      const behind = whitened(color("night-raised").dark, row);
+      expect(
+        contrast(whitened(behind, onNight), behind),
+        `${theme}, a ${row}% row in the player`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+  }
+});
+
+test("scrollbars take their color from the root, or on the player's panels, from one rule", () => {
+  const src = fileURLToPath(import.meta.url).replace(/tokens\.test\.ts$/, "");
+  const set = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.(css|tsx?)$/.test(file) && !/\.test\./.test(file))
+    .flatMap((file) => readFileSync(src + file, "utf8").match(/scrollbar-?color\b["']?\s*:[^;\]}]*/gi) ?? []);
+  expect(set.sort()).toEqual([
+    "scrollbar-color: var(--color-scrollbar) transparent",
+    "scrollbar-color: var(--color-scrollbar-on-night) transparent",
+  ]);
 });

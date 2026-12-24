@@ -153,6 +153,10 @@
 
 :root {
   color-scheme: light dark;
+  /* Every scrollbar takes this from the root, except on the player's panels
+     (scrollbar-on-night). It passes on chosen rows too, which a bar that
+     floats over a list crosses. The track shows what's behind it. */
+  scrollbar-color: var(--color-scrollbar) transparent;
 }
 
 /* Bosh's palette: the default theme, and the one before a profile is chosen.
@@ -173,6 +177,7 @@
   --color-line: light-dark(#c7d0c4, #2b3d35); /* dividers, which only group */
   --color-line-strong: light-dark(#aebfa5, #3d5248);
   --color-line-control: light-dark(#6f8274, #7d9184); /* fields and controls, at 3:1 or more */
+  --color-scrollbar: light-dark(#6d8072, #788c7f); /* scrollbars, at 3:1 or just over on `tint`, the hardest */
 
   /* Text, strongest to faintest */
   --color-ink: light-dark(#172c26, #e5ede2);
@@ -247,6 +252,8 @@
   --color-letterbox: #000000; /* around the picture in the player: black on every screen */
   --color-on-night: #ffffff; /* text on night, on artwork and on primary */
   --color-danger-on-night: #ff9d86; /* problems in the player, which is dark in both themes */
+  /* The player's scrollbars, at 3:1 or more on its panels' chosen rows too */
+  --color-scrollbar-on-night: color-mix(in srgb, var(--color-on-night) 45%, transparent);
   --color-record-on-night: #ff6f7d; /* the recording dot over the picture */
   --color-sub-yellow: #ffe066; /* the yellow subtitle color a person can choose */
 
@@ -671,6 +678,7 @@
   --color-line: light-dark(#c4cfd4, #303a42);
   --color-line-strong: light-dark(#a5bdc8, #424e58);
   --color-line-control: light-dark(#707f89, #7f8d98);
+  --color-scrollbar: light-dark(#6f7d87, #7a8892);
   --color-ink: light-dark(#1f2832, #e2ecf1);
   --color-ink-soft: light-dark(#425059, #becbd2);
   --color-muted: light-dark(#55616a, #9ba8b1);
@@ -703,6 +711,7 @@
   --color-line: light-dark(#d0cad6, #3f343f);
   --color-line-strong: light-dark(#bfb3cb, #554755);
   --color-line-control: light-dark(#847787, #938695);
+  --color-scrollbar: light-dark(#837686, #8d808e);
   --color-ink: light-dark(#2f222d, #ede8f2);
   --color-ink-soft: light-dark(#554957, #cec5d3);
   --color-muted: light-dark(#665b67, #aca1b0);
@@ -735,6 +744,7 @@
   --color-line: light-dark(#d4cbc3, #40372c);
   --color-line-strong: light-dark(#c7b5a3, #554a3e);
   --color-line-control: light-dark(#867a6d, #95897c);
+  --color-scrollbar: light-dark(#84796c, #8e8376);
   --color-ink: light-dark(#2e251a, #f1e9e1);
   --color-ink-soft: light-dark(#574c3f, #d1c7bc);
   --color-muted: light-dark(#675d52, #afa498);
@@ -767,6 +777,7 @@
   --color-line: light-dark(#cbcdcf, #37383b);
   --color-line-strong: light-dark(#b5b9bd, #4a4d4f);
   --color-line-control: light-dark(#7a7d80, #898b8e);
+  --color-scrollbar: light-dark(#787b7e, #838588);
   --color-ink: light-dark(#26272a, #e8eaec);
   --color-ink-soft: light-dark(#4b4e51, #c6c9cb);
   --color-muted: light-dark(#5d5f62, #a4a6a9);

@@ -285,7 +285,6 @@ html:is(.tv, .pad) .film-banner .back.on-art {
     padding: var(--space-gutter) 8px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-color: var(--color-line-strong) transparent;
     scrollbar-width: thin;
   }
 }

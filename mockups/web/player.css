@@ -695,6 +695,15 @@ body.player-full {
   background: var(--color-night-raised);
   box-shadow: var(--shadow-lg);
 }
+/* Their scrollbars, over panels that are dark in both modes */
+.p-panel,
+.p-queue-body,
+.p-details,
+.p-help-card,
+.lv-pg-list,
+.pl-pick.on-night {
+  scrollbar-color: var(--color-scrollbar-on-night) transparent;
+}
 .p-panel[hidden],
 .p-view[hidden] {
   display: none;

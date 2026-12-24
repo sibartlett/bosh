@@ -106,6 +106,7 @@ Three choices shape how Bosh looks, kept in two places:
 |---|---|---|
 | Surfaces, lowest to highest | `paper`, `sunken`, `well`, `raised`, `tint-soft`, `tint` | The page; the sidebar, panels and empty states; segmented tracks and chosen rows; menus, fields and the chosen segment; icon chips and avatars; where you are (the current destination, a selection) |
 | Lines | `line`, `line-strong`, `line-control` | Dividers that only group; stronger dividers; the edges of fields and controls (3:1 or more) |
+| Scrollbars | `scrollbar`, `scrollbar-on-night` | The bar of everything that scrolls, set once on the root, over a clear track; the player's panels. As quiet as 3:1 on every surface allows, chosen rows included, since some browsers float the bar over them |
 | Text | `ink`, `ink-soft`, `muted`, `media-meta`, `faint` | Body; labels and inactive controls; secondary text; years, runtimes and credits; separators only, never text people read |
 | Greens | `primary`, `primary-hover`, `primary-strong`, `primary-soft`, `accent`, `brand` | The main action's fill; its hover; text on tints; icons in chips; link hover and what's coming; the logo's ticket |
 | Profiles | `profile-sky`, `profile-sand`, `profile-heather` | Avatars without a picture, with `tint` |
@@ -126,6 +127,9 @@ Rules:
   `media-meta` 4.54:1 in light (#5c615c). `accent` doesn't pass on
   `tint` in light, in Bosh's palette (4.12:1) or in Tide, Plum and
   Cocoa, nor on Bosh's `tint-soft` (4.46:1), and isn't drawn on either.
+- A scrollbar keeps the browser's own width, or `thin`, and looks as the
+  browser makes it under the pointer. Shelves, season tabs and a closed
+  sidebar hide theirs.
 - `faint` is never text. `muted` is the faintest text.
 - `record` is a mark, never text alone and never a problem: a red dot
   always has words beside it ("Recording", "Records tonight at 9:00 PM").
@@ -152,9 +156,9 @@ still reads as Bosh.
 | **Slate** | Quiet grays, a breath of blue in the buttons: the art brings the color | `#38424d` / `#5b6d81` | `#f3f5f5` / `#161719` |
 
 - A theme redefines the paper surfaces (`paper` to `tint`), the lines,
-  the text (`ink` to `faint`), `primary` and its family, and `accent`, in
-  light and dark: `[data-palette="…"]` in `tokens.css`. Bosh's own are
-  `:root` and `[data-palette="bosh"]`.
+  `scrollbar`, the text (`ink` to `faint`), `primary` and its family, and
+  `accent`, in light and dark: `[data-palette="…"]` in `tokens.css`.
+  Bosh's own are `:root` and `[data-palette="bosh"]`.
 - The night surfaces stay night: `night`, `night-raised`, `on-night-soft`
   and `forest` are only tinted toward the theme's hue, so the hero, the
   player and anything over a picture stay dark in both modes. Progress and
@@ -183,9 +187,10 @@ still reads as Bosh.
   (`ink`, `ink-soft`, `muted`, `media-meta`, `primary-strong`, `accent`,
   `danger`, `caution`, white on `primary` and `primary-hover`) was measured
   against every surface it can sit on, and every control color
-  (`line-control`, `primary`, `primary-soft`, `focus`) at 3:1, light and
-  dark. The closest: text `muted` or `media-meta` on `tint`, 4.52 to 4.54;
-  controls `primary` on `sunken`, 3.04 (Plum) to 3.14 (Tide). On night,
+  (`line-control`, `scrollbar`, `primary`, `primary-soft`, `focus`) at
+  3:1, light and dark. The closest: text `muted` or `media-meta` on
+  `tint`, 4.52 to 4.54; controls `scrollbar` on `tint`, 3.01 to 3.03, and
+  `primary` on `sunken`, 3.04 (Plum) to 3.14 (Tide). On night,
   `on-spring` on `spring` is 8.8 or more, `on-night-soft` on
   `night-raised` 8.6 or more, `spring` on `night` 11.5 or more. Measured
   in the browser too, every text element of Appearance and the sidebar in
