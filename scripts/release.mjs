@@ -305,10 +305,13 @@ export function checksums(version, files, built) {
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
 
+// A page of a workflow's runs can pass the 1 MiB Node reads by default.
+const options = { encoding: "utf8", maxBuffer: 32 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] };
+
 /** GitHub's answer, or null when it has none by that address. */
 function github(path) {
   try {
-    return JSON.parse(execFileSync("gh", ["api", path], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+    return JSON.parse(execFileSync("gh", ["api", path], options));
   } catch (error) {
     if (/HTTP 404/.test(error.stderr ?? "")) return null;
     throw Error(`GitHub didn't answer for ${path}: ${error.stderr || error.message}`);
@@ -433,7 +436,8 @@ function main([command, argument, ...rest]) {
   console.log(currentVersion(root));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+// Run directly, through a link too.
+if (existsSync(process.argv[1] ?? "") && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   try {
     main(process.argv.slice(2));
   } catch (error) {

@@ -53,9 +53,9 @@ jobs:
       trial-version: ${{ steps.plan.outputs.trial-version }}
       tag: ${{ steps.plan.outputs.tag }}
       prerelease: ${{ steps.plan.outputs.prerelease }}
-      latest: ${{ steps.plan.outputs.latest }}
       image: ${{ steps.plan.outputs.image }}
-      image-tags: ${{ steps.plan.outputs.image-tags }}
+      # Only for trying them. The ones published are the confirm job's.
+      trial-tags: ${{ steps.plan.outputs.image-tags }}
       environment: ${{ steps.plan.outputs.environment }}
     steps:
       # With the tags, and the default branch to compare the workflows with.
@@ -171,7 +171,7 @@ jobs:
         env:
           AMD64: ${{ needs.build.outputs.amd64 }}
           ARM64: ${{ needs.build.outputs.arm64 }}
-          TAGS: ${{ needs.plan.outputs.image-tags }}
+          TAGS: ${{ needs.plan.outputs.trial-tags }}
         run: |
           fail() { echo "::error::$*"; exit 1; }
           local=localhost:5000/bosh
@@ -300,7 +300,7 @@ jobs:
           others=$(git ls-remote --refs "$repository" 'refs/tags/v*' |
             awk -v own="refs/tags/$TAG" '$2 != own { print substr($2, 11) }' | LC_ALL=C sort | paste -sd ' ' -)
           if [ "$others" != "$OTHER_TAGS" ]; then
-            echo "::error::The version tags have changed since this was planned, from '$OTHER_TAGS' to '$others' (docs/RELEASING.md#when-it-fails)"
+            echo "::error::The version tags have changed since this was planned, from '$OTHER_TAGS' to '$others': re-run the job that plans again (docs/RELEASING.md#when-it-fails)"
             exit 1
           fi
           # An annotated tag's commit is on a second line, after its own object.

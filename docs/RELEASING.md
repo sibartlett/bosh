@@ -119,9 +119,10 @@ with `git cherry-pick`, add its changelog line, and go on from
   image with no tag), then makes the tag, publishes the draft and tags the
   image. A second try takes up what the first left.
 - **"The version tags have changed"**: another version came out after the
-  plan, so the image's tags may no longer be right. If this version isn't
-  released yet, run the workflow again. If it is, and only its image has no
-  tag, give it its own by the digest in the run's summary, and any other that
+  second plan, so the image's tags may no longer be right. On the run's page,
+  re-run the job **Plan again, now it's approved**: publishing follows it,
+  with the same files and no new approval. If that job says the version is
+  already released, only its image has no tag: give it its own by the digest in the run's summary, and any other that
   still belongs to it:
 
   ```sh

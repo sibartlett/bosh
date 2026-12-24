@@ -254,8 +254,16 @@ test("the environments must be there, limited to release branches, and publishin
 test("the job that waits for approval names the environment that was looked at", () => {
   const workflow = Bun.YAML.parse(readFileSync(join(repository, ".github/workflows/release.yml"), "utf8"));
   expect(workflow.jobs.attest.environment).toBe(APPROVAL);
-  expect(workflow.jobs.publish.needs).toContain("attest");
+  expect(workflow.jobs.publish.needs).toEqual(expect.arrayContaining(["attest", "confirm"]));
   expect(workflow.jobs.confirm.needs).toContain("attest");
+});
+
+test("what is published as the latest is decided after the approval", () => {
+  const workflow = Bun.YAML.parse(readFileSync(join(repository, ".github/workflows/release.yml"), "utf8"));
+  expect(Object.keys(workflow.jobs.plan.outputs)).not.toContain("latest");
+  const env = Object.assign({}, ...workflow.jobs.publish.steps.map((step) => step.env ?? {}));
+  expect(env.LATEST).toContain("needs.confirm.outputs.latest");
+  expect(env.TAGS).toContain("needs.confirm.outputs.image-tags");
 });
 
 test("a pull request's run doesn't count, as it tested the branch merged with another", () => {
