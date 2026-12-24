@@ -9,6 +9,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "rea
 import { matchPath, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
 import { pages } from "../ahead";
 import { withWords } from "../i18n";
+import { leaveThen } from "../collections/leaving";
 import { castOf, handOver, watchGoesTo } from "../live/cast";
 import { chooseTarget, currentRemote, onRemote, playsOn, type Target } from "../remote/socket";
 import { LoadBoundary, Spinner } from "../ui";
@@ -318,7 +319,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
               closeLive(watching.key);
               if (full) back();
             }}
-            onExpand={() => navigate(`/live/watch/${watching.channel}?on=${on}`)}
+            onExpand={() => leaveThen(() => navigate(`/live/watch/${watching.channel}?on=${on}`))}
             // The device plays another channel: the remote follows it, small or whole where it is.
             onSwitch={(channel, opened) => {
               if (full) navigate(`/live/watch/${channel}?on=${on}`, { replace: true, state: opened });
@@ -353,7 +354,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
             closeLive(watching.key);
             if (full) back();
           }}
-          onExpand={() => navigate(`/live/watch/${watching.channel}`)}
+          onExpand={() => leaveThen(() => navigate(`/live/watch/${watching.channel}`))}
           // Another channel, from the player: its address, in place of this one's.
           onSwitch={(channel, opened) => navigate(`/live/watch/${channel}${here()}`, { replace: true, state: opened })}
           onCast={(target, session, opened) => moveTo(target, { ...opened, replaces: session ?? undefined })}
@@ -404,7 +405,9 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
             closePlayer(playing.key);
             if (full) back();
           }}
-          onExpand={(title) => navigate(`/play/${playing.work}`, { state: title ? { title } : null })}
+          onExpand={(title) =>
+            leaveThen(() => navigate(`/play/${playing.work}`, { state: title ? { title } : null }))
+          }
         />
       </Suspense>
     </LoadBoundary>

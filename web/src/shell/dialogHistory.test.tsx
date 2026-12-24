@@ -10,6 +10,10 @@ import { Button, Dialog, DialogCancel } from "../ui";
 import { useModal } from "../ui/Dialog";
 import { routerWindow } from "./dialogHistory";
 
+// The history is read once, before any test: a tab that begins here.
+routerWindow();
+const began = history.state as unknown;
+
 /** The tab is on the entry a dialog adds. */
 const onDialogs = () => Boolean((history.state as { dialog?: boolean } | null)?.dialog);
 /** Goes `times` through the history at once, until the first of them lands. */
@@ -353,8 +357,12 @@ test("Back over several pages at once asks, and leaving goes as far", async () =
   await settled("/before");
 });
 
+test("the page a tab begins at is marked, for a load after it", () => {
+  expect(began).toEqual({ first: true });
+});
+
 test("in a tab that began at the page, leaving by Back takes the page's own way back", async () => {
-  routerWindow().history.pushState(null, "", "/editor");
+  routerWindow().history.pushState({ first: true }, "", "/editor");
   render(
     <BrowserRouter window={routerWindow()}>
       <At />

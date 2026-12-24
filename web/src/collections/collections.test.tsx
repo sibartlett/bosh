@@ -15,6 +15,7 @@ import {
   type Handler,
   type Route,
 } from "../testing";
+import { PHONE } from "../ui";
 import { newCondition, newRule, readRule, ruleWords, writeRule, type Condition, type Group } from "./rules";
 
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -705,6 +706,27 @@ test("switching profile from the editor with changes asks first, before a PIN, a
   expect(switches()).toBe(2);
 });
 
+test("a phone's bell asks before it leaves the editor's changes", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === PHONE,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  signedIn({ "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }) });
+  const user = userEvent.setup();
+  start("/playlists/new");
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  const bell = screen.getByRole("button", { name: /^Notifications/ });
+  await user.click(bell);
+  const question = await screen.findByRole("dialog", { name: "Leave without saving?" });
+  expect(at.current).toBe("/playlists/new");
+  await user.click(within(question).getByRole("button", { name: "Cancel" }));
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Picks");
+  await user.click(bell);
+  await user.click(await screen.findByRole("button", { name: "Leave without saving" }));
+  await waitFor(() => expect(at.current).toBe("/notifications"));
+});
+
 test("a press on a link outside an open menu only closes the menu: the editor asks nothing", async () => {
   signedIn({ "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }) });
   const user = userEvent.setup();
@@ -1379,6 +1401,39 @@ test("a tick in the collection picker gives way to the server's answer", async (
   await settled(client);
   await waitFor(async () => expect((await box(/Late Night/)).checked).toBe(false));
   expect((await box(/Rainy Days/)).checked).toBe(true);
+});
+
+test("a tick whose answer can't be read afterwards stays, until one can be", async () => {
+  let held: { id: string; title: string }[] = [];
+  let reads = true;
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...card("w1", "Tenet"), genres: [], library: movies, credits: [], copies: [], rating: null },
+    }),
+    "GET /api/v1/works/w1/collections": () =>
+      reads ? { status: 200, body: held } : { status: 503, body: { code: "busy", message: "Try again." } },
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [lateNight] } }),
+    "POST /api/v1/collections/c1/works": () => {
+      reads = false;
+      return { status: 204 };
+    },
+  });
+  const user = userEvent.setup();
+  const { client } = start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(await screen.findByRole("button", { name: /Add to a collection/ }));
+  const box = async () => (await screen.findByRole("checkbox", { name: /Late Night/ })) as HTMLInputElement;
+  await user.click(await box());
+  expect(await screen.findByText("Added to Late Night.")).toBeTruthy();
+  await settled(client);
+  expect(client.getQueryState(["collections", "work", "w1"])?.status).toBe("error");
+  expect((await box()).checked).toBe(true);
+  // The server's answer has the last word once it comes: taken out elsewhere meanwhile.
+  reads = true;
+  held = [];
+  await act(() => client.refetchQueries({ queryKey: ["collections", "work", "w1"] }));
+  await waitFor(async () => expect((await box()).checked).toBe(false));
 });
 
 test("unticking a playlist in the picker finds the title's entry on any page", async () => {
