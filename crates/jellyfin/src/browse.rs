@@ -523,7 +523,7 @@ pub(crate) const KIND_FLAGS: [(&str, live::Kind); 3] =
     [("IsKids", live::Kind::Kids), ("IsNews", live::Kind::News), ("IsSports", live::Kind::Sports)];
 
 /// The catalog's query for what `q` asks of `kinds` in `libraries` (every
-/// one seen for `None`) and `parent`; `None` when it can keep nothing: a
+/// one seen for `None`) and `parent`, in no order; `None` when it can keep nothing: a
 /// filter the catalog has no data for (labels the profile doesn't see),
 /// or names nothing the caller sees.
 async fn works_query(
@@ -597,17 +597,6 @@ async fn works_query(
     if !q.list("Years").is_empty() && years.is_empty() {
         return Ok(None);
     }
-    // A subtitle file's name gives its language in any of its codes.
-    let spelled =
-        |asked: Vec<String>| -> Vec<String> { asked.iter().flat_map(|l| crate::languages::codes_of(l)).collect() };
-    let lower = |languages: Vec<String>| languages.iter().map(|l| l.to_lowercase()).collect::<Vec<_>>();
-    // By name when none is asked for that the catalog has.
-    let mut sorts = sorts_of(q);
-    // A shuffle after another sort is done here, once those are.
-    if sorts.len() > 1 {
-        sorts.pop_if(|(sort, _)| *sort == WorksSort::Random);
-    }
-    let (sort, descending) = sorts.first().copied().unwrap_or((WorksSort::Name, first_descends(q)));
     let names = items::NameBounds::of(q);
     let (offset, limit) = items::offset_and_limit(q, items::LIMIT_AT_MOST);
     Ok(Some(WorksQuery {
@@ -619,8 +608,9 @@ async fn works_query(
         labels,
         years,
         ratings: q.names("OfficialRatings"),
-        audio_languages: lower(q.list("AudioLanguages")),
-        subtitle_languages: spelled(items::subtitle_languages(q)),
+        audio_languages: q.list("AudioLanguages").iter().map(|l| l.to_lowercase()).collect(),
+        // A subtitle file's name gives its language in any of its codes.
+        subtitle_languages: items::subtitle_languages(q).iter().flat_map(|l| crate::languages::codes_of(l)).collect(),
         name_starts_with: names.starts_with,
         name_before: names.before,
         name_from: names.from,
@@ -629,9 +619,9 @@ async fn works_query(
         without_copies: false,
         search: items::search_term(q),
         profile: Some(caller.token.profile),
-        sort,
-        descending,
-        then: sorts.into_iter().skip(1).collect(),
+        sort: WorksSort::Random,
+        descending: false,
+        then: Vec::new(),
         // Jellyfin pages by `StartIndex` and `Limit`.
         offset,
         limit,
@@ -689,6 +679,15 @@ pub(crate) async fn query(
     let mut sorts = sorts_of(q);
     let random = sorts.pop_if(|(sort, _)| *sort == WorksSort::Random).is_some();
     let except = except_after(&mut query, random && start > 0);
+    // By name when none is asked for that the catalog has.
+    if sorts.is_empty() && !random {
+        sorts.push((WorksSort::Name, first_descends(q)));
+    }
+    if let Some((first, then)) = sorts.split_first() {
+        (query.sort, query.descending) = *first;
+        // Before a shuffle, they're sorted by once shuffled.
+        query.then = if random { Vec::new() } else { then.to_vec() };
+    }
     if narrowed || random {
         query.offset = 0;
         query.limit = catalog::QUERIED_AT_MOST;
@@ -700,12 +699,15 @@ pub(crate) async fn query(
         let items = items::build(jellyfin, caller, page.items.into_iter().map(listed).collect(), fields).await?;
         return Ok(Json(QueryResult::new(items, total, start)));
     }
-    let first = if random { page.items.iter().map(|w| (w.id, w.key.clone())).collect() } else { HashMap::new() };
+    let shuffled_in = random && !sorts.is_empty();
+    let first = if shuffled_in { page.items.iter().map(|w| (w.id, w.key.clone())).collect() } else { HashMap::new() };
     let mut works: Vec<Listed> = page.items.into_iter().map(listed).collect();
     traits.keep(jellyfin, caller, &mut works).await?;
     keep_having(jellyfin, caller, &having, &mut works).await?;
     if random {
         shuffle(&mut works, seed_for(jellyfin, caller, q), |w| w.id);
+    }
+    if shuffled_in {
         // What's alike by the sorts before it stays as shuffled.
         let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
         let keys = keys_after(jellyfin, caller, &sorts, first, &ids).await?;
@@ -725,13 +727,23 @@ async fn keys_after(
     first: HashMap<Uuid, SortKey>,
     works: &[Uuid],
 ) -> JfResult<Keys> {
-    let (catalog, access) = (&jellyfin.inner.catalog, &caller.limits.access);
     let mut keys = vec![first];
     for sort in sorts.iter().skip(1) {
-        let places = catalog.sort_keys(access, caller.token.profile, works, *sort, None).await?;
-        keys.push(places.into_iter().map(|(work, place)| (work, place.key)).collect());
+        keys.push(keys_by(jellyfin, caller, works, *sort).await?);
     }
     Ok(keys)
+}
+
+/// The keys of those of `works` the catalog lists, by `sort`.
+pub(crate) async fn keys_by(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    works: &[Uuid],
+    sort: (WorksSort, bool),
+) -> JfResult<HashMap<Uuid, SortKey>> {
+    let (catalog, access) = (&jellyfin.inner.catalog, &caller.limits.access);
+    let places = catalog.sort_keys(access, caller.token.profile, works, sort, None).await?;
+    Ok(places.into_iter().map(|(work, place)| (work, place.key)).collect())
 }
 
 /// What `query` leaves out (`ExcludeItemIds`), taken from it when it's to
@@ -775,10 +787,11 @@ pub(crate) async fn held(
     if narrowed || !sorts.is_empty() {
         query.only = Some(held.iter().map(|(work, _)| *work).collect());
         query.without_copies = true;
-        query.then = Vec::new();
         (query.offset, query.limit) = (0, catalog::QUERIED_AT_MOST);
         // With no sort, in no order: the list's is kept.
-        (query.sort, query.descending) = sorts.first().copied().unwrap_or((WorksSort::Random, false));
+        if let Some(first) = sorts.first() {
+            (query.sort, query.descending) = *first;
+        }
         let page = catalog.query_works(access, &query).await?;
         let first = page.items.iter().map(|w| (w.id, w.key.clone())).collect();
         let mut works: Vec<Listed> = page.items.into_iter().map(listed).collect();

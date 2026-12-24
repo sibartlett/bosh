@@ -247,12 +247,19 @@ async fn titles_asked_for_by_id_are_sorted_by_every_sort() {
         (of("SortBy=ProductionYear,CriticRating&SortOrder=Descending"), &["Gamma", "Beta", "Alpha"]),
     ];
     finds(&s, &token, &table).await;
-    // An episode that isn't here has a place among those that are.
+    // An episode that isn't here has a place among those that are, its age
+    // rating and studio its show's.
+    let show = work(&s.db, "show", "Severance").await;
+    run(&s.db, "UPDATE works SET min_age = 15 WHERE root_id = ?1", show).await;
+    run(&s.db, "DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'studio'", show).await;
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'studio', 'Endeavor')", show).await;
     let (gone, half) = (work(&s.db, "episode", "The Grim Barbarity").await, work(&s.db, "episode", "Half Loop").await);
     let of = |asked: &str| format!("/Items?Ids={}&{asked}", ids(&[half, gone, films[0]]));
     let table: Vec<(String, &[&str])> = vec![
         (of("SortBy=PremiereDate&SortOrder=Descending"), &["The Grim Barbarity", "Half Loop", "Alpha"]),
         (of("SortBy=PlayCount,PremiereDate"), &["Alpha", "Half Loop", "The Grim Barbarity"]),
+        (of("SortBy=OfficialRating,PremiereDate"), &["Half Loop", "The Grim Barbarity", "Alpha"]),
+        (of("SortBy=Studio,PremiereDate"), &["Half Loop", "The Grim Barbarity", "Alpha"]),
         (
             of("SortBy=IsPlayed,DateCreated,PremiereDate&SortOrder=Descending").replace(&hex(films[0]), ""),
             &["Half Loop", "The Grim Barbarity"],
@@ -280,9 +287,7 @@ async fn subtitle_files_are_found_by_their_language() {
     ];
     finds(&s, &token, &table).await;
     let filters = s.get(&token, "/Items/Filters2?IncludeItemTypes=Series").await;
-    let named: Vec<&str> =
-        filters["SubtitleLanguages"].as_array().unwrap().iter().map(|l| l["Name"].as_str().unwrap()).collect();
-    assert_eq!(named, ["English", "French"]);
+    assert_eq!(names(filters["SubtitleLanguages"].as_array().unwrap()), ["English", "French"]);
     // By its language, whatever its region; one its name gives none for by none.
     for (language, sql) in [
         ("por", r#"UPDATE files SET sidecars = replace(sidecars, '"fr"', '"pt-BR"') WHERE ?1 IS NOT NULL"#),

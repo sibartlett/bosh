@@ -1172,15 +1172,19 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
         let asked: Vec<&str> = ["tvchannel", "program"].into_iter().filter(|kind| said.contains(kind) != any).collect();
         // A flag asked false (`IsHd=false`) a channel meets.
         let filtered = WORKS_ONLY.iter().any(|name| q.get(name).is_some_and(|v| !v.eq_ignore_ascii_case("false")))
+            || !q.list("AudioLanguages").is_empty()
+            || !subtitle_languages(&q).is_empty()
             || q.flag("IsMissing") == Some(true)
             || !wants_media(&q, "Video");
         let rest: Vec<Uuid> = ids.iter().filter(|id| !works.iter().any(|w| w.id == **id)).copied().collect();
-        if !filtered && !asked.is_empty() && !rest.is_empty() {
+        let having = browse::having_of(&q).filter(|_| !filtered && !asked.is_empty() && !rest.is_empty());
+        if let Some(having) = having {
+            let except = crate::lists::ids_of(&q, "ExcludeItemIds");
             live = crate::live_tv::named(&jellyfin, &caller, &rest, Fields::of(&q).sources).await;
-            let having = browse::having_of(&q).filter(|_| !query_only(&q));
-            live.retain(|_, item| {
+            live.retain(|id, item| {
                 live_kind(item.kind()).is_some_and(|kind| asked.contains(&kind))
-                    && having.as_ref().is_some_and(|having| item.meets(&q, having))
+                    && !except.contains(id)
+                    && item.meets(&q, &having)
             });
         }
     } else if let Some(parent) = q.get("ParentId") {
@@ -1414,6 +1418,9 @@ async fn sort_gathered(
     // None the catalog has: by name.
     let by_name = [(WorksSort::Name, browse::first_descends(q))];
     let sorts = if sorts.is_empty() { &by_name[..] } else { sorts };
+    if matches!(sorts, [(WorksSort::Name | WorksSort::Place, false)]) {
+        return Ok(());
+    }
     let mut keys = browse::Keys::with_capacity(sorts.len());
     for sort in sorts {
         if sort.0 == WorksSort::Random {
@@ -1446,29 +1453,29 @@ async fn keys_of(
         WorksSort::Folders => return Ok(each(&|w| SortKey::Int(is_folder(&w.kind).into()))),
         _ => {}
     }
-    let catalog = &jellyfin.inner.catalog;
     let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
-    let places = catalog.sort_keys(&caller.limits.access, caller.token.profile, &ids, sort, None).await?;
-    let mut keys: HashMap<Uuid, SortKey> = places.into_iter().map(|(work, place)| (work, place.key)).collect();
+    let mut keys = browse::keys_by(jellyfin, caller, &ids, sort).await?;
     let rest: Vec<&Listed> = works.iter().filter(|w| !keys.contains_key(&w.id)).collect();
     if rest.is_empty() {
         return Ok(keys);
     }
     let ids: Vec<Uuid> = rest.iter().map(|w| w.id).collect();
-    let (data, details) = match sort.0 {
-        WorksSort::TimesWatched | WorksSort::LastPlayed | WorksSort::Watched => {
-            (catalog.people_data(caller.token.profile, &ids).await?, HashMap::new())
-        }
-        WorksSort::AudienceRating => (HashMap::new(), catalog.work_details(&ids).await?),
-        _ => (HashMap::new(), HashMap::new()),
-    };
+    let catalog = &jellyfin.inner.catalog;
+    let watching = matches!(sort.0, WorksSort::TimesWatched | WorksSort::LastPlayed | WorksSort::Watched);
+    let data = if watching { catalog.people_data(caller.token.profile, &ids).await? } else { HashMap::new() };
+    let rated = sort.0 == WorksSort::AudienceRating;
+    let details = if rated { catalog.work_details(&ids).await? } else { HashMap::new() };
+    // These are its show's.
+    let shows: Vec<Uuid> = rest.iter().filter_map(|w| w.show()).collect();
+    let of_show = matches!(sort.0, WorksSort::AgeRating | WorksSort::Studio);
+    let shows = if of_show { browse::keys_by(jellyfin, caller, &shows, sort).await? } else { HashMap::new() };
     for work in rest {
         let own = data.get(&work.id);
         let key = match sort.0 {
-            WorksSort::Released => match (work.date(), work.year) {
-                (Some(date), _) => text(date),
-                (None, year) => year.map_or(SortKey::Null, |y| SortKey::Text(y.to_string())),
-            },
+            WorksSort::Released => {
+                let date = work.date().map(str::to_owned).or_else(|| work.year.map(|y| y.to_string()));
+                date.map_or(SortKey::Null, SortKey::Text)
+            }
             WorksSort::TimesWatched => SortKey::Int(own.map_or(0, |d| d.times_watched)),
             WorksSort::LastPlayed => number(own.and_then(|d| d.last_watched.max(d.resume.as_ref().map(|r| r.updated)))),
             WorksSort::Watched => SortKey::Int(own.is_some_and(|d| d.watched).into()),
@@ -1476,9 +1483,7 @@ async fn keys_of(
                 details.get(&work.id).and_then(|d| d.audience_rating).map_or(SortKey::Null, SortKey::real)
             }
             WorksSort::Listed => SortKey::Int(0),
-            // Unrated, as the catalog has it.
-            WorksSort::AgeRating => SortKey::Int(-1),
-            _ => SortKey::Null,
+            _ => work.show().and_then(|show| shows.get(&show)).cloned().unwrap_or(SortKey::Null),
         };
         keys.insert(work.id, key);
     }

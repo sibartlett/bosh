@@ -24,13 +24,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, PoisonError};
 
-use futures_util::{StreamExt as _, TryStreamExt as _};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::artwork::{blob_of, hash_of};
-use crate::collections::READ_AT_ONCE;
 use crate::{Access, Catalog, CatalogError, Collection, Picture, PlaylistEntry, invalid, next_seq};
 
 /// The composed cover's layout: a change to how covers are drawn bumps it,
@@ -542,35 +540,6 @@ impl Catalog {
         collections.retain(|c| counts.contains_key(&c.id));
         let mut looks = self.looks_of(access, &collections, &counts).await?;
         Ok(collections.into_iter().filter_map(|c| looks.remove(&c.id).map(|look| (c, look))).collect())
-    }
-
-    /// Whether any of `collections`, all in libraries `access` sees, is
-    /// shown to `profile`, not an administrator's, as
-    /// [`Self::collections_shown`] lists them: without their covers, and
-    /// stopping at one that is.
-    pub async fn any_collection_shown(
-        &self,
-        access: &Access,
-        profile: Uuid,
-        collections: &[Collection],
-    ) -> Result<bool, CatalogError> {
-        let shown = |collection| async move {
-            let counts = self.shown_counts(access, profile, std::slice::from_ref(collection), 1).await?;
-            Ok::<_, CatalogError>(!counts.is_empty())
-        };
-        // Most often the first is. Past it, several are read at once.
-        let Some((first, rest)) = collections.split_first() else { return Ok(false) };
-        if shown(first).await? {
-            return Ok(true);
-        }
-        let each: Vec<_> = rest.iter().map(shown).collect();
-        let mut read = futures_util::stream::iter(each).buffer_unordered(READ_AT_ONCE);
-        while let Some(shown) = read.try_next().await? {
-            if shown {
-                return Ok(true);
-            }
-        }
-        Ok(false)
     }
 
     /// `collections`' looks, from how many works each holds and its first

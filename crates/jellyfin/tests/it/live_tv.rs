@@ -579,6 +579,14 @@ async fn swiftfin_plays_a_program_on_its_channel() {
         let uri = format!("/Items?ids={bbc},{program_id}&{asked}");
         assert_eq!(names(&s.items(SWIFTFIN, &token, &uri).await), found, "{uri}");
     }
+    let guide = s.items(SWIFTFIN, &token, "/LiveTv/Programs?hasAired=false").await;
+    for (flag, title) in [("isKids", "Bluey"), ("isSports", "Football Live"), ("isMovie", "Zulu")] {
+        let id = guide.iter().find(|p| p["Name"] == title).unwrap()["Id"].as_str().unwrap();
+        for (asked, found) in [("true", &[title][..]), ("false", &["BBC One"])] {
+            let uri = format!("/Items?ids={bbc},{id}&{flag}={asked}");
+            assert_eq!(names(&s.items(SWIFTFIN, &token, &uri).await), found, "{uri}");
+        }
+    }
     let uri = format!("/Items?ids={bbc},{program_id}&excludeItemIds={bbc}");
     assert_eq!(names(&s.items(SWIFTFIN, &token, &uri).await), ["EastEnders"]);
 

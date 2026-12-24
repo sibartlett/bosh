@@ -100,16 +100,17 @@ async fn shown(
 /// Whether the caller sees any collection, as [`box_sets`] lists them:
 /// without their covers.
 async fn any_box_set(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
-    let catalog = &jellyfin.inner.catalog;
-    let mut collections = Vec::new();
+    let (catalog, access) = (&jellyfin.inner.catalog, &caller.limits.access);
     for seen in crate::items::libraries(jellyfin, caller).await? {
-        collections.extend(catalog.library_collections(seen.id).await?.into_iter().filter(|c| c.builtin.is_none()));
+        let mut collections = catalog.library_collections(seen.id).await?;
+        collections.retain(|c| c.builtin.is_none());
         // An administrator sees every one: nothing need be counted.
-        if caller.token.role.is_admin() && !collections.is_empty() {
+        let all = caller.token.role.is_admin() && !collections.is_empty();
+        if all || catalog.any_collection_shown(access, caller.token.profile, &collections).await? {
             return Ok(true);
         }
     }
-    Ok(catalog.any_collection_shown(&caller.limits.access, caller.token.profile, &collections).await?)
+    Ok(false)
 }
 
 /// The box set `id`, if the caller sees it: in a library it sees, as
@@ -623,24 +624,26 @@ fn lists_kept(jellyfin: &Jellyfin, caller: &Caller, mut items: Vec<Item>, q: &Q)
     let bounds = NameBounds::of(q);
     items.retain(|i| bounds.keep(&catalog::sort_title(i.name())));
     let mut items: Vec<(Uuid, Item)> = items.into_iter().filter_map(|i| Some((parse(i.hex_id())?, i))).collect();
-    let sorts = browse::sorts_of(q);
+    let mut sorts = browse::sorts_of(q);
+    let random = sorts.pop_if(|(sort, _)| *sort == WorksSort::Random).is_some();
     let start = start_index(q);
-    let mut except: HashSet<Uuid> = ids_of(q, "ExcludeItemIds").into_iter().collect();
-    let random = sorts.iter().any(|(sort, _)| *sort == WorksSort::Random);
-    // A shuffle leaves out what's excluded once it's shuffled and paged.
-    if !(random && start > 0) {
-        items.retain(|(id, _)| !except.contains(id));
-        except.clear();
-    }
+    let except: HashSet<Uuid> = ids_of(q, "ExcludeItemIds").into_iter().collect();
     if random {
+        // What's excluded is left out once it's shuffled and paged.
         browse::shuffle(&mut items, browse::seed_for(jellyfin, caller, q), |(id, _)| *id);
-    } else if !sorts.is_empty() {
-        items.sort_by_cached_key(|(id, i)| (catalog::sort_title(i.name()), *id));
+    } else {
+        items.retain(|(id, _)| !except.contains(id));
+        if !sorts.is_empty() {
+            items.sort_by_cached_key(|(id, i)| (catalog::sort_title(i.name()), *id));
+        }
     }
-    let sorts = &sorts[..sorts.len() - usize::from(random)];
-    let keys: browse::Keys =
-        sorts.iter().map(|(sort, _)| items.iter().map(|(id, i)| (*id, i.sort_key(*sort))).collect()).collect();
-    items.sort_by(|(a, _), (b, _)| browse::by_keys(sorts, &keys, *a, *b));
+    // The last first: what's alike by one stays as those after it have it.
+    for (sort, descending) in sorts.iter().rev() {
+        items.sort_by(|(_, a), (_, b)| {
+            let order = a.sort_key(*sort).sql_cmp(&b.sort_key(*sort));
+            if *descending { order.reverse() } else { order }
+        });
+    }
     let (page, total) = browse::page_of(items, &except, start, page_limit(q), |(id, _)| *id);
     Json(QueryResult::new(page.into_iter().map(|(_, item)| item).collect(), total, start))
 }
@@ -752,7 +755,7 @@ fn refused(err: CatalogError) -> JfError {
     }
 }
 
-fn ids_of(q: &Q, name: &str) -> Vec<Uuid> {
+pub(crate) fn ids_of(q: &Q, name: &str) -> Vec<Uuid> {
     q.list(name).iter().filter_map(|id| parse(id)).collect()
 }
 

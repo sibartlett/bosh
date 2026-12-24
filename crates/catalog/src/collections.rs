@@ -22,7 +22,7 @@ use crate::{Access, Catalog, CatalogError, Queried, SortKey, WorksAfter, WorksSo
 
 /// How many of a page's collections are read at once: more gained little,
 /// and would leave other requests fewer of the database's readers.
-pub(crate) const READ_AT_ONCE: usize = 2;
+const READ_AT_ONCE: usize = 2;
 
 /// How many changes to rows are kept for a listener that's behind.
 pub(crate) const ROWS_KEPT: usize = 256;
@@ -1454,36 +1454,61 @@ impl Catalog {
         collections: &[Collection],
         first: u32,
     ) -> Result<HashMap<Uuid, (i64, Vec<Uuid>)>, CatalogError> {
-        // Each library's works of a kind that `access` sees, read when a
-        // collection there first needs them.
-        let seen: HashMap<(Uuid, &str), OnceCell<HashSet<Uuid>>> = collections
-            .iter()
-            .filter_map(|c| c.rule.as_ref().map(|rule| ((c.library, rule.kind.as_str()), OnceCell::new())))
-            .collect();
-        let each: Vec<_> = collections
-            .iter()
-            .map(|collection| {
-                let seen = &seen;
-                async move {
-                    let viewer = collection.rule.as_ref().filter(|rule| rule.for_the_viewer());
-                    let seen = viewer.and_then(|rule| seen.get(&(collection.library, rule.kind.as_str())));
-                    let (works, total, shown) = if let (Some(rule), Some(seen)) = (viewer, seen) {
-                        let order = sort_order(&collection.sort);
-                        let (found, shown) = self
-                            .evaluate_to_list(access, profile, rule, collection.library, order, first, seen)
-                            .await?;
-                        (found.items.into_iter().map(|w| w.id).collect(), found.total, shown)
-                    } else {
-                        let (works, total) = self.collection_works(access, profile, collection, None, 0, first).await?;
-                        (works, total, total > 0)
-                    };
-                    Ok::<_, CatalogError>(shown.then_some((collection.id, (total, works))))
-                }
-            })
-            .collect();
+        let seen = seen_by(collections);
+        let each: Vec<_> = collections.iter().map(|c| self.shown_count(access, profile, c, first, &seen)).collect();
         let found: Vec<Option<_>> =
             futures_util::stream::iter(each).buffer_unordered(READ_AT_ONCE).try_collect().await?;
         Ok(found.into_iter().flatten().collect())
+    }
+
+    /// Whether any of `collections`, all in libraries `access` sees, is
+    /// shown to `profile`, not an administrator's, as
+    /// [`Self::collection_shown`] says of each: stopping at one that is.
+    pub async fn any_collection_shown(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        collections: &[Collection],
+    ) -> Result<bool, CatalogError> {
+        let seen = seen_by(collections);
+        let mut each = collections.iter().map(|c| self.shown_count(access, profile, c, 1, &seen));
+        // Most often the first is. Past it, several are read at once.
+        let Some(first) = each.next() else { return Ok(false) };
+        if first.await?.is_some() {
+            return Ok(true);
+        }
+        let rest: Vec<_> = each.collect();
+        let mut rest = futures_util::stream::iter(rest).buffer_unordered(READ_AT_ONCE);
+        while let Some(count) = rest.try_next().await? {
+            if count.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// One of [`Self::shown_counts`], by its collection's id; `None` for
+    /// one that isn't shown.
+    async fn shown_count(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        collection: &Collection,
+        first: u32,
+        seen: &SeenWorks<'_>,
+    ) -> Result<Option<(Uuid, (i64, Vec<Uuid>))>, CatalogError> {
+        let viewer = collection.rule.as_ref().filter(|rule| rule.for_the_viewer());
+        let seen = viewer.and_then(|rule| seen.get(&(collection.library, rule.kind.as_str())));
+        let (works, total, shown) = if let (Some(rule), Some(seen)) = (viewer, seen) {
+            let order = sort_order(&collection.sort);
+            let (found, shown) =
+                self.evaluate_to_list(access, profile, rule, collection.library, order, first, seen).await?;
+            (found.items.into_iter().map(|w| w.id).collect(), found.total, shown)
+        } else {
+            let (works, total) = self.collection_works(access, profile, collection, None, 0, first).await?;
+            (works, total, total > 0)
+        };
+        Ok(shown.then_some((collection.id, (total, works))))
     }
 
     /// Each of `collections`' first `first` works for a row, in its order,
@@ -1514,6 +1539,15 @@ impl Catalog {
             .collect();
         futures_util::stream::iter(each).buffer_unordered(READ_AT_ONCE).try_collect().await
     }
+}
+
+/// Each library's works of a kind that an access sees, read when a
+/// collection there first needs them.
+type SeenWorks<'a> = HashMap<(Uuid, &'a str), OnceCell<HashSet<Uuid>>>;
+
+fn seen_by(collections: &[Collection]) -> SeenWorks<'_> {
+    let ruled = collections.iter().filter_map(|c| c.rule.as_ref().map(|rule| (c.library, rule.kind.as_str())));
+    ruled.map(|of| (of, OnceCell::new())).collect()
 }
 
 fn ids_of(works: Vec<RowWork>) -> Vec<Uuid> {

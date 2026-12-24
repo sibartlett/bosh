@@ -769,13 +769,11 @@ impl LiveItem {
             ("IsSports", self.is_sports),
         ];
         let pictured = |kind: &String| kind == "poster" && self.image_tags.contains_key("Primary");
-        let except = q.list("ExcludeItemIds");
         flags.iter().all(|(name, is)| q.flag(name).is_none_or(|asked| is.unwrap_or(false) == asked))
             && having.rated.is_none_or(|rated| self.official_rating.is_some() == rated)
             && having.season.is_none_or(|season| self.parent_index_number == Some(season))
             && having.to_come.is_none()
             && (having.pictures.is_empty() || having.pictures.iter().any(pictured))
-            && !except.iter().filter_map(|id| parse(id)).any(|id| hex(id) == self.id)
     }
 }
 

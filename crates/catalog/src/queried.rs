@@ -359,10 +359,10 @@ impl Catalog {
         let sort = query.sort.code();
         let descending = query.descending;
         let mut then: Vec<(&str, bool)> = query.then.iter().take(THEN_AT_MOST).map(|(s, d)| (s.code(), *d)).collect();
-        // Movies and shows alike are by name last anyway.
-        if !query.kinds.iter().any(|k| matches!(k.as_str(), "season" | "episode")) {
-            then.pop_if(|last| *last == (WorksSort::Name.code(), false));
-        }
+        // Movies and shows alike are by name last anyway: only its way counts.
+        let by_name = !query.kinds.iter().any(|k| matches!(k.as_str(), "season" | "episode"));
+        let last = then.pop_if(|(sort, _)| by_name && *sort == WorksSort::Name.code());
+        let name_descends = last.is_some_and(|(_, descending)| descending);
         let then = (!then.is_empty()).then(|| serde_json::json!(then).to_string());
         // A show's episodes aired by today, for its watch state.
         let today = self.context.today();
@@ -693,6 +693,7 @@ season_watch AS MATERIALIZED (
                         ROW_NUMBER() OVER (ORDER BY CASE WHEN ?20 = 0 THEN f.sort_key END ASC,
                                                     CASE WHEN ?20 = 1 THEN f.sort_key END DESC,
                                                     CASE WHEN ?19 = 'random' THEN f.id END, a.place,
+                                                    CASE WHEN ?35 THEN f.sort_title END DESC,
                                                     f.sort_title, f.id) AS n
                  FROM found f LEFT JOIN then_by a ON a.id = f.id
                  WHERE f.n = 0
@@ -755,7 +756,8 @@ season_watch AS MATERIALIZED (
                 after_title,
                 after_id,
                 query.without_copies,
-                then
+                then,
+                name_descends
             )
             .fetch_all(self.db.read())
         };
