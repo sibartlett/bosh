@@ -691,6 +691,20 @@ describe("adding a tuner while Bosh looks for them", () => {
     expect(describedAs()).toMatch(/Needed/);
   });
 
+  test("a tuner picked and then gone leaves the address open, as none is found", async () => {
+    const { answer, client, details } = await looking();
+    await answer(found("10AA", "10BB"));
+    await settled(client);
+    await userEvent.click(within(details).getByText("Not listed? Enter its address"));
+    await waitFor(() => expect(details.open).toBe(true));
+    await userEvent.click(screen.getByRole("radio", { name: /HDHomeRun 10BB/ }));
+    await waitFor(() => expect(details.open).toBe(false));
+    await act(async () => void client.invalidateQueries({ queryKey: ["live", "discover"] }));
+    await answer(found());
+    await settled(client);
+    await waitFor(() => expect(details.open).toBe(true));
+  });
+
   test("none found leaves the address asked for", async () => {
     const { address, answer, client, details } = await looking();
     await press("Add the tuner");
@@ -784,6 +798,22 @@ describe("why an automation service didn't answer marks the field it's about", (
     expect(invalid()).toEqual([]);
     expect(screen.queryByText(/refused the key/)).toBeNull();
     expect(focused()).toBe(screen.getByLabelText(label));
+  });
+
+  test("a key put right while Test still asked isn't the one refused", async () => {
+    const { sent, answer, client } = await adding();
+    await press("Test");
+    await sent();
+    await type("API key", "right");
+    await answer(because("fulfiller.key_refused"));
+    await settled(client);
+    expect(invalid()).toEqual([]);
+    expect(screen.getByText(/refused the key/)).toBeTruthy();
+    // Tested as it is now, it is.
+    await press("Test");
+    await answer(because("fulfiller.key_refused"));
+    await settled(client);
+    expect(invalid()).toEqual([screen.getByLabelText("API key")]);
   });
 
   test("one saved with a key it refuses, by Save", async () => {

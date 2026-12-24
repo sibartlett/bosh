@@ -470,6 +470,12 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const [found, setFound] = useState<Said[] | null>(saved ? [] : null);
   // Why the last Test or save was refused, until the next: Radarr's or Sonarr's own reason, its name's, or what else went wrong.
   const [refused, setRefused] = useState<Error | null>(null);
+  // Its address or key changed since that was sent: the answer isn't about what's there now.
+  const [changed, setChanged] = useState(false);
+  const asking = () => {
+    setRefused(null);
+    setChanged(false);
+  };
   const failed = whyNot(refused);
   const nameRefused = failed ? undefined : fieldError(refused, "name");
   const problem = failed || nameRefused ? null : refused?.message;
@@ -559,7 +565,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         );
       return call(asked);
     },
-    onMutate: () => setRefused(null),
+    onMutate: asking,
     onSuccess: (answer) => {
       if (!saved && left.current) {
         void takeBack(client, by, answer.connection);
@@ -578,7 +584,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     onError: setRefused,
   });
   const save = useMutation({
-    onMutate: () => setRefused(null),
+    onMutate: asking,
     mutationFn: () => {
       const chosen = {
         ...settings(),
@@ -622,14 +628,15 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   });
   // Why it failed is said under Test: the field it's about is marked, and described by it.
   const whyId = useId();
-  const about = failed && FIELD_OF[failed.key];
+  const about = failed && !changed && FIELD_OF[failed.key];
   const marked = (field: typeof about) => (about === field ? { invalid: true, describedBy: whyId } : {});
   const [form] = useErrorFocus({
     error: refused,
     isPending: test.isPending || save.isPending,
   });
-  // Its address or key changed: what the last Test said is of what was there before.
+  // Its address or key changed: why it failed was of what was there before.
   const untested = () => {
+    setChanged(true);
     if (failed) setRefused(null);
     if (!saved) setFound(null);
   };

@@ -69,6 +69,7 @@ export function AddProvider() {
   const picked = kind === "hdhomerun" && !manual ? chosenTuner : null;
   // Added or tested with no tuner to choose: its address is asked for, unless one is found since.
   const asked = missing.includes("address");
+  const unfolded = asked || (manual ?? (found.data !== undefined && tuners.length === 0));
   const set = (name: string, value: string) => {
     setFields({ ...fields, [name]: value });
     setMissing(missing.filter((m) => m !== name));
@@ -332,7 +333,7 @@ export function AddProvider() {
                           checked={!already && picked?.device_id === x.device_id}
                           onChange={() => {
                             setTuner(x.device_id);
-                            setManual(false);
+                            setManual(null);
                             setMissing([]);
                             test.reset();
                           }}
@@ -357,11 +358,12 @@ export function AddProvider() {
               )}
             </div>
             <details
-              open={asked || (manual ?? (found.data !== undefined && tuners.length === 0))}
+              open={unfolded}
               onToggle={(e) => {
                 const { open } = e.currentTarget as HTMLDetailsElement;
                 // Opened by asking: a tuner found is still the one chosen, until an address is typed.
-                if (open && asked) return;
+                // Folded by a tuner picked: not by hand, so it opens again if none is found.
+                if (open ? asked : !unfolded) return;
                 setMissing([]);
                 setManual(open);
               }}
