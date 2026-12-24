@@ -801,7 +801,7 @@ async fn a_choice_starts_with_the_servers_country_however_its_groups_write_it() 
     setup.serve("world", &entries);
     let world = setup.add("world").await;
     assert!(setup.live.refresh(world).await.unwrap().large);
-    for (country, expected) in [("CA", vec![("CAN", 40), ("CA", 30)]), ("US", vec![("USA", 40)])] {
+    for (country, expected) in [("CA", vec![("CA", 70)]), ("US", vec![("USA", 40)])] {
         let choice = setup.live.choice(world, Some(country)).await.unwrap();
         let suggested: Vec<(&str, usize)> = choice
             .iter()
@@ -809,6 +809,63 @@ async fn a_choice_starts_with_the_servers_country_however_its_groups_write_it() 
             .filter(|(_, groups)| *groups > 0)
             .collect();
         assert_eq!(suggested, expected, "a server in {country}");
+    }
+}
+
+#[tokio::test]
+async fn a_country_written_two_ways_is_one_region() {
+    let setup = setup().await;
+    setup.serve(
+        "world",
+        &[
+            ("Ice", None, "CAN| Sport"),
+            ("Maple", None, "CA| News"),
+            ("Puck", None, "CA| Sport"),
+            ("Dales", None, "UK| News"),
+            ("Moor", None, "GBR| Sport"),
+            // SD and TV may be a quality or a word: never Sudan's or Tuvalu's.
+            ("Nile", None, "SDN| News"),
+            ("Old", None, "SD| Movies"),
+            // Capitals that are no country's.
+            ("Souk", None, "ARA| News"),
+            ("Local", None, "Local"),
+        ],
+    );
+    let world = setup.add("world").await;
+    setup.live.refresh(world).await.unwrap();
+    let choice = setup.live.choice(world, None).await.unwrap();
+    let rows: Vec<_> = choice.iter().map(|r| (r.region.as_deref(), r.groups.len(), r.channels)).collect();
+    assert_eq!(
+        rows,
+        [
+            (Some("CA"), 3, 3),
+            (Some("UK"), 2, 2),
+            (Some("SDN"), 1, 1),
+            (Some("SD"), 1, 1),
+            (Some("ARA"), 1, 1),
+            (None, 1, 1)
+        ]
+    );
+    // So a server in Sudan starts with Sudan's, not what's in standard definition.
+    let choice = setup.live.choice(world, Some("SD")).await.unwrap();
+    let suggested = choice.iter().flat_map(|r| &r.groups).filter(|g| g.suggested);
+    assert_eq!(suggested.map(|g| g.name.as_str()).collect::<Vec<_>>(), ["News"]);
+
+    // Either way of writing it finds both's channels, and counts them.
+    for (region, expected) in [
+        ("CA", vec!["Ice", "Maple", "Puck"]),
+        ("CAN", vec!["Ice", "Maple", "Puck"]),
+        ("GB", vec!["Dales", "Moor"]),
+        ("SDN", vec!["Nile"]),
+        ("SD", vec!["Old"]),
+        ("ARA", vec!["Souk"]),
+    ] {
+        let filter = EditorFilter { region: Some(region.into()), ..EditorFilter::default() };
+        let page = setup.live.lineup(&filter, None, 10).await.unwrap();
+        let mut names: Vec<_> = page.items.iter().map(|c| c.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, expected, "{region}");
+        assert_eq!(page.counts.all, i64::try_from(expected.len()).unwrap(), "{region}");
     }
 }
 
