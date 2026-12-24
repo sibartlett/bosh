@@ -77,9 +77,7 @@ pub struct AwayReport {
     /// The addresses the name leads to, when they aren't the home's.
     #[serde(default)]
     pub leads_to: Vec<String>,
-    /// The proxy the phone came through, when that's what stopped the
-    /// check. On a pass from before phones were `placed`, the proxy Bosh
-    /// didn't trust that puts it in doubt.
+    /// The proxy the phone came through, when that's what stopped the check.
     #[serde(default)]
     pub proxy: Option<String>,
     /// Whether Bosh could tell where the phone was: a pass kept from before
@@ -91,6 +89,10 @@ pub struct AwayReport {
     /// may have come through it.
     #[serde(default)]
     pub doubted: bool,
+    /// On a pass from before, the proxies Bosh didn't trust that have put
+    /// it in doubt since: trusting any of them drops it.
+    #[serde(default)]
+    pub doubts: Vec<String>,
 }
 
 impl AwayReport {
@@ -109,6 +111,7 @@ impl AwayReport {
             proxy: None,
             placed: true,
             doubted: false,
+            doubts: Vec::new(),
         }
     }
 

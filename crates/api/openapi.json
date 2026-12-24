@@ -31942,6 +31942,13 @@
             "type": "boolean",
             "description": "On a pass from before, that a trusted proxy has since been seen at\nBosh's address giving no address for who it passes on: the phone\nmay have come through it."
           },
+          "doubts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "On a pass from before, the proxies Bosh didn't trust that have put\nit in doubt since: trusting any of them drops it."
+          },
           "leads_to": {
             "type": "array",
             "items": {
@@ -31973,7 +31980,7 @@
               "string",
               "null"
             ],
-            "description": "The proxy the phone came through, when that's what stopped the\ncheck. On a pass from before phones were `placed`, the proxy Bosh\ndidn't trust that puts it in doubt."
+            "description": "The proxy the phone came through, when that's what stopped the check."
           },
           "round_trip_ms": {
             "type": [
