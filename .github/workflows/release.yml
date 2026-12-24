@@ -194,6 +194,7 @@ jobs:
             { cat "$index"; fail "The joined image isn't the two that were built"; }
           digest="sha256:$(sha256sum "$index" | cut -d' ' -f1)"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "The image is \`$digest\`." >> "$GITHUB_STEP_SUMMARY"
           # As the publish job does, to a repository that has none of it.
           copy dir:image "docker://$local/tried@$digest"
           for tag in $TAGS; do
@@ -350,7 +351,7 @@ jobs:
         run: |
           [ -n "$EXISTS" ] || gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
           url=$(gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -F draft=false -f make_latest="$LATEST" --jq .html_url)
-          echo "Published [Bosh $VERSION]($url) and the image \`$IMAGE@$DIGEST\`, tagged:"$'\n' >> "$GITHUB_STEP_SUMMARY"
+          echo "Published [Bosh $VERSION]($url) and its image, tagged:"$'\n' >> "$GITHUB_STEP_SUMMARY"
       - name: Tag the image
         env:
           TAGS: ${{ needs.confirm.outputs.image-tags }}

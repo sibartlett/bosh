@@ -121,8 +121,11 @@ with `git cherry-pick`, add its changelog line, and go on from
 - **"The version tags have changed"**: another version came out after the
   second plan, so the image's tags may no longer be right. On the run's page,
   re-run the job **Plan again, now it's approved**: publishing follows it,
-  with the same files and no new approval. If that job says the version is
-  already released, only its image has no tag: give it its own by the digest in the run's summary, and any other that
+  with the same files and no new approval. Do the same when GitHub canceled
+  Publish because several releases were publishing at once. If that job says
+  the version comes before one that's already a tag, it can't be released any
+  more: give it up, as below. If it says the version is already released, only
+  its image has no tag: give it its own by the digest **Check what was built** wrote in the run's summary, and any other that
   still belongs to it:
 
   ```sh
