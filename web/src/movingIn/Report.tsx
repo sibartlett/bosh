@@ -48,6 +48,7 @@ export function ReportDialog() {
   return (
     <Dialog
       open
+      addressed
       closeButton
       title={t("report.title")}
       onClose={() => void navigate(area, { replace: true })}

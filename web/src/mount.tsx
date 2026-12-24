@@ -8,6 +8,7 @@ import { ChannelLogoUrl } from "./live/logoUrl";
 import { OfflineSwitch } from "./offline/OfflinePage";
 import { newQueryClient } from "./queries";
 import { keepScreens } from "./screens";
+import { routerWindow } from "./shell/dialogHistory";
 import { HeaderActions } from "./shell/headerActions";
 import { startGamepad } from "./shell/gamepad";
 import { startTv } from "./shell/tv";
@@ -39,7 +40,7 @@ export function mount(
   createRoot(root).render(
     <StrictMode>
       <QueryClientProvider client={client}>
-        <BrowserRouter basename={basename}>
+        <BrowserRouter basename={basename} window={routerWindow()}>
           <HeaderActions.Provider value={headerActions ?? null}>
             <ChannelLogoUrl.Provider value={channelLogoUrl ?? null}>
               {options.offline === undefined ? (
