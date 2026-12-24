@@ -10,8 +10,8 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures::future::{BoxFuture, FutureExt, Shared};
@@ -144,6 +144,9 @@ const FAILED_PASS_KEPT: Duration = Duration::from_secs(30 * 60);
 /// a player asking every few seconds hears of it, rather than start another
 /// pass over a file with a bad sector each time.
 const UNREAD_PASS_KEPT: Duration = Duration::from_secs(60);
+/// How long a read at a player that a read error stopped is the answer there: a
+/// share may be back in a moment, and a bad sector takes a while each time.
+const UNREAD_SEEK_KEPT: Duration = Duration::from_secs(15);
 /// How many passes in a row a read error cuts a track short before it is taken
 /// for a damaged spot's, which cuts each one short: the next is run only after
 /// [`FAILED_PASS_KEPT`], and players are told not to ask on. Until then a share
@@ -409,13 +412,15 @@ impl Extractor {
             // The same answer for the same place: a read there first (once
             // it is over) unless it went over its time, else what the
             // track's read has, else a read.
-            let latest = extraction.seek.lock().clone().filter(|seek| seek.answers(start.from_ms));
+            let latest = extraction.seeks.answering(start.from_ms);
             if latest.is_some() {
                 seek = latest;
             } else if let Some(bytes) = extraction.so_far.lock().around(start.from_ms) {
                 return Ok((bytes, false));
+            } else if let Some(bytes) = self.kept_around(&track, start.from_ms).await {
+                return Ok((bytes, false));
             } else {
-                seek = self.seek(&extraction, &file, &track, index, start);
+                seek = self.seek(&extraction, &file, &track, index, start.clone());
             }
         }
         let (done, first) = (extraction.result.clone(), extraction.first.clone());
@@ -427,7 +432,10 @@ impl Extractor {
                 result = &mut done => {
                     return match result {
                         Ok(()) => Ok((tokio::fs::read(&target).await?, true)),
-                        Err(err) => self.unkept_pictures(&track, at_ms, rest).await.ok_or_else(|| err.again()),
+                        Err(err) => {
+                            let left = self.pictures_left(&extraction, &file, &track, stream, start, rest).await;
+                            left.ok_or_else(|| err.again())
+                        }
                     };
                 }
                 () = tokio::time::sleep(PICTURE_LOOK_EVERY) => {}
@@ -520,8 +528,10 @@ impl Extractor {
         }
         let failed_key = failed_pictures(track);
         let from_ms = start.from_ms;
-        let read = PictureRead { waiting: Waiting::new(start.waits), ..PictureRead::default() };
+        let mut read = PictureRead { waiting: Waiting::new(start.waits), ..PictureRead::default() };
         if let Some(err) = self.failed_pass(&failed_key) {
+            // One read at each place, for all who ask.
+            read.seeks = self.failed_seeks(&failed_key).unwrap_or_default();
             let failed = async move { Err(err) };
             return PictureExtraction::new(u64::MAX, from_ms, failed.boxed().shared(), read);
         }
@@ -537,8 +547,16 @@ impl Extractor {
                 && by_ffmpeg
             {
                 this.remember_failed_pass(&failed_key, err.clone(), None);
-                let seek = this.pictures.lock().get(&entry).and_then(|extraction| extraction.seek.lock().clone());
+                // The reads at players go on, for who asks after this one is over.
+                if let Some(pass) = this.failed_passes.lock().iter_mut().find(|pass| pass.track == failed_key) {
+                    pass.seeks = reading.seeks.clone();
+                }
+                let seek = reading.seeks.latest.lock().clone();
                 this.keep_windows(&entry, from_ms, seek).await;
+            }
+            if result.is_ok() {
+                // Whole in the cache now: nothing has to stand in for it.
+                this.failed_passes.lock().retain(|pass| pass.track != failed_key);
             }
             result
         });
@@ -552,9 +570,10 @@ impl Extractor {
     /// (`start`), read through the Cues beside the track's read
     /// (`extraction`): `None` when the track isn't read through its Cues.
     /// One is read at a time: a later one waits for it, and one a later one
-    /// replaces meanwhile isn't read.
+    /// replaces meanwhile isn't read. The latest is the answer where it is one
+    /// for there.
     fn seek(
-        &self,
+        self: &Arc<Self>,
         extraction: &PictureExtraction,
         file: &Found,
         track: &str,
@@ -564,31 +583,44 @@ impl Extractor {
         if self.left_to_ffmpeg(track) {
             return None;
         }
-        let mut latest = extraction.seek.lock();
+        let mut latest = extraction.seeks.latest.lock();
+        // Another who asks for the same place may have been first.
+        if let Some(answering) = latest.as_ref().filter(|seek| seek.answers(start.from_ms)) {
+            return Some(answering.clone());
+        }
         let (prober, seek_reads, file) = (self.prober.clone(), self.seek_reads.clone(), file.clone());
-        let (seeking, seeks, background) = (self.seeking.clone(), extraction.seeks.clone(), self.background.clone());
+        let (seeking, seeks, background) =
+            (self.seeking.clone(), extraction.seeks.count.clone(), self.background.clone());
         let before = latest.as_ref().map(|seek| seek.read.clone());
         let this_one = seeks.fetch_add(1, Ordering::Relaxed) + 1;
         let (at_ms, asked, path_name) = (start.from_ms, Instant::now(), file.path.display().to_string());
         let (hold, waiting) = (self.seek_wait, extraction.waiting.clone());
-        let ran_out = Arc::new(AtomicBool::new(false));
-        let over_time = ran_out.clone();
+        let again = Arc::new(OnceLock::new());
+        let read_again = again.clone();
         let read = async move {
             if let Some(before) = before {
                 before.await;
             }
             if seeks.load(Ordering::Relaxed) != this_one {
+                let _ = read_again.set(Instant::now());
                 return None;
             }
             let media = match start.media {
                 Some(media) => media,
-                None => waiting.first(|waits| prober.probe_found(&file, waits)).await.ok()?,
+                None => match waiting.first(|waits| prober.probe_found(&file, waits)).await {
+                    Ok(media) => media,
+                    Err(_) => {
+                        let _ = read_again.set(Instant::now() + UNREAD_SEEK_KEPT);
+                        return None;
+                    }
+                },
             };
             if !is_matroska(&media) {
                 return None;
             }
             let turn = waiting.first(|waits| seek_reads.take(&file.drive, waits)).await.ok()?;
             if seeks.load(Ordering::Relaxed) != this_one {
+                let _ = read_again.set(Instant::now());
                 return None;
             }
             let seeking = Seeking::new(seeking);
@@ -612,19 +644,28 @@ impl Extractor {
                     tracing::debug!("picture subtitles of {path_name} at {at_ms} ms read in {took} ms");
                     Some(Arc::new(window))
                 }
-                Err(reason) => {
+                Err((reason, read_failed)) => {
                     tracing::debug!("picture subtitles of {path_name} at {at_ms} ms not read: {reason}");
-                    over_time.store(reason == matroska::TOOK_TOO_LONG, Ordering::Relaxed);
+                    if reason == matroska::TOOK_TOO_LONG {
+                        let _ = read_again.set(Instant::now());
+                    } else if read_failed {
+                        let _ = read_again.set(Instant::now() + UNREAD_SEEK_KEPT);
+                    }
                     None
                 }
             }
         }
         .boxed()
         .shared();
-        // Read on its own: a player that goes away asks again.
-        tokio::spawn(read.clone());
-        let seek = Seek { at_ms, read, ran_out };
+        let seek = Seek { at_ms, read, again };
         *latest = Some(seek.clone());
+        // Read on its own: a player that goes away asks again.
+        let (this, track, reading) = (self.clone(), track.to_owned(), seek.clone());
+        tokio::spawn(async move {
+            if let Some(read) = reading.read.clone().await {
+                this.keep_seek(&track, &reading, &read).await;
+            }
+        });
         Some(seek)
     }
 
@@ -1092,7 +1133,8 @@ impl Extractor {
             (read, before) => read.or(before),
         };
         let (track, at) = (track.to_owned(), Instant::now());
-        failed.push_back(FailedPass { track, at, held, err, read, windows, times, asked });
+        let (copied_ms, seeks) = (None, Seeks::default());
+        failed.push_back(FailedPass { track, at, held, err, read, copied_ms, windows, seeks, times, asked });
     }
 
     /// Whether what a pass `read` of `track` is in the cache now. If not, it is
@@ -1116,6 +1158,11 @@ impl Extractor {
         Err(err.again())
     }
 
+    /// The reads at players elsewhere that the latest failed pass for `track` has.
+    fn failed_seeks(&self, track: &str) -> Option<Seeks> {
+        self.failed_passes.lock().iter().find(|pass| pass.track == track).map(|pass| pass.seeks.clone())
+    }
+
     /// What passes read of `track` that couldn't be kept, and whether no more is
     /// to be had for now.
     fn unkept(&self, track: &str) -> Option<(Arc<WholeTrack>, bool)> {
@@ -1135,37 +1182,68 @@ impl Extractor {
             Some((copy, _)) => readable_mks(&copy.path).await.and_then(|(_, until_ms)| until_ms),
             None => None,
         };
-        let aside = |at_ms: i64, (before, after): (i64, i64)| {
-            let path = self.subs_dir.join(format!("{track}.{}.window.part", uuid::Uuid::new_v4().simple()));
-            let file = WholeTrack { path, whole: false, kept: false };
-            Arc::new(Window { file, from_ms: at_ms.saturating_sub(before), until_ms: at_ms.saturating_add(after) })
-        };
-        let mut windows = Vec::new();
+        if let Some(pass) = self.failed_passes.lock().iter_mut().find(|pass| pass.track == key) {
+            pass.copied_ms = copied_ms;
+        }
         let window = self.subs_dir.join(window_name(track));
-        let own = is_there(&window).await.then(|| aside(from_ms, AROUND_START));
-        windows.extend(own.clone());
+        let own = is_there(&window).await.then(|| self.window_aside(track, from_ms, AROUND_START));
         if let Some(seek) = seek
-            && let Ok(Some(read)) = tokio::time::timeout(self.seek_wait, seek.read).await
+            && let Ok(Some(read)) = tokio::time::timeout(self.seek_wait, seek.read.clone()).await
         {
-            let around_seek = aside(seek.at_ms, AROUND_SEEK);
-            if tokio::fs::write(&around_seek.file.path, &*read).await.is_ok() {
-                windows.push(around_seek);
-            }
+            self.keep_seek(track, &seek, &read).await;
         }
         // Known before its own is there: an answer looks for that where it was
         // first.
         if let Some(pass) = self.failed_passes.lock().iter_mut().find(|pass| pass.track == key) {
-            let covered =
-                |old: &Window| windows.iter().any(|new| new.from_ms <= old.from_ms && old.until_ms <= new.until_ms);
-            pass.windows.retain(|old| !covered(old));
-            pass.windows.append(&mut windows);
-            pass.windows.retain(|window| copied_ms.is_none_or(|copied_ms| copied_ms < window.until_ms));
-            let over = pass.windows.len().saturating_sub(WINDOWS_KEPT);
-            pass.windows.drain(..over);
+            pass.add_windows(own.clone());
         }
         if let Some(own) = own {
             let _ = tokio::fs::rename(&window, &own.file.path).await;
         }
+    }
+
+    /// Where the blocks of picture track `track` `around` a player at `at_ms` are
+    /// set aside.
+    fn window_aside(&self, track: &str, at_ms: i64, (before, after): (i64, i64)) -> Arc<Window> {
+        let path = self.subs_dir.join(format!("{track}.{}.window.part", uuid::Uuid::new_v4().simple()));
+        let file = WholeTrack { path, whole: false, kept: false };
+        Arc::new(Window { file, from_ms: at_ms.saturating_sub(before), until_ms: at_ms.saturating_add(after) })
+    }
+
+    /// Sets aside the blocks `read` at a player elsewhere (`seek`) with what failed
+    /// passes over picture track `track` left. They are let go of in memory: the
+    /// passes are remembered for long.
+    async fn keep_seek(&self, track: &str, seek: &Seek, read: &[u8]) {
+        let key = failed_pictures(track);
+        if self.failed_seeks(&key).is_none() {
+            return;
+        }
+        let window = self.window_aside(track, seek.at_ms, AROUND_SEEK);
+        if tokio::fs::write(&window.file.path, read).await.is_err() {
+            return;
+        }
+        if let Some(pass) = self.failed_passes.lock().iter_mut().find(|pass| pass.track == key) {
+            pass.add_windows([window]);
+            pass.seeks.latest.lock().take_if(|latest| latest.read.ptr_eq(&seek.read));
+        }
+    }
+
+    /// The blocks around a player at `at_ms` that failed passes over picture track
+    /// `track` left, where they are all it needs.
+    async fn kept_around(&self, track: &str, at_ms: i64) -> Option<Vec<u8>> {
+        let mut windows = {
+            let failed = self.failed_passes.lock();
+            let pass = failed.iter().find(|pass| pass.track == failed_pictures(track))?;
+            pass.windows.iter().filter(|window| window.is_around(at_ms)).cloned().collect::<Vec<_>>()
+        };
+        windows.sort_by_key(|window| std::cmp::Reverse(window.until_ms));
+        // One may be gone from the disk, as what is set aside is after some hours.
+        for window in windows {
+            if let Some(around) = read_window(&window.file.path).await {
+                return Some(around);
+            }
+        }
+        None
     }
 
     /// What [`Self::keep_windows`] left of picture track `track` for a player at
@@ -1175,24 +1253,88 @@ impl Extractor {
         self.failed_passes.lock().iter().find(|pass| pass.track == key)?.window_around(at_ms)
     }
 
-    /// What failed passes over picture track `track` leave a player at `at_ms`,
+    /// What a player (`start`) is given of picture track `track` once its pass
+    /// failed, and whether no more is to be had for now: what failed passes left,
+    /// where that has the pictures around it, and else those, read through the Cues
+    /// as they are beside an extraction ([`Extractor::seek`]). Where a track is read
+    /// through them, the player asks on, whatever it is given: they have more
+    /// elsewhere. `None` where nothing is to be had. A player that reads the track
+    /// once (`rest`) has what was copied.
+    async fn pictures_left(
+        self: &Arc<Self>,
+        extraction: &PictureExtraction,
+        file: &Found,
+        track: &str,
+        stream: Option<i64>,
+        start: PictureStart,
+        rest: bool,
+    ) -> Option<(Vec<u8>, bool)> {
+        let (at_ms, waits) = (start.from_ms, start.waits);
+        // None failed where the track's extraction did before its pass: there is no
+        // such track, say.
+        let (whole, copied) = {
+            let failed = self.failed_passes.lock();
+            let pass = failed.iter().find(|pass| pass.track == failed_pictures(track))?;
+            (pass.copied_ms == Some(i64::MAX), pass.is_copied_around(at_ms))
+        };
+        let index = stream.filter(|_| start.asked && !rest && !whole && !self.left_to_ffmpeg(track));
+        let Some(index) = index else { return self.unkept_pictures(track, at_ms, rest).await };
+        let media = match start.media.clone() {
+            Some(media) => Some(media),
+            None => self.prober.probe_found(file, waits).await.ok(),
+        };
+        let Some(media) = media.filter(|media| is_matroska(media)) else {
+            return self.unkept_pictures(track, at_ms, rest).await;
+        };
+        let left = async || self.unkept_pictures(track, at_ms, rest).await.map(|(left, _)| (left, false));
+        if copied && let Some(left) = left().await {
+            return Some(left);
+        }
+        if let Some(around) = self.kept_around(track, at_ms).await {
+            return Some((around, false));
+        }
+        let latest = extraction.seeks.answering(at_ms);
+        let start = PictureStart { media: Some(media), ..start };
+        let Some(seek) = latest.or_else(|| self.seek(extraction, file, track, index, start)) else {
+            return left().await;
+        };
+        let read = tokio::time::timeout(self.seek_wait, seek.read.clone()).await;
+        if let Ok(Some(read)) = read {
+            return Some((read.to_vec(), false));
+        }
+        match left().await {
+            // Still being read, or to be read there again at once: the pictures may
+            // come yet. One the file couldn't be read for has the pass's error.
+            None if read.is_err() || seek.again.get().is_some_and(|again| *again <= Instant::now()) => {
+                Some((mks::header_only(self.picture_codec(file, stream, waits).await), false))
+            }
+            left => left,
+        }
+    }
+
+    /// What failed passes over picture track `track` left for a player at `at_ms`,
     /// and whether no more is to be had for now. A window says there is: the
     /// player asks on, for what was copied once it is elsewhere. One that reads
-    /// the track once (`rest`) has that at once, where there is any.
+    /// the track once (`rest`) has that at once, where there is any, and so has one
+    /// that is well within it: a window may begin after what still shows there.
     async fn unkept_pictures(&self, track: &str, at_ms: i64, rest: bool) -> Option<(Vec<u8>, bool)> {
         let key = failed_pictures(track);
-        let (copy, window, all) = {
+        let (copy, copy_first, window, all) = {
             let failed = self.failed_passes.lock();
             let pass = failed.iter().find(|pass| pass.track == key)?;
-            (pass.read.clone(), pass.window_around(at_ms), pass.is_last_for_now())
+            let copy_first = rest || pass.is_copied_around(at_ms);
+            (pass.read.clone(), copy_first, pass.window_around(at_ms), pass.is_last_for_now())
         };
+        let copied = async || Some((readable_mks(&copy.as_ref()?.path).await?.0, all));
+        if copy_first && let Some(copied) = copied().await {
+            return Some(copied);
+        }
         if let Some(window) = window
-            && !(rest && copy.is_some())
             && let Some(around) = read_window(&window.file.path).await
         {
             return Some((around, false));
         }
-        Some((readable_mks(&copy?.path).await?.0, all))
+        copied().await
     }
 
     /// [`Self::unkept`] of text track `track`, as WebVTT.
@@ -1988,9 +2130,13 @@ struct FailedPass {
     /// What it read of the track (or one before it did): served for want of
     /// better.
     read: Option<Arc<WholeTrack>>,
+    /// Of a picture track, how far into its time (ms) that goes.
+    copied_ms: Option<i64>,
     /// Of a picture track, the blocks around players that reads through the Cues
     /// got before it or an earlier one, where those copied less.
     windows: Vec<Arc<Window>>,
+    /// ...and the reads at players elsewhere, which go on after it.
+    seeks: Seeks,
     /// How many passes in a row read some of it and couldn't keep it.
     times: u32,
     /// Whether it was for this track, and not only beside another.
@@ -2009,10 +2155,28 @@ impl FailedPass {
         self.held > UNREAD_PASS_KEPT || self.read.as_ref().is_some_and(|read| read.whole)
     }
 
-    /// Of its windows, the one for a player at `at_ms` that goes on the longest.
+    /// Whether what was copied has what a player at `at_ms` needs ([`needed`]).
+    fn is_copied_around(&self, at_ms: i64) -> bool {
+        self.copied_ms.is_some_and(|copied_ms| at_ms.saturating_add(needed(AROUND_SEEK).1) <= copied_ms)
+    }
+
+    /// Of its windows, the one for a player at `at_ms`: with what it needs, and
+    /// that goes on the longest.
     fn window_around(&self, at_ms: i64) -> Option<Arc<Window>> {
         let around = self.windows.iter().filter(|window| (window.from_ms..window.until_ms).contains(&at_ms));
-        around.max_by_key(|window| window.until_ms).cloned()
+        around.max_by_key(|window| (window.is_around(at_ms), window.until_ms)).cloned()
+    }
+
+    /// Takes in windows, for those they cover, those the copy came past and then
+    /// the oldest past [`WINDOWS_KEPT`].
+    fn add_windows(&mut self, windows: impl IntoIterator<Item = Arc<Window>>) {
+        for new in windows {
+            self.windows.retain(|old| old.from_ms < new.from_ms || new.until_ms < old.until_ms);
+            self.windows.push(new);
+        }
+        self.windows.retain(|window| self.copied_ms.is_none_or(|copied_ms| copied_ms < window.until_ms));
+        let over = self.windows.len().saturating_sub(WINDOWS_KEPT);
+        self.windows.drain(..over);
     }
 }
 
@@ -2022,6 +2186,14 @@ struct Window {
     file: WholeTrack,
     from_ms: i64,
     until_ms: i64,
+}
+
+impl Window {
+    /// Whether a player at `at_ms` has what it needs in it ([`needed`]).
+    fn is_around(&self, at_ms: i64) -> bool {
+        let (before, after) = needed(AROUND_SEEK);
+        self.from_ms <= at_ms.saturating_sub(before) && at_ms.saturating_add(after) <= self.until_ms
+    }
 }
 
 /// What the failed passes for picture track `track` are remembered as.
@@ -2121,19 +2293,34 @@ struct PictureExtraction {
     so_far: Arc<Mutex<SoFar>>,
     /// Who waits for the track.
     waiting: Waiting,
-    /// The latest read at a player elsewhere...
-    seek: Arc<Mutex<Option<Seek>>>,
-    /// ...and how many there have been.
-    seeks: Arc<AtomicU64>,
+    seeks: Seeks,
 }
 
-/// What an extraction's read through the Cues shares with its answers.
+/// The reads of a picture track at players elsewhere ([`Extractor::seek`]):
+/// beside its extraction, and after its pass failed.
+#[derive(Clone, Default)]
+struct Seeks {
+    /// The latest...
+    latest: Arc<Mutex<Option<Seek>>>,
+    /// ...and how many there have been.
+    count: Arc<AtomicU64>,
+}
+
+impl Seeks {
+    /// The latest, where it is the answer for a player at `at_ms`.
+    fn answering(&self, at_ms: i64) -> Option<Seek> {
+        self.latest.lock().clone().filter(|seek| seek.answers(at_ms))
+    }
+}
+
+/// What an extraction shares with its answers.
 #[derive(Clone, Default)]
 struct PictureRead {
     first: Arc<AtomicBool>,
     so_far: Arc<Mutex<SoFar>>,
     /// Who waits for the track.
     waiting: Waiting,
+    seeks: Seeks,
 }
 
 impl PictureExtraction {
@@ -2143,8 +2330,8 @@ impl PictureExtraction {
         result: Shared<BoxFuture<'static, Result<(), Arc<ApiError>>>>,
         read: PictureRead,
     ) -> Self {
-        let PictureRead { first, so_far, waiting } = read;
-        Self { id, from_ms, result, first, so_far, waiting, seek: Arc::default(), seeks: Arc::default() }
+        let PictureRead { first, so_far, waiting, seeks } = read;
+        Self { id, from_ms, result, first, so_far, waiting, seeks }
     }
 }
 
@@ -2247,28 +2434,35 @@ struct Seek {
     at_ms: i64,
     /// The blocks as a Matroska file once read; `None` when they couldn't be.
     read: Shared<BoxFuture<'static, Option<Arc<Vec<u8>>>>>,
-    /// Set when the read went over its time ([`matroska::TOOK_TOO_LONG`]).
-    ran_out: Arc<AtomicBool>,
+    /// Set when the read went over its time ([`matroska::TOOK_TOO_LONG`]), a later
+    /// one replaced it or the file couldn't be read: from when it may be read there
+    /// again.
+    again: Arc<OnceLock<Instant>>,
 }
 
 impl Seek {
     /// Whether this read is the answer for a player at `at_ms`: near it,
     /// unless it went over its time. The disk was busy then, and the
-    /// player's next ask reads there again. One that got nothing otherwise
+    /// player's next ask reads there again, as one does a while after a read
+    /// error ([`UNREAD_SEEK_KEPT`]). One that got nothing otherwise
     /// would get nothing again (the blocks there can't be read through the
     /// Cues, or are more than its budget), and stays the answer.
     fn answers(&self, at_ms: i64) -> bool {
-        near(self.at_ms, AROUND_SEEK, at_ms) && !self.ran_out.load(Ordering::Relaxed)
+        near(self.at_ms, AROUND_SEEK, at_ms) && self.again.get().is_none_or(|again| Instant::now() < *again)
     }
 }
 
 /// Whether a player at `at_ms` has what it needs in the blocks read around
 /// `from_ms` (`around`: that long before it and after it): what shows
 /// there, and a while more, as it asks again every few seconds.
-fn near(from_ms: i64, (before, after): (i64, i64), at_ms: i64) -> bool {
-    let first = from_ms.saturating_sub(before / 2);
-    let last = from_ms.saturating_add(after / 2);
-    (first..=last).contains(&at_ms)
+fn near(from_ms: i64, around: (i64, i64), at_ms: i64) -> bool {
+    let (before, after) = needed(around);
+    (from_ms.saturating_sub(before)..=from_ms.saturating_add(after)).contains(&at_ms)
+}
+
+/// How long before and after a player it needs blocks, of those read `around` it.
+fn needed((before, after): (i64, i64)) -> (i64, i64) {
+    (before / 2, after / 2)
 }
 
 /// [`Forget`] for a picture track.
@@ -2555,7 +2749,7 @@ const WINDOW_READ: &str = "the pictures around the player are read";
 /// The blocks of picture track `index` of a Matroska file around `at_ms`
 /// ([`AROUND_SEEK`]), read through its Cues within a budget of their own
 /// ([`SEEK_READ_BYTES`]), as a Matroska file of their own. Blocking.
-fn window_through_cues(path: &Path, media: &MediaInfo, index: i64, at_ms: i64) -> Result<Vec<u8>, String> {
+fn window_through_cues(path: &Path, media: &MediaInfo, index: i64, at_ms: i64) -> Result<Vec<u8>, (String, bool)> {
     let around = (at_ms.saturating_sub(AROUND_SEEK.0), at_ms.saturating_add(AROUND_SEEK.1));
     let budget = matroska::Budget::new(SEEK_READ_BYTES, SEEK_READ_TIME);
     let mut window = None;
@@ -2567,8 +2761,8 @@ fn window_through_cues(path: &Path, media: &MediaInfo, index: i64, at_ms: i64) -
     });
     match (read, window) {
         (_, Some(window)) => Ok(window),
-        (Err(reason), None) => Err(reason),
-        (Ok(()), None) => Err("no track read".into()),
+        (Err(reason), None) => Err((reason, budget.read_failed())),
+        (Ok(()), None) => Err(("no track read".into(), false)),
     }
 }
 
@@ -3891,7 +4085,7 @@ Hi
         // read...
         let read_there = extractor.subtitle_matroska_so_far(&name, Some(3), wait, at(85_000), false).await.unwrap();
         assert_eq!(picture_seconds(&read_there.0), (75..125).collect::<Vec<u8>>());
-        let seek = || extractor.pictures.lock().get(&format!("{key}_3")).map(|e| e.seek.lock().is_some());
+        let seek = || extractor.pictures.lock().get(&format!("{key}_3")).map(|e| e.seeks.latest.lock().is_some());
         assert_eq!(seek(), Some(false));
         // ...and a player that goes to 3:20 has the pictures there at once,
         // read beside it; a moment later, the same ones.
@@ -3955,7 +4149,11 @@ Hi
     fn seek_read(at_ms: i64, read: BoxFuture<'static, Option<Arc<Vec<u8>>>>, ran_out: bool) -> Seek {
         let read = read.shared();
         let _ = read.clone().now_or_never();
-        Seek { at_ms, read, ran_out: Arc::new(AtomicBool::new(ran_out)) }
+        let again = OnceLock::new();
+        if ran_out {
+            again.set(Instant::now()).unwrap();
+        }
+        Seek { at_ms, read, again: Arc::new(again) }
     }
 
     #[test]
@@ -3969,6 +4167,10 @@ Hi
         // time doesn't, so the next ask reads there again...
         assert!(got_pictures.answers(205_000) && under_way.answers(205_000) && got_nothing.answers(205_000));
         assert!(!over_time.answers(205_000));
+        // ...at once, or a while after a read error...
+        let unread = seek_read(200_000, futures::future::ready(None).boxed(), false);
+        unread.again.set(Instant::now() + UNREAD_SEEK_KEPT).unwrap();
+        assert!(unread.answers(205_000));
         // ...and away from there, none does.
         assert!([got_pictures, under_way, got_nothing, over_time].iter().all(|seek| !seek.answers(100_000)));
     }
@@ -3984,17 +4186,33 @@ Hi
         let _seeking = Seeking::new(extractor.seeking.clone());
         extractor.subtitle_matroska_so_far(&name, Some(3), wait, at(0), false).await.unwrap();
         let extraction = extractor.pictures.lock().get(&format!("{key}_3")).cloned().unwrap();
-        let latest = || extraction.seek.lock().as_ref().map(|seek| seek.at_ms);
+        let latest = || extraction.seeks.latest.lock().as_ref().map(|seek| seek.at_ms);
         // A read at 3:20 that got nothing, the blocks there unreadable: a
         // player near it has that answer, and nothing more is read...
-        *extraction.seek.lock() = Some(seek_read(200_000, futures::future::ready(None).boxed(), false));
+        *extraction.seeks.latest.lock() = Some(seek_read(200_000, futures::future::ready(None).boxed(), false));
         extractor.subtitle_matroska_so_far(&name, Some(3), wait, at(205_000), false).await.unwrap();
         assert_eq!(latest(), Some(200_000));
         // ...while one that went over its time, the disk busy, is read again.
-        *extraction.seek.lock() = Some(seek_read(200_000, futures::future::ready(None).boxed(), true));
+        *extraction.seeks.latest.lock() = Some(seek_read(200_000, futures::future::ready(None).boxed(), true));
         let (there, _) = extractor.subtitle_matroska_so_far(&name, Some(3), wait, at(205_000), false).await.unwrap();
         assert_eq!(latest(), Some(205_000));
         assert_eq!(picture_seconds(&there), (195..245).collect::<Vec<u8>>());
+    }
+
+    #[tokio::test]
+    async fn a_read_at_a_seek_whose_file_cannot_be_probed_answers_for_a_while_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let extractor = extractor_without_ffmpeg(dir.path());
+        let movie = matroska::tests::pictures_every_second(600).write(dir.path());
+        let file = extractor.prober.look_up(&movie, Waits::Player).await.unwrap();
+        let result = futures::future::pending().boxed().shared();
+        let extraction = PictureExtraction::new(7, 0, result, PictureRead::default());
+        let start = PictureStart { from_ms: 200_000, asked: true, waits: Waits::Player, ..PictureStart::default() };
+        let seek = extractor.seek(&extraction, &file, "film_3", 3, start.clone()).unwrap();
+        // Two that ask at once share it.
+        assert!(extractor.seek(&extraction, &file, "film_3", 3, start).unwrap().read.ptr_eq(&seek.read));
+        assert!(seek.read.clone().await.is_none());
+        assert!(seek.answers(200_000) && *seek.again.get().unwrap() <= Instant::now() + UNREAD_SEEK_KEPT);
     }
 
     /// The seconds of the pictures in a Matroska file of the track of
@@ -5636,11 +5854,7 @@ Hi
     async fn the_pictures_around_the_player_stay_when_ffmpeg_is_cut_short_before_them() {
         let dir = crate::testing::tempdir();
         let extractor = Arc::new(extractor_with(dir.path(), cut_ffmpeg(dir.path())));
-        let mut file = matroska::tests::pictures_every_second(600);
-        // A cue past those around the player points at the video's block.
-        file.extra_cues.push((5, 500, 0, 0));
-        let (name, key) = movie_in(&extractor, dir.path(), &file);
-        std::fs::write(dir.path().join("cut"), b"").unwrap();
+        let (name, key) = film_cut_short(&extractor, dir.path());
         let ask = async |from_ms: i64, wait: Duration| {
             let start = PictureStart { from_ms, asked: true, waits: Waits::Player, ..PictureStart::default() };
             extractor.subtitle_matroska_so_far(&name, Some(3), wait, start, false).await.unwrap()
@@ -5648,14 +5862,12 @@ Hi
         let copied = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
         let wait = Duration::from_secs(30);
         let (around, complete) = ask(100_000, wait).await;
-        assert_eq!((picture_seconds(&around), complete), ((70..220).collect::<Vec<u8>>(), false));
+        assert_eq!((picture_seconds(&around), complete), (seconds(70, 220), false));
         let over = || extractor.pictures.lock().is_empty();
         eventually(over).await;
         assert_eq!(ask(100_000, wait).await, (around.clone(), false));
-        // A player as far as they go has them, and one before them what FFmpeg
-        // copied.
-        assert_eq!(ask(210_000, wait).await, (around.clone(), false));
-        assert_eq!(ask(1_000, wait).await, (copied("half.mks"), false));
+        // A player further on in them has them too.
+        assert_eq!(ask(190_000, wait).await, (around.clone(), false));
         assert_eq!(parts(dir.path()), 2);
 
         // Read again, by FFmpeg alone: it is waited for no longer than ever.
@@ -5671,9 +5883,27 @@ Hi
         eventually(over).await;
         assert_eq!(ask(100_000, wait).await, (around, false));
         assert_eq!(ask(310_000, wait).await, (elsewhere, false));
-        // Elsewhere, or for a player that asks once, there is what FFmpeg copied,
-        // and no more for now.
+        // So it is where FFmpeg's copy has the pictures: it ends before the film.
+        for pass in extractor.failed_passes.lock().iter_mut() {
+            pass.copied_ms = Some(40_000);
+        }
+        assert_eq!(ask(1_000, wait).await, (copied("half.mks"), false));
+        // Read through the Cues where the copy is gone from the disk.
+        let copy = extractor.failed_passes.lock()[0].read.as_ref().unwrap().path.clone();
+        let aside = copy.with_extension("aside");
+        std::fs::rename(&copy, &aside).unwrap();
+        assert_eq!(picture_seconds(&ask(15_000, wait).await.0), seconds(5, 55));
+        std::fs::rename(&aside, &copy).unwrap();
+        // Those of a window may begin after what still shows.
+        extractor.failed_passes.lock()[0].add_windows([extractor.window_aside("late", 11_000, AROUND_SEEK)]);
+        let late = extractor.failed_passes.lock()[0].windows.last().unwrap().file.path.clone();
+        std::fs::write(late, mks::header_only("S_HDMV/PGS")).unwrap();
+        assert_eq!(ask(2_000, wait).await, (copied("half.mks"), false));
+        // For a player that reads the track once there is what FFmpeg copied, and no
+        // more for now; so there is elsewhere, once the Cues can't be read.
+        extractor.unreadable.lock().push_back((format!("{key}_3"), None));
         assert_eq!(ask(1_000, wait).await, (copied("half.mks"), true));
+        extractor.unreadable.lock().clear();
         let start = PictureStart { from_ms: 100_000, waits: Waits::Player, ..PictureStart::default() };
         let once = extractor.subtitle_matroska_so_far(&name, Some(3), wait, start, true).await.unwrap();
         assert_eq!(once, (copied("half.mks"), true));
@@ -5685,11 +5915,180 @@ Hi
         // they have; then its copy, whole.
         let passes = extractor.passes.hold(Path::new(&name)).await;
         let (again, complete) = ask(100_000, wait).await;
-        assert_eq!((picture_seconds(&again), complete), ((70..220).collect::<Vec<u8>>(), false));
+        assert_eq!((picture_seconds(&again), complete), (seconds(70, 220), false));
         drop(passes);
         eventually(over).await;
         assert_eq!(ask(100_000, wait).await, (copied("whole.mks"), true));
         assert_eq!(parts(dir.path()), 0);
+    }
+
+    /// A film with a picture a second, of which a cue at 500 s points at the
+    /// video's block, and FFmpeg's copy of the track is cut short at its start
+    /// ([`cut_ffmpeg`]): its path and key.
+    fn film_cut_short(extractor: &Extractor, dir: &Path) -> (String, String) {
+        let mut file = matroska::tests::pictures_every_second(600);
+        file.extra_cues.push((5, 500, 0, 0));
+        std::fs::write(dir.join("cut"), b"").unwrap();
+        movie_in(extractor, dir, &file)
+    }
+
+    /// The pictures of [`film_cut_short`] from and until these seconds, as
+    /// [`picture_seconds`] has them.
+    fn seconds(from: u32, until: u32) -> Vec<u8> {
+        let mut seconds: Vec<u8> = (from..until).map(|second| second as u8).collect();
+        seconds.sort_unstable();
+        seconds
+    }
+
+    /// The pictures a player at `from_ms` is given of [`film_cut_short`], as
+    /// [`picture_seconds`] has them, and whether they are all.
+    async fn pictures_at(extractor: &Arc<Extractor>, name: &str, from_ms: i64) -> (Vec<u8>, bool) {
+        let start = PictureStart { from_ms, asked: true, waits: Waits::Player, ..PictureStart::default() };
+        let wait = Duration::from_secs(30);
+        let (bytes, complete) = extractor.subtitle_matroska_so_far(name, Some(3), wait, start, false).await.unwrap();
+        (picture_seconds(&bytes), complete)
+    }
+
+    /// A player far from the pictures a failed pass left has those where it is
+    /// read at once, and so does one that plays on to the end of them: they are
+    /// read for each place once, and FFmpeg doesn't start again for them.
+    #[tokio::test]
+    async fn a_player_far_from_the_pictures_a_pass_left_has_its_own_read() {
+        let dir = crate::testing::tempdir();
+        let extractor = Arc::new(extractor_with(dir.path(), cut_ffmpeg(dir.path())));
+        let (name, _) = film_cut_short(&extractor, dir.path());
+        let ask = |from_ms: i64| pictures_at(&extractor, &name, from_ms);
+        assert_eq!(ask(100_000).await, (seconds(70, 220), false));
+        eventually(|| extractor.pictures.lock().is_empty()).await;
+        let both = tokio::join!(ask(400_000), ask(400_000));
+        assert_eq!(both, ((seconds(390, 440), false), (seconds(390, 440), false)));
+        // As it plays on, before they run out.
+        assert_eq!(ask(415_000).await, (seconds(390, 440), false));
+        assert_eq!(ask(425_000).await, (seconds(415, 465), false));
+        // Those of both players stay.
+        eventually(|| extractor.failed_passes.lock()[0].windows.len() == 3).await;
+        assert_eq!(ask(150_000).await, (seconds(70, 220), false));
+        assert_eq!(ask(400_000).await, (seconds(390, 440), false));
+        assert_eq!(ask(210_000).await, (seconds(200, 250), false));
+        // On disk, and not in memory for as long as the pass is remembered.
+        eventually(|| extractor.failed_passes.lock()[0].seeks.latest.lock().is_none()).await;
+        // While the file is read again too.
+        set_back(&extractor, UNREAD_PASS_KEPT);
+        let passes = extractor.passes.hold(Path::new(&name)).await;
+        let reads = Seeking::new(extractor.seeking.clone());
+        ask(100_000).await;
+        assert_eq!(ask(400_000).await, (seconds(390, 440), false));
+        let again = extractor.pictures.lock().values().next().unwrap().clone();
+        assert!(again.seeks.latest.lock().is_none(), "not read again");
+        drop((reads, passes));
+        eventually(|| extractor.pictures.lock().is_empty()).await;
+        // Where they can't be read, there is what FFmpeg copied; elsewhere they
+        // can be: the player asks on.
+        assert_eq!(ask(495_000).await, (Vec::new(), false));
+        assert_eq!(ffmpeg_runs(dir.path()).len(), 2);
+    }
+
+    /// Where FFmpeg copied nothing, a player whose pictures may come yet asks on,
+    /// and one there is nothing for hears why.
+    #[tokio::test]
+    async fn a_player_whose_pictures_may_come_yet_asks_on_with_no_copy() {
+        let dir = crate::testing::tempdir();
+        let mut extractor = extractor_with(dir.path(), stand_in_ffmpeg(dir.path(), false));
+        extractor.seek_wait = Duration::from_millis(100);
+        let extractor = Arc::new(extractor);
+        let (name, key) = film_cut_short(&extractor, dir.path());
+        pictures_at(&extractor, &name, 100_000).await;
+        eventually(|| extractor.pictures.lock().is_empty()).await;
+        let seeks = extractor.failed_seeks(&format!("{key}_3.mks")).unwrap();
+        let ask = async || {
+            let start = PictureStart { from_ms: 400_000, asked: true, waits: Waits::Player, ..PictureStart::default() };
+            let wait = Duration::from_secs(30);
+            extractor.subtitle_matroska_so_far(&name, Some(3), wait, start, false).await
+        };
+        *seeks.latest.lock() = Some(seek_read(400_000, futures::future::pending().boxed(), false));
+        assert_eq!(ask().await.unwrap(), (mks::header_only("S_HDMV/PGS"), false));
+        *seeks.latest.lock() = Some(seek_read(400_000, futures::future::ready(None).boxed(), false));
+        assert!(matches!(ask().await, Err(ApiError::Failed(_))));
+        let unread = seek_read(400_000, futures::future::ready(None).boxed(), false);
+        unread.again.set(Instant::now() + UNREAD_SEEK_KEPT).unwrap();
+        *seeks.latest.lock() = Some(unread);
+        assert!(matches!(ask().await, Err(ApiError::Failed(_))));
+        // One of two whose read a third's replaces.
+        let extractor =
+            Arc::new(Extractor { seek_wait: SEEK_WAIT, ..extractor_with(dir.path(), dir.path().join("no-ffmpeg")) });
+        let (name, key) = film_cut_short(&extractor, dir.path());
+        pictures_at(&extractor, &name, 100_000).await;
+        eventually(|| extractor.pictures.lock().is_empty()).await;
+        let seeks = extractor.failed_seeks(&format!("{key}_3.mks")).unwrap();
+        let (over, on) = tokio::sync::oneshot::channel::<()>();
+        let under_way = async move {
+            let _ = on.await;
+            None
+        };
+        *seeks.latest.lock() = Some(seek_read(250_000, under_way.boxed(), false));
+        let latest = |at_ms| seeks.latest.lock().as_ref().is_some_and(|seek| seek.at_ms == at_ms);
+        let (replaced, read, ()) = tokio::join!(
+            pictures_at(&extractor, &name, 400_000),
+            async {
+                eventually(|| latest(400_000)).await;
+                pictures_at(&extractor, &name, 300_000).await
+            },
+            async {
+                eventually(|| latest(300_000)).await;
+                over.send(()).unwrap();
+            }
+        );
+        assert_eq!((replaced, read), ((Vec::new(), false), (seconds(290, 340), false)));
+        assert_eq!(pictures_at(&extractor, &name, 400_000).await, (seconds(390, 440), false));
+    }
+
+    /// A subtitle file has no Cues to read a player's pictures through: it is served
+    /// as far as FFmpeg read it, wherever the player is.
+    #[tokio::test]
+    async fn a_subtitle_file_cut_short_is_served_as_far_as_it_was_read() {
+        let dir = crate::testing::tempdir();
+        let extractor = Arc::new(extractor_with(dir.path(), cut_ffmpeg(dir.path())));
+        std::fs::write(dir.path().join("cut"), b"").unwrap();
+        let sup = dir.path().join("movie.en.sup");
+        std::fs::write(&sup, b"PG").unwrap();
+        let half = std::fs::read(dir.path().join("half.mks")).unwrap();
+        for _ in 0..2 {
+            let start = PictureStart { from_ms: 400_000, asked: true, waits: Waits::Player, ..PictureStart::default() };
+            let wait = Duration::from_secs(30);
+            let sup = sup.to_string_lossy();
+            let answer = extractor.subtitle_matroska_so_far(&sup, None, wait, start, false).await.unwrap();
+            assert_eq!(answer, (half.clone(), false));
+        }
+        assert_eq!(ffmpeg_runs(dir.path()).len(), 1);
+    }
+
+    /// A player that seeks once a pass has failed, while what it leaves is still
+    /// being kept, has the pictures there.
+    #[tokio::test]
+    async fn a_player_that_seeks_just_as_a_pass_fails_has_the_pictures_there() {
+        let dir = crate::testing::tempdir();
+        let extractor = Arc::new(extractor_with(dir.path(), cut_ffmpeg(dir.path())));
+        let (name, key) = film_cut_short(&extractor, dir.path());
+        let ask = |from_ms: i64| pictures_at(&extractor, &name, from_ms);
+        let passes = extractor.passes.hold(Path::new(&name)).await;
+        ask(100_000).await;
+        // Its latest read elsewhere is still under way as the pass fails, and the
+        // failure isn't told before that is over.
+        let extraction = extractor.pictures.lock()[&format!("{key}_3")].clone();
+        let (over, on) = tokio::sync::oneshot::channel::<()>();
+        let under_way = async move {
+            let _ = on.await;
+            None
+        };
+        *extraction.seeks.latest.lock() = Some(seek_read(250_000, under_way.boxed(), false));
+        drop(passes);
+        eventually(|| !extractor.failed_passes.lock().is_empty()).await;
+        let (asked, ()) = tokio::join!(ask(400_000), async {
+            eventually(|| extraction.seeks.latest.lock().as_ref().is_some_and(|seek| seek.at_ms == 400_000)).await;
+            over.send(()).unwrap();
+        });
+        assert_eq!(asked, (seconds(390, 440), false));
+        assert_eq!(ask(400_000).await, asked, "and keeps them");
     }
 
     /// The pictures at a seek still being read as the track's pass fails are kept
@@ -5712,6 +6111,20 @@ Hi
             assert_eq!(parts(dir.path()), 1);
         }
         assert_eq!(extractor.unkept_pictures("film_3", 1_000, false).await, None);
+        // The oldest go for a fifth, but not for those a copy came past.
+        let kept = |at_ms: &[i64]| {
+            let failed = extractor.failed_passes.lock();
+            let from: Vec<i64> = failed[0].windows.iter().map(|window| window.from_ms + AROUND_SEEK.0).collect();
+            assert_eq!(from, at_ms);
+        };
+        let read_at = |at_ms| seek_read(at_ms, futures::future::pending().boxed(), false);
+        for at_ms in [100_000, 200_000, 300_000] {
+            extractor.keep_seek("film_3", &read_at(at_ms), b"").await;
+        }
+        kept(&[3_000_000, 100_000, 200_000, 300_000]);
+        extractor.failed_passes.lock()[0].copied_ms = Some(1_000_000);
+        extractor.keep_seek("film_3", &read_at(4_000_000), b"").await;
+        kept(&[3_000_000, 4_000_000]);
 
         // Nor is any once the whole track is there, though it isn't in the cache.
         let block = mks::Block { time_ms: 2_999_000, duration_ms: 500, data: vec![0x16, 0, 3] };

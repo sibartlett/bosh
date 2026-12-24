@@ -514,7 +514,8 @@ its palette, DVB) next to an HLS stream.
 A file FFmpeg fails on answers `ffmpeg_failed`, or `unread` if it can't be
 read now ([Media](#media)). A track that took a pass over the whole file
 answers with its failure for 30 minutes rather than start another, or for a
-minute if the file couldn't be read. One that a read error
+minute if the file couldn't be read (a picture track, with the blocks around the
+player where its Cues give them: below). One that a read error
 [cut short](#ffmpeg-fallback) answers with what was read of it, and with
 `partial`, `X-Bosh-Complete: 1` once no more is to be had for now.
 
@@ -565,11 +566,14 @@ minute if the file couldn't be read. One that a read error
   through the Cues that fails past the blocks around the player answers
   with those while FFmpeg copies the track, until FFmpeg's copy comes past
   them; then with that copy. Where a read error cuts that copy short before
-  there, players keep the blocks around them, those at the latest seek too,
-  while the file is read again as well, and are told to ask on. Players
-  elsewhere have the copy, as do those with `rest`.
-  Requests at seeks are still answered with the blocks there while FFmpeg
-  copies, read through the Cues: those gave the blocks around the player.
+  there, players keep the blocks around them while the file is read again as
+  well, and are told to ask on. Requests at seeks are still answered with the
+  blocks there, read through the Cues, while FFmpeg copies and once its copy is
+  cut short or fails: those gave the blocks around the player. The four latest
+  such stretches are kept until the next copy comes past them, so a player that
+  asks on has each read once. One that a read error stopped is read again after
+  15 s. Players have the copy where the Cues can't be read, and are told to ask on
+  while they may be elsewhere; those with `rest` have it too.
 - Whole tracks are cached in `subtitles/`.
 
 ### Background work
