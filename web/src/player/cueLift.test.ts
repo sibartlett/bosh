@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { keepCuesClear, liftCue, placesCues, type Liftable } from "./cueLift";
+import { CUES_CHANGED, keepCuesClear, liftCue, placesCues, type Liftable } from "./cueLift";
 
 const cue = (line: Liftable["line"] = "auto"): Liftable => ({ line, snapToLines: true });
 
@@ -62,21 +62,41 @@ describe("subtitles clear of the controls (#97)", () => {
     });
     const [one, two, three] = [said("one", 1, 3), said("two", 1, 5), said("three", 4, 6)];
     const cues = [one!, two!, three!];
-    const track = Object.assign(new EventTarget(), { cues, activeCues: [], mode: "showing" });
+    const track = Object.assign(new EventTarget(), { cues, activeCues: [] as object[], mode: "showing" });
     Object.defineProperty(video, "textTracks", { value: Object.assign(new EventTarget(), { 0: track, length: 1 }) });
     const undo = keepCuesClear(video, controls, true, true);
-    // 128 px clear, then its own height; the second over the first, and the third over that.
-    expect(cues.map((c) => c.line)).toEqual([83.2, 75.1, 71]);
-    // The first over, the second stays where it's being read, and the third clears it.
+    // 128 px clear, then its own height; the second over the first; the third, once that has gone, in its place.
+    const lines = () => cues.map((c) => c.line);
+    expect(lines()).toEqual([83.2, 75.1, 83.2]);
+    // The first over, the second stays where it's being read, though more cues have come.
     let now = 0;
     Object.defineProperty(video, "currentTime", { get: () => now });
-    for (now of [1, 3.5]) video.dispatchEvent(new Event("timeupdate"));
-    expect(cues.map((c) => c.line)).toEqual([83.2, 75.1, 71]);
-    // Sought there, it's placed as if it had always been alone.
+    for (now of [1, 3.5, 4.5]) video.dispatchEvent(new Event("timeupdate"));
+    video.dispatchEvent(new Event(CUES_CHANGED));
+    expect(lines()).toEqual([83.2, 75.1, 83.2]);
+    // Sought there, they're placed as those showing need; the browser may still say one from before shows.
+    now = 3.5;
+    track.activeCues = [three!];
     video.dispatchEvent(new Event("seeking"));
-    expect(cues.map((c) => c.line)).toEqual([83.2, 79.2, 75.1]);
+    expect(lines()).toEqual([83.2, 79.2, 75.1]);
     undo();
     expect(video.parentElement!.querySelector(".p-cue-ruler")).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it("doesn't climb the picture as each cue runs into the next", () => {
+    const { video, controls } = stage(1000, 880);
+    document.createElement("div").append(video);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ height: 40 } as DOMRect);
+    const cues = Array.from({ length: 30 }, (_, n) => ({ ...cue(), startTime: n * 2, endTime: n * 2 + 2.1 }));
+    const track = Object.assign(new EventTarget(), { cues, activeCues: [], mode: "showing" });
+    Object.defineProperty(video, "textTracks", { value: Object.assign(new EventTarget(), { 0: track, length: 1 }) });
+    let now = 0;
+    Object.defineProperty(video, "currentTime", { get: () => now });
+    const undo = keepCuesClear(video, controls, true, true);
+    for (; now < 60; now += 0.25) video.dispatchEvent(new Event("timeupdate"));
+    expect(new Set(cues.map((c) => c.line))).toEqual(new Set([83.2, 79.1]));
+    undo();
     vi.restoreAllMocks();
   });
 
@@ -112,10 +132,10 @@ describe("subtitles clear of the controls (#97)", () => {
     now = 5000;
     video.dispatchEvent(new Event("seeking"));
     expect(at(5000).line).toBe(87.2);
-    // One that started long ago, once the browser says it shows.
+    // One that started long ago, once the browser says it shows: over the one there.
     track.activeCues = [at(400)];
     track.dispatchEvent(new Event("cuechange"));
-    expect(at(400).line).toBe(87.2);
+    expect(at(400).line).toBe(87.1);
     track.activeCues = [];
     undo();
 

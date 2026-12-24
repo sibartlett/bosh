@@ -103,7 +103,7 @@ const WAITING_REPORT_EVERY_MS = 2_000;
 const READY_WITHIN_MS = 20_000;
 /** A stream that fails is asked for again this many times, then the failure shown. */
 const RETRIES = 2;
-/** Played this far past where it started, a stream's earlier failures are forgotten. */
+/** Played this far past where it or a part started, a stream's earlier failures are forgotten. */
 const RECOVERED_AFTER_MS = 30_000;
 /** Subtitles that fail to come are asked for this many times more. */
 const SUBTITLE_RETRIES = 3;
@@ -2141,7 +2141,7 @@ function Playing(props: {
   /** Played to its end, or ended by the server. */
   onEnded: (position: number, why: "end" | "gone", stop?: StopNote) => void;
   onFailed: (position: number, why?: Failed) => void;
-  /** It has got far enough that earlier failures don't count; `played` there, not sought. */
+  /** It has got far enough that earlier failures don't count, said again in each part; `played` there, not sought. */
   onRecovered: (played: boolean) => void;
   /** Automatic stepped. */
   onChange: (change: Change) => void;
@@ -2400,11 +2400,15 @@ function Playing(props: {
       measurer.playing(performance.now());
       report("playing");
     };
-    let recovered = false;
+    // Where what it last recovered from began: the stream, then each part it comes to, which it may fail on anew.
+    let recovered = -1;
     const timeupdate = () => {
-      if (started) playedTo = Math.max(playedTo, position());
-      if (!recovered && started && position() - decision.start_ms >= RECOVERED_AFTER_MS) {
-        recovered = true;
+      if (!started) return;
+      const at = position();
+      playedTo = Math.max(playedTo, at);
+      const from = Math.max(decision.start_ms, joinedAt(decision.parts, at)?.start_ms ?? 0);
+      if (from !== recovered && at - from >= RECOVERED_AFTER_MS) {
+        recovered = from;
         on.current.onRecovered(!sought);
       }
     };

@@ -89,6 +89,21 @@ function cuesNear({ cues, activeCues }: TextTrack, now: number): TextTrackCue[] 
   return [...Array.from(activeCues ?? []).filter((cue) => !near.includes(cue)), ...near];
 }
 
+/** Where a cue's foot and top are, in px up from the picture's foot. */
+interface Place {
+  foot: number;
+  top: number;
+}
+
+/** The lowest place from `foot` up for a cue `height` px tall, clear of those `taken`. */
+function lowestGap(foot: number, height: number, taken: Place[]): Place {
+  for (const other of taken.sort((a, b) => a.foot - b.foot)) {
+    if (foot + height + APART_PX <= other.foot) break;
+    foot = Math.max(foot, other.top + APART_PX);
+  }
+  return { foot, top: foot + height };
+}
+
 /** Measures how tall cues are drawn over `video`, in px, in the subtitles' own style (player.css). */
 function cueRuler(video: HTMLVideoElement) {
   const element = document.createElement("div");
@@ -207,33 +222,35 @@ export function keepCuesClear(
   const ruler = lifted ? cueRuler(video) : null;
   let clear = 0;
   let height = 0;
-  // How far up each cue's top is, in px. One showing stays there as others end.
-  let tops = new WeakMap<object, number>();
+  // Where each cue is, in px up the picture. One showing stays there as others come and end.
+  let places = new WeakMap<object, Place>();
   // A film has some 1,500 cues: only those showing or about to are placed,
   // the rest as it gets to them.
   const placeNear = (event?: Event) => {
-    if (event && event.type !== "timeupdate" && event.type !== "cuechange") tops = new WeakMap();
+    if (event?.type === "seeking") places = new WeakMap();
     const now = video.currentTime;
     for (let i = 0; i < (tracks?.length ?? 0); i++) {
       const near = tracks![i] ? cuesNear(tracks![i]!, now).filter(browserPlaces) : [];
+      const settled = (cue: TextTrackCue) => cue.startTime <= now && places.has(cue);
       near.forEach((cue, n) => {
         if (!ruler || clear <= 0) return liftCue(cue, null);
-        let top = cue.startTime <= now ? tops.get(cue) : undefined;
-        if (top === undefined) {
-          // Above those before it that show with it, now or as it comes.
+        if (!settled(cue)) {
+          // Clear of those that show with it, now or as it comes: those before it, and any there already.
           const at = Math.max(now, cue.startTime);
-          const under = near.slice(0, n).filter((other) => other.endTime > at);
-          top = Math.max(clear, ...under.map((other) => (tops.get(other) ?? 0) + APART_PX)) + ruler.height(cue);
-          tops.set(cue, top);
+          const taken = near
+            .filter((other, i) => other !== cue && (i < n || settled(other)))
+            .filter((other) => other.startTime <= at && other.endTime > at)
+            .flatMap((other) => places.get(other) ?? []);
+          places.set(cue, lowestGap(clear, ruler.height(cue), taken));
         }
-        liftCue(cue, 1 - top / height);
+        liftCue(cue, 1 - places.get(cue)!.top / height);
       });
     }
   };
   const measured = () => {
     ({ by: clear, height } = measure());
     ruler?.check();
-    tops = new WeakMap();
+    places = new WeakMap();
     placeNear();
   };
   // As it plays, and at once on a seek: before the cues there show.
