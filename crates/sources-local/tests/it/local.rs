@@ -172,8 +172,7 @@ async fn reaches_its_backend_through_a_saved_connection() {
     let folder = Folder::new();
     folder.put("Movies/Heat.mkv", b"heat").await;
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(5)));
     let mut registry = Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
@@ -312,8 +311,7 @@ async fn this_computer_is_saved_once() {
     use integrations::{Connections, Registry, SecretKey};
 
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(5)));
     let mut registry = Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();

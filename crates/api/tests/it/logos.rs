@@ -25,6 +25,8 @@ use serde_json::json;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
 /// The header a request is made as an administrator with.
@@ -52,7 +54,7 @@ struct Server {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
     db: db::Db,
-    api: Api,
+    api: Served,
     catalog: Catalog,
     blobs: Blobs,
     fake: FakeTmdb,
@@ -200,7 +202,7 @@ async fn server() -> Server {
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let api = Api::new(context, db.clone(), accounts, catalog.clone(), connections.clone(), jobs, Arc::new(Signed))
         .with_blobs(blobs.clone());
-    Server { _dir: dir, _media: media, db, api, catalog, blobs, fake, connections }
+    Server { _dir: dir, _media: media, db, api: api.into(), catalog, blobs, fake, connections }
 }
 
 impl Server {

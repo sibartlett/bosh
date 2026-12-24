@@ -457,8 +457,7 @@ mod tests {
 
     async fn setup() -> Setup {
         let dir = tempfile::tempdir().expect("a folder");
-        let db = db::Db::open(&dir.path().join("bosh.db")).await.expect("opened");
-        db.migrate().await.expect("migrated");
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         let blobs = Blobs::new(dir.path().join("blobs"));
         Setup { catalog: Catalog::new(context::Context::system(), db), blobs, _dir: dir }
     }

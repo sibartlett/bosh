@@ -22,6 +22,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 /// The owner's main profile, an administrator's.
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
@@ -53,7 +55,7 @@ pub(crate) struct Server {
     pub(crate) catalog: catalog::Catalog,
     pub(crate) connections: integrations::Connections,
     blobs: metadata::Blobs,
-    api: Api,
+    api: Served,
     heat: Uuid,
 }
 
@@ -178,7 +180,7 @@ pub(crate) async fn server() -> Server {
     .with_blobs(blobs.clone())
     .with_hooks(hooks)
     .with_automation(automation);
-    Server { _dir: dir, _media: media, db, fake, catalog, connections, blobs, api, heat }
+    Server { _dir: dir, _media: media, db, fake, catalog, connections, blobs, api: api.into(), heat }
 }
 
 impl Server {

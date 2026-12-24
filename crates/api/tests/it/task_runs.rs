@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 const PASSWORD: &str = "correct horse battery";
 const KIND: &str = "test.work";
 
@@ -46,7 +48,7 @@ impl Handler for Work {
 struct Server {
     _dir: tempfile::TempDir,
     db: db::Db,
-    api: Api,
+    api: Served,
     accounts: Accounts,
     jobs: jobs::Jobs,
     clock: Arc<ManualClock>,
@@ -109,7 +111,7 @@ async fn server() -> Server {
     )
     .with_playback(playback)
     .with_machine(machine);
-    Server { _dir: dir, db, api, accounts, jobs, clock }
+    Server { _dir: dir, db, api: api.into(), accounts, jobs, clock }
 }
 
 impl Server {

@@ -19,6 +19,8 @@ use servarr::fake::{FakeMovie, FakeServarr};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 /// Where the server listens: this computer alone, so Radarr on it is
 /// given this computer's address (listening on every address, it would be
@@ -40,7 +42,7 @@ struct Server {
     _dir: tempfile::TempDir,
     fake: FakeServarr,
     hooks: automation::Hooks,
-    api: Api,
+    api: Served,
     jobs: jobs::Jobs,
 }
 
@@ -75,7 +77,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
     let api = Api::new(context, db, accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)))
         .with_hooks(hooks.clone())
         .with_listening(LISTENING.parse().unwrap());
-    Server { _dir: dir, fake, hooks, api, jobs }
+    Server { _dir: dir, fake, hooks, api: api.into(), jobs }
 }
 
 impl Server {

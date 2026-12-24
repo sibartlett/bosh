@@ -800,8 +800,7 @@ mod tests {
     #[tokio::test]
     async fn reads_in_one_transaction_agree_whatever_is_written_between() {
         let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         queue(&db, Uuid::from_u128(1), "k", "a", Class::New, false, 0).await.unwrap();
         let mut read = db.read().begin().await.unwrap();
         assert_eq!(waiting_counts(&mut *read, 0).await.unwrap()[0].count, 1);

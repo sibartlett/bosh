@@ -16,6 +16,8 @@ use http_body_util::BodyExt;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 struct Signed(Viewer);
 
 impl Auth for Signed {
@@ -26,12 +28,12 @@ impl Auth for Signed {
 
 const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 
-async fn api_with(auth: Arc<dyn Auth>) -> (tempfile::TempDir, Api) {
+async fn api_with(auth: Arc<dyn Auth>) -> (tempfile::TempDir, Served) {
     api_on(auth, jobs::CpuPool::for_this_computer()).await
 }
 
 /// The API with its processor work on `cpu`.
-async fn api_on(auth: Arc<dyn Auth>, cpu: jobs::CpuPool) -> (tempfile::TempDir, Api) {
+async fn api_on(auth: Arc<dyn Auth>, cpu: jobs::CpuPool) -> (tempfile::TempDir, Served) {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
@@ -39,7 +41,7 @@ async fn api_on(auth: Arc<dyn Auth>, cpu: jobs::CpuPool) -> (tempfile::TempDir, 
     let connections = connections(&context, &db, &dir);
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).cpu(cpu).build();
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
-    (dir, Api::new(context, db, accounts, catalog, connections, jobs, auth))
+    (dir, Api::new(context, db, accounts, catalog, connections, jobs, auth).into())
 }
 
 /// The server's connections, with this computer's integration.
@@ -55,16 +57,16 @@ fn connections(context: &Context, db: &db::Db, dir: &tempfile::TempDir) -> integ
     )
 }
 
-async fn api() -> (tempfile::TempDir, Api) {
+async fn api() -> (tempfile::TempDir, Served) {
     api_with(Arc::new(NoAccounts)).await
 }
 
-async fn call(api: &Api, method: Method, uri: &str) -> Response {
+async fn call(api: &Served, method: Method, uri: &str) -> Response {
     let request = Request::builder().method(method).uri(uri).body(Body::empty()).unwrap();
     api.router().oneshot(request).await.unwrap()
 }
 
-async fn get(api: &Api, uri: &str) -> Response {
+async fn get(api: &Served, uri: &str) -> Response {
     call(api, Method::GET, uri).await
 }
 
@@ -116,7 +118,7 @@ async fn the_server_says_what_it_is_with_every_answers_headers() {
     assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(body["api_versions"], serde_json::json!(["v1"]));
     assert!(body.get("commit").is_none(), "a build that didn't know its commit leaves it out");
-    let body = json(get(&api.with_commit(Some("0123abcde")), "/api/v1/server").await).await;
+    let body = json(get(&api.with(|api| api.with_commit(Some("0123abcde"))), "/api/v1/server").await).await;
     assert_eq!(body["commit"], "0123abcde", "as public as the version");
 }
 

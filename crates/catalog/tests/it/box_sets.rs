@@ -76,8 +76,7 @@ impl Fixture {
 /// holds the fourth (2015). TMDB lists a second (2005) nobody has.
 async fn fixture() -> (Fixture, [Uuid; 3]) {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(NOW));
     let catalog = Catalog::new(Context::new(clock, Arc::new(SeededRandom::new(7))), db.clone());
     let f = Fixture { _dir: dir, db, catalog };

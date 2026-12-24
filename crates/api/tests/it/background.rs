@@ -18,6 +18,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 struct Signed(Option<Viewer>);
 
 impl Auth for Signed {
@@ -32,7 +34,7 @@ const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from
 struct Server {
     _dir: tempfile::TempDir,
     media: tempfile::TempDir,
-    api: Api,
+    api: Served,
     jobs: jobs::Jobs,
     db: db::Db,
     context: Context,
@@ -87,7 +89,7 @@ async fn server(viewer: Option<Viewer>, previews: bool) -> Server {
     let media = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(media.path().join("Movies")).unwrap();
     std::fs::create_dir_all(media.path().join("Music")).unwrap();
-    Server { _dir: dir, media, api, jobs, db, context, catalog, connections }
+    Server { _dir: dir, media, api: api.into(), jobs, db, context, catalog, connections }
 }
 
 impl Server {

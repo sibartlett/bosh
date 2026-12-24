@@ -19,6 +19,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 /// The owner.
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 /// An administrator who isn't the owner.
@@ -51,7 +53,7 @@ impl Auth for Who {
 
 struct Server {
     _dir: tempfile::TempDir,
-    api: Api,
+    api: Served,
 }
 
 async fn server(configured: Option<proxies::SetBy>) -> Server {
@@ -118,7 +120,7 @@ async fn server_on(configured: Option<proxies::SetBy>, home: Option<places::Home
         api = api.with_places(places);
     }
     let api = api.with_proxies(proxies);
-    Server { _dir: dir, api }
+    Server { _dir: dir, api: api.into() }
 }
 
 impl Server {

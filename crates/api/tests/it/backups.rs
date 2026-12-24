@@ -25,6 +25,8 @@ use sqlx::Row;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
 const PASSPHRASE: &str = "the household's own words";
 const PASSWORD: &str = "a strong password for sam";
@@ -35,7 +37,7 @@ struct Node {
     accounts: accounts::Accounts,
     connections: integrations::Connections,
     backups: Backups,
-    api: Api,
+    api: Served,
     jobs: jobs::Jobs,
     restart: tokio::sync::watch::Receiver<bool>,
 }
@@ -70,8 +72,7 @@ async fn node_with(
     auth: Option<Arc<dyn Auth>>,
     folder: Option<std::path::PathBuf>,
 ) -> Node {
-    let db = db::Db::open(&data.join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = crate::database(data).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
@@ -96,7 +97,7 @@ async fn node_with(
     let (restart_tx, restart) = tokio::sync::watch::channel(false);
     let api = Api::new(context, db.clone(), accounts.clone(), catalog, connections.clone(), jobs.clone(), auth)
         .with_backups(backups.clone(), restart_tx);
-    Node { data: data.to_owned(), db, accounts, connections, backups, api, jobs, restart }
+    Node { data: data.to_owned(), db, accounts, connections, backups, api: api.into(), jobs, restart }
 }
 
 impl Node {

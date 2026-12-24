@@ -32,6 +32,7 @@ test-util = []
 
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
+db = { workspace = true, features = ["test-util"] }
 # Pictures to change, for the fuzz test of their headers.
 image.workspace = true
 metadata = { workspace = true, features = ["test-util"] }

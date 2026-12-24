@@ -110,8 +110,7 @@ pub(crate) fn episode(season: u32, number: u32) -> Uuid {
 
 async fn setup(fake: FakeServarr, integration: &str, library: Uuid) -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let context = Context::system();
     let mut registry = Registry::new();
     registry.register(Arc::new(radarr::Radarr)).unwrap();

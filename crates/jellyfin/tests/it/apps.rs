@@ -54,8 +54,7 @@ async fn server() -> Server {
 /// The server with the movie on the files given, each alike.
 async fn server_of(names: &[&str]) -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let mut registry = integrations::Registry::new();

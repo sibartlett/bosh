@@ -34,6 +34,7 @@ test-util = []
 [dev-dependencies]
 axum.workspace = true
 context = { workspace = true, features = ["test-util"] }
+db = { workspace = true, features = ["test-util"] }
 integrations = { workspace = true, features = ["test-util"] }
 metadata-tmdb = { workspace = true, features = ["test-util"] }
 serde_json.workspace = true

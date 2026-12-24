@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
 use crate::told::told_until;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -47,7 +48,7 @@ struct Server {
     connections: Connections,
     matcher: Arc<Matcher>,
     blobs: metadata::Blobs,
-    api: Api,
+    api: Served,
     library: Uuid,
     location: Uuid,
     /// Beast (2026), waiting once matching has run.
@@ -132,7 +133,18 @@ async fn server(viewer: Viewer) -> Server {
     let api =
         Api::new(context, db.clone(), accounts, catalog.clone(), connections.clone(), jobs, Arc::new(Signed(viewer)))
             .with_blobs(blobs.clone());
-    Server { _dir: dir, db, catalog, connections, matcher, blobs, api, library: added.library.id, location, beast }
+    Server {
+        _dir: dir,
+        db,
+        catalog,
+        connections,
+        matcher,
+        blobs,
+        api: api.into(),
+        library: added.library.id,
+        location,
+        beast,
+    }
 }
 
 impl Server {

@@ -54,8 +54,7 @@ async fn setup() -> Setup {
 /// service at `address`, not yet opened.
 async fn connection_to(address: &str) -> (tempfile::TempDir, Connections, Uuid) {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let mut registry = Registry::new();
     registry.register(Arc::new(Sonarr)).unwrap();
     let connections =

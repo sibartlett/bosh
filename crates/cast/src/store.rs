@@ -329,8 +329,7 @@ mod tests {
 
     async fn db() -> (tempfile::TempDir, Db) {
         let dir = tempfile::tempdir().unwrap();
-        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
         (dir, db)
     }
 

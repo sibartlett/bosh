@@ -22,6 +22,8 @@ use tower::ServiceExt;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
+use crate::Served;
+
 /// Whoever the test says is signed in, whether administration is
 /// confirmed, how many times its use extended it, and whether the
 /// database answers when it's asked.
@@ -68,7 +70,7 @@ const FILMS: [&str; 5] = ["Alien (1979)", "Brazil (1985)", "Fargo (1996)", "Heat
 struct Server {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
-    api: Api,
+    api: Served,
     db: db::Db,
     signed: Arc<Mutex<Viewer>>,
     confirmed: Arc<AtomicBool>,
@@ -194,7 +196,7 @@ async fn server() -> Server {
     Server {
         _dir: dir,
         _media: media,
-        api,
+        api: api.into(),
         db,
         signed,
         confirmed,

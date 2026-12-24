@@ -18,6 +18,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 
 struct Signed(Option<Viewer>);
@@ -37,7 +39,7 @@ struct Server {
     fake: FakeTmdb,
     db: db::Db,
     connections: integrations::Connections,
-    api: Api,
+    api: Served,
     jobs: jobs::Jobs,
 }
 
@@ -102,7 +104,7 @@ async fn server_with(viewer: Option<Viewer>, configured: Vec<integrations::Confi
     std::fs::write(&film, vec![7; 4096]).unwrap();
     let file = std::fs::File::options().write(true).open(&film).unwrap();
     file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)).unwrap();
-    Server { _dir: dir, media, fake, db, connections, api, jobs }
+    Server { _dir: dir, media, fake, db, connections, api: api.into(), jobs }
 }
 
 impl Server {

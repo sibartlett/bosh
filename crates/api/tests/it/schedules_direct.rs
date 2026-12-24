@@ -19,6 +19,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 const PASSWORD: &str = "correct horse";
 /// 2026-11-27T12:00:00Z.
 const NOW: u64 = 1_795_780_800;
@@ -37,7 +39,7 @@ const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from
 struct Server {
     _dir: tempfile::TempDir,
     fake: FakeSchedulesDirect,
-    api: Api,
+    api: Served,
     jobs: jobs::Jobs,
 }
 
@@ -76,7 +78,7 @@ async fn server_with(viewer: Option<Viewer>, with_live: bool) -> Server {
         Some(live) => api.with_live(live),
         None => api,
     };
-    Server { _dir: dir, fake, api, jobs }
+    Server { _dir: dir, fake, api: api.into(), jobs }
 }
 
 impl Server {

@@ -13,8 +13,7 @@ fn ip(s: &str) -> IpAddr {
 
 async fn away() -> (Away, Arc<ManualClock>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
-    let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
     let away = Away::open(db, context, Signer::from_seed(&[3; 32]).unwrap()).await.unwrap();

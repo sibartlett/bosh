@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
 use crate::told::told_until;
 
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
@@ -38,7 +39,7 @@ struct Server {
     _dir: tempfile::TempDir,
     db: db::Db,
     catalog: Catalog,
-    api: Api,
+    api: Served,
     movies: Uuid,
     /// The movie library's two folders.
     a: Uuid,
@@ -142,7 +143,7 @@ async fn server(viewer: Viewer) -> Server {
         _dir: dir,
         db,
         catalog,
-        api,
+        api: api.into(),
         movies: added.library.id,
         a,
         b,

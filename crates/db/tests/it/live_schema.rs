@@ -3,8 +3,6 @@
 
 #![allow(clippy::unwrap_used)]
 
-use db::Db;
-
 fn id(n: u8) -> Vec<u8> {
     let mut id = vec![0; 16];
     id[15] = n;
@@ -14,8 +12,7 @@ fn id(n: u8) -> Vec<u8> {
 #[tokio::test]
 async fn a_recording_follows_its_copy_when_its_work_goes() {
     let dir = tempfile::tempdir().unwrap();
-    let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let mut tx = db.write().await.unwrap();
     for (sql, ids) in [
         ("INSERT INTO accounts (id, name, created) VALUES (?1, 'a', 0)", &[1][..]),

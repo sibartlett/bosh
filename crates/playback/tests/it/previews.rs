@@ -42,8 +42,7 @@ struct Setup {
 /// and probed; previews made by the fake, the queue running.
 async fn setup(names: &[&str]) -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
     let mut registry = integrations::Registry::new();

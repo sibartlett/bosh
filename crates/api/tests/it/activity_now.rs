@@ -21,6 +21,8 @@ use tower::ServiceExt;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
+use crate::Served;
+
 const PASSWORD: &str = "correct horse battery";
 const KIND: &str = "test.previews";
 
@@ -47,7 +49,7 @@ struct Server {
     accounts: Accounts,
     catalog: catalog::Catalog,
     connections: integrations::Connections,
-    api: Api,
+    api: Served,
     jobs: jobs::Jobs,
     work: Uuid,
 }
@@ -120,7 +122,7 @@ async fn server() -> Server {
     let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(Arc::new(Previews)).build();
     let api = make_api(&context, &db, &accounts, &catalog, &connections, true);
-    Server { _dir: dir, _media: media, db, clock, context, accounts, catalog, connections, api, jobs, work }
+    Server { _dir: dir, _media: media, db, clock, context, accounts, catalog, connections, api: api.into(), jobs, work }
 }
 
 /// The API over the server's parts, with playback or without.
@@ -423,7 +425,7 @@ async fn a_kind_paused_in_tasks_stays_paused_across_a_restart() {
     assert_eq!(s.call(Method::POST, &pause, &jordan, None).await.0, StatusCode::NO_CONTENT);
 
     // The server starts again.
-    s.api = s.restart(false);
+    s.api = s.restart(false).into();
     let (status, queue) = s.call(Method::GET, &format!("/api/v1/jobs?kind={KIND}"), &sam, None).await;
     assert_eq!(status, StatusCode::OK, "{queue}");
     let kind = &queue["waiting"][0];
@@ -518,7 +520,7 @@ fn with_downloads(s: Server) -> (Server, playback::Downloads) {
     );
     let downloads = playback::Downloads::new(playback.clone(), s._dir.path().join("conversions"));
     let api = s.restart(false).with_playback(playback).with_downloads(downloads.clone());
-    let s = Server { api, ..s };
+    let s = Server { api: api.into(), ..s };
     (s, downloads)
 }
 

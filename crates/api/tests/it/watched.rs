@@ -19,6 +19,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 /// Whoever `x-test-viewer` names: `sam` or `alex`; no one without it.
 struct ByHeader;
 
@@ -41,7 +43,7 @@ struct Server {
     _media: tempfile::TempDir,
     clock: Arc<ManualClock>,
     catalog: catalog::Catalog,
-    api: Api,
+    api: Served,
     heat: Uuid,
     copy: Uuid,
 }
@@ -91,7 +93,7 @@ async fn server() -> Server {
         jobs,
         Arc::new(ByHeader),
     );
-    let s = Server { _dir: dir, _media: media, clock, catalog, api, heat, copy };
+    let s = Server { _dir: dir, _media: media, clock, catalog, api: api.into(), heat, copy };
     s.play(SAM, 120_000).await;
     s
 }

@@ -27,8 +27,7 @@ struct Setup {
 
 async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let fake = FakeServarr::radarr(KEY, Context::system().now_ms(), vec![heat()]).await;
     let mut registry = Registry::new();
     registry.register(Arc::new(Radarr)).unwrap();

@@ -16,13 +16,15 @@ use logs::{Level, Line, Log};
 use serde_json::{Map, Value, json};
 use tower::ServiceExt;
 
+use crate::Served;
+
 pub const PASSWORD: &str = "correct horse battery";
 const NAME: &str = "Samwise Gardenfield";
 const TMDB_KEY: &str = "0123456789abcdef0123456789abcdef";
 
 pub struct Server {
     dir: tempfile::TempDir,
-    pub api: Api,
+    pub api: Served,
     pub clock: Arc<ManualClock>,
     accounts: Accounts,
     levels: logs::Levels,
@@ -65,7 +67,7 @@ pub async fn server() -> Server {
         Arc::new(SessionAuth::new(accounts.clone())),
     )
     .with_logs(dir.path().to_path_buf(), levels.clone());
-    Server { dir, api, clock, accounts, levels, applied, _tmdb: tmdb }
+    Server { dir, api: api.into(), clock, accounts, levels, applied, _tmdb: tmdb }
 }
 
 impl Server {

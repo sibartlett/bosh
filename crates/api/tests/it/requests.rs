@@ -19,6 +19,7 @@ use servarr::fake::{FakeMovie, FakeServarr};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
 use crate::told::told_until;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -49,7 +50,7 @@ struct Server {
     _dir: tempfile::TempDir,
     db: db::Db,
     fake: FakeServarr,
-    api: Api,
+    api: Served,
     jobs: jobs::Jobs,
     signed: Arc<Mutex<Option<Viewer>>>,
 }
@@ -102,7 +103,7 @@ async fn server() -> Server {
         Api::new(context, db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(Signed(signed.clone())))
             .with_hooks(hooks)
             .with_automation(automation);
-    Server { _dir: dir, db, fake, api, jobs, signed }
+    Server { _dir: dir, db, fake, api: api.into(), jobs, signed }
 }
 
 /// The owner's account with its main profile and another; a member's with

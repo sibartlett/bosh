@@ -16,6 +16,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 const PASSWORD: &str = "correct horse battery";
 const NOW_MS: i64 = 1_795_000_000_000;
 const BAD_AFTER: &str = "That page's place can't be read: start from the first page.";
@@ -23,7 +25,7 @@ const BAD_AFTER: &str = "That page's place can't be read: start from the first p
 struct Server {
     _dir: tempfile::TempDir,
     db: db::Db,
-    api: Api,
+    api: Served,
     accounts: Accounts,
     machine: playback::Machine,
     clock: Arc<ManualClock>,
@@ -65,7 +67,7 @@ async fn server() -> Server {
     )
     .with_playback(playback)
     .with_machine(machine.clone());
-    Server { _dir: dir, db, api, accounts, machine, clock }
+    Server { _dir: dir, db, api: api.into(), accounts, machine, clock }
 }
 
 async fn send(s: &Server, method: Method, uri: &str, cookie: Option<&str>, body: Option<Value>) -> Response {

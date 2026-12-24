@@ -70,8 +70,7 @@ struct Setup {
 
 async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(5)));
     let limits = Arc::new(Recorder::default());
     let accounts = Accounts::new(context, db.clone()).with_limits(limits.clone());
@@ -330,8 +329,7 @@ async fn a_moved_pin_goes_only_where_a_profile_has_none() {
 #[tokio::test]
 async fn an_invitations_birthday_is_checked_against_the_servers_month() {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     // 2026-11-30T20:00:00Z: still November in UTC, December in Tokyo.
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_796_068_800)), Arc::new(SeededRandom::new(5)));
     context.set_zone(context::Zone::named("Asia/Tokyo").unwrap());

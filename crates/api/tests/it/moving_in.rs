@@ -22,6 +22,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 /// Whoever `x-test-viewer` names: `alex`, the owner, or `sam`, a member.
 struct ByHeader {
     alex: Viewer,
@@ -45,7 +47,7 @@ struct Server {
     _media: tempfile::TempDir,
     clock: Arc<ManualClock>,
     jobs: jobs::Jobs,
-    api: Api,
+    api: Served,
 }
 
 impl Drop for Server {
@@ -121,7 +123,7 @@ async fn server(fake: &FakePlex) -> Server {
     let api = Api::new(context, db, accounts, catalog, connections, jobs.clone(), Arc::new(ByHeader { alex }))
         .with_backups(backups, restart)
         .with_moving_in(moving_in);
-    Server { _dir: dir, _media: media, clock, jobs, api }
+    Server { _dir: dir, _media: media, clock, jobs, api: api.into() }
 }
 
 impl Server {

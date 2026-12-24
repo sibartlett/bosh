@@ -8,7 +8,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -173,8 +173,7 @@ fn day(offset: i64) -> String {
 
 async fn setup() -> (tempfile::TempDir, db::Db, Catalog, Arc<ManualClock>) {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(START));
     let catalog = Catalog::new(Context::new(clock.clone(), Arc::new(SeededRandom::new(7))), db.clone());
     library(&db, L1, 0).await;
@@ -402,10 +401,14 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
     let mut dice = Dice(0x2545_f491_4f6c_dd1d);
     let stop = || false;
     let mut compared = 0;
+    let mut kinds = HashSet::new();
     // Days gone by since the start, so dates ahead stay ahead.
     let mut gone = 0i64;
-    // More with BOSH_WATCH_STEPS, for a longer search.
-    let steps: usize = std::env::var("BOSH_WATCH_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(240);
+    // Measured with each trigger that removes kept states dropped in turn:
+    // this many steps notice as many of them as 400 do. More with
+    // BOSH_WATCH_STEPS, for a longer search.
+    let usual = 160;
+    let steps: usize = std::env::var("BOSH_WATCH_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(usual);
     for step in 0..steps {
         // Kept before the change, each profile for one of the accesses (a
         // reader with another works it out), so the change meets kept
@@ -419,9 +422,12 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
         let episode = dice.pick(&all);
         let what = match dice.roll(20) {
             0 | 1 => {
-                let mark = if dice.roll(3) == 0 { Mark::Unwatched } else { Mark::Watched };
+                let (mark, what) = match dice.roll(3) {
+                    0 => (Mark::Unwatched, "an episode marked unwatched"),
+                    _ => (Mark::Watched, "an episode marked watched"),
+                };
                 catalog.mark_watched(profile, episode, mark).await.unwrap();
-                "an episode marked"
+                what
             }
             2 => {
                 // A season, or a show, marked at once.
@@ -436,7 +442,7 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
                     .map(|e| (*e, if dice.roll(4) == 0 { Mark::Unwatched } else { Mark::Watched }))
                     .collect();
                 catalog.mark_many(profile, &marks).await.unwrap();
-                "a season or a show marked"
+                if whole { "a show marked" } else { "a season marked" }
             }
             3 => {
                 // A place kept, as a play does.
@@ -452,8 +458,15 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
                 "a place kept"
             }
             4 => {
-                run(&db, "DELETE FROM progress WHERE profile_id = ?1 AND work_id = ?2", &[id(profile), id(episode)])
-                    .await;
+                // That one, or else another there is.
+                run(
+                    &db,
+                    "DELETE FROM progress WHERE (profile_id, work_id) =
+                       (SELECT profile_id, work_id FROM progress
+                        ORDER BY profile_id = ?1 AND work_id = ?2 DESC, updated LIMIT 1)",
+                    &[id(profile), id(episode)],
+                )
+                .await;
                 "a place gone"
             }
             5 => {
@@ -509,13 +522,13 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
                 "an episode's copies gone"
             }
             9 | 18 => {
-                let date = match dice.roll(3) {
-                    0 => None,
-                    1 => Some(day(gone + i64::try_from(dice.roll(4)).unwrap() + 1)),
-                    _ => Some(day(gone - i64::try_from(dice.roll(10)).unwrap())),
+                let (date, what) = match dice.roll(3) {
+                    0 => (None, "an episode's date taken away"),
+                    1 => (Some(day(gone + i64::try_from(dice.roll(4)).unwrap() + 1)), "an episode dated ahead"),
+                    _ => (Some(day(gone - i64::try_from(dice.roll(10)).unwrap())), "an episode dated"),
                 };
                 run(&db, "UPDATE works SET date = ?1 WHERE id = ?2", &[maybe(date.as_deref()), id(episode)]).await;
-                "an episode dated"
+                what
             }
             10 | 11 => {
                 // A day goes by: episodes air with no write.
@@ -533,10 +546,11 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
                         &[id(on)],
                     )
                     .await;
+                    "a label put on"
                 } else {
                     run(&db, "DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'label'", &[id(on)]).await;
+                    "a label taken off"
                 }
-                "a label put on or taken off"
             }
             13 => {
                 let age = dice.pick(&[None, Some("6"), Some("16")]);
@@ -599,12 +613,14 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
                 "kept again"
             }
         };
+        kinds.insert(what);
         for access in &accesses {
             compared += check(&catalog, access, step, what).await;
         }
     }
     // Kept states were read and compared along the way, not only none.
     assert!(compared > 500, "{compared} kept states compared");
+    assert!(steps < usual || kinds.len() == 23, "every kind of change was tried: {kinds:?}");
 }
 
 #[tokio::test]

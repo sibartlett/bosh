@@ -355,7 +355,19 @@ impl Setup {
                 let report = Report { state: PlayState::Playing, behind_ms: None, small: None };
                 self.tuning.report(who.profile, *id, report).unwrap();
             }
-            self.later(Duration::from_secs(10)).await;
+            self.clock.advance(Duration::from_secs(10));
+            futures_util::future::join_all(sessions.iter().map(|(who, id)| self.wrote(who, *id))).await;
+            self.tuning.sweep();
+        }
+    }
+
+    /// Waits until the feed `session` watches has written since the clock
+    /// moved: twice, as the first may have begun before it did.
+    async fn wrote(&self, who: &Viewer, session: Uuid) {
+        let held = || self.tuning.state_of(who.profile, session).unwrap().bounds.bytes;
+        for _ in 0..2 {
+            let before = held();
+            until("the feed wrote", || held() > before).await;
         }
     }
 
@@ -741,16 +753,11 @@ async fn the_buffer_rewinds_and_goes_back_to_live() {
     let watching = s.watch(&sam, news, 1).await.unwrap();
     let mut live = s.tuning.stream(&watching.key, None).unwrap();
     // A minute of the feed, a second at a time. The feed comes in real
-    // time, not by the clock: each second waits for two writes (the first
-    // may have begun before the clock moved), so each has a keyframe however
-    // slow the machine.
-    let held = || s.tuning.state_of(sam.profile, watching.session).unwrap().bounds.bytes;
+    // time, not by the clock, so each second waits for it, to have a
+    // keyframe however slow the machine.
     for _ in 0..60 {
         s.clock.advance(Duration::from_secs(1));
-        for _ in 0..2 {
-            let before = held();
-            until("the feed wrote", || held() > before).await;
-        }
+        s.wrote(&sam, watching.session).await;
         while let Ok(Some(_)) = tokio::time::timeout(Duration::from_millis(1), live.next()).await {}
     }
     let state = s.tuning.state_of(sam.profile, watching.session).unwrap();

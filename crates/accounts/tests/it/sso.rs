@@ -120,8 +120,7 @@ pub(crate) fn identity(subject: &str, name: &str, groups: &[&str]) -> VerifiedId
 
 pub(crate) async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
     let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(9)));
     let fake = Arc::new(Fake::default());

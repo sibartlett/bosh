@@ -20,6 +20,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::Served;
+
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 const ADMIN: Viewer = Viewer { account: Uuid::from_u128(4), profile: Uuid::from_u128(5), admin: true };
 const MEMBER: Viewer = Viewer { account: Uuid::from_u128(6), profile: Uuid::from_u128(7), admin: false };
@@ -41,7 +43,7 @@ impl Auth for Who {
 
 struct Server {
     _dir: tempfile::TempDir,
-    api: Api,
+    api: Served,
     clock: Arc<ManualClock>,
     key: String,
 }
@@ -109,7 +111,7 @@ async fn server_with(configured: Option<away::Address>) -> Server {
         .with_proxies(proxies)
         .with_away(Some(away))
         .with_listening("0.0.0.0:2674".parse().unwrap());
-    Server { _dir: dir, api, key, clock }
+    Server { _dir: dir, api: api.into(), key, clock }
 }
 
 impl Server {
@@ -411,7 +413,7 @@ async fn a_tailnet_peer_at_home_may_move_or_fall_back_to_a_relay() {
     let stub = tailscale::stub::Stub::start().await;
     let ip = "100.101.7.20";
     stub.knows(ip, tailscale::stub::Device::person(42, "sam@example.com"));
-    server.api = server.api.with_tailscale(stub.api());
+    server.api = server.api.with(|api| api.with_tailscale(stub.api()));
     server.set("proxy", "bosh.example.com").await;
     for (id, endpoint, outcome) in [
         ("n42", "192.168.1.22:41641", "passed"),
@@ -436,7 +438,7 @@ async fn a_tailnet_peer_is_asked_about_once_and_only_from_an_endpoint_at_home() 
     let stub = tailscale::stub::Stub::start().await;
     let ip = "100.101.7.20";
     stub.knows(ip, tailscale::stub::Device::person(42, "sam@example.com"));
-    server.api = server.api.with_tailscale(stub.api());
+    server.api = server.api.with(|api| api.with_tailscale(stub.api()));
     server.set("proxy", "bosh.example.com").await;
     let at = |ip: &'static str| {
         let server = &server;

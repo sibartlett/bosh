@@ -182,8 +182,7 @@ async fn setup_with(own: Option<&str>) -> Setup {
         .with_state(fake.clone());
     tokio::spawn(async move { axum::serve(listener, app).await });
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let mut registry = Registry::new();
     let guide_api = url::Url::parse(&format!("{base}/api/guide.php")).unwrap();
     registry.register(Arc::new(Hdhomerun::with_guide_api(guide_api))).unwrap();

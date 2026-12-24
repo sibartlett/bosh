@@ -23,11 +23,17 @@ async fn exec(tx: &mut Transaction<'static, Sqlite>, sql: &'static str, ids: &[u
 
 async fn migrated() -> (tempfile::TempDir, Db) {
     let dir = tempfile::tempdir().unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
+    (dir, db)
+}
+
+#[tokio::test]
+async fn a_new_database_is_migrated_to_the_current_schema() {
+    let dir = tempfile::tempdir().unwrap();
     let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
     assert_eq!(db.schema().await.unwrap(), Schema::New);
     db.migrate().await.unwrap();
     assert_eq!(db.schema().await.unwrap(), Schema::Current);
-    (dir, db)
 }
 
 #[tokio::test]

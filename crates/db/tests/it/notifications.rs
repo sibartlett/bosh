@@ -6,8 +6,7 @@
 #[tokio::test]
 async fn only_administrator_main_profiles_get_the_move_and_only_the_account_holder_gets_security() {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let mut tx = db.write().await.unwrap();
     for query in [
         "INSERT INTO accounts(id,name,created) VALUES (x'01','sam',0),(x'02','alex',0)",
@@ -49,8 +48,7 @@ async fn only_administrator_main_profiles_get_the_move_and_only_the_account_hold
 #[tokio::test]
 async fn a_season_notifies_once_for_the_last_want_instead_of_the_list_entry() {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let mut tx = db.write().await.unwrap();
     for query in [
         "INSERT INTO accounts(id,name,created) VALUES (x'01','sam',0)",
@@ -100,8 +98,7 @@ async fn a_season_notifies_once_for_the_last_want_instead_of_the_list_entry() {
 #[tokio::test]
 async fn handing_the_server_over_appoints_no_new_administrator() {
     let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
     let mut tx = db.write().await.unwrap();
     for query in [
         "INSERT INTO accounts(id,name,created) VALUES (x'01','sam',0),(x'02','alex',0),(x'03','robin',0)",
