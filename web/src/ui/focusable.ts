@@ -23,5 +23,9 @@ export function shown(el: Element): boolean {
 export const topOfPage = () =>
   Math.max(0, ...[...document.querySelectorAll("[data-tv=bar]")].map((bar) => bar.getBoundingClientRect().bottom));
 
+/** How much larger an element is drawn than the page's own sizes say: a TV's zoom scales what's measured. */
+export const drawnScale = (el: HTMLElement) =>
+  el.offsetHeight ? el.getBoundingClientRect().height / el.offsetHeight : 1;
+
 /** With a TV's remote or a controller, whose OK opens a dropdown. A desktop's arrows are the dropdown's own. */
 export const remote = () => document.documentElement.matches(".tv, [data-pad-focus]");

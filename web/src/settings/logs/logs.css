@@ -243,11 +243,6 @@
 .lg-line.is-open .lg-row {
   background: var(--color-well);
 }
-.lg-row:focus-visible,
-html.tv .lg-row:focus {
-  outline: 3px solid var(--color-focus);
-  outline-offset: -1px;
-}
 .lg-row time {
   color: var(--color-muted);
   font-variant-numeric: tabular-nums;

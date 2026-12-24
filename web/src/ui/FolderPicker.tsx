@@ -13,7 +13,9 @@ import { Icon } from "./Icon";
 import { Problem } from "./Notice";
 import { Spinner } from "./Spinner";
 
-const row = "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-sm px-3 text-left hover:bg-well";
+// The ring is inside: the list scrolls, and would cut one drawn round the row.
+const row =
+  "ring-inside flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-sm px-3 text-left hover:bg-well";
 
 type Listing = Awaited<ReturnType<typeof listFolders>>;
 
@@ -226,7 +228,8 @@ function Browser(props: {
           start={start.data ?? undefined}
           onChoose={props.onChoose}
           onCancel={props.onCancel}
-          onMove={() => panel.current?.focus()}
+          // The picker stays where it is on the page.
+          onMove={() => panel.current?.focus({ preventScroll: true })}
         />
       )}
     </section>
@@ -244,9 +247,14 @@ function Folders(props: {
   const [path, setPath] = useState<string | undefined>(props.start);
   // Where it was before: a folder that can't be read is left the way it came.
   const [before, setBefore] = useState<(string | undefined)[]>([]);
+  // The next folder's list, and what's said under it, keep the last one's height until
+  // it's read: a page that got shorter meanwhile would scroll up under the person.
+  const list = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number>();
   // The row pressed goes with the list it was in: focus stays in the
   // picker, so Esc still closes it and the arrows start from there.
   const open = (next: string | undefined) => {
+    setHeight(list.current?.offsetHeight);
     setBefore((was) => [...was, path]);
     setPath(next);
     props.onMove();
@@ -301,26 +309,28 @@ function Folders(props: {
           )}
         </>
       )}
-      <ul key={path ?? ""} className="max-h-72 overflow-y-auto">
-        {here !== null && (
-          <li>
-            <button type="button" className={row} onClick={() => open(folders.data?.parent ?? undefined)}>
-              <Icon name="up" className="size-5 text-muted" />
-              {t("folders.up")}
-            </button>
-          </li>
-        )}
-        {folders.data?.items.map((folder) => (
-          <li key={folder.path}>
-            <button type="button" className={row} onClick={() => open(folder.path)}>
-              <Icon name="libraries" className="size-5 text-muted" />
-              {folder.name}
-            </button>
-          </li>
-        ))}
-      </ul>
-      {folders.data && folders.data.items.length === 0 && <p className="text-sm text-muted">{t("folders.none")}</p>}
-      {folders.data?.more && <p className="text-sm text-muted">{t("folders.more")}</p>}
+      <div ref={list} className="flex flex-col gap-2" style={folders.isPending ? { minHeight: height } : undefined}>
+        <ul key={path ?? ""} className="max-h-72 overflow-y-auto">
+          {here !== null && (
+            <li>
+              <button type="button" className={row} onClick={() => open(folders.data?.parent ?? undefined)}>
+                <Icon name="up" className="size-5 text-muted" />
+                {t("folders.up")}
+              </button>
+            </li>
+          )}
+          {folders.data?.items.map((folder) => (
+            <li key={folder.path}>
+              <button type="button" className={row} onClick={() => open(folder.path)}>
+                <Icon name="libraries" className="size-5 text-muted" />
+                {folder.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {folders.data && folders.data.items.length === 0 && <p className="text-sm text-muted">{t("folders.none")}</p>}
+        {folders.data?.more && <p className="text-sm text-muted">{t("folders.more")}</p>}
+      </div>
     </>
   );
 }

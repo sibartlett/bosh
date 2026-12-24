@@ -955,7 +955,7 @@ function Line(props: {
     >
       <button
         type="button"
-        className="lg-row"
+        className="lg-row ring-inside"
         aria-expanded={open}
         aria-controls={`${id}-more`}
         onClick={props.onToggle}

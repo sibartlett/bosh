@@ -1297,9 +1297,11 @@ export function PlayerPage(props: {
     if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
     if (!keepable) props.onClose();
   }, [mini, keepable]);
-  // Over the window again, the focus goes to Play, unless a card holds it.
+  // Over the window again, the focus goes to Play, unless a card holds it. How it plays, still open, has it back.
   useEffect(() => {
-    if (!mini && !card && decision) playButton.current?.focus({ preventScroll: true });
+    if (mini || card || !decision) return;
+    const open = details ? document.querySelector<HTMLElement>("#p-details button") : null;
+    (open ?? playButton.current)?.focus({ preventScroll: true });
   }, [mini, card === null, decision === null]);
 
   const copy = info.data?.copies.find((c) => c.id === decision?.copy);

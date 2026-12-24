@@ -5,7 +5,8 @@
 import { topOfPage } from "../ui/focusable";
 import { across, type Handler } from "./direction";
 
-const overlays = "dialog, [role=dialog], .p-queue";
+// A panel over the page (the player's details, its queue) too: what's read in it is its own.
+const overlays = "dialog, [role=dialog], [data-tv=panel]";
 
 /** One press's share of a box `height` tall. */
 const step = (height: number) => Math.min(height * 0.4, 120);
@@ -76,7 +77,6 @@ export function outOfSight(el: Element, down: boolean) {
 }
 
 /** Back toward the control reading began from, scrolled out of sight since. */
-export const reading: Handler = ({ from, key }) => {
-  if (from !== readFrom || across(key)) return;
-  return outOfSight(from, key === "ArrowDown") && scrollStep(from, key) ? "handled" : undefined;
-};
+export const readBack = (from: Element, key: string) =>
+  from === readFrom && !across(key) && outOfSight(from, key === "ArrowDown") && scrollStep(from, key);
+export const reading: Handler = ({ from, key }) => (readBack(from, key) ? "handled" : undefined);

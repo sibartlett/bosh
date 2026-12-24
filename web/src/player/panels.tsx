@@ -504,6 +504,15 @@ export function Details(props: {
 }) {
   const { decision, copy } = props;
   const { t } = useTranslation(["player", "common"]);
+  // Focus goes in as it opens (Player gives it back as it closes): a remote
+  // reads down from here. Drawn afresh as a stream is asked for again, it takes
+  // no focus from a control in use.
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const at = document.activeElement;
+    if (!at || at.matches("body, section.player, [aria-controls=p-details]"))
+      close.current?.focus({ preventScroll: true });
+  }, []);
   const method = playsAs(decision);
   const picture = copy
     ? [
@@ -542,7 +551,7 @@ export function Details(props: {
     <aside id="p-details" className="p-details" data-tv="panel" aria-labelledby="p-details-title">
       <div className="p-view-head">
         <h3 id="p-details-title">{t("panels.howItPlays")}</h3>
-        <button type="button" className="p-button" aria-label={t("details.close")} onClick={props.onClose}>
+        <button ref={close} type="button" className="p-button" aria-label={t("details.close")} onClick={props.onClose}>
           <PIcon name="close" />
         </button>
       </div>

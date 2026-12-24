@@ -24,6 +24,7 @@ import {
   useUpNext,
   type Markers,
 } from "./markers";
+import { Details } from "./panels";
 import { SeekBar } from "./SeekBar";
 import type { Entry, NextUp } from "../queue/data";
 
@@ -310,6 +311,8 @@ test("the player says why a work plays as it does, or doesn't", async () => {
     within(details).getByText("Direct Stream: the file's video and audio, repackaged for streaming."),
   ).toBeTruthy();
   expect(within(details).getByText("This browser doesn't open the file's format.")).toBeTruthy();
+  // A remote reads down from here.
+  expect(document.activeElement).toBe(within(details).getByRole("button", { name: "Close details" }));
   await user.click(screen.getByRole("button", { name: "Close details" }));
   expect(screen.queryByRole("complementary", { name: "How it plays" })).toBeNull();
   cleanup();
@@ -377,6 +380,35 @@ test("a stream that fails is asked for again of any copy, though the page named 
   const [asked, again] = plays(sent);
   expect(asked).toMatchObject({ copy: "c1", subtitles: 3 });
   expect(again).toMatchObject({ copy: null, replaces: "s1" });
+});
+
+test("How it plays keeps focus as a stream that fails is asked for again under it", async () => {
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  let n = 0;
+  signedIn({
+    "POST /api/v1/play": async () => {
+      n += 1;
+      if (n > 1) await held;
+      return { status: 200, body: { ...direct, session: `s${n}` } };
+    },
+  } as never);
+  const user = userEvent.setup();
+  start("/play/w1");
+  const first = (await screen.findByLabelText("Video")) as HTMLVideoElement;
+  await vi.waitFor(() => expect(first.src).not.toBe(""));
+  await user.click(settings());
+  await user.click(
+    within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: /How it plays/ }),
+  );
+  first.dispatchEvent(new Event("error"));
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Close details" })).toBeNull());
+  answer();
+  // The card that says it's starting goes once it plays.
+  await vi.waitFor(() => {
+    screen.getByLabelText("Video").dispatchEvent(new Event("playing"));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close details" }));
+  });
 });
 
 /** Fails `element` with a browser's error. */
@@ -1137,6 +1169,21 @@ test("the quality menu lists what the copy offers, and a pick takes over once it
   await vi.waitFor(() =>
     expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }),
   );
+});
+
+test("How it plays, drawn afresh for a new stream, leaves focus on a control in use", () => {
+  const props = { copy: undefined, audio: null, subtitles: null, lastStep: null, loadedAhead: null, frames: null };
+  const player = (drawn: number) => (
+    <section className="player">
+      <button type="button">Pause</button>
+      <Details key={drawn} decision={decision as never} waiting={false} onClose={() => {}} {...props} />
+    </section>
+  );
+  const { rerender } = render(player(1));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close details" }));
+  screen.getByText("Pause").focus();
+  rerender(player(2));
+  expect(document.activeElement).toBe(screen.getByText("Pause"));
 });
 
 test("the badge says how it plays, opens How it plays, and follows a new stream", async () => {

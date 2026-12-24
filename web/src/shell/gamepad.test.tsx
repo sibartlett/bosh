@@ -206,6 +206,82 @@ test("on TV, a menu comes into sight whole and focus moves within it, the page s
   }
 });
 
+test("on TV, an open menu clears a bar that comes down, and a page too short for it is longer until it closes", () => {
+  setTvMode(true);
+  const watched: Element[] = [];
+  let resized = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(then: () => void) {
+        resized = then;
+      }
+      observe = (el: Element) => void watched.push(el);
+      disconnect = () => {};
+    },
+  );
+  let bar = 60;
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+    if (this.matches("[data-tv=bar]")) return new DOMRect(0, 0, 900, bar);
+    if (this.matches("[data-menu]")) return new DOMRect(0, 50, 300, 750);
+    return new DOMRect(0, 0, 900, 750);
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(750);
+  const page = (open: boolean) => (
+    <div className="shell">
+      <div data-tv="bar" data-testid="bar" />
+      <Menu label="More" open={open} onClose={() => {}} trigger={{ current: null }}>
+        <button type="button">Mark as watched</button>
+      </Menu>
+    </div>
+  );
+  try {
+    const { container, rerender } = render(page(true));
+    const shell = container.querySelector<HTMLElement>(".shell")!;
+    const menu = screen.getByRole("dialog", { name: "More" });
+    // To the menu's end. What's kept clear under it is the stylesheet's.
+    expect(shell.style.minHeight).toBe("800px");
+    expect(menu.style.getPropertyValue("--bars")).toBe("60px");
+    expect(watched).toEqual([menu, screen.getByTestId("bar")]);
+    resized();
+    bar = 120;
+    resized();
+    expect(menu.style.getPropertyValue("--bars")).toBe("120px");
+    rerender(page(false));
+    expect(shell.style.minHeight).toBe("");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a menu opened with the pointer and moved in with the arrows gives the page its own length back", () => {
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+    if (this.matches("[data-menu]")) return new DOMRect(0, 50, 300, 750);
+    if (this.matches(".shell")) return new DOMRect(0, 0, 900, 600);
+    return new DOMRect(0, this.textContent === "One" ? 100 : 200, 100, 40);
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(750);
+  startTv();
+  const page = (open: boolean) => (
+    <div className="shell">
+      <main data-browse="">
+        <Menu label="More" open={open} onClose={() => {}} trigger={{ current: null }}>
+          <button type="button">One</button>
+          <button type="button">Two</button>
+        </Menu>
+      </main>
+    </div>
+  );
+  const { container, rerender } = render(page(true));
+  const shell = container.querySelector<HTMLElement>(".shell")!;
+  expect(document.activeElement?.textContent).toBe("One");
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  expect(document.activeElement?.textContent).toBe("Two");
+  expect(shell.style.minHeight).not.toBe("");
+  rerender(page(false));
+  expect(shell.style.minHeight).toBe("");
+});
+
 test("off TV, a menu's choice takes focus as before", () => {
   const focus = vi.spyOn(HTMLElement.prototype, "focus");
   render(
