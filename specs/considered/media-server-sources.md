@@ -577,11 +577,13 @@ What others report since:
 - **Nothing exempts a server reading another**: Bosh is one more client.
 
 So: the household's own Plex, with Bosh on the same subnet, needs no
-pass. Setup refuses one away from the local network, as Plex may refuse to
-play from there without a pass. A friend's Plex across the internet works
-only if the friend has Plex Pass, or the account Bosh signs in with has
-Plex Pass or a Remote Watch Pass. Whether the refusal covers conversions too (very likely) is
-part of **PLX-3**. Bosh never works around it: not by hiding where its
+pass. Setup refuses one away from the local network, as Plex may refuse
+to play from there without a pass. One on the local network that Plex
+still counts as remote, as above, may be refused at play all the same. A
+friend's Plex across the internet works only if the friend has Plex
+Pass, or the account Bosh signs in with has Plex Pass or a Remote Watch
+Pass. Whether the refusal covers conversions too (very likely) is part
+of **PLX-3**. Bosh never works around it: not by hiding where its
 requests come from, and not by asking the owner to list Bosh's network
 as local. Plex's terms forbid circumventing its security mechanisms, and
 it would cost the account. A friend's server reached over a network both
