@@ -1,7 +1,8 @@
 //! Feeds as providers serve them, followed through their reloads: numbered
 //! or not, renamed, repeated, replaced, or with their sound behind. The
 //! provider here gives the next of the lists it was told at each request,
-//! so a slow run reads the same ones.
+//! so a slow run reads the same ones, and what's waited between them goes by
+//! at once.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -11,15 +12,14 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use context::{Clock, Context, ManualClock, Random, SeededRandom, SystemRandom};
+use context::{Clock, ManualClock, Random, SeededRandom};
 use futures_util::StreamExt;
-use integrations::Limits;
 use url::Url;
 
 use super::audio::{FAILURES, PAUSE, PTS_MASK, ROUND_BYTES, Rendition, SEGMENT_BYTES, SHORT_SEGMENTS, read_pts};
 use super::numbering::Numbering;
-use super::tests::{client, client_with};
-use super::{Fetch, Place, Segment, follow, read_segment};
+use super::tests::by_a_still_clock;
+use super::{Fetch, Place, Segment, follow_with, read_segment};
 use crate::ts::{self, fake};
 
 /// The lists each playlist gives, one a request, the last again and again;
@@ -88,7 +88,7 @@ async fn read(
     place: &Place,
 ) -> Vec<Vec<u8>> {
     let url = serve(Arc::new(Provider { lists: Mutex::new(lists), segment, asked: Mutex::default() })).await;
-    follow(client(), url, first, place).map(|chunk| chunk.unwrap().to_vec()).collect().await
+    follow_with(by_a_still_clock().1, url, first, place).map(|chunk| chunk.unwrap().to_vec()).collect().await
 }
 
 /// The provider's address, once it's served.
@@ -236,6 +236,23 @@ async fn a_feed_unnumbered_plays_on_past_a_discontinuity() {
         list(None, shown.map(|s| format!("{s}.ts"))).replace("#EXTINF:1,\nb0", "#EXT-X-DISCONTINUITY\n#EXTINF:1,\nb0")
     });
     assert_eq!(played(lists.into()).await, ["a7", "a8", "a9", "b0", "b1", "b2"]);
+}
+
+#[tokio::test]
+async fn a_playlist_is_read_again_each_half_of_its_target_from_one_second_to_five() {
+    for (target, each) in [(1, 1), (4, 2), (60, 5)] {
+        let with_target = |text: String| text.replace("DURATION:1", &format!("DURATION:{target}"));
+        let mut lists = windows(Some(0), &vec![0..3; 4], |_, n| format!("{n}.ts")).into_iter().map(with_target);
+        let first = lists.next().unwrap();
+        let mut lists: VecDeque<String> = lists.collect();
+        lists.back_mut().unwrap().push_str("#EXT-X-ENDLIST\n");
+        let lists = Mutex::new(HashMap::from([("live.m3u8".to_owned(), lists)]));
+        let url = serve(Arc::new(Provider { lists, segment: named, asked: Mutex::default() })).await;
+        let (clock, fetch) = by_a_still_clock();
+        let started = clock.elapsed();
+        let chunks = follow_with(fetch, url, first, &Place::default()).count().await;
+        assert_eq!(clock.elapsed() - started, Duration::from_secs(3 * each), "{target} s, {chunks} chunks");
+    }
 }
 
 #[tokio::test]
@@ -444,14 +461,10 @@ impl Apart {
     async fn new(sound: String, segment: fn(&str) -> Vec<u8>) -> Self {
         let provider = Arc::new(Provider { lists: Mutex::default(), segment, asked: Mutex::default() });
         let url = serve(provider.clone()).await;
-        let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
-        let context = Context::new(clock.clone(), Arc::new(SystemRandom));
-        // The clock stands still: no request may wait for its turn.
-        let limits = Limits { per_window: 10_000, ..Limits::default() };
-        let http = client_with(context, limits);
+        let (clock, fetch) = by_a_still_clock();
         let rendition = Rendition::new(url.join("sound.m3u8").unwrap());
         let numbering = Numbering::default();
-        let mut feed = Self { provider, clock, fetch: Fetch { http }, url, numbering, sound: Some(rendition) };
+        let mut feed = Self { provider, clock, fetch, url, numbering, sound: Some(rendition) };
         feed.reload(sound).await;
         feed
     }
@@ -509,7 +522,7 @@ impl Apart {
     async fn read_after(&mut self, segment: &Segment, behind: u64, lacked: f64) -> Vec<u64> {
         let place = (behind, lacked);
         let video = read_segment(&self.fetch, &self.url, segment, place, &mut self.numbering, &mut self.sound);
-        // Should its sound never come, the clock doesn't end the wait for it.
+        // Should a wait not be the follower's own, the clock doesn't end it.
         let video = tokio::time::timeout(Duration::from_secs(30), video).await.expect("it waits on");
         seconds(&video.unwrap().unwrap())
     }
@@ -1285,7 +1298,7 @@ async fn sound_listed_before_it_can_be_read_isnt_lost() {
 async fn a_provider_that_says_to_slow_down_holds_the_first_picture_no_longer_than_its_sound_may() {
     let sound = |tenth: &str| sound_of(900, 0..20, 1).replace("\na10\n", tenth);
     let mut feed = Apart::new(sound("\nbusy\n"), second).await;
-    let (clock, provider, fetch) = (feed.clock.clone(), feed.provider.clone(), Fetch { http: feed.fetch.http.clone() });
+    let (clock, provider) = (feed.clock.clone(), feed.provider.clone());
     let (url, started) = (feed.url.join("v11").unwrap(), clock.elapsed());
     {
         let first = feed.picture(10, 1, 9);
@@ -1301,7 +1314,7 @@ async fn a_provider_that_says_to_slow_down_holds_the_first_picture_no_longer_tha
     assert!(clock.elapsed() - started < Duration::from_secs(SLOW_DOWN / 2), "it waited for the sound's turn");
     // What's asked for later waits as long as the provider said.
     provider.take_asked();
-    let later = tokio::time::timeout(Duration::from_millis(50), fetch.segment(&url, PAUSE, SEGMENT_BYTES)).await;
+    let later = tokio::time::timeout(Duration::from_millis(50), feed.fetch.segment(&url, PAUSE, SEGMENT_BYTES)).await;
     assert!(later.is_err() && provider.take_asked().is_empty());
     clock.advance(Duration::from_secs(SLOW_DOWN));
     feed.reload(sound("\na10\n")).await;
