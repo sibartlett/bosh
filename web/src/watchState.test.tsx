@@ -1,8 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
-import { cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { events, me, serve, start, type Handler } from "./testing";
+import { events, me, serve, settled, start, type Route } from "./testing";
 import { refreshWatchState } from "./watchState";
 
 // The player isn't tested here.
@@ -41,7 +41,7 @@ function work(id: string, title: string, year: number | null, more: Record<strin
 
 const work_ = (id: string) => work(id, "Tenet", 2020, { library: movies, duration_ms: 9_000_000 });
 
-function signedIn(routes: Record<string, Handler>, who: unknown = me) {
+function signedIn(routes: Record<string, Route>, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -218,6 +218,101 @@ test("the last work taken off leaves its Undo, which focus goes to", async () =>
   await user.click(within(row).getByRole("button", { name: "Remove Ronin from Continue Watching" }));
   const undo = await screen.findByRole("button", { name: "Undo" });
   expect(document.activeElement).toBe(undo);
+});
+
+test("works taken off one after another stay off while the server is slow, and focus stays in the row", async () => {
+  const resume = { position_ms: 120_000, duration_ms: 600_000 };
+  const works = [
+    work("w1", "Heat", 1995, { resume }),
+    work("w2", "Ronin", 1998, { resume }),
+    work("w3", "Tenet", 2020, { resume }),
+  ];
+  const hidden = new Set<string>();
+  // Each hide waits for the test to answer it, and is saved only then.
+  const answers = new Map<string, () => void>();
+  const hide = (id: string) => () =>
+    new Promise<{ status: number; body: unknown }>((answer) => {
+      answers.set(id, () => {
+        hidden.add(id);
+        answer({ status: 200, body: { hidden: true, was_hidden: false } });
+      });
+    });
+  const sent = signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: {
+        rows: [
+          { kind: "continue_watching", title: "Continue Watching", items: works.filter((w) => !hidden.has(w.id)) },
+        ],
+      },
+    }),
+    "PUT /api/v1/works/w1/hidden": hide("w1"),
+    "PUT /api/v1/works/w2/hidden": hide("w2"),
+    "PUT /api/v1/works/w3/hidden": hide("w3"),
+  });
+  const home = () => sent.filter((s) => s.route === "GET /api/v1/home").length;
+  const user = userEvent.setup();
+  const { client } = start();
+  const row = await screen.findByRole("region", { name: "Continue Watching" });
+  const remove = (title: string) =>
+    user.click(within(row).getByRole("button", { name: `Remove ${title} from Continue Watching` }));
+  const left = () => within(row).queryAllByRole("button", { name: /^Resume / });
+
+  await remove("Heat");
+  await remove("Ronin");
+  expect(document.activeElement).toBe(within(row).getByRole("button", { name: /^Resume Tenet, / }));
+  // Heat's is saved: Home is read again, and still lists Ronin.
+  const before = home();
+  answers.get("w1")!();
+  await vi.waitFor(() => expect(home()).toBe(before + 1));
+  await settled(client);
+  expect(left()).toHaveLength(1);
+
+  await remove("Tenet");
+  expect(document.activeElement).toBe(within(row).getByRole("button", { name: "Undo" }));
+  answers.get("w2")!();
+  answers.get("w3")!();
+  await vi.waitFor(() => expect(home()).toBeGreaterThan(before + 1));
+  await settled(client);
+  expect(left()).toHaveLength(0);
+  expect(document.activeElement).toBe(within(row).getByRole("button", { name: "Undo" }));
+});
+
+test("Undo puts the last work back, with focus on it, though other refreshes overtake its own", async () => {
+  const ronin = work("w2", "Ronin", 1998, { resume: { position_ms: 120_000, duration_ms: 600_000 } });
+  const stream = events();
+  let hidden = false;
+  // From Undo on, each reading of Home waits for the test.
+  let hold = false;
+  const waiting: (() => void)[] = [];
+  signedIn({
+    "GET /api/v1/home": async () => {
+      const items = hidden ? [] : [ronin];
+      if (hold) await new Promise<void>((answer) => waiting.push(answer));
+      return { status: 200, body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items }] } };
+    },
+    "PUT /api/v1/works/w2/hidden": (body) => {
+      const was = hidden;
+      hidden = (body as { hidden: boolean }).hidden;
+      return { status: 200, body: { hidden, was_hidden: was } };
+    },
+  });
+  const user = userEvent.setup();
+  const { client } = start();
+  await user.click(await screen.findByRole("button", { name: "Remove Ronin from Continue Watching" }));
+  await settled(client);
+  hold = true;
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await vi.waitFor(() => expect(waiting).toHaveLength(1));
+  for (const count of [2, 3]) {
+    stream.send("work_changed", { work: "w2", fields: ["hidden"], profile_seq: count });
+    await vi.waitFor(() => expect(waiting).toHaveLength(count));
+  }
+  // Undo's own is long overtaken, and Home isn't in: nothing has moved.
+  await act(() => new Promise((heard) => setTimeout(heard, 0)));
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Undo" }));
+  for (const answer of waiting) answer();
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Ronin, / })));
 });
 
 test("a mark made elsewhere updates the badge and the place without a reload", async () => {

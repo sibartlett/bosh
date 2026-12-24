@@ -946,6 +946,9 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   ([DESIGN.md](../DESIGN.md#shelf-and-grid)).
 - Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list where it has one; Continue Watching
   items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
+  One taken off goes at once and stays off while that saves, even if Home is
+  read again meanwhile. Focus goes to the next card, or to Undo after the
+  last. Undo keeps focus until the card is back, then the card gets it.
 - **Status** in one place above the rows. A move from Plex leads with
   its step and the first scan it waits on as its progress
   ([moving-in.md](moving-in.md#progress-and-the-report)). Otherwise

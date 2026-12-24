@@ -6,8 +6,8 @@
 // then My List's newest, then the rows administrators place. While a library is scanned,
 // what it finds arrives as it goes; its end brings the rest
 // (shell/events.tsx).
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, type HomeRow, isAdmin, type Me, type WorkInfo } from "./api";
@@ -63,6 +63,9 @@ export function HomePage({ me }: { me: Me }) {
   });
   // Continue Watching's Undo line, kept here: Home isn't empty while it shows.
   const [removed, setRemoved] = useState<Removed | null>(null);
+  // The works taken off that Home may still list: it's read again as each is
+  // saved, and an answer can be from before the next one was.
+  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   // A library being added on an empty Home: its form stays as a first scan starts.
   const [adding, setAdding] = useState(false);
   const arrived = useArrivals(
@@ -102,7 +105,7 @@ export function HomePage({ me }: { me: Me }) {
       </div>
     );
   }
-  const rows = home.data.rows.filter(
+  const rows = without(home.data.rows, off).filter(
     (row) =>
       known.has(row.kind) &&
       (row.items.length > 0 || (row.not_here?.length ?? 0) > 0 || (row.episodes?.length ?? 0) > 0),
@@ -165,6 +168,8 @@ export function HomePage({ me }: { me: Me }) {
         arrived={arrived}
         removed={removed}
         setRemoved={setRemoved}
+        off={off}
+        setOff={setOff}
       />
       {features.length > 0 && <HomeCarousel compact={!!continuing} items={features} libraries={libraries.data.items} />}
       {home.data.moving_in ? (
@@ -238,6 +243,23 @@ type Removed = { work: string; title: string } | { undone: true } | { problem: s
 const noting = (removed: Removed | null) => removed !== null && !("undone" in removed);
 
 /**
+ * What shows `work`'s place read again, Home among it. A refresh that two
+ * more overtake is said to be done before the last is in (the event stream
+ * has one of its own for each change), so this waits until none is left.
+ */
+async function reread(client: QueryClient, work: string) {
+  await refreshWatchState(client, work);
+  while (client.isFetching({ queryKey: homeQuery.queryKey, exact: true }) > 0)
+    await client.fetchQuery({ ...homeQuery, staleTime: 0 }).catch(() => undefined);
+}
+
+/** `rows` with the works in `off` taken off Continue Watching. */
+const without = (rows: HomeRow[], off: ReadonlySet<string>) =>
+  rows.map((row) =>
+    row.kind === "continue_watching" ? { ...row, items: row.items.filter((work) => !off.has(work.id)) } : row,
+  );
+
+/**
  * Continue Watching (DESIGN.md#shelf-and-grid): each work with a × that
  * takes it off without marking it watched, until it's played again, and
  * Undo under the heading. Focus goes on to the next work, or to Undo.
@@ -248,12 +270,16 @@ function ContinueRow({
   arrived,
   removed,
   setRemoved,
+  off,
+  setOff,
 }: {
   title: string;
   items: WorkInfo[];
   arrived: (id: string) => boolean;
   removed: Removed | null;
   setRemoved: (removed: Removed | null) => void;
+  off: ReadonlySet<string>;
+  setOff: Dispatch<SetStateAction<ReadonlySet<string>>>;
 }) {
   const client = useQueryClient();
   const { t } = useTranslation("home");
@@ -270,7 +296,12 @@ function ContinueRow({
     pending.current.set(work, request);
     return request;
   };
-  const failed = (error: unknown) => {
+  // Home says whether `work` is on it again, unless it was asked for once more since `request`.
+  const settle = (work: string, request: Promise<unknown>) => {
+    if (pending.current.get(work) === request) setOff((was) => new Set([...was].filter((id) => id !== work)));
+  };
+  const failed = (error: unknown, work: string, request: Promise<unknown>) => {
+    settle(work, request);
     // Home as the server has it, whatever else was taken off meanwhile.
     void client.invalidateQueries({ queryKey: homeQuery.queryKey });
     setRemoved({ problem: error instanceof Error ? error.message : String(error) });
@@ -278,29 +309,32 @@ function ContinueRow({
   };
   const takeOff = (work: WorkInfo, next: string) => {
     // Off at once; the server's Home follows.
+    const gone = new Set(off).add(work.id);
     void client.cancelQueries({ queryKey: homeQuery.queryKey });
     client.setQueryData<{ rows: HomeRow[] }>(
       homeQuery.queryKey,
-      (before) =>
-        before && {
-          ...before,
-          rows: before.rows.map((r) =>
-            r.kind === "continue_watching" ? { ...r, items: r.items.filter((w) => w.id !== work.id) } : r,
-          ),
-        },
+      (before) => before && { ...before, rows: without(before.rows, gone) },
     );
+    setOff(gone);
     setRemoved({ work: work.id, title: work.title });
     setFocusNext(next);
-    send(work.id, true).then(() => refreshWatchState(client, work.id), failed);
+    const request = send(work.id, true);
+    void request
+      .then(() => reread(client, work.id))
+      .then(() => settle(work.id, request))
+      .catch((error: unknown) => failed(error, work.id, request));
   };
   const putBack = (work: string) => {
-    send(work, false)
-      .then(() => refreshWatchState(client, work))
+    const request = send(work, false);
+    void request
+      .then(() => reread(client, work))
       .then(() => {
+        settle(work, request);
         setRemoved({ undone: true });
         // On the work once Home has it again; else the note.
         setFocusNext(work);
-      }, failed);
+      })
+      .catch((error: unknown) => failed(error, work, request));
   };
   useEffect(() => {
     if (focusNext === null) return;
