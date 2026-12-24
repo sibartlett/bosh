@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { LOOK_EVERY } from "../shell/liveEntry";
-import { at, me, serve, start, type Handler } from "../testing";
+import { at, DROPPED, me, serve, start, twoTabs, type Handler } from "../testing";
 import { limitsServer } from "../limits/testing";
 import { everyPage } from "./data";
 
@@ -1081,4 +1081,28 @@ test("a tuner's lineup is read to its last page, past 5,000 channels", async () 
   expect(all.length).toBe(total);
   expect(asked.at(-1)).toBe(27);
   expect(await everyPage(async () => ({ items: [1, 2], total: 2 }), 200)).toEqual([1, 2]);
+});
+
+test("a channel cleared but not released, as another tab switched profile between the two, says it wasn't saved", async () => {
+  const mine = { ...CHANNELS[1]!, set: ["name"] };
+  signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [provider({ id: "c-globe" })] } }),
+    "GET /api/v1/live/lineup": () => ({
+      status: 200,
+      body: { items: [mine], total: 1, next: null, counts: { all: 1, shown: 1, hidden: 0, no_guide: 0, offline: 0 } },
+    }),
+    [`PATCH /api/v1/live/lineup/${mine.id}`]: () => ({ status: 200, body: mine }),
+    [`POST /api/v1/live/lineup/${mine.id}/release`]: () => ({ status: 200, body: mine }),
+  });
+  const { done, switchAfter } = twoTabs();
+  const { client } = start("/settings/live-tv/channels");
+  await userEvent.click(await screen.findByRole("button", { name: "Edit Channel 1, United States" }));
+  await userEvent.click(
+    within(await screen.findByRole("dialog")).getByRole("button", { name: "Go back to the provider's" }),
+  );
+  switchAfter(`PATCH /api/v1/live/lineup/${mine.id}`, client);
+  const ask = await screen.findByRole("dialog", { name: "Go back to the provider's for Channel 1?" });
+  await userEvent.click(within(ask).getByRole("button", { name: "Go back" }));
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  expect(done).toEqual([`Sam: PATCH /api/v1/live/lineup/${mine.id}`]);
 });

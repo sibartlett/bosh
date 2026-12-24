@@ -2,7 +2,7 @@
 // (specs/api.md#the-openapi-document): the only way the web client reaches
 // the server.
 import createClient from "openapi-fetch";
-import { asksAChange, hearWhoItIs, movedOnFrom, nameOn, noteIfMovedOn, SWITCHED } from "./askedAs";
+import { asksAChange, hearWhoItIs, movedOnFrom, nameOn, noteIfMovedOn, profileNow, SWITCHED } from "./askedAs";
 import { administering, answers, confirmAdministration, isAsking, readsAsk } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
 import { deviceId, newUuid } from "./profile";
@@ -44,8 +44,8 @@ export const ASKS = "X-Bosh-Asks";
  * Sent with a read the shell makes by itself, again and again, whatever
  * page is shown (the top bar's): its refusal never asks for the password,
  * even on an administration page. Sent with a change the page makes by
- * itself, its being dropped isn't said either (askedAs.ts). Never reaches
- * the server.
+ * itself, only its being dropped isn't said (askedAs.ts): refused, it asks
+ * for the password as any change does. Never reaches the server.
  */
 export const BACKGROUND = "X-Bosh-Background";
 
@@ -82,7 +82,11 @@ export async function fetchApi(request: Request, byItself = false): Promise<Resp
   for (let sent = 1; ; sent++) {
     const response = await globalThis.fetch(request);
     askedFor.set(response, profile);
-    if (!(await refusedWith(response, 409, SWITCHED))) return response;
+    if (!(await refusedWith(response, 409, SWITCHED))) {
+      // Refused for a reason of its own, which nobody's left to hear; not what's gone (`404`), with nothing to lose.
+      if (asked && !response.ok && response.status !== 404) noteIfMovedOn(profile);
+      return response;
+    }
     if (!movedOnFrom(profile)) await hearWhoItIs();
     if (asked) return dropped(profile, asked);
     if (!read || sent === READ_AT_MOST || movedOnFrom(profile)) return response;
@@ -147,7 +151,8 @@ export const api = createClient<paths>({
     // A read asks for the password only where the person asked for it
     // (`ASKS`), or on an administration page; any change asks.
     const read = (request.method === "GET" || request.method === "HEAD") && !request.headers.has(ASKS);
-    const from = request.headers.has(BACKGROUND) ? "background" : read ? "read" : "action";
+    const byItself = request.headers.has(BACKGROUND);
+    const from = !read ? "action" : byItself ? "background" : "read";
     request.headers.delete(ASKS);
     request.headers.delete(BACKGROUND);
     // Kept to send again once administration is confirmed: a body is read once.
@@ -156,7 +161,7 @@ export const api = createClient<paths>({
     return confirming(() => {
       const first = !sent;
       sent = true;
-      return fetchApi(first ? request : again, from === "background");
+      return fetchApi(first ? request : again, byItself);
     }, from);
   },
 });
@@ -174,6 +179,11 @@ export const api = createClient<paths>({
  * an asking is already open, which it waits on. So does a read on an
  * administration page where the prompt was cancelled, unless the person
  * just pressed something there, and a `background` one anywhere.
+ *
+ * Nor is one profile's request asked about once the page has another, which
+ * also ends the asking it waits on: `send` drops it, and says so. One that
+ * names no profile (single sign-on's start) isn't sent again then, as it
+ * would be the next one's.
  */
 export async function confirming(
   send: () => Promise<Response>,
@@ -184,17 +194,20 @@ export async function confirming(
   const sentFromAdministration = administering();
   const sent = Date.now();
   const before = answers();
+  const whose = profileNow();
+  const movedOn = () => movedOnFrom(whose);
   const response = await send();
   if (!(await refusedWith(response, 403, "confirmation_required"))) return response;
   const now = answers();
   // Confirmed while this one was on its way, it goes again without asking;
   // cancelled, it isn't asked about again, unless another asking is open.
-  if (now.confirmations === before.confirmations) {
+  if (now.confirmations === before.confirmations && !movedOn()) {
     if (now.cancellations !== before.cancellations && !isAsking()) return response;
     const asks = from === "action" || (from === "read" && sentFromAdministration && readsAsk(sent));
     if (!asks && !isAsking()) return response;
-    if (!(await confirmAdministration())) return response;
+    if (!(await confirmAdministration()) && !movedOn()) return response;
   }
+  if (movedOn() && !askedFor.has(response)) return response;
   // Once: a second refusal is the answer.
   return send();
 }

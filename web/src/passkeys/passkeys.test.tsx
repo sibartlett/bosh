@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetTakenUp, isDropped, takeUp } from "../askedAs";
 import { forgetDoorShown } from "../signin/Door";
-import { at, serve, start, type Handler } from "../testing";
+import { at, serve, start, twoTabs, type Handler } from "../testing";
 
 beforeEach(() => forgetDoorShown());
 
@@ -368,4 +368,44 @@ test("Account → Email accepts a passkey without sending an empty password", as
   const body = sentTo(sent, "POST /api/v1/account/email")[0]?.body;
   expect(body).toMatchObject({ action: "remove", passkey: usedAnswer });
   expect(body).not.toHaveProperty("password");
+});
+
+test("the browser's passkey window closes with the question it was for, and the next one opens its own", async () => {
+  const { get } = authenticator();
+  // Open until it's stopped, as the browser's is.
+  const windows: AbortSignal[] = [];
+  get.mockImplementation(((asked: CredentialRequestOptions) => {
+    windows.push(asked.signal!);
+    return new Promise((_, refuse) =>
+      asked.signal!.addEventListener("abort", () => refuse(new DOMException("", "AbortError"))),
+    );
+  }) as never);
+  const confirm = {
+    status: 403,
+    body: { code: "confirmation_required", message: "Enter your password again to use Settings." },
+  };
+  const who = meWith({ passkeys: true });
+  const sent = accountServer(
+    {},
+    [macBook],
+    {
+      "GET /api/v1/network/settings": () => confirm,
+      "POST /api/v1/account/passkeys/challenge": () => ({ status: 200, body: challenge }),
+    },
+    who,
+  );
+  const { switchTo } = twoTabs({ who });
+  const { client } = start("/settings/network");
+  let dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+  await userEvent.click(await within(dialog).findByRole("button", { name: "Use a passkey" }));
+  await waitFor(() => expect(windows).toHaveLength(1));
+  const alex = { ...who, profile: { ...who.profile, id: "alex", name: "Alex", main: false } };
+  await switchTo(alex, client);
+  await waitFor(() => expect(windows[0]!.aborted).toBe(true));
+  dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
+  expect(within(dialog).getByRole("alert").textContent).toBe("");
+  await userEvent.click(await within(dialog).findByRole("button", { name: "Use a passkey" }));
+  await waitFor(() => expect(windows).toHaveLength(2));
+  expect(windows[1]!.aborted).toBe(false);
+  expect(sentTo(sent, "POST /api/v1/auth/confirm")).toHaveLength(0);
 });

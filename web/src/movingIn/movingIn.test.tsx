@@ -1,10 +1,10 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
-import { at, me, serve, start, type Handler } from "../testing";
-import { chooseLibrary, forgetChoices } from "./data";
+import { at, DROPPED, me, serve, settled, start, twoTabs, type Handler } from "../testing";
+import { choicesFor, chooseLibrary, forgetChoices } from "./data";
 import { forgetSignInPage } from "./SignIn";
 import { libraryProblem, notFoundWhy, notKeptLines, personNotKept, pinOutcome, stepName } from "./words";
 
@@ -1170,4 +1170,63 @@ test("only a profile shows the limits it will receive", async () => {
   }
   await user.selectOptions(choice, "profile");
   expect(within(card).getByRole("list", { name: "Robin's limits from Plex" })).toBeTruthy();
+});
+
+describe("the Plex server chosen again as another tab switches profile", () => {
+  const CHOOSE = "POST /api/v1/moving-in/plex/server";
+  const finished = {
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: move({
+        state: "finished",
+        signed_in: true,
+        report: true,
+        run: run({ step: "report", ended: minutes(40) }),
+      }),
+    }),
+    "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, account: "sam@plex" } }),
+  };
+
+  test("by the page itself, for a catch-up, isn't said to be lost", async () => {
+    signedIn(finished);
+    const { switchBefore, refused } = twoTabs();
+    switchBefore(CHOOSE);
+    const { client } = start("/settings/moving-in/again");
+    await screen.findByRole("button", { name: "User menu for Kid" });
+    await settled(client);
+    expect(refused).toContain(CHOOSE);
+    expect(screen.queryByText(DROPPED)).toBeNull();
+  });
+
+  test("nor for a plan a restart forgot", async () => {
+    choicesFor("m1");
+    signedIn({
+      "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, account: "sam@plex" } }),
+      "GET /api/v1/moving-in/plex/plan": () => ({
+        status: 409,
+        body: { code: "conflict", message: "Choose the Plex server to move in from first." },
+      }),
+    });
+    const { switchBefore, refused } = twoTabs();
+    switchBefore(CHOOSE);
+    const { client } = start("/settings/moving-in/plan/libraries");
+    await screen.findByRole("button", { name: "User menu for Kid" });
+    await settled(client);
+    expect(refused).toContain(CHOOSE);
+    expect(screen.queryByText(DROPPED)).toBeNull();
+  });
+
+  test("by the person, is", async () => {
+    signedIn({
+      ...finished,
+      [CHOOSE]: () => ({ status: 500, body: { code: "internal", message: "Something went wrong." } }),
+    });
+    const { switchBefore, refused } = twoTabs();
+    start("/settings/moving-in/again");
+    const again = await screen.findByRole("button", { name: "Try again" });
+    switchBefore(CHOOSE);
+    await userEvent.click(again);
+    expect(await screen.findByText(DROPPED)).toBeTruthy();
+    expect(refused).toContain(CHOOSE);
+  });
 });

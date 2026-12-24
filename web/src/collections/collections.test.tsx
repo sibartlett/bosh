@@ -2,7 +2,19 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { chooseTarget } from "../remote/socket";
-import { at, events, me, remoteSockets, serve, settled, start, type Handler, type Route } from "../testing";
+import {
+  at,
+  DROPPED,
+  events,
+  me,
+  remoteSockets,
+  serve,
+  settled,
+  start,
+  twoTabs,
+  type Handler,
+  type Route,
+} from "../testing";
 import { newCondition, newRule, readRule, ruleWords, writeRule, type Condition, type Group } from "./rules";
 
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -1609,4 +1621,39 @@ test("a refusal to make it a list is said though the choice was changed as it wa
   answer(notAList);
   expect(within(await screen.findByRole("alert")).getByText("The server's own words.")).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "Give it a new rule" }).length).toBe(1);
+});
+
+test("a playlist unticked as another tab switches profile, its entry found but not removed yet, says it wasn't", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...card("w1", "Tenet"), genres: [], library: movies, credits: [], copies: [], rating: null },
+    }),
+    "GET /api/v1/works/w1/collections": () => ({ status: 200, body: [] }),
+    "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: ["p1"] } }),
+    "GET /api/v1/playlists": () => ({
+      status: 200,
+      body: {
+        items: [{ id: "p1", title: "Family Night", count: 1, covers: [], smart: false, created: 1, updated: 1 }],
+      },
+    }),
+    "GET /api/v1/playlists/p1/entries": () => ({
+      status: 200,
+      body: { items: [{ id: "e1", work: card("w1", "Tenet") }], total: 1 },
+    }),
+    "DELETE /api/v1/playlists/p1/entries/e1": () => ({ status: 204 }),
+  });
+  const { done, switchAfter } = twoTabs();
+  const user = userEvent.setup();
+  const { client } = start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  const menu = await screen.findByRole("dialog", { name: "More for Tenet" });
+  await user.click(await within(menu).findByRole("button", { name: /Add to a playlist|In Family Night/ }));
+  const picker = await screen.findByRole("dialog", { name: "Add Tenet to a playlist" });
+  const box = await within(picker).findByRole("checkbox", { name: /Family Night/ });
+  await waitFor(() => expect((box as HTMLInputElement).checked).toBe(true));
+  switchAfter("GET /api/v1/playlists/p1/entries", client);
+  await user.click(box);
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  expect(done).toEqual([]);
 });

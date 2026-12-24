@@ -15,6 +15,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { WorkDetail } from "../api";
+import { begunFor, movedOnFrom, noteIfMovedOn, profileNow } from "../askedAs";
 import { Icon, MenuButton } from "../ui";
 import {
   followedByList,
@@ -58,20 +59,30 @@ export function ListButton({
   const waiting = useRef<boolean | null>(null);
   const chosen = useRef<boolean | null>(null);
   const listed = chosen.current ?? work.in_my_list;
-  /** Sends `to`, the server holding `held`; then the newest waiting, if it differs from what it holds. */
-  const send = async (to: boolean, held: boolean) => {
+  /**
+   * Sends `to`, the server holding `held`; then the newest waiting, if it
+   * differs from what it holds. All for `whose` press it was: never sent as
+   * the next profile's, who has nothing here to put right either.
+   */
+  const send = async (to: boolean, held: boolean, whose = profileNow()) => {
     busy.current = true;
     // A read on its way would put back what was there.
     await client.cancelQueries({ queryKey: ["work", work.id] });
     let holds = held;
     try {
-      holds = (await setListed(work.id, to)).listed;
+      holds = (await begunFor(whose, () => setListed(work.id, to))).listed;
     } catch (error) {
+      if (movedOnFrom(whose)) {
+        if (waiting.current !== null && waiting.current !== to) noteIfMovedOn(whose);
+        busy.current = false;
+        waiting.current = chosen.current = null;
+        return;
+      }
       latest.current((error as Error).message);
     }
     const next = waiting.current;
     waiting.current = null;
-    if (next !== null && next !== holds) return send(next, holds);
+    if (next !== null && next !== holds) return send(next, holds, whose);
     busy.current = false;
     chosen.current = null;
     patchWork(client, work.id, { in_my_list: holds });
@@ -138,12 +149,20 @@ function useWriter(work: string, onProblem: (message: string) => void) {
   const waiting = useRef<{ rating: number | null } | null>(null);
   const latest = useRef(onProblem);
   latest.current = onProblem;
-  const send = async (rating: number | null) => {
+  /** All for `whose` choice it was, as `ListButton`'s are. */
+  const send = async (rating: number | null, whose = profileNow()) => {
     busy.current = true;
     let kept = true;
     try {
-      await setRating(work, rating);
+      await begunFor(whose, () => setRating(work, rating));
     } catch (error) {
+      if (movedOnFrom(whose)) {
+        if (waiting.current && waiting.current.rating !== rating) noteIfMovedOn(whose);
+        busy.current = false;
+        waiting.current = null;
+        chosen.current = undefined;
+        return;
+      }
       kept = false;
       latest.current((error as Error).message);
     }
@@ -151,7 +170,7 @@ function useWriter(work: string, onProblem: (message: string) => void) {
     waiting.current = null;
     if (next) {
       patchWork(client, work, { rating: next.rating });
-      return send(next.rating);
+      return send(next.rating, whose);
     }
     busy.current = false;
     // A read in the meantime may have left an earlier rating: the last

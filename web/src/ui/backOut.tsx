@@ -43,16 +43,17 @@ export type BackOutOptions = {
   onClose: () => void;
 };
 
-/** Changes not saved (`unsaved`) go with the page when another tab switches profile, which can't ask first: said after. */
+/**
+ * Changes not saved (`unsaved`) go with the page when another tab switches
+ * profile, which can't ask first: said after. Not of those being saved as
+ * it was switched, though what saves them hears no more.
+ */
 export function useDroppedOnSwitch(unsaved: boolean) {
-  const now = useRef(unsaved);
-  now.current = unsaved;
-  useEffect(() => {
-    const whose = profileNow();
-    return () => {
-      if (now.current) noteIfMovedOn(whose);
-    };
-  }, []);
+  /** Whose they are, from when they were first unsaved. */
+  const whose = useRef<string | null>(null);
+  if (!unsaved) whose.current = null;
+  else whose.current ??= profileNow();
+  useEffect(() => () => noteIfMovedOn(whose.current), []);
 }
 
 /**

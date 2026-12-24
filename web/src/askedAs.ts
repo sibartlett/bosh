@@ -228,6 +228,34 @@ export function asksAChange({ method, url }: Request): boolean {
   return !UNASKED.some(([by, path]) => by === method && matches(path));
 }
 
+type Step<T> = (last?: unknown) => Promise<T>;
+
+/**
+ * A change of several requests: `steps`, one after another, each begun for
+ * the profile that makes the change now and given the last one's answer,
+ * until one fails. With some still to come as the page has another profile,
+ * they aren't sent, which is said as `noteIfMovedOn` does: not of the last,
+ * which was made or says so itself. What it reads first to make the change
+ * is a step too. A step that waits before it sends binds what it sends
+ * (`forNow`): it's begun for the profile only until then.
+ */
+export function inTurn<A, T>(steps: readonly [() => Promise<A>, (last: A) => Promise<T>]): Promise<T>;
+export function inTurn<T>(steps: readonly [...Step<unknown>[], Step<T>]): Promise<T>;
+export function inTurn(steps: readonly Step<unknown>[]): Promise<unknown>;
+export async function inTurn(steps: readonly Step<unknown>[]): Promise<unknown> {
+  const whose = profileNow();
+  let last: unknown;
+  for (const [n, step] of steps.entries()) {
+    try {
+      last = await begunFor(whose, () => step(last));
+    } catch (error) {
+      if (n < steps.length - 1) noteIfMovedOn(whose);
+      throw error;
+    }
+  }
+  return last;
+}
+
 /** Names on `request` the profile it's for, unless it does already; the name, or null for none. */
 export function nameOn(request: Request): string | null {
   const named = request.headers.get(PROFILE);

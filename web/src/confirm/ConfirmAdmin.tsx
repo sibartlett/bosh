@@ -26,6 +26,7 @@ import { codeProblem, ownTwoStepQuery, sendable, useCodeNowNeeded } from "../two
 import { provePasskey, usePasskeysWhere } from "../passkeys/data";
 import { canceled } from "../passkeys/webauthn";
 import {
+  askingNow,
   confirmAdministration,
   isAsking,
   pageShown,
@@ -40,7 +41,8 @@ const CONFIRMING = ["confirmed", "not_this_account", "not_fresh"];
 /** The prompt, open while a request waits on the password. */
 export function ConfirmAdmin() {
   const { t } = useTranslation(["confirm", "signin"]);
-  const open = useSyncExternalStore(subscribe, isAsking);
+  const asking = useSyncExternalStore(subscribe, askingNow);
+  const open = asking !== null;
   const client = useQueryClient();
   // Where the person is: a read the page makes asks only on an administration page.
   const { pathname } = useLocation();
@@ -74,6 +76,7 @@ export function ConfirmAdmin() {
   const heading = useRef<HTMLHeadingElement>(null);
   /** Each opening and closing: an answer to an earlier check is shown only where it still belongs. */
   const round = useRef(0);
+  const ended = useRef(new AbortController());
   const locked = useRef(false);
   /** Too many tries are an account's: whose they were. */
   const lockedFor = useRef<string | undefined>(undefined);
@@ -139,11 +142,14 @@ export function ConfirmAdmin() {
   }, [account?.id]);
   // Each time it opens, it starts afresh, with focus in the password;
   // while too many tries still wait, it says so, with focus on its heading.
+  // Closed, it keeps nothing typed, and the browser's passkey window goes too.
   useEffect(() => {
     round.current += 1;
-    if (!open) return;
+    ended.current.abort();
+    ended.current = new AbortController();
     setPassword("");
     setCode("");
+    if (!asking) return;
     setCodeError(undefined);
     setFieldError(null);
     setChecking(false);
@@ -151,8 +157,7 @@ export function ConfirmAdmin() {
     setLockedUntil(null);
     setProblem(null);
     focusPassword();
-  }, [open]);
-
+  }, [asking]);
   // The wait over, what said to wait goes too.
   useUntil(lockedUntil, () => {
     setLockedUntil(null);
@@ -184,10 +189,13 @@ export function ConfirmAdmin() {
     setProblem(null);
     setFieldError(null);
     setPasskeyWaiting(true);
+    const mine = round.current;
     try {
-      const passkey = await provePasskey();
+      const passkey = await provePasskey(ended.current.signal);
       await send({ passkey });
     } catch (error) {
+      // Closed meanwhile: nothing to say to whoever's asked next.
+      if (round.current !== mine) return;
       setProblem(canceled(error) ? t("noPasskey") : error instanceof Error ? error.message : String(error));
     } finally {
       setPasskeyWaiting(false);

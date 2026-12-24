@@ -2,9 +2,9 @@
 // a change, and a guide's opens on where it comes from now.
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
-import { me, serve, start, type Route } from "../testing";
+import { DROPPED, kid, me, serve, settled, start, twoTabs, type Route } from "../testing";
 
 const connection = (integration: string, name: string, more: Record<string, unknown> = {}) => ({
   id: "c1",
@@ -213,4 +213,45 @@ test("a guide's dialog opened before its connection loads waits, then shows the 
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(sent.filter((s) => !s.route.startsWith("GET"))).toEqual([]);
+});
+
+describe("a provider saved as another tab switches profile between its two requests", () => {
+  const RENAME = "PATCH /api/v1/connections/c1";
+  const LIMITS = "PATCH /api/v1/live/providers/c1";
+  const edit = async (change: (dialog: HTMLElement) => Promise<void>) => {
+    signedIn({
+      // With a limit of its own set: one that isn't yet is saved with any change.
+      "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [{ ...provider, connection_limit: 2 }] } }),
+      // Answered once the page shows it's saving, as a server is.
+      [RENAME]: async () => {
+        await screen.findByRole("button", { name: "Saving…" });
+        return { status: 200, body: {} };
+      },
+      [LIMITS]: () => ({ status: 200, body: provider }),
+    });
+    const tabs = twoTabs();
+    const { client } = start("/settings/live-tv/providers");
+    await userEvent.click(await screen.findByRole("button", { name: /^Edit/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Northwind IPTV" });
+    await userEvent.type(within(dialog).getByLabelText("Name"), " 2");
+    await change(dialog);
+    tabs.switchAfter(RENAME, client);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByRole("button", { name: `User menu for ${kid.profile.name}` });
+    await settled(client);
+    return tabs.done;
+  };
+
+  test("says the rest wasn't saved", async () => {
+    const done = await edit((dialog) =>
+      userEvent.selectOptions(within(dialog).getByRole("combobox"), within(dialog).getAllByRole("option").at(-1)!),
+    );
+    expect(await screen.findByText(DROPPED)).toBeTruthy();
+    expect(done).toEqual([`Sam: ${RENAME}`]);
+  });
+
+  test("says nothing when only its name was changed, which was saved", async () => {
+    expect(await edit(async () => {})).toEqual([`Sam: ${RENAME}`]);
+    expect(screen.queryByText(DROPPED)).toBeNull();
+  });
 });

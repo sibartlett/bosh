@@ -6,7 +6,19 @@ import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SWITCHED } from "../askedAs";
-import { at, inOtherWords, me, remoteSockets, serve, settled, start, type FakeSocket, type Handler } from "../testing";
+import {
+  at,
+  DROPPED,
+  inOtherWords,
+  kid,
+  me,
+  remoteSockets,
+  serve,
+  settled,
+  start,
+  type FakeSocket,
+  type Handler,
+} from "../testing";
 import { browserCodes, wordedName } from "./socket";
 
 vi.mock("hls.js", () => ({
@@ -446,7 +458,6 @@ test.each([
   ["refused for a reason of its own", "gone", 0],
 ])("the cast menu open, a command %s isn't told to the next profile", async (_, code, dropped) => {
   const sockets = remoteSockets();
-  const kid = { ...me, profile: { id: "kid", name: "Kid", role: "member" } };
   let who: typeof me = me;
   signedIn({ "GET /api/v1/me": () => ({ status: 200, body: who }) });
   const user = userEvent.setup();
@@ -466,8 +477,7 @@ test.each([
   const menu = screen.getByRole("dialog", { name: "Casting and remote control" });
   await settled(client);
   expect(within(menu).queryByRole("alert")).toBeNull();
-  const said = "Bosh switched to another profile in another tab, so this wasn't saved.";
-  expect(screen.queryAllByText(said)).toHaveLength(dropped);
+  expect(screen.queryAllByText(DROPPED)).toHaveLength(dropped);
 });
 
 test("without the server, the menu has this browser alone", async () => {

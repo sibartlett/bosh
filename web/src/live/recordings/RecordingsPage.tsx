@@ -13,6 +13,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../../api";
+import { inTurn } from "../../askedAs";
 import { count, size, startOfDay, timeOfDay } from "../../format";
 import { usePlay } from "../../play";
 import { asError } from "../../settings/common";
@@ -181,23 +182,24 @@ function undoOf(
     const was = rule;
     return {
       run: async () => {
-        if (stopped) await stopFinished(r);
-        const made = await call(
-          api.POST("/api/v1/live/rules", {
-            body: {
-              kind: was.kind,
-              channel: r.channel,
-              start: r.program_start,
-              library: was.library,
-              only_this_channel: was.channel != null,
-              padding_before: was.padding_before,
-              padding_after: was.padding_after,
-              keep: was.keep,
-              keep_latest: was.keep_latest,
-              priority: was.priority,
-            },
-          }),
-        );
+        const make = () =>
+          call(
+            api.POST("/api/v1/live/rules", {
+              body: {
+                kind: was.kind,
+                channel: r.channel,
+                start: r.program_start,
+                library: was.library,
+                only_this_channel: was.channel != null,
+                padding_before: was.padding_before,
+                padding_after: was.padding_after,
+                keep: was.keep,
+                keep_latest: was.keep_latest,
+                priority: was.priority,
+              },
+            }),
+          );
+        const made = await inTurn([...(stopped ? [() => stopFinished(r)] : []), make]);
         return saidOf(await scheduledBy(made));
       },
     };

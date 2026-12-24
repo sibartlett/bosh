@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
-import { at, me, serve, start, type Route } from "../testing";
+import { at, DROPPED, me, serve, start, twoTabs, type Route } from "../testing";
 import { comingTime, nextWords, nightState, quietShort, ranAt, runWords, settle, spanWords } from "./work";
 
 type Kind = components["schemas"]["BackgroundKind"];
@@ -1463,4 +1463,38 @@ test("Coming up is in the order things happen, quiet hours' end among them", asy
       .getAllByRole("listitem")
       .map((li) => li.querySelector("span")?.textContent),
   ).toEqual(["The Live TV guide updates", expect.stringMatching(/^Quiet hours end\./), "The nightly backup"]);
+});
+
+test("Try them again, stopped partway by another tab's switch of profile, says the rest weren't", async () => {
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [previews({ state: "done", to_go: 0, done: 7162, failed: 1 })] },
+    }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: {
+        total: 1,
+        items: [
+          {
+            file: "a",
+            failed: ago(HOUR),
+            library: { id: "l", name: "Movies" },
+            path: "/media/Movies/a.mkv",
+            reason: "unreadable",
+            root: "/media/Movies",
+            said: "",
+          },
+        ],
+      },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/a/retry": () => ({ status: 204 }),
+  });
+  const { done, switchAfter } = twoTabs();
+  const { client } = start("/activity/tasks");
+  const seek = await card("Seek previews");
+  switchAfter("GET /api/v1/libraries/background/previews/failed", client);
+  await userEvent.click(within(seek).getByRole("button", { name: "Seek previews: try the failures again" }));
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  expect(done).toEqual([]);
 });
