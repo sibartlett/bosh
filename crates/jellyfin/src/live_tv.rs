@@ -31,7 +31,10 @@ use catalog::{Having, PeopleData};
 use i18n::Text;
 use live::recordings::{Asker, ProgramMark, RecordingState, RecordingView, RuleKind};
 use live::tuning::{Delivery, EndReason, Ending, Gone, Plays, Report, TuneError, Tuning, Viewer, Watch};
-use live::{AppChannel, AppChannelQuery, AppChannels, AppProgram, Kind, ProgramKinds, ProgramQuery, Seeing};
+use live::{
+    AppChannel, AppChannelQuery, AppChannels, AppProgram, Kind, NameBounds, ProgramChannels, ProgramKinds,
+    ProgramQuery, Seeing,
+};
 use playback::PlayState;
 use serde::Serialize;
 use serde_json::Value;
@@ -774,6 +777,10 @@ pub(crate) struct Asks<'a> {
     season: Option<i64>,
     pictured: bool,
     except: HashSet<Uuid>,
+    /// Where a program's name is, as a title's sort name.
+    names: NameBounds,
+    /// Where a channel is, by its number and name.
+    channel_names: NameBounds,
     /// The server's country, which the guide's age ratings are read by;
     /// `None` where nothing is asked of them.
     country: Option<String>,
@@ -834,13 +841,26 @@ impl<'a> Asks<'a> {
             season,
             pictured,
             except: crate::lists::ids_of(q, "ExcludeItemIds").into_iter().collect(),
+            names: items::name_bounds(q),
+            channel_names: items::channel_bounds(q),
             country,
         }))
     }
 
-    /// Whether `item` is all it asks for. An age rating that can't be read
-    /// is none, as a title's is: within any limit.
+    /// Whether `item` is all it asks for.
     pub(crate) fn keep(&self, item: &LiveItem) -> bool {
+        let named = if item.kind == "TvChannel" {
+            self.channel_names.keep_channel(item.number.as_deref(), &item.name)
+        } else {
+            self.names.keep(&catalog::sort_title(&item.name))
+        };
+        named && self.keep_unnamed(item)
+    }
+
+    /// Whether `item` is all it asks for but its name, which a search reads
+    /// Live TV by. An age rating that can't be read is none, as a title's
+    /// is: within any limit.
+    fn keep_unnamed(&self, item: &LiveItem) -> bool {
         let flags = [
             ("IsMovie", item.is_movie),
             ("IsSeries", item.is_series),
@@ -1209,16 +1229,17 @@ async fn channel_items(
     Ok(channels.iter().map(item).collect())
 }
 
-/// Programs on now or later whose title has `term` (in lower case) in it
-/// and that are all `asks` asks for, a page at a time, for `/Items`'
-/// search: none for a profile that doesn't watch Live TV.
+/// Programs on now or later, on every channel the profile lists, whose
+/// title has `term` (in lower case) in it and that are all `asks` asks for,
+/// a page at a time, for `/Items`' search: none for a profile that doesn't
+/// watch Live TV.
 ///
-/// The guide is read by their kinds. What else is asked is judged here, of
-/// the first [`live::APP_PROGRAMS_AT_MOST`] found.
+/// The guide is read by their kinds and names. What else is asked is
+/// judged here, of the first [`live::APP_PROGRAMS_AT_MOST`] found.
 pub(crate) async fn search_programs(
     jellyfin: &Jellyfin,
     caller: &Caller,
-    term: String,
+    term: Option<String>,
     asks: &Asks<'_>,
 ) -> JfResult<QueryResult<LiveItem>> {
     let (offset, limit) = items::offset_and_limit(asks.q, items::LIMIT_AT_MOST);
@@ -1228,13 +1249,14 @@ pub(crate) async fn search_programs(
     };
     let judged = asks.beyond_kinds();
     let query = ProgramQuery {
-        channels: guide_channels(tuning, &seeing, &Asked { q: &Q::default(), body: None }).await?,
+        channels: ProgramChannels::Listed { chosen_only: chosen_only(tuning).await? },
         aired: Some(false),
         kinds: program_kinds(&Asked { q: asks.q, body: None }),
         offset: if judged { 0 } else { offset },
         limit: if judged { live::APP_PROGRAMS_AT_MOST } else { limit },
-        uncounted: judged,
-        search: Some(term),
+        uncounted: judged || asks.q.flag("EnableTotalRecordCount") == Some(false),
+        search: term,
+        names: asks.names.clone(),
         ..ProgramQuery::default()
     };
     if !judged {
@@ -1247,7 +1269,7 @@ pub(crate) async fn search_programs(
     } else {
         Extras::default()
     };
-    found.retain(|p| asks.keep(&described(jellyfin, p, &works)));
+    found.retain(|p| asks.keep_unnamed(&described(jellyfin, p, &works)));
     let total = found.len();
     let page: Vec<AppProgram> = found.into_iter().skip(start).take(limit as usize).collect();
     Ok(QueryResult::new(program_items(jellyfin, caller, &page).await?, total, start))
@@ -1258,19 +1280,19 @@ pub(crate) async fn search_programs(
 pub(crate) async fn search_channels(
     jellyfin: &Jellyfin,
     caller: &Caller,
-    term: String,
+    term: Option<String>,
     asks: &Asks<'_>,
 ) -> JfResult<QueryResult<LiveItem>> {
     let (offset, limit) = items::offset_and_limit(asks.q, items::LIMIT_AT_MOST);
     let start = usize::try_from(offset).unwrap_or(0);
-    // They differ only in being favorites, their logos and their ids, which
-    // the lineup is read by: for the rest, one stands for all.
+    // They differ only in being favorites, their logos, their ids and their
+    // names, which the lineup is read by: for the rest, one stands for all.
     let any = LiveItem {
         user_data: Some(LiveUserData { is_favorite: asks.favorite == Some(true), ..LiveUserData::default() }),
         image_tags: BTreeMap::from([("Primary", String::new())]),
         ..LiveItem::default()
     };
-    let (Some(tuning), Some(seeing), true) = (jellyfin.tuning(), seeing(caller), asks.keep(&any)) else {
+    let (Some(tuning), Some(seeing), true) = (jellyfin.tuning(), seeing(caller), asks.keep_unnamed(&any)) else {
         return Ok(QueryResult::new(Vec::new(), 0, start));
     };
     let query = AppChannelQuery {
@@ -1278,9 +1300,10 @@ pub(crate) async fn search_channels(
         favorites: asks.favorite,
         offset,
         limit,
-        search: Some(term),
+        search: term,
         with_logo: asks.pictured,
         except: asks.except.iter().copied().collect(),
+        names: asks.channel_names.clone(),
         ..AppChannelQuery::default()
     };
     answer_channels(jellyfin, caller, tuning, &seeing, &query, true).await
@@ -1408,7 +1431,7 @@ fn program_kinds(asked: &Asked) -> ProgramKinds {
 
 /// The channels a guide is read for: those named, else the first the
 /// profile lists (favorites first), at most 500.
-async fn guide_channels(tuning: &Tuning, seeing: &Seeing, asked: &Asked<'_>) -> JfResult<Vec<Uuid>> {
+async fn guide_channels(tuning: &Tuning, seeing: &Seeing, asked: &Asked<'_>) -> JfResult<ProgramChannels> {
     let named: Vec<Uuid> = asked.list("ChannelIds").iter().filter_map(|id| parse(id)).collect();
     if !named.is_empty() {
         let mut unique = Vec::with_capacity(named.len());
@@ -1420,7 +1443,7 @@ async fn guide_channels(tuning: &Tuning, seeing: &Seeing, asked: &Asked<'_>) -> 
                 break;
             }
         }
-        return Ok(unique);
+        return Ok(ProgramChannels::Named(unique));
     }
     let query = AppChannelQuery {
         chosen_only: chosen_only(tuning).await?,
@@ -1429,7 +1452,7 @@ async fn guide_channels(tuning: &Tuning, seeing: &Seeing, asked: &Asked<'_>) -> 
         ..AppChannelQuery::default()
     };
     let page = tuning.live().app_channels(seeing, &query).await.map_err(failed)?;
-    Ok(page.items.into_iter().map(|c| c.id).collect())
+    Ok(ProgramChannels::Named(page.items.into_iter().map(|c| c.id).collect()))
 }
 
 /// `/LiveTv/Programs`, asked by query or body: the guide, by channels
@@ -1466,7 +1489,7 @@ async fn programs_of(jellyfin: &Jellyfin, caller: &Caller, asked: &Asked<'_>) ->
         uncounted: asked.flag("EnableTotalRecordCount") == Some(false),
         offset,
         limit: asked.limit(live::APP_PROGRAMS_AT_MOST),
-        search: None,
+        ..ProgramQuery::default()
     };
     answer_programs(jellyfin, caller, tuning, &seeing, &query).await.map(Json)
 }

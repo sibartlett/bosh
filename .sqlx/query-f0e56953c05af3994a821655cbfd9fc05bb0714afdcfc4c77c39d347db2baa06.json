@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH asked (id) AS (\n                      SELECT unhex(value) FROM json_each(?1)\n                      UNION ALL\n                      -- Every channel listed, where none is named.\n                      SELECT l.id FROM live_channels l\n                      LEFT JOIN live_favorites f ON f.profile_id = ?20 AND f.channel_id = l.id\n                      WHERE ?1 IS NULL AND l.shown = 1\n                        AND (?21 IS NULL OR f.channel_id IS NOT NULL\n                             OR l.group_id IN (SELECT unhex(value) FROM json_each(?21))))\n               SELECT COUNT(*) AS \"n!: i64\"\n               FROM asked j\n               CROSS JOIN live_channels c ON c.id = j.id\n               CROSS JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n               WHERE c.shown = 1\n                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))\n                 AND (?3 IS NULL OR p.start >= ?3) AND (?4 IS NULL OR p.start <= ?4)\n                 AND (?5 IS NULL OR p.stop >= ?5) AND (?6 IS NULL OR p.stop <= ?6)\n                 AND (?7 IS NULL OR (p.start <= ?8 AND p.stop > ?8) = ?7)\n                 AND (?9 IS NULL OR (p.stop <= ?8) = ?9)\n                 AND (?10 IS NULL OR EXISTS (SELECT 1 FROM json_each(?11) WHERE p.categories LIKE value) = ?10)\n                 AND (?12 IS NULL OR EXISTS (SELECT 1 FROM json_each(?13) WHERE p.categories LIKE value) = ?12)\n                 AND (?14 IS NULL OR EXISTS (SELECT 1 FROM json_each(?15) WHERE p.categories LIKE value) = ?14)\n                 AND (?16 IS NULL OR EXISTS (SELECT 1 FROM json_each(?17) WHERE p.categories LIKE value) = ?16)\n                 AND (?18 IS NULL OR ((p.season IS NOT NULL OR p.episode IS NOT NULL OR p.series_id IS NOT NULL\n                                       OR p.episode_id IS NOT NULL)\n                                      AND NOT EXISTS (SELECT 1 FROM json_each(?11) WHERE p.categories LIKE value)) = ?18)\n                 AND (?19 IS NULL OR instr(p.search_title, ?19) > 0)\n                 -- What it starts with is in it: cheaper, and leaves few to sort below.\n                 AND (?22 IS NULL OR instr(p.search_title, ?22) > 0)\n                 AND (COALESCE(?22, ?23, ?24) IS NULL\n                      OR (SELECT (?22 IS NULL OR substr(name, 1, length(?22)) = ?22)\n                                 AND (?23 IS NULL OR name < ?23) AND (?24 IS NULL OR name >= ?24)\n                          -- As `catalog::sort_title` has it.\n                          FROM (SELECT CASE WHEN title GLOB 'the *' THEN ltrim(substr(title, 5))\n                                            WHEN title GLOB 'a *' THEN ltrim(substr(title, 3))\n                                            WHEN title GLOB 'an *' THEN ltrim(substr(title, 4))\n                                            ELSE title END AS name\n                                FROM (SELECT trim(p.search_title) AS title))))",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 24
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f0e56953c05af3994a821655cbfd9fc05bb0714afdcfc4c77c39d347db2baa06"
+}

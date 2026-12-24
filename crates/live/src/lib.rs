@@ -38,7 +38,7 @@ use uuid::Uuid;
 
 pub use apps::{
     APP_CHANNELS_AT_MOST, APP_PROGRAMS_AT_MOST, AppChannel, AppChannelPage, AppChannelQuery, AppChannels, AppProgram,
-    AppProgramPage, Kind, ProgramKinds, ProgramQuery,
+    AppProgramPage, Kind, NameBounds, ProgramChannels, ProgramKinds, ProgramQuery,
 };
 pub use edit::{
     Apart, ChannelChange, ChoiceGroup, ChoiceRegion, EditorChannel, EditorFeed, EditorFilter, EditorPage, GroupChange,
