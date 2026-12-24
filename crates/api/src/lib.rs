@@ -529,7 +529,7 @@ impl Api {
             server_language: i18n::ServerLanguage::new(),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),
-            openapi: compress::Fixed::new(openapi_json()),
+            openapi: compress::Fixed::new(openapi_json),
         }));
         Self { state }
     }
@@ -910,8 +910,8 @@ impl Api {
 
     /// Every route, with what every answer gets.
     pub fn router(&self) -> Router {
-        let (router, _) = routes().split_for_parts();
-        let router = layers::around(router, self.state.clone())
+        let (router, document) = routes().split_for_parts();
+        let router = layers::around(router, &document, self.state.clone())
             .layer(DefaultBodyLimit::max(BODY_LIMIT))
             .with_state(self.state.clone());
         let router = match self.state.front.get() {
@@ -1622,5 +1622,8 @@ async fn server(State(state): State<AppState>) -> Json<ServerInfo> {
     extensions(("x-access" = json!("public"))),
 )]
 async fn openapi(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    state.openapi.answer(&headers, &state.gzips).await
+    match state.openapi.answer(&headers, state.jobs.cpu(), &state.gzips).await {
+        Ok(answer) => answer,
+        Err(err) => internal_error!("errors.internal", "the API's document can't be made: {err}"),
+    }
 }

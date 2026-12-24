@@ -3,7 +3,9 @@
 //! stops, the time limit, browsing's answers compressed, and what its body
 //! sends, counted ([api.md](../../../specs/api.md#headers)).
 
+use std::collections::HashSet;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 
 use accounts::{AccountsError, Ended, Forbid};
@@ -14,6 +16,7 @@ use axum::http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use tracing::Instrument;
+use utoipa::openapi::OpenApi;
 
 use crate::error::{ApiError, ErrorCode};
 use crate::{AppState, PLAY_TIME_LIMIT, REQUEST_TIME_LIMIT, language};
@@ -27,8 +30,9 @@ pub(crate) const HEADERS: [(HeaderName, &str); 5] = [
     (HeaderName::from_static("x-robots-tag"), "noindex, nofollow"),
 ];
 
-pub(crate) fn around(router: Router<AppState>, state: AppState) -> Router<AppState> {
-    keyed_routes();
+/// `router` with what every answer goes through; `document` is its own.
+pub(crate) fn around(router: Router<AppState>, document: &OpenApi, state: AppState) -> Router<AppState> {
+    let keyed = Arc::new(KeyedRoutes::of(document));
     router
         .route_layer(middleware::from_fn_with_state(state.clone(), password_first))
         // Around it: the session it finds is compared with the profile named.
@@ -36,7 +40,7 @@ pub(crate) fn around(router: Router<AppState>, state: AppState) -> Router<AppSta
         .route_layer(middleware::from_fn_with_state(state.clone(), why_signed_out))
         .route_layer(middleware::from_fn(record_route))
         // On matched routes only: a path or method that isn't there says so.
-        .route_layer(middleware::from_fn(only_from_this_site))
+        .route_layer(middleware::from_fn_with_state(keyed, only_from_this_site))
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn_with_state(state, every_answer))
@@ -174,38 +178,44 @@ pub(crate) fn from_this_site(request: &Request) -> bool {
 /// The operations opened by a key in their address, as each declares
 /// (`x-access: key`), by method and route: a cookie opens nothing there,
 /// so a call from elsewhere (Radarr's or Sonarr's webhook) needs none of
-/// the web client's headers. Read from the API's own document once, when
-/// the router is built.
-fn keyed_routes() -> &'static std::collections::HashSet<(String, String)> {
-    static KEYED: std::sync::OnceLock<std::collections::HashSet<(String, String)>> = std::sync::OnceLock::new();
-    KEYED.get_or_init(|| {
-        let document: serde_json::Value = match serde_json::from_str(&crate::openapi_json()) {
-            Ok(document) => document,
-            Err(err) => {
-                tracing::error!("the API's document can't be read, so no route is opened by a key: {err}");
-                serde_json::Value::Null
-            }
-        };
-        let mut keyed = std::collections::HashSet::new();
-        for (path, operations) in document["paths"].as_object().into_iter().flatten() {
-            for (method, operation) in operations.as_object().into_iter().flatten() {
-                if operation["x-access"] == "key" {
-                    keyed.insert((method.to_ascii_uppercase(), path.clone()));
+/// the web client's headers. Read from the routes' own document as the
+/// router is built.
+#[derive(Debug, PartialEq, Eq)]
+struct KeyedRoutes(HashSet<(Method, String)>);
+
+impl KeyedRoutes {
+    fn of(document: &OpenApi) -> Self {
+        let mut keyed = HashSet::new();
+        for (path, item) in &document.paths.paths {
+            for (method, operation) in [
+                (Method::GET, &item.get),
+                (Method::HEAD, &item.head),
+                (Method::OPTIONS, &item.options),
+                (Method::POST, &item.post),
+                (Method::PUT, &item.put),
+                (Method::PATCH, &item.patch),
+                (Method::DELETE, &item.delete),
+            ] {
+                let access = operation.as_ref().and_then(|o| o.extensions.as_ref()?.get("x-access"));
+                if access.is_some_and(|access| access == "key") {
+                    keyed.insert((method, path.clone()));
                 }
             }
         }
-        keyed
-    })
+        Self(keyed)
+    }
+
+    fn has(&self, method: &Method, route: &str) -> bool {
+        self.0.contains(&(method.clone(), route.to_owned()))
+    }
 }
 
 /// Refuses an API change that isn't the web client's own, but on an
 /// operation opened by its key.
-async fn only_from_this_site(request: Request, next: Next) -> Response {
+async fn only_from_this_site(State(keyed): State<Arc<KeyedRoutes>>, request: Request, next: Next) -> Response {
     if is_api(request.uri().path()) && !from_this_site(&request) {
         let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
-        let keyed = route
-            .is_some_and(|route| keyed_routes().contains(&(request.method().as_str().to_owned(), route.to_owned())));
-        if !keyed {
+        if !route.is_some_and(|route| keyed.has(request.method(), route)) {
             return ApiError::new(ErrorCode::Forbidden, "errors.notFromThisSite").into_response();
         }
     }
@@ -441,5 +451,21 @@ mod tests {
 
         let ok = in_the_error_shape(StatusCode::NO_CONTENT.into_response());
         assert_eq!(ok.status(), StatusCode::NO_CONTENT, "successes are left alone");
+    }
+
+    #[test]
+    fn the_operations_opened_by_a_key_are_those_the_document_says() {
+        let document: serde_json::Value = serde_json::from_str(&crate::openapi_json()).unwrap();
+        let mut said = HashSet::new();
+        for (path, operations) in document["paths"].as_object().unwrap() {
+            for (method, operation) in operations.as_object().unwrap() {
+                if operation["x-access"] == "key" {
+                    said.insert((method.to_ascii_uppercase().parse().unwrap(), path.clone()));
+                }
+            }
+        }
+        let keyed = KeyedRoutes::of(&crate::routes().split_for_parts().1);
+        assert!(keyed.has(&Method::POST, "/api/v1/automation/hooks/{connection}/{key}"), "{keyed:?}");
+        assert_eq!(keyed, KeyedRoutes(said));
     }
 }
