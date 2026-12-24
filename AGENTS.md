@@ -30,8 +30,8 @@ read its local instructions too: [web client](web/AGENTS.md), [public site](site
 - **The orchestrator**, when the owner puts an agent in charge of the backlog, hands batches to batch agents, merges
   what's ready and keeps the issues up to date ([Orchestrating](#orchestrating)). With no orchestrator, the owner
   does this, or asks an agent to.
-- **The owner** approves the choices in what people see ([What needs approval](#what-needs-approval)), settles
-  decisions and runs the hand checks.
+- **The owner** decides what Bosh does and how it looks ([What needs approval](#what-needs-approval)), can object to
+  any other choice, and runs the hand checks.
 
 ## A batch, end to end
 
@@ -108,31 +108,49 @@ with the arrow keys or a remote, and what a screen reader says, are nonvisual to
 
 ## What needs approval
 
-Approval is for choices, not for everything visible.
+The owner decides what Bosh does, how it looks and what can't be taken back. Everything else is decided without
+asking, and the owner is told, so they can object.
 
-- **Waits for the owner,** in the web client and the mockup:
-  - a new page, control or state, or a changed layout
-  - new wording, or a change in what existing wording means
+- **Waits for the owner:**
+  - a new feature, page or control, a changed layout, or how something looks (colors, icons, type), beyond the small
+    additions below
   - removing something people use
-  - anything that departs from a design guide
-  - behavior that no design guide, spec or owner decision settles
-- **Waits for the owner, anywhere:** a design pull request (one that proposes a design in the mockup or a design guide),
-  any change to either design guide, a new page or a layout change on the public website, and anything the owner asked
-  to see first.
-- **Merges once reviewed and passing:**
+  - what gets built, changes to an order the owner set, and what a release carries
+  - privacy, and anything that lets someone see or do more than they can now, or weakens a check
+  - outside services, keys, costs, releases and the repository's settings
+  - anything that could lose people's data or can't be undone
+  - going against something the owner decided
+  - a design pull request (one that proposes a design in the mockup or a design guide), a new page or a layout change
+    on the public website, and anything the owner asked to see first
+  - a choice between ways that are about as good as each other, with no clear recommendation
+- **Decided without asking,** and merges once reviewed and passing:
   - making the client match what a design guide, spec, the approved mockup or an owner decision already says
   - fixing a plain fault with the components already there: something broken, out of date, cut off, overlapping,
     hidden, unreachable or misspelled
-  - correcting the mockup where the client is what the owner approved, naming where they did
+  - wording for something that's already there, including a message where nothing was said
+  - how a fault or a rare case behaves, when a similar place in Bosh already shows the way
+  - a small addition with components already there, such as a line, a note or a Try again button
+  - correcting a design guide, a spec or the mockup to match what the owner approved, or what was decided this way
+  - leaving something alone because it's rare
   - any other change to the public website, such as to its copy
 
-What is already settled isn't a choice. A control the approved mockup shows can merge, though it's new to the client, and
-so can a plain fault's fix that moves things no further than it must. It waits if there's more than one sensible way
-to do it. A whole new page always waits. When in doubt, it waits.
+A control the approved mockup shows can merge, though it's new to the client, and so can a plain fault's fix that moves
+things no further than it must. When in doubt, it waits.
 
-The pull request says under What changed which case it is and why. In #426, items that need approval go in batches apart
-from those that don't, so that nothing else waits with them. A batch agent that finds one in another batch leaves it
-out and reports it, or says the whole batch now needs approval if the rest can't go without it.
+**Telling the owner.** Each choice made this way takes the recommendation, and is written down where it can be found
+and undone:
+
+- A batch agent makes the choices its lines need, and lists each under What changed in the pull request, with what else
+  it could have been. It says there which case the pull request is and why. A choice outside its lines it reports with
+  a recommendation.
+- The orchestrator checks the choices before merging, adds each to #492's history marked "owner may object", and lists
+  them in its next update to the owner, with pictures where they show. If the owner objects, undoing it is the next
+  thing built.
+- Questions that do wait go to the owner together, not one at a time.
+
+In #426, items that need approval go in batches apart from those that don't, so that nothing else waits with them. A
+batch agent that finds one in another batch leaves it out and reports it, or says the whole batch now needs approval if
+the rest can't go without it.
 
 ## Orchestrating
 
@@ -153,7 +171,7 @@ out and reports it, or says the whole batch now needs approval if the rest can't
   [screenshots](#screenshots). Where no picture can show the change, "Waiting for the owner." goes under What changed,
   and approval is recorded there in its place.
 - **Other changes to what people see** merge as server-only changes do. Before merging one, the orchestrator checks
-  that it needs no approval. After, it tells the owner what changed, so they can object.
+  that it needs no approval. After, it tells the owner what changed and which choices were made, so they can object.
 - **How:** squash, with the title only:
   `gh pr merge N --squash --subject "<title> (#N)" --body "" --match-head-commit <sha> --delete-branch`.
   Other merge tools fill the body with every commit message. When other pull requests are stacked on this one,
@@ -200,8 +218,8 @@ in GitHub's GraphQL API).
   play is allowed (offline downloads, kept in the browser's private storage and reached only through Bosh); a file
   handed to the device (a `download` link, a save dialog, anything that lands in its Downloads folder or Files app)
   is not.
-- **Design work** runs impeccable's critique on every surface, lists the taste calls for the owner with a
-  recommendation, and adds each new page to the [client](DESIGN.md) or [website](site/DESIGN.md) design guide.
+- **Design work** runs impeccable's critique on every surface, lists for the owner the taste calls that
+  [need approval](#what-needs-approval), each with a recommendation, and adds each new page to the [client](DESIGN.md) or [website](site/DESIGN.md) design guide.
   Keep web client pages in the mockup too.
 - **`crates/transcoder`** mirrors Pley's layout. Don't split or reorganize it.
 - **Finish before starting:** leave nothing half done. A batch is merged and its leftovers filed before whoever ran
