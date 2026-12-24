@@ -89,7 +89,7 @@
     whose === "your"
       ? `<label class="check-row"><input type="checkbox" id="unlink-out"><span><strong>Also sign out the 2 other browsers it signed in</strong><small>This one stays signed in.</small></span></label>`
       : `<label class="check-row"><input type="checkbox" id="unlink-out"><span><strong>Also sign out the 2 browsers it signed in</strong><small>Otherwise they stay signed in to ${whose} account.</small></span></label>`;
-  const redirect = (address = SO.address) => `${address.replace(/\/$/, "")}/api/v1/auth/sso/callback`;
+  const redirect = (address = SO.address) => `${address.replace(/\/+$/, "")}/api/v1/auth/sso/callback`;
   const sw = (id, label, on, hint, disabled) =>
     `<div class="switch-row"><label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}"${on ? " checked" : ""}${disabled ? " disabled" : ""} aria-describedby="${id}-hint"><span class="track" aria-hidden="true"></span><span class="switch-label">${label}</span></label><p class="hint" id="${id}-hint">${hint}</p></div>`;
   const flash = () => {
@@ -274,7 +274,7 @@
   const printable = (text) => text !== "" && !/\p{Cc}/u.test(text);
   // What the server refuses, in the order it checks: the field its error is on, and what it says.
   // The mock: an issuer with "old" in it answers as another; with "unreachable", doesn't answer.
-  // Those two say it in the mock's own words.
+  // Those two say it in the mock's own words. Left out: HTTP at a public address, and text over 2048 bytes.
   function refusal({ name, address, issuer, client, secret }, newIssuer) {
     if (!printable(name) || [...name].length > 64)
       return ["so-name", "A name needs 1 to 64 characters, none of them unprintable."];
@@ -573,7 +573,7 @@
     }
     if (e.target.id === "so-address") {
       const r = document.getElementById("so-redirect");
-      if (r) r.value = `${e.target.value.trim().replace(/\/$/, "")}/api/v1/auth/sso/callback`;
+      if (r) r.value = redirect(e.target.value.trim());
     }
   });
   // Leaving the form, by Cancel or any other way, drops what was typed and its error: popstate also
