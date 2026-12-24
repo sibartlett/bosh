@@ -315,6 +315,8 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           cache-binary: false
+          # What builds the image. Unnamed, it would be the newest BuildKit.
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           BOSH_TMDB_KEY: ${{ secrets.BOSH_TMDB_KEY || env.PLACEHOLDER_KEY }}
@@ -335,6 +337,9 @@ jobs:
             BOSH_FANART_KEY=BOSH_FANART_KEY
           cache-from: ${{ env.DEVELOPMENT == 'true' && format('type=gha,scope=packages-{0}', matrix.arch) || '' }}
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('type=gha,scope=packages-{0},mode=max,ignore-error=true', matrix.arch) || '' }}
+          # An image that's published takes the Debian packages of the day:
+          # the base images are pinned, so nothing else renews that layer.
+          no-cache-filters: ${{ inputs.images && github.event_name != 'pull_request' && 'runtime' || '' }}
           # BuildKit's Docker tar has a Docker manifest for load and an
           # OCI index for Skopeo. Keep one manifest per architecture.
           provenance: false

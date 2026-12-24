@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 # From Pley's deploy/docker/Dockerfile (https://github.com/pley-media-server/pley,
 # commit 3451249c2), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
 #
@@ -10,6 +10,11 @@
 #   docker run -d -p 127.0.0.1:2674:2674 -v ./config:/config -v /srv/media:/media:ro bosh
 #
 # deploy/docker/README.md runs it with Docker Compose, locked down.
+#
+# Every image it builds from is pinned to the digest of all its platforms,
+# with its tag beside it. `bun scripts/pin-images.mjs` moves them on, before
+# each release (docs/RELEASING.md#making-a-release) and after Rust or Bun is
+# updated.
 
 # FFmpeg and libplacebo: Pley's recipe (deploy/ffmpeg there), as Pley
 # publishes it, pinned by digest: 9.1, the image Pley's own Dockerfile
@@ -19,10 +24,12 @@
 # organization (phase 1d). Its arm64 build has Rockchip's MPP and RGA (Pley
 # #361), which make that FFmpeg GPLv3.
 ARG FFMPEG_IMAGE=ghcr.io/pley-media-server/pley-ffmpeg:9.1-d96710a240aa@sha256:5e5e7c7fe45d0d992251108390e6ac663d9466963da77c28dfe701c78ead1498
+# The runtime's, for each platform below.
+ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 FROM ${FFMPEG_IMAGE} AS ffmpeg
 
 # ---- web client -------------------------------------------------------------
-FROM oven/bun:1.4.4-slim AS web
+FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS web
 WORKDIR /src
 COPY web/package.json web/bun.lock web/
 RUN cd web && bun install --frozen-lockfile
@@ -36,7 +43,7 @@ COPY web web
 RUN cd web && bun run build
 
 # ---- Rust binaries ----------------------------------------------------------
-FROM rust:1-trixie AS build
+FROM rust:1.99.1-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS build
 # The commit shown beside the version: the build context has no .git.
 ARG BOSH_COMMIT=unknown
 ENV BOSH_COMMIT=$BOSH_COMMIT
@@ -46,7 +53,8 @@ ARG CARGO_PROFILE_RELEASE_LTO
 ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
 ARG CARGO_PROFILE_RELEASE_OPT_LEVEL
 WORKDIR /src
-# rustup installs rust-toolchain.toml's Rust on the first cargo command.
+# The image has rust-toolchain.toml's Rust. On the first cargo command
+# rustup adds any component the file names that it lacks.
 COPY rust-toolchain.toml Cargo.toml Cargo.lock ./
 COPY .sqlx .sqlx
 COPY crates crates
@@ -71,11 +79,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # it, which is GPLv2 on amd64 and GPLv3 on arm64, where it takes Rockchip's
 # MPP (Apache-2.0 and MIT) and RGA (Apache-2.0). TARGETARCH is BuildKit's
 # own: declared without a value it would be empty.
-FROM debian:trixie-slim AS runtime-amd64
+FROM ${DEBIAN_IMAGE} AS runtime-amd64
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only AND GPL-2.0-or-later AND LGPL-2.1-or-later"
-FROM debian:trixie-slim AS runtime-arm64
+FROM ${DEBIAN_IMAGE} AS runtime-arm64
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only AND GPL-3.0-or-later AND LGPL-2.1-or-later AND Apache-2.0 AND MIT"
-FROM runtime-${TARGETARCH}
+# build-packages.yml names this stage, to build it anew for publishing.
+FROM runtime-${TARGETARCH} AS runtime
 ARG BOSH_COMMIT=unknown
 LABEL org.opencontainers.image.title="Bosh" \
       org.opencontainers.image.description="The Bosh media server, with its transcoder and FFmpeg" \

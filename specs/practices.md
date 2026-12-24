@@ -87,7 +87,9 @@ as `cargo fmt` (`bun run format` at the root; CI runs
 
 - **Edition 2024**, built with the stable Rust pinned in
   `rust-toolchain.toml`, moved forward on purpose; the minimum version
-  is that one, since only the project builds the server.
+  is that one, since only the project builds the server. The Docker image
+  is built in that version's own image: `bun scripts/pin-images.mjs` moves
+  it after a change, and a test fails until it does.
 - **Lints**: `cargo clippy --workspace --all-targets` with warnings as
   errors in CI; `cargo fmt` at a width of 120.
 - **No `unsafe`**: `unsafe_code = "forbid"` for the workspace, allowed
@@ -346,8 +348,11 @@ Checked by hand, in two tiers:
   Only manual runs on `main` publish to `ghcr.io/<owner>/bosh:main` and
   `:sha-<commit>`. The job with permission to publish copies the two
   tested OCI archives by digest without rebuilding them. The image takes
-  FFmpeg from Pley's published FFmpeg image, pinned by digest, until Bosh
-  builds its own from the same recipe.
+  FFmpeg from Pley's published FFmpeg image until Bosh builds its own from
+  the same recipe.
+- **Base images**: the Dockerfile pins each by digest, so they get Debian's
+  security fixes only when they're moved on, which is [part of a
+  release](../docs/RELEASING.md#making-a-release).
 
 ## Versions
 

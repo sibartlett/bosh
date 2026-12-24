@@ -49,14 +49,29 @@ can push to one can use the project's keys.
 
 This releases 0.1.0. Run the commands from the repository's root.
 
-1. **Make the branch**, or bring what the version needs to the one there is:
+1. **Move the Docker image's base images on.** The Dockerfile pins them by
+   digest and has no step that upgrades the packages they came with, so those
+   get no security fixes by themselves. On a branch from `main`, look up what
+   each tag is now:
+
+   ```sh
+   bun scripts/pin-images.mjs
+   ```
+
+   It says what it moved in the Dockerfile, or that nothing is newer. Merge
+   the change to `main` through a pull request, whose checks build the image
+   for x86-64 and ARM64 and start it.
+
+2. **Make the release branch**, or bring what the version needs to the one
+   there is with `git cherry-pick`, the change to the Dockerfile's images
+   included:
 
    ```sh
    git fetch origin
    git switch -c release/0.1 origin/main
    ```
 
-2. **Set the version.** This changes `Cargo.toml`, `Cargo.lock` and
+3. **Set the version.** This changes `Cargo.toml`, `Cargo.lock` and
    `crates/api/openapi.json`, and moves what's under Unreleased in
    [CHANGELOG.md](../CHANGELOG.md) beneath the new version:
 
@@ -73,25 +88,25 @@ This releases 0.1.0. Run the commands from the repository's root.
    git push -u origin release/0.1
    ```
 
-3. **Run the checks on that commit**, and wait for them to pass:
+4. **Run the checks on that commit**, and wait for them to pass:
 
    ```sh
    for checks in server web repo; do gh workflow run $checks.yml --ref release/0.1; done
    ```
 
-4. **Build it.** Actions → Release → Run workflow, with **Use workflow from**
+5. **Build it.** Actions → Release → Run workflow, with **Use workflow from**
    set to `release/0.1` and **Publish** on. The run's summary shows the tag,
    the image's tags, the files and the notes. With **Publish** off it's a dry
    run, which does the same and stops there: its warnings say what would stop
    the real one.
-5. **Check it on devices** ([practices.md](../specs/practices.md#devices))
+6. **Check it on devices** ([practices.md](../specs/practices.md#devices))
    while the run waits for approval, so what you check is what's released.
    Its artifacts have the files (`release-files`) and, for 7 days, the images
    (`image-amd64` and `image-arm64`, for `docker load --input image.tar`).
    GitHub gives up on a run 30 days after it started waiting.
-6. **Release it.** On the run's page choose **Review deployments** and approve
+7. **Release it.** On the run's page choose **Review deployments** and approve
    `release`. The rest takes a few minutes. To stop instead, reject it.
-7. **Bring the version back to `main`**: a branch from `main` with the
+8. **Bring the version back to `main`**: a branch from `main` with the
    version's commit (`git cherry-pick`), and a pull request. Where `main` has
    new entries under Unreleased, keep them there. When `main` is already at a
    later version, bring only the changelog's section.
@@ -107,8 +122,9 @@ repository's latest release, and moves only the image's `:beta` tag.
 ## Fixing an older version
 
 Once 0.2.0 is out, 0.1.5 still comes from `release/0.1`: bring the fix there
-with `git cherry-pick`, add its changelog line, and go on from
-[step 2](#making-a-release). It moves the image's `:0.1`, and leaves
+with `git cherry-pick`, add its changelog line, run
+`bun scripts/pin-images.mjs` there and commit what it moved, then go on from
+[step 3](#making-a-release). It moves the image's `:0.1`, and leaves
 `:latest`, `:beta` and the repository's latest release on 0.2.0.
 
 ## When it fails
@@ -197,6 +213,15 @@ refs/heads/release/0.1`.
 | Publish | Compares the files, the image and the notes with what was approved, then publishes | Write releases, tags and packages |
 
 - The jobs that sign and publish run none of the repository's code.
+- Two builds of one commit can still differ. They share the base images, Rust,
+  Bun and the locked dependencies, but the Dockerfile installs the Debian
+  packages of the day it runs (the GPU drivers and what FFmpeg needs), and
+  the archives are built on GitHub's runners, which GitHub updates. So what's
+  published is what the run built before the approval, never a second build.
+- BuildKit, the registry on the runner and actionlint are pinned in the
+  workflows. Move those by hand, on `main`, as with the actions: a release
+  branch whose workflows differ from `main`'s [can't make its own
+  tag](#when-it-fails).
 - Any branch can have a dry run. Away from a release branch, the files are
   built as the next minor version's first beta (`0.1.0-beta.1` from 0.0.0). A
   pull request that changes the release's workflows or scripts gets one by
