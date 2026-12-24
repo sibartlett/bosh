@@ -1125,7 +1125,7 @@ pub(crate) async fn named(jellyfin: &Jellyfin, caller: &Caller, ids: &[Uuid]) ->
 /// season's episodes (`ParentId` too), every library's (`Recursive`, or a
 /// filter: [`searches`]), a genre's, a studio's or a person's (`ParentId`,
 /// `GenreIds`, `StudioIds`, `PersonIds`), those named (`Ids`), or Live TV's
-/// channels or programs found by name; the libraries without any of them.
+/// channels or programs (by their type, searched or not); the libraries without any of them.
 ///
 /// Movies, shows and episodes here go through the catalog's query, with
 /// their filters and sorts there ([`browse::query`]). Seasons, missing
@@ -1141,7 +1141,7 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     if let Some(user) = q.get("userId") {
         check_user(&caller, user)?;
     }
-    if let Some(answer) = browse::live_search(&jellyfin, &caller, &q).await? {
+    if let Some(answer) = browse::live_items(&jellyfin, &caller, &q).await? {
         return Ok(answer);
     }
     if let Some(answer) = crate::lists::items(&jellyfin, &caller, &q).await? {

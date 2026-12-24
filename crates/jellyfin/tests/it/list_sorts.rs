@@ -338,7 +338,9 @@ async fn subtitle_files_are_found_by_their_language() {
         ("", r#"UPDATE files SET sidecars = replace(sidecars, '"pt-BR"', 'null') WHERE ?1 IS NOT NULL"#),
     ] {
         run(&s.db, sql, first).await;
-        for (asked, is) in [("por", true), ("pt-BR", true), ("por-br", true), ("pt-PT", false), ("p", false)] {
+        for (asked, is) in
+            [("por", true), ("pt-BR", true), ("por-br", true), ("pt_BR", true), ("pt-PT", false), ("p", false)]
+        {
             let found = s.items(&token, &of("Episode", &format!("SubtitleLanguages={asked}"))).await;
             assert_eq!(found.len(), usize::from(is && !language.is_empty()), "{asked}, {language}");
         }
@@ -388,6 +390,8 @@ async fn tracks_are_found_by_any_code_of_their_language() {
             ("fr", "fre", [("fr", true), ("fre", true), ("fra", true), ("fr-CA", false), ("ger", false)]),
             ("pt-BR", "por", [("por", true), ("pt", true), ("pt-BR", true), ("por-br", true), ("pt-PT", false)]),
             ("por-BR", "por", [("por", true), ("pt", true), ("pt-BR", true), ("por-br", true), ("p", false)]),
+            // As some taggers join a region.
+            ("pt_BR", "por", [("por", true), ("pt_BR", true), ("pt-BR", true), ("por-br", true), ("pt-PT", false)]),
             // As downloaders tag Brazil's.
             ("pob", "por", [("por", true), ("pt-BR", true), ("pb", true), ("pob", true), ("pt-PT", false)]),
             // By a code withdrawn since, and the one it became.

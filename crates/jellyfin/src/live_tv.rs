@@ -19,6 +19,7 @@
 //! it's listed, so an app can ask for one again; one listed before a
 //! restart is listed again under the same id.
 
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use axum::body::Body as HttpBody;
@@ -32,8 +33,8 @@ use i18n::Text;
 use live::recordings::{Asker, ProgramMark, RecordingState, RecordingView, RuleKind};
 use live::tuning::{Delivery, EndReason, Ending, Gone, Plays, Report, TuneError, Tuning, Viewer, Watch};
 use live::{
-    AppChannel, AppChannelQuery, AppChannels, AppProgram, Kind, NameBounds, ProgramChannels, ProgramKinds,
-    ProgramQuery, Seeing,
+    AppChannel, AppChannelQuery, AppChannels, AppProgram, ChannelSort, Kind, NameBounds, ProgramChannels, ProgramKinds,
+    ProgramQuery, ProgramSort, Seeing, Sorted,
 };
 use playback::PlayState;
 use serde::Serialize;
@@ -760,7 +761,7 @@ pub(crate) fn series_timer(rule: Option<(Uuid, RuleKind)>) -> Option<String> {
 }
 
 /// What `/Items` asks of the channels and programs it names by `Ids` or
-/// searches, judged by what each one's item says: a channel is of no kind,
+/// lists, judged by what each one's item says: a channel is of no kind,
 /// is never watched, has no season, genre, year or age rating, and no
 /// picture but its logo; a program is no favorite.
 pub(crate) struct Asks<'a> {
@@ -790,8 +791,10 @@ impl<'a> Asks<'a> {
     /// `None` when `q` asks for what no channel or program has, so that
     /// none is listed rather than every one.
     pub(crate) async fn of(jellyfin: &Jellyfin, q: &'a Q) -> JfResult<Option<Self>> {
-        // Nothing but Live TV's own view holds them.
-        let elsewhere = q.get("ParentId").is_some_and(|parent| parse(parent) != Some(view_id(jellyfin)));
+        // Nothing but Live TV's own view holds them. Roku's app names a
+        // blank one for its channel grid.
+        let parent = q.get("ParentId").filter(|parent| !parent.trim().is_empty());
+        let elsewhere = parent.is_some_and(|parent| parse(parent) != Some(view_id(jellyfin)));
         // Nor are they liked, nor folders.
         let Traits { played, resumable, favorite, likes, dislikes, favorite_or_likes } = Traits::of(q);
         let both = favorite_or_likes && favorite == Some(false);
@@ -857,7 +860,7 @@ impl<'a> Asks<'a> {
         named && self.keep_unnamed(item)
     }
 
-    /// Whether `item` is all it asks for but its name, which a search reads
+    /// Whether `item` is all it asks for but its name, which a list reads
     /// Live TV by. An age rating that can't be read is none, as a title's
     /// is: within any limit.
     fn keep_unnamed(&self, item: &LiveItem) -> bool {
@@ -1229,21 +1232,56 @@ async fn channel_items(
     Ok(channels.iter().map(item).collect())
 }
 
-/// Programs on now or later, on every channel the profile lists, whose
-/// title has `term` (in lower case) in it and that are all `asks` asks for,
-/// a page at a time, for `/Items`' search: none for a profile that doesn't
-/// watch Live TV.
+/// The sorts of a list of channels, as Jellyfin's `OrderMapper` reads each
+/// of a channel: those channels have something to sort by.
+fn channel_sorts(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> Vec<Sorted<ChannelSort>> {
+    // Once: each asking on a first page is a new shuffle.
+    let seed = LazyCell::new(|| browse::seed_for(jellyfin, caller, q));
+    browse::sorts_by(q, |name| {
+        let sort = match name.to_ascii_lowercase().as_str() {
+            "sortname" | "airtime" => ChannelSort::Number,
+            "name" => ChannelSort::Name,
+            "dateplayed" => ChannelSort::Watched,
+            "isfavoriteorliked" => ChannelSort::Favorite,
+            "datecreated" => ChannelSort::Created,
+            "random" => ChannelSort::Random(*seed),
+            _ => return None,
+        };
+        Some((sort, false))
+    })
+}
+
+/// The sorts of a list of programs, as [`channel_sorts`] has channels':
+/// those the guide says something of. No app is known to shuffle them.
+fn program_sorts(q: &Q) -> Vec<Sorted<ProgramSort>> {
+    browse::sorts_by(q, |name| {
+        let sort = match name.to_ascii_lowercase().as_str() {
+            "sortname" | "airtime" | "name" => ProgramSort::Title,
+            "startdate" => ProgramSort::Start,
+            "premieredate" => ProgramSort::Released,
+            "productionyear" => ProgramSort::Year,
+            "runtime" => ProgramSort::Length,
+            "parentindexnumber" => ProgramSort::Season,
+            "indexnumber" => ProgramSort::Episode,
+            _ => return None,
+        };
+        Some((sort, false))
+    })
+}
+
+/// Programs on now or later, on every channel the profile lists, that have
+/// what's searched for in their title and are all `asks` asks for, a page
+/// at a time, for `/Items`: none for a profile that doesn't watch Live TV.
 ///
 /// The guide is read by their kinds and names. What else is asked is
 /// judged here, of the first [`live::APP_PROGRAMS_AT_MOST`] found.
-pub(crate) async fn search_programs(
+pub(crate) async fn list_programs(
     jellyfin: &Jellyfin,
     caller: &Caller,
-    term: Option<String>,
     asks: &Asks<'_>,
 ) -> JfResult<QueryResult<LiveItem>> {
     let (offset, limit) = items::offset_and_limit(asks.q, items::LIMIT_AT_MOST);
-    let (start, limit) = (usize::try_from(offset).unwrap_or(0), limit.max(1));
+    let start = usize::try_from(offset).unwrap_or(0);
     let (Some(tuning), Some(seeing), false) = (jellyfin.tuning(), seeing(caller), asks.favorite == Some(true)) else {
         return Ok(QueryResult::new(Vec::new(), 0, start));
     };
@@ -1255,8 +1293,9 @@ pub(crate) async fn search_programs(
         offset: if judged { 0 } else { offset },
         limit: if judged { live::APP_PROGRAMS_AT_MOST } else { limit },
         uncounted: judged || asks.q.flag("EnableTotalRecordCount") == Some(false),
-        search: term,
+        search: items::search_term(asks.q),
         names: asks.names.clone(),
+        sorts: program_sorts(asks.q),
         ..ProgramQuery::default()
     };
     if !judged {
@@ -1275,12 +1314,11 @@ pub(crate) async fn search_programs(
     Ok(QueryResult::new(program_items(jellyfin, caller, &page).await?, total, start))
 }
 
-/// Channels whose name has `term` in it, or whose number it is, as
-/// [`search_programs`] finds programs.
-pub(crate) async fn search_channels(
+/// Channels that have what's searched for in their name, or as their
+/// number, as [`list_programs`] lists programs.
+pub(crate) async fn list_channels(
     jellyfin: &Jellyfin,
     caller: &Caller,
-    term: Option<String>,
     asks: &Asks<'_>,
 ) -> JfResult<QueryResult<LiveItem>> {
     let (offset, limit) = items::offset_and_limit(asks.q, items::LIMIT_AT_MOST);
@@ -1300,10 +1338,11 @@ pub(crate) async fn search_channels(
         favorites: asks.favorite,
         offset,
         limit,
-        search: term,
+        search: items::search_term(asks.q),
         with_logo: asks.pictured,
         except: asks.except.iter().copied().collect(),
         names: asks.channel_names.clone(),
+        sorts: channel_sorts(jellyfin, caller, asks.q),
         ..AppChannelQuery::default()
     };
     answer_channels(jellyfin, caller, tuning, &seeing, &query, true).await

@@ -189,10 +189,16 @@ fn lookup(wanted: &str, found: &str) -> Option<usize> {
     None
 }
 
+/// A code in lower case, with hyphens between its parts, as they're
+/// compared: some files' tags join a region with an underscore (`pt_BR`).
+pub fn hyphened(code: &str) -> String {
+    code.trim().to_ascii_lowercase().replace('_', "-")
+}
+
 /// A code's language, as [`normalized`] gives it, and the rest of it in
 /// lower case.
 fn tagged(code: &str) -> Option<(String, String)> {
-    let code = code.trim().to_ascii_lowercase().replace('_', "-");
+    let code = hyphened(code);
     let (code, rest) = code.split_once('-').unwrap_or((&code, ""));
     if code.is_empty() || matches!(code, "und" | "unk" | "mis" | "mul" | "zxx") {
         return None;
