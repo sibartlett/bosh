@@ -26,6 +26,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::artwork::{LogoTone, PictureBytes, answer, serve_blob};
 use crate::error::{ApiError, ErrorCode};
+use crate::events::{Audience, Event, EventType};
 use crate::libraries::{invalid, manager};
 
 /// The kinds of picture a work's page offers to choose.
@@ -615,7 +616,11 @@ pub(crate) async fn fix_and_tell(
 async fn edited(state: &AppState, work: Uuid) {
     match state.catalog.libraries_seen_by(work).await {
         Ok(libraries) => state.hub.works_edited(&libraries),
-        Err(err) => tracing::warn!(%work, "an edited work's libraries can't be read, so open pages aren't told: {err}"),
+        Err(err) => {
+            tracing::warn!(%work, "an edited work's libraries can't be read, so every page is told: {err}");
+            // Naming no libraries: works in any may have changed.
+            state.hub.publish(Event::new(EventType::WorksChanged, Audience::Everyone, serde_json::Map::new()));
+        }
     }
 }
 
