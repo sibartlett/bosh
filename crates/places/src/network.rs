@@ -65,6 +65,10 @@ pub struct Home {
     /// and virtual machines (`docker0`, `br-…`, `virbr0`), which hold no
     /// one's home, so naming a proxy there isn't refused as the home's.
     pub bridges: Vec<Subnet>,
+    /// In a container, its default gateways. Connections from other
+    /// computers and the host's own software can come from there too, as
+    /// a published port's do, so a proxy seen at one isn't told from them.
+    pub gateways: Vec<IpAddr>,
 }
 
 impl Home {
@@ -94,7 +98,11 @@ impl Home {
         } else {
             None
         };
-        Self::of(&interfaces, &on_link_routes(), container)
+        let mut home = Self::of(&interfaces, &on_link_routes(), container);
+        if container.is_some() {
+            home.gateways = default_gateways();
+        }
+        home
     }
 
     /// The home of a computer with `interfaces` (not loopback) and on-link
@@ -132,7 +140,7 @@ impl Home {
         // network, not in a bridge network of its own.
         let hosts = interfaces.iter().any(|i| is_bridge(&i.name));
         let bridged = container.is_some_and(|c| !hosts && bridged(&own_v4, c == Container::Podman));
-        Self { subnets, bridged, own, bridges }
+        Self { subnets, bridged, own, bridges, gateways: Vec::new() }
     }
 }
 
@@ -196,12 +204,64 @@ fn on_link_routes() -> Vec<OnLink> {
     }
 }
 
+/// This computer's default gateways: Linux's, from its routing tables; none
+/// elsewhere.
+fn default_gateways() -> Vec<IpAddr> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
+    let table = |path| std::fs::read_to_string(path).unwrap_or_default();
+    let mut gateways: Vec<IpAddr> = gateways_v4(&table("/proc/net/route")).into_iter().map(IpAddr::V4).collect();
+    gateways.extend(gateways_v6(&table("/proc/net/ipv6_route")).into_iter().map(IpAddr::V6));
+    gateways
+}
+
+/// A route in Linux's tables that's up, and one through a gateway.
+const ROUTE_UP: u32 = 0x1;
+const ROUTE_GATEWAY: u32 = 0x2;
+const ROUTE_REJECT: u32 = 0x200;
+
+/// Whether a route's `flags` say it's in use, through a gateway.
+fn through_gateway(flags: u32) -> bool {
+    flags & ROUTE_UP != 0 && flags & ROUTE_GATEWAY != 0 && flags & ROUTE_REJECT == 0
+}
+
+/// The gateways of the default routes in `/proc/net/route`, whose addresses
+/// are hexadecimal in the computer's own byte order.
+fn gateways_v4(table: &str) -> Vec<Ipv4Addr> {
+    table
+        .lines()
+        .filter_map(|line| {
+            // Interface, destination, gateway, flags, references, use, metric, mask.
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            let [_, "00000000", gateway, flags, _, _, _, "00000000", ..] = fields.as_slice() else {
+                return None;
+            };
+            let gateway = u32::from_str_radix(gateway, 16).ok()?;
+            through_gateway(u32::from_str_radix(flags, 16).ok()?).then(|| Ipv4Addr::from(gateway.to_ne_bytes()))
+        })
+        .collect()
+}
+
+/// The gateways of the default routes in `/proc/net/ipv6_route`.
+fn gateways_v6(table: &str) -> Vec<Ipv6Addr> {
+    table
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            let [destination, "00", _, _, gateway, _, _, _, flags, _] = fields.as_slice() else {
+                return None;
+            };
+            let everywhere = destination.bytes().all(|b| b == b'0');
+            let gateway = Ipv6Addr::from(u128::from_str_radix(gateway, 16).ok()?);
+            (everywhere && through_gateway(u32::from_str_radix(flags, 16).ok()?)).then_some(gateway)
+        })
+        .collect()
+}
+
 /// The on-link IPv6 routes in Linux's routing table, as
 /// `/proc/net/ipv6_route` lists them: up, with no gateway, not rejecting.
 fn on_link_v6(table: &str) -> Vec<OnLink> {
-    const UP: u32 = 0x1;
-    const GATEWAY: u32 = 0x2;
-    const REJECT: u32 = 0x200;
     table
         .lines()
         .filter_map(|line| {
@@ -214,7 +274,7 @@ fn on_link_v6(table: &str) -> Vec<OnLink> {
             let network = Ipv6Addr::from(u128::from_str_radix(destination, 16).ok()?);
             let prefix = u8::from_str_radix(prefix, 16).ok()?;
             let flags = u32::from_str_radix(flags, 16).ok()?;
-            (flags & UP != 0 && flags & (GATEWAY | REJECT) == 0).then(|| OnLink {
+            (flags & ROUTE_UP != 0 && flags & (ROUTE_GATEWAY | ROUTE_REJECT) == 0).then(|| OnLink {
                 interface: (*interface).to_owned(),
                 network,
                 prefix,
@@ -370,6 +430,7 @@ mod tests {
             bridged: false,
             own: vec![ip("100.101.102.103")],
             bridges: Vec::new(),
+            gateways: Vec::new(),
         }
     }
 
@@ -530,6 +591,30 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
         assert_eq!(on("2001:db8:1::10"), Some(128), "the server's own, which no address is narrower than");
         assert_eq!(on("fe80::"), Some(64), "kept, though no address takes it");
         assert_eq!(on_link_v6("garbage\n\n"), Vec::new());
+    }
+
+    #[test]
+    fn default_gateways_are_read_from_the_routing_tables() {
+        // `/proc/net/route` in a container: the default route, its own
+        // network, and a route to another network through another gateway.
+        let hex = |a: &str| format!("{:08X}", u32::from_ne_bytes(a.parse::<Ipv4Addr>().unwrap().octets()));
+        let (gateway, other) = (hex("172.17.0.1"), hex("172.17.0.9"));
+        let (network, vpn, mask) = (hex("172.17.0.0"), hex("10.8.0.0"), hex("255.255.0.0"));
+        let table = format!(
+            "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n\
+             eth0 00000000 {gateway} 0003 0 0 0 00000000 0 0 0\n\
+             eth0 {network} 00000000 0001 0 0 0 {mask} 0 0 0\n\
+             eth0 {vpn} {other} 0003 0 0 0 {mask} 0 0 0\n\
+             eth0 00000000 {other} 0203 0 0 0 00000000 0 0 0\n"
+        );
+        assert_eq!(gateways_v4(&table), vec!["172.17.0.1".parse::<Ipv4Addr>().unwrap()]);
+        let table = "\
+fd000000000000000000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001     eth0
+00000000000000000000000000000000 00 00000000000000000000000000000000 00 fd000000000000000000000000000001 00000400 00000002 00000000 00000003     eth0
+00000000000000000000000000000000 00 00000000000000000000000000000000 00 00000000000000000000000000000000 ffffffff 00000001 00000000 00200200       lo
+";
+        assert_eq!(gateways_v6(table), vec!["fd00::1".parse::<Ipv6Addr>().unwrap()]);
+        assert!(gateways_v4("garbage\n").is_empty() && gateways_v6("garbage\n").is_empty());
     }
 
     #[test]
