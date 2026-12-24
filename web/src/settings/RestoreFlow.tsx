@@ -12,7 +12,7 @@ import { api, call, Failure } from "../api";
 import { t as translate } from "../i18n";
 import { size } from "../format";
 import { serverQuery } from "../signin/session";
-import { Button, cx, Dialog, Field, Icon, Notice, Problem, showModal, Spinner } from "../ui";
+import { Button, cx, Dialog, Field, Icon, Notice, Problem, showModal, Spinner, useModal } from "../ui";
 import {
   askEvery,
   backupsQuery,
@@ -396,7 +396,7 @@ export function RestoreScreen(props: {
   byHand?: boolean;
 }) {
   const { t } = useTranslation("backups");
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { ref: dialog } = useModal({ opened: (element) => element.querySelector("h1")?.focus() });
   const titleId = useId();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -433,12 +433,6 @@ export function RestoreScreen(props: {
     if (back || (gone && reached.at >= stages.indexOf("backing_up")))
       setReached((was) => ({ ...was, at: stages.indexOf("ready") }));
   }, [back, gone, reached.at]);
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (!element.open) showModal(element);
-    element.querySelector("h1")?.focus();
-  }, []);
   // Restarting, or nothing heard of how far it is: said once it takes a while.
   const waiting = restored ? "restart" : gone || page.isPaused ? "word" : null;
   useEffect(() => {

@@ -11,6 +11,7 @@ import {
   Dialog,
   DialogCancel,
   DialogFoot,
+  DialogSave,
   EmptyState,
   Field,
   IconButton,
@@ -679,4 +680,127 @@ test("a section a problem opened stays open once the problem clears", () => {
   expect(details.open).toBe(true);
   rerender(<Section problem={false} />);
   expect(details.open).toBe(true);
+});
+
+/** A name to save; "x" is refused by the form, and "y" by the server. */
+function Naming({ save }: { save: (name: string) => Promise<string | undefined> }) {
+  const [error, setError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  return (
+    <Dialog open onClose={() => undefined} title="Rename it" editor={{ saving }}>
+      <form
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          const name = String(new FormData(event.currentTarget).get("name"));
+          setError(name === "x" ? "Longer." : undefined);
+          if (name === "x") return;
+          setSaving(true);
+          void save(name).then((refused) => {
+            setSaving(false);
+            setError(refused);
+          });
+        }}
+      >
+        <Field label="Name" name="name" defaultValue="Den" error={error} />
+        <DialogFoot sticky>
+          <DialogCancel>Cancel</DialogCancel>
+          <DialogSave busy={saving && "Saving…"}>Save</DialogSave>
+        </DialogFoot>
+      </form>
+    </Dialog>
+  );
+}
+
+test("Save waits, still focusable, until something changes, and again once it's put back", async () => {
+  const save = vi.fn(() => Promise.resolve(undefined));
+  render(<Naming save={save} />);
+  const button = screen.getByRole("button", { name: "Save" });
+  const name = screen.getByLabelText("Name");
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(button.hasAttribute("disabled")).toBe(false);
+  await userEvent.click(button);
+  await userEvent.type(name, "{Enter}");
+  expect(save).not.toHaveBeenCalled();
+  await userEvent.type(name, "s");
+  expect(button.getAttribute("aria-disabled")).toBe("false");
+  await userEvent.type(name, "{Backspace}");
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  await userEvent.type(name, "s{Enter}");
+  expect(save).toHaveBeenCalledExactlyOnceWith("Dens");
+});
+
+test("while it saves, Save keeps focus and sends nothing more; refused, focus goes to the field in error", async () => {
+  let answer: (refused?: string) => void = () => undefined;
+  const save = vi.fn(() => new Promise<string | undefined>((done) => (answer = done)));
+  render(<Naming save={save} />);
+  const name = screen.getByLabelText("Name");
+  await userEvent.clear(name);
+  await userEvent.type(name, "x");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  // The form's own check.
+  await waitFor(() => expect(document.activeElement).toBe(name));
+  expect(save).not.toHaveBeenCalled();
+  await userEvent.type(name, "y");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  const busy = await screen.findByRole("button", { name: "Saving…" });
+  expect(document.activeElement).toBe(busy);
+  await userEvent.click(busy);
+  expect(save).toHaveBeenCalledTimes(1);
+  // The server's.
+  await act(async () => answer("Taken."));
+  expect(document.activeElement).toBe(name);
+});
+
+test("Escape on a dialog drawn in another closes only that one", async () => {
+  const outer = vi.fn();
+  const inner = vi.fn();
+  function Inner() {
+    const modal = useModal({ onClose: inner });
+    return <dialog {...modal} aria-label="Over it" />;
+  }
+  render(
+    <Dialog open onClose={outer} title="Edit it">
+      <Inner />
+    </Dialog>,
+  );
+  act(
+    () => void screen.getByRole("dialog", { name: "Over it" }).dispatchEvent(new Event("cancel", { cancelable: true })),
+  );
+  expect(inner).toHaveBeenCalledTimes(1);
+  expect(outer).not.toHaveBeenCalled();
+});
+
+test("any modal gives focus back to what opened it, though a question over it closes with it", async () => {
+  function Modal({ child = false }: { child?: boolean }) {
+    const modal = useModal({ opened: (element) => element.querySelector("button")?.focus() });
+    return (
+      <dialog {...modal}>
+        <button type="button">In it</button>
+        {child && <Modal />}
+      </dialog>
+    );
+  }
+  const view = render(<button type="button">Open</button>);
+  const opener = screen.getByRole("button", { name: "Open" });
+  opener.focus();
+  const page = (open: boolean) => (
+    <>
+      <button type="button">Open</button>
+      {open && <Modal child />}
+      <input aria-label="Elsewhere" />
+    </>
+  );
+  view.rerender(page(false));
+  screen.getByRole("button", { name: "Open" }).focus();
+  view.rerender(page(true));
+  expect(document.activeElement?.textContent).toBe("In it");
+  view.rerender(page(false));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open" })));
+  // Focus the page puts somewhere itself as it closes stays there.
+  view.rerender(page(true));
+  view.rerender(page(false));
+  screen.getByLabelText("Elsewhere").focus();
+  await act(async () => undefined);
+  expect(document.activeElement).toBe(screen.getByLabelText("Elsewhere"));
 });

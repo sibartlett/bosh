@@ -12,16 +12,19 @@ import {
   useLayoutEffect,
   useId,
   useRef,
+  type ComponentProps,
   type ReactNode,
   type Ref,
   type RefObject,
+  type SyntheticEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
 import { DiscardQuestion, useBackOut, useFormChanged } from "./backOut";
 import { Button, IconButton } from "./Button";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
-import { closeModal, showModal } from "./modal";
+import { closeModal, isOwn, showModal } from "./modal";
+import { Spinner } from "./Spinner";
 
 /** What a dialog that edits says of its changes. */
 export type Editor = {
@@ -44,12 +47,12 @@ export type Editor = {
  */
 export function useModal(options: { onClose?: () => void; opened?: (element: HTMLDialogElement) => void } = {}): {
   ref: RefObject<HTMLDialogElement | null>;
-  onCancel?: (event: { preventDefault: () => void }) => void;
+  onCancel?: (event: SyntheticEvent) => void;
   onClick?: (event: { target: EventTarget }) => void;
 } {
   const ref = useRef<HTMLDialogElement>(null);
   const opened = useEffectEvent((element: HTMLDialogElement) => options.opened?.(element));
-  // Close before React detaches the dialog so the browser can restore its opener.
+  // Close before React detaches the dialog so focus can go back to its opener.
   useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
@@ -64,6 +67,7 @@ export function useModal(options: { onClose?: () => void; opened?: (element: HTM
   return {
     ref,
     onCancel: (event) => {
+      if (!isOwn(event)) return;
       // Escape: the page closes it, by drawing it no more.
       event.preventDefault();
       onClose();
@@ -75,8 +79,8 @@ export function useModal(options: { onClose?: () => void; opened?: (element: HTM
   };
 }
 
-/** Backing out of the dialog it's in, asking first if it has changes. */
-const BackOut = createContext<{ backOut: () => void; saving: boolean } | null>(null);
+/** The dialog its foot is in: backing out of it, asking first if it has changes, and where its Save stands. */
+const InDialog = createContext<{ backOut: () => void; dirty: boolean; saving: boolean } | null>(null);
 
 export function Dialog(props: {
   open: boolean;
@@ -101,6 +105,8 @@ export function Dialog(props: {
   editor?: Editor;
   /** A close button at its top right. */
   closeButton?: boolean;
+  /** The page's address opens it, so the browser's Back leaves it as it does any page. */
+  addressed?: boolean;
 }) {
   const { t } = useTranslation("ui");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -110,34 +116,36 @@ export function Dialog(props: {
   const dirty = editing && (props.editor?.dirty ?? formChanged);
   const saving = editing && !!props.editor?.saving;
   const out = useBackOut(dialog, props.open && editing, { dirty, saving, onClose: props.onClose });
-  const opener = useRef<Element | null>(null);
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    if (props.open && !element.open) {
-      opener.current = document.activeElement;
-      showModal(element);
-    } else if (!props.open && element.open) closeModal(element);
+    if (props.open && !element.open) showModal(element);
+    else if (!props.open && element.open) closeModal(element);
   }, [props.open]);
-  // Close before React detaches the dialog so the browser can restore its
-  // opener. A question asked over it ("Discard changes?") closes after it
-  // and would leave focus nowhere: the opener takes it then.
+  // Close before React detaches the dialog so focus can go back to its opener.
   useLayoutEffect(() => {
     const element = dialog.current;
     return () => {
-      if (!element?.open) return;
-      closeModal(element);
-      const from = opener.current;
-      queueMicrotask(() => {
-        if (document.activeElement === document.body && from instanceof HTMLElement && from.isConnected) from.focus();
-      });
+      if (element?.open) closeModal(element);
     };
   }, []);
+  // Save refused, by the form's own check or by the server: focus goes to
+  // the first field in error.
+  const was = useRef(saving);
+  const toError = () => {
+    if (!was.current) dialog.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+  };
+  useEffect(() => {
+    const refused = was.current && !saving && props.open;
+    was.current = saving;
+    if (refused) toError();
+  }, [saving, props.open]);
   const backOut = editing ? out.backOut : props.onClose;
   return (
     <dialog
       ref={dialog}
       data-nav-rows=""
+      data-addressed={props.addressed || undefined}
       aria-labelledby={`${id}-title`}
       aria-describedby={
         [props.description && `${id}-description`, props.describedBy].filter(Boolean).join(" ") || undefined
@@ -145,7 +153,7 @@ export function Dialog(props: {
       onClose={(event) => {
         // Closed by the browser itself (a second Escape): the page hears it.
         // Not a close the page asked for, heard after it opened it again.
-        if (!props.open || event.currentTarget.open) return;
+        if (!isOwn(event) || !props.open || event.currentTarget.open) return;
         // An editor with changes, or saving, is shown again, and asks.
         if (editing && (dirty || saving)) {
           showModal(event.currentTarget);
@@ -155,10 +163,13 @@ export function Dialog(props: {
         props.onClose();
       }}
       onCancel={(event) => {
+        if (!isOwn(event)) return;
         // Escape: the page decides, by `open`.
         event.preventDefault();
         backOut();
       }}
+      // Once the form has drawn what its check found.
+      onSubmit={editing ? () => requestAnimationFrame(toError) : undefined}
       onPointerDown={editing ? out.handlers.onPointerDown : undefined}
       onClick={editing ? out.handlers.onClick : undefined}
       className={cx(
@@ -168,7 +179,7 @@ export function Dialog(props: {
       )}
     >
       {props.open && (
-        <BackOut value={{ backOut, saving }}>
+        <InDialog value={{ backOut, dirty, saving }}>
           <div className="flex flex-col gap-4">
             {props.closeButton && (
               <IconButton
@@ -198,12 +209,12 @@ export function Dialog(props: {
               </p>
             )}
             {props.children}
-            {props.actions && <DialogFoot>{props.actions}</DialogFoot>}
+            {props.actions && <DialogFoot sticky={editing}>{props.actions}</DialogFoot>}
           </div>
           {editing && (
             <DiscardQuestion open={out.asking} body={props.editor?.discard} onKeep={out.keep} onDiscard={out.discard} />
           )}
-        </BackOut>
+        </InDialog>
       )}
     </dialog>
   );
@@ -232,13 +243,71 @@ export function DialogFoot(props: { sticky?: boolean; children: ReactNode }) {
 
 /** Cancel, in a dialog: backs out of it, asking first if it has changes; while it saves, it waits. */
 export function DialogCancel(props: { children: ReactNode; kind?: "quiet" | "secondary"; className?: string }) {
-  const out = use(BackOut);
+  const out = use(InDialog);
   return (
     <Button
       kind={props.kind ?? "quiet"}
       className={props.className}
       disabled={out?.saving}
       onClick={() => out?.backOut()}
+    >
+      {props.children}
+    </Button>
+  );
+}
+
+/**
+ * Save, or what it does ("Save the PIN"), in a dialog that edits: grayed
+ * out but still focusable until something changes, and again once it's put
+ * back, or while it saves. Then neither it nor Enter in a field does
+ * anything.
+ */
+export function DialogSave({
+  ready,
+  busy,
+  children,
+  ...rest
+}: Omit<ComponentProps<typeof Button>, "aria-disabled" | "disabled"> & {
+  /**
+   * Whether there's something to save, where that isn't whether something
+   * changed: a dialog can open with it (a password made up for you).
+   */
+  ready?: boolean;
+}) {
+  const dialog = use(InDialog);
+  const off = Boolean(busy) || !(ready ?? dialog?.dirty ?? true);
+  return (
+    <Button
+      kind="primary"
+      type="submit"
+      {...rest}
+      aria-disabled={off}
+      aria-busy={busy ? true : undefined}
+      onClick={(event) => {
+        // Enter in a field presses it too, so the form isn't sent either.
+        if (off) event.preventDefault();
+        else rest.onClick?.(event);
+      }}
+    >
+      {busy ? (
+        <>
+          <Spinner />
+          {busy}
+        </>
+      ) : (
+        children
+      )}
+    </Button>
+  );
+}
+
+/** Removing what the dialog edits, at its foot's other end; on phones, under Cancel and Save. */
+export function DialogRemove(props: { onClick: () => void; children: ReactNode }) {
+  return (
+    <Button
+      kind="quiet"
+      className="mr-auto text-danger hover:text-danger max-[480px]:order-last max-[480px]:!basis-full max-[480px]:justify-start max-[480px]:px-0"
+      onClick={props.onClick}
     >
       {props.children}
     </Button>
