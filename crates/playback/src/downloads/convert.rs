@@ -584,7 +584,8 @@ impl Downloads {
                 ..SubtitleRequest::default()
             };
             // The transcoder goes on reading for whoever asks next.
-            let asked = tokio::time::Instant::now();
+            let clock = self.inner.playback.context().clock();
+            let asked = clock.elapsed();
             let answer = transcoder.whole_subtitles(&request);
             tokio::pin!(answer);
             let answer = loop {
@@ -603,7 +604,7 @@ impl Downloads {
                 Ok(text) => text,
                 Err(err) if err.is_unread() => return Err(self.unread(file, err).await),
                 // Not one that took too long, which would again.
-                Err(err) if err.is_away() && asked.elapsed() < WHOLE_SUBTITLES_TIMEOUT => {
+                Err(err) if err.is_away() && clock.elapsed().saturating_sub(asked) < WHOLE_SUBTITLES_TIMEOUT => {
                     return Err(JobError::retry(err.to_string()));
                 }
                 Err(err) => {
