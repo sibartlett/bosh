@@ -53,12 +53,16 @@ const marked = (state: State) => ({ ...state, [MARK]: true });
 
 /** What tells an entry from its neighbors. */
 const keyOf = ({ state, url }: Entry) => JSON.stringify([state?.key, state?.idx, url]);
+/** Two entries of one page: its number stays when it changes its state or address. */
+const samePage = (a: Entry, b: Entry) => a.state?.idx === b.state?.idx;
 
 /** Writes an entry; where the browser refuses (Safari, after a hundred in a while), goes there by loading it, as the router does. */
 function write(how: "pushState" | "replaceState", { state, url }: Entry) {
   try {
     history[how](state, "", url);
-  } catch {
+  } catch (error) {
+    // A state that can't be kept is the caller's mistake, not the browser's refusal.
+    if (error instanceof DOMException && error.name === "DataCloneError") throw error;
     if (url !== location.href) location.assign(url);
   }
 }
@@ -92,10 +96,13 @@ function overHistory() {
     clearTimeout(lost);
     lost = setTimeout(() => {
       moving = null;
-      if (way === "through") return;
-      // Never landed: the entry shown is the page's from here on.
-      stale = true;
-      arrive();
+      if (way !== "through") {
+        // Never landed: the entry shown is the page's from here on.
+        stale = true;
+        arrive();
+      }
+      // A dialog still open is covered again.
+      settleSoon();
     }, LOST_MS);
   }
 
@@ -162,11 +169,15 @@ function overHistory() {
     const ours = moving;
     moving = null;
     if (ours === "through") heard(event);
-    else if (ours === "on" || onTop()) {
+    else if (ours === null && onTop() && !samePage(here(), pages[0]!)) {
+      // Onto the entry of a dialog long closed, from another page: the page under it is where this goes.
+      step("through", -1);
+    } else if (ours === "on" || onTop()) {
       // On its way back to a dialog, or onto the entry of one long closed.
       settle();
     } else if (ours === "off") {
-      if (under !== null && keyOf(here()) !== under) return heard(event); // A Back pressed meanwhile went further.
+      // A Back pressed meanwhile went further.
+      if (under === null ? !samePage(here(), pages[0]!) : keyOf(here()) !== under) return heard(event);
       arrive();
       settleSoon();
     } else if (used && isOpen()) {
@@ -183,8 +194,10 @@ function overHistory() {
   // person's. Closed, in a moment: another may open, or the page be left,
   // in the same breath.
   onModals((opened) => (opened ? settle() : settleSoon()));
-  // Loaded again with a dialog open, or come back to: none is now.
+  // Loaded again with a dialog open, or come back to: none is now. The
+  // app may start after the page has shown.
   addEventListener("pageshow", () => settleSoon());
+  if (document.readyState === "complete") settleSoon();
 
   /** An address as the router writes it, in full. */
   const full = (url?: string | URL | null) => (url == null ? now().url : new URL(url, now().url).href);

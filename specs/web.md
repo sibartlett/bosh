@@ -1311,6 +1311,8 @@ Escape would, and the page stays (`web/src/shell/dialogHistory.ts`).
 - Closed any other way, the entry is stepped off, so the next Back goes
   where it would have. Forward onto it opens nothing, and steps off again.
   A page gone to from the dialog takes its place.
+- Opening a dialog drops the pages Forward had, as going to a page does:
+  browsers have no way to add an entry and keep them.
 - Loading the page again with a dialog open shows the page without it.
 - The router isn't told of the entry: `routerWindow` gives it the history
   without one.

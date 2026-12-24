@@ -4,7 +4,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { BrowserRouter, Link, useLocation, useNavigate, useSearchParams } from "react-router";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Button, Dialog, DialogCancel } from "../ui";
 import { useModal } from "../ui/Dialog";
 import { routerWindow } from "./dialogHistory";
@@ -156,6 +156,37 @@ test("a dialog closed another way leaves Back as it was, and Forward finds nothi
   await settled("/page");
   await back();
   await settled("/before");
+});
+
+test("Forward past the page, onto the entry of a dialog long closed, goes to the page", async () => {
+  await opened();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await settled("/page");
+  await back();
+  await settled("/before");
+  await go(2);
+  await settled("/page");
+  await back();
+  await settled("/before");
+});
+
+test("a dialog still open after a step that never lands keeps Back", async () => {
+  await opened({ saving: true });
+  const lost = vi.spyOn(history, "go").mockImplementationOnce(() => undefined);
+  history.back();
+  await waitFor(() => expect(lost).toHaveBeenCalledWith(1));
+  lost.mockRestore();
+  await waitFor(() => expect(onDialogs()).toBe(true), { timeout: 5000 });
+  await settled("/page", "Edit it");
+  await back();
+  await settled("/page", "Edit it");
+}, 10_000);
+
+test("a state that can't be kept is the caller's error", () => {
+  vi.spyOn(history, "pushState").mockImplementationOnce(() => {
+    throw new DOMException("It can't be cloned.", "DataCloneError");
+  });
+  expect(() => routerWindow().history.pushState({}, "", "/before")).toThrow("It can't be cloned.");
 });
 
 test("of a dialog over a dialog, each Back closes one", async () => {

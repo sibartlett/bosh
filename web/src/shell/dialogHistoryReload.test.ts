@@ -9,7 +9,7 @@ test("a page loaded again on a dialog's entry steps off it, and shows the router
   const window = routerWindow();
   expect(window.history.state).toEqual({ key: "page", idx: 1 });
   expect(window.location.pathname).toBe("/page");
-  dispatchEvent(new Event("pageshow"));
+  // With no "pageshow" to wait for: the app may start after it.
   await vi.waitFor(() => expect(history.state).toEqual({ key: "page", idx: 1 }));
   const heard = vi.fn();
   window.addEventListener("popstate", heard);
