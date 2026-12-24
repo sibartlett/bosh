@@ -123,6 +123,17 @@ impl<T> QueryResult<T> {
     pub(crate) fn all(items: Vec<T>) -> Self {
         Self { total_record_count: items.len(), items, start_index: 0 }
     }
+
+    /// Its items, and how many there are in all.
+    pub(crate) fn into_parts(self) -> (Vec<T>, usize) {
+        (self.items, self.total_record_count)
+    }
+}
+
+impl<T> Default for QueryResult<T> {
+    fn default() -> Self {
+        Self::all(Vec::new())
+    }
 }
 
 /// What the profile's watch state on an item is, as apps read it.
@@ -1125,8 +1136,8 @@ pub(crate) async fn named(jellyfin: &Jellyfin, caller: &Caller, ids: &[Uuid]) ->
 /// season's episodes (`ParentId` too), every library's (`Recursive`, or a
 /// filter: [`searches`]), a genre's, a studio's or a person's (`ParentId`,
 /// `GenreIds`, `StudioIds`, `PersonIds`), those named (`Ids`), or Live TV's
-/// channels or programs (by their type, searched or not; channels with other
-/// types in a search: [`with_channels`]); the libraries without any of them.
+/// channels or programs (by their type, searched or not), or a search's of
+/// several types ([`crate::mixed`]); the libraries without any of them.
 ///
 /// Movies, shows and episodes here go through the catalog's query, with
 /// their filters and sorts there ([`browse::query`]). Seasons, missing
@@ -1148,44 +1159,15 @@ async fn items(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResu
     if let Some(answer) = crate::lists::items(&jellyfin, &caller, &q).await? {
         return Ok(answer);
     }
-    let mut found = found(&jellyfin, &caller, &q).await?;
-    if browse::searches_channels_too(&q) {
-        found = with_channels(&jellyfin, &caller, &q, found).await;
+    if let Some(found) = crate::mixed::search(&jellyfin, &caller, &q).await? {
+        return Ok(Json(found).into_response());
     }
-    Ok(Json(found).into_response())
-}
-
-/// The page of `titles` with the channels found after them: Roku's app and
-/// jellyfin-web sort what they find into rows by its type. Live TV that
-/// can't be read leaves the titles as they are.
-async fn with_channels(
-    jellyfin: &Jellyfin,
-    caller: &Caller,
-    q: &Q,
-    mut titles: QueryResult<Listing>,
-) -> QueryResult<Listing> {
-    let (before, start) = (titles.total_record_count, titles.start_index);
-    // The page's part past the last of the titles.
-    let past = |place: usize| u32::try_from(place.saturating_sub(before)).unwrap_or(u32::MAX);
-    let (from, to) = (past(start), past(start.saturating_add(page_limit(q))));
-    let channels = async {
-        let Some(asks) = Asks::of(jellyfin, q).await? else { return Ok(None) };
-        crate::live_tv::list_channels(jellyfin, caller, &asks, (from, to - from)).await.map(Some)
-    };
-    match channels.await {
-        Ok(None) => {}
-        Ok(Some(channels)) => {
-            titles.items.extend(channels.items.into_iter().map(|c| Listing::Live(Box::new(c))));
-            titles.total_record_count += channels.total_record_count;
-        }
-        Err(err) => tracing::warn!("a search's channels can't be read, so only its titles are found: {err:?}"),
-    }
-    titles
+    Ok(Json(found(&jellyfin, &caller, &q).await?).into_response())
 }
 
 /// What [`items`] finds but Live TV's lists and collections, box sets and
 /// playlists.
-async fn found(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<QueryResult<Listing>> {
+pub(crate) async fn found(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<QueryResult<Listing>> {
     let kinds = kinds_of_media(q);
     let kinds = kinds.as_deref();
     let recursive = q.flag("Recursive") == Some(true);

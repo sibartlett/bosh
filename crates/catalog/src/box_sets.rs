@@ -394,14 +394,26 @@ impl Catalog {
 
     /// Every box set a profile with `access` sees a film of, hidden ones
     /// only with `with_hidden`; with `at_least`, only those with that many
-    /// films it may see. By name.
+    /// films it may see; with `named`, folded as [`crate::alike`] does, only
+    /// those with it in their names. By name.
     pub async fn box_sets_seen(
         &self,
         access: &Access,
         with_hidden: bool,
         at_least: usize,
+        named: Option<&str>,
     ) -> Result<Vec<BoxSetView>, CatalogError> {
-        let films = self.films(access, None, None, with_hidden).await?;
+        let sets: Option<Vec<Uuid>> = match named {
+            None => None,
+            Some(named) => {
+                let found = entries(self, None).await?.into_iter().filter(|s| crate::alike(&s.name).contains(named));
+                Some(found.map(|s| s.id).collect())
+            }
+        };
+        if sets.as_ref().is_some_and(Vec::is_empty) {
+            return Ok(Vec::new());
+        }
+        let films = self.films(access, sets.as_deref(), None, with_hidden).await?;
         let mut counts: HashMap<Uuid, usize> = HashMap::new();
         for film in &films {
             *counts.entry(film.set).or_default() += 1;

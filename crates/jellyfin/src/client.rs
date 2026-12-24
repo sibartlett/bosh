@@ -159,6 +159,16 @@ impl Q {
         *self.1.get_or_init(drawn)
     }
 
+    /// What this asks, but for `limit` from `start`, shuffled by the same
+    /// seed.
+    pub(crate) fn paged(&self, start: usize, limit: usize) -> Self {
+        let paged = |name: &str| ["StartIndex", "Limit"].iter().any(|n| name.eq_ignore_ascii_case(n));
+        let mut pairs: Vec<(String, String)> = self.0.iter().filter(|(name, _)| !paged(name)).cloned().collect();
+        pairs.push(("StartIndex".to_owned(), start.to_string()));
+        pairs.push(("Limit".to_owned(), limit.to_string()));
+        Self(pairs, self.1.clone())
+    }
+
     pub(crate) fn get(&self, name: &str) -> Option<&str> {
         self.0.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
     }

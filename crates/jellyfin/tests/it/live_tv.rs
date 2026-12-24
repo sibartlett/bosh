@@ -229,6 +229,12 @@ async fn json_of(response: Response) -> Value {
 }
 
 impl Server {
+    async fn sql(&self, sql: &str) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
     async fn send(&self, app: &str, token: Option<&str>, method: Method, uri: &str, body: Option<Value>) -> Response {
         let authorization = match token {
             Some(token) => format!(r#"{app}, Token="{token}""#),
@@ -1570,16 +1576,10 @@ async fn live_tvs_own_lists_give_none_where_none_is_asked_for() {
     assert_eq!(names(on_now["Items"].as_array().unwrap()), ["EastEnders", "Football Live", "Bluey"]);
 }
 
-/// Roku's app searches for channels with everything but people and programs
-/// (`source/api/Items.bs`), and jellyfin-web's with what it has no search of
-/// its own for (`useSearchItems.ts`).
-#[tokio::test]
-async fn a_search_for_titles_and_channels_finds_both() {
-    let s = server().await;
+/// A library of `films`, by number and title: its id.
+async fn films(s: &Server, films: &[(u128, &str)]) -> Uuid {
     let movies = Uuid::from_u128(9000);
     let mut tx = s.db.write().await.unwrap();
-    // A member: an administrator's limits cap nothing.
-    sqlx::query("UPDATE profiles SET role = 3").execute(&mut *tx).await.unwrap();
     sqlx::query(
         "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
          VALUES (?1, 'Movies', 'movies', 1, 'en', 'US', 0, 0)",
@@ -1588,34 +1588,55 @@ async fn a_search_for_titles_and_channels_finds_both() {
     .execute(&mut *tx)
     .await
     .unwrap();
-    for (n, title) in [(9001, "Anchorman"), (9002, "Network"), (9003, "Newsies")] {
+    for (n, title) in films {
         for sql in [
             "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
              VALUES (?2, 'movie', ?2, 'en', ?3, ?3, 'provider', 0)",
             "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
              VALUES (?1, ?2, ?2, 'movie', 1, 1, 0)",
         ] {
-            sqlx::query(sql).bind(movies).bind(Uuid::from_u128(n)).bind(title).execute(&mut *tx).await.unwrap();
+            sqlx::query(sql).bind(movies).bind(Uuid::from_u128(*n)).bind(*title).execute(&mut *tx).await.unwrap();
         }
     }
     tx.commit().await.unwrap();
+    movies
+}
+
+/// What Roku's app searches with: everything but people and programs
+/// (`source/api/Items.bs`).
+fn rokus_search(user: &str, term: &str) -> String {
+    format!(
+        "/Items?userid={user}&searchTerm={term}&fields=RecursiveItemCount\
+         &IncludeItemTypes=LiveTvChannel,Movie,BoxSet,Series,Episode,Video,Audio,MusicAlbum,MusicArtist,Playlist\
+         &EnableTotalRecordCount=false&ImageTypeLimit=1&Recursive=true&limit=100"
+    )
+}
+
+/// What jellyfin-web searches with: all it has no search of its own for
+/// (`useSearchItems.ts`).
+fn webs_search(term: &str) -> String {
+    format!(
+        "/Items?recursive=true&searchTerm={term}&isMissing=false&limit=800&includeItemTypes=Movie,Series,Episode,\
+         Playlist,MusicAlbum,Audio,TvChannel,PhotoAlbum,Photo,AudioBook,Book,BoxSet"
+    )
+}
+
+/// Roku's app and jellyfin-web search for channels with other types.
+#[tokio::test]
+async fn a_search_for_titles_and_channels_finds_both() {
+    let s = server().await;
+    let movies = films(&s, &[(9001, "Anchorman"), (9002, "Network"), (9003, "Newsies")]).await;
+    // A member: an administrator's limits cap nothing.
+    s.sql("UPDATE profiles SET role = 3").await;
     let (token, user) = s.sign_in(WEB).await;
     let profile = Uuid::parse_str(&user).unwrap();
 
-    let roku = |term: &str| {
-        format!(
-            "/Items?userid={user}&searchTerm={term}&fields=RecursiveItemCount\
-             &IncludeItemTypes=LiveTvChannel,Movie,BoxSet,Series,Episode,Video,Audio,MusicAlbum,MusicArtist,Playlist\
-             &EnableTotalRecordCount=false&ImageTypeLimit=1&Recursive=true&limit=100"
-        )
-    };
-    let web = "/Items?recursive=true&searchTerm=n&isMissing=false&limit=800&includeItemTypes=Movie,Series,Episode,\
-               Playlist,MusicAlbum,Audio,TvChannel,PhotoAlbum,Photo,AudioBook,Book,BoxSet";
+    let roku = |term: &str| rokus_search(&user, term);
     let films = &["Anchorman", "Network", "Newsies"][..];
     let all = &["Anchorman", "Network", "Newsies", "BBC One", "News 24"][..];
     let table = [
         (roku("n"), all),
-        (web.to_owned(), all),
+        (webs_search("n"), all),
         (roku("news"), &["Newsies", "News 24"]),
         // By its number, and where there are only channels.
         (roku("501"), &["News 24"]),
@@ -1677,6 +1698,172 @@ async fn a_search_for_titles_and_channels_finds_both() {
     sqlx::query("ALTER TABLE live_favorites RENAME TO live_favorites_aside").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     s.finds(WEB, &token, &[(both.to_owned(), films)]).await;
+}
+
+/// Roku's app and jellyfin-web search for collections, box sets and
+/// playlists with titles and channels too.
+#[tokio::test]
+async fn a_search_for_titles_finds_the_collections_box_sets_and_playlists_asked_for_with_them() {
+    let s = server().await;
+    let movies = films(&s, &[(9001, "Anchorman"), (9002, "Network"), (9003, "Newsies"), (9004, "Heat")]).await;
+    let (token, user) = s.sign_in(WEB).await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    let id = |n: u128| Uuid::from_u128(n).simple();
+    for uri in [
+        format!("/Collections?name=Newsroom&ids={}", id(9003)),
+        format!("/Collections?name=Heists&ids={}", id(9004)),
+        format!("/Playlists?name=Nightly&ids={}", id(9003)),
+        format!("/Playlists?name=Weekly&ids={}", id(9003)),
+    ] {
+        assert_eq!(s.send(WEB, Some(&token), Method::POST, &uri, None).await.status(), StatusCode::OK, "{uri}");
+    }
+    s.sql(
+        "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
+             VALUES (x'0000000000000000000000000000004d', 'tmdb', '10', 'The Anchors', 'anchors', 0, 0),
+                    (x'0000000000000000000000000000004e', 'tmdb', '11', 'Not two here', 'not two here', 0, 0);
+         INSERT INTO work_box_sets (work_id, provider, value, title)
+             SELECT id, 'tmdb', CASE title WHEN 'Heat' THEN '11' ELSE '10' END, 'A set' FROM works;
+         INSERT INTO profiles (id, account_id, name, role, main, created)
+             SELECT x'0000000000000000000000000000004f', id, 'Another', 3, 0, 1 FROM accounts;
+         INSERT INTO playlists (id, profile_id, title, created, updated, seq)
+             VALUES (x'00000000000000000000000000000050', x'0000000000000000000000000000004f', 'Not mine', 0, 0, 0);
+         UPDATE profiles SET role = 3",
+    )
+    .await;
+
+    let titles = &["Anchorman", "Network", "Newsies"][..];
+    let all = &["Anchorman", "Network", "Newsies", "Newsroom", "The Anchors", "Nightly", "BBC One", "News 24"][..];
+    let of = |types: &str, asked: &str| format!("/Items?recursive=true&searchTerm=n&includeItemTypes={types}{asked}");
+    let mixed = of("Movie,BoxSet,Playlist,TvChannel", "");
+    let table = [
+        (rokus_search(&user, "n"), all),
+        (webs_search("n"), all),
+        // The types asked for alone, whichever they are.
+        (of("Movie,Playlist", ""), &["Anchorman", "Network", "Newsies", "Nightly"]),
+        (of("Series,BoxSet", ""), &["Newsroom", "The Anchors"]),
+        (of("BoxSet,TvChannel", ""), &["Newsroom", "The Anchors", "BBC One", "News 24"]),
+        (of("Movie,Series", ""), titles),
+        // In a library, its collections; what only titles have, none.
+        (of("Movie,BoxSet,Playlist", &format!("&parentId={}", movies.simple())), &all[..4]),
+        (of("Movie,BoxSet,Playlist", "&isMovie=true"), titles),
+        (of("Movie,BoxSet,Playlist", "&nameStartsWith=n"), &["Network", "Newsies", "Newsroom", "Nightly"]),
+        (of("Movie,BoxSet,Playlist", &format!("&excludeItemIds={},{}", id(9001), id(77))), &{
+            ["Network", "Newsies", "Newsroom", "Nightly"]
+        }),
+        // Each type sorted as asked.
+        (
+            of("Movie,BoxSet", "&sortBy=SortName&sortOrder=Descending"),
+            &["Newsies", "Network", "Anchorman", "Newsroom", "The Anchors"],
+        ),
+        // Nothing searched for: the titles alone.
+        ("/Items?recursive=true&includeItemTypes=Movie,BoxSet,Playlist".to_owned(), &{
+            ["Anchorman", "Heat", "Network", "Newsies"]
+        }),
+    ];
+    s.finds(WEB, &token, &table).await;
+    let found = s.items(WEB, &token, &mixed).await;
+    let types: Vec<&str> = found.iter().map(|i| i["Type"].as_str().unwrap()).collect();
+    assert_eq!(types[2..7], ["Movie", "BoxSet", "BoxSet", "Playlist", "TvChannel"]);
+
+    // A page at a time, over all of them.
+    for start in 0..=9 {
+        for limit in 0..=9 {
+            let answer = s.get(WEB, &token, &format!("{mixed}&startIndex={start}&limit={limit}")).await;
+            let page: Vec<&str> = all.iter().copied().skip(start).take(limit).collect();
+            assert_eq!(names(answer["Items"].as_array().unwrap()), page, "{start}, {limit}");
+            assert_eq!((&answer["TotalRecordCount"], &answer["StartIndex"]), (&json!(8), &json!(start)));
+        }
+    }
+
+    // One that can't be read doesn't lose the rest.
+    for (table, lost) in [("collections", "Newsroom"), ("box_sets", "The Anchors"), ("playlists", "Nightly")] {
+        s.sql(&format!("ALTER TABLE {table} RENAME TO aside")).await;
+        let rest: Vec<&str> = all.iter().copied().filter(|name| *name != lost).collect();
+        s.finds(WEB, &token, &[(mixed.clone(), &rest)]).await;
+        s.sql(&format!("ALTER TABLE aside RENAME TO {table}")).await;
+    }
+
+    // What the profile may not see is in none of them, and what holds
+    // nothing else isn't there: but its own playlist is, empty.
+    s.sql("INSERT INTO work_tags (work_id, kind, value) SELECT id, 'label', 'Gore' FROM works WHERE title = 'Newsies'")
+        .await;
+    let hiding = |labels: &[&str]| limits::Limits {
+        hidden: labels.iter().map(|l| (*l).to_owned()).collect(),
+        ..limits::Limits::default()
+    };
+    s.limits.set(profile, hiding(&["Gore"])).await.unwrap();
+    let left = &["Anchorman", "Network", "The Anchors", "Nightly", "BBC One", "News 24"][..];
+    s.finds(WEB, &token, &[(mixed.clone(), left)]).await;
+    s.sql("INSERT INTO work_tags (work_id, kind, value) SELECT id, 'label', 'Dull' FROM works WHERE title = 'Network'")
+        .await;
+    s.limits.set(profile, hiding(&["Gore", "Dull"])).await.unwrap();
+    s.finds(WEB, &token, &[(mixed.clone(), &["Anchorman", "Nightly", "BBC One", "News 24"])]).await;
+    let nowhere = limits::Limits { libraries: Some(Vec::new()), ..limits::Limits::default() };
+    s.limits.set(profile, nowhere).await.unwrap();
+    s.finds(WEB, &token, &[(mixed, &["Nightly", "BBC One", "News 24"])]).await;
+}
+
+/// Roku's app asks for a page of 100 and no more, whatever is found.
+#[tokio::test]
+async fn a_search_that_finds_a_page_of_titles_leaves_room_for_each_other_type() {
+    let s = server().await;
+    let titles: Vec<(u128, String)> = (0..120).map(|n| (10_000 + n, format!("Night {n:03}"))).collect();
+    films(&s, &titles.iter().map(|(n, title)| (*n, title.as_str())).collect::<Vec<_>>()).await;
+    s.sql(
+        "WITH RECURSIVE n (n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM n WHERE n < 15)
+         INSERT INTO playlists (id, profile_id, title, created, updated, seq)
+             SELECT unhex(printf('%032x', 500 + n)), (SELECT id FROM profiles), printf('Nap %02d', n), n, 0, 0 FROM n",
+    )
+    .await;
+    let (token, user) = s.sign_in(WEB).await;
+    let collection = format!("/Collections?name=Nights&ids={}", Uuid::from_u128(10_000).simple());
+    assert_eq!(s.send(WEB, Some(&token), Method::POST, &collection, None).await.status(), StatusCode::OK);
+
+    let of_type = |items: &[Value], kind: &str| -> Vec<String> {
+        items.iter().filter(|i| i["Type"] == kind).map(|i| i["Name"].as_str().unwrap().to_owned()).collect()
+    };
+    let roku = rokus_search(&user, "n");
+    let page = s.items(WEB, &token, &roku).await;
+    assert_eq!(page.len(), 100);
+    let counts = ["Movie", "BoxSet", "Playlist", "TvChannel"].map(|kind| of_type(&page, kind).len());
+    assert_eq!(counts, [87, 1, 10, 2]);
+
+    // Whatever the pages' length, they give all of it, each once, in the one
+    // order, and each type's in its own.
+    let whole = s.get(WEB, &token, &webs_search("n")).await;
+    let (whole, total) = (whole["Items"].as_array().unwrap(), &whole["TotalRecordCount"]);
+    assert_eq!((whole.len(), total), (138, &json!(138)));
+    assert_eq!(names(&whole[..100]), names(&page));
+    for (kind, uri) in [("Movie", "Movie"), ("Playlist", "Playlist"), ("TvChannel", "TvChannel")] {
+        let alone = s.items(WEB, &token, &format!("/Items?recursive=true&searchTerm=n&includeItemTypes={uri}")).await;
+        assert_eq!(of_type(whole, kind), names(&alone), "{kind}");
+    }
+    let paged = async |uri: &str, limit: usize| {
+        let mut found = Vec::new();
+        for start in (0..140).step_by(limit) {
+            let answer = s.get(WEB, &token, &format!("{uri}&startIndex={start}&limit={limit}")).await;
+            assert_eq!(answer["TotalRecordCount"], 138, "{start}, {limit}");
+            found.extend(answer["Items"].as_array().unwrap().clone());
+        }
+        found
+    };
+    let mixed = "/Items?recursive=true&searchTerm=n&includeItemTypes=Movie,BoxSet,Playlist,TvChannel";
+    for limit in [1, 7, 60, 100, 137] {
+        assert_eq!(names(&paged(mixed, limit).await), names(whole), "{limit}");
+    }
+    // Shuffled too, by one shuffle.
+    let shuffled = paged(&format!("{mixed}&sortBy=Random"), 30).await;
+    assert_eq!(counts, ["Movie", "BoxSet", "Playlist", "TvChannel"].map(|kind| of_type(&shuffled[..100], kind).len()));
+    let sorted = |items: &[Value]| {
+        let mut names: Vec<String> = names(items).into_iter().map(str::to_owned).collect();
+        names.sort();
+        names
+    };
+    assert_ne!(names(&shuffled), names(whole));
+    assert_eq!(sorted(&shuffled), sorted(whole));
+    // Far past the end, none.
+    let past = s.get(WEB, &token, &format!("{mixed}&startIndex=9223372036854775807&limit=100")).await;
+    assert_eq!((&past["Items"], &past["TotalRecordCount"]), (&json!([]), &json!(138)));
 }
 
 /// A search looks at the guide of every channel the profile is listed, past

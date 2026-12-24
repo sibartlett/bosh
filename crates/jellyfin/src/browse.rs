@@ -1081,16 +1081,6 @@ pub(crate) async fn genre_or_studio(jellyfin: &Jellyfin, caller: &Caller, id: Uu
     Ok(named.and_then(|(kind, names)| names.first().map(|name| items::name_item(jellyfin, kind, name))))
 }
 
-/// Whether `q` searches for channels together with other types, as Roku's
-/// app and jellyfin-web do (`IncludeItemTypes=Movie,TvChannel`).
-pub(crate) fn searches_channels_too(q: &Q) -> bool {
-    let types = q.list("IncludeItemTypes");
-    items::search_term(q).is_some()
-        && q.list("Ids").is_empty()
-        && types.len() > 1
-        && types.iter().any(|t| items::live_kind(t) == Some("tvchannel"))
-}
-
 /// `/Items`' list of Live TV: with `IncludeItemTypes` only `TvChannel` or
 /// only `LiveTvProgram` (`Program`), the channels, or the programs on now
 /// or later, that its search and its filters keep ([`Asks`]), every one

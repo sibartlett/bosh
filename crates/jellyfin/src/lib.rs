@@ -27,6 +27,7 @@ mod items;
 mod languages;
 mod lists;
 mod live_tv;
+mod mixed;
 mod origins;
 mod pictures;
 mod play;

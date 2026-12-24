@@ -743,12 +743,22 @@ finds none.
   looks through the first 20,000 found by those, in the order asked for. With no
   `SearchTerm`, every channel or program is listed, as Roku's channel grid and
   guide and Jellyfin web's favorite channels ask, at most 2,000 to an answer.
-  A search for channels together with other types finds both, as Roku's app
-  asks (with movies, shows, episodes, music and lists) and jellyfin-web (with
-  those, photos and books): the titles as they'd be found alone, then the
-  channels, paged and counted as one list. Apps sort what's found into rows by
-  type. Collections, box sets and playlists are found only when nothing else is
-  asked for with them. Otherwise Live TV is listed only by its own type: with no `SearchTerm`,
+- **A search for several types at once**, titles with `BoxSet`, `Playlist` or
+  `TvChannel`, finds each of them, as Roku's app asks (movies, shows, episodes
+  and music) and jellyfin-web (those, photos and books). It's paged and counted
+  as one list, which apps sort into rows by type.
+  - Each hundred places hold 70 titles, then 10 collections and box sets, 10
+    playlists and 10 channels. Places one type can't fill go to the others in
+    the same order. Roku's app reads only the first hundred, so each type has
+    room however many titles are found. The order is the same whatever `Limit`
+    asks, so pages neither repeat nor skip one. Jellyfin divides nothing: its
+    nearest matches come first, whatever their type.
+  - Each type is found, filtered and sorted as in a search for it alone. In a
+    library (`ParentId`) that's its titles and collections, with no box sets or
+    playlists.
+  - When the collections, box sets, playlists or channels can't be read, the
+    server logs a warning and answers with the rest.
+- **Live TV with other types** is otherwise left out: with no `SearchTerm`,
   `IncludeItemTypes=Movie,TvChannel` finds the movies alone, programs come with
   no other type, and a request with no types finds no Live TV, though Jellyfin
   has them in each. `Limit=0` gives none and the total.
