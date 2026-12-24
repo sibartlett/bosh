@@ -762,7 +762,9 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
           busy={codeAgain.isPending}
           onCheck={() => codeAgain.mutate()}
         >
-          <SilentDo />
+          <p className="text-base text-ink-soft">
+            <T k="address.away.silentDo" />
+          </p>
         </Hidden>
       ) : report && !cantTell(report.outcome) && !report.in_doubt ? (
         <AwayReport view={view} report={report} starting={start.isPending} onStart={(force) => start.mutate(force)} />
@@ -784,13 +786,6 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
     </Section>
   );
 }
-
-/** What to do about a trusted proxy that gave no address. */
-const SilentDo = () => (
-  <p className="text-base text-ink-soft">
-    <T k="address.away.silentDo" />
-  </p>
-);
 
 /**
  * Bosh can't tell a phone at home from one away: every one comes through a
@@ -1461,7 +1456,11 @@ function HomeReport(props: {
       ) : (
         <Steps steps={steps} label={t("address.home.title")} />
       )}
-      {silent && <SilentDo />}
+      {silent && (
+        <p className="text-base text-ink-soft">
+          <T k="address.home.silentDo" />
+        </p>
+      )}
       {fixes}
       <p className="text-sm text-muted">
         {!passed ? t("address.checked", { when: at(report.at) }) : t("address.lastChecked", { when: at(report.at) })}

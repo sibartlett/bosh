@@ -416,10 +416,11 @@
   }
 
   // The phone came through a proxy on the list that gave no address for it: nothing to trust, so no notice.
-  const silentFix = `<p class="ad-status">Set it to send ${mono("X-Forwarded-For")}, then check again.</p>`;
+  const silentFix = (whose) =>
+    `<p class="ad-status">Set it to send ${whose} address in ${mono("X-Forwarded-For")}, then check again.</p>`;
   const silentBody = () =>
     `${steps([["warn", "Your proxy didn’t say where the phone is", `Through ${mono(AD.proxy)} (${window.boshProxies.place(AD.proxy)})`]], "What Bosh found")}
-      ${silentFix}
+      ${silentFix("the phone’s")}
       <p class="ad-when">A phone tried ${WHEN.replace("Today", "today")}.</p>
       <div class="row-actions"><button type="button" class="btn secondary" data-ad-away>Check again</button></div>`;
 
@@ -572,7 +573,7 @@
 
   function homeFix(r) {
     const n = mono(AD.name);
-    if (r === "silent") return silentFix;
+    if (r === "silent") return silentFix("this browser’s");
     if (r === "long" && AD.way === "funnel")
       return `<div class="ad-fix"><h4>What to do</h4><ul>
         <li>Install Tailscale on the TV where it can run (Apple TV, Android TV and Fire TV can).</li>

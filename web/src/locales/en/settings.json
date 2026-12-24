@@ -1162,7 +1162,7 @@
       "stillCheckOnly": "You can still check from a phone.",
       "tried": "A phone tried {{when}}.",
       "silent": "Your proxy didn’t say where the phone is",
-      "silentDo": "Set it to send <mono>X-Forwarded-For</mono>, then check again.",
+      "silentDo": "Set it to send the phone’s address in <mono>X-Forwarded-For</mono>, then check again.",
       "silentSaid": "Your proxy didn’t say where the phone is. Bosh can’t tell whether it was away.",
       "trusted": "Trusted {{address}}",
       "trustedSaid": "Trusted {{address}}.",
@@ -1265,6 +1265,7 @@
       "tailscaleSaid": "The check from home is done. Bosh couldn’t confirm a direct connection over Tailscale at home, so this browser counts as away.",
       "failedSaid": "The check from home failed.",
       "silentSaid": "Your proxy didn’t say where this browser is.",
+      "silentDo": "Set it to send this browser’s address in <mono>X-Forwarded-For</mono>, then check again.",
       "step": {
         "direct": "This browser reached Bosh directly",
         "directFrom": "From <mono>{{from}}</mono>, at home",

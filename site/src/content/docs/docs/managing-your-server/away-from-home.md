@@ -248,8 +248,8 @@ again.
   [Check that it’s your proxy](#trust-the-proxy), then choose **Trust**.
   Turn off Wi-Fi on the phone and choose **Check again** there. For an
   address on the internet, add it under **Reverse proxies** instead.
-- If your proxy didn’t say where the phone is, set it to send
-  `X-Forwarded-For`, then check again.
+- If your proxy didn’t say where the phone is, set it to send the
+  phone’s address in `X-Forwarded-For`, then check again.
 
 ### Check from home
 

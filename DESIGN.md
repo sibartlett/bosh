@@ -6129,7 +6129,8 @@ away ([remote.md](specs/remote.md#through-a-trusted-proxy-that-sends-no-address)
 In Settings (`away-proxy-silent`) it's a caution of the same form: the
 pill **Not checked**, one step with a caution mark, "Your proxy didn't say
 where the phone is", "Through 127.0.0.1 (this computer)", then "Set it to
-send `X-Forwarded-For`, then check again." (the header in mono), "A phone tried today at 9:14
+send the phone's address in `X-Forwarded-For`, then check again." (the
+header in mono), whether it sends none or one with no address in it, "A phone tried today at 9:14
 AM." and **Check again** (secondary). There's no trust notice, since it's
 trusted already. The code isn't used up. It's the same for every
 administrator, and wherever the list is set. It ends as
@@ -6142,8 +6143,9 @@ that phone may have been at home.", the pill **Not checked**, and **Check
 from a phone**. Nothing is asked until a phone comes.
 
 **The check from home** (`home-silent`) says the same about this browser:
-"Your proxy didn't say where this browser is", with the same pill, fix and
-secondary button, never "This browser is away from home".
+"Your proxy didn't say where this browser is", "Set it to send this
+browser's address in `X-Forwarded-For`, then check again.", with the same
+pill and secondary button, never "This browser is away from home".
 
 The phone's page (`?scene=proxy-silent`) is the one above without its
 sentence about a proxy Bosh doesn't trust.

@@ -304,7 +304,9 @@ test("a trusted proxy that gave no address is said, with what to set, and nothin
   start("/settings/network/address");
   const away = await awaySection();
   expect(away.getByText("Your proxy didn’t say where the phone is")).toBeTruthy();
-  expect(away.getByText("X-Forwarded-For")).toBeTruthy();
+  expect(away.getByText("X-Forwarded-For").parentElement?.textContent).toBe(
+    "Set it to send the phone’s address in X-Forwarded-For, then check again.",
+  );
   expect(away.getByText("Not checked")).toBeTruthy();
   expect(away.queryByRole("button", { name: /^Trust / })).toBeNull();
   await userEvent.click(away.getByRole("button", { name: "Check again" }));
@@ -334,7 +336,9 @@ test("a browser its trusted proxy says nothing of is a caution too, and may chec
   expect(home.queryByText(/away from home/)).toBeNull();
   await userEvent.click(home.getByRole("button", { name: "Check from this browser" }));
   expect(await home.findByText("Your proxy didn’t say where this browser is")).toBeTruthy();
-  expect(home.getByText("X-Forwarded-For")).toBeTruthy();
+  expect(home.getByText("X-Forwarded-For").parentElement?.textContent).toBe(
+    "Set it to send this browser’s address in X-Forwarded-For, then check again.",
+  );
   expect(home.getByText("Not checked")).toBeTruthy();
   expect(home.queryByText("Failed")).toBeNull();
   expect(home.queryByRole("button", { name: /^Trust / })).toBeNull();

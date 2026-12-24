@@ -506,8 +506,9 @@ opens the check is at `100::`, the check doesn't run and can't pass.
   through such a proxy. The first request at Bosh's address that a named
   proxy gives no address for sets that pass aside: it's shown as proving
   nothing, until the next check's result.
-- **The fix is the proxy's**: Settings says to set it to send
-  `X-Forwarded-For`, then check again. Nothing changes in who's trusted, so
+- **The fix is the proxy's**: Settings says to set it to send the phone's
+  address in `X-Forwarded-For`, then check again, whether it sent no header
+  or one with no usable address. Nothing changes in who's trusted, so
   it's the same for every administrator and wherever the list is set.
 - **Everything else at `100::`** stays as it is: such a request still
   counts as away for sign-in, quality and Jellyfin apps.
