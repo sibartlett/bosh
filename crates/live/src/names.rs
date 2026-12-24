@@ -53,9 +53,8 @@ pub fn is_country_code(code: &str) -> bool {
 }
 
 /// The ISO 3166-1 alpha-2 code of the country `code` names: itself, its
-/// alpha-3 code's ("CAN" is CA), or GB for UK. What two regions are
-/// compared by.
-pub fn country_of(code: &str) -> Option<&'static str> {
+/// alpha-3 code's ("CAN" is CA), or GB for UK.
+fn country_of(code: &str) -> Option<&'static str> {
     if code == "UK" {
         return Some("GB");
     }
@@ -67,14 +66,14 @@ pub fn country_of(code: &str) -> Option<&'static str> {
 
 /// ISO 3166-1, every country as alpha-2=alpha-3 (alpha-2 from tzdata's
 /// iso3166.tab). The web client reads the same list (web/src/live/region.tsx),
-/// to tell when two regions are one country.
+/// to name a region and tell when two are one country.
 const COUNTRIES: &str = include_str!("countries.txt");
 
-/// Whether `region` is `country` (an ISO 3166 code): UK is GB, as
-/// providers write it.
-pub fn region_is(region: &str, country: &str) -> bool {
-    let alias = |c: &str| if c.eq_ignore_ascii_case("UK") { "GB".to_owned() } else { c.to_ascii_uppercase() };
-    alias(region) == alias(country)
+/// A region as two are compared: its country's alpha-2 code, however it's
+/// written (UK and GBR are GB), else the region itself, in capitals.
+pub fn one_region(region: &str) -> String {
+    let region = region.to_ascii_uppercase();
+    country_of(&region).map_or(region, str::to_owned)
 }
 
 /// Whether a group is one a choice starts without: adult, shopping or
@@ -434,7 +433,14 @@ mod tests {
         assert_eq!(split_region("UK|"), None);
         assert_eq!(clean_name("UK| Sport"), ("Sport".to_owned(), Some("UK".to_owned())));
         assert_eq!(clean_name("News"), ("News".to_owned(), None));
-        assert!(region_is("UK", "GB") && region_is("gb", "GB") && !region_is("US", "GB"));
+        for (written, country) in
+            [("UK", "GB"), ("gb", "GB"), ("GBR", "GB"), ("CAN", "CA"), ("CA", "CA"), ("DEU", "DE"), ("USA", "US")]
+        {
+            assert_eq!(one_region(written), one_region(country), "{written} is {country}");
+        }
+        // Capitals that aren't a country are no other region's.
+        assert_eq!(one_region("ARA"), "ARA");
+        assert_ne!(one_region("US"), one_region("GB"));
     }
 
     #[test]

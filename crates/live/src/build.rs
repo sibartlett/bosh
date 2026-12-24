@@ -19,7 +19,7 @@ use live_api::{GuideChannel, GuideChannelId, match_channel};
 use uuid::Uuid;
 
 use crate::names::{
-    base_name, clean_channel, country_of, loose_id, match_key, number_key, tagged_key, time_shift, weighed_key,
+    base_name, clean_channel, loose_id, match_key, number_key, one_region, tagged_key, time_shift, weighed_key,
 };
 use crate::{Live, LiveError};
 
@@ -731,11 +731,9 @@ impl Live {
 /// share ("BBC 1 HD" from UK and from CA, or from UK and with none): those
 /// channels are shown with their region beside them.
 fn twins<'a>(shown: impl Iterator<Item = (&'a str, Option<&'a str>)>) -> HashSet<String> {
-    // One country is one region however it's written: UK and GB, CAN and CA.
     let mut regions: HashMap<String, HashSet<Option<String>>> = HashMap::new();
     for (name, region) in shown {
-        let region = region.map(|r| country_of(r).map_or_else(|| r.to_ascii_uppercase(), str::to_owned));
-        regions.entry(catalog::alike(name)).or_default().insert(region);
+        regions.entry(catalog::alike(name)).or_default().insert(region.map(one_region));
     }
     regions.into_iter().filter(|(_, regions)| regions.len() > 1).map(|(name, _)| name).collect()
 }
