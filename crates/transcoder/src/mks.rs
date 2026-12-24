@@ -4,7 +4,8 @@
 //! The Matroska files of one picture subtitle track (`.mks`) that players
 //! draw next to a stream (`POST /v1/subtitles/mks`): written here from the
 //! blocks read through a file's Cues, and, while FFmpeg writes one, how much
-//! of it can be read already.
+//! of it can be read already. A text track burned into a video is written as
+//! one too, for FFmpeg to convert (`extract.rs`).
 //!
 //! What is written is what `ffmpeg -c copy -f matroska` writes of the track,
 //! as far as players read it: the track's codec and private data, every

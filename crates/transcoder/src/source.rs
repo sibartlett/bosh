@@ -320,6 +320,7 @@ pub mod tests {
         pub url: String,
         /// Requests answered so far.
         pub requests: Arc<AtomicUsize>,
+        sent: Arc<AtomicUsize>,
         _stop: tokio::sync::oneshot::Sender<()>,
     }
 
@@ -327,12 +328,18 @@ pub mod tests {
         pub fn path(&self) -> PathBuf {
             PathBuf::from(&self.url)
         }
+
+        /// The bytes asked of it so far.
+        pub fn sent(&self) -> u64 {
+            self.sent.load(Ordering::Relaxed) as u64
+        }
     }
 
     #[derive(Clone)]
     struct Serving {
         file: Arc<PathBuf>,
         requests: Arc<AtomicUsize>,
+        sent: Arc<AtomicUsize>,
         ranges: bool,
     }
 
@@ -347,6 +354,9 @@ pub mod tests {
             let last = last.parse::<u64>().ok().map_or(len.saturating_sub(1), |last| last.min(len.saturating_sub(1)));
             Some((first, last))
         });
+        serving
+            .sent
+            .fetch_add(range.map_or(len, |(first, last)| (last + 1).saturating_sub(first)) as usize, Ordering::Relaxed);
         match range {
             Some((first, _)) if first >= len => {
                 (StatusCode::RANGE_NOT_SATISFIABLE, [(header::CONTENT_RANGE, format!("bytes */{len}"))]).into_response()
@@ -371,7 +381,9 @@ pub mod tests {
 
     async fn serve_with(file: &Path, ranges: bool) -> Served {
         let requests = Arc::new(AtomicUsize::new(0));
-        let serving = Serving { file: Arc::new(file.to_owned()), requests: requests.clone(), ranges };
+        let sent = Arc::new(AtomicUsize::new(0));
+        let serving =
+            Serving { file: Arc::new(file.to_owned()), requests: requests.clone(), sent: sent.clone(), ranges };
         let app = axum::Router::new().fallback(serve_range).with_state(serving);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/media/film.mkv?key=1", listener.local_addr().unwrap());
@@ -383,7 +395,7 @@ pub mod tests {
                 })
                 .await;
         });
-        Served { url, requests, _stop: stop }
+        Served { url, requests, sent, _stop: stop }
     }
 
     fn numbered(len: usize) -> Vec<u8> {

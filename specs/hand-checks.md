@@ -489,6 +489,9 @@ A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
   within a minute or so; one without says the transcoder can't make its stream,
   not that it can't make streams now. Meanwhile, films on the VM's own disk start, seek and show
   their text and picture subtitles as before.
+- With the share slowed to about 10 MB/s, start a film of 20 GB or more on it
+  (`.mkv`) whose embedded text track is burned in. It starts within a minute,
+  with its subtitles, and at the right times after a seek.
 - Covers: [scanning.md: reading a file](scanning.md#reading-a-file),
   [TRANSCODER.md: drives that don't answer](../docs/TRANSCODER.md#drives-that-dont-answer).
 

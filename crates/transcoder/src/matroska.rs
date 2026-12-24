@@ -674,6 +674,16 @@ fn text_codec(codec_id: &[u8]) -> Option<TextCodec> {
     }
 }
 
+/// The Matroska codec ID of a text subtitle track read as `codec`.
+pub fn text_codec_id(codec: TextCodec) -> &'static str {
+    match codec {
+        TextCodec::Subrip => "S_TEXT/UTF8",
+        TextCodec::Ass => "S_TEXT/ASS",
+        TextCodec::Text => "S_TEXT/ASCII",
+        TextCodec::Webvtt => "D_WEBVTT/SUBTITLES",
+    }
+}
+
 /// The Matroska codec ID of a picture subtitle track's codec, as FFmpeg
 /// names it (what a Matroska file of the track says).
 pub fn picture_codec_id(ffmpeg_name: &str) -> Option<&'static str> {

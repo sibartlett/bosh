@@ -96,7 +96,7 @@ or `~/.cache/bosh-transcoder` on Linux.
 | `live/<id>/` | a live channel's segments | a sliding window; emptied at start |
 | `conversions/` | converted files | unused 7 days, then past 64 GB |
 | `keyframes/` | keyframe indexes | unused 90 days, then past 256 MB |
-| `subtitles/` | converted and extracted subtitles, picture tracks as `.mks`, fonts attached to files | unused 60 days, then past 512 MB |
+| `subtitles/` | converted and extracted subtitles, picture tracks and burned-in text tracks as `.mks`, fonts attached to files | unused 60 days, then past 512 MB |
 | `trickplay/` | seek-preview sheets | unused 1 day, then past 1 GB |
 | `libplacebo/` | libplacebo's compiled shaders | unused 30 days, then past 128 MB |
 | `capabilities.json` | the cached encoder and filter detection | see [Encoders](#encoders) |
@@ -1993,9 +1993,16 @@ that went away, say), the frame is grabbed as it is.
   to the end only where the video goes on (`eof_action=pass`). Where the
   GPU fails there, the job's next process blends them on the CPU.
 - **Text subtitles** (SRT, ASS) are rendered by libass from an `.ass` file
-  extracted into the job folder when the job is created. Extracting an
-  embedded track reads the whole file, and ends with the job's request: the
-  server waits a minute for the job.
+  extracted into the job folder when the job is created, which the server
+  waits a minute for.
+  - An embedded track of a Matroska file is read through the file's Cues, as
+    [for players](#subtitle-extraction), into a small `.mks` in `subtitles/`
+    that FFmpeg converts and later jobs use. A read that outlasts the job's
+    request goes on, for the next job.
+  - Where the Cues can't give it ([FFmpeg fallback](#ffmpeg-fallback)),
+    FFmpeg reads the whole file. That ends with the job's request, so
+    the job fails where it takes more than the minute: a big file on a slow
+    share.
 - NVIDIA's GPU and the Mac's lay text on frames they decoded, where their
   start-up tests passed (`cuda_subtitles`, `vt_subtitles`). On NVIDIA's,
   pley-ffmpeg's `subtitles_cuda` renders with libass and uploads only the

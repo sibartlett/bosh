@@ -33,7 +33,7 @@ use crate::probe::{ASKED_AT_ONCE, Asks, Drive, Found, Prober, Reads, Unread, Wai
 use crate::source::Source;
 use crate::trickplay::{FILE_LOOK, bounded};
 use crate::util::{MEDIA_INPUT_OPTIONS, input_arg, input_options, secs, touch, write_atomically};
-use crate::webvtt::{self, Event};
+use crate::webvtt::{self, Event, TextCodec};
 
 pub struct Extractor {
     ff: Arc<Ffmpeg>,
@@ -111,6 +111,8 @@ const UNREADABLE_KEPT: usize = 1_000;
 const OUT_OF_TIME_KEPT: Duration = Duration::from_secs(10 * 60);
 /// How long a job waits for the fonts attached to its file.
 const FONTS_WAIT: Duration = Duration::from_secs(30);
+/// How long FFmpeg may take to convert a track copied out of its film.
+const ALONE_TIME: Duration = Duration::from_secs(30);
 /// How long a track whose pass failed answers with that failure.
 const FAILED_PASS_KEPT: Duration = Duration::from_secs(30 * 60);
 /// The same where the file couldn't be read, which may pass: long enough that
@@ -977,7 +979,24 @@ impl Extractor {
         index: i64,
         waiting: &Waiting,
     ) -> ApiResult<Option<String>> {
-        let track = format!("{}_{index}", file.key);
+        let target = self.subs_dir.join(format!("{}_{index}.vtt", file.key));
+        self.read_text(file, media, format!("{}_{index}", file.key), waiting, move |path, media, budget| {
+            read_through_cues(path, media, index, &target, budget)
+        })
+        .await
+    }
+
+    /// What `read` makes of a text track of a file, reading it through its
+    /// Cues within a budget: `None` when the file doesn't allow that, which is
+    /// remembered of `track`.
+    async fn read_text<T: Send + 'static>(
+        &self,
+        file: &Found,
+        media: &Arc<MediaInfo>,
+        track: String,
+        waiting: &Waiting,
+        read: impl FnOnce(&Path, &MediaInfo, &matroska::Budget) -> Result<T, String> + Send + 'static,
+    ) -> ApiResult<Option<T>> {
         // Only Matroska files have Cues, and a track they couldn't give isn't
         // tried again: no read waits for its turn for those.
         if !is_matroska(media) || self.left_to_ffmpeg(&track) {
@@ -986,18 +1005,17 @@ impl Extractor {
         let turn = waiting.first(|waits| self.cue_reads.take(&file.drive, waits)).await.map_err(closed)?;
         // A player waits for these: background work makes way.
         let reading = self.background.as_ref().map(|background| background.subtitles());
-        let (path, media, target) = (file.path.clone(), media.clone(), self.subs_dir.join(format!("{track}.vtt")));
-        let cue_read_time = self.cue_read_time;
+        let (path, media, cue_read_time) = (file.path.clone(), media.clone(), self.cue_read_time);
         let (read, read_failed) = tokio::task::spawn_blocking(move || {
             let _turn = turn;
             let budget = matroska::Budget::new(CUE_READ_BYTES, cue_read_time);
-            (read_through_cues(&path, &media, index, &target, &budget), budget.read_failed())
+            (read(&path, &media, &budget), budget.read_failed())
         })
         .await
         .unwrap_or_else(|e| (Err(format!("the read through the cues failed: {e}")), false));
         drop(reading);
         match read {
-            Ok(text) => Ok(Some(text)),
+            Ok(read) => Ok(Some(read)),
             Err(reason) => {
                 tracing::debug!("subtitles of {} extracted by ffmpeg: {reason}", file.path.display());
                 if !read_failed {
@@ -1130,11 +1148,35 @@ impl Extractor {
         result.map(|_| ())
     }
 
-    /// Write a subtitle track as ASS into a job directory for libass burn-in.
-    /// This runs while the job is made, which the server waits a minute for
-    /// ([`transcoder_api::ANSWER_WAIT`]) and gives up after: the extraction
-    /// ends with it.
-    pub async fn extract_ass(&self, input: &Found, source: &TextSource, out: &Path) -> ApiResult<()> {
+    /// Write a subtitle track of `input` (`media` is what a probe says of it)
+    /// as ASS into a job directory for libass burn-in. This runs while the job
+    /// is made, which the server waits a minute for
+    /// ([`transcoder_api::ANSWER_WAIT`]) and gives up after. So an embedded
+    /// track is read through the file's Cues where they list its blocks, and
+    /// only else by FFmpeg, which reads the whole file and ends with the
+    /// request.
+    pub async fn extract_ass(
+        &self,
+        input: &Found,
+        media: &Arc<MediaInfo>,
+        source: &TextSource,
+        out: &Path,
+    ) -> ApiResult<()> {
+        if let TextSource::Embedded(index) = source
+            && let Some(track) = self.text_track_alone(input, media, *index).await?
+        {
+            let mut cmd = self.ff.command();
+            // Its times are from the start of the film, as they are to be.
+            cmd.args(["-loglevel", "error", "-y", "-copyts"])
+                .args(MEDIA_INPUT_OPTIONS)
+                .arg("-i")
+                .arg(input_arg(&track));
+            cmd.args(["-map", "0:0", "-c:s", "ass", "-f", "ass"]).arg(out);
+            match run_capture(cmd, ALONE_TIME).await {
+                Ok(_) => return Ok(()),
+                Err(err) => tracing::debug!("subtitles of {} read whole: {err:?}", input.path.display()),
+            }
+        }
         let beside = match source {
             TextSource::Embedded(_) => None,
             TextSource::File(path) => {
@@ -1163,6 +1205,48 @@ impl Extractor {
         cmd.args(["-c:s", "ass", "-f", "ass"]).arg(out);
         let run = run_capture(cmd, Duration::from_secs(20 * 60));
         self.prober.unless_unread(beside.as_ref().unwrap_or(input), &Waiting::new(Waits::Player), run).await.map(|_| ())
+    }
+
+    /// Text track `index` of a Matroska file, read through its Cues and copied
+    /// as it is into a Matroska file of its own in the cache, its times from
+    /// the start of the film; `None` when the file doesn't allow that.
+    async fn text_track_alone(&self, file: &Found, media: &Arc<MediaInfo>, index: i64) -> ApiResult<Option<PathBuf>> {
+        let track = format!("{}_{index}.text", file.key);
+        let target = self.subs_dir.join(format!("{track}.mks"));
+        if cached_mks(&target).await.is_some() {
+            return Ok(Some(target));
+        }
+        // The times are told from the file's start, which the server may not
+        // have said.
+        let probed;
+        let media = match media.start_ms {
+            Some(_) => media,
+            None => match self.prober.probe_found(file, Waits::Player).await {
+                Ok(media) => {
+                    probed = media;
+                    &probed
+                }
+                Err(_) => return Ok(None),
+            },
+        };
+        let (player, alone) = (Waiting::new(Waits::Player), target.clone());
+        let written = self.read_text(file, media, track, &player, move |path, media, budget| {
+            let found = matroska::text_tracks(path, media, &[index], budget)?;
+            let Stretch { codec, header, mut blocks, .. } = stretch_of(found, media, index)?;
+            if codec == TextCodec::Webvtt {
+                // As WebM lays it out: no name and no settings before the text.
+                blocks.iter_mut().for_each(|block| block.data.splice(..0, *b"\n\n").for_each(drop));
+            }
+            Ok(write_mks(&alone, matroska::text_codec_id(codec), &header, &blocks))
+        });
+        Ok(match written.await? {
+            Some(Ok(())) => Some(target),
+            Some(Err(err)) => {
+                tracing::debug!("subtitles of {} not cached: {err}", file.path.display());
+                None
+            }
+            None => None,
+        })
     }
 
     /// The folder of the fonts attached to `input` (a Matroska file), for
@@ -1670,21 +1754,20 @@ fn write_through_cues(
     Ok(())
 }
 
-/// A stretch of a picture track read through the Cues: the track's codec
+/// A stretch of a track read through the Cues: the track's codec
 /// and header, the stretch's blocks as FFmpeg times them, in order, and the
 /// span of the track's time (ms, from and until) whose blocks they are all
 /// of.
-struct Stretch {
-    codec: &'static str,
+struct Stretch<C = &'static str> {
+    codec: C,
     header: Vec<u8>,
     blocks: Vec<mks::Block>,
     /// `None` when it can't be told.
     span: Option<(i64, i64)>,
 }
 
-/// The stretch of picture track `index` (the one asked for) read through
-/// the Cues.
-fn stretch_of(found: matroska::PictureTracks, media: &MediaInfo, index: i64) -> Result<Stretch, String> {
+/// The stretch of track `index` (the one asked for) read through the Cues.
+fn stretch_of<C>(found: matroska::SubtitleTracks<C>, media: &MediaInfo, index: i64) -> Result<Stretch<C>, String> {
     let out_of_range = || format!("stream {index} has a block at a time out of range");
     let (tick_ns, whole_ms) = (found.tick_ns, found.whole_ms);
     let ms = |ticks: u64| match i64::try_from(ticks) {
@@ -1745,7 +1828,7 @@ fn window_through_cues(path: &Path, media: &MediaInfo, index: i64, at_ms: i64) -
     }
 }
 
-/// A picture track (`codec`, its `header`, its `blocks` in order of time)
+/// A subtitle track (`codec`, its `header`, its `blocks` in order of time)
 /// written whole to `target`: to a temporary file beside it, then renamed.
 fn write_mks(target: &Path, codec: &str, header: &[u8], blocks: &[mks::Block]) -> Result<(), String> {
     let tmp = target.with_file_name(format!(".{}.mks.tmp", uuid::Uuid::new_v4().simple()));
@@ -2862,10 +2945,11 @@ Hi
         std::fs::write(&drops, b"").unwrap();
         let (track, ass) = (TextSource::Embedded(4), dir.path().join("burned.ass"));
         for asked in ["text", "pictures", "burned in"] {
+            let media = Arc::new(matroska::tests::movie_media());
             let failed = match asked {
                 "text" => extractor.subtitle(&name, Some(2), Waits::Player).await.map(|_| ()),
                 "pictures" => extractor.subtitle_matroska(&name, None, Waits::Player).await.map(|_| ()),
-                _ => extractor.extract_ass(&file, &track, &ass).await,
+                _ => extractor.extract_ass(&file, &media, &track, &ass).await,
             };
             assert!(matches!(&failed, Err(ApiError::Internal(_))), "{asked}: {failed:?}");
             std::fs::rename(&away, &movie).unwrap();
@@ -2878,7 +2962,7 @@ Hi
         std::fs::remove_file(&drops).unwrap();
         for failed in [
             extractor.subtitle(&name, Some(2), Waits::Player).await.map(|_| ()),
-            extractor.extract_ass(&file, &track, &ass).await,
+            extractor.extract_ass(&file, &Arc::new(matroska::tests::movie_media()), &track, &ass).await,
             extractor.subtitle(&srt.to_string_lossy(), None, Waits::Player).await.map(|_| ()),
         ] {
             assert!(matches!(failed, Err(ApiError::Failed(_))), "{failed:?}");
@@ -4081,6 +4165,167 @@ Hi
         let kept = dir.path().join("subtitles").join(format!("{}.fonts", found.key));
         eventually(|| kept.exists()).await;
         assert_eq!(extractor.attached_fonts(&found).await, Some(kept.join("fonts")));
+    }
+
+    /// A film whose text tracks are a small part of it: `movie` with `filler`
+    /// bytes of video, and what a probe says of it.
+    fn big_movie(filler: usize, start_ms: i64) -> (matroska::tests::TestFile, Arc<MediaInfo>) {
+        let mut file = matroska::tests::movie();
+        for (_, blocks) in &mut file.clusters {
+            blocks.push((1, 20, None, vec![0; filler]));
+        }
+        (file, Arc::new(MediaInfo { start_ms: Some(start_ms), ..matroska::tests::movie_media() }))
+    }
+
+    /// FFmpeg is given a track to burn in alone, read through the film's Cues:
+    /// reading the film whole takes longer than the server waits. The next job
+    /// has it from the cache.
+    #[tokio::test]
+    async fn a_track_to_burn_in_is_read_through_the_cues() {
+        let dir = crate::testing::tempdir();
+        let log = dir.path().join("ffmpeg.log").display().to_string();
+        let ffmpeg = program(dir.path(), &format!("echo \"$@\" >> '{log}'"), &format!("echo %* >> \"{log}\""));
+        let extractor = extractor_with(dir.path(), ffmpeg);
+        let (film, media) = big_movie(1_000, 0);
+        let (name, key) = movie_in(&extractor, dir.path(), &film);
+        let (file, ass) = (Found::now(Path::new(&name)), dir.path().join("burn.ass"));
+        for index in [2, 4, 2] {
+            extractor.extract_ass(&file, &media, &TextSource::Embedded(index), &ass).await.unwrap();
+        }
+        let log = std::fs::read_to_string(log).unwrap();
+        assert_eq!(log.lines().count(), 3, "{log}");
+        assert!(!log.contains("subs.mkv"), "the film isn't read: {log}");
+        assert!(log.lines().all(|run| run.contains(&key) && run.contains(".text.mks") && run.contains("-map 0:0")));
+
+        // One whose Cues don't give it is read whole, and WebVTT's own read of
+        // it isn't given up for that.
+        let (name, key) = movie_at(&extractor, dir.path(), "unplaced", &unplaced_movie());
+        let file = Found::now(Path::new(&name));
+        extractor.extract_ass(&file, &media, &TextSource::Embedded(2), &ass).await.unwrap();
+        let log = std::fs::read_to_string(dir.path().join("ffmpeg.log")).unwrap();
+        assert!(log.lines().last().is_some_and(|run| run.contains("subs.mkv") && run.contains("-map 0:2")), "{log}");
+        assert!(extractor.left_to_ffmpeg(&format!("{key}_2.text")) && !extractor.left_to_ffmpeg(&format!("{key}_2")));
+    }
+
+    /// The film's start isn't guessed: where neither the server nor a probe
+    /// says it, FFmpeg reads the film.
+    #[tokio::test]
+    async fn a_track_to_burn_in_has_the_films_times_or_ffmpegs() {
+        let dir = crate::testing::tempdir();
+        let extractor = extractor_with(dir.path(), stand_in_ffmpeg(dir.path(), false));
+        let movie = matroska::tests::movie().write(dir.path());
+        let (file, media) = (Found::now(&movie), Arc::new(matroska::tests::movie_media()));
+        let ass = dir.path().join("burn.ass");
+        assert!(extractor.extract_ass(&file, &media, &TextSource::Embedded(2), &ass).await.is_err());
+        assert_eq!(ffmpeg_runs(dir.path()), [[2]]);
+        // Probed here, with a start: that one is used.
+        let starts_at = |start_ms| MediaInfo { start_ms: Some(start_ms), ..matroska::tests::movie_media() };
+        extractor.prober.remember(&movie, starts_at(1_000));
+        let mut made = Vec::new();
+        for media in [media, Arc::new(starts_at(1_000)), Arc::new(starts_at(0))] {
+            let track = extractor.text_track_alone(&file, &media, 4).await.unwrap().unwrap();
+            made.push(std::fs::read(&track).unwrap());
+            std::fs::remove_file(track).unwrap();
+        }
+        assert!(made[0] == made[1] && made[0] != made[2]);
+    }
+
+    /// The burned-in track is the one FFmpeg makes of the whole film, whatever
+    /// its codec and wherever the film starts.
+    #[tokio::test]
+    async fn a_track_read_through_the_cues_burns_in_as_ffmpeg_reads_it() {
+        if !crate::testing::has_ffmpeg() {
+            return;
+        }
+        let ffmpeg = |args: &[&str]| {
+            let made = std::process::Command::new("ffmpeg").args(["-loglevel", "error", "-y"]).args(args).status();
+            assert!(made.unwrap().success(), "{args:?}");
+        };
+        let dir = crate::testing::tempdir();
+        let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let extractor = extractor_with(dir.path(), "ffmpeg".into());
+        let (srt, ass) = (at("a.srt"), at("a.ass"));
+        std::fs::write(
+            &srt,
+            "1\n00:00:01,500 --> 00:00:03,000\n<i>Hello</i>\nthere\n\n2\n00:00:02,120 --> 00:00:04,000\n\
+             At the same time\n\n3\n00:00:07,001 --> 00:00:09,999\nBye, {braces}\n",
+        )
+        .unwrap();
+        ffmpeg(&["-i", &srt, &ass]);
+        let styled = std::fs::read_to_string(&ass).unwrap().replace("Arial", "Attached Font");
+        std::fs::write(&ass, styled.replace("Bye", "{\\\\an8}Bye")).unwrap();
+        for (n, (codec, offset)) in [("srt", "0"), ("srt", "3.21"), ("webvtt", "0")].into_iter().enumerate() {
+            let film = at(&format!("{n}.mkv"));
+            ffmpeg(&[
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=duration=12:size=64x64:rate=5",
+                "-i",
+                &srt,
+                "-i",
+                &ass,
+                "-map",
+                "0",
+                "-map",
+                "1",
+                "-map",
+                "2",
+                "-c:v",
+                "mpeg4",
+                "-c:s:0",
+                codec,
+                "-c:s:1",
+                "ass",
+                "-output_ts_offset",
+                offset,
+                &film,
+            ]);
+            let probed = std::process::Command::new("ffprobe")
+                .args(["-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0", &film])
+                .output()
+                .unwrap();
+            let start: f64 = String::from_utf8_lossy(&probed.stdout).trim().parse().unwrap();
+            assert_eq!(start, offset.parse::<f64>().unwrap());
+            let codec = if codec == "srt" { "subrip" } else { codec };
+            let subtitle = |index, codec| matroska::tests::stream(index, transcoder_api::StreamKind::Subtitle, codec);
+            let media = Arc::new(MediaInfo {
+                start_ms: Some((start * 1000.0).round() as i64),
+                streams: vec![subtitle(1, codec), subtitle(2, "ass")],
+                ..matroska::tests::movie_media()
+            });
+            let file = Found::now(Path::new(&film));
+            for index in [1, 2] {
+                let (ours, whole) = (at("ours.ass"), at("whole.ass"));
+                assert!(extractor.text_track_alone(&file, &media, index).await.unwrap().is_some(), "{codec}");
+                extractor.extract_ass(&file, &media, &TextSource::Embedded(index), Path::new(&ours)).await.unwrap();
+                ffmpeg(&["-i", &film, "-map", &format!("0:{index}"), "-c:s", "ass", &whole]);
+                let [ours, whole] = [ours, whole].map(|file| std::fs::read_to_string(file).unwrap());
+                assert_eq!(whole.matches("Dialogue:").count(), 3, "{whole}");
+                assert_eq!(ours, whole, "stream {index} ({codec}) of a film that starts at {offset} s");
+            }
+        }
+    }
+
+    /// On a share that gives so many bytes a second, what is read is what is
+    /// waited for: a track to burn in takes a small part of the film.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_track_to_burn_in_takes_little_of_a_big_film() {
+        if !crate::testing::has_ffmpeg() {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let extractor = extractor_with(dir.path(), "ffmpeg".into());
+        let (film, media) = big_movie(8_000_000, 0);
+        let movie = film.write(dir.path());
+        let whole = std::fs::metadata(&movie).unwrap().len();
+        let served = crate::source::tests::serve(&movie).await;
+        let file = extractor.prober.look_up(&served.path(), Waits::Player).await.unwrap();
+        let ass = dir.path().join("burn.ass");
+        extractor.extract_ass(&file, &media, &TextSource::Embedded(2), &ass).await.unwrap();
+        let read = served.sent();
+        assert!(std::fs::read_to_string(&ass).unwrap().contains("Hello"));
+        assert!(read > 0 && read < whole / 8, "{read} of {whole} bytes");
     }
 
     /// A player who asks for a track, or for another of the same file, that
