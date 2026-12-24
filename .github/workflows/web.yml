@@ -115,15 +115,15 @@ jobs:
           path: ~/.cache/playwright-packages
           key: playwright-packages-${{ env.PLAYWRIGHT }}-${{ env.RUNNER_IMAGE }}
           restore-keys: playwright-packages-${{ env.PLAYWRIGHT }}-
-      # Kept packages install without the network, if they're whole and fit
-      # the image. Otherwise they come from the runner's mirror, which has
+      # Kept packages install without the network (apt is given no sources),
+      # if they're whole and fit the image. Otherwise they come from the runner's mirror, which has
       # stalled runs: give up on it after four minutes and try once more.
       # As root, so the timeout also ends apt, which would keep its lock.
       - run: |
           kept=~/.cache/playwright-packages
           if [ -d "$kept" ]; then
             if (cd "$kept" && sha256sum --quiet -c SHA256SUMS) &&
-              sudo apt-get install -y --no-install-recommends --no-download "$kept"/*.deb; then
+              sudo apt-get install -y --no-install-recommends -o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=/dev/null "$kept"/*.deb; then
               exit 0
             fi
             echo "::warning::The browsers' kept packages didn't install, so they're downloaded."
