@@ -7,9 +7,10 @@
 //! FFmpeg would have made them, quirks included, so it never matters which
 //! way a file's subtitles were extracted.
 //!
-//! But for what an ASS script draws (`{\p1}m 0 0 l 100 0…{\p0}`): FFmpeg writes
-//! a shape's coordinates out as words, and here they are left out. So where
-//! FFmpeg reads a script, it hands it on as one ([`script_to_webvtt`]).
+//! But for what an ASS script draws (`{\p1}m 0 0 l 100 0…{\p0}`) and its notes
+//! (`{a note}`): FFmpeg writes a shape's coordinates and a note out as words, and
+//! here they are left out, as libass leaves them. So where FFmpeg reads a script,
+//! it hands it on as one ([`script_to_webvtt`]).
 //!
 //! FFmpeg decodes each subtitle to an ASS event (the SubRip decoder turns
 //! HTML-like markup into ASS override codes, the WebVTT decoder its tags),
@@ -66,7 +67,7 @@ pub fn to_webvtt(
         // is neither bold, italic nor underlined.
         _ => Styles::default(),
     };
-    let mut encoder = Encoder { styles, stack: Vec::new(), draws: codec == TextCodec::Ass };
+    let mut encoder = Encoder { styles, stack: Vec::new(), script: codec == TextCodec::Ass };
     let mut out = String::from("WEBVTT\n");
     for event in events {
         go_on(out.capacity())?;
@@ -781,20 +782,21 @@ fn parse_entry<'a>(mut buf: &'a [u8], order: &[Option<usize>], fields: &[&str]) 
 struct Encoder {
     styles: Styles,
     stack: Vec<u8>,
-    /// Whether `\p` codes draw: an ASS script's do.
-    draws: bool,
+    /// Whether it is an ASS script's: its `\p` codes draw, and braces with no code
+    /// hold a note.
+    script: bool,
 }
 
 const STACK_SIZE: usize = 64;
 
 impl Encoder {
-    /// The text of one ASS event as WebVTT; `None` where it draws, and says
-    /// nothing beside.
+    /// The text of one ASS event as WebVTT; `None` where it draws, or has a note,
+    /// and says nothing beside.
     fn encode(&mut self, dialog: &[u8]) -> Option<Vec<u8>> {
         let (style, text) = split_dialog(dialog);
         let mut out = Vec::new();
         self.apply_style(&mut out, style);
-        if self.override_codes(&mut out, text) { beside_shapes(&out) } else { Some(out) }
+        if self.override_codes(&mut out, text) { beside_what_is_hidden(&out) } else { Some(out) }
     }
 
     fn push(&mut self, tag: u8) {
@@ -831,13 +833,14 @@ impl Encoder {
     /// FFmpeg's `ff_ass_split_override_codes` with the WebVTT encoder's
     /// callbacks: text as it is, `\N` and `\n` as line breaks, `\b`, `\i`
     /// and `\u` as tags, `\r` back to a style; every other code is dropped. And
-    /// so is what is drawn, from a `\p1` to a `\p0`: whether anything is. In a
-    /// script, codes may have something before them (`{=0\p1}`), as libass takes
-    /// them, where FFmpeg has all of it for text.
+    /// so is what is drawn, from a `\p1` to a `\p0`, and a note: whether there is
+    /// either. In a script, codes may have something before them (`{=0\p1}`), and
+    /// what has none is a note (`{TL: a pun}`, `{}`), as libass takes them, where
+    /// FFmpeg has all of it for text.
     fn override_codes(&mut self, out: &mut Vec<u8>, text: &[u8]) -> bool {
         let at = |i: usize| text.get(i).copied().unwrap_or(0);
-        let (mut drawing, mut drew) = (false, false);
-        let last_closed = if self.draws { text.iter().rposition(|&byte| byte == b'}').unwrap_or(0) } else { 0 };
+        let (mut drawing, mut hid) = (false, false);
+        let last_closed = if self.script { text.iter().rposition(|&byte| byte == b'}').unwrap_or(0) } else { 0 };
         let mut i = 0;
         while i < text.len() {
             if text[i] == b'\\' && matches!(at(i + 1), b'n' | b'N') {
@@ -847,17 +850,23 @@ impl Encoder {
                 i += 2;
             } else if text[i] == b'{' {
                 // To the first code, past what a tag that is closed has before it.
-                // `\{` starts none.
-                let words =
-                    if i < last_closed && !text[..i].ends_with(b"\\") { span_until(&text[i + 1..], b"\\}") } else { 0 };
-                if at(i + 1 + words) != b'\\' {
-                    if !drawing {
+                // `\{` starts none, but in a shape, which has no braces of its own.
+                let tag = i < last_closed && (drawing || !text[..i].ends_with(b"\\"));
+                let words = if tag { span_until(&text[i + 1..], b"\\}") } else { 0 };
+                let next = at(i + 1 + words);
+                if next != b'\\' {
+                    let note = tag && next == b'}';
+                    if note {
+                        hid = true;
+                    } else if !drawing {
                         out.extend_from_slice(&text[i..=i + words]);
                     }
-                    i += 1 + words;
+                    i += 1 + words + usize::from(note);
                     continue;
                 }
                 i += 1 + words;
+                // A note of more than one line, say.
+                hid |= words > 0;
                 while at(i) == b'\\' {
                     let code = at(i + 1);
                     let len = if b"bisu".contains(&code) && matches!(at(i + 2), b'0' | b'1' | b'\\' | b'}') {
@@ -881,11 +890,11 @@ impl Encoder {
                     } else {
                         let code = &text[(i + 1).min(text.len())..];
                         let code = &code[..span_until(code, b"\\}")];
-                        if self.draws
+                        if self.script
                             && let Some(draws) = drawing_code(code)
                         {
                             drawing = draws;
-                            drew |= draws;
+                            hid |= draws;
                         }
                         code.len() + 2
                     };
@@ -897,7 +906,7 @@ impl Encoder {
                 if at(i) != b'}' {
                     // Unreadable codes: FFmpeg gives up on the rest of the
                     // event, tags left open.
-                    return drew;
+                    return hid;
                 }
                 i += 1;
             } else {
@@ -908,7 +917,7 @@ impl Encoder {
             }
         }
         self.close(out, None);
-        drew
+        hid
     }
 }
 
@@ -921,10 +930,10 @@ fn drawing_code(code: &[u8]) -> Option<bool> {
     bare.then(|| scan_int(scale.strip_prefix(b"(").unwrap_or(scale)).is_some_and(|scale| scale > 0))
 }
 
-/// The WebVTT `text` left of an event beside what it draws: its lines without a
-/// word go, as a blank one would end the cue, their tags kept. `None` where none
-/// has one.
-fn beside_shapes(text: &[u8]) -> Option<Vec<u8>> {
+/// The WebVTT `text` left of an event beside what it draws and its notes: its
+/// lines without a word go, as a blank one would end the cue, their tags kept.
+/// `None` where none has one.
+fn beside_what_is_hidden(text: &[u8]) -> Option<Vec<u8>> {
     let without = |line: &str, codes: &[&str]| codes.iter().fold(line.to_owned(), |line, code| line.replace(code, ""));
     let says = |line: &str| !without(line, &["<b>", "<i>", "<u>", "</b>", "</i>", "</u>", "\\h"]).trim().is_empty();
     let (mut kept, mut any) = (String::new(), false);
@@ -1151,7 +1160,6 @@ mod tests {
                     "15,0,Default,,0,0,0,,{\\i1\\b1}combined{\\i0\\b0} after",
                     "<i><b>combined</b></i> after",
                 ),
-                (17_500, 18_000, "16,0,Default,,0,0,0,,text {comment braces} in it", "text {comment braces} in it"),
                 (18_500, 19_000, "17,0,Missing,,0,0,0,,Unknown style", "Unknown style"),
                 (19_500, 20_000, "18,1,Default,,5,6,7,Banner;30,Layer and margins", "Layer and margins"),
                 (20_500, 21_000, "19,0,Default,,0,0,0,,a < b & c > d <i>tag</i>", "a < b & c > d <i>tag</i>"),
@@ -1183,7 +1191,6 @@ mod tests {
                 ),
                 (32_500, 33_000, "32,0,Default,,0,0,0,,{\\move(1,2,3,4)\\org(5,6)}moved", "moved"),
                 (33_500, 34_000, "33,0,Default,,0,0,0,,{\\k20}ka{\\k30}ra{\\kf40}oke", "karaoke"),
-                (34_500, 35_000, "34,0,Default,,0,0,0,,{}empty braces", "{}empty braces"),
                 (35_500, 36_000, "35,0,Default,,0,0,0,,back\\\\slash and {\\\\} weird", "back\\\\slash and  weird"),
                 (3_723_040, 3_725_000, "26,0,Default,,0,0,0,,Past an hour, with, commas", "Past an hour, with, commas"),
             ],
@@ -1229,7 +1236,18 @@ mod tests {
             (format!("{{=0\\p1}}{shape}{{=1\\p0}}Words after"), "Words after"),
             (format!("{{a shape: {{\\an7 \\p1 }}{shape}{{over\\p}}Over"), "Over"),
             ("{=0\\i1 }slanted{=0\\i0 }, not".to_owned(), "<i>slanted</i>, not"),
-            ("{a note}Said{=0".to_owned(), "{a note}Said{=0"),
+            // A note, which has no code at all, is hidden too: one that isn't closed
+            // is said, and so is one whose brace is written out.
+            ("{a note}Said{=0".to_owned(), "Said{=0"),
+            ("Said {}so {TL: a pun, {twice}far}".to_owned(), "Said so far}"),
+            ("{a note}\\NSaid\\N{another}".to_owned(), "Said"),
+            ("\\{not a note} {\\i1}{a note}slanted".to_owned(), "\\{not a note} <i>slanted</i>"),
+            ("Said\\N{a note}so".to_owned(), "Said\nso"),
+            ("{\\i1}{a note}{\\i0}".to_owned(), ""),
+            ("{a note}".to_owned(), ""),
+            ("{a note\\Nof two lines}\\NSaid".to_owned(), "Said"),
+            // In a shape, no brace is written out.
+            (format!("{{\\p1}}{shape}\\{{a note}}{{\\p0}}Over"), "Over"),
             ("{=0 said \\p1".to_owned(), "{=0 said \\p1"),
             ("\\{laughs\\} Hello".to_owned(), "\\{laughs\\} Hello"),
             // Nothing but a shape. Each line starts with none.
@@ -1254,6 +1272,7 @@ mod tests {
         // Not even with a script's codes, which SubRip may have.
         let coded = format!("{{\\an8}}{{\\p1}}{shape}");
         assert_eq!(convert(TextCodec::Subrip, "", &[(0, 1, &coded)]), ffmpeg_file(&[(0, 1, shape)]));
+        assert!(convert(TextCodec::Subrip, "", &[(0, 1, "{a note}Said")]).contains("{a note}Said"));
         let noted = format!("{{=0\\p1}}{shape}");
         assert!(convert(TextCodec::Subrip, "", &[(0, 1, &noted)]).contains(shape));
     }
@@ -1263,10 +1282,12 @@ mod tests {
     #[test]
     fn braces_that_start_no_tag_take_no_time() {
         let started = std::time::Instant::now();
-        for end in ["", "}"] {
-            let braces = format!("{}{end}", "{".repeat(MAX_SCRIPT_EVENT));
+        let (open, notes) = ("{".repeat(MAX_SCRIPT_EVENT), "{}".repeat(MAX_SCRIPT_EVENT / 2));
+        for (braces, kept) in
+            [(open.clone(), open.as_str()), (format!("{open}}}said"), "said"), (notes + "said", "said")]
+        {
             let line = format!("0,0,Default,,0,0,0,,{braces}");
-            assert_eq!(convert(TextCodec::Ass, HEADER, &[(0, 1, &line)]), ffmpeg_file(&[(0, 1, &braces)]));
+            assert!(convert(TextCodec::Ass, HEADER, &[(0, 1, &line)]) == ffmpeg_file(&[(0, 1, kept)]));
         }
         // Looked for from each, it is minutes.
         assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());

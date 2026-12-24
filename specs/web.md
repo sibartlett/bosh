@@ -1564,8 +1564,8 @@ reports what it sees and does what the server answers.
   above them however many cues show at once
   ([DESIGN.md](../DESIGN.md#the-players-controls)). Cues the file gives
   the same start and end all show, the first lowest, up to 50. One it
-  repeats shows once, and the shapes an ASS script draws with aren't
-  shown as text. From phase 1e the menu's "Find
+  repeats shows once, and the shapes an ASS script draws with, and its
+  notes (`{a note}`), aren't shown as text. From phase 1e the menu's "Find
   subtitles…" searches the subtitle providers and plays the one chosen
   ([playback.md](playback.md#subtitles)).
 - **Quality**: the server's menu ([playback.md](playback.md#quality)),
