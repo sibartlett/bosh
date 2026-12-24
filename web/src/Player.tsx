@@ -77,9 +77,9 @@ import { PREVIEWS_EVENT, STOPPED_EVENT, type PreviewsNote, type StoppedNote } fr
 import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
-import { keptNow } from "./downloads/collector";
+import { keptBy } from "./downloads/collector";
 import { givenName, thisDeviceQuery } from "./downloads/data";
-import { downloadedPath, keptFor } from "./downloads/playHere";
+import { downloadedPath, keptFor, playsFrom, useAway, useReachable } from "./downloads/playHere";
 import { reachable } from "./offline/reach";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
 import { episodeCode } from "./shows/episodes";
@@ -887,6 +887,10 @@ export function PlayerPage(props: {
   const autoplay = useAutoplay();
   const showing = queue.data?.now?.kind === "episode" ? (queue.data.now.show ?? null) : null;
   const coming = nextUp ? { entry: nextUp.entry, fromSource: nextUp.from_source } : upcoming(queue.data);
+  // Which downloads are kept here is read as the player opens: at its address, no page behind it has.
+  useEffect(() => void (me && keptBy(me)), [me?.profile.id]);
+  const away = useAway();
+  const inReach = useReachable();
   // The entry autoplay is asking Bosh about before it plays: any other play, or leaving, drops the ask.
   const asking = useRef<Entry | null>(null);
   useEffect(() => () => void (asking.current = null), []);
@@ -901,19 +905,22 @@ export function PlayerPage(props: {
   const playEntry = (entry: Entry, autoplayed = false) => {
     if (autoplayed && asking.current?.id === entry.id) return;
     asking.current = null;
-    // Autoplay plays a download of the next kept here when Bosh can't be reached (downloads/playHere.ts).
-    if (autoplayed && decision && !mini && keptFor(keptNow(), entry.work)) {
-      asking.current = entry;
-      void reachable().then((answers) => {
-        if (asking.current !== entry) return;
-        asking.current = null;
-        if (answers) return streamEntry(entry, true);
-        void navigate(downloadedPath(entry.work), { replace: true });
-        closePlayer();
-      });
-      return;
-    }
-    streamEntry(entry, autoplayed);
+    if (!autoplayed || !decision || mini) return streamEntry(entry, autoplayed);
+    // Autoplay plays a download of the next kept here away from home, or when Bosh can't be reached (downloads/playHere.ts).
+    asking.current = entry;
+    const downloadPlays = async () => {
+      if (!me || !keptFor(await keptBy(me), entry.work)) return false;
+      const from = playsFrom({ kept: true, casting: false, reachable: inReach, away });
+      // Bosh is asked only where it'd stream: the page may not know yet that it's gone.
+      return from === "downloaded" || !(await reachable());
+    };
+    void downloadPlays().then((plays) => {
+      if (asking.current !== entry) return;
+      asking.current = null;
+      if (!plays) return streamEntry(entry, true);
+      void navigate(downloadedPath(entry.work), { replace: true });
+      closePlayer();
+    });
   };
   const streamEntry = (entry: Entry, autoplayed: boolean) => {
     if (!decision) return;

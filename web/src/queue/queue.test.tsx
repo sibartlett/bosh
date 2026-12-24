@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest"
 import { SWITCHED } from "../askedAs";
 import { at, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
 import { forgetCollecting, seeHere } from "../downloads/collector";
+import { forgetStored, keptDownload, storeKept } from "../downloads/testing";
 import { forgetSession, noteSession } from "../player/store";
 import { queueQuery, type Entry, type Queue } from "./data";
 import { QueueView } from "./QueueView";
@@ -22,6 +23,10 @@ vi.mock("hls.js", () => ({
     destroy() {}
   },
 }));
+
+vi.mock("../downloads/kept", async (actual) =>
+  (await import("../downloads/testing")).keptInMemory(await actual<typeof import("../downloads/kept")>()),
+);
 
 beforeEach(() => {
   localStorage.clear();
@@ -364,31 +369,7 @@ test("the player's Queue says how many are next, opens with Q, and a row plays n
 
 test("autoplay plays the next episode's download kept here when Bosh can't be reached, else streams it", async () => {
   // Kept here: the next title's download.
-  seeHere([
-    {
-      id: "d2",
-      account: "a",
-      profile: "p",
-      work: "w2",
-      copy: "c2",
-      size: "720p",
-      bytes: 1,
-      chunkBytes: 1,
-      chunks: ["00"],
-      have: 1,
-      state: "on_device",
-      asked: 1,
-      keepUntil: Number.MAX_SAFE_INTEGER,
-      subtitles: [],
-      audio: null,
-      title: "The Thing",
-      show: null,
-      durationMs: null,
-      resumeMs: null,
-      art: false,
-      showArt: false,
-    },
-  ]);
+  seeHere([keptDownload({ work: "w2" })]);
   const server = queueServer([thing]);
   const next = { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false };
   onTestFinished(forgetCollecting);
@@ -411,6 +392,49 @@ test("autoplay plays the next episode's download kept here when Bosh can't be re
     }
     cleanup();
   }
+});
+
+/** Heat played to its end, The Thing next: where autoplay went. */
+async function playedOn(routes: Record<string, Handler>) {
+  const server = queueServer([thing]);
+  const next = { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false };
+  onTestFinished(() => {
+    forgetCollecting();
+    forgetStored();
+  });
+  signedIn({
+    ...server.routes,
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: { next } }),
+    ...routes,
+  });
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  video().dispatchEvent(new Event("playing"));
+  await screen.findByRole("region", { name: "The Thing" });
+  video().dispatchEvent(new Event("ended"));
+  await vi.waitFor(() => expect(at.visited.some((path) => path.startsWith("/play/w2"))).toBe(true));
+  return at.visited.find((path) => path.startsWith("/play/w2"));
+}
+
+test("autoplay plays the next's download kept here away from home, not asking Bosh first", async () => {
+  storeKept(keptDownload({ work: "w2" }));
+  seeHere([keptDownload({ work: "w2" })]);
+  const askedAt: string[] = [];
+  const to = await playedOn({
+    "GET /api/v1/me": () => ({ status: 200, body: { ...me, server: { home: false } } }),
+    "GET /api/v1/server": () => {
+      askedAt.push(at.current);
+      return { status: 200, body: { version: "1", name: null } };
+    },
+  });
+  expect(to).toBe("/play/w2/downloaded");
+  expect(askedAt).not.toContain("/play/w1");
+});
+
+test("a player opened at its address knows what's kept here: autoplay plays it with Bosh out of reach", async () => {
+  // In the browser's storage, and read by no page yet.
+  storeKept(keptDownload({ work: "w2" }));
+  expect(await playedOn({})).toBe("/play/w2/downloaded");
 });
 
 test("Up next counts at the end and plays on by itself; Autoplay off waits; Still watching? asks", async () => {
