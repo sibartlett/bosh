@@ -647,6 +647,14 @@ fn run_once(
                 proxies::Proxies::default()
             }),
         };
+        // Whichever they are, where pages on HTTPS came from before this
+        // start (accounts.md#password-sign-in).
+        if let Err(err) = trusted_proxies.remember_https(db.clone()).await {
+            tracing::error!(
+                "the addresses pages on HTTPS come from can't be read, so while password sign-in is off the owner's \
+                 password isn't accepted at home until they can: {err}"
+            );
+        }
         // Bosh's address and its checks (remote.md#one-address), the checks'
         // answers signed with the server's own key. Without it, Settings →
         // Network → Address answers `unavailable`.

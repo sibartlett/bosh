@@ -376,3 +376,20 @@ async fn a_trusted_proxy_that_sent_nothing_isnt_home_for_the_owners_password_onc
     proxies.remove("192.168.1.2").await.unwrap();
     assert_eq!(owner_home(&s, "192.168.1.2", LOCAL).await, NOT_HOME);
 }
+
+#[tokio::test]
+async fn where_https_pages_come_from_is_known_after_a_restart() {
+    let (mut s, proxies) = passwords_off().await;
+    let db = db::Db::open(&s.dir.path().join("bosh.db")).await.unwrap();
+    proxies.remember_https(db.clone()).await.unwrap();
+    let page = [("host", "bosh.example"), ("origin", "https://bosh.example"), ("sec-fetch-site", "same-origin")];
+    assert_eq!(owner_home(&s, "192.168.1.2", &page).await, NOT_HOME);
+    // Waits for the writing that began.
+    proxies.keep_https().await;
+
+    let proxies = proxies::Proxies::kept(context::Context::system(), db.clone()).await.unwrap();
+    proxies.remember_https(db).await.unwrap();
+    s.api = s.api.with(|api| api.with_proxies(proxies));
+    assert_eq!(owner_home(&s, "192.168.1.2", LOCAL).await, NOT_HOME);
+    assert_eq!(owner_home(&s, "192.168.1.5", LOCAL).await, HOME);
+}

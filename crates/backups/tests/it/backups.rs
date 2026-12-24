@@ -87,6 +87,7 @@ async fn a_backup_holds_the_database_the_keys_and_uploads_but_no_sessions() {
     .await;
     sql(&s.db, "INSERT INTO composed_covers (key, posters, blob) VALUES ('k', '[\"p\"]', 'blob:made')").await;
     sql(&s.db, "INSERT INTO pictures_waiting (hash, unnamed) VALUES ('old', 1)").await;
+    sql(&s.db, "INSERT INTO proxies_https (address, at) VALUES ('192.168.1.2', 1)").await;
     sql(
         &s.db,
         "INSERT INTO account_devices (account_id, id, name, keeps, seen, chosen)
@@ -142,6 +143,8 @@ async fn a_backup_holds_the_database_the_keys_and_uploads_but_no_sessions() {
     .await
     .unwrap();
     assert_eq!(waiting, 0, "a restored server doesn't send old alerts again");
+    let from: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM proxies_https").fetch_one(&mut conn).await.unwrap();
+    assert_eq!(from, 0, "where a proxy is belongs to the network the server was on");
     let named: Option<String> =
         sqlx::query_scalar("SELECT chosen FROM account_devices").fetch_one(&mut conn).await.unwrap();
     assert_eq!(named.as_deref(), Some("Studio"), "the account's devices are kept, with the names people gave them");

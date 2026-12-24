@@ -315,6 +315,8 @@ struct Inner {
     noticed: Mutex<Option<Noticed>>,
     /// Where pages on HTTPS came from with no forwarded header.
     https: https::HttpsPeers,
+    /// Whether they couldn't be kept, the last time.
+    unkept: AtomicBool,
     /// Whether the log told of one this run.
     told: AtomicBool,
     /// Held while the list changes: one change at a time.
@@ -401,6 +403,7 @@ impl Default for Inner {
             listed: RwLock::default(),
             noticed: Mutex::default(),
             https: https::HttpsPeers::default(),
+            unkept: AtomicBool::new(false),
             told: AtomicBool::new(false),
             changing: tokio::sync::Mutex::default(),
         }
@@ -478,8 +481,35 @@ impl Proxies {
     }
 
     /// Notes that a page on HTTPS came from `peer` with no forwarded header.
+    /// It counts at once; writing it for the next start, when it's due, is
+    /// left to the background.
     pub fn note_https(&self, peer: IpAddr) {
-        self.0.https.note(peer.to_canonical(), self.0.context.now_ms());
+        if self.0.https.note(peer.to_canonical(), self.0.context.now_ms()) {
+            let proxies = self.clone();
+            tokio::spawn(async move { proxies.keep_https().await });
+        }
+    }
+
+    /// Takes up where pages on HTTPS came from before this start, as `db`
+    /// has them, and keeps them there. Called before the first request.
+    /// Should they not be read, [`Proxies::hides_client`] is so of everyone
+    /// until they are, which [`Proxies::keep_https`] tries again.
+    pub async fn remember_https(&self, db: Db) -> Result<(), StoreError> {
+        self.0.https.remember(db, self.0.context.now_ms()).await
+    }
+
+    /// Clears the addresses pages on HTTPS came from too long ago, and
+    /// writes what's changed. Called each minute as well, so one that
+    /// couldn't be written or read is tried again.
+    pub async fn keep_https(&self) {
+        match self.0.https.keep(self.0.context.now_ms()).await {
+            Ok(()) => self.0.unkept.store(false, Ordering::Relaxed),
+            // Said once, not each minute.
+            Err(err) if !self.0.unkept.swap(true, Ordering::Relaxed) => {
+                tracing::warn!("the addresses pages on HTTPS come from couldn't be kept for the next start: {err}");
+            }
+            Err(_) => {}
+        }
     }
 
     /// Whether one did in the last month from `client`'s address, so a proxy
@@ -1282,6 +1312,151 @@ mod tests {
         assert!(!proxies.hides_client(&of("192.168.1.5", "", &[])), "another device");
         clock.advance(NOTICED_FOR);
         assert!(proxies.hides_client(&there) && !proxies.hides_client(&through));
+        clock.advance(https::KEPT_FOR);
+        assert!(!proxies.hides_client(&there));
+    }
+
+    /// A start of the server on `db`, whichever way it names its proxies.
+    async fn started(clock: &Arc<ManualClock>, db: &Db) -> Proxies {
+        let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(1)));
+        let proxies = Proxies::configured(context, Trusted::default(), SetBy::File);
+        proxies.remember_https(db.clone()).await.unwrap();
+        proxies
+    }
+
+    /// The times kept, by address.
+    async fn times(db: &Db) -> Vec<(String, i64)> {
+        sqlx::query_as("SELECT address, at FROM proxies_https ORDER BY address").fetch_all(db.read()).await.unwrap()
+    }
+
+    fn row(address: &str, at: i64) -> (String, i64) {
+        (address.to_owned(), at)
+    }
+
+    const HOUR: i64 = 3_600_000;
+
+    #[tokio::test]
+    async fn where_https_pages_came_from_is_known_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
+        let clock = Arc::new(ManualClock::at_unix_secs(0));
+        let there = [client("192.168.1.2", "", &[]), client("fe80::5", "", &[])];
+        let through = client("127.0.0.1", "127.0.0.1", &[("x-forwarded-for", "192.168.1.5")]);
+        let proxies = started(&clock, &db).await;
+        for peer in ["::ffff:192.168.1.2", "fe80::5", "127.0.0.1"] {
+            proxies.note_https(ip(peer));
+        }
+        // Waits for the writing begun, and does what's left of it.
+        proxies.keep_https().await;
+        assert_eq!(times(&db).await, [row("127.0.0.1", 0), row("192.168.1.2", 0), row("fe80::5", 0)]);
+
+        let proxies = started(&clock, &db).await;
+        assert!(there.iter().chain([&through]).all(|client| proxies.hides_client(client)));
+        assert!(!proxies.hides_client(&client("192.168.1.5", "", &[])), "another device");
+        clock.advance(NOTICED_FOR);
+        let proxies = started(&clock, &db).await;
+        assert!(proxies.hides_client(&there[0]) && !proxies.hides_client(&through), "the times go on");
+        // Too old to count, it's cleared as the others are looked over.
+        clock.advance(https::KEPT_FOR - NOTICED_FOR - Duration::from_millis(1));
+        proxies.keep_https().await;
+        assert_eq!(times(&db).await.len(), 3);
+        clock.advance(Duration::from_millis(1));
+        proxies.keep_https().await;
+        assert!(times(&db).await.is_empty() && !proxies.hides_client(&there[0]));
+    }
+
+    #[tokio::test]
+    async fn an_address_is_written_again_only_once_an_hour() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
+        let clock = Arc::new(ManualClock::at_unix_secs(0));
+        let proxies = started(&clock, &db).await;
+        let peer = ip("192.168.1.2");
+        let note = || proxies.0.https.note(peer, proxies.0.context.now_ms());
+        assert!(note(), "new");
+        proxies.keep_https().await;
+        for _ in 0..59 {
+            clock.advance(Duration::from_secs(60));
+            assert!(!note());
+            proxies.keep_https().await;
+        }
+        assert_eq!(times(&db).await, [row("192.168.1.2", 0)]);
+        clock.advance(Duration::from_secs(60));
+        assert!(note());
+        assert!(!proxies.0.https.note(ip("192.168.1.3"), HOUR), "already asked for");
+        proxies.keep_https().await;
+        assert_eq!(times(&db).await, [row("192.168.1.2", HOUR), row("192.168.1.3", HOUR)]);
+        // Set back, the clock moves it too.
+        clock.set(std::time::UNIX_EPOCH);
+        assert!(note());
+        proxies.keep_https().await;
+        assert_eq!(times(&db).await[0], row("192.168.1.2", 0));
+    }
+
+    #[tokio::test]
+    async fn while_they_cant_be_read_a_proxy_may_be_anywhere() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
+        let sql = async |sql: &'static str| {
+            let mut tx = db.write().await.unwrap();
+            sqlx::query(sql).execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        sql("INSERT INTO proxies_https (address, at) VALUES ('192.168.1.2', 0), ('192.168.1.3', 0), ('?', 0)").await;
+        sql("ALTER TABLE proxies_https RENAME TO away").await;
+        let context = Context::new(Arc::new(ManualClock::at_unix_secs(5)), Arc::new(SeededRandom::new(1)));
+        let proxies = Proxies::configured(context, Trusted::default(), SetBy::File);
+        let device = client("192.168.1.5", "", &[]);
+        assert!(!proxies.hides_client(&device));
+        assert!(proxies.remember_https(db.clone()).await.is_err());
+        assert!(proxies.hides_client(&device));
+        proxies.note_https(ip("192.168.1.2"));
+        proxies.keep_https().await;
+        assert!(proxies.hides_client(&device));
+        sql("ALTER TABLE away RENAME TO proxies_https").await;
+        proxies.keep_https().await;
+        assert!(!proxies.hides_client(&device));
+        assert!(proxies.hides_client(&client("192.168.1.3", "", &[])));
+        assert_eq!(times(&db).await, [row("192.168.1.2", 5_000), row("192.168.1.3", 0)]);
+
+        // One that couldn't be written is, at the next look.
+        sql("ALTER TABLE proxies_https RENAME TO away").await;
+        proxies.note_https(ip("192.168.1.4"));
+        proxies.keep_https().await;
+        sql("ALTER TABLE away RENAME TO proxies_https").await;
+        proxies.keep_https().await;
+        assert_eq!(times(&db).await.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_time_ahead_of_the_clock_counts_and_ends_like_any_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::migrated(&dir.path().join("bosh.db")).await;
+        let year = Duration::from_secs(365 * 24 * 3600);
+        let clock = Arc::new(ManualClock::new(std::time::UNIX_EPOCH + year));
+        let there = client("192.168.1.2", "", &[]);
+        let proxies = started(&clock, &db).await;
+        proxies.note_https(ip("192.168.1.2"));
+        proxies.keep_https().await;
+        let (at_year, minute) = (context::ms(year), Duration::from_secs(60));
+
+        // A computer that starts without the time, then learns it.
+        clock.set(std::time::UNIX_EPOCH);
+        let proxies = started(&clock, &db).await;
+        assert!(proxies.hides_client(&there));
+        clock.advance(Duration::from_secs(3600) - minute);
+        proxies.keep_https().await;
+        clock.set(std::time::UNIX_EPOCH + year + minute);
+        proxies.keep_https().await;
+        assert!(proxies.hides_client(&there));
+        assert_eq!(times(&db).await, [row("192.168.1.2", at_year)]);
+
+        // One whose clock was wrong, and has been right for an hour.
+        clock.set(std::time::UNIX_EPOCH);
+        proxies.keep_https().await;
+        clock.advance(Duration::from_secs(3600));
+        proxies.keep_https().await;
+        assert_eq!(times(&db).await, [row("192.168.1.2", HOUR)]);
         clock.advance(https::KEPT_FOR);
         assert!(!proxies.hides_client(&there));
     }
