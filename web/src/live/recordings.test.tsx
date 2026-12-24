@@ -920,22 +920,16 @@ test.each([
   ["lands in a conflict", [{ state: "conflict", reason: "conflict" }], "Put back Silo, but it will be missed."],
   ["finds nothing to record", [], "Put back Silo."],
 ])("a one-off's Undo whose rule %s says so", async (_, after, words) => {
-  let step: "before" | "dropped" | "made" = "before";
+  let made = false;
   // Another rule's recording of a program by the same name says nothing of this one.
   const other = recording({ id: "rec9", rule: "r9", channel: "ch102" });
-  const now = () => (step === "made" ? after.map((r) => recording({ id: "rec2", rule: "r2", ...r })) : []);
+  const remade = after.map((more) => recording({ id: "rec2", rule: "r2", ...more }));
   signedIn({
-    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: step === "before" ? [rule()] : [] } }),
-    "GET /api/v1/live/schedule": () => ({
-      status: 200,
-      body: { items: step === "before" ? [recording()] : [other, ...now()] },
-    }),
-    "DELETE /api/v1/live/rules/r1": () => {
-      step = "dropped";
-      return { status: 204 };
-    },
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: made ? [other, ...remade] : [recording()] } }),
+    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
     "POST /api/v1/live/rules": () => {
-      step = "made";
+      made = true;
       return { status: 201, body: rule({ id: "r2" }) };
     },
   });

@@ -145,8 +145,8 @@ interface DoneNote {
   /** Each note's own, so its Undo starts afresh. */
   id: number;
   words: string;
-  /** `run` may answer what to say once it's undone, in place of `said`. */
-  undo?: { run: () => Promise<unknown>; said: string };
+  /** `run` answers what to say once it's undone. */
+  undo?: { run: () => Promise<string> };
 }
 
 /**
@@ -174,7 +174,6 @@ function undoOf(
     if (rule.profile !== context.profile) return undefined;
     const was = rule;
     return {
-      said: again,
       run: async () => {
         if (stopped) await stopFinished(r);
         const made = await call(
@@ -198,10 +197,7 @@ function undoOf(
     };
   }
   if (!r.rule) return undefined;
-  return {
-    said: again,
-    run: async () => saidOf(await putBack(r)),
-  };
+  return { run: async () => saidOf(await putBack(r)) };
 }
 
 type ListQuery = { data?: { items: Recording[] }; error: Error | null; isPending: boolean; refetch: () => unknown };
@@ -316,9 +312,7 @@ function Done({ done }: { done: DoneNote }) {
   return (
     <div className="lv-notice good lv-done-note" role="status">
       <Icon name="check" className="lv-icon" />
-      <span className="lv-grow">
-        {undo.isSuccess && done.undo ? (typeof undo.data === "string" ? undo.data : done.undo.said) : done.words}
-      </span>
+      <span className="lv-grow">{undo.data ?? done.words}</span>
       {done.undo && !undo.isSuccess && (
         <button type="button" className="lv-btn quiet" disabled={undo.isPending} onClick={() => undo.mutate()}>
           {undo.isPending && <Spinner />}
@@ -479,11 +473,12 @@ function ClashCard(props: {
       context.onDone({
         words,
         undo: {
-          said: t("rec.raisedUndone", { title: changed.title, priority: priorityWords(was).toLowerCase() }),
-          run: () =>
-            call(
+          run: async () => {
+            await call(
               api.PATCH("/api/v1/live/rules/{id}", { params: { path: { id: changed.id } }, body: { priority: was } }),
-            ),
+            );
+            return t("rec.raisedUndone", { title: changed.title, priority: priorityWords(was).toLowerCase() });
+          },
         },
       });
       await client.invalidateQueries({ queryKey: recordingsKey });
