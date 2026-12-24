@@ -211,7 +211,11 @@ describe("a season's shares", () => {
     // The browser cleared the second: the server hears of it at the next check-in.
     const kept = [keptDownload({ id: "x0", work: "e1" }), keptDownload({ id: "x1", work: "e2", state: "removed" })];
     const done = (here: Here) => seasonShares(eps, list, here, true)[0]?.done;
-    expect(done({ ...nothingHere, kept: kept.slice(0, 1), all: kept.slice(0, 1) })).toBe(1);
+    const some = { ...nothingHere, kept: kept.slice(0, 1), all: kept.slice(0, 1) };
+    expect(done(some)).toBe(1);
+    // It's among the rest to download, its old record replaced then, as a failed one's.
+    const share = seasonShares(eps, list, some, true)[0]!;
+    expect([share.downloads, share.failed].map((of) => of.map((d) => d.work))).toEqual([["e1"], ["e2"]]);
     // Until what's here is read, the server's word stands.
     expect(done({ ...nothingHere, read: false })).toBe(2);
   });

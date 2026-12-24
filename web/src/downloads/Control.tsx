@@ -403,7 +403,7 @@ export interface SeasonShare {
   /** For this device. */
   mine: boolean;
   downloads: Download[];
-  /** Its failed ones, of episodes with none under way or done there: replaced by Download the other N. */
+  /** Its failed ones, and those the browser cleared, of episodes with none under way or done there: replaced by Download the other N. */
   failed: Download[];
   /** How many are on the device, and how many still coming. */
   done: number;
@@ -419,10 +419,13 @@ export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, h
     here,
     (d) => `${d.device} ${d.work}`,
   );
+  // Failed, or cleared here by the browser, whatever the server last heard: it's to be downloaded again.
+  const gone = (s: Seen) =>
+    s.shown === "failed" || (s.mine && here.read && s.shown === "on_device" && s.kept?.state !== "on_device");
   const shares = new Map<string, SeasonShare>();
   for (const s of best) {
     const d = s.download;
-    if (s.shown === "failed") continue;
+    if (gone(s)) continue;
     const share = shares.get(d.device) ?? {
       device: d.device,
       mine: s.mine,
@@ -432,14 +435,13 @@ export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, h
       coming: 0,
     };
     share.downloads.push(d);
-    // On this device, as it's kept here: one the browser cleared isn't, whatever the server last heard.
-    if (s.shown !== "on_device") share.coming++;
-    else if (!s.mine || s.kept?.state === "on_device" || !here.read) share.done++;
+    if (s.shown === "on_device") share.done++;
+    else share.coming++;
     shares.set(d.device, share);
   }
   // A failed one with none better on its device goes when the rest are asked for there; with nothing
   // else of the season there, when the season is (Chooser).
-  for (const s of best) if (s.shown === "failed") shares.get(s.download.device)?.failed.push(s.download);
+  for (const s of best) if (gone(s)) shares.get(s.download.device)?.failed.push(s.download);
   return hereFirst([...shares.values()], (x) => x.mine, keeps);
 }
 

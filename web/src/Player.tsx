@@ -895,14 +895,6 @@ export function PlayerPage(props: {
     const kept = me && (await within(keptBy(me), answerWithin));
     return !!kept && !!keptFor(kept, title);
   };
-  // Where a kept one got to is asked before its turn, so that it needn't wait for Bosh then.
-  const comingWork = coming?.entry.work;
-  useEffect(() => {
-    if (!comingWork) return;
-    void isKept(comingWork).then((kept) => {
-      if (kept) void client.prefetchQuery(workQuery(comingWork));
-    });
-  }, [comingWork]);
   // The entry autoplay is asking Bosh about before it plays: any other play, or leaving, drops the ask.
   const asking = useRef<Entry | null>(null);
   useEffect(() => () => void (asking.current = null), []);
@@ -959,6 +951,14 @@ export function PlayerPage(props: {
   const ownDevice = givenName(thisDevice.data) ?? wordedName(browserCodes());
   const goNext = () => (coming ? playEntry(coming.entry) : say(t("queue:upNextCard.nothingNext")));
   // Counted once the video says where it is: from the 0 before, the count would be over at once.
+  // Where a kept one got to is asked as it's named, near the end, so that it needn't wait for Bosh at its turn.
+  const nextWork = nextUp?.entry.work;
+  useEffect(() => {
+    if (!nextWork) return;
+    void isKept(nextWork).then((kept) => {
+      if (kept) void client.prefetchQuery({ ...workQuery(nextWork), staleTime: 0 });
+    });
+  }, [nextWork]);
   const upNext = useUpNext(nextUp, media.time, live && media.known, autoplay.on, (entry) => playEntry(entry, true));
   // Played to its end while counting: what's next plays now.
   const wasCounting = useRef(false);

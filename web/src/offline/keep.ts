@@ -224,17 +224,19 @@ export async function answerPage(
 }
 
 /**
- * Whether Bosh itself answers, asked once something else said there's no
- * such page: a proxy with nowhere to send it while Bosh is down, or
- * another app beside Bosh with no such page of its own.
+ * Whether Bosh, or a sign-in in front of it, answers at Bosh's own address,
+ * asked once something else said there's no such page: a proxy with nowhere
+ * to send it while Bosh is down, or another app beside Bosh with no such
+ * page of its own.
  */
 async function boshAnswers(place: Place, wait: number): Promise<boolean> {
-  const asked = place.fetch(new Request(`${place.origin}/api/v1/server`, { cache: "no-store" }));
-  const answer = await within(asked, wait);
+  const own = new Request(`${place.origin}/api/v1/server`, { cache: "no-store", redirect: "manual" });
+  const answer = await within(place.fetch(own), wait);
   if (!answer) return false;
-  // A proxy may drop the id, and Bosh has none while it waits for a restored backup's keys.
-  const said = (await answer.json().catch(() => null)) as { version?: unknown } | null;
-  return saysItsBosh(answer) || (answer.ok && typeof said?.version === "string");
+  if (answer.status !== 404 && answer.status < 500) return true;
+  // Bosh's own errors have their code; a proxy's page, seldom JSON, hasn't.
+  const said = (await answer.json().catch(() => null)) as { code?: unknown } | null;
+  return typeof said?.code === "string";
 }
 
 /** The kept page, marked as opened offline. */

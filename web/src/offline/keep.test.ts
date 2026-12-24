@@ -215,15 +215,22 @@ describe("opening a page", () => {
     // The proxy's own page for Bosh's address too.
     const gone = await answerPage(opening("/works/abc"), { ...place, fetch: beside({}) });
     expect(await gone.text()).toContain(offlineMark);
-    // Another app's, beside a Bosh whose id a proxy drops, or that has none while it waits for its keys.
-    const theirs = await answerPage(opening("/grafana/x"), {
+    // Nor where the proxy gives its page for Bosh's own address an id.
+    const down = (own: Response) => ({
       ...place,
       fetch: async (request: Request) =>
-        new URL(request.url).pathname === "/api/v1/server"
-          ? new Response(JSON.stringify({ version: "1.0.0" }))
-          : html("nope", { status: 404 }),
+        new URL(request.url).pathname === "/api/v1/server" ? own : html("nope", { status: 404 }),
     });
-    expect(await theirs.text()).toBe("nope");
+    const gateway = html("Bad gateway", { status: 502, headers: { "X-Request-Id": "r1" } });
+    expect(await (await answerPage(opening("/works/abc"), down(gateway))).text()).toContain(offlineMark);
+    // Another app's page is passed on with Bosh, however it answers, or a sign-in in front of it, there.
+    for (const own of [
+      new Response(JSON.stringify({ version: "1.0.0" })),
+      new Response(JSON.stringify({ code: "busy", message: "Later." }), { status: 503 }),
+      html("Sign in", { status: 401 }),
+      Object.defineProperty(new Response(null), "status", { value: 0 }),
+    ])
+      expect(await (await answerPage(opening("/grafana/x"), down(own))).text()).toBe("nope");
     // A page Bosh itself says isn't there is passed on, and Bosh isn't asked.
     const fetch = vi.fn(async () => html("nope", { status: 404, headers: { "X-Request-Id": "r1" } }));
     expect((await answerPage(opening("/works/abc"), { ...place, fetch })).status).toBe(404);
