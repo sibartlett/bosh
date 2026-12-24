@@ -273,7 +273,7 @@ function Kept({ kept }: { kept?: string }) {
   return (
     <p className="hist-kept">
       {t(`history.kept.${kept}`)}{" "}
-      <Link to="/settings/server#server-history" className="underline underline-offset-2 hover:text-ink">
+      <Link to="/settings/server#server-history" className="tap-line underline underline-offset-2 hover:text-ink">
         {t("history.change")}
       </Link>
     </p>

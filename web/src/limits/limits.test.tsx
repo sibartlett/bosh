@@ -249,7 +249,7 @@ test("with no rating within a profile's age, none is chosen and nothing is saved
   expect(within(rating()).queryByText("Choose…")).toBeNull();
 });
 
-test("with no rating within the main profile's age either, the need for a limit is still said (#491)", async () => {
+test("a country with no rating within the main profile's age isn't offered, though it's the server's (#491)", async () => {
   const main = { profile: SIMON, name: "Simon", limits: { age: { how: "age", age: 2 } as const } };
   const sent = signedIn(
     {
@@ -260,9 +260,31 @@ test("with no rating within the main profile's age either, the need for a limit 
   );
   start(kidsPage);
   await userEvent.click(within(await screen.findByRole("group", { name: "Set it by" })).getByLabelText("A rating"));
-  expect(screen.getByLabelText<HTMLSelectElement>("Up to").value).toBe("");
-  expect(screen.getByText("Simon has an age limit, so this one needs one too.")).toBeTruthy();
-  expect(puts(sent)).toEqual([]);
+  const country = screen.getByLabelText<HTMLSelectElement>("Ratings of");
+  expect([...country.options].map((o) => o.value).sort()).toEqual(["GB", "US"]);
+  expect(country.value).toBe("US");
+  await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "rating", country: "US", rating: "G" }));
+});
+
+test("a country a limit is already in stays in the list, whatever the main profile's age (#491)", async () => {
+  const main = { profile: SIMON, name: "Simon", limits: { age: { how: "age", age: 2 } as const } };
+  signedIn({
+    ...limitsServer(KIDS, { age: { how: "rating", country: "PT", rating: "M/3" } }, { within: main }).routes,
+    "GET /api/v1/limits/ratings": () => ({ status: 200, body: { items: [...ratings.items, portugal] } }),
+  });
+  start(kidsPage);
+  expect((await screen.findByLabelText<HTMLSelectElement>("Ratings of")).value).toBe("PT");
+});
+
+test("a rating spelled another way is the table's, as the server compares them (#491)", async () => {
+  expect(["pg13", "Rated PG-13", " PG 13 ", "p.g/13"].map((r) => ratingAge(ratings.items, "US", r))).toEqual([
+    13, 13, 13, 13,
+  ]);
+  expect(ratingAge(ratings.items, "US", "PG-14")).toBeNull();
+  signedIn(limitsServer(KIDS, { age: { how: "rating", country: "US", rating: "pg13" } }).routes);
+  start(kidsPage);
+  expect(await screen.findByText("Kids is held to age 13.")).toBeTruthy();
+  expect(screen.getByLabelText<HTMLSelectElement>("Up to").value).toBe("PG-13");
 });
 
 test("an age's readout names no rating where a country's youngest is past it (#491)", async () => {

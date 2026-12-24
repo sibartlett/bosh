@@ -1,8 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { at, events, me, serve, settled, start, type Route } from "./testing";
+import { PHONE } from "./ui";
 import { refreshWatchState } from "./watchState";
 
 // The player isn't tested here.
@@ -472,6 +473,41 @@ test("Undo pressed twice keeps its line, with focus, until the work is back", as
   expect(document.activeElement).toBe(undo());
   server.saves[2]!();
   await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Ronin, / })));
+});
+
+test("on a phone, the card after one taken off is brought to the row's start; not on a desk (#491)", async () => {
+  const brought = vi.fn();
+  const own = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element, how) {
+    if (this.matches(".resume-item")) brought(this.getAttribute("data-work"), how);
+  };
+  onTestFinished(() => {
+    Element.prototype.scrollIntoView = own;
+  });
+  for (const phone of [true, false]) {
+    brought.mockClear();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: phone && query === PHONE,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const { remove } = slowContinue("Heat", "Ronin");
+    start();
+    await remove("Heat");
+    const next = screen.getByRole("button", { name: /^Resume Ronin, / });
+    expect(document.activeElement).toBe(next);
+    expect(brought.mock.calls).toEqual(
+      phone
+        ? [
+            [
+              next.closest("[data-work]")!.getAttribute("data-work"),
+              { block: "nearest", inline: "start", behavior: "instant" },
+            ],
+          ]
+        : [],
+    );
+    cleanup();
+  }
 });
 
 test("a work put back takes neither the next one's Undo nor focus the viewer moved on", async () => {

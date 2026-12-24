@@ -229,7 +229,7 @@ function Connect() {
                 <Link
                   to={`${area}/connect/token`}
                   state={{ after }}
-                  className="font-semibold text-ink-soft underline"
+                  className="tap-line font-semibold text-ink-soft underline"
                 />
               ),
             }}

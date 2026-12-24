@@ -71,7 +71,7 @@ export function PlacesCredit(props: { places: readonly (Place | null | undefined
   const by = creditOf(props.places);
   if (!by) return null;
   const words: ReactElement = by.link ? (
-    <a href={by.link} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+    <a href={by.link} target="_blank" rel="noopener noreferrer" className="tap-line underline underline-offset-2">
       {by.text}
     </a>
   ) : (

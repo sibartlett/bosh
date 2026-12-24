@@ -93,7 +93,7 @@ function Fulfillers({ connections }: { connections: Connection[] }) {
             t={t}
             i18nKey="automation.inAutomation"
             values={{ names: andList(connections.map((c) => c.name)) }}
-            components={{ link: <Link to="/settings/automation" /> }}
+            components={{ link: <Link className="tap-line" to="/settings/automation" /> }}
           />
         </p>
       ) : (
@@ -260,7 +260,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
               <span className="sr-only">{` ${t("newTab")}`}</span>
             </a>
             {which === "yours" && (
-              <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setRemoving(true)}>
+              <Button kind="quiet-danger" onClick={() => setRemoving(true)}>
                 {t("connections.remove")}
               </Button>
             )}

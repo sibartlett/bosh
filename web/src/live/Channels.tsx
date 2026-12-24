@@ -268,7 +268,7 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
           <label
             key={s || "all"}
             className={cx(
-              "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-sm px-3 text-sm font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-focus",
+              "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-sm px-3 text-sm font-semibold has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus",
               filter.state === s ? "bg-raised text-ink shadow-sm" : "text-ink-soft hover:text-ink",
             )}
           >

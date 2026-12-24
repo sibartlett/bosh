@@ -1332,9 +1332,9 @@ they ask **Leave without saving?** before they're left
 (`web/src/collections/leaving.tsx`; the words are in
 [the design guide](../DESIGN.md#collections-and-playlists)):
 
-- What asks: a link elsewhere, the browser's Back, the top bar's search,
-  switching profile and Sign out. Cancel and the way back don't. Closing or
-  reloading the tab asks as the browser does.
+- What asks: a link elsewhere, the browser's Back, the top bar's search and
+  bell, opening the small player, switching profile and Sign out. Cancel and
+  the way back don't. Closing or reloading the tab asks as the browser does.
 - Leave does what was asked for; Back goes where it would have, however
   many pages back that is. In a tab that began at the editor it takes the
   editor's own way back. Staying keeps the changes and gives focus back.

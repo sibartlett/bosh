@@ -6,7 +6,7 @@
 // goes where it goes. While it saves it can't be closed. Closing the tab
 // asks as the browser does. One piece, for the shared Dialog and for the dialogs drawn apart
 // from it (a recording rule's).
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { noteIfMovedOn, profileNow } from "../askedAs";
 import { closeModal, isOwn, lastOpened, showModal } from "./modal";
@@ -265,6 +265,8 @@ export function useFormChanged(dialog: RefObject<HTMLDialogElement | null>, open
 /** The question: Discard changes?, over the dialog. */
 export function DiscardQuestion(props: { open: boolean; body?: string; onKeep: () => void; onDiscard: () => void }) {
   const { t } = useTranslation("ui");
+  // Its own: an editor over an editor draws two.
+  const id = useId();
   const element = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const ask = element.current;
@@ -278,8 +280,8 @@ export function DiscardQuestion(props: { open: boolean; body?: string; onKeep: (
   return (
     <dialog
       ref={element}
-      aria-labelledby="discard-title"
-      aria-describedby="discard-body"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-body`}
       // Escape and Back on the question return to the dialog.
       onCancel={(event) => {
         event.preventDefault();
@@ -292,10 +294,10 @@ export function DiscardQuestion(props: { open: boolean; body?: string; onKeep: (
     >
       {props.open && (
         <div className="flex flex-col gap-4">
-          <h2 id="discard-title" className="font-display text-heading">
+          <h2 id={`${id}-title`} className="font-display text-heading">
             {t("discard.title")}
           </h2>
-          <p id="discard-body" className="text-base text-ink-soft">
+          <p id={`${id}-body`} className="text-base text-ink-soft">
             {props.body ?? t("discard.body")}
           </p>
           <div className="flex flex-wrap justify-end gap-3">

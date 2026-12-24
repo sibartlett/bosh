@@ -418,7 +418,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
                 {checking ? t("libraries.checking") : t("libraries.checkAgain")}
               </Button>
               {folder.files > 0 && (
-                <Button kind="quiet" className="text-danger hover:text-danger" onClick={offline.ask}>
+                <Button kind="quiet-danger" onClick={offline.ask}>
                   {t("libraries.gone")}
                 </Button>
               )}
@@ -436,7 +436,7 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
           live={false}
           title={t("libraries.held.title", { files: missing })}
           action={
-            <Button kind="quiet" className="text-danger hover:text-danger" onClick={held.ask}>
+            <Button kind="quiet-danger" onClick={held.ask}>
               {t("libraries.gone")}
             </Button>
           }
@@ -889,8 +889,7 @@ function EditLibrary({ library, canScan }: { library: Detail; canScan: boolean }
             <FolderRow key={folder.id} root={folder.root} reachable={folder.reachable}>
               {folders.length > 1 && (
                 <Button
-                  kind="quiet"
-                  className="text-danger hover:text-danger"
+                  kind="quiet-danger"
                   aria-label={t("libraries.takeAwayNamed", { root: folder.root })}
                   onClick={() => {
                     takeAway.reset();

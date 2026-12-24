@@ -314,7 +314,8 @@ function Question(props: {
               wrong ? (
                 <button
                   type="button"
-                  className="cursor-pointer font-semibold text-ink underline underline-offset-[.2em] hover:text-accent"
+                  // As tall as a finger needs in itself: right under the field, `tap-line` would reach over it.
+                  className="cursor-pointer font-semibold text-ink underline underline-offset-[.2em] hover:text-accent pointer-coarse:min-h-[44px]"
                   onClick={props.onWithoutKeys}
                 >
                   {t("restore.withoutInstead")}

@@ -10,7 +10,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::routing::get;
 use context::Context;
-use live::{AppChannelQuery, Live, ProgramQuery, Seeing};
+use live::{AppChannelQuery, Live, NameBounds, ProgramChannels, ProgramQuery, Seeing};
 use uuid::Uuid;
 
 use crate::common::{Home, connect, serve};
@@ -83,7 +83,7 @@ async fn names_with_capitals_beyond_ascii_are_found_in_lower_case() {
     let ids: Vec<Uuid> = all.items.iter().map(|c| c.id).collect();
     assert_eq!(ids.len(), 2);
     let programs = |search: &str| ProgramQuery {
-        channels: ids.clone(),
+        channels: ProgramChannels::Named(ids.clone()),
         limit: 50,
         search: Some(search.to_owned()),
         ..ProgramQuery::default()
@@ -100,4 +100,20 @@ async fn names_with_capitals_beyond_ascii_are_found_in_lower_case() {
         page.rows.iter().flat_map(|r| r.programs.iter().map(|p| (p.title.as_str(), p.live))).collect();
     assert_eq!(said.len(), 2);
     assert!(said.contains(&("Winter", true)) && said.contains(&("ÉTÉ À PARIS", false)), "{said:?}");
+
+    // The query's sort name is `catalog::sort_title`'s: from it, and before
+    // what follows it, is only that.
+    for title in
+        ["The Great Escape", "A Question of Sport", "An Idiot Abroad", " The  News ", "The", "A ", "Theory", "The The"]
+    {
+        let sql = "UPDATE live_programs SET search_title = ?1 WHERE title = 'Winter'";
+        let mut tx = home.db.write().await.unwrap();
+        sqlx::query(sql).bind(catalog::alike(title)).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        let sort = catalog::sort_title(title);
+        let names = NameBounds { before: Some(format!("{sort}\u{1}")), from: Some(sort), ..NameBounds::default() };
+        let query = ProgramQuery { names, search: None, ..programs("") };
+        let found = live.app_programs(&seeing, &query).await.unwrap();
+        assert_eq!(found.items.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Winter"], "{title}");
+    }
 }

@@ -25,7 +25,7 @@ export function Segmented<T extends string>(props: {
           <label
             key={choice.value}
             className={cx(
-              "relative flex min-h-10 cursor-pointer items-center justify-center rounded-sm border px-4 py-1 text-center text-sm font-semibold max-sm:px-2 pointer-coarse:min-h-11",
+              "relative flex min-h-10 cursor-pointer items-center justify-center rounded-sm border px-4 py-1 text-center text-sm font-semibold max-sm:px-2 pointer-coarse:min-h-[44px]",
               "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus",
               props.value === choice.value
                 ? "border-line-control bg-raised text-ink shadow-xs"

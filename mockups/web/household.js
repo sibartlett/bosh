@@ -1022,6 +1022,7 @@
             ? `<p class="hint lim-means">The rating a work was given where it was rated counts: an “A” means all ages in Denmark and adults in India.</p><div class="row lim-row"><div class="field"><label for="lim-country">Ratings of</label><div class="control"><select id="lim-country">${Object.keys(
                 systems,
               )
+                .filter((c) => c === l.age.country || !T || topAge === null || ratingAt(topAge, c))
                 .map((c) => `<option${c === l.age.country ? " selected" : ""}>${c}</option>`)
                 .join(
                   "",

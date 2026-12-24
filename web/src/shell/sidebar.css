@@ -163,13 +163,14 @@ html.tv .rail:focus-within .rail-name.rail-count {
   .shell[data-rail-moving] .rail :is(a, .rail-label) {
     white-space: nowrap;
   }
-  /* The logo keeps the size it ends at while the column opens, uncovered
-     rather than shrunk to the narrow column's width and grown back: as
-     wide as the open column leaves it (--rail-width is already the open
-     one's) after padding, the toggle, and a classic scrollbar's room (Shell.tsx), so it doesn't shrink as
-     the move ends (#292). */
-  .shell[data-rail-moving]:not([data-rail="collapsed"]) .rail-brand {
-    min-width: min(118px, calc(var(--rail-width) - 80px - var(--rail-scrollbar, 0px)));
+  /* The open logo is one size: as wide as the column leaves it after its
+     padding, the toggle and the room a classic scrollbar may take
+     (Shell.tsx). So it's uncovered as the column opens (--rail-width is
+     already the open one's) rather than shrunk and grown back (#292), and
+     stays as it is when the sidebar starts or stops scrolling. */
+  html:not(.tv) .shell:not([data-rail="collapsed"]) .rail-brand {
+    flex: none;
+    width: min(118px, calc(var(--rail-width) - 80px - var(--rail-scrollbar, 0px)));
   }
 
   /* Collapsed: 72px, every destination a 44px square. Each is placed from

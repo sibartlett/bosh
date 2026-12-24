@@ -507,7 +507,7 @@ export function SignInPage() {
             <Trans
               t={t}
               i18nKey="haveInvitation"
-              components={{ code: <Link to="/invite" className="font-medium text-primary-strong" /> }}
+              components={{ code: <Link to="/invite" className="tap-line font-medium text-primary-strong" /> }}
             />
           </p>
           <p className="mt-4 text-xs">{t("staySignedIn")}</p>

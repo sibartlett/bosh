@@ -2,9 +2,11 @@
 //! audio and subtitle languages to filter by): the languages with an
 //! ISO 639-1 code that apps offer for audio and subtitles, each with its
 //! English name and its ISO 639-2 codes, bibliographic first, as
-//! Jellyfin's own list has them.
+//! Jellyfin's own list has them. Which codes are one language's is
+//! [`playback::language`]'s to say, of every language it knows.
 
 use axum::Json;
+use playback::language::codes;
 use serde::Serialize;
 
 use crate::Caller;
@@ -131,41 +133,48 @@ const LANGUAGES: &[Language] = &[
     ("Zulu", "zu", "zul", "zul"),
 ];
 
-/// The English name of a language code, two letters or three, in any
-/// case; `None` for one not in the list.
+/// The English name of a language, by any of its codes, in any case;
+/// `None` for one not in the list.
 pub(crate) fn name_of(code: &str) -> Option<&'static str> {
-    language(code).map(|(name, ..)| *name)
+    let codes = codes(code);
+    LANGUAGES.iter().find(|(.., terminology)| codes.contains(terminology)).map(|(name, ..)| *name)
 }
 
-fn language(code: &str) -> Option<&'static Language> {
-    let code = code.trim().to_ascii_lowercase();
-    LANGUAGES.iter().find(|(_, one, b, t)| *one == code || *b == code || *t == code)
-}
+/// Downloaders' codes for Brazilian Portuguese, which name its region too.
+const BRAZILIAN: [&str; 2] = ["pob", "pb"];
 
 /// The one code a language is listed by, of those it has: ISO 639-2's
-/// bibliographic, as files' own tracks mostly have it; one that isn't in
-/// the list, as it is.
+/// bibliographic, as files' own tracks mostly have it; one that isn't
+/// known, as it is.
 pub(crate) fn code_of(code: &str) -> String {
-    language(code).map_or_else(|| code.to_owned(), |(_, _, b, _)| (*b).to_owned())
+    let code = if BRAZILIAN.contains(&&*code.to_ascii_lowercase()) { "por" } else { code };
+    (*codes(code).get(1).unwrap_or(&code)).to_owned()
 }
 
 /// Every code of each language asked for, as files' tracks and subtitle
 /// files' names may have it, in lower case, each with the region asked
-/// (`pt-BR` is `por-br` too); one that isn't in the list, as it is.
+/// (`pt-BR` is `por-br` too); one that isn't known, as it is.
 pub(crate) fn every_code(asked: &[String]) -> Vec<String> {
     asked.iter().flat_map(|code| codes_of(code)).collect()
 }
 
 /// Every code of the language `code` is one of, in lower case, each with
 /// `code`'s region (`pt-BR` is `por-br` too); `code` alone where it isn't
-/// in the list.
+/// known.
 fn codes_of(code: &str) -> Vec<String> {
-    let code = code.trim().to_lowercase();
-    let (base, region) = code.split_at(code.find('-').unwrap_or(code.len()));
-    match language(base) {
-        Some((_, one, b, t)) => [one, b, t].into_iter().map(|c| format!("{c}{region}")).collect(),
-        None => vec![code],
+    let mut code = code.trim().to_lowercase();
+    if BRAZILIAN.contains(&&*code) {
+        "por-br".clone_into(&mut code);
     }
+    let (base, region) = code.split_at(code.find('-').unwrap_or(code.len()));
+    let codes = codes(base);
+    let mut every: Vec<String> = codes.iter().map(|c| format!("{c}{region}")).collect();
+    if codes.is_empty() {
+        every.push(code);
+    } else if codes.contains(&"por") && matches!(region, "" | "-br") {
+        every.extend(BRAZILIAN.map(str::to_owned));
+    }
+    every
 }
 
 /// A language as Jellyfin's `CultureDto` has it.
@@ -209,8 +218,15 @@ mod tests {
         assert_eq!(name_of("FRA"), Some("French"));
         assert_eq!(name_of("de"), Some("German"));
         assert_eq!(name_of("xx"), None);
-        for (_, one, b, t) in LANGUAGES {
+        for (name, one, b, t) in LANGUAGES {
             assert!(one.len() == 2 && b.len() == 3 && t.len() == 3, "{one}");
+            for code in [one, b, t] {
+                assert_eq!((name_of(code), code_of(code)), (Some(*name), (*b).to_owned()), "{code}");
+            }
         }
+        assert_eq!((name_of("iw"), code_of("iw")), (Some("Hebrew"), "heb".to_owned()), "a withdrawn code");
+        assert_eq!((name_of("ab"), code_of("ab")), (None, "abk".to_owned()), "one the list doesn't have");
+        assert_eq!(code_of("tlh"), "tlh", "one not known");
+        assert_eq!(code_of("POB"), "por", "Brazil's, as downloaders have it");
     }
 }

@@ -328,6 +328,51 @@ select hr {
   }
 }
 
+/* All five of a phone's destinations on the narrowest (DESIGN.md#the-shell,
+   "Bottom bar"): the labels a step smaller and the items edge to edge, so
+   "Downloads" is whole beside Live TV at 320px, where they can't grow with
+   Larger text either. The Libraries sheet, open in
+   the bar, isn't one of the five. */
+@media (max-width: 374px) {
+  .tabbar:has(> :is(a, button):nth-child(5)) {
+    gap: 2px;
+    padding-inline: 2px;
+    & > :is(a, button) {
+      padding-inline: 0;
+      font-size: 11px;
+      letter-spacing: -0.01em;
+    }
+  }
+}
+
+/* A status line (UndoNote, and others that say what an action did) while it
+   says nothing: no room of its own, whatever its class gives it, but still in
+   the page, as a live region must be to be heard when it speaks. */
+[role="status"].status-line:empty {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+}
+
+/* A link or a button in a line of text, 44px to a finger (DESIGN.md#buttons).
+   The line stays as it is: a link's padding is outside its line, wrapped or
+   not, and a button's target is drawn over the lines around it. */
+@utility tap-line {
+  @media (pointer: coarse) {
+    :where(html:not(.tv)) &:where(a) {
+      padding-block: calc((44px - 1em) / 2);
+    }
+    :where(html:not(.tv)) &:where(button) {
+      position: relative;
+      &::after {
+        content: "";
+        position: absolute;
+        inset: calc((1.5em - 44px) / 2) 0;
+      }
+    }
+  }
+}
+
 /* A section's tabs on a phone (the mockup's .lib-tabs): one row, scrolled
    sideways if it must. With Larger text (tokens.css, "Text size") a long
    tab takes two lines instead, its count beside them. */

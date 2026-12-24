@@ -428,10 +428,6 @@
 .lv-clash p {
   margin: 0;
 }
-.lv-clash:focus-visible {
-  outline: 2px solid var(--color-focus, currentColor);
-  outline-offset: 2px;
-}
 .lv-clash {
   padding: 6px 14px;
 }

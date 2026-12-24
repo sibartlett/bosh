@@ -119,7 +119,7 @@ export function DownloadQueue() {
       </div>
       <p className="hist-kept">
         {t("queue.foot")}{" "}
-        <Link to="/settings/playback" className="underline underline-offset-2 hover:text-ink">
+        <Link to="/settings/playback" className="tap-line underline underline-offset-2 hover:text-ink">
           {t("queue.change")}
         </Link>
       </p>

@@ -3,7 +3,8 @@
 //! order (favorites first where asked), only of channels shown to the
 //! profile; the program on now on a page of channels; and the guide asked
 //! for by channels and a window of time, filtered by kind, for at most
-//! [`APP_CHANNELS_AT_MOST`] channels at a time.
+//! [`APP_CHANNELS_AT_MOST`] channels at a time, or searched on every
+//! channel listed.
 //!
 //! Many of those apps load the whole channel list into their guide and
 //! have no groups to choose from, so which channels they list is a setting
@@ -21,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::names::number_key;
 use crate::view::Seeing;
 use crate::{Live, LiveError};
 
@@ -210,6 +212,44 @@ pub struct AppChannelQuery {
     pub with_logo: bool,
     /// All but these.
     pub except: Vec<Uuid>,
+    /// Only channels these keep ([`NameBounds::keep_channel`]).
+    pub names: NameBounds,
+}
+
+/// Where a sort name starts, and the names it's before or from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NameBounds {
+    pub starts_with: Option<String>,
+    pub before: Option<String>,
+    pub from: Option<String>,
+}
+
+impl NameBounds {
+    /// Whether what sorts by `name` is within them, all as names are
+    /// compared.
+    pub fn keep(&self, name: &str) -> bool {
+        self.starts_with.as_ref().is_none_or(|s| name.starts_with(s))
+            && self.before.as_ref().is_none_or(|b| name < b.as_str())
+            && self.from.as_ref().is_none_or(|f| name >= f.as_str())
+    }
+
+    /// Whether a channel of this number and name is within them, as asked,
+    /// by its number first, then its name, as Jellyfin's sort names have a
+    /// channel (`LiveTvChannel.CreateSortName`): 1 finds channels 1, 1.5
+    /// and 12, and a letter comes after every channel with a number and
+    /// starts none.
+    pub fn keep_channel(&self, number: Option<&str>, name: &str) -> bool {
+        // A number as wide as any, so they compare as numbers do.
+        let wide = |number: &str| number_key(Some(number)).map(|key| format!("{key:013}"));
+        let bound = |value: &str| wide(value).unwrap_or_else(|| catalog::alike(value));
+        let number = number.unwrap_or_default();
+        let place = catalog::alike(&format!("{}-{name}", wide(number).as_deref().unwrap_or(number)));
+        self.starts_with
+            .as_ref()
+            .is_none_or(|starts| catalog::alike(&format!("{number}-{name}")).starts_with(&catalog::alike(starts)))
+            && self.before.as_ref().is_none_or(|before| place < bound(before))
+            && self.from.as_ref().is_none_or(|from| place >= bound(from))
+    }
 }
 
 /// A channel, as an app lists it.
@@ -292,12 +332,30 @@ pub struct ProgramKinds {
     pub sports: Option<bool>,
 }
 
+/// The channels programs are asked for of.
+#[derive(Debug, Clone)]
+pub enum ProgramChannels {
+    /// These, at most [`APP_CHANNELS_AT_MOST`] (the rest are left out);
+    /// those the profile doesn't see are left out too.
+    Named(Vec<Uuid>),
+    /// Every one the profile is listed, its Favorites first, then in Group
+    /// order: for a search, which reads the whole guide of them.
+    Listed {
+        /// As [`AppChannelQuery::chosen_only`].
+        chosen_only: bool,
+    },
+}
+
+impl Default for ProgramChannels {
+    fn default() -> Self {
+        Self::Named(Vec::new())
+    }
+}
+
 /// Asking for programs: of these channels, in a window of time.
 #[derive(Debug, Clone, Default)]
 pub struct ProgramQuery {
-    /// The channels, at most [`APP_CHANNELS_AT_MOST`] (the rest are left
-    /// out); those the profile doesn't see are left out too.
-    pub channels: Vec<Uuid>,
+    pub channels: ProgramChannels,
     /// Bounds on its start and its end, in ms since 1970.
     pub min_start: Option<i64>,
     pub max_start: Option<i64>,
@@ -319,20 +377,24 @@ pub struct ProgramQuery {
     pub limit: u32,
     /// Only programs whose title has this in it, in lower case.
     pub search: Option<String>,
+    /// Only programs whose title, as [`catalog::sort_title`] has it, is
+    /// within these.
+    pub names: NameBounds,
 }
 
 /// The windows of start a guide page is read within, narrowest first, the
 /// last the query's own: a query by start with no near end to it (as
 /// Swiftfin's Programs tab asks, with none) is read for the next hours
 /// first, then days, then all, so a page filled early doesn't sort the
-/// whole guide of 500 channels. A page in the channels' order, a search
-/// (its few matches seldom fill a page), and programs on now or over
-/// (which start before now) are read at once.
+/// whole guide of 500 channels. A page in the channels' order, a search, or
+/// names starting with or before one (its few matches seldom fill a page),
+/// and programs on now or over (which start before now) are read at once.
 fn start_windows(query: &ProgramQuery, now: i64) -> Vec<Option<i64>> {
     const SPANS_MS: [i64; 2] = [6 * 3_600_000, 2 * 86_400_000];
     let mut windows = Vec::with_capacity(SPANS_MS.len() + 1);
     let started = query.airing == Some(true) || query.aired == Some(true);
-    if !query.by_channel && !started && query.search.is_none() {
+    let searched = query.search.is_some() || query.names.starts_with.is_some() || query.names.before.is_some();
+    if !query.by_channel && !started && !searched {
         let from = query.min_start.map_or(now, |m| m.max(now));
         // Those ending by then start before it.
         let max = match (query.max_start, query.max_end) {
@@ -350,6 +412,10 @@ fn start_windows(query: &ProgramQuery, now: i64) -> Vec<Option<i64>> {
     windows
 }
 
+/// Patterns for the guide's queries, which look for them in a program's
+/// categories as they're kept, all in one JSON text: each is a word's part,
+/// so it's in the text where it's in a category, and unpacking the
+/// categories of every program took twice as long.
 fn patterns_json(patterns: &[&str]) -> String {
     serde_json::to_string(patterns).unwrap_or_else(|_| "[]".into())
 }
@@ -371,6 +437,13 @@ impl Live {
             .collect())
     }
 
+    /// Where only its Favorites and pinned groups are listed, those groups:
+    /// the ones the web client starts on (its pins of groups it still sees,
+    /// else the start-here groups).
+    async fn chosen_groups(&self, seeing: &Seeing, chosen_only: bool) -> Result<Option<String>, LiveError> {
+        Ok(if chosen_only { Some(catalog::ids_json(&self.start_for(seeing).await?.groups)) } else { None })
+    }
+
     /// A page of the channels `seeing` sees, as an app lists them: by
     /// Group order, its Favorites first where asked.
     pub async fn app_channels(&self, seeing: &Seeing, query: &AppChannelQuery) -> Result<AppChannelPage, LiveError> {
@@ -380,14 +453,13 @@ impl Live {
         } else {
             Some(catalog::ids_json(&self.groups_of_kinds(&query.kinds).await?))
         };
-        // Chosen only: Favorites, and the groups the web client starts on
-        // (its pins of groups it still sees, else the start-here groups).
-        let chosen =
-            if query.chosen_only { Some(catalog::ids_json(&self.start_for(seeing).await?.groups)) } else { None };
+        let chosen = self.chosen_groups(seeing, query.chosen_only).await?;
         let (favorites, first) = (query.favorites, query.favorites_first);
         let except = catalog::ids_json(&query.except);
-        let limit = i64_of(query.limit.clamp(1, APP_CHANNELS_AT_MOST));
-        let offset = i64_of(query.offset);
+        let limit = query.limit.clamp(1, APP_CHANNELS_AT_MOST);
+        // By their names, the lineup is read whole (no limit), and paged here.
+        let by_name = query.names != NameBounds::default();
+        let (read, skipped) = if by_name { (-1, 0) } else { (i64_of(limit), i64_of(query.offset)) };
         let rows = sqlx::query!(
             r#"SELECT c.id AS "id: Uuid",
                       CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END AS "name!: String",
@@ -416,14 +488,32 @@ impl Live {
             favorites,
             chosen,
             first,
-            limit,
-            offset,
+            read,
+            skipped,
             query.search,
             query.with_logo,
             except
         )
         .fetch_all(self.0.db.read())
         .await?;
+        let mut items: Vec<AppChannel> = rows
+            .into_iter()
+            .map(|c| AppChannel {
+                id: c.id,
+                name: c.name,
+                number: c.number,
+                group: c.group_id,
+                favorite: c.favorite,
+                offline: c.offline != 0,
+                logo: c.logo,
+            })
+            .collect();
+        if by_name {
+            items.retain(|c| query.names.keep_channel(c.number.as_deref(), &c.name));
+            let total = i64::try_from(items.len()).unwrap_or(i64::MAX);
+            let items = items.into_iter().skip(query.offset as usize).take(limit as usize).collect();
+            return Ok(AppChannelPage { items, total });
+        }
         let total = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "n!: i64" FROM live_channels c
                WHERE c.shown = 1
@@ -447,18 +537,6 @@ impl Live {
         )
         .fetch_one(self.0.db.read())
         .await?;
-        let items = rows
-            .into_iter()
-            .map(|c| AppChannel {
-                id: c.id,
-                name: c.name,
-                number: c.number,
-                group: c.group_id,
-                favorite: c.favorite,
-                offline: c.offline != 0,
-                logo: c.logo,
-            })
-            .collect();
         Ok(AppChannelPage { items, total })
     }
 
@@ -566,11 +644,16 @@ impl Live {
 
     /// Programs of the channels `seeing` sees, by `query`.
     pub async fn app_programs(&self, seeing: &Seeing, query: &ProgramQuery) -> Result<AppProgramPage, LiveError> {
-        let channels: Vec<Uuid> = query.channels.iter().copied().take(APP_CHANNELS_AT_MOST as usize).collect();
-        if channels.is_empty() {
-            return Ok(AppProgramPage { items: Vec::new(), total: 0 });
-        }
-        let ids = catalog::ids_json(&channels);
+        // Those named, or else the lineup's, which the query itself reads.
+        let (ids, chosen) = match &query.channels {
+            ProgramChannels::Named(named) if named.is_empty() => {
+                return Ok(AppProgramPage { items: Vec::new(), total: 0 });
+            }
+            ProgramChannels::Named(named) => {
+                (Some(catalog::ids_json(named.iter().take(APP_CHANNELS_AT_MOST as usize))), None)
+            }
+            ProgramChannels::Listed { chosen_only } => (None, self.chosen_groups(seeing, *chosen_only).await?),
+        };
         let groups = seeing.groups_json();
         let now = self.now();
         let (airing, aired) = (query.airing, query.aired);
@@ -588,34 +671,50 @@ impl Live {
         let mut rows = Vec::new();
         for (at, max_start) in windows.iter().copied().enumerate() {
             rows = sqlx::query!(
-                r#"SELECT c.id AS "channel: Uuid", CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END
+                r#"WITH asked (id, place) AS (
+                      SELECT unhex(value), key FROM json_each(?1)
+                      UNION ALL
+                      -- Every channel listed, its Favorites first, where none is named.
+                      SELECT l.id, l.rank + CASE WHEN f.channel_id IS NULL THEN 1000000000000 ELSE 0 END
+                      FROM live_channels l
+                      LEFT JOIN live_favorites f ON f.profile_id = ?23 AND f.channel_id = l.id
+                      WHERE ?1 IS NULL AND l.shown = 1
+                        AND (?24 IS NULL OR f.channel_id IS NOT NULL
+                             OR l.group_id IN (SELECT unhex(value) FROM json_each(?24))))
+               SELECT c.id AS "channel: Uuid", CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END
                           AS "channel_name!: String", c.number AS channel_number,
                       c.logo_url AS "channel_logo?: String",
-                      p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
+                      p.start AS "start!", p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
                       p.year, p.new, p.live, p.rating, p.series_id, p.episode_id, p.work_id AS "work: Uuid"
-               FROM json_each(?1) j
-               JOIN live_channels c ON c.id = unhex(j.value)
-               JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
+               FROM asked j
+               CROSS JOIN live_channels c ON c.id = j.id
+               CROSS JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
                WHERE c.shown = 1
                  AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))
                  AND (?3 IS NULL OR p.start >= ?3) AND (?4 IS NULL OR p.start <= ?4)
                  AND (?5 IS NULL OR p.stop >= ?5) AND (?6 IS NULL OR p.stop <= ?6)
                  AND (?7 IS NULL OR (p.start <= ?8 AND p.stop > ?8) = ?7)
                  AND (?9 IS NULL OR (p.stop <= ?8) = ?9)
-                 AND (?10 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?11) b
-                                             WHERE lower(a.value) LIKE b.value) = ?10)
-                 AND (?12 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?13) b
-                                             WHERE lower(a.value) LIKE b.value) = ?12)
-                 AND (?14 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?15) b
-                                             WHERE lower(a.value) LIKE b.value) = ?14)
-                 AND (?16 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?17) b
-                                             WHERE lower(a.value) LIKE b.value) = ?16)
+                 AND (?10 IS NULL OR EXISTS (SELECT 1 FROM json_each(?11) WHERE p.categories LIKE value) = ?10)
+                 AND (?12 IS NULL OR EXISTS (SELECT 1 FROM json_each(?13) WHERE p.categories LIKE value) = ?12)
+                 AND (?14 IS NULL OR EXISTS (SELECT 1 FROM json_each(?15) WHERE p.categories LIKE value) = ?14)
+                 AND (?16 IS NULL OR EXISTS (SELECT 1 FROM json_each(?17) WHERE p.categories LIKE value) = ?16)
                  AND (?18 IS NULL OR ((p.season IS NOT NULL OR p.episode IS NOT NULL OR p.series_id IS NOT NULL
                                        OR p.episode_id IS NOT NULL)
-                                      AND NOT EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?11) b
-                                                      WHERE lower(a.value) LIKE b.value)) = ?18)
+                                      AND NOT EXISTS (SELECT 1 FROM json_each(?11) WHERE p.categories LIKE value)) = ?18)
                  AND (?22 IS NULL OR instr(p.search_title, ?22) > 0)
-               ORDER BY CASE WHEN ?19 = 1 THEN j.key ELSE 0 END, p.start, j.key
+                 -- What it starts with is in it: cheaper, and leaves few to sort below.
+                 AND (?25 IS NULL OR instr(p.search_title, ?25) > 0)
+                 AND (COALESCE(?25, ?26, ?27) IS NULL
+                      OR (SELECT (?25 IS NULL OR substr(name, 1, length(?25)) = ?25)
+                                 AND (?26 IS NULL OR name < ?26) AND (?27 IS NULL OR name >= ?27)
+                          -- As `catalog::sort_title` has it.
+                          FROM (SELECT CASE WHEN title GLOB 'the *' THEN ltrim(substr(title, 5))
+                                            WHEN title GLOB 'a *' THEN ltrim(substr(title, 3))
+                                            WHEN title GLOB 'an *' THEN ltrim(substr(title, 4))
+                                            ELSE title END AS name
+                                FROM (SELECT trim(p.search_title) AS title))))
+               ORDER BY CASE WHEN ?19 = 1 THEN j.place ELSE 0 END, p.start, j.place
                LIMIT ?20 OFFSET ?21"#,
                 ids,
                 groups,
@@ -638,7 +737,12 @@ impl Live {
                 by_channel,
                 limit,
                 offset,
-                query.search
+                query.search,
+                seeing.profile,
+                chosen,
+                query.names.starts_with,
+                query.names.before,
+                query.names.from
             )
             .fetch_all(self.0.db.read())
             .await?;
@@ -648,34 +752,52 @@ impl Live {
                 break;
             }
         }
-        let total = if query.uncounted {
+        // A page that isn't full ends the list, which needs no counting.
+        let read = i64::try_from(rows.len()).unwrap_or(i64::MAX);
+        let ends = read < limit && (read > 0 || offset == 0);
+        let total = if query.uncounted || ends {
             None
         } else {
             Some(
                 sqlx::query_scalar!(
-                    r#"SELECT COUNT(*) AS "n!: i64"
-               FROM json_each(?1) j
-               JOIN live_channels c ON c.id = unhex(j.value)
-               JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
+                    r#"WITH asked (id) AS (
+                      SELECT unhex(value) FROM json_each(?1)
+                      UNION ALL
+                      -- Every channel listed, where none is named.
+                      SELECT l.id FROM live_channels l
+                      LEFT JOIN live_favorites f ON f.profile_id = ?20 AND f.channel_id = l.id
+                      WHERE ?1 IS NULL AND l.shown = 1
+                        AND (?21 IS NULL OR f.channel_id IS NOT NULL
+                             OR l.group_id IN (SELECT unhex(value) FROM json_each(?21))))
+               SELECT COUNT(*) AS "n!: i64"
+               FROM asked j
+               CROSS JOIN live_channels c ON c.id = j.id
+               CROSS JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
                WHERE c.shown = 1
                  AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))
                  AND (?3 IS NULL OR p.start >= ?3) AND (?4 IS NULL OR p.start <= ?4)
                  AND (?5 IS NULL OR p.stop >= ?5) AND (?6 IS NULL OR p.stop <= ?6)
                  AND (?7 IS NULL OR (p.start <= ?8 AND p.stop > ?8) = ?7)
                  AND (?9 IS NULL OR (p.stop <= ?8) = ?9)
-                 AND (?10 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?11) b
-                                             WHERE lower(a.value) LIKE b.value) = ?10)
-                 AND (?12 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?13) b
-                                             WHERE lower(a.value) LIKE b.value) = ?12)
-                 AND (?14 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?15) b
-                                             WHERE lower(a.value) LIKE b.value) = ?14)
-                 AND (?16 IS NULL OR EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?17) b
-                                             WHERE lower(a.value) LIKE b.value) = ?16)
+                 AND (?10 IS NULL OR EXISTS (SELECT 1 FROM json_each(?11) WHERE p.categories LIKE value) = ?10)
+                 AND (?12 IS NULL OR EXISTS (SELECT 1 FROM json_each(?13) WHERE p.categories LIKE value) = ?12)
+                 AND (?14 IS NULL OR EXISTS (SELECT 1 FROM json_each(?15) WHERE p.categories LIKE value) = ?14)
+                 AND (?16 IS NULL OR EXISTS (SELECT 1 FROM json_each(?17) WHERE p.categories LIKE value) = ?16)
                  AND (?18 IS NULL OR ((p.season IS NOT NULL OR p.episode IS NOT NULL OR p.series_id IS NOT NULL
                                        OR p.episode_id IS NOT NULL)
-                                      AND NOT EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?11) b
-                                                      WHERE lower(a.value) LIKE b.value)) = ?18)
-                 AND (?19 IS NULL OR instr(p.search_title, ?19) > 0)"#,
+                                      AND NOT EXISTS (SELECT 1 FROM json_each(?11) WHERE p.categories LIKE value)) = ?18)
+                 AND (?19 IS NULL OR instr(p.search_title, ?19) > 0)
+                 -- What it starts with is in it: cheaper, and leaves few to sort below.
+                 AND (?22 IS NULL OR instr(p.search_title, ?22) > 0)
+                 AND (COALESCE(?22, ?23, ?24) IS NULL
+                      OR (SELECT (?22 IS NULL OR substr(name, 1, length(?22)) = ?22)
+                                 AND (?23 IS NULL OR name < ?23) AND (?24 IS NULL OR name >= ?24)
+                          -- As `catalog::sort_title` has it.
+                          FROM (SELECT CASE WHEN title GLOB 'the *' THEN ltrim(substr(title, 5))
+                                            WHEN title GLOB 'a *' THEN ltrim(substr(title, 3))
+                                            WHEN title GLOB 'an *' THEN ltrim(substr(title, 4))
+                                            ELSE title END AS name
+                                FROM (SELECT trim(p.search_title) AS title))))"#,
                     ids,
                     groups,
                     query.min_start,
@@ -694,7 +816,12 @@ impl Live {
                     kinds.sports,
                     sports,
                     kinds.series,
-                    query.search
+                    query.search,
+                    seeing.profile,
+                    chosen,
+                    query.names.starts_with,
+                    query.names.before,
+                    query.names.from
                 )
                 .fetch_one(self.0.db.read())
                 .await?,
@@ -841,6 +968,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_channels_place_is_its_number_then_its_name() {
+        let starts = |v: &str| NameBounds { starts_with: Some(v.into()), ..NameBounds::default() };
+        let before = |v: &str| NameBounds { before: Some(v.into()), ..NameBounds::default() };
+        let from = |v: &str| NameBounds { from: Some(v.into()), ..NameBounds::default() };
+        for (names, number, kept) in [
+            (starts("7"), Some("7"), true),
+            (starts("7"), Some("7.1"), true),
+            (starts("7"), Some("71"), true),
+            (starts("7"), Some("17"), false),
+            (starts("7.1"), Some("7.1"), true),
+            (starts("b"), Some("7"), false),
+            // By the number, not by its digits.
+            (before("20"), Some("7"), true),
+            (before("20"), Some("20"), false),
+            (from("20"), Some("7"), false),
+            (from("20"), Some("20"), true),
+            (from("7.1"), Some("7"), false),
+            (from("20"), Some("100"), true),
+            (before("A"), Some("100"), true),
+            (from("A"), Some("100"), false),
+            // With no number, before every one with one, as in Jellyfin.
+            (starts("b"), None, false),
+            (before("1"), None, true),
+            (from("1"), None, false),
+            (NameBounds::default(), None, true),
+        ] {
+            assert_eq!(names.keep_channel(number, "BBC One"), kept, "{names:?}: {number:?}");
+        }
+    }
+
+    #[test]
     fn a_groups_kind_is_read_from_its_name() {
         assert_eq!(Kind::of_group("Sport"), [Kind::Sports]);
         assert_eq!(Kind::of_group("Sports HD"), [Kind::Sports]);
@@ -879,6 +1037,10 @@ mod tests {
         assert_eq!(start_windows(&by_channel, now), [None]);
         let searched = ProgramQuery { search: Some("news".into()), ..ProgramQuery::default() };
         assert_eq!(start_windows(&searched, now), [None]);
+        let named = |names: NameBounds| start_windows(&ProgramQuery { names, ..ProgramQuery::default() }, now).len();
+        assert_eq!(named(NameBounds { starts_with: Some("b".into()), ..NameBounds::default() }), 1);
+        assert_eq!(named(NameBounds { before: Some("a".into()), ..NameBounds::default() }), 1, "the few digits start");
+        assert_eq!(named(NameBounds { from: Some("a".into()), ..NameBounds::default() }), 3, "most of the guide");
         let airing = ProgramQuery { airing: Some(true), ..ProgramQuery::default() };
         assert_eq!(start_windows(&airing, now), [None]);
         let aired = ProgramQuery { aired: Some(true), ..ProgramQuery::default() };

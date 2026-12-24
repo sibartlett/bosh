@@ -2,7 +2,7 @@
 // reports, and its controls, panels, keys, cards and the small player.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -247,6 +247,29 @@ test("a successful stop refreshes a fresh Home card without waiting for a progre
   fireEvent.playing(video());
   await user.click(screen.getByRole("button", { name: "Stop and close the player" }));
   expect(await screen.findByRole("button", { name: "Resume Heat, 2 min left" })).toBeTruthy();
+});
+
+test("the small player asks before it opens over changes not saved", async () => {
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await streaming();
+  await user.click(screen.getByRole("button", { name: "Leave the player (it keeps playing)" }));
+  act(() => at.navigate("/playlists/new"));
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  const open = screen.getByRole("button", { name: "Open the player" });
+  await user.click(open);
+  const question = await screen.findByRole("dialog", { name: "Leave without saving?" });
+  expect(at.current).toBe("/playlists/new");
+  await user.click(within(question).getByRole("button", { name: "Cancel" }));
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Picks");
+  await user.click(open);
+  await user.click(await screen.findByRole("button", { name: "Leave without saving" }));
+  await waitFor(() => expect(at.current).toBe("/play/w1"));
 });
 
 test("leaving the player keeps it playing in a corner, until it's closed", async () => {

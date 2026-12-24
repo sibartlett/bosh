@@ -428,11 +428,6 @@
   border-radius: var(--radius-xs);
   font-size: var(--text-sm);
 }
-/* The rating is boxed: no dot before it, nor after it. */
-.sheet-facts .sheet-rating::before,
-.sheet-facts .sheet-rating + span::before {
-  content: none;
-}
 .byline-link {
   color: inherit;
   text-decoration: underline;
@@ -521,7 +516,7 @@
   font: 400 max(var(--field-text-min), var(--text-base)) var(--font-sans);
 }
 .credit-search:focus-within {
-  outline: 2px solid var(--color-focus);
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 .credit-group {
@@ -1253,6 +1248,18 @@ html.tv .adm-dialog.wide {
 .section-links a:hover {
   background: var(--color-sunken);
 }
+/* The strip's padding takes taps too, so a tab is 44px to a finger and more,
+   without moving its label: 36px of it on Live TV's page on a phone. */
+@media (pointer: coarse) {
+  .section-links a {
+    position: relative;
+  }
+  .section-links a::before {
+    position: absolute;
+    inset: -4px 0;
+    content: "";
+  }
+}
 /* Keep the ring clear of adjacent tabs and the scrolling strip's edges. */
 .section-links a:focus-visible {
   outline-offset: -3px;
@@ -1372,12 +1379,6 @@ html.tv .adm-dialog.wide {
   margin: 6px 0 0;
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
-}
-/* Empty, it takes no row in the actions, nor the gap before one; it
-   stays in the page, as a live region must, to be heard when it speaks. */
-.work-note:empty {
-  position: absolute;
-  margin: 0;
 }
 .work-note .link-button {
   padding: 6px 2px;

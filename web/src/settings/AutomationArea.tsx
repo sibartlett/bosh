@@ -756,7 +756,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
             {t("automation.cancel")}
           </Button>
           {saved && (
-            <Button kind="quiet" className="text-danger" onClick={() => setRemoving(true)}>
+            <Button kind="quiet-danger" onClick={() => setRemoving(true)}>
               {t("automation.remove", { name: saved.name })}
             </Button>
           )}

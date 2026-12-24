@@ -27,6 +27,12 @@ import { onModals } from "../ui/modal";
 /** Marks the dialog's entry, in its state. */
 const MARK = "dialog";
 
+/**
+ * Marks the page the tab began at, in its state: nothing is before it. Kept
+ * there, as after a reload the history's length no longer says so.
+ */
+const FIRST = "first";
+
 /** Those Back closes: one with an address of its own is left as any page is. */
 const OPEN = "dialog[open]:not([data-addressed])";
 const isOpen = () => document.querySelector(OPEN) !== null;
@@ -91,6 +97,9 @@ function write(how: "pushState" | "replaceState", { state, url }: Entry) {
 
 /** The tab's history as the router is to see it. One for the page's life. */
 function overHistory() {
+  // The tab's first page: marked, so it's still known as that after a reload.
+  if (history.length === 1)
+    write("replaceState", { state: { ...(history.state as State), [FIRST]: true }, url: location.href });
   /** The page as the router has it, then any it went on to that the history doesn't have yet. */
   let pages: Entry[] = [here()];
   const now = () => pages.at(-1)!;
@@ -104,8 +113,6 @@ function overHistory() {
   let moving: "off" | "on" | "through" | null = null;
   /** A step the router asked for that waits. */
   let onward = 0;
-  /** The tab began here: nothing is before the first page. */
-  const first = history.length === 1;
   const listeners = new Set<Pop>();
 
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -198,7 +205,7 @@ function overHistory() {
 
   /** Leaves the page that asked, as far as the Back that asked went. */
   function leave(by: number, otherwise: () => void) {
-    if (first && now().state?.idx === 0) otherwise();
+    if (now().state?.[FIRST]) otherwise();
     else go(by);
   }
 
@@ -267,11 +274,13 @@ function overHistory() {
       },
       replaceState(state: State, _: string, url?: string | URL | null) {
         const next = entry(state, url);
+        // The same entry of the tab's, which began there if it did.
+        if (now().state?.[FIRST]) next.state = { ...next.state, [FIRST]: true };
         pages[pages.length - 1] = next;
         if (!used) return write("replaceState", next);
         if (pages.length > 1) return;
         stale = true;
-        if (onTop() && moving === null) write("replaceState", { ...next, state: marked(state) });
+        if (onTop() && moving === null) write("replaceState", { ...next, state: marked(next.state) });
       },
       go,
     },

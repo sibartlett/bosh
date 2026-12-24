@@ -215,7 +215,7 @@ function SingleSignOn({ provider, stranded, owner, ownersName }: Shown & { provi
               <Link to={`${PAGE}/provider`} className={buttonClass("secondary")}>
                 {t("signIn.change")}
               </Link>
-              <Button kind="quiet" className="text-danger hover:text-danger" onClick={() => setRemoving(true)}>
+              <Button kind="quiet-danger" onClick={() => setRemoving(true)}>
                 {t("signIn.remove")}
               </Button>
             </>

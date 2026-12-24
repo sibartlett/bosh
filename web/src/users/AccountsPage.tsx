@@ -329,12 +329,12 @@ function Row({ account, seen, onAdd }: { account: Account; seen: boolean; onAdd?
               </>
             )}
           </span>
-          {/* One line however narrow, cut short rather than wrapped. */}
-          <span className="truncate text-sm text-muted">
+          {/* One line on the desk; a phone's takes another rather than losing the last facts, each whole, its dot kept at the line's end. */}
+          <span className="text-sm text-muted max-wide:[overflow-wrap:anywhere] wide:truncate">
             {facts.map((fact, n) => (
               <Fragment key={n}>
-                {n > 0 && <span aria-hidden="true"> · </span>}
-                {fact}
+                {n > 0 && <span aria-hidden="true">{"\u00a0· "}</span>}
+                <span className={cx(n > 0 && "whitespace-nowrap")}>{fact}</span>
               </Fragment>
             ))}
           </span>

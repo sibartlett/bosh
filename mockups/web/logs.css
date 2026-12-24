@@ -695,18 +695,24 @@
   }
 }
 
-/* TV: the larger text needs wider columns; focus moves line by line. */
-.tv .lg-filters {
-  flex-wrap: nowrap;
+/* TV: the filters in two rows: each choice as wide as its longest, so its value
+   shows whole, then Find across the page. */
+.tv .lg-filters > .field:not(.lg-find) {
+  flex: none;
+  max-width: none;
 }
-.tv .lg-filters .field {
-  flex: 1 1 0;
+.tv .lg-filters select {
+  width: auto;
+}
+.tv .lg-filters > .lg-find {
+  flex: 1 0 100%;
   max-width: none;
 }
 /* The lines need the height more than the lede does. */
 .tv .settings-body:has(.lg-pane) .area-line {
   display: none;
 }
+/* The larger text needs wider columns; focus moves line by line. */
 .tv .lg-row {
   grid-template-columns: 92px 100px 150px minmax(0, 1fr);
   padding-block: 10px;

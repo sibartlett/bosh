@@ -237,8 +237,7 @@ function Lineups({ sd }: { sd: Connection }) {
             {mine.map((l) => (
               <LineupRow key={l.id} name={l.name ?? l.id} transport={l.transport} location={l.location}>
                 <Button
-                  kind="quiet"
-                  className="text-danger hover:text-danger"
+                  kind="quiet-danger"
                   busy={remove.isPending && remove.variables?.id === l.id && t("sd.removing")}
                   aria-label={t("sd.removeName", { name: l.name ?? l.id })}
                   onClick={() => remove.mutate({ id: l.id, name: l.name ?? l.id })}

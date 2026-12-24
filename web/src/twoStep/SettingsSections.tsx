@@ -99,7 +99,7 @@ export function TwoStepSettings({ me }: { me: Me }) {
             <Trans
               t={t}
               i18nKey="safety.yoursFirst"
-              components={{ go: <Link to="/account/sign-in" className={linkClass} /> }}
+              components={{ go: <Link to="/account/sign-in" className={`tap-line ${linkClass}`} /> }}
             />
           )
         }

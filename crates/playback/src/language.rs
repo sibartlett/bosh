@@ -34,6 +34,27 @@ pub fn tag(code: &str) -> Option<String> {
     Some(if rest.is_empty() { language } else { format!("{language}-{rest}") })
 }
 
+/// Every code of the language `code` is one of, whichever a file gives, in
+/// lower case: its two letters, ISO 639-2's bibliographic and terminology
+/// codes, then those withdrawn for it (`he`, `heb`, `iw`). None where it
+/// isn't known here, or has a region or script after it.
+pub fn codes(code: &str) -> Vec<&'static str> {
+    let code = code.trim().to_ascii_lowercase();
+    let row = LANGUAGES
+        .iter()
+        .find(|(two, bibliographic, terminology)| *two == code || *bibliographic == code || *terminology == code);
+    let mut codes = Vec::new();
+    for (two, bibliographic, terminology) in LANGUAGES.iter().filter(|(.., t)| row.is_some_and(|(.., same)| same == t))
+    {
+        for code in [*two, *bibliographic, *terminology] {
+            if !codes.contains(&code) {
+                codes.push(code);
+            }
+        }
+    }
+    codes
+}
+
 /// How close a track's language is to the one wanted, by RFC 4647 lookup:
 /// the wanted tag whole, then with a subtag dropped from its end at a time
 /// (`sr-Latn-RS`, then `sr-Latn`, then `sr`), the more subtags it keeps
@@ -394,8 +415,10 @@ const LANGUAGES: &[(&str, &str, &str)] = &[
     ("zh", "chi", "zho"),
     ("zu", "zul", "zul"),
     // Codes withdrawn that files still have, as the code they became
-    // (`iw`, as YouTube writes Hebrew), and downloaders' Brazilian
-    // Portuguese.
+    // (`iw`, as YouTube writes Hebrew): two letters by IANA's Language
+    // Subtag Registry (`Preferred-Value`), three by ISO 639-2's change
+    // notice (loc.gov/standards/iso639-2/php/code_changes.php).
+    ("in", "ind", "ind"),
     ("iw", "heb", "heb"),
     ("ji", "yid", "yid"),
     ("jw", "jav", "jav"),
@@ -545,9 +568,16 @@ mod tests {
         assert_eq!(tag("pt_BR").as_deref(), Some("por-br"));
         assert_eq!(tag("zh-Hant-TW").as_deref(), Some("zho-hant-tw"));
         assert_eq!(normalized("bn"), normalized("ben"));
-        for (old, new) in
-            [("iw", "he"), ("ji", "yi"), ("jw", "jv"), ("mo", "ro"), ("mol", "ro"), ("scr", "hr"), ("scc", "sr")]
-        {
+        for (old, new) in [
+            ("iw", "he"),
+            ("in", "id"),
+            ("ji", "yi"),
+            ("jw", "jv"),
+            ("mo", "ro"),
+            ("mol", "ro"),
+            ("scr", "hr"),
+            ("scc", "sr"),
+        ] {
             assert_eq!(normalized(old), normalized(new), "{old}");
         }
         assert_eq!((tag("pob").as_deref(), tag("pb").as_deref()), (Some("por-br"), Some("por-br")));
@@ -571,6 +601,28 @@ mod tests {
             let wanted =
                 grouped.map_or_else(|| (*terminology).to_owned(), |(language, group)| format!("{group}-{language}"));
             assert_eq!(normalized(two), Some(wanted), "{two}");
+        }
+    }
+
+    #[test]
+    fn a_languages_codes_are_found_by_any_of_them() {
+        for (codes_of, all) in [
+            ("fr", &["fr", "fre", "fra"][..]),
+            ("eng", &["en", "eng"]),
+            (" IW ", &["he", "heb", "iw"]),
+            ("ron", &["ro", "rum", "ron", "mo", "mol"]),
+            ("ab", &["ab", "abk"]),
+            ("nb", &["nb", "nob"]),
+            ("tlh", &[]),
+            ("pt-BR", &[]),
+            ("", &[]),
+        ] {
+            assert_eq!(codes(codes_of), all, "{codes_of}");
+        }
+        for (two, bibliographic, terminology) in LANGUAGES {
+            for code in [two, bibliographic, terminology] {
+                assert!(codes(two).contains(code) && codes(code) == codes(two), "{code} is one language's");
+            }
         }
     }
 
