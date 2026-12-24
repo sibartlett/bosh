@@ -1202,9 +1202,11 @@ all see and change the same one.
   profile and the device's name) for the queue's view.
 - **Two parts**: what plays now, then the entries added by hand (**Up
   next**), then what follows from where it was started (its **source**).
-  Entries added by hand always go first: someone who asks for a film
-  next means next, not after the show runs out. Once they've played, the
-  source carries on.
+  Entries added by hand always go before the source: someone who asks for
+  a film next means next, not after the show runs out. Once they've played,
+  the source carries on. A list played shuffled, or in another order than
+  its own, has no source: its titles go in Up next, and each entry keeps
+  whether a list put it there or a person did (`from_list`).
 - **The source** is the show, playlist or collection the session was
   started from, or none (a film played from its page). For a show it's
   the next episode by [Next up](catalog.md#next-up)'s rules from the last
@@ -1318,7 +1320,7 @@ plays):
 
 ```
 GET    /api/v1/playback/{session}/queue                  → Queue
-POST   /api/v1/playback/{session}/queue                  { works: Id[], at: "next" | "last" | "then" } → Queue
+POST   /api/v1/playback/{session}/queue                  { works: Id[], at: "next" | "last" | "then", from_list?: number[] } → Queue   // from_list: the places in works, from 0, of those Undo puts back as a list's
 POST   /api/v1/playback/{session}/queue/shuffle          → Queue
 POST   /api/v1/playback/{session}/queue/{entry}/move     { after: Id | null } → Queue   // null: first
 DELETE /api/v1/playback/{session}/queue/{entry}          → Queue
@@ -1339,7 +1341,8 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   autoplay: boolean;              // the session's profile's
 }
 // Entry: { id, work, kind: "film" | "episode", title, show?, season?, episode?,
-//          duration_ms, added_by?: { profile: Id; device: string } }
+//          duration_ms, added_by?: { profile: Id; device: string },
+//          from_list?: true }   // a list's, not added by hand
 ```
 
 - A play request takes `entry` with `replaces`: the entry leaves Up next
@@ -1361,12 +1364,21 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
 - **What follows a list's first title** (shuffled, or in another order than
   its own) goes last in Up next, in place of the source, also when that
   title was playing already: the list it was played from doesn't come back
-  after. What can't be queued is left out and the rest go in, and Up next
+  after. It also takes the place of what's left of the last list played so,
+  wherever its entries were moved, so shuffling twice queues each title
+  once. What was added by hand stays, in its order, before the new titles.
+  An entry is still its list's after a reload, in a queue picked up from
+  earlier, on a player it moved to, and once taken out and put back by
+  Undo. What can't be queued is left out and the rest go in, and Up next
   takes as many as it has room for. The web client adds them with
-  `at: "then"`, once the title plays. When the title is the one its
-  player plays now, it plays on where it is, and only what follows
-  changes. A play sent to another player doesn't carry an empty `then`:
-  that player, playing the title from a list already, keeps the list.
+  `at: "then"`, once the title plays; sent as the stream changes (another
+  quality, say), they go to the stream that takes over. When the title is
+  the one its player or its cast device plays now, for the same profile, it
+  plays on where it is, paused or not, and only what follows changes. It
+  starts again where a place, a copy or tracks were chosen, or where
+  something else was starting on the device. A play sent to another player
+  doesn't carry an empty `then`: that player, playing the title from a list
+  already, keeps the list.
 - A report's answer names what plays next from the credits (else 30
   seconds before the end, never later): `next: { entry, from_source,
   autoplay, count_s, still_watching }`, with `autoplay` false where the

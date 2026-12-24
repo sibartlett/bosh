@@ -176,7 +176,7 @@ export function QueueView(props: {
           undo: () => {
             let added: Queue;
             return inTurn([
-              async () => void (added = await change.add(session, [entry.work], "last")),
+              async () => void (added = await change.putBack(session, [entry])),
               async () => {
                 const again = added.next.filter((e) => e.work === entry.work).at(-1);
                 if (!again) return added;
@@ -203,27 +203,27 @@ export function QueueView(props: {
       },
     );
   };
-  /** Adds `works` back last, at most ADD_AT_ONCE a request; stopped partway, Undo stays for the rest. */
-  const addBack = async (works: string[]): Promise<Queue> => {
+  /** Adds `taken` back last, at most ADD_AT_ONCE a request; stopped partway, Undo stays for the rest. */
+  const addBack = async (taken: Entry[]): Promise<Queue> => {
     let answer: Queue | null = null;
     let sent = 0;
-    const add = forNow(change.add);
+    const add = forNow(change.putBack);
     const step = async () => {
       if (sent > 0 && sent % CHANGES_AT_ONCE === 0) await wait(PACE_MS);
-      answer = await add(session, works.slice(sent * ADD_AT_ONCE, (sent + 1) * ADD_AT_ONCE), "last");
+      answer = await add(session, taken.slice(sent * ADD_AT_ONCE, (sent + 1) * ADD_AT_ONCE));
       sent += 1;
     };
     try {
-      await inTurn(Array.from({ length: Math.ceil(works.length / ADD_AT_ONCE) }, () => step));
+      await inTurn(Array.from({ length: Math.ceil(taken.length / ADD_AT_ONCE) }, () => step));
     } catch (error) {
       if (answer) keep(answer);
-      const rest = works.slice(sent * ADD_AT_ONCE);
+      const rest = taken.slice(sent * ADD_AT_ONCE);
       throw new PartlyUndone(error, () => addBack(rest));
     }
     return answer ?? client.getQueryData<Queue>(queueKey(session)) ?? queue;
   };
   const clear = () => {
-    const was = entries.map((e) => e.work);
+    const was = entries;
     void run(
       () => change.clear(session),
       () => {

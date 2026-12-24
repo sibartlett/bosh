@@ -30529,7 +30529,16 @@
         "properties": {
           "at": {
             "$ref": "#/components/schemas/AtName",
-            "description": "`next` puts them at the front of Up next, in the order given (Play\nnext); `last` at its end (Add to queue). `then` puts them at its end\nas what follows the title playing (the rest of a list shuffled, or in\nanother order than its own): in place of the list the session was\nplayed from, and with what can't be queued left out, a collection or\na playlist among them."
+            "description": "`next` puts them at the front of Up next, in the order given (Play\nnext); `last` at its end (Add to queue). `then` puts them at its end\nas what follows the title playing (the rest of a list shuffled, or in\nanother order than its own): in place of the list the session was\nplayed from and of what an earlier `then` put in, after what was added\nby hand, and with what can't be queued left out, a collection or a\nplaylist among them."
+          },
+          "from_list": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The places in `works`, from 0, of those that were `from_list` before\nthey were taken out: an undo puts them back as they were. `then`\nmarks its own.",
+            "uniqueItems": true
           },
           "works": {
             "type": "array",
@@ -36995,6 +37004,10 @@
               "null"
             ],
             "format": "int64"
+          },
+          "from_list": {
+            "type": "boolean",
+            "description": "Put in to follow a list's first title (shuffled, or in another order\nthan its own), not added by hand: the next such list takes its place.\nLeft out when it wasn't."
           },
           "id": {
             "type": "string",
@@ -46854,7 +46867,7 @@
             "items": {
               "$ref": "#/components/schemas/EntryAnswer"
             },
-            "description": "Up next: the titles added by hand, in the order they play."
+            "description": "Up next: the titles added by hand, and those of a list shuffled or in\nanother order than its own, in the order they play."
           },
           "now": {
             "oneOf": [
