@@ -6,7 +6,7 @@ import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SWITCHED } from "../askedAs";
-import { at, inOtherWords, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
+import { at, inOtherWords, me, remoteSockets, serve, settled, start, type FakeSocket, type Handler } from "../testing";
 import { browserCodes, wordedName } from "./socket";
 
 vi.mock("hls.js", () => ({
@@ -439,6 +439,35 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
   );
   expect(screen.getByRole("button", { name: "Casting and remote control" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
+});
+
+test.each([
+  ["refused as another tab switched profile", SWITCHED, 1],
+  ["refused for a reason of its own", "gone", 0],
+])("the cast menu open, a command %s isn't told to the next profile", async (_, code, dropped) => {
+  const sockets = remoteSockets();
+  const kid = { ...me, profile: { id: "kid", name: "Kid", role: "member" } };
+  let who: typeof me = me;
+  signedIn({ "GET /api/v1/me": () => ({ status: 200, body: who }) });
+  const user = userEvent.setup();
+  const { client } = start("/works/w1");
+  const socket = await connected(sockets, [laptop]);
+  await user.click(await screen.findByRole("button", { name: /^Casting and remote control/ }));
+  await user.click(screen.getByRole("button", { name: /^Firefox on Linux/ }));
+  await user.click(screen.getByRole("button", { name: "Resume Heat on Firefox on Linux" }));
+  const { id } = commands(socket).at(-1)!;
+  who = kid;
+  if (code !== SWITCHED) await act(() => client.invalidateQueries({ queryKey: ["me"] }));
+  socket.say({ type: "error", id, code, message: "That player went away." });
+  await screen.findByRole("button", { name: "User menu for Kid" });
+  // The menu, opened by the kid now.
+  if (!screen.queryByRole("dialog", { name: "Casting and remote control" }))
+    await user.click(screen.getByRole("button", { name: /^Casting and remote control/ }));
+  const menu = screen.getByRole("dialog", { name: "Casting and remote control" });
+  await settled(client);
+  expect(within(menu).queryByRole("alert")).toBeNull();
+  const said = "Bosh switched to another profile in another tab, so this wasn't saved.";
+  expect(screen.queryAllByText(said)).toHaveLength(dropped);
 });
 
 test("without the server, the menu has this browser alone", async () => {
