@@ -739,17 +739,17 @@ describe("the Download menu's Subtitles", () => {
 describe("asking again for a failed download", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  test("keeps the subtitles it had, but leaves those with no language to the server", async () => {
-    const english = { track: 1, language: "eng", title: null, forced: false, hearing_impaired: false };
-    const asked = async (subtitles: (typeof english | (Omit<typeof english, "language"> & { language: null }))[]) => {
-      const sent = signedIn([], { "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }) });
-      await askAgain(download("x1", MAC, "failed"), keptDownload({ id: "x1", subtitles }));
-      return sent.find((s) => s.route === "POST /api/v1/conversions")!.body as { subtitles?: string[] };
-    };
-    expect((await asked([english])).subtitles).toEqual(["eng"]);
-    expect((await asked([])).subtitles).toEqual([]);
-    // Said to be none, they'd go: the server knows them by the profile's choice.
-    expect("subtitles" in (await asked([{ ...english, language: null }]))).toBe(false);
+  test("leaves what it was asked with to the server, whatever is kept of it here", async () => {
+    storeKept(keptDownload({ id: "x1", subtitles: [{ track: 1, language: "eng" }] }));
+    const sent = signedIn([], {
+      "POST /api/v1/conversions/x1/again": () => ({ status: 201, body: { downloads: [] } }),
+    });
+    await askAgain(download("x1", MAC, "failed"));
+    // Nor is it cleared from here: the server let it go with the new one made.
+    expect(sent.filter((s) => /^(POST|DELETE)/.test(s.route)).map(({ route, body }) => ({ route, body }))).toEqual([
+      { route: "POST /api/v1/conversions/x1/again", body: { from: deviceId() } },
+    ]);
+    forgetStored();
   });
 });
 
@@ -846,16 +846,15 @@ describe("a season's Download menu", () => {
     let there = [failed("x2", IPAD, "e2"), failed("x1", IPAD, "e1"), failed("x3", IPHONE, "e1")];
     there.push(failed("x4", IPAD, "other"));
     const others = [{ ...failed("x5", IPAD, "e1"), profile: { id: "p2", name: "Sam" } }];
-    const cleared = (id: string) => () => {
+    const again = (id: string) => () => {
       there = there.filter((d) => d.id !== id);
-      return { status: 204 };
+      return { status: 201, body: { downloads: [] } };
     };
     const sent = signedIn([], {
       ...seasonRoutes,
       "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others } }),
-      "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
-      "DELETE /api/v1/conversions/x1": cleared("x1"),
-      "DELETE /api/v1/conversions/x2": cleared("x2"),
+      "POST /api/v1/conversions/x1/again": again("x1"),
+      "POST /api/v1/conversions/x2/again": again("x2"),
     });
     const user = userEvent.setup();
     start("/works/s1/season-1");
@@ -872,14 +871,12 @@ describe("a season's Download menu", () => {
     await user.click(within(ipad).getByRole("button", { name: "Try again: Season 1 for iPad · Bosh app" }));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const changes = sent.filter((s) => /^(POST|DELETE)/.test(s.route));
-    // In the season's order, each cleared only once it's asked for; no one else's, nor another title's.
+    // In the season's order; no one else's, nor another title's.
     expect(changes.map((s) => s.route)).toEqual([
-      "POST /api/v1/conversions",
-      "DELETE /api/v1/conversions/x1",
-      "POST /api/v1/conversions",
-      "DELETE /api/v1/conversions/x2",
+      "POST /api/v1/conversions/x1/again",
+      "POST /api/v1/conversions/x2/again",
     ]);
-    expect(changes[0]!.body).toMatchObject({ works: ["e1"], copy: "c-e1", size: "720p", device: IPAD });
+    expect(changes[0]!.body).toEqual({ from: deviceId() });
   });
 
   test("Try again leaves one the server refuses as it was, saying why, and asks for the rest", async () => {
@@ -887,14 +884,10 @@ describe("a season's Download menu", () => {
     const sent = signedIn([], {
       ...seasonRoutes,
       "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others: [] } }),
-      "POST /api/v1/conversions": (body) => {
-        if ((body as { works: string[] }).works[0] === "e1") return refusal;
-        there = [...there, download("n2", IPAD, "queued", { work: "e2" })];
-        return { status: 200, body: { downloads: [] } };
-      },
-      "DELETE /api/v1/conversions/x2": () => {
-        there = there.filter((d) => d.id !== "x2");
-        return { status: 204 };
+      "POST /api/v1/conversions/x1/again": () => refusal,
+      "POST /api/v1/conversions/x2/again": () => {
+        there = [there[0]!, download("n2", IPAD, "queued", { work: "e2" })];
+        return { status: 201, body: { downloads: [] } };
       },
     });
     const user = userEvent.setup();
@@ -906,22 +899,20 @@ describe("a season's Download menu", () => {
     expect(within(ipad).getByText("0 of 2 episodes downloaded · 1 more coming")).toBeTruthy();
     // Its button went with the row it was in: focus isn't lost.
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: /^Season 1/ }));
-    expect(sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route)).toEqual([
-      "DELETE /api/v1/conversions/x2",
-    ]);
+    expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
   });
 
   test("Try again goes on with the menu shut, and its buttons wait for it in the menu opened again", async () => {
     let answer: (() => void) | undefined;
     const held = new Promise<void>((done) => (answer = done));
+    const asked = async () => {
+      await held;
+      return { status: 201, body: { downloads: [] } };
+    };
     const sent = signedIn([failed("x1", IPAD, "e1"), failed("x2", IPAD, "e2")], {
       ...seasonRoutes,
-      "POST /api/v1/conversions": async () => {
-        await held;
-        return { status: 200, body: { downloads: [] } };
-      },
-      "DELETE /api/v1/conversions/x1": () => ({ status: 204 }),
-      "DELETE /api/v1/conversions/x2": () => ({ status: 204 }),
+      "POST /api/v1/conversions/x1/again": asked,
+      "POST /api/v1/conversions/x2/again": asked,
     });
     const user = userEvent.setup();
     start("/works/s1/season-1");
@@ -938,7 +929,7 @@ describe("a season's Download menu", () => {
     elsewhere.focus();
     answer!();
     const routes = () => sent.map((s) => s.route);
-    await vi.waitFor(() => expect(routes()).toContain("DELETE /api/v1/conversions/x2"));
+    await vi.waitFor(() => expect(routes()).toContain("POST /api/v1/conversions/x2/again"));
     expect(routes().filter((r) => r.startsWith("POST"))).toHaveLength(2);
     // Said once it's done; focus stays where the person went meanwhile.
     await vi.waitFor(() => expect(document.body.textContent).toContain("Season 1 asked for again."));

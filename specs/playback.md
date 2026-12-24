@@ -1656,7 +1656,8 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   was, as a multiple of real time ("conversion done at 41.3× real
   time").
 - **A download** is a record per profile: the device it's for (one of
-  the account's that keeps downloads), what it is (copy, size, audio, subtitles), the file it
+  the account's that keeps downloads), what it is (copy, size, audio, subtitles), what it was
+  asked with (Asked again, below), the file it
   shares, and its state: `queued` until its conversion starts,
   `converting` (with progress), `ready` once the file is in
   `conversions/`, `collecting` from the device's first chunk,
@@ -1673,6 +1674,23 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   for a chunk and how far it has got, which tell a collection that
   stalled. There's no `expired`: those a version before had are `failed`
   (`device`), kept 30 days from when they ended, then removed.
+- **Asked again**: a `failed` download is asked for anew, for its
+  device, with what it was first asked with
+  (`POST /conversions/{id}/again`, with `from`): the size, the languages
+  of the audio and subtitles, and the copy, where one was named. Where
+  none were named it's the usual again, which the server keeps apart from
+  none. So Try again keeps a language picked and a subtitle burned in,
+  and an original that was made at a size of the ladder is tried as the
+  original again. It's checked and made as a new ask is: the profile's
+  limits and access, its device rules, the 20 at once, and a language the
+  copy no longer has. A copy named that the work no longer has, or that
+  was gone and can't be read yet, is left for the server to choose. Only
+  the profile's own can be asked for again, a manager's view of the
+  others' included. The failed one goes as
+  the new one is made, and stays when that's refused; a device drops what
+  it has of a download its check-in no longer names. One asked for before
+  the server kept this is asked for as it was made: its copy, its size and
+  the usual audio and subtitles.
 - **Devices** are the account's ([An account's devices](#an-accounts-devices)):
   those that say they keep downloads are the targets, and the only
   browsers the Downloads page lists. Each check-in records when it was
@@ -1871,7 +1889,9 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   device is told to remove it.
 - **API**: `POST /api/v1/conversions` (works or a copy, its size,
   audio, subtitles, `device`, `from`; no `subtitles`, the profile's
-  usual ones; an empty list, none), `GET /api/v1/conversions/usual` the
+  usual ones; an empty list, none), `POST
+  /api/v1/conversions/{id}/again` a failed one anew (Asked again,
+  above), `GET /api/v1/conversions/usual` the
   usual subtitles of several works, `GET` the profile's own with
   their state and progress, and for a manager every other profile's of
   the account too (`others`, each with its title and its profile's

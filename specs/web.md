@@ -446,7 +446,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   left; one on the device goes at its next check-in, and the row says
   so); offline, none of it, as it's the server's. A failed download offers
   **Try again** for the current profile when it can still send to that
-  device. It keeps the destination and quality.
+  device. Wherever it's offered, the server asks for the same again
+  (`POST /api/v1/conversions/{id}/again`): the destination, quality,
+  audio and subtitles first asked for, whatever this device kept.
 - **Removing a device** (built, DL4b and DL4d): Remove on each of Other devices'
   headings, for a profile that manages, asked first, forgets it
   (`DELETE /api/v1/devices/{id}`): its downloads end, every profile's

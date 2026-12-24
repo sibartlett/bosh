@@ -1475,6 +1475,22 @@ test("a sample device collects a download while a cancelled one leaves Activity"
   }
 });
 
+test("a failed download asked for again is queued in its place, at its size and for its device", async () => {
+  const { get, change, send, switchTo } = libraryVisit();
+  type Row = { id: string; work: string; state: string; device: string; size: string };
+  const charge = async () => (await get("/conversions")).downloads.filter((d: Row) => d.work === "charge") as Row[];
+  const [failed] = await charge();
+  expect(failed!.state).toBe("failed");
+  const again = `/conversions/${failed!.id}/again`;
+  await switchTo("demo-riley");
+  expect((await send(again, "POST", { from: failed!.device })).status).toBe(404);
+  await switchTo(ownerId);
+  const [made] = (await change(again, "POST", { from: failed!.device })).downloads;
+  expect(await charge()).toEqual([made]);
+  expect(made).toMatchObject({ state: "queued", device: failed!.device, size: failed!.size });
+  expect((await send(`/conversions/${made.id}/again`, "POST", {})).status).toBe(409);
+});
+
 test("a switch cancels the downloads the profile before removed, and nobody else's", async () => {
   const { get, change } = libraryVisit();
   const device = (await get("/conversions")).downloads[0].device;

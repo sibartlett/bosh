@@ -8533,6 +8533,130 @@
         "x-access": "session"
       }
     },
+    "/api/v1/conversions/{id}/again": {
+      "post": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Asks again for one of the profile's failed downloads, for the same\ndevice, with what it was first asked with: the copy where one was named\n(while the work has it), the size, the audio and the subtitles, or the\nusual ones where none were named. Checked as a new ask is; the failed\none goes once the new one is made.",
+        "operationId": "ask_download_again",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The failed download's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadAgainBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Asked for: the download made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`details.reason`: `not_there`, the profile's limits don't let it download to the device; `not_sent`, it's for another device than the one asking, and the profile doesn't send downloads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such download of the profile's, its work or device is gone, or the profile may not download",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It hasn't failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`not_playable`: no copy of the work can be downloaded, `details.reasons` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`limit_reached`: the profile has 20 downloads waiting or kept on the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/devices": {
       "get": {
         "tags": [
@@ -36327,6 +36451,21 @@
           "remove",
           "none"
         ]
+      },
+      "DownloadAgainBody": {
+        "type": "object",
+        "description": "Where a failed download is asked for again from.",
+        "properties": {
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The device asking, its own id, as asking for one names it. Left out,\nthe download is for another device."
+          }
+        },
+        "additionalProperties": false
       },
       "DownloadAskBody": {
         "type": "object",

@@ -229,6 +229,13 @@ export function createDownloads(
     held.filter((h) => ["queued", "converting", "ready", "collecting", "waiting"].includes(h.download.state));
   const refuse = (status: number, code: string, message: string) => json({ code, message }, { status });
 
+  /** A download asked for now. */
+  function queue(profile: string, work: string, device: string, size: Download["size"]): Held {
+    const h = made(profile, work, device, "queued", { size, asked: Date.now() });
+    if (COLLECTING.includes(device)) h.start = h.download.asked;
+    return h;
+  }
+
   /** Cancels a download as `viewer`: its own, or any it manages. Whether there was one. */
   function cancel(viewer: string, id: string): boolean {
     const at = held.findIndex((h) => h.download.id === id && (h.profile === viewer || manages(viewer)));
@@ -270,13 +277,21 @@ export function createDownloads(
       if (!r || !mayOn(viewer, body.device)) return refuse(403, "not_there", "Not one of your download devices.");
       if (!body.works.every((work) => sees(viewer, work) && detailOf(work)?.available))
         return refuse(404, "not_found", "Title not found.");
-      const added = body.works.map((work) => made(viewer, work, body.device, "queued", { size: body.size }));
-      for (const h of added) {
-        h.download.asked = Date.now();
-        if (COLLECTING.includes(body.device)) h.start = h.download.asked;
-      }
+      const added = body.works.map((work) => queue(viewer, work, body.device, body.size));
       held.push(...added);
       return json({ downloads: added.map(named) } satisfies Schema["DownloadsView"], { status: 201 });
+    }
+    const again = /^\/api\/v1\/conversions\/([^/]+)\/again$/.exec(path);
+    if (method === "POST" && again) {
+      const h = held.find(({ profile, download }) => profile === viewer && download.id === again[1]);
+      if (!h || !sees(viewer, h.download.work) || !detailOf(h.download.work)?.available)
+        return refuse(404, "not_found", "There's nothing here.");
+      const { work, device, size, state } = h.download;
+      if (state !== "failed") return refuse(409, "conflict", "That can't change now.");
+      if (!mayOn(viewer, device)) return refuse(403, "not_there", "Not one of your download devices.");
+      const anew = queue(viewer, work, device, size);
+      held.splice(held.indexOf(h), 1, anew);
+      return json({ downloads: [named(anew)] } satisfies Schema["DownloadsView"], { status: 201 });
     }
     const conversion = /^\/api\/v1\/conversions\/([^/]+)$/.exec(path);
     if (method === "DELETE" && conversion)

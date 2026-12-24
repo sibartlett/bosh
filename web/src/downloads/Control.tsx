@@ -1446,7 +1446,7 @@ function Entry(props: {
         named={{ title, device }}
         askable={props.askable}
         busy={busy}
-        onAgain={() => void act(() => askAgain(d, s.kept), t("said.again", { title }))}
+        onAgain={() => void act(() => askAgain(d), t("said.again", { title }))}
         onClear={() => void act(cancel, t("said.cleared", { title }))}
       />,
     );
@@ -1653,12 +1653,7 @@ function SeasonEntry(props: {
               named={named}
               askable={props.askable}
               busy={busy}
-              onAgain={() =>
-                void act(
-                  () => each.mutateAsync((d) => askAgain(d, seen(d, props.here).kept)),
-                  t("said.again", { title: subject.title }),
-                )
-              }
+              onAgain={() => void act(() => each.mutateAsync(askAgain), t("said.again", { title: subject.title }))}
               onClear={() => void act(() => each.mutateAsync(clear), t("said.cleared", { title: subject.title }))}
             />
           ) : (
