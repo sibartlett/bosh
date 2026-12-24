@@ -1438,6 +1438,26 @@ test("a page loaded again after a move leaves alone what the first device plays 
   expect(stopped(socket)).toEqual(["t-den"]);
 });
 
+test("a channel chosen in the guide as another moves stops that one where it moved from", async () => {
+  const { sent } = await movingToTheDen();
+  await userEvent.keyboard("g");
+  const guide = (await screen.findByRole("heading", { name: "Guide" })).closest("aside")!;
+  await userEvent.click(await within(guide).findByRole("button", { name: /Nine/ }));
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch102?on=t-den"));
+  const casts = () => sent.filter((s) => s.route === "POST /api/v1/cast/channel").map((s) => s.body);
+  await waitFor(() => expect(casts()).toHaveLength(2));
+  expect(casts()[1]).toEqual({ device: "t-den", channel: "ch102", moves_from: ["t-kitchen"] });
+});
+
+test("Stop before the devices are listed ends this browser's own session, which was the cast's to end", async () => {
+  remoteSockets();
+  const sent = signedIn({ "DELETE /api/v1/live/sessions/s1": () => ({ status: 204 }) });
+  start("/live/watch/ch101?on=t-kitchen", { state: { replaces: "s1" } });
+  await userEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/sessions/s1")).toBe(true));
+  expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(false);
+});
+
 test("a channel moved back before it has moved is the server's to keep at the first device, in one step", async () => {
   const { socket, move, sent } = await movingToTheDen();
   await userEvent.click(screen.getByRole("button", { name: "Playing on Living Room Apple TV: choose where it plays" }));
