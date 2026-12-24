@@ -196,7 +196,8 @@ pub struct Item {
     pub id: Uuid,
     /// Why it couldn't be done; `None` for one done.
     pub error: Option<String>,
-    /// It was asked to be tried again since.
+    /// It's being tried again, or was since. One asked for that was done
+    /// since, or gone, isn't.
     pub retried: bool,
 }
 
