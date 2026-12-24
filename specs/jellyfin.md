@@ -1491,7 +1491,8 @@ As Pley does it:
   `/Playlists/{id}/Users` (nobody else) are answered too. `Ids` in
   `UpdatePlaylistDto` replaces the entries the token sees, the new ones
   taking their places in order: entries hidden from it stay where they
-  were among them.
+  were among them. Its `Name` and `Ids` are saved together: a name that's
+  refused changes neither.
 - **Collection and playlist pictures without a token**: apps load
   pictures without one, and a work's id then opens its pictures
   ([Pictures](#pictures)), but a composed cover shows several works and

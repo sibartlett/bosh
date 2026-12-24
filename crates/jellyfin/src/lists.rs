@@ -867,8 +867,8 @@ async fn get_playlist(
 }
 
 /// `POST /Playlists/{id}` (`UpdatePlaylistDto`): its name, and with `Ids`
-/// its works, all of them in that order. Sharing it answers `400`: a
-/// playlist is its profile's alone.
+/// its works, all of them in that order, saved together or not at all.
+/// Sharing it answers `400`: a playlist is its profile's alone.
 async fn update_playlist(
     State(jellyfin): State<Jellyfin>,
     caller: Caller,
@@ -880,7 +880,9 @@ async fn update_playlist(
         return Err(JfError::BadRequest("jellyfin.playlistsOwn"));
     }
     let catalog = &jellyfin.inner.catalog;
-    let access = &caller.limits.access;
+    let (access, profile) = (&caller.limits.access, caller.token.profile);
+    let name = body.str("Name");
+    // Both together, or neither: a name refused leaves its works as they were.
     if let Some(serde_json::Value::Array(ids)) = body.get("Ids") {
         let works: Vec<Uuid> = ids.iter().filter_map(|v| v.as_str().and_then(parse)).collect();
         if playlist.rule.is_some() {
@@ -888,13 +890,9 @@ async fn update_playlist(
         }
         let entries = catalog.playlist_entries(access, &playlist).await?;
         let old: Vec<Uuid> = entries.iter().map(|e| e.id).collect();
-        catalog
-            .replace_playlist_entries(access, caller.token.profile, playlist.id, &old, &works)
-            .await
-            .map_err(refused)?;
-    }
-    if let Some(name) = body.str("Name") {
-        catalog.change_playlist(access, caller.token.profile, playlist.id, Some(name), None).await.map_err(refused)?;
+        catalog.replace_playlist_entries(access, profile, playlist.id, &old, &works, name).await.map_err(refused)?;
+    } else if name.is_some() {
+        catalog.change_playlist(access, profile, playlist.id, name, None).await.map_err(refused)?;
     }
     Ok(StatusCode::NO_CONTENT)
 }
