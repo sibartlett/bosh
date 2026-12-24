@@ -30,6 +30,7 @@ import { scanKinds } from "./scanKinds";
 import { HomeStatus } from "./homeStatus";
 import { useArrivals } from "./scanStatus";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale, usePageTitle } from "./ui";
+import { matches, PHONE } from "./ui/media";
 import { hideFromContinue, refreshWatchState } from "./watchState";
 import { ComingCard, EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
@@ -399,7 +400,15 @@ function ContinueRow({
     const find = () =>
       focusNext ? shelf.current?.querySelector<HTMLElement>(`[data-work="${focusNext}"] :is(a, .resume-card)`) : null;
     const next = find();
-    if (next) return next.focus({ preventScroll });
+    if (next) {
+      next.focus({ preventScroll });
+      // On a phone a card fills the row, which snaps to none while focus is
+      // in it: left where the last swipe ended, a sliver of the card before
+      // would show beside this one (#491).
+      if (!preventScroll && matches(PHONE))
+        next.closest(".resume-item")?.scrollIntoView({ block: "nearest", inline: "start", behavior: "instant" });
+      return;
+    }
     if (focusNext === "") return undoButton.current?.focus();
     // Home drawn again may be a moment behind the answer. Not undone by
     // `focusNext` going back to null, which is this effect's own doing.
