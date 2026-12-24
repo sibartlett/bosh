@@ -1,5 +1,6 @@
 // What Settings → Network → Address asks the server (specs/remote.md#one-address),
 // and where its checks stand.
+import type { QueryClient } from "@tanstack/react-query";
 import { api, call } from "../../api";
 import type { components } from "../../schema";
 
@@ -13,6 +14,12 @@ export const addressQuery = {
   queryKey: ["settings", "network", "address"],
   queryFn: () => call(api.GET("/api/v1/network/address")),
 };
+
+/** Keeps what a change or a check answered. A read begun before it would put the last one back. */
+export function keepAddress(client: QueryClient, view: AddressView) {
+  void client.cancelQueries({ queryKey: addressQuery.queryKey });
+  client.setQueryData(addressQuery.queryKey, view);
+}
 
 /** The ways, in the order they're offered. The away relay isn't, until it's built. */
 export const WAYS: Way[] = ["home", "home_https", "tailscale", "funnel", "proxy"];

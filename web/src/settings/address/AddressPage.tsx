@@ -56,6 +56,7 @@ import {
   guideUrl,
   onInternet,
   homeStanding,
+  keepAddress,
   playsAway,
   reach,
   showing,
@@ -176,7 +177,7 @@ function AddressSection({ view }: { view: AddressView }) {
       call(api.PUT("/api/v1/network/address", { body: { way: sent.way, name: sent.name } })),
     onMutate: () => setSaved(false),
     onSuccess: (answer) => {
-      client.setQueryData(addressQuery.queryKey, answer);
+      keepAddress(client, answer);
       // Who's signed in carries both addresses, for every page.
       void client.invalidateQueries({ queryKey: ["me"] });
       setDraft(null);
@@ -588,7 +589,7 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
   const heading = `away-check`;
   const answer = (said?: (v: AddressView) => string | null) => ({
     onSuccess: (v: AddressView) => {
-      client.setQueryData(addressQuery.queryKey, v);
+      keepAddress(client, v);
       const words = said?.(v);
       if (words) say(words);
     },
@@ -639,16 +640,15 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
       // Trusted now, whether or not a code can be shown.
       void client.cancelQueries({ queryKey: addressQuery.queryKey });
       try {
-        return await showAgain();
+        return { shown: await showAgain(), homeToo };
       } catch (error) {
         void client.invalidateQueries({ queryKey: addressQuery.queryKey });
-        throw error;
-      } finally {
         if (homeToo) onHomeAgain();
+        throw error;
       }
     },
-    onSuccess: (v, address) => {
-      client.setQueryData(addressQuery.queryKey, v);
+    onSuccess: ({ shown: v, homeToo }, address) => {
+      keepAddress(client, v);
       setTrusted(v.open ? { address, check: v.open.id } : null);
       say(
         t(
@@ -660,6 +660,7 @@ function AwaySection({ view, onHomeAgain }: { view: AddressView; onHomeAgain: ()
           { address },
         ),
       );
+      if (homeToo) onHomeAgain();
     },
   });
   // What the phone found, said as it comes in: each phone a proxy hid, too.
@@ -1184,9 +1185,7 @@ function HomeSection({ view, changed, again }: { view: AddressView; changed: boo
       return tell(started.nonce, reached);
     },
     onSuccess: (answer) => {
-      // A read begun before this result would put the last one back.
-      void client.cancelQueries({ queryKey: addressQuery.queryKey });
-      client.setQueryData(addressQuery.queryKey, answer);
+      keepAddress(client, answer);
       const standing = homeStanding(answer);
       say(
         standing === "failed"
@@ -1201,7 +1200,9 @@ function HomeSection({ view, changed, again }: { view: AddressView; changed: boo
   });
   // With a proxy just trusted, Bosh may see that this browser is away, where the check can't run.
   const nowAway = async () => {
-    const seen = await client.fetchQuery({ ...addressQuery, staleTime: 0 }).catch(() => null);
+    const seen = await client
+      .fetchQuery({ ...addressQuery, staleTime: 0 })
+      .catch(() => client.getQueryData<AddressView>(addressQuery.queryKey));
     return seen?.browser.at === "away";
   };
   const trust = useMutation({
@@ -1228,7 +1229,9 @@ function HomeSection({ view, changed, again }: { view: AddressView; changed: boo
     void runAgain();
   }, [again]);
   const away = view.browser.at === "away";
-  const error = blocked ? new Error(t("address.home.reload")) : run.error;
+  // Only the latest press's: a trust that failed is over once a check runs.
+  const failure = trust.submittedAt > run.submittedAt ? trust.error : run.error;
+  const error = blocked ? new Error(t("address.home.reload")) : failure;
   const report = run.isPending || blocked ? null : view.home;
   const standing = homeStanding(view);
   const pill = run.isPending ? (
@@ -1317,7 +1320,6 @@ function HomeSection({ view, changed, again }: { view: AddressView; changed: boo
         </>
       )}
       {error != null && <Problem error={asError(error)} />}
-      {trust.error != null && <Problem error={asError(trust.error)} />}
       {report?.outcome === "proxy" && proxies.error != null && (
         <Problem error={asError(proxies.error)} retry={() => void proxies.refetch()} />
       )}

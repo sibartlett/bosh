@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { takeUp } from "../../askedAs";
 import { forgetShellShown } from "../../shell/Shell";
-import { me, serve, start, type Handler } from "../../testing";
+import { me, serve, settled, start, type Handler } from "../../testing";
 
 const NOW = Date.now();
 
@@ -472,6 +472,30 @@ test("a failure goes once a later press works", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Check again" }));
   expect(await screen.findByText("KQ7-4F2")).toBeTruthy();
   expect(screen.queryByText("The list changed. Look again.")).toBeNull();
+});
+
+test("a slow read from before a code was shown doesn't take it away", async () => {
+  let slow: (() => void) | null = null;
+  let reads = 0;
+  signedIn(
+    // Awaited, though its type doesn't say so.
+    (() => {
+      reads += 1;
+      const before = { status: 200, body: proxy };
+      if (reads === 2) return new Promise((resolve) => (slow = () => resolve(before)));
+      return reads === 1 ? before : { status: 200, body: { ...proxy, open: code } };
+    }) as unknown as Handler,
+    { "POST /api/v1/network/address/away-check": () => ({ status: 200, body: { ...proxy, open: code } }) },
+  );
+  const { client } = start("/settings/network/address");
+  const button = await screen.findByRole("button", { name: "Check from a phone" });
+  await act(async () => void window.dispatchEvent(new Event("visibilitychange")));
+  await waitFor(() => expect(slow).toBeTruthy());
+  await userEvent.click(button);
+  expect(await screen.findByText("KQ7-4F2")).toBeTruthy();
+  await act(async () => slow!());
+  await settled(client);
+  expect(screen.getByText("KQ7-4F2")).toBeTruthy();
 });
 
 test("a proxy that couldn't be trusted says why, and the question stays", async () => {
