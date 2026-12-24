@@ -1039,6 +1039,27 @@ test("changing the issuer asks first, saying who's unlinked and who has no passw
   expect(await screen.findByText("Saved. Everyone linked before links again from their Account.")).toBeTruthy();
 });
 
+test("an issuer left empty is refused beside it without asking, and the question then carries no old error", async () => {
+  const words = "The issuer can't be used. Check it and try again.";
+  const sent = settings(provider(), {
+    "PUT /api/v1/sign-in/providers/oidc": () => refused("invalid", "Check the fields.", { fields: { issuer: words } }),
+  });
+  start("/settings/users/sign-in/provider");
+  const issuer = await screen.findByLabelText("Issuer address");
+  await userEvent.clear(issuer);
+  await userEvent.type(issuer, "   ");
+  await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
+  const error = await screen.findByText(words);
+  expect(issuer.getAttribute("aria-describedby")?.split(" ")).toContain(error.id);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // Sent without agreeing to unlink anyone.
+  expect(sentTo(sent, "PUT /api/v1/sign-in/providers/oidc")[0]?.body).toMatchObject({ issuer: "", unlink: false });
+  await userEvent.type(issuer, "https://id.example.com/");
+  await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
+  const dialog = await screen.findByRole("dialog", { name: "Change the issuer?" });
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+});
+
 test("with nobody linked, changing the issuer isn't warned of, and nobody is said to link again", async () => {
   settings(provider({ linked: 0, without_password: [] }), {
     "PUT /api/v1/sign-in/providers/oidc": () => ({ status: 200, body: provider({ linked: 0, without_password: [] }) }),
