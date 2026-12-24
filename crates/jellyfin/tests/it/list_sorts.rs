@@ -288,6 +288,17 @@ async fn titles_asked_for_by_id_are_sorted_by_every_sort() {
         ),
     ];
     finds(&s, &token, &table).await;
+    // Specials first by number, in the show, by id and in the library alike.
+    let special = work(&s.db, "episode", "Main Title").await;
+    let from = [
+        format!("ParentId={}&Recursive=true", hex(show)),
+        format!("Ids={}", ids(&[half, special])),
+        "Recursive=true".to_owned(),
+    ];
+    for from in from {
+        let uri = format!("/Items?{from}&IncludeItemTypes=Episode&SortBy=ParentIndexNumber,IndexNumber");
+        assert_eq!(names(&s.items(&token, &uri).await)[0], "Main Title", "{uri}");
+    }
     // A season without a date has its first episode's, as its item says.
     run(&s.db, "UPDATE works SET date = NULL, year = NULL WHERE root_id = ?1 AND kind = 'season'", show).await;
     for (order, first) in [("Ascending", "Specials"), ("Descending", "Season 1")] {
@@ -325,9 +336,9 @@ async fn subtitle_files_are_found_by_their_language() {
         ("", r#"UPDATE files SET sidecars = replace(sidecars, '"pt-BR"', 'null') WHERE ?1 IS NOT NULL"#),
     ] {
         run(&s.db, sql, first).await;
-        for asked in ["por", "pt-BR"] {
+        for (asked, is) in [("por", true), ("pt-BR", true), ("pt-PT", false), ("p", false)] {
             let found = s.items(&token, &of("Episode", &format!("SubtitleLanguages={asked}"))).await;
-            assert_eq!(found.len(), usize::from(!language.is_empty()), "{asked}, {language}");
+            assert_eq!(found.len(), usize::from(is && !language.is_empty()), "{asked}, {language}");
         }
         let filters = s.get(&token, "/Items/Filters2?IncludeItemTypes=Series").await;
         let last = filters["SubtitleLanguages"].as_array().unwrap().last().unwrap()["Value"].clone();

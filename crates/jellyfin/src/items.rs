@@ -816,17 +816,14 @@ impl Listed {
         }
     }
 
-    /// A season's or an episode's place in its show's run, specials after,
-    /// as one number; none for a movie or a show.
+    /// A season's or an episode's place in its show, specials first, as the
+    /// catalog has it; none for a movie or a show.
     fn place(&self) -> Option<i64> {
         // More than a season has episodes, or a show seasons.
         const MANY: i64 = 1_000_000;
         match (&self.season, &self.episode) {
             (Some(season), _) => Some(season.number * MANY),
-            (_, Some(episode)) => {
-                let season = Some(episode.row.season_number).filter(|n| *n > 0).unwrap_or(MANY);
-                Some(season * MANY + episode.row.number.unwrap_or(MANY - 1))
-            }
+            (_, Some(episode)) => Some(episode.row.season_number * MANY + episode.row.number.unwrap_or(0)),
             _ => None,
         }
     }

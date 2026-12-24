@@ -567,8 +567,8 @@ finds none.
   guide's program of that kind: "Kids", "Animation", "News", "Sport").
   A double file's episode, one item, is found by its second's title and
   people too. A subtitle language is found by any of its codes, two letters
-  or three (`fr`, `fre`, `fra`), and whatever its region (`pt-BR` beside a
-  file is `por`).
+  or three (`fr`, `fre`, `fra`), and whatever its file's region: `por` finds
+  `pt-BR`, which itself finds only that.
   Names are joined by `|` or the parameter repeated, as Jellyfin takes
   them (a name may hold a comma): Jellyfin's web client joins them by
   `|`, and its Kotlin and Swift SDKs repeat the parameter. A genre asked for by name and by id (or
@@ -627,6 +627,8 @@ finds none.
   Shows and seasons sorted by `PlayCount`, `DatePlayed` or `IsPlayed` count
   only the episodes the profile sees, in a library, a box set or by
   `Ids` alike; `DatePlayed` takes when progress was last saved too.
+  `ParentIndexNumber` and `IndexNumber` are one sort, a season's number then
+  an episode's, so specials come first, as in Jellyfin.
   Jellyfin sorts a season by its own play count and date, which Bosh
   doesn't keep.
   `Random` is a shuffle kept for the token and what it asks: a page past

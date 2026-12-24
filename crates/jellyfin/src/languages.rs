@@ -150,18 +150,12 @@ pub(crate) fn code_of(code: &str) -> String {
 }
 
 /// Every code of the language `code` is one of, in lower case; `code`
-/// itself too where it isn't in the list or names a region (`pt-BR`).
+/// alone where it isn't in the list, as with a region (`pt-BR`).
 pub(crate) fn codes_of(code: &str) -> Vec<String> {
-    let code = code.trim().to_lowercase();
-    let base = code.split('-').next().unwrap_or_default();
-    let mut codes: Vec<String> = match language(base) {
+    match language(code) {
         Some((_, one, b, t)) => [one, b, t].into_iter().map(|c| (*c).to_owned()).collect(),
-        None => Vec::new(),
-    };
-    if !codes.contains(&code) {
-        codes.push(code);
+        None => vec![code.trim().to_lowercase()],
     }
-    codes
 }
 
 /// A language as Jellyfin's `CultureDto` has it.

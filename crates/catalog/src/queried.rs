@@ -206,7 +206,7 @@ pub struct WorksQuery {
     pub ratings: Vec<String>,
     /// Languages of its tracks, as probes write them (`eng`), in a copy in
     /// a library seen: a show's, any episode's. Of its subtitle files too,
-    /// as their names give them (`en`, or `pt` for `pt-BR`).
+    /// as their names give them (`en`; `pt` finds `pt-BR` too).
     pub audio_languages: Vec<String>,
     pub subtitle_languages: Vec<String>,
     /// By sort title, in lower case: starting with, before, and from.
@@ -615,13 +615,14 @@ season_watch AS MATERIALIZED (
                                        AND (EXISTS (SELECT 1 FROM file_tracks ft WHERE ft.file_id = f.id
                                                     AND ft.kind = 'subtitle'
                                                     AND lower(ft.language) IN (SELECT value FROM json_each(?12)))
-                                            -- A file beside it, whatever its region: `pt-BR` is `pt`.
+                                            -- A file beside it: `pt` finds `pt-BR`, which finds no other region's.
                                             OR EXISTS (
                                                 SELECT 1 FROM json_each(f.sidecars) b
                                                 WHERE json_extract(b.value, '$.kind') = 'subtitle'
-                                                  AND lower(substr(json_extract(b.value, '$.language'), 1,
-                                                                   instr(json_extract(b.value, '$.language') || '-', '-') - 1))
-                                                      IN (SELECT value FROM json_each(?12))))
+                                                  AND EXISTS (
+                                                      SELECT 1 FROM json_each(?12) a
+                                                      WHERE substr(lower(json_extract(b.value, '$.language')) || '-', 1,
+                                                                   length(a.value) + 1) = a.value || '-')))
                                        AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                                        AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                           OR (w.kind = 'show' AND EXISTS (
@@ -632,13 +633,14 @@ season_watch AS MATERIALIZED (
                                        AND (EXISTS (SELECT 1 FROM file_tracks ft WHERE ft.file_id = f.id
                                                     AND ft.kind = 'subtitle'
                                                     AND lower(ft.language) IN (SELECT value FROM json_each(?12)))
-                                            -- A file beside it, whatever its region: `pt-BR` is `pt`.
+                                            -- A file beside it: `pt` finds `pt-BR`, which finds no other region's.
                                             OR EXISTS (
                                                 SELECT 1 FROM json_each(f.sidecars) b
                                                 WHERE json_extract(b.value, '$.kind') = 'subtitle'
-                                                  AND lower(substr(json_extract(b.value, '$.language'), 1,
-                                                                   instr(json_extract(b.value, '$.language') || '-', '-') - 1))
-                                                      IN (SELECT value FROM json_each(?12))))
+                                                  AND EXISTS (
+                                                      SELECT 1 FROM json_each(?12) a
+                                                      WHERE substr(lower(json_extract(b.value, '$.language')) || '-', 1,
+                                                                   length(a.value) + 1) = a.value || '-')))
                                        AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
     EXISTS (SELECT 1 FROM works w WHERE w.id = cw.id
     AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
