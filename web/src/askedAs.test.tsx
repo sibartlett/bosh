@@ -689,6 +689,32 @@ describe("a change dropped by a switch in another tab", () => {
     await waitFor(() => expect(notices()).toHaveLength(0));
   });
 
+  test.each(["/play/w1", "/play/w1/downloaded", "/live/watch/c1", "/profiles"])(
+    "is read once they've gone to %s, and not said again on the way back",
+    async (away) => {
+      const { session } = household({ "PUT /api/v1/live/pins": () => ({ status: 204 }) });
+      start("/my-list");
+      await screen.findByRole("button", { name: "User menu for Sam" });
+      session.who = kid;
+      await call(api.PUT("/api/v1/live/pins", { body: { groups: [] } })).catch(() => undefined);
+      await waitFor(() => expect(notices()).toHaveLength(1));
+      act(() => at.navigate(away));
+      expect(at.current).toBe(away);
+      expect(notices()).toHaveLength(0);
+      act(() => at.go(-1));
+      await waitFor(() => expect(at.current).toBe("/my-list"));
+      await screen.findByRole("button", { name: "User menu for Kid" });
+      expect(notices()).toHaveLength(0);
+      // Another, dropped while they're where nothing says it, is said on the way back.
+      act(() => at.navigate(away));
+      session.who = me;
+      await call(api.PUT("/api/v1/live/pins", { body: { groups: [] } })).catch(() => undefined);
+      await waitFor(() => expect(isDropped()).toBe(true));
+      act(() => at.navigate("/downloads"));
+      await waitFor(() => expect(notices()).toHaveLength(1));
+    },
+  );
+
   test("isn't said of a read, nor of what the page sends by itself", async () => {
     const { session, refused } = household();
     const { client } = start("/");
