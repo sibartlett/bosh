@@ -5,7 +5,7 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetTakenUp } from "../askedAs";
-import { broken, held } from "../forms/testing";
+import { held } from "../forms/testing";
 import { alex, DROPPED, kid, me, serve, settled, start, twoTabs, type Route } from "../testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -252,36 +252,19 @@ test("Cancel once it's added, but couldn't be given the libraries, removes it", 
   expect(await screen.findByText("Where requests go")).toBeTruthy();
 });
 
-test("left as a second Test asks, it goes once that answers, whether or not it opens", async () => {
-  for (const opens of [true, false]) {
-    const second = held();
-    const server = household({ [ADD]: second.route });
-    await tested();
-    await userEvent.type(screen.getByLabelText("Address"), "/radarr");
-    await press("Test");
-    await second.sent();
-    // Saved to be tried, and put back as it was if it doesn't open.
-    const was = server.kept.get("c1")!;
-    const changed = server.save("c1", "Radarr", {});
-    await press("Cancel");
-    expect(await screen.findByText("Where requests go")).toBeTruthy();
-    expect(server.kept.size).toBe(1);
-    if (!opens) server.kept.set("c1", was);
-    await second.answer(opens ? { status: 200, body: changed } : broken);
-    await waitFor(() => expect(server.kept.size).toBe(0));
-    expect(localStorage.getItem("bosh-tested")).toBeNull();
-    cleanup();
-    forgetTakenUp();
-  }
-});
-
-test("closed as a second Test asks, it's remembered as the first left it", async () => {
+test("left as a second Test asks, it goes at once, and stays gone once that answers", async () => {
   const second = held();
-  household({ [ADD]: second.route });
+  const { kept, save } = household({ [ADD]: second.route });
   await tested();
   await userEvent.type(screen.getByLabelText("Address"), "/radarr");
   await press("Test");
   await second.sent();
-  fireEvent(window, new PageTransitionEvent("pagehide"));
-  expect(JSON.parse(localStorage.getItem("bosh-tested")!)).toEqual([{ by: me.profile.id, id: "c1", updated: 1_001 }]);
+  // Saved to be tried, so no longer as the first Test left it.
+  const changed = save("c1", "Radarr", {});
+  await press("Cancel");
+  expect(await screen.findByText("Where requests go")).toBeTruthy();
+  await waitFor(() => expect(kept.size).toBe(0));
+  await second.answer({ status: 200, body: changed });
+  await waitFor(() => expect(localStorage.getItem("bosh-tested")).toBeNull());
+  expect(kept.size).toBe(0);
 });

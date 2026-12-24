@@ -3020,7 +3020,8 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
     times at most, and a change is refused.
   - **A Radarr or Sonarr tested and not added** when the profile switches,
     here or in another tab, can't be removed as the profile that tested it
-    any more. This browser remembers it (`web/src/settings/tested.ts`), and
+    any more. This browser remembers it (`web/src/settings/tested.ts`), as it
+    does one it couldn't remove or closed on, and
     it goes once that profile opens Settings → Automation, or its page to
     add one, here again. The server leaves it if anyone has saved it since,
     or a library sends its requests to it

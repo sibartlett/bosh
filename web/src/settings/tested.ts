@@ -2,8 +2,9 @@
 // (specs/web.md#two-tabs-one-session): its form takes it back as it's left.
 // Where that can't be, as the session is on another profile by then, this
 // browser remembers it, and it goes when the profile that tested it opens
-// Settings → Automation here again: never as another's. The server leaves
-// one that anyone saved since, or that a library sends its requests to.
+// Settings → Automation here again: never as another's, and by then only
+// as it was, so the server leaves one that anyone saved since, or that a
+// library sends its requests to.
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api, BACKGROUND, call, Failure } from "../api";
@@ -36,8 +37,7 @@ function writeLeft(left: Left[]) {
 
 const forget = (id: string) => writeLeft(readLeft().filter((l) => l.id !== id));
 
-/** To take back later, unless it's saved by then: what `by`'s Test kept. */
-export function remember(by: string | null, { id, updated }: Tested) {
+function remember(by: string | null, { id, updated }: Tested) {
   if (by) writeLeft([...readLeft().filter((l) => l.id !== id), { by, id, updated }]);
 }
 
@@ -45,8 +45,11 @@ export function remember(by: string | null, { id, updated }: Tested) {
 const isSettled = (error: unknown) =>
   error instanceof Failure && (error.status === 404 || (error.status === 409 && error.code !== SWITCHED));
 
+/** How it's removed: `asItWas`, only if nobody saved or used it since; `keepalive`, though the page is closing. */
+type How = { asItWas?: boolean; keepalive?: boolean };
+
 /** Removes one as `by`, or remembers it. Not a change of the person's, so not said if it's dropped. */
-async function remove(by: string | null, made: Tested, keepalive = false) {
+async function remove(by: string | null, made: Tested, { asItWas, keepalive }: How) {
   const { id, updated } = made;
   // The page may be gone before the answer.
   if (keepalive) remember(by, made);
@@ -54,7 +57,7 @@ async function remove(by: string | null, made: Tested, keepalive = false) {
     await begunFor(by, () =>
       call(
         api.DELETE("/api/v1/connections/{id}", {
-          params: { path: { id }, query: { updated } },
+          params: { path: { id }, query: asItWas ? { updated } : {} },
           headers: { [BACKGROUND]: "1" },
           keepalive,
         }),
@@ -80,7 +83,7 @@ async function refresh(client: QueryClient) {
  */
 export async function takeBack(client: QueryClient, by: string | null, made: Tested, keepalive = false) {
   noteIfMovedOn(by);
-  await remove(by, made, keepalive);
+  await remove(by, made, { keepalive });
   void refresh(client);
 }
 
@@ -103,6 +106,6 @@ export function useTakeBackLeft() {
     const by = profileNow();
     const left = readLeft().filter((l) => l.by === by);
     // Those it can't are tried again at the next visit.
-    if (left.length) void Promise.all(left.map((l) => remove(by, l))).then(() => refresh(client));
+    if (left.length) void Promise.all(left.map((l) => remove(by, l, { asItWas: true }))).then(() => refresh(client));
   }, [client]);
 }

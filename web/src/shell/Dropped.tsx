@@ -5,7 +5,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigationType } from "react-router";
-import { droppedOn, isDropped, isDroppedRead, onDropped } from "../askedAs";
+import { droppedOn, isDroppedRead, onDropped, whichDropped } from "../askedAs";
 import { Notice } from "../ui";
 
 /** The notice, on a page's own spacing. */
@@ -13,15 +13,15 @@ export function useDropped(className: string) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const sentOn = useNavigationType() === "REPLACE";
-  const isShown = useSyncExternalStore(onDropped, isDropped);
-  const dropped = isShown && !isDroppedRead(pathname, sentOn);
+  const which = useSyncExternalStore(onDropped, whichDropped);
+  const dropped = which !== 0 && !isDroppedRead(pathname, sentOn);
   // Where the page was scrolled to was the last profile's.
   useEffect(() => {
     if (dropped) window.scrollTo(0, 0);
   }, [dropped]);
   useEffect(() => {
-    if (isShown) droppedOn(pathname, sentOn);
-  }, [isShown, pathname, sentOn]);
+    if (which) droppedOn(pathname, sentOn);
+  }, [which, pathname, sentOn]);
   return dropped && <Notice tone="problem" alert className={className} title={t("server.switched")} />;
 }
 
