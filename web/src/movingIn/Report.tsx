@@ -8,7 +8,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Failure } from "../api";
-import { CareProblems } from "./Run";
+import { CareProblems, cameOtherwise } from "./Run";
 import { andList, nameList, count, date, duration } from "../format";
 import { useSay } from "../settings/common";
 import { Dialog, buttonClass, EmptyState, Icon, Problem, Skeleton } from "../ui";
@@ -379,10 +379,7 @@ function Collections({ report }: { report: Report }) {
   const differs = smart.filter(
     (c) => "differs" in c && c.differs && (c.differs.only_here > 0 || c.differs.only_on_plex > 0),
   );
-  const looks = [...cols, ...lists].filter(
-    (c) =>
-      c.how === "as_listed" || (c.how === "not_made" && c.problem !== "plex_unreadable") || c.how === "removed_here",
-  );
+  const looks = [...cols, ...lists].filter((c) => cameOtherwise(c) || c.how === "removed_here");
   const playlistsMade = lists.filter((c) => c.how === "manual" || c.how === "smart" || c.how === "found_again").length;
   if (!report.bring.collections_and_playlists) {
     return (
