@@ -168,12 +168,13 @@ impl Home {
         let bridged = !behind.is_empty() && behind.len() == own_v4.len();
         if !behind.is_empty() {
             let links = links();
-            // An address may be named with a label of its own (`eth0:1`).
-            let link = |i: &Seen| i.name.split(':').next().and_then(|name| links.get(name));
-            behind.retain(|(_, i)| !link(i).is_some_and(Link::on_its_network));
+            behind.retain(|(_, i)| !links.get(i.interface()).is_some_and(Link::on_its_network));
         }
         let cut_off = !behind.is_empty() && behind.len() == own_v4.len();
-        let behind = behind.into_iter().map(|(_, i)| i.ip).collect();
+        // An interface's IPv6 addresses are where its IPv4 one is.
+        let is_behind =
+            |i: &&Seen| behind.iter().any(|(_, b)| b.ip == i.ip || (i.ip.is_ipv6() && b.interface() == i.interface()));
+        let behind = interfaces.iter().filter(is_behind).map(|i| i.ip).collect();
         Self { subnets, bridged, cut_off, behind, own, bridges, gateways: Vec::new() }
     }
 }
@@ -188,6 +189,14 @@ struct Seen {
     prefix: u8,
     /// Whether its interface is a tunnel: point-to-point.
     tunnel: bool,
+}
+
+impl Seen {
+    /// Its interface's own name: an address may be listed by a label of its
+    /// own (`eth0:1`).
+    fn interface(&self) -> &str {
+        self.name.split(':').next().unwrap_or_default()
+    }
 }
 
 /// Where Docker Desktop and Podman's virtual machine pass connections on
@@ -678,9 +687,12 @@ mod tests {
     fn a_container_on_a_bridge_too_is_reached_only_at_its_address_at_home() {
         for home in [("eth1", "192.168.0.2", 20, kind("macvlan")), ("eth1", "192.168.1.40", 24, kind("macvlan"))] {
             let at_home = ip(home.1);
-            let home = read(Container::Docker, &[("eth0", "172.18.0.2", 16, kind("veth")), home]);
+            let on_bridge = [("eth0", "172.18.0.2", 16, kind("veth")), ("eth0", "fd00:1::2", 64, kind("veth"))];
+            let v6 = (home.0, "fd00:2::2", 64, kind("macvlan"));
+            let home = read(Container::Docker, &[on_bridge.as_slice(), &[home, v6]].concat());
             assert!(!home.cut_off && home.reached_at(at_home), "{at_home}");
-            assert!(!home.reached_at(ip("172.18.0.2")), "{at_home}");
+            assert!(home.reached_at(ip("fd00:2::2")), "{at_home}");
+            assert!(!home.reached_at(ip("172.18.0.2")) && !home.reached_at(ip("fd00:1::2")), "{at_home}");
         }
     }
 
@@ -695,7 +707,7 @@ mod tests {
         use Container::{Docker, Podman};
         assert!(!cut_off(Podman, &[("eth0", "192.168.0.5", 20, card())]), "none of its bridges up");
         assert!(!cut_off(Podman, &[("eth0", "10.88.0.5", 24, card())]), "nor here");
-        for lan in ["bridge", "bond", "vlan"] {
+        for lan in ["bridge", "bond", "vlan", "dsa"] {
             assert!(!cut_off(Podman, &[("lan0", "192.168.0.7", 20, kind(lan))]), "{lan}");
         }
         // With one of the host's bridges in sight, whatever the links say.

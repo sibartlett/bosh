@@ -27,14 +27,14 @@ const IPVLAN_L2: u16 = 0;
 
 impl Link {
     /// Whether the interface is surely on the network its address says, as a
-    /// computer's own is: a network card, a LAN's bridge, a bond or a VLAN of
-    /// them, or one that shares its parent's network (macvlan, ipvlan).
+    /// computer's own is: a network card, a switch chip's port, a LAN's
+    /// bridge, a bond or a VLAN of them, or one that shares its parent's network (macvlan, ipvlan).
     /// Not a `veth`, nearly always a container's end of a bridge, nor a
     /// `tun`, which rootless Podman's networks are; nor what isn't known.
     pub fn on_its_network(&self) -> bool {
         match self.kind.as_deref() {
             None => self.device,
-            Some("bridge" | "bond" | "team" | "vlan" | "openvswitch" | "macvlan") => true,
+            Some("bridge" | "bond" | "team" | "vlan" | "openvswitch" | "dsa" | "macvlan") => true,
             Some("ipvlan") => self.ipvlan_mode == Some(IPVLAN_L2),
             Some(_) => false,
         }
@@ -45,8 +45,10 @@ impl Link {
 /// on Linux, and only those read when the list can't be read to its end.
 pub(crate) fn of_this_computer() -> HashMap<String, Link> {
     let mut links = HashMap::new();
-    if let Err(err) = listed(|datagram| read(datagram, &mut links)) {
-        tracing::debug!("this computer's network links can't all be read: {err}");
+    match listed(|datagram| read(datagram, &mut links)) {
+        Err(err) => tracing::debug!("this computer's network links can't all be read: {err}"),
+        Ok(()) if links.is_empty() => tracing::debug!("this computer's kernel doesn't list its network links"),
+        Ok(()) => {}
     }
     for (name, link) in links.iter_mut().filter(|(_, link)| link.kind.is_none()) {
         link.device = std::path::Path::new("/sys/class/net").join(name).join("device").exists();

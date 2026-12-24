@@ -1146,14 +1146,14 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     its interface's kind, from Linux's list of links (netlink, which needs
     no permission in a container). It's on the home network itself on a
     network card (no kind, with a device in `/sys/class/net`), a bridge,
-    bond, team, VLAN or Open vSwitch port (the host's own LAN's),
+    bond, team, VLAN, or switch or Open vSwitch port (the host's own),
     `macvlan`, or `ipvlan` in L2 mode. Anything else is behind the host:
     `veth` (a container's end of a bridge), `ipvlan` in L3 or L3S mode
     (its own network, which takes no multicasts), `tun` (rootless
     Podman's), and a kind that's unknown or can't be read, as most
     containers are on a bridge. The server is cut off when every IPv4
-    address of its own is behind; on a bridge and macvlan both, only the
-    address on macvlan is given.
+    address of its own is behind; on a bridge and macvlan both, the
+    bridge's address, and its interface's IPv6 ones, are never given.
     - So a home network that is a 192.168 /20, or a /16 in 172.17 to
       172.31, is known on macvlan, and on the host's network in Podman
       with none of its bridges up.
