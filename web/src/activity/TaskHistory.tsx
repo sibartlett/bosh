@@ -411,8 +411,6 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
           kind="secondary"
           className="hist-more"
           busy={loadingEarlier && t("tasks.history.loading")}
-          // Not disabled, which would let focus go.
-          aria-disabled={loadingEarlier || undefined}
           onClick={earlier}
         >
           {t("tasks.history.earlier")}
@@ -671,11 +669,7 @@ function ItemsList({
           className="act-small tk-items-act"
           aria-label={t("tasks.history.tryThemAgainLabel", { what: runKindName(runs[0]!.kind) })}
           busy={retry.isPending && t("tasks.history.trying")}
-          // Not disabled, which would let focus go.
-          aria-disabled={retry.isPending || undefined}
-          onClick={() => {
-            if (!retry.isPending) retry.mutate();
-          }}
+          onClick={() => retry.mutate()}
         >
           {t("tasks.history.tryThemAgain")}
         </Button>
@@ -706,7 +700,7 @@ function useGivesWay(gone: boolean) {
   return { button, words, had, here };
 }
 
-/** A row's Try again: while it asks, it can't be pressed but keeps focus. */
+/** A row's Try again. */
 function TryAgain({
   place: { button, had },
   what,
@@ -732,11 +726,7 @@ function TryAgain({
       className="act-small"
       aria-label={t("tasks.history.tryAgainLabel", { what })}
       busy={busy && t("tasks.history.trying")}
-      // Not disabled, which would let focus go.
-      aria-disabled={busy || undefined}
-      onClick={() => {
-        if (!busy) onTry();
-      }}
+      onClick={onTry}
     >
       {t("tasks.history.tryAgain")}
     </Button>

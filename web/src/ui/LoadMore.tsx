@@ -9,7 +9,6 @@ import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Problem } from "./Notice";
 import { focusable, inSight, shown } from "./focusable";
-import { Spinner } from "./Spinner";
 
 /** What a list's infinite query says, as Load more reads it. */
 export interface Paged {
@@ -140,12 +139,10 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
       <div ref={end} />
       {hasNextPage && (
         <p className={className ?? "load-more"}>
-          {/* Busy, it's aria-disabled, not disabled, which would let focus go. */}
           <Button
             ref={more}
             data-load-more
-            aria-disabled={isFetchingNextPage || undefined}
-            aria-busy={isFetchingNextPage || undefined}
+            busy={isFetchingNextPage && t("list.loadingMore")}
             onFocus={noteReached}
             onBlur={() => {
               // Left, it forgets; not as it goes with the last page.
@@ -153,18 +150,9 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
                 if (more.current && document.activeElement !== more.current) reached.current = null;
               });
             }}
-            onClick={() => {
-              if (!isFetchingNextPage) void fetchNextPage();
-            }}
+            onClick={() => void fetchNextPage()}
           >
-            {isFetchingNextPage ? (
-              <>
-                <Spinner />
-                {t("list.loadingMore")}
-              </>
-            ) : (
-              (label ?? t("list.showMore"))
-            )}
+            {label ?? t("list.showMore")}
           </Button>
         </p>
       )}

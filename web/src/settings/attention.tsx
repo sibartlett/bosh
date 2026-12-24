@@ -976,12 +976,8 @@ function ProblemRow({ file, updatedAt, onTried }: { file: ProblemFile; updatedAt
         icon="refresh"
         className="self-center"
         busy={retry.isPending && t("attention.problem.asking")}
-        // Not disabled, which would let focus go.
-        aria-disabled={retry.isPending || undefined}
         aria-label={t("attention.problem.tryNamed", { name: split(file.path)[1] })}
-        onClick={() => {
-          if (!retry.isPending) retry.mutate();
-        }}
+        onClick={() => retry.mutate()}
       >
         {t("attention.problem.tryNow")}
       </Button>

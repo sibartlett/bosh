@@ -10,7 +10,18 @@ import { pathOf } from "../downloads/nudges";
 import type { components } from "../schema";
 import { sized } from "../pictures";
 import { pagedQuery } from "../queries";
-import { pagesItems, LoadMore, Icon, Menu, PHONE, useMediaQuery, Problem, buttonClass, usePageTitle } from "../ui";
+import {
+  pagesItems,
+  LoadMore,
+  Icon,
+  Menu,
+  PHONE,
+  useMediaQuery,
+  Problem,
+  Button,
+  buttonClass,
+  usePageTitle,
+} from "../ui";
 import { useTvMode } from "./tv";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -276,8 +287,8 @@ export function Attention({ me }: { me: Me }) {
           )}
           {read.error && <p role="alert">{read.error.message}</p>}
           {page && unread > 0 && (
-            <button
-              className={buttonClass("quiet")}
+            <Button
+              kind="quiet"
               disabled={read.isPending}
               onClick={() =>
                 read.mutate(
@@ -290,7 +301,7 @@ export function Attention({ me }: { me: Me }) {
               }
             >
               {unread > 5 ? t("nt.markCount", { count: unread }) : t("nt.mark")}
-            </button>
+            </Button>
           )}
         </div>
         <div className="sticky bottom-0 flex items-center justify-between border-t border-line bg-raised px-2 py-1">
@@ -374,13 +385,14 @@ export function Notifications({ me }: { me: Me }) {
           </Link>
         ))}
         {!!page?.unread && (
-          <button
-            className={buttonClass("quiet") + " ml-auto"}
+          <Button
+            kind="quiet"
+            className="ml-auto"
             disabled={read.isPending}
             onClick={() => read.mutate({ through: page.cutoff, read: true }, { onSuccess: () => focus() })}
           >
             {t("nt.mark")}
-          </button>
+          </Button>
         )}
       </div>
       {history.error && !history.isFetchNextPageError && (

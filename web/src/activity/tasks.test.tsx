@@ -1660,10 +1660,9 @@ test("a row that moves group stays busy, keeps focus, and says what went wrong i
   answer = previews({ state: "making", waiting: null });
   await waitFor(async () => expect(groupOf(await card("Seek previews"))).toBe("Working"), { timeout: 8_000 });
   const after = await card("Seek previews");
-  const busy = within(after).getByRole("button", { name: "Seek previews: asking…" }) as HTMLButtonElement;
-  expect(busy.disabled).toBe(true);
-  // A busy button takes no focus: the row's name has it.
-  expect(document.activeElement?.textContent).toBe("Seek previews");
+  const busy = within(after).getByRole("button", { name: "Seek previews: asking…" });
+  expect(busy.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(busy);
   refuse();
   expect(await within(after).findByText("The transcoder isn't answering.")).toBeTruthy();
   expect(within(after).getByRole("button", { name: "Pause Seek previews" })).toBeTruthy();

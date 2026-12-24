@@ -2,7 +2,7 @@
 // the light one on art, outlined ones beside, quiet ones in rows, danger
 // after a question (filled for the one final confirmation in a dialog),
 // and round ones holding only an icon.
-import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import { useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
 import { Spinner } from "./Spinner";
@@ -37,15 +37,18 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
   icon?: IconName;
   /**
    * While it works: what it's doing ("Signing in…"), said in its place
-   * beside a spinner. It can't be pressed, nor have focus, unless it says
-   * `aria-disabled` itself (DialogSave).
+   * beside a spinner. It can't be pressed, and keeps focus.
    */
   busy?: string | false;
   ref?: Ref<HTMLButtonElement>;
   children: ReactNode;
 };
 
-/** A button; `type="button"` unless it says it submits. */
+/**
+ * A button; `type="button"` unless it says it submits. Off, whether busy or
+ * `disabled`, it's a real `disabled` only while it isn't what has focus: a
+ * browser drops focus from one that is, and a keyboard loses its place.
+ */
 export function Button({
   kind = "secondary",
   icon,
@@ -54,15 +57,37 @@ export function Button({
   children,
   disabled,
   type = "button",
+  onClick,
+  onFocus,
+  onBlur,
   ...rest
 }: ButtonProps) {
+  const [focused, setFocused] = useState(false);
+  const off = !!busy || !!disabled;
+  const focusable = !!busy || focused;
   return (
     <button
       {...rest}
       type={type}
       className={buttonClass(kind, className)}
-      disabled={disabled || (!!busy && rest["aria-disabled"] === undefined)}
+      disabled={off && !focusable}
+      aria-disabled={(off && focusable) || rest["aria-disabled"]}
       aria-busy={busy ? true : rest["aria-busy"]}
+      onFocus={(event) => {
+        setFocused(true);
+        onFocus?.(event);
+      }}
+      onBlur={(event) => {
+        // Leaving the window, it keeps its place for when the person is back.
+        if (document.activeElement !== event.currentTarget) setFocused(false);
+        onBlur?.(event);
+      }}
+      onClick={(event) => {
+        if (!off) return onClick?.(event);
+        // As a disabled one: nothing hears of it, and the form isn't sent, by Enter in a field either.
+        event.preventDefault();
+        event.stopPropagation();
+      }}
     >
       {busy ? <Spinner /> : icon && <Icon name={icon} className="size-5" />}
       {busy || children}
@@ -82,7 +107,7 @@ type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" 
 
 const sizes = { sm: "size-8", md: "size-10", lg: "size-11" };
 
-/** A round button holding only a drawn icon (32–44px), named and titled. */
+/** A round button holding only a drawn icon (32–44px; 44px to a finger), named and titled. */
 export function IconButton({
   icon,
   label,
@@ -99,7 +124,7 @@ export function IconButton({
       aria-label={label}
       title={label}
       className={cx(
-        "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 disabled:cursor-default disabled:opacity-60",
+        "tap-room inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 disabled:cursor-default disabled:opacity-60",
         onNight ? "text-on-night hover:bg-night-raised" : "text-ink-soft hover:bg-well hover:text-ink",
         sizes[size],
         className,
