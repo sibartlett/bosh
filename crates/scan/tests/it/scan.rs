@@ -1422,18 +1422,20 @@ async fn a_changed_nfo_is_read_again_and_a_gone_one_leaves_its_fields_to_provide
     assert_eq!(s.copies("Heat").await, [(None, vec!["Heat (1995)/Heat (1995).mkv".to_owned()])]);
 }
 
+/// What the scan that just ended said at its end.
+fn ended(changes: &mut tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>) -> scan::ScanChange {
+    let mut last = None;
+    while let Ok(change) = changes.try_recv() {
+        last = Some(change);
+    }
+    last.filter(|c| !c.running).unwrap()
+}
+
 #[tokio::test]
 async fn a_scan_says_once_it_has_written_what_nfos_say() {
     let s = setup().await;
     let mut written = s.scanner.nfos_written();
     let mut changes = s.scanner.changes();
-    let ended = |changes: &mut tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>| {
-        let mut last = None;
-        while let Ok(change) = changes.try_recv() {
-            last = Some(change);
-        }
-        last.filter(|c| !c.running).unwrap()
-    };
     s.file("Heat (1995)/Heat (1995).mkv", 300_000);
     s.scan().await;
     assert!(written.try_recv().is_err(), "no NFO, nothing to say");
@@ -2299,8 +2301,15 @@ async fn a_scan_says_when_it_starts_and_ends_however_it_ends() {
     s.file("Heat (1995)/Heat (1995).mkv", 1000);
     s.scan().await;
     let start = changes.try_recv().unwrap();
-    assert_eq!(start, scan::ScanChange { library: s.library, location: s.location, running: true, nfos_told: false });
-    assert_eq!(changes.try_recv().unwrap(), scan::ScanChange { running: false, ..start });
+    let told = scan::ScanChange {
+        library: s.library,
+        location: s.location,
+        running: true,
+        nfos_told: false,
+        titles: Vec::new(),
+    };
+    assert_eq!(start, told);
+    assert_eq!(changes.try_recv().unwrap(), scan::ScanChange { running: false, titles: vec![s.library], ..start });
     assert!(changes.try_recv().is_err(), "once each");
 
     // One that can't read its location ends all the same.
@@ -2310,6 +2319,126 @@ async fn a_scan_says_when_it_starts_and_ends_however_it_ends() {
     assert!(scanned.offline, "{scanned:?}");
     assert!(changes.try_recv().unwrap().running);
     assert!(!changes.try_recv().unwrap().running);
+}
+
+/// Another movie library, in `folder`, not yet scanned.
+async fn another_library(s: &Setup, folder: &Path) -> catalog::LibraryDetail {
+    let connection = sources_local::this_computer(&s.connections).await.unwrap();
+    let new = NewLibrary {
+        name: "Movies 4K".into(),
+        kind: "movies".into(),
+        language: "en".into(),
+        country: "US".into(),
+        locations: vec![NewLocation { connection, root: folder.to_str().unwrap().to_owned() }],
+    };
+    s.catalog.add_library(new).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_scans_end_names_the_libraries_whose_titles_it_may_have_changed() {
+    let s = setup().await;
+    let mut changes = s.scanner.changes();
+    let heat = "Heat (1995)/Heat (1995).mkv";
+    s.file(heat, 300_000);
+    s.scan().await;
+    assert_eq!(ended(&mut changes).titles, [s.library], "what it added");
+    s.scan().await;
+    assert!(ended(&mut changes).titles.is_empty(), "nothing changed");
+
+    // Beside a file, and in it.
+    s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
+    s.scan().await;
+    assert_eq!(ended(&mut changes).titles, [s.library], "its NFO");
+    s.file("Heat (1995)/Heat (1995).en.srt", 100);
+    s.scan().await;
+    assert_eq!(ended(&mut changes).titles, [s.library], "its subtitles");
+    s.file(heat, 400_000);
+    s.scan().await;
+    assert_eq!(ended(&mut changes).titles, [s.library], "a file written again");
+    s.scan().await;
+    assert!(ended(&mut changes).titles.is_empty(), "nothing since");
+
+    // Another library with the same film loses a copy with this one's.
+    let other_media = tempfile::tempdir().unwrap();
+    let other = another_library(&s, other_media.path()).await;
+    std::fs::write(other_media.path().join("Heat (1995).mkv"), vec![1; 300_000]).unwrap();
+    std::fs::write(other_media.path().join("Heat (1995).nfo"), HEAT_NFO).unwrap();
+    s.scanner.scan(other.locations[0].id, || false).await.unwrap();
+    let mut both = vec![s.library, other.library.id];
+    both.sort_unstable();
+    assert_eq!(ended(&mut changes).titles, both, "a copy more of a film in both");
+    std::fs::remove_file(s.media.path().join(heat)).unwrap();
+    assert!(s.scan().await.missing > 0);
+    assert_eq!(ended(&mut changes).titles, both, "both show the film");
+    s.scan().await;
+    assert!(ended(&mut changes).titles.is_empty(), "still gone, as before");
+}
+
+#[tokio::test]
+async fn a_scan_that_fails_after_adding_a_film_names_the_other_library_that_has_it() {
+    let s = setup().await;
+    let media = tempfile::tempdir().unwrap();
+    let other = another_library(&s, media.path()).await;
+    std::fs::write(media.path().join("Heat (1995).mkv"), vec![1; 300_000]).unwrap();
+    std::fs::write(media.path().join("Heat (1995).nfo"), HEAT_NFO).unwrap();
+    s.scanner.scan(other.locations[0].id, || false).await.unwrap();
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
+    // Its last write can't be made.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "CREATE TRIGGER broken BEFORE UPDATE OF scanned_at ON locations BEGIN SELECT RAISE(ABORT, 'broken'); END",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut changes = s.scanner.changes();
+    s.scanner.scan(s.location, || false).await.unwrap_err();
+    let mut both = vec![s.library, other.library.id];
+    both.sort_unstable();
+    assert_eq!(ended(&mut changes).titles, both);
+}
+
+#[tokio::test]
+async fn a_scan_that_finds_its_folder_gone_or_back_says_so_once() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    let mut changes = s.scanner.changes();
+    let away = s.media.path().with_extension("away");
+    std::fs::rename(s.media.path(), &away).unwrap();
+    assert!(s.scan().await.offline);
+    assert_eq!(ended(&mut changes).titles, [s.library], "nothing in it plays now");
+    assert!(s.scan().await.offline);
+    assert!(ended(&mut changes).titles.is_empty(), "offline still");
+    std::fs::rename(&away, s.media.path()).unwrap();
+    assert!(!s.scan().await.offline);
+    assert_eq!(ended(&mut changes).titles, [s.library], "it plays again");
+    s.scan().await;
+    assert!(ended(&mut changes).titles.is_empty());
+}
+
+#[tokio::test]
+async fn a_scan_whose_connection_stays_closed_says_so_once() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    // As after a start at which it couldn't be opened.
+    let closed = integrations::Connections::new(
+        s.context.clone(),
+        s.db.clone(),
+        integrations::Registry::new(),
+        integrations::SecretKey::derive(&[1; 32]),
+        s._dir.path().join("cache"),
+    );
+    let scanner = Scanner::with_follow_ups(s.context.clone(), s.catalog.clone(), closed, Vec::new(), None);
+    let mut changes = scanner.changes();
+    for told in [vec![s.library], vec![]] {
+        let err = scanner.scan(s.location, || false).await.unwrap_err();
+        assert!(matches!(err, scan::ScanError::NotOpen), "{err}");
+        assert_eq!(ended(&mut changes).titles, told);
+    }
 }
 
 #[tokio::test]

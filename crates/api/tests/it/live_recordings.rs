@@ -21,6 +21,8 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
+use crate::told::told_until;
+
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 const SAM: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
 const KIM: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(5), admin: false };
@@ -192,6 +194,11 @@ impl Server {
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
+    async fn events(&self, who: &str) -> Body {
+        let request = Request::builder().uri("/api/v1/events").header("x-as", who).body(Body::empty()).unwrap();
+        self.api.router().oneshot(request).await.unwrap().into_body()
+    }
+
     /// A recording of `who`'s that has ended, as `state`, started at `start`.
     async fn ended(&self, n: u128, who: Viewer, start: i64, state: &str) -> String {
         let id = Uuid::from_u128(n);
@@ -322,6 +329,27 @@ async fn a_rule_makes_the_schedule_each_profile_sees_its_own() {
     assert_eq!(s.json("sam", Method::DELETE, &uri, None).await.0, StatusCode::NO_CONTENT);
     let (_, schedule) = s.json("sam", Method::GET, "/api/v1/live/schedule", None).await;
     assert_eq!(schedule["items"], json!([]), "{schedule}");
+}
+
+#[tokio::test]
+async fn what_recordings_change_in_a_library_is_told_to_those_who_see_it() {
+    let s = server().await;
+    let blind = limits::Limits { libraries: Some(Vec::new()), ..Default::default() };
+    s.api.seer().limits().set(KIM.profile, blind).await.unwrap();
+    let (tell, changes) = tokio::sync::broadcast::channel(8);
+    let sending = tokio::spawn(s.api.send_recording_changes(changes));
+    let mut owners = s.events("owner").await;
+    let mut kims = s.events("kim").await;
+    tell.send(live::recordings::RecordingChange::Folder { library: s.shows }).unwrap();
+    tell.send(live::recordings::RecordingChange::Copies { libraries: vec![s.shows] }).unwrap();
+    tell.send(live::recordings::RecordingChange::Schedule { profiles: vec![KIM.profile] }).unwrap();
+    drop(tell);
+    sending.await.unwrap();
+    let told = told_until(&mut owners, "event: works_changed\n").await;
+    assert!(told.contains(&format!(r#""libraries":["{0}"],"library":"{0}""#, s.shows)), "{told}");
+    assert!(told.contains(&format!(r#""files":true,"library":"{}""#, s.shows)), "{told}");
+    let told = told_until(&mut kims, "event: schedule_changed\n").await;
+    assert!(!told.contains("library_changed") && !told.contains("works_changed"), "a library Kim doesn't see: {told}");
 }
 
 #[tokio::test]

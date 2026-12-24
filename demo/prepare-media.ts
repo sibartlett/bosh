@@ -21,6 +21,7 @@ import {
   videoHeight,
   videoWidth,
 } from "./media-format";
+import { upToDate } from "./media-made";
 import { liveLineup } from "./schedule";
 
 const output = join(import.meta.dir, "public", "media");
@@ -90,7 +91,8 @@ function download(url: string, path: string) {
 async function prepareArtwork(picture: (typeof artwork)[number]) {
   const size = picture.kind === "portrait" ? "320:320" : "600:900";
   const destination = join(output, artworkFile(picture));
-  if (await Bun.file(destination).exists()) return;
+  // One without artwork of its own is cut from its film's still.
+  if (await upToDate(destination, ...(picture.download ? [] : [join(output, stillFile(picture.id))]))) return;
   await withStaging(".artwork-", async (staging) => {
     const image = join(staging, artworkFile(picture));
     if (picture.original) {
@@ -155,10 +157,11 @@ async function prepareFilm(film: (typeof media)[number], video: string, still: s
   });
 }
 
+/** A film's segments for Live TV, made again when its video is newer. */
 async function prepareSegments(id: string, video: string, duration: number) {
   const folder = join(output, liveFolder, id);
   const manifest = join(folder, "segments.m3u8");
-  if (!(await Bun.file(manifest).exists())) {
+  if (!(await upToDate(manifest, video))) {
     await mkdir(join(output, liveFolder), { recursive: true });
     await withStaging(".segments-", async (staging) => {
       await run([
@@ -203,6 +206,7 @@ async function prepareSegments(id: string, video: string, duration: number) {
         join(staging, "%d.ts"),
         join(staging, "segments.m3u8"),
       ]);
+      await rm(folder, { recursive: true, force: true });
       await rename(staging, folder);
     });
   }
@@ -217,12 +221,13 @@ async function prepareSegments(id: string, video: string, duration: number) {
  * A film's seek previews: a thumbnail every `interval` ms, tiled into
  * numbered JPEG sheets as the server tiles them. Every frame is decoded,
  * not only keyframes as the server does, so each thumbnail is the moment
- * it names. Returns how many thumbnails and sheets.
+ * it names. Made again when the video is newer. Returns how many thumbnails
+ * and sheets.
  */
 async function preparePreviews(id: string, video: string, width: number, height: number, interval: number) {
   const folder = join(output, previewSet(id, interval, width));
   const made = join(folder, "made.json");
-  if (!(await Bun.file(made).exists())) {
+  if (!(await upToDate(made, video))) {
     await mkdir(join(folder, ".."), { recursive: true });
     await withStaging(".previews-", async (staging) => {
       const thumbnails = join(staging, "thumbnails");
@@ -280,11 +285,9 @@ async function prepareSizes(file: string) {
     await run(["ffprobe", "-v", "error", "-show_entries", "stream=width", "-of", "csv=p=0", source])
   ).split(/\s/);
   if (!(Number(width) > 0)) throw new Error(`No width found for ${file}`);
-  const changed = Bun.file(source).lastModified;
   for (const size of pictureWidths.filter((size) => size < Number(width))) {
     const destination = join(output, sizedFile(file, size));
-    const made = Bun.file(destination);
-    if ((await made.exists()) && made.lastModified >= changed) continue;
+    if (await upToDate(destination, source)) continue;
     await withStaging(".sizes-", async (staging) => {
       const image = join(staging, "sized.webp");
       await run([
@@ -357,9 +360,7 @@ await Bun.write(join(output, mediaIndex), JSON.stringify(assets));
 async function preparePlayback(video: string) {
   async function variant(file: string, sources: string[], args: string[]) {
     const dest = join(output, file);
-    const made = Bun.file(dest);
-    const changed = Math.max(...sources.map((source) => Bun.file(source).lastModified));
-    if (!(await made.exists()) || made.lastModified < changed) {
+    if (!(await upToDate(dest, ...sources))) {
       await withStaging(".encode-", async (staging) => {
         const staged = join(staging, file);
         const inputs = sources.flatMap((source) => ["-i", source]);

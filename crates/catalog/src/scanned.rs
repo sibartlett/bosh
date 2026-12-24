@@ -406,8 +406,8 @@ impl Catalog {
     }
 
     /// Whether a location's files can be read now. Its works' availability
-    /// follows.
-    pub async fn set_reachable(&self, location: Uuid, reachable: bool) -> Result<(), CatalogError> {
+    /// follows. Returns whether that changed.
+    pub async fn set_reachable(&self, location: Uuid, reachable: bool) -> Result<bool, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let changed = sqlx::query!(
@@ -434,7 +434,7 @@ impl Catalog {
             }
         }
         tx.commit().await?;
-        Ok(())
+        Ok(changed > 0)
     }
 
     /// Adds new files as one copy of the work `guess` names, found or made.
@@ -869,13 +869,13 @@ impl Catalog {
     /// Whether `location` holds its missing files (scanning.md#finding-changes):
     /// so many are missing that none is taken for gone, and their copies
     /// show as missing rather than hidden. Its works with missing files are
-    /// counted again when that changes.
-    pub async fn set_holding(&self, location: Uuid, holding: bool) -> Result<(), CatalogError> {
+    /// counted again when that changes. Returns whether it did.
+    pub async fn set_holding(&self, location: Uuid, holding: bool) -> Result<bool, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
-        hold(&mut tx, location, holding, now).await?;
+        let changed = hold(&mut tx, location, holding, now).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(changed)
     }
 
     async fn set_missing(&self, ids: &[Uuid], missing: bool) -> Result<(), CatalogError> {
@@ -1190,13 +1190,13 @@ pub(crate) async fn let_go(tx: &mut Transaction<'static, Sqlite>, ids: &[Uuid], 
 
 /// Sets whether `location` holds its missing files
 /// ([`Catalog::set_holding`]), counting its works with missing files again
-/// when that changes.
+/// when that changes, and says whether it did.
 pub(crate) async fn hold(
     tx: &mut Transaction<'static, Sqlite>,
     location: Uuid,
     holding: bool,
     now: i64,
-) -> Result<(), CatalogError> {
+) -> Result<bool, CatalogError> {
     let changed = sqlx::query!("UPDATE locations SET holding = ?2 WHERE id = ?1 AND holding != ?2", location, holding)
         .execute(&mut **tx)
         .await?
@@ -1214,7 +1214,7 @@ pub(crate) async fn hold(
             availability(tx, work, now).await?;
         }
     }
-    Ok(())
+    Ok(changed > 0)
 }
 
 async fn works_of_file(tx: &mut Transaction<'static, Sqlite>, file: Uuid) -> Result<Vec<Uuid>, CatalogError> {

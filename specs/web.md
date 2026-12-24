@@ -47,19 +47,19 @@ the libraries to browse. Search adds the first page of matching collections
 from each accessible library and filters the current profile’s playlists by
 name. A failed lookup can be retried without hiding the other results.
 The event stream, for libraries changed, their
-works changed after a scan (`works_changed`: matched, their pictures
-fetched or refreshed in another language, or their files forgotten or
-removed, asked for again wherever they
+works changed (`works_changed`: found or lost by a scan, matched, by hand
+too, their pictures fetched or refreshed in another language, or their
+files probed, forgotten or removed, asked for again wherever they
 show, once for an event however many libraries it names), the profile's own marks and place on a work (`work_changed`, from
 another tab, a play or a Jellyfin app: its watched badge and place are
 asked for again wherever they show, a place moving on at most every half
 minute, with an immediate refresh when the player’s stop report succeeds),
 and scans' starts and ends, told apart by each scan's number
-(what this page itself removes or forgets, it asks again for once that's
-answered; a page asks again every few seconds while a
-library it shows is scanned, a library its first page only, and the end
-refreshes it once, with every other page showing titles, a film's own
-too; the client opens the stream again itself from the
+(what this page itself removes, forgets or matches, it asks again for once
+that's answered; a page asks again every few seconds while a
+library it shows is scanned, a library its first page only, and stops at
+the end, which refreshes Settings' folders; what the scan changed
+refreshes every page showing titles once, a film's own too; the client opens the stream again itself from the
 last event seen, waiting longer each time it's refused, and a hidden page
 lets it go until it's shown, as HTTP/1.1 allows a server only a few
 connections per browser; so does a page left for another address
@@ -425,9 +425,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   device then showing the steps to install. Offline there's only This
   device, and where this device can never keep downloads (a TV's browser,
   a browser without the storage), or the profile may not download here,
-  only Other devices; neither has the tabs. The browser demo's navigation and
-  **See all downloads** open Other devices to show the sample household's downloads,
-  without the panel on why this browser can't keep downloads.
+  only Other devices; neither has the tabs. The browser demo opens
+  Downloads on Other devices from any link but This device's own, to show the sample
+  household's downloads, without the panel on why this browser can't keep downloads.
 - **Other devices**: each of the account's other devices that keep
   downloads (for a profile that doesn't manage, those it may download to
   and any holding its downloads), with what it holds of the profile's

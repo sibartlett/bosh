@@ -386,8 +386,9 @@ impl Catalog {
     }
 
     /// The libraries that hold a title `library` does, it among them,
-    /// each once: their pages may show its files' comings and goings.
-    pub async fn libraries_sharing(&self, library: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+    /// each once: their pages may show its files' comings and goings. Only
+    /// `library` when the others can't be read.
+    pub async fn libraries_sharing(&self, library: Uuid) -> Vec<Uuid> {
         // Films and shows: a season or episode is in a library its show is in.
         let mut libraries = sqlx::query_scalar!(
             r#"SELECT DISTINCT other.library_id AS "id!: Uuid" FROM library_works mine
@@ -396,11 +397,15 @@ impl Catalog {
             library
         )
         .fetch_all(self.db.read())
-        .await?;
+        .await
+        .unwrap_or_else(|err| {
+            tracing::warn!(%library, "the libraries sharing its titles can't be read: {err}");
+            Vec::new()
+        });
         if !libraries.contains(&library) {
             libraries.push(library);
         }
-        Ok(libraries)
+        libraries
     }
 
     /// One library, with its locations in order.

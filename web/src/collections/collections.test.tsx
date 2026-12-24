@@ -442,7 +442,7 @@ test("in the editor, a choice handed back by Use these can be taken back", async
 test.each([
   ["collection", "/collections/c1", lateNight],
   ["playlist", "/playlists/p1", { id: "p1", title: "Late Night", count: 1, covers: [], smart: false }],
-])("a %s being edited keeps what's typed when a scan's end reads it again and fails", async (_, path, info) => {
+])("a %s being edited keeps what's typed when works changed, and it's read again and fails", async (_, path, info) => {
   const stream = events();
   let broken = false;
   const sent = signedIn({
@@ -457,7 +457,7 @@ test.each([
   await settled(client);
   broken = true;
   sent.length = 0;
-  stream.send("scan_finished", { library: "l1", location: "f1", scan: 1 });
+  stream.send("works_changed", { libraries: ["l1"], library: "l1" });
   await settled(client);
   expect(sent.some((s) => s.route === `GET /api/v1${path}`)).toBe(true);
   expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Late Night Films");

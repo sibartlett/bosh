@@ -281,9 +281,10 @@ test("a tap shows no label", async () => {
   start();
   const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
   const shows = await within(sidebar).findByRole("link", { name: "Shows" });
+  vi.useFakeTimers();
   fireEvent.pointerDown(shows, { pointerType: "touch" });
   fireEvent.pointerOver(shows, { pointerType: "touch" });
-  await new Promise((done) => setTimeout(done, 400));
+  await act(() => vi.advanceTimersByTimeAsync(2000));
   expect(document.querySelector(".rail-tip")).toBeNull();
 });
 
@@ -294,8 +295,9 @@ test("open, only the icon button has a label", async () => {
   const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
   within(sidebar).getByRole("link", { name: "Home" }).focus();
   await user.tab();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   await user.hover(within(sidebar).getByRole("link", { name: "Shows" }));
-  await new Promise((done) => setTimeout(done, 400));
+  await act(() => vi.advanceTimersByTimeAsync(2000));
   expect(document.querySelector(".rail-tip")).toBeNull();
   await user.hover(within(sidebar).getByRole("button", { name: "Collapse sidebar" }));
   await vi.waitFor(() => expect(document.querySelector(".rail-tip")?.textContent).toBe("Collapse sidebar["));

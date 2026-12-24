@@ -14,6 +14,9 @@ type Rule = Schema["Rule"];
 type Recording = Schema["RecordingView"];
 type Program = Pick<Schema["ProgramView"], "title" | "start" | "stop" | "new">;
 
+/** Started longer after its time than this, a recording is missing its beginning, as on the server. */
+const lateAfter = 60_000;
+
 export function demoRecordings(
   startedAt: number,
   programs: (channel: string, from: number, to: number) => Program[],
@@ -60,7 +63,7 @@ export function demoRecordings(
     { work: "spring" },
     { work: "wing-it" },
   ];
-  const recorded: Recording[] = samples.map(({ work, as }, index) => {
+  let recorded: Recording[] = samples.map(({ work, as }, index) => {
     const start = startedAt - (index + 1) * day;
     const { title } = films.find((f) => f.id === work)!;
     return {
@@ -101,9 +104,7 @@ export function demoRecordings(
    * those before it. A skip counts as one of the three, and nothing new comes in its time: skipping one frees the
    * connection then.
    */
-  function refresh() {
-    const now = Date.now();
-    scheduled = scheduled.filter((item) => item.stop > now);
+  function refresh(now: number) {
     for (const [id, item] of skipped) if (item.stop <= now) skipped.delete(id);
     for (const r of rules.values()) {
       if (!recurring(r)) continue;
@@ -169,13 +170,52 @@ export function demoRecordings(
     });
     return result.sort(byStart);
   }
-  /** The schedule as it stands now: refilled, planned, and with the airings that have started under way. */
+  const endedBy = (at: number) => scheduled.filter((item) => item.stop <= at).length;
+  /** How many have left the schedule, having ended. */
+  let left = 0;
+  /**
+   * The schedule at one moment. What has ended joins the recordings: recorded, or missed where another had the
+   * connection. No video is made, so a recording plays the first of its program's shorts. Then it's refilled, and what
+   * can start does: late, where it waited for the connection or was asked for after it began.
+   */
+  function step(at: number) {
+    left += endedBy(at);
+    for (const item of plan()) {
+      if (item.stop > at) continue;
+      // One that waited and then had its end cut short to a time gone by never started, though nothing's in its way now.
+      if (item.state !== "recording") recorded.push({ reason: "not_started", ...item, state: "missed" });
+      else {
+        const { blocks } = lineup.find((c) => c.id === item.channel)!;
+        const work = blocks.find((block) => block.title === item.title)!.films[0]!;
+        recorded.push({ ...item, state: "recorded", work, copy: work + "-copy" });
+      }
+    }
+    scheduled = scheduled.filter((item) => item.stop > at);
+    recorded.sort((a, b) => byStart(b, a));
+    for (const rule of rules.values()) {
+      if (rule.keep !== "latest") continue;
+      const own = recorded.filter((item) => item.rule === rule.id && item.state === "recorded");
+      const over = new Set(own.slice(rule.keep_latest ?? own.length));
+      recorded = recorded.filter((item) => !over.has(item));
+    }
+    refresh(at);
+    for (const item of plan()) {
+      if (item.state !== "scheduled" || item.start > at) continue;
+      item.state = "recording";
+      item.incomplete = at - item.start > lateAfter;
+    }
+  }
+  // The schedule and what's done to it last for the page, so nothing before it recorded.
+  let settled = Date.now();
+  /** The schedule as it stands now, after each start and stop since anything last asked, in turn. */
   function settle() {
-    refresh();
-    const current = plan();
     const now = Date.now();
-    for (const item of current) if (item.state === "scheduled" && item.start <= now) item.state = "recording";
-    return current;
+    do {
+      const times = [...scheduled, ...skipped.values()].flatMap(({ start, stop }) => [start, stop]);
+      settled = Math.min(now, ...times.filter((time) => time > settled));
+      step(settled);
+    } while (settled < now);
+    return plan();
   }
   function detail(id: string, current: Recording[]) {
     const found = current.find((item) => item.id === id);
@@ -189,7 +229,9 @@ export function demoRecordings(
     return { ...found, priority_preview: { priority, records: !missed.has(id), displaced, anonymous: 0 } };
   }
   const missing = () => notFound("There’s nothing here.");
-  return async (request: Request, url: URL, profile: string): Promise<Response | undefined> => {
+  /** How many have ended, whether or not anything has asked since. */
+  const ended = () => left + endedBy(Date.now());
+  const handle = async (request: Request, url: URL, profile: string): Promise<Response | undefined> => {
     const match = /^\/api\/v1\/live\/(schedule|recordings|rules)(?:\/([^/]+)(\/restore)?)?$/.exec(url.pathname);
     if (!match) return;
     const [, kind, id, restore] = match;
@@ -304,6 +346,7 @@ export function demoRecordings(
       for (const item of scheduled) if (item.rule === id) item.rule = null;
       for (const [key, item] of skipped) if (item.rule === id) skipped.delete(key);
       for (const item of recorded) if (item.rule === id) item.rule = null;
+      settle();
       return empty();
     }
     if (kind !== "recordings") return;
@@ -312,6 +355,7 @@ export function demoRecordings(
       if (upcoming >= 0) {
         const item = scheduled.splice(upcoming, 1)[0]!;
         if (item.rule) skipped.set(id, item);
+        settle();
         return empty();
       }
       const completed = recorded.findIndex((r) => r.id === id);
@@ -332,7 +376,11 @@ export function demoRecordings(
         restored.add(id);
         scheduled.push(item);
       }
-      return json({ recording: detail((again ?? item).id, settle()) ?? null } satisfies Schema["RestoredRecording"]);
+      return json({
+        recording: detail((again ?? item).id, settle()) ?? null,
+      } satisfies Schema["RestoredRecording"]);
     }
   };
+  step(settled);
+  return Object.assign(handle, { ended });
 }

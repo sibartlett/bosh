@@ -41,6 +41,19 @@
     </script>
     <!-- The web client's own (web/public/theme.js), copied here by `bun run public`. -->
     <script src="/theme.js"></script>
+    <!-- The site and app are the homepage's nodes (site/src/pages/index.astro). -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "@id": "https://bosh.media/demo/#webpage",
+        "url": "https://bosh.media/demo/",
+        "name": "Bosh demo — Try the self-hosted media server",
+        "description": "Try Bosh in your browser with a sample library of open films and a live TV guide. Nothing to install.",
+        "isPartOf": { "@id": "https://bosh.media/#website" },
+        "about": { "@id": "https://bosh.media/#app" }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

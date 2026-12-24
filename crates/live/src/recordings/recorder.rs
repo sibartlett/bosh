@@ -492,8 +492,12 @@ impl Recordings {
             let root = backend
                 .root(&root_dir.to_string_lossy())
                 .map_err(|err| LiveError::Provider(format!("live.local: {err}")))?;
-            let location =
+            let (location, new) =
                 inner.catalog.location_at(r.library, connection, &root).await?.ok_or(LiveError::NotFound("library"))?;
+            if new {
+                // It stays, whatever comes of this import.
+                let _ = inner.changes.send(super::RecordingChange::Folder { library: r.library });
+            }
             let source = backend.at(&root).map_err(|err| LiveError::Provider(format!("live.local: {err}")))?;
             let source_path =
                 SourcePath::new(relative.clone()).map_err(|err| LiveError::Provider(format!("live.local: {err}")))?;
@@ -557,6 +561,7 @@ impl Recordings {
             };
             tx.commit().await?;
             drop(held);
+            inner.copies_changed(inner.holding(work).await.unwrap_or_else(|| vec![r.library]));
             Ok((location, imported))
         }
         .await;
@@ -606,6 +611,24 @@ impl Inner {
         for &(other, profile) in sharing {
             self.changed_copy(other, profile, RecordingState::Recorded).await;
             self.keep_of(other).await;
+        }
+    }
+
+    /// The libraries that hold `work`; none when they can't be read.
+    async fn holding(&self, work: Uuid) -> Option<Vec<Uuid>> {
+        match self.catalog.libraries_holding(&[work]).await {
+            Ok(holding) => Some(holding.libraries),
+            Err(err) => {
+                tracing::warn!(%work, "the libraries of a recording's title can't be read: {err}");
+                None
+            }
+        }
+    }
+
+    /// Tells that a copy of a title in `libraries` came or went.
+    fn copies_changed(&self, libraries: Vec<Uuid>) {
+        if !libraries.is_empty() {
+            let _ = self.changes.send(super::RecordingChange::Copies { libraries });
         }
     }
 
@@ -717,7 +740,7 @@ impl Inner {
         // Its copy goes with the last recording sharing it: counted in the
         // same write as this one's delete, so of two deleted at once, the
         // later sees the earlier's.
-        let mut file_goes = false;
+        let mut copy_of = None;
         if let Some(copy) = r.copy {
             let others = sqlx::query_scalar!(
                 r#"SELECT COUNT(*) AS "n!: i64" FROM live_recordings WHERE copy_id = ?1 AND state = 'recorded'"#,
@@ -726,15 +749,23 @@ impl Inner {
             .fetch_one(&mut *tx)
             .await?;
             if others == 0 {
-                file_goes = self.catalog.remove_recorded_copy(&mut tx, copy).await?;
+                copy_of = self.catalog.remove_recorded_copy(&mut tx, copy).await?;
             }
         }
+        // As they're read until this is written: the title may go with its
+        // copy. The copy's own work: a match chosen by hand may have moved it
+        // from the one it was recorded as.
+        let holding = match copy_of {
+            Some(work) => self.holding(work).await.unwrap_or_default(),
+            None => Vec::new(),
+        };
         tx.commit().await?;
         // Told at once: nothing waited on between the write and this.
         self.changed_of(id, r.profile, RecordingState::Deleted, r.copy.map(|_| work));
+        self.copies_changed(holding);
         // Only the file the import wrote, wherever the folder was then; or
         // a failed import's, kept for this.
-        let written = file_goes || (r.copy.is_none() && r.state == "failed");
+        let written = copy_of.is_some() || (r.copy.is_none() && r.state == "failed");
         if written
             && let Some(path) = r.path.as_deref().map(PathBuf::from)
             && path.is_absolute()

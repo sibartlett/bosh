@@ -32,7 +32,7 @@ import {
   Skeleton,
 } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, useSay } from "./common";
-import { pagedQuery } from "../queries";
+import { awaitedKey, pagedQuery } from "../queries";
 
 type Waiting = components["schemas"]["WaitingInfo"];
 type Candidate = components["schemas"]["CandidateInfo"];
@@ -431,6 +431,7 @@ function CloseCallRow(props: { item: CloseCall; settled?: Settled; onSettled: (s
   const name = titled(item);
   const done = () => void client.invalidateQueries({ queryKey: closeCallsQuery.queryKey });
   const ok = useMutation({
+    mutationKey: awaitedKey(),
     mutationFn: () =>
       call(api.POST("/api/v1/libraries/close-calls/{call}/right", { params: { path: { call: item.call } } })),
     onSuccess: () => {
@@ -441,6 +442,7 @@ function CloseCallRow(props: { item: CloseCall; settled?: Settled; onSettled: (s
   });
   // A match chosen by hand for the copy the close call matched alone: it settles the close call too.
   const choose = useMutation({
+    mutationKey: awaitedKey(),
     mutationFn: (candidate: Candidate) =>
       call(
         api.POST("/api/v1/libraries/close-calls/{call}/match", {
@@ -570,6 +572,7 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
     void client.invalidateQueries({ queryKey: needsMatchKey });
   };
   const choose = useMutation({
+    mutationKey: awaitedKey(),
     mutationFn: (candidate: Candidate) =>
       call(
         api.POST("/api/v1/works/{id}/match", {
@@ -593,6 +596,7 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
     },
   });
   const own = useMutation({
+    mutationKey: awaitedKey(),
     mutationFn: () => call(api.POST("/api/v1/libraries/needs-match/{work}/own", { params: { path: work } })),
     onSuccess: () =>
       finish(
