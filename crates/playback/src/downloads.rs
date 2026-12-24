@@ -55,11 +55,12 @@ use db::DbError;
 use jobs::{Class, Jobs};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc::UnboundedReceiver;
-use transcoder_api::{MediaInfo, StreamKind};
+use transcoder_api::{AudioCodec, MediaInfo, MediaStream};
 use uuid::Uuid;
 
 use crate::history::PlayRow;
 use crate::language;
+use crate::offered::Offer;
 use crate::profile::{DeviceProfile, VideoDecoder};
 use crate::sessions::Playback;
 use crate::subtitles::Wanted;
@@ -99,6 +100,8 @@ const ACTIVITY_AT_MOST: i64 = 2000;
 /// Keys a download's file stays open at, given at its last check-ins,
 /// besides the newest: more than a device checks in while it fetches.
 const KEYS_KEPT: i64 = 31;
+/// A download's sound: stereo AAC.
+const DOWNLOAD_CHANNELS: u32 = 2;
 /// A key's length: 32 random bytes in hex, as [`Playback`]'s keys.
 const KEY_LENGTH: usize = 64;
 
@@ -156,20 +159,36 @@ impl Size {
         Some(transcoder_api::default_video_kbps(i64::from(self.width()?), i64::from(self.lines()?)))
     }
 
+    /// A download's bitrate at this size, its sound's too, in kbit/s:
+    /// `original` is its video's where it's copied as it is.
+    fn download_kbps(self, original: Option<u32>) -> Option<u32> {
+        Some(self.kbps().or(original)? + audio_kbps())
+    }
+
     /// This size, or the largest smaller one that isn't bigger than a
     /// video `width`×`height` (its lines counted as a 16:9 picture's): a
     /// download is never bigger than its copy. The smallest when none
     /// fits. The copy's own stays.
     pub fn within(self, width: Option<i64>, height: Option<i64>) -> Self {
         let Some(most) = self.lines() else { return self };
-        let (Some(width), Some(height)) = (width, height) else { return self };
-        let lines = height.max(width * 9 / 16);
+        let Some(lines) = lines_of(width, height) else { return self };
         Self::LADDER
             .into_iter()
             .filter(|s| s.lines().is_some_and(|l| l <= most))
             .find(|s| s.lines().is_some_and(|l| i64::from(l) <= lines))
             .unwrap_or(Self::P360)
     }
+}
+
+/// A picture's lines, counted as a 16:9 picture's; `None` where its size
+/// isn't known.
+fn lines_of(width: Option<i64>, height: Option<i64>) -> Option<i64> {
+    Some(height?.max(width? * 9 / 16))
+}
+
+/// The bitrate of a download's sound, in kbit/s.
+fn audio_kbps() -> u32 {
+    AudioCodec::Aac.default_kbps(DOWNLOAD_CHANNELS)
 }
 
 /// What a download's Original copies as it is: video every browser plays,
@@ -214,10 +233,66 @@ pub fn original_kbps(media: &MediaInfo, bytes: u64) -> Option<u32> {
     u32::try_from(bps / 1000).ok().map(|kbps| kbps.max(1))
 }
 
-/// [`original_kbps`] for a copy of one file, its probe read as `media`.
-pub fn copy_original_kbps(copy: &CopyToPlay, media: &MediaInfo) -> Option<u32> {
-    let [part] = copy.parts.as_slice() else { return None };
-    original_kbps(media, u64::try_from(part.size).unwrap_or(0))
+/// What a copy that can be downloaded brings to it ([`offered`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Convertible {
+    /// Its picture's size, the probe's, else the scan's: as [`Size::within`]
+    /// takes it.
+    width: Option<i64>,
+    height: Option<i64>,
+    /// Its video's bitrate, where it's copied as it is ([`original_kbps`]).
+    pub(crate) original_kbps: Option<u32>,
+}
+
+impl Convertible {
+    /// `copy`'s, its probe read as `media`: `None` for one of several files
+    /// or without video.
+    pub(crate) fn of(copy: &CopyToPlay, media: &MediaInfo) -> Option<Self> {
+        let [part] = copy.parts.as_slice() else { return None };
+        let video = media.video()?;
+        Some(Self {
+            width: video.width.or(part.width),
+            height: video.height.or(part.height),
+            original_kbps: original_kbps(media, u64::try_from(part.size).unwrap_or(0)),
+        })
+    }
+
+    /// Its lines ([`lines_of`]); 0 where its size isn't known.
+    fn lines(self) -> i64 {
+        lines_of(self.width, self.height).unwrap_or(0)
+    }
+
+    /// Whether a download of it can be made at `size`, never made larger
+    /// than it is.
+    fn makes(self, size: Size) -> bool {
+        match size {
+            Size::Original => self.original_kbps.is_some(),
+            size => size.within(self.width, self.height) == size,
+        }
+    }
+}
+
+/// A size a work's download can be made at, and what it's made of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SizeOffered {
+    pub size: Size,
+    /// The copy it's made of, where the request names none.
+    pub copy: Uuid,
+    /// Its bitrate, picture and sound, in kbit/s: what its file's size is
+    /// reckoned from.
+    pub kbps: u32,
+}
+
+/// The track in the file that subtitles asked for in `language` come from:
+/// its own region's or script's (Brazilian Portuguese) before another's;
+/// of those, text, which goes beside the download, before pictures, which
+/// are burned in; the full track before a forced one, in each kind.
+fn subtitles_in<'a>(media: &'a MediaInfo, language: &str) -> Option<&'a MediaStream> {
+    let wanted = language::normalized(language)?;
+    let tag = language::tag(language);
+    crate::subtitles::tracks(media)
+        .filter(|s| !s.external && crate::subtitles::language(s).as_ref() == Some(&wanted))
+        .min_by_key(|s| (crate::subtitles::tag(s) != tag, !crate::subtitles::is_text(s), s.forced))
 }
 
 /// Where a download is.
@@ -869,20 +944,32 @@ impl Downloads {
 
     /// A work's copies at an address (a `.strm` file's): not offered.
     async fn at_an_address(&self, work: &WorkToPlay) -> Result<HashSet<Uuid>, DbError> {
-        let mut addressed = HashSet::new();
-        for copy in &work.copies {
-            let at = sqlx::query_scalar!(
-                r#"SELECT 1 AS "x!: i64" FROM copy_parts p JOIN files f ON f.id = p.file_id
-                   WHERE p.copy_id = ?1 AND f.strm_address IS NOT NULL LIMIT 1"#,
-                copy.id
-            )
-            .fetch_optional(self.db().read())
-            .await?;
-            if at.is_some() {
-                addressed.insert(copy.id);
-            }
+        if work.copies.is_empty() {
+            return Ok(HashSet::new());
         }
-        Ok(addressed)
+        let copies = catalog::ids_json(work.copies.iter().map(|c| &c.id));
+        let addressed = sqlx::query_scalar!(
+            r#"SELECT DISTINCT p.copy_id AS "id!: Uuid" FROM copy_parts p JOIN files f ON f.id = p.file_id
+               WHERE p.copy_id IN (SELECT unhex(value) FROM json_each(?1)) AND f.strm_address IS NOT NULL"#,
+            copies
+        )
+        .fetch_all(self.db().read())
+        .await?;
+        Ok(addressed.into_iter().collect())
+    }
+
+    /// Each size a download of `work` can be made at, the largest first,
+    /// with the copy it takes where the request names none, from what each
+    /// copy offers (`offers`, in the copies' order): none where none of
+    /// them can be downloaded.
+    pub async fn sizes(&self, work: &WorkToPlay, offers: &[Offer]) -> Result<Vec<SizeOffered>, DbError> {
+        let mut copies: Vec<_> =
+            work.copies.iter().zip(offers).filter_map(|(copy, offer)| Some((copy, offer.download?))).collect();
+        if !copies.is_empty() {
+            let addressed = self.at_an_address(work).await?;
+            copies.retain(|(copy, _)| !addressed.contains(&copy.id));
+        }
+        Ok(sizes_of(&copies))
     }
 
     /// How many of `profile`'s downloads hold something on the server.
@@ -1886,8 +1973,7 @@ fn plan(
     }
     let mut media = offered(copy).map_err(DownloadError::NotOffered)?;
     crate::original::mark(&mut media, work.original_language.as_deref());
-    let video = media.video();
-    let (width, height) = (video.and_then(|v| v.width), video.and_then(|v| v.height));
+    let made = Convertible::of(copy, &media).ok_or(DownloadError::NotOffered("no_video"))?;
     let audio = ask
         .audio
         .as_deref()
@@ -1916,22 +2002,13 @@ fn plan(
             }
         }
         Some(asked) => {
-            for wanted in asked.iter().filter_map(|l| language::normalized(l)) {
-                let tracks = media.streams.iter().filter(|s| {
-                    s.kind == StreamKind::Subtitle
-                        && s.language.as_deref().and_then(language::normalized).as_deref() == Some(&*wanted)
-                });
-                // The full track before a forced one, in each kind.
-                let mut tracks: Vec<_> = tracks.collect();
-                tracks.sort_by_key(|s| s.forced);
-                if let Some(text) = tracks.iter().find(|s| crate::subtitles::is_text(s)) {
-                    if !subtitles.contains(&text.index) && subtitles.len() < SUBTITLES_AT_MOST {
-                        subtitles.push(text.index);
+            for track in asked.iter().filter_map(|language| subtitles_in(&media, language)) {
+                if !crate::subtitles::is_text(track) {
+                    if burned < 0 {
+                        burned = track.index;
                     }
-                } else if let Some(picture) = tracks.first()
-                    && burned < 0
-                {
-                    burned = picture.index;
+                } else if !subtitles.contains(&track.index) && subtitles.len() < SUBTITLES_AT_MOST {
+                    subtitles.push(track.index);
                 }
             }
         }
@@ -1940,9 +2017,9 @@ fn plan(
     // The copy's own video only where it can be copied: else (a season's
     // HEVC or HDR episode, say) the ladder's largest within it.
     let size = match ask.size {
-        Size::Original if burned < 0 && copy_original_kbps(copy, &media).is_some() => Size::Original,
-        Size::Original => Size::P1080.within(width, height),
-        size => size.within(width, height),
+        Size::Original if burned < 0 && made.makes(Size::Original) => Size::Original,
+        Size::Original => Size::P1080.within(made.width, made.height),
+        size => size.within(made.width, made.height),
     };
     Ok(FilePlan { copy: copy.id, size, audio, burned, subtitles })
 }
@@ -1955,30 +2032,41 @@ fn plan(
 /// the ladder's top (what it's made at where it can't be copied), of those
 /// one whose video is copied as it is, then the smallest. Then the newest.
 fn chosen<'a>(work: &'a WorkToPlay, size: Size, addressed: &HashSet<Uuid>) -> Option<&'a CopyToPlay> {
-    let top = i64::from(Size::P1080.lines().unwrap_or(1080));
-    work.copies
+    let convertible: Vec<_> = work
+        .copies
         .iter()
         .filter(|c| !addressed.contains(&c.id))
-        .filter_map(|copy| {
-            let media = offered(copy).ok()?;
-            // As `Size::within` sizes it: the probe's, else the scan's.
-            let (video, part) = (media.video(), copy.parts.first());
-            let width = video.and_then(|v| v.width).or(part.and_then(|p| p.width));
-            let height = video.and_then(|v| v.height).or(part.and_then(|p| p.height));
-            let lines = match (width, height) {
-                (Some(width), Some(height)) => height.max(width * 9 / 16),
-                _ => 0,
-            };
-            let rank = match size.lines() {
-                None => (false, -lines.min(top), copy_original_kbps(copy, &media).is_none(), lines),
-                Some(asked) if lines >= i64::from(asked) => (false, lines, false, 0),
-                Some(_) => (true, -lines, false, 0),
-            };
-            Some((copy, (!copy.reachable(), rank)))
+        .filter_map(|copy| Some((copy, Convertible::of(copy, &offered(copy).ok()?)?)))
+        .collect();
+    best(&convertible, size).map(|(copy, _)| copy)
+}
+
+/// [`chosen`]'s rule, over the copies that can be downloaded, as read once
+/// for every size.
+fn best<'a>(copies: &[(&'a CopyToPlay, Convertible)], size: Size) -> Option<(&'a CopyToPlay, Convertible)> {
+    let top = i64::from(Size::P1080.lines().unwrap_or(1080));
+    // The first of the best: copies come newest first.
+    copies.iter().copied().min_by_key(|(copy, made)| {
+        let lines = made.lines();
+        let rank = match size.lines() {
+            None => (false, -lines.min(top), made.original_kbps.is_none(), lines),
+            Some(asked) if lines >= i64::from(asked) => (false, lines, false, 0),
+            Some(_) => (true, -lines, false, 0),
+        };
+        (!copy.reachable(), rank)
+    })
+}
+
+/// Each size a download of copies can be made at, the largest first, and
+/// the copy [`best`] takes for it: never a size larger than that copy.
+fn sizes_of(copies: &[(&CopyToPlay, Convertible)]) -> Vec<SizeOffered> {
+    Size::ALL
+        .into_iter()
+        .filter_map(|size| {
+            let (copy, made) = best(copies, size).filter(|(_, made)| made.makes(size))?;
+            Some(SizeOffered { size, copy: copy.id, kbps: size.download_kbps(made.original_kbps)? })
         })
-        // The first of the best: copies come newest first.
-        .min_by_key(|(_, rank)| *rank)
-        .map(|(copy, _)| copy)
+        .collect()
 }
 
 /// A download whose file went before its device collected it: `waiting`,
@@ -2161,7 +2249,7 @@ fn parse_hashes(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use transcoder_api::MediaStream;
+    use transcoder_api::StreamKind;
 
     use super::*;
 
@@ -2306,6 +2394,71 @@ mod tests {
         assert_eq!(chosen(&film, Size::P1080, &addressed).map(|c| c.id.as_u128()), Some(1), "none at an address");
         let hevc = work(vec![copy(1, "hevc", 1920, 1080, true)]);
         assert_eq!(id(&hevc, Size::Original), Some(1), "made at a size instead");
+    }
+
+    #[test]
+    fn each_size_a_download_is_offered_at_names_the_copy_it_takes() {
+        let offered = |copies: &[CopyToPlay]| {
+            let copies: Vec<_> =
+                copies.iter().filter_map(|c| Some((c, Convertible::of(c, &offered(c).ok()?)?))).collect();
+            sizes_of(&copies).into_iter().map(|s| (s.size.as_str(), s.copy.as_u128(), s.kbps)).collect::<Vec<_>>()
+        };
+        // The newest is 4K in HEVC; the sizes come of the others, as `plan` takes them.
+        let film =
+            [copy(1, "hevc", 3840, 2160, true), copy(2, "h264", 1920, 1080, true), copy(3, "h264", 1280, 720, true)];
+        let sizes =
+            [("original", 2, 5_192), ("1080p", 2, 8_192), ("720p", 3, 4_192), ("540p", 3, 2_192), ("360p", 3, 892)];
+        assert_eq!(offered(&film), sizes);
+        // Never larger than the copy, which can't be copied as it is here; the smallest whatever it is.
+        assert_eq!(offered(&[copy(1, "hevc", 960, 540, true)]), [("540p", 1, 2_192), ("360p", 1, 892)]);
+        assert_eq!(offered(&[copy(1, "hevc", 320, 240, true)]), [("360p", 1, 892)]);
+        // The larger copy can't be read now: what the other one makes.
+        let asleep = [copy(1, "h264", 1920, 1080, false), copy(2, "hevc", 1280, 720, true)];
+        assert_eq!(offered(&asleep).first(), Some(&("720p", 2, 4_192)));
+        assert_eq!(offered(&[]), []);
+    }
+
+    #[test]
+    fn subtitles_asked_for_are_text_before_pictures_and_never_a_file_beside_it() {
+        let track = |index, codec: &str, language: &str| MediaStream {
+            index,
+            kind: StreamKind::Subtitle,
+            codec: codec.into(),
+            language: Some(language.into()),
+            ..MediaStream::default()
+        };
+        let forced = MediaStream { forced: true, ..track(2, "subrip", "eng") };
+        let beside = MediaStream { external: true, ..track(9, "subrip", "ces") };
+        let media = MediaInfo {
+            streams: vec![
+                track(1, "hdmv_pgs_subtitle", "eng"),
+                forced,
+                track(3, "subrip", "eng"),
+                track(4, "hdmv_pgs_subtitle", "cze"),
+                beside,
+            ],
+            ..MediaInfo::default()
+        };
+        let asked = |language| subtitles_in(&media, language).map(|s| s.index);
+        assert_eq!(asked("en"), Some(3));
+        assert_eq!(asked("cs"), Some(4), "one language, however the file codes it");
+        assert_eq!(asked("fr"), None);
+        // A copy says the same of each language, once.
+        let said: Vec<_> =
+            crate::offered::download_subtitles(&media).into_iter().map(|s| (s.language, s.burned)).collect();
+        assert_eq!(said, [("eng".to_owned(), false), ("cze".to_owned(), true)]);
+        // One region isn't another, though they're one language where the file has no other.
+        let regions = MediaInfo {
+            streams: vec![track(1, "subrip", "pt-PT"), track(2, "hdmv_pgs_subtitle", "pt-BR")],
+            ..MediaInfo::default()
+        };
+        let asked = |language| subtitles_in(&regions, language).map(|s| s.index);
+        assert_eq!([asked("pt-BR"), asked("por"), asked("pt-AO")], [Some(2), Some(1), Some(1)]);
+        let said = crate::offered::download_subtitles(&regions);
+        assert_eq!(
+            said.iter().map(|s| (s.language.as_str(), s.burned)).collect::<Vec<_>>(),
+            [("pt-PT", false), ("pt-BR", true)]
+        );
     }
 
     #[test]

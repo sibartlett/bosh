@@ -510,6 +510,36 @@
   border-block: 5px solid transparent;
   border-left: 8px solid currentColor;
 }
+/* Over a picture (an episode's still, a download's): a round button, shown as what it's in says, which sets
+   --mark-size and --mark-triangle where it's smaller. */
+.play-mark.is-round {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: var(--mark-size, 42px);
+  height: var(--mark-size, 42px);
+  /* Not the plain mark's triangle, drawn with borders: the ::after's. */
+  border: 0;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-night) 72%, transparent);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.play-mark.is-round::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  /* Centered, then 1px right, as a play triangle's weight sits left of its box's middle. */
+  left: calc(50% + 1px);
+  translate: -50% -50%;
+  border-block: calc(var(--mark-triangle, 12px) * 2 / 3) solid transparent;
+  border-left: var(--mark-triangle, 12px) solid var(--color-on-night);
+}
+@media (prefers-reduced-motion: reduce) {
+  .play-mark.is-round {
+    transition: none;
+  }
+}
 .play-place {
   display: flex;
   align-items: center;

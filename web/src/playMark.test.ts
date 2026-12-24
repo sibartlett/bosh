@@ -1,6 +1,6 @@
-// Play's mark: a triangle drawn with borders (browse.css), or, where a
-// stylesheet makes it a round button over a picture, a circle with its
-// triangle drawn inside. That circle drops the triangle's borders: kept,
+// Play's mark: a triangle drawn with borders (browse.css), or, over a
+// picture, a circle with its triangle drawn inside: one look for them all,
+// sized by the page it's on. The circle drops the triangle's borders: kept,
 // they make it lopsided and push the triangle off its middle.
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -35,7 +35,7 @@ function none(value: string): boolean {
     .some((part) => /^(0([a-z]+)?|none)$/.test(part));
 }
 
-test("each round play mark drops the plain mark's borders", () => {
+test("the one round play mark drops the plain mark's borders", () => {
   const round = new Set<string>();
   // Each mark's borders, in the order they're declared: the plain mark's
   // (`border-block`, `border-left`) dropped by `border` at once or side by side.
@@ -43,7 +43,7 @@ test("each round play mark drops the plain mark's borders", () => {
   for (const sheet of sheets) {
     for (const d of declarations(readFileSync(here + sheet, "utf8"))) {
       for (const selector of selectors(d.within.at(-1) ?? "")) {
-        if (!/\.play-mark$/.test(selector) || selector === ".play-mark") continue;
+        if (!/\.play-mark(\.is-round)?$/.test(selector) || selector === ".play-mark") continue;
         if (d.property === "border-radius") round.add(`${sheet}: ${selector}`);
         const mark = `${sheet}: ${selector}`;
         const side = /^border(-(block|inline|top|bottom|left|right))?(-width)?$/.exec(d.property);
@@ -56,11 +56,20 @@ test("each round play mark drops the plain mark's borders", () => {
       }
     }
   }
-  expect(round.size).toBeGreaterThan(1);
+  expect([...round]).toEqual(["browse.css: .play-mark.is-round"]);
   for (const mark of round) {
     const kept = sides.get(mark);
     // The plain mark's borders: top and bottom, and left.
     expect(kept?.get("block") && kept.get("left"), mark).toBe(true);
     expect([...(kept?.values() ?? [])].every(Boolean), mark).toBe(true);
   }
+});
+
+test("a hovered download's picture box isn't the color its row turns", () => {
+  const colors = new Map<string, string>();
+  for (const d of declarations(readFileSync(`${here}downloads/downloads.css`, "utf8")))
+    if (d.property === "background") colors.set(d.within.at(-1)!, d.value);
+  const row = colors.get(":is(a, button).dl-main:hover");
+  expect(row).toBeDefined();
+  expect(colors.get(":is(a, button).dl-main:hover .dl-art") ?? colors.get(".dl-art")).not.toBe(row);
 });

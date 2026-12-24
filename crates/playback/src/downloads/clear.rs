@@ -53,8 +53,6 @@ pub const ENDED_KEPT_MS: i64 = 30 * super::DAY_MS;
 /// A collection is under way while its device asked for a chunk this
 /// recently: as long as a key lasts.
 const FETCHING_MS: i64 = KEY_LASTS_MS;
-/// The audio a converted file carries, in kbit/s: stereo AAC's.
-const AUDIO_KBPS: u64 = 192;
 
 /// What a clear-up did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -439,7 +437,7 @@ fn room_of(space: Option<(u64, u64)>, adding: u64, freeing: u64) -> Room {
 pub(super) fn estimate(video_kbps: u32, duration_ms: Option<i64>) -> u64 {
     let ms = u64::try_from(duration_ms.unwrap_or(0)).unwrap_or(0);
     // kbit/s × ms = bits; ÷ 8 for bytes.
-    (u64::from(video_kbps) + AUDIO_KBPS).saturating_mul(ms) / 8
+    (u64::from(video_kbps) + u64::from(super::audio_kbps())).saturating_mul(ms) / 8
 }
 
 struct ClearUp(Downloads);

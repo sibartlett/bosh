@@ -145,6 +145,12 @@ describe("whether Bosh was had", () => {
   });
 });
 
+/** A proxy with no such page as is opened, whose answer for Bosh's own address has `headers`. */
+const beside = (headers: Record<string, string>) => async (request: Request) =>
+  new URL(request.url).pathname === "/api/v1/server"
+    ? new Response("{}", { status: headers["X-Request-Id"] ? 200 : 404, headers })
+    : html("nope", { status: 404 });
+
 describe("opening a page", () => {
   it("is the server's own page while it answers", async () => {
     const { place } = placeWith(server);
@@ -197,10 +203,34 @@ describe("opening a page", () => {
     expect(answer.type).toBe("opaqueredirect");
     const missing = await answerPage(opening("/grafana/x"), {
       ...place,
-      fetch: async () => html("nope", { status: 404 }),
+      fetch: beside({ "X-Request-Id": "r1" }),
     });
     expect(missing.status).toBe(404);
     expect(place.offlineAt).toBeUndefined();
+  });
+
+  it("is the kept page where a proxy says there's no such page and Bosh doesn't answer", async () => {
+    const { place } = placeWith(server);
+    await kept(place);
+    // The proxy's own page for Bosh's address too.
+    const gone = await answerPage(opening("/works/abc"), { ...place, fetch: beside({}) });
+    expect(await gone.text()).toContain(offlineMark);
+    // Nor where the proxy gives its page for Bosh's own address an id.
+    const down = (own: Response) => ({
+      ...place,
+      fetch: async (request: Request) =>
+        new URL(request.url).pathname === "/api/v1/server" ? own : html("nope", { status: 404 }),
+    });
+    const gateway = html("Bad gateway", { status: 502, headers: { "X-Request-Id": "r1" } });
+    expect(await (await answerPage(opening("/works/abc"), down(gateway))).text()).toContain(offlineMark);
+    // Another app's page is passed on with Bosh, however it answers, or a sign-in in front of it, there.
+    for (const own of [
+      new Response(JSON.stringify({ version: "1.0.0" })),
+      new Response(JSON.stringify({ code: "busy", message: "Later." }), { status: 503 }),
+      html("Sign in", { status: 401 }),
+      Object.defineProperty(new Response(null), "status", { value: 0 }),
+    ])
+      expect(await (await answerPage(opening("/grafana/x"), down(own))).text()).toBe("nope");
   });
 
   it("is the browser's own early request, where it made one", async () => {

@@ -20,7 +20,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { api, call, Failure, isAdmin, type Me } from "./api";
+import { api, call, Failure, isAdmin, workQuery, type Me, type WorkDetail } from "./api";
 import { refreshWatchState } from "./watchState";
 import { audioLabel, clock, timeLeft } from "./format";
 import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
@@ -77,9 +77,11 @@ import { PREVIEWS_EVENT, STOPPED_EVENT, type PreviewsNote, type StoppedNote } fr
 import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
-import { keptNow } from "./downloads/collector";
+import { keptBy } from "./downloads/collector";
 import { givenName, thisDeviceQuery } from "./downloads/data";
-import { downloadedPath, keptFor } from "./downloads/playHere";
+import { downloadedPath, keptFor, useAway } from "./downloads/playHere";
+import type { DownloadedChoice } from "./play";
+import { answerWithin, within } from "./offline/keep";
 import { reachable } from "./offline/reach";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
 import { episodeCode } from "./shows/episodes";
@@ -887,6 +889,12 @@ export function PlayerPage(props: {
   const autoplay = useAutoplay();
   const showing = queue.data?.now?.kind === "episode" ? (queue.data.now.show ?? null) : null;
   const coming = nextUp ? { entry: nextUp.entry, fromSource: nextUp.from_source } : upcoming(queue.data);
+  const away = useAway();
+  /** Whether a download of a title is kept here: no, where the browser's storage doesn't say in time. */
+  const isKept = async (title: string) => {
+    const kept = me && (await within(keptBy(me), answerWithin));
+    return !!kept && !!keptFor(kept, title);
+  };
   // The entry autoplay is asking Bosh about before it plays: any other play, or leaving, drops the ask.
   const asking = useRef<Entry | null>(null);
   useEffect(() => () => void (asking.current = null), []);
@@ -901,19 +909,26 @@ export function PlayerPage(props: {
   const playEntry = (entry: Entry, autoplayed = false) => {
     if (autoplayed && asking.current?.id === entry.id) return;
     asking.current = null;
-    // Autoplay plays a download of the next kept here when Bosh can't be reached (downloads/playHere.ts).
-    if (autoplayed && decision && !mini && keptFor(keptNow(), entry.work)) {
-      asking.current = entry;
-      void reachable().then((answers) => {
-        if (asking.current !== entry) return;
-        asking.current = null;
-        if (answers) return streamEntry(entry, true);
-        void navigate(downloadedPath(entry.work), { replace: true });
-        closePlayer();
+    if (!autoplayed || !decision || mini) return streamEntry(entry, autoplayed);
+    // Autoplay plays a download of the next kept here away from home, or when Bosh can't be reached (downloads/playHere.ts).
+    asking.current = entry;
+    const downloadPlays = async () => {
+      if (!(await isKept(entry.work))) return false;
+      // Asked only where it could stream, and afresh: what the pages last found is from before the player opened.
+      return away || navigator.onLine === false || !(await reachable());
+    };
+    void downloadPlays().then((plays) => {
+      if (asking.current !== entry) return;
+      asking.current = null;
+      if (!plays) return streamEntry(entry, true);
+      // From where the server last said it got to, if that's later than here.
+      const fromMs = client.getQueryData<WorkDetail>(workQuery(entry.work).queryKey)?.resume?.position_ms;
+      void navigate(downloadedPath(entry.work), {
+        replace: true,
+        state: { fromMs } satisfies DownloadedChoice,
       });
-      return;
-    }
-    streamEntry(entry, autoplayed);
+      closePlayer();
+    });
   };
   const streamEntry = (entry: Entry, autoplayed: boolean) => {
     if (!decision) return;
@@ -935,6 +950,14 @@ export function PlayerPage(props: {
   const thisDevice = useQuery({ ...thisDeviceQuery(), refetchInterval: false, staleTime: 60_000 });
   const ownDevice = givenName(thisDevice.data) ?? wordedName(browserCodes());
   const goNext = () => (coming ? playEntry(coming.entry) : say(t("queue:upNextCard.nothingNext")));
+  // Where a kept one got to is asked as it's named, near the end, so that it needn't wait for Bosh at its turn.
+  const nextWork = nextUp?.entry.work;
+  useEffect(() => {
+    if (!nextWork) return;
+    void isKept(nextWork).then((kept) => {
+      if (kept) void client.prefetchQuery({ ...workQuery(nextWork), staleTime: 0 });
+    });
+  }, [nextWork]);
   // Counted once the video says where it is: from the 0 before, the count would be over at once.
   const upNext = useUpNext(nextUp, media.time, live && media.known, autoplay.on, (entry) => playEntry(entry, true));
   // Played to its end while counting: what's next plays now.

@@ -70,10 +70,17 @@ const READ_AT_MOST = 3;
  * read is sent again, and never a change. A change made for a profile the
  * page has left isn't sent. A change of the person's dropped so is said:
  * by the page, once it has the next profile, else where it was made. Not
- * one the page made `byItself`.
+ * one the page made `byItself`. Fails, as with no answer at all, where a
+ * proxy in front of the server answered in its place.
  */
 export async function fetchApi(request: Request, byItself = false): Promise<Response> {
   if (localTransport) return localTransport(request);
+  const response = await fetchAs(request, byItself);
+  if (await notBoshs(response)) throw unreachable();
+  return response;
+}
+
+async function fetchAs(request: Request, byItself: boolean): Promise<Response> {
   const profile = nameOn(request);
   if (!profile) return globalThis.fetch(request);
   const asked = !byItself && asksAChange(request);
@@ -214,13 +221,28 @@ export async function confirming(
 
 /** Whether the server refused with `status` for the reason `code` says; the answer can still be read. */
 async function refusedWith(response: Response, status: number, code: string): Promise<boolean> {
-  if (response.status !== status) return false;
+  return response.status === status && (await codeOf(response)) === code;
+}
+
+/** The code a refusal gives, which each of the server's has; the answer can still be read. */
+async function codeOf(response: Response): Promise<string | undefined> {
   try {
-    const body = (await response.clone().json()) as Partial<ErrorBody>;
-    return body.code === code;
+    const body = (await response.clone().json()) as Partial<ErrorBody> | null;
+    return typeof body?.code === "string" ? body.code : undefined;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+/**
+ * Whether a refusal came from a proxy in front of the server that couldn't
+ * have its answer, rather than from Bosh, whose errors each have a code
+ * (specs/api.md#errors): a `5xx`, or the proxy's own page for what isn't
+ * there. Not a sign-in proxy's `401` or `403`: it answers whether Bosh does
+ * or not.
+ */
+async function notBoshs(response: Response): Promise<boolean> {
+  return (response.status === 404 || response.status >= 500) && (await codeOf(response)) === undefined;
 }
 
 /** A work's page: its details, copies and credits. */
@@ -289,9 +311,6 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
     throw new Failure(409, t("server.answered", { status: 409 }), {}, undefined, undefined, SWITCHED);
   if (response.ok) return data as T;
   const body = (error ?? {}) as Partial<ErrorBody>;
-  // A proxy in front of the server that couldn't reach it, rather than the
-  // server's own answer, which always says what went wrong.
-  if ([502, 503, 504].includes(response.status) && typeof body.code !== "string") throw unreachable();
   const details = (
     body.details && typeof body.details === "object" && !Array.isArray(body.details) ? body.details : undefined
   ) as ({ fields?: Record<string, string>; reason?: unknown } & Record<string, unknown>) | undefined;

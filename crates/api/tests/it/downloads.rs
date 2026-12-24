@@ -1964,7 +1964,21 @@ async fn an_original_copies_the_video_and_is_kept_and_shared_like_any_size() {
     s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
     // The film, H.264 at 1080p in SDR, offers its own video.
     let work = json(s.send("sam", Method::GET, &format!("/api/v1/works/{}", s.work), None, None).await).await;
-    assert!(work["copies"][0]["original_kbps"].as_u64().is_some_and(|k| k > 0));
+    let kbps = work["copies"][0]["original_kbps"].as_u64().unwrap();
+    assert!(kbps > 0);
+    // Each size with the copy it takes, and its bitrate with its sound's.
+    let sizes = |work: &Value| -> Vec<(String, u64)> {
+        let sizes = work["downloads"].as_array().unwrap().iter();
+        sizes
+            .map(|d| {
+                assert_eq!(d["copy"], json!(s.copy));
+                (d["size"].as_str().unwrap().to_owned(), d["kbps"].as_u64().unwrap())
+            })
+            .collect()
+    };
+    let ladder = [("1080p", 8_192), ("720p", 4_192), ("540p", 2_192), ("360p", 892)].map(|(s, k)| (s.to_owned(), k));
+    assert_eq!(sizes(&work)[0], ("original".to_owned(), kbps + 192));
+    assert_eq!(sizes(&work)[1..], ladder);
 
     let first = s.ask_size_for(SAMS_PHONE, "original").await;
     assert_eq!(first["size"], "original");
@@ -1999,6 +2013,7 @@ async fn an_original_copies_the_video_and_is_kept_and_shared_like_any_size() {
     tx.commit().await.unwrap();
     let work = json(s.send("sam", Method::GET, &format!("/api/v1/works/{}", s.work), None, None).await).await;
     assert!(work["copies"][0].get("original_kbps").is_none());
+    assert_eq!(sizes(&work), ladder);
     let fallen = s.ask_size_for(SAMS_PHONE, "original").await;
     assert_eq!(fallen["size"], "1080p");
 }

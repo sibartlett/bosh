@@ -101,6 +101,22 @@ const portraits = new Map(
       } satisfies Schema["PhotoInfo"],
     ]),
 );
+/** What the server's ladder makes at each height, picture and sound, in kbit/s. */
+const ladder = [
+  ["1080p", 1080, 8192],
+  ["720p", 720, 4192],
+  ["540p", 540, 2192],
+  ["360p", 360, 892],
+] as const;
+
+/** The sizes a copy's download can be made at, none larger than its picture. */
+const downloadSizes = (copy: Schema["CopyInfo"]): Schema["DownloadSizeInfo"][] => {
+  const lines = Math.max(copy.height ?? 0, Math.round(((copy.width ?? 0) * 9) / 16));
+  return ladder
+    .filter(([size, height]) => height <= lines || size === "360p")
+    .map(([size, , kbps]) => ({ size, copy: copy.id, kbps }));
+};
+
 const withPortraits = (credits: Schema["CreditInfo"][]) =>
   credits.map((credit) => ({
     ...credit,
@@ -224,6 +240,8 @@ export function catalog(
         },
       ],
       subtitle_tracks: [],
+      download_subtitles: [],
+      download_burns: false,
     };
     if (id === sampleEpisode) addSampleTracks(copy, sampleChoicesOf(state));
     // As the server sums the copy up.
@@ -312,6 +330,7 @@ export function catalog(
         poster: posters.get(source.id) ?? frameOf(first),
         backdrop: backdrops.get(first) ?? frameOf(first),
         copies: [],
+        downloads: [],
         formats: { pictures: [], audio: [], audio_description: false },
         watched: watchedEpisodes(id) === inShow(id).length,
       };
@@ -333,6 +352,7 @@ export function catalog(
         backdrop: film.picture,
         duration_ms: film.duration,
         copies: common.available ? [film.copy] : [],
+        downloads: common.available ? downloadSizes(film.copy) : [],
         formats: film.formats,
         show: film.episode,
       }

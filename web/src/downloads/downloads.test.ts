@@ -17,7 +17,7 @@ vi.mock("./background", () => ({
 const { collectChunks, Gone, Mismatch, sha256, span } = await import("./chunks");
 const { checkIn, forgetCollecting, leaveHere, removeHere, startCollecting, TELL_AGAIN_MS } =
   await import("./collector");
-const { estimate, forHere, likeMade, originalOffered, seen, sizesFor, sizeWords, suggest } = await import("./data");
+const { burnsIn, estimate, forHere, likeMade, seen, sizesFor, sizeWords, spokenAs, suggest } = await import("./data");
 const { locked } = await import("./kept");
 const { playableHere } = await import("../downloads/OfflinePlayer");
 const { deviceId } = await import("../profile");
@@ -77,13 +77,11 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("sizes", () => {
   it("are estimated from the ladder's bitrates and the length", () => {
-    // 720p: 4000 + 160 kbit/s for an hour.
-    expect(estimate("720p", 3_600_000)).toBe(1_872_000_000);
+    // 720p: 4,000 kbit/s and its sound's 192, for an hour.
+    expect(estimate("720p", 3_600_000)).toBe(1_886_400_000);
   });
 
-  it("estimate the original from its copy's video bitrate", () => {
-    // 9,500 + 160 kbit/s for an hour.
-    expect(estimate("original", 3_600_000, 9_500)).toBe(4_347_000_000);
+  it("are said by their lines, the original by its copy's picture", () => {
     expect(sizeWords("original", "1080p")).toBe("Original · 1080p");
     expect(sizeWords("original")).toBe("Original");
     expect(sizeWords("720p", "1080p")).toBe("720p");
@@ -92,30 +90,22 @@ describe("sizes", () => {
     expect(likeMade(0, 0, 3_000)).toBeNull();
   });
 
-  it("offer the original only where the server says so and no picture subtitle is burned in", () => {
-    const track = (language: string, picture: boolean, external = false) => ({ language, picture, external });
-    const copy = { original_kbps: 9_500, subtitle_tracks: [track("en", false), track("fr", true), track("de", true)] };
-    expect(originalOffered(copy, "")).toBe(true);
-    expect(originalOffered(copy, "en")).toBe(true);
-    expect(originalOffered(copy, "fr")).toBe(false);
-    // As the server matches them: a file's "fre" is the "fr" asked for.
-    expect(originalOffered({ ...copy, subtitle_tracks: [track("fre", true)] }, "fr")).toBe(false);
-    expect(originalOffered({ ...copy, subtitle_tracks: [track("cze", true)] }, "cs")).toBe(false);
-    expect(originalOffered({ ...copy, subtitle_tracks: [track("pob", true)] }, "pt-BR")).toBe(false);
-    // Mandarin isn't Chinese to the server, which burns nothing in for it; Serbo-Croatian is Croatian.
-    expect(originalOffered({ ...copy, subtitle_tracks: [track("cmn", true)] }, "zh")).toBe(true);
-    expect(originalOffered({ ...copy, subtitle_tracks: [track("zh-yue", true)] }, "zh")).toBe(true);
-    expect(originalOffered({ ...copy, subtitle_tracks: [track("nb", true)] }, "no")).toBe(true);
-    expect(originalOffered({ ...copy, subtitle_tracks: [track("nob", true)] }, "nb")).toBe(false);
-    expect(originalOffered({ ...copy, subtitle_tracks: [track("sh", true)] }, "hr")).toBe(false);
-    expect(originalOffered({ ...copy, subtitle_tracks: [...copy.subtitle_tracks, track("fr", false)] }, "fr")).toBe(
-      true,
-    );
-    expect(originalOffered({ ...copy, subtitle_tracks: [track("fr", true), track("fr", false, true)] }, "fr")).toBe(
-      false,
-    );
-    expect(originalOffered({ ...copy, original_kbps: null }, "")).toBe(false);
-    expect(originalOffered(null, "")).toBe(false);
+  it("have subtitles burned in as the server says", () => {
+    const copy = {
+      download_burns: true,
+      download_subtitles: [
+        { language: "en", burned: false },
+        { language: "fre", burned: true },
+      ],
+    };
+    // The usual ones, none, text, and pictures.
+    expect([null, "", "en", "fre"].map((language) => burnsIn(copy, language))).toEqual([true, false, false, true]);
+    // One picked of another copy is this one's of its language, however each file codes it.
+    expect(spokenAs("fr", copy.download_subtitles)).toBe("fre");
+    expect(spokenAs("de", copy.download_subtitles)).toBeNull();
+    // A dub of one region isn't another's, where the copy has both.
+    const dubs = [{ language: "pt" }, { language: "pt-BR" }];
+    expect(["pt-BR", "pt", "por"].map((language) => spokenAs(language, dubs))).toEqual(["pt-BR", "pt", "pt"]);
   });
 
   it("are never bigger than the copy", () => {
@@ -348,7 +338,10 @@ describe("checking in", () => {
     const device = `/api/v1/devices/${deviceId()}`;
     const cancel = "DELETE /api/v1/conversions/d1";
     /** The server, with d1 on this device, answering the first cancel as `first` says. */
-    const house = (first: () => { status: number; body?: unknown }, more: Parameters<typeof serve>[0] = {}) => {
+    const house = (
+      first: () => { status: number; body?: unknown; raw?: string },
+      more: Parameters<typeof serve>[0] = {},
+    ) => {
       let there = true;
       let cancels = 0;
       return serveMe({
@@ -375,6 +368,8 @@ describe("checking in", () => {
         throw new TypeError("Failed to fetch");
       },
       "a server error": () => ({ status: 500, body: { code: "internal", message: "Something went wrong." } }),
+      // Bosh's own 404 says it's gone there: this one says nothing of it.
+      "a proxy's own 404": () => ({ status: 404, raw: "<h1>Not here</h1>" }),
     };
     afterEach(() => {
       vi.useRealTimers();

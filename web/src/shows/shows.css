@@ -223,26 +223,6 @@ html:not(.tv) .tv-start-status {
   height: 4px;
   background: color-mix(in srgb, var(--color-night) 60%, transparent);
 }
-.episode-still .play-mark {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 42px;
-  height: 42px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--color-night) 72%, transparent);
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-.episode-still .play-mark::after {
-  content: "";
-  position: absolute;
-  left: 16px;
-  top: 13px;
-  border-block: 8px solid transparent;
-  border-left: 12px solid var(--color-on-night);
-}
 button.episode-still:hover .play-mark,
 button.episode-still:focus-visible .play-mark {
   opacity: 1;
@@ -483,7 +463,6 @@ button.episode-still[aria-disabled="true"] img {
 }
 @media (prefers-reduced-motion: reduce) {
   .episode-still img,
-  .episode-still .play-mark,
   .ep-open .icon {
     transition: none;
   }
