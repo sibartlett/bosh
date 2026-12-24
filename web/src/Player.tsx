@@ -206,13 +206,15 @@ export function withoutRefused(profile: DeviceProfile, refused: { audio: string[
 /**
  * A browser's error as a failure: a decode error is a decoder refusing what
  * it was sent; so is a source it can't play whose message names a decoder
- * or codec (Chromium's DEMUXER_ERROR_NO_SUPPORTED_STREAMS), but not
- * another (a 404, a corrupt file, or Safari's, which says nothing either
+ * or codec (Chromium's DEMUXER_ERROR_NO_SUPPORTED_STREAMS, or "Unsupported
+ * audio object type" for MP3 in fMP4), but not another (a 404, a corrupt file, or Safari's, which says nothing either
  * way). The message (Chromium's "…audio…") says whose, when it does.
  */
 export function decodeFailure(error: MediaError | null): Failed {
   const message = error?.message ?? "";
-  const decode = error?.code === 3 || (error?.code === 4 && /decod|codec|supported_streams/i.test(message));
+  const decode =
+    error?.code === 3 ||
+    (error?.code === 4 && /decod|codec|supported_streams|unsupported (audio|video)/i.test(message));
   const track = /audio/i.test(message) ? "audio" : /video/i.test(message) ? "video" : null;
   return { decode, track: decode ? track : null };
 }
@@ -2307,13 +2309,14 @@ function Playing(props: {
         });
         hls.on(Hls.Events.ERROR, (_, data) => {
           if (data.fatal) {
-            // The browser refusing a codec, or the element saying its decoder
-            // failed (read before hls.js lets the element go, which clears
-            // it); not a stall or a broken segment. The buffer says whose,
-            // unless it holds both ("audiovideo").
-            const decode = REFUSED_CODEC.includes(data.details) || video.error?.code === 3;
+            // The browser refusing a codec, or the element saying it did
+            // (read before hls.js lets the element go, which clears it);
+            // not a stall or a broken segment. The buffer says whose, or,
+            // holding both ("audiovideo"), the element's message may.
+            const said = decodeFailure(video.error);
+            const decode = REFUSED_CODEC.includes(data.details) || said.decode;
             const buffer = data.sourceBufferName ?? "";
-            const track = buffer === "audio" ? "audio" : buffer === "video" ? "video" : null;
+            const track = buffer === "audio" || buffer === "video" ? buffer : said.track;
             hls.destroy();
             on.current.onFailed(position(), { decode, track });
           }

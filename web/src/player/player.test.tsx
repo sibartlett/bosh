@@ -472,6 +472,36 @@ test("a decoder failing under hls.js counts against the codec it was sent, thoug
   expect(decoders(plays(sent)[1])).toEqual(["h264"]);
 });
 
+test("sound Chrome refuses as it's added to the stream counts against its codec", async () => {
+  const says = "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: ";
+  const output = { segments: "fmp4", video: null, audio: { codec: "mp3", copied: true, channels: 2 } };
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, output } }),
+  });
+  claims(['video/mp4; codecs="avc1', 'audio/mp4; codecs="mp4a', "audio/mpeg"]);
+  hlsErrors.length = 0;
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  const decoders = () => (plays(sent).at(-1) as { profile: { audio_decode: string[] } }).profile.audio_decode;
+  const fails = async (message: string) => {
+    await vi.waitFor(() => expect(hlsErrors.length).toBeGreaterThan(0));
+    const asked = plays(sent).length;
+    const fail = hlsErrors.at(-1)!;
+    hlsErrors.length = 0;
+    Object.defineProperty(video(), "error", { configurable: true, value: { code: 4, message: says + message } });
+    act(() => fail("hlsError", { fatal: true, details: "bufferAppendError", sourceBufferName: "audiovideo" }));
+    await vi.waitFor(() => expect(plays(sent)).toHaveLength(asked + 1));
+  };
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(1));
+  expect(decoders()).toContain("mp3");
+  // A segment that's broken isn't the codec's fault; one it says it doesn't support is.
+  await fails("Append: stream parsing failed.");
+  expect(decoders()).toContain("mp3");
+  await fails("Unsupported audio object type 0x6b in esds.");
+  expect(decoders()).not.toContain("mp3");
+  expect(decoders()).toContain("aac");
+});
+
 test("only a decoder's refusal counts against a codec, not a file that failed to load", () => {
   const error = (code: number, message: string) => ({ code, message }) as MediaError;
   expect(decodeFailure(error(3, "PIPELINE_ERROR_DECODE: audio decoder failed"))).toEqual({
