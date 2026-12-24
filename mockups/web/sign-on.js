@@ -73,10 +73,10 @@
   // Disabled accounts count: they keep their links.
   const linkedCount = (k) => accounts.filter((a) => linksOf(a.id)[k]).length;
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-  // Accounts with no password, disabled ones too: an issuer change or removing the provider leaves them to
-  // Tailscale, or nothing.
+  // Accounts with no password: an issuer change or removing the provider leaves them to Tailscale, or nothing.
   const noPasswordAccounts = () => accounts.filter((a) => linksOf(a.id).sso && !linksOf(a.id).password);
-  // Of those, the ones that sign in only through the provider: with no Tailscale link to fall back on.
+  // Of those, disabled ones too, the ones that sign in only through the provider: with no Tailscale link to
+  // fall back on.
   const onlyThrough = () => noPasswordAccounts().filter((a) => !(SO.ts === "on" && linksOf(a.id).ts));
   const names = (list) => {
     const n = list.map((a) => esc(mainOf(a).name));
@@ -606,19 +606,19 @@
       secret: v("#so-secret"),
       name: v("#so-name"),
     });
-    const draft = (SO.draft = typed()),
-      fresh = SO.provider === "none",
-      issuer = draft.issuer;
-    const changed = !fresh && issuer.replace(/\/$/, "") !== SO.issuer.replace(/\/$/, "");
+    const fresh = SO.provider === "none";
     // Everything is checked first; then, if a new issuer unlinks people, it's asked, and agreeing checks and saves.
     const check = (agreed) => {
+      const draft = (SO.draft = typed());
       btn.setAttribute("aria-disabled", "true");
       btn.innerHTML = `${svg("busy", "spin")}Checking…`;
-      setTimeout(() => save(agreed), 900);
+      setTimeout(() => save(draft, agreed), 900);
     };
-    const save = (agreed) => {
+    const save = (draft, agreed) => {
       // Left while it checked.
       if (!f.isConnected) return;
+      const { name, client, issuer } = draft;
+      const changed = !fresh && issuer.replace(/\/$/, "") !== SO.issuer.replace(/\/$/, "");
       SO.form = refusal(draft, changed);
       if (SO.form) {
         // With what was typed while it checked.
@@ -631,14 +631,13 @@
         return askIssuer(() => check(true));
       }
       if (changed) Object.values(SO.links).forEach((l) => (l.sso = ""));
-      const { name, client } = draft;
       Object.assign(SO, { name, address: draft.address.replace(/\/+$/, ""), issuer, client });
       SO.draft = null;
       SO.provider = "working";
       SO.checked = "2026-11-24T20:00";
       SO.flash = fresh
         ? `Saved. ${esc(SO.name)} answered, and its button is on the sign-in page. Try a sign-in to check the client id and secret.`
-        : agreed
+        : changed && agreed
           ? "Saved. Everyone linked before links again from their Account."
           : "Saved.";
       location.hash = "#settings/users/sign-in";
@@ -696,7 +695,7 @@
       return;
     }
     if (t.closest("[data-so-remove]")) {
-      const stuck = noPasswordAccounts();
+      const stuck = onlyThrough();
       return A.askFirst({
         title: `Remove ${esc(SO.name)}?`,
         body: `<p>Its ${count(linkedCount("sso"), "linked account")} ${linkedCount("sso") === 1 ? "is" : "are"} unlinked, and the sign-in page loses its button. Setting it up again links nobody back.${window.boshSafety?.K.passwords === false ? " Password sign-in comes back on." : ""}</p>${stuck.length ? `<p><strong>${names(stuck)} ${stuck.length === 1 ? "has" : "have"} no password</strong>, so can't sign in until you set ${stuck.length === 1 ? "one" : "them one each"} on ${stuck.length === 1 ? "their account" : "their accounts"}.</p>` : ""}`,

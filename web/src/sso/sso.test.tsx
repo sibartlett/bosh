@@ -1019,7 +1019,11 @@ const issuerChange = (linked: number, without: string[]) =>
   });
 /** Whether a form sent agrees to unlink people. */
 const agrees = (body: unknown) => (body as { unlink: boolean }).unlink;
-const unlinked = { status: 200, body: provider({ linked: 0, without_password: [] }) };
+/** Saved with another issuer: another provider, with nobody linked. */
+const unlinked = {
+  status: 200,
+  body: provider({ id: "f0000000-0000-4000-8000-000000000002", linked: 0, without_password: [] }),
+};
 
 /** The form, with another issuer typed. */
 async function otherIssuer() {
@@ -1146,7 +1150,7 @@ test("an issuer typed while it checks isn't what was saved, so nobody is said to
   expect(screen.queryByText(/links again/)).toBeNull();
 });
 
-test("agreeing sends the issuer asked about, not one typed while it checked", async () => {
+test("agreeing sends the form as it shows, and only says everyone links again when they were unlinked", async () => {
   const { sent, answer } = slowly();
   start("/settings/users/sign-in/provider");
   const issuer = await otherIssuer();
@@ -1158,9 +1162,11 @@ test("agreeing sends the issuer asked about, not one typed while it checked", as
   const dialog = await screen.findByRole("dialog", { name: "Change the issuer?" });
   await userEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
   await waitFor(() => expect(sentTo(sent, PUT)).toHaveLength(2));
-  expect(sentTo(sent, PUT)[1]?.body).toMatchObject({ issuer: "https://id.example.com/", unlink: true });
-  await answer(unlinked);
-  expect(await screen.findByText("Saved. Everyone linked before links again from their Account.")).toBeTruthy();
+  expect(sentTo(sent, PUT)[1]?.body).toMatchObject({ issuer: "https://elsewhere.example.com/", unlink: true });
+  // It had been put back to the old issuer's: the same provider, so its links are kept.
+  await answer({ status: 200, body: provider() });
+  expect(await screen.findByText("Saved.")).toBeTruthy();
+  expect(screen.queryByText(/links again/)).toBeNull();
 });
 
 test("with nobody linked, changing the issuer isn't warned of, and nobody is said to link again", async () => {

@@ -56,51 +56,52 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
     secret: "",
     name: saved?.name ?? "",
   }));
-  // The question, and the form it's about: agreeing sends that one, whatever was typed meanwhile.
-  const [asking, setAsking] = useState<{ sent: Draft; linked: number; without: string[] } | null>(null);
+  const [asking, setAsking] = useState<{ linked: number; without: string[] } | null>(null);
   const [copied, setCopied] = useState(false);
   const set = (change: Partial<Draft>) => setDraft((d) => ({ ...d, ...change }));
   const linked = saved?.linked ?? 0;
   const save = useMutation({
-    mutationFn: ({ sent, unlink }: { sent: Draft; unlink: boolean }) =>
+    mutationFn: (unlink: boolean) =>
       callWithReason(
         api.PUT("/api/v1/sign-in/providers/{kind}", {
           ...providerPath,
           body: {
-            name: sent.name.trim(),
-            address: sent.address.trim(),
-            issuer: sent.issuer.trim(),
-            client_id: sent.client.trim(),
-            client_secret: sent.secret.trim() || null,
+            name: draft.name.trim(),
+            address: draft.address.trim(),
+            issuer: draft.issuer.trim(),
+            client_id: draft.client.trim(),
+            client_secret: draft.secret.trim() || null,
             unlink,
           },
         }),
       ),
-    onSuccess: (answer, { unlink }) => {
+    onSuccess: (answer, unlink) => {
       setAsking(null);
       providerChanged(client, answer);
       void client.invalidateQueries({ queryKey: ["accounts"] });
-      const flash = fresh
-        ? t("signIn.form.savedFresh", { name: answer.name })
-        : unlink
+      // Agreed to, and another provider now: the accounts linked to the old one were unlinked.
+      const flash =
+        unlink && answer.id !== saved?.id
           ? t("signIn.form.savedIssuer")
-          : t("signIn.form.saved");
+          : fresh
+            ? t("signIn.form.savedFresh", { name: answer.name })
+            : t("signIn.form.saved");
       say(flash);
       navigate(PAGE, { state: { flash } });
     },
-    onError: (error, { sent }) => {
+    onError: (error) => {
       if (reasonOf(error) !== "issuer_change") {
         setAsking(null);
         return;
       }
       const details =
         error instanceof Failure ? (error.details as { linked?: number; without_password?: string[] }) : {};
-      setAsking({ sent, linked: details.linked ?? linked, without: details.without_password ?? [] });
+      setAsking({ linked: details.linked ?? linked, without: details.without_password ?? [] });
     },
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!save.isPending) save.mutate({ sent: draft, unlink: false });
+    if (!save.isPending) save.mutate(false);
   };
   // Refused, the question closed if it was open: to the first field in error.
   const form = useRef<HTMLFormElement>(null);
@@ -126,7 +127,13 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
     save.error && reasonOf(save.error) !== "issuer_change" && !aboutFields(save.error) ? asError(save.error) : null;
   return (
     <>
-      <form ref={form} noValidate onSubmit={submit} className="flex max-w-[44rem] flex-col gap-section">
+      {/* Room for the bars, a field's label and its error when focus brings the field into view. */}
+      <form
+        ref={form}
+        noValidate
+        onSubmit={submit}
+        className="flex max-w-[44rem] flex-col gap-section [&_input]:scroll-mt-24 [&_input]:scroll-mb-40"
+      >
         <Step legend={t("signIn.form.at", { where })}>
           <p className="text-base text-ink-soft">{t("signIn.form.atLine")}</p>
           <Field
@@ -239,7 +246,7 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
           title={t("signIn.form.issuerTitle")}
           confirm={t("signIn.form.issuerConfirm")}
           busy={save.isPending && t("signIn.checking")}
-          onConfirm={() => save.mutate({ sent: asking.sent, unlink: true })}
+          onConfirm={() => save.mutate(true)}
           onCancel={() => setAsking(null)}
         >
           <p>{t("signIn.form.issuerLine", { count: asking.linked })}</p>
