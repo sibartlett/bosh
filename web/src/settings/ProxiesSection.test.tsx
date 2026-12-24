@@ -137,6 +137,22 @@ test("the suggestion is trusted with its button, and the browser is then seen th
   expect(await screen.findByText(/Trusted 127\.0\.0\.1\. Requests through it now show/)).toBeTruthy();
 });
 
+test("Docker's gateway isn't trusted with one press: the guide says how to tell", async () => {
+  signedIn(() => ({
+    status: 200,
+    body: { ...base, suggested: { address: "172.18.0.1", place: "private", gateway: true } },
+  }));
+  start("/settings/network");
+  const rp = await section();
+  expect(rp.getByText(/look like they come through a proxy/)).toBeTruthy();
+  expect(rp.getByRole("link", { name: /how to tell if it’s yours/ }).getAttribute("href")).toBe(
+    "https://bosh.media/docs/managing-your-server/away-from-home/#trust-the-proxy",
+  );
+  expect(rp.queryByRole("button", { name: /^Trust/ })).toBeNull();
+  // It can still be added by someone who knows it's theirs.
+  expect(rp.getByLabelText("Add an address or network")).toBeTruthy();
+});
+
 test("a refusal of the suggestion says why beside it", async () => {
   signedIn(() => ({ status: 200, body: { ...base, suggested: { address: "127.0.0.1", place: "this_computer" } } }), {
     "POST /api/v1/network/proxies": () => ({

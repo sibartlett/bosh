@@ -16,7 +16,7 @@ import type { components } from "../schema";
 import { AskFirst, Button, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, asError, fieldError, LockedLine, Section, useSay } from "./common";
 import { mono, SetByEnvironment } from "./setBy";
-import { AddWhereSet, SOURCE, VARIABLE, type SuggestedProxy } from "./TrustNotice";
+import { AddWhereSet, SOURCE, Unsure, VARIABLE, type SuggestedProxy } from "./TrustNotice";
 
 type Proxies = components["schemas"]["TrustedProxies"];
 type Proxy = components["schemas"]["TrustedProxy"];
@@ -322,13 +322,24 @@ function Suggestion(props: {
   let more: ReactNode;
   let action: ReactNode = null;
   if (proxies.set_by) {
-    more = <AddWhereSet setBy={proxies.set_by} />;
+    more = (
+      <p>
+        <AddWhereSet setBy={proxies.set_by} />
+      </p>
+    );
   } else if (!proxies.changes) {
-    more = proxies.owner
-      ? t("network.proxies.ownerTrusts", { owner: proxies.owner })
-      : t("network.proxies.theOwnerTrusts");
+    more = (
+      <p>
+        {proxies.owner
+          ? t("network.proxies.ownerTrusts", { owner: proxies.owner })
+          : t("network.proxies.theOwnerTrusts")}
+      </p>
+    );
+  } else if (suggested.gateway) {
+    // Other connections can come from Docker's gateway too, so it isn't trusted with one press.
+    more = <Unsure />;
   } else {
-    more = t("network.proxies.trustIt");
+    more = <p>{t("network.proxies.trustIt")}</p>;
     action = (
       <Button
         kind="secondary"
@@ -354,7 +365,7 @@ function Suggestion(props: {
       }
       action={action}
     >
-      <p>{more}</p>
+      {more}
     </Notice>
   );
 }

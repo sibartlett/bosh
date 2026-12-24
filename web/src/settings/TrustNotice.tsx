@@ -43,6 +43,21 @@ export function AddWhereSet({ setBy }: { setBy: NonNullable<Proxies["set_by"]> }
 /** The guide's part on telling a proxy of one's own, Docker's gateway among them. */
 const HOW_TO_TELL = guideUrl("managing-your-server/away-from-home/#trust-the-proxy");
 
+/** How to tell a proxy of one's own: for Docker's gateway, in the Trust button's place. */
+export function Unsure() {
+  const { t } = useTranslation("settings");
+  return (
+    <p>
+      <Trans
+        t={t}
+        i18nKey="network.proxies.ask.unsure"
+        components={{ guide: <a href={HOW_TO_TELL} target="_blank" rel="noopener noreferrer" className={TEXT_LINK} /> }}
+      />
+      <span className="sr-only"> {t("address.newTab")}</span>
+    </p>
+  );
+}
+
 /** What to know before trusting `proxy`: whose it must be, and what Bosh then believes. */
 export function AboutTrusting({ proxy }: { proxy: SuggestedProxy }) {
   const { t } = useTranslation("settings");
@@ -54,18 +69,7 @@ export function AboutTrusting({ proxy }: { proxy: SuggestedProxy }) {
         {t("network.proxies.ask.believes")}
       </p>
       {/* One on the internet is never Docker's gateway. */}
-      {!internet && (
-        <p>
-          <Trans
-            t={t}
-            i18nKey="network.proxies.ask.unsure"
-            components={{
-              guide: <a href={HOW_TO_TELL} target="_blank" rel="noopener noreferrer" className={TEXT_LINK} />,
-            }}
-          />
-          <span className="sr-only"> {t("address.newTab")}</span>
-        </p>
-      )}
+      {!internet && <Unsure />}
     </>
   );
 }

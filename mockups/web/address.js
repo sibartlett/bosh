@@ -40,6 +40,7 @@
     ["away-proxy-old", "From away: an earlier pass that proves nothing"],
     ["away-proxy-another", "From away: one proxy trusted, the phone came through another"],
     ["away-proxy-internet", "From away: the proxy is on the internet"],
+    ["away-proxy-docker", "From away: the proxy may be Docker’s gateway"],
     ["away-proxy-admin", "From away: a proxy to trust, for another administrator"],
     ["away-proxy-file", "From away: a proxy to trust, the list set in bosh.toml"],
     ["away-proxy-silent", "From away: a trusted proxy didn’t say where the phone is"],
@@ -102,6 +103,7 @@
     "away-proxy-old": { seen: "127.0.0.1" },
     "away-proxy-another": { seen: "172.18.0.5", list: [["127.0.0.1", "just now"]] },
     "away-proxy-internet": { seen: "203.0.113.80" },
+    "away-proxy-docker": { seen: "172.18.0.1" },
     "away-proxy-admin": { seen: "127.0.0.1", as: "admin" },
     "away-proxy-file": { seen: "127.0.0.1", as: "file" },
     "away-proxy-silent": { seen: "127.0.0.1", list: [["127.0.0.1", "just now"]], direct: true },
@@ -353,6 +355,8 @@
 
   // The proxy Bosh doesn't trust: whether it's this person's, what trusting it means, and how to, for
   // whoever can. why: what goes wrong until then, for the check asking.
+  const unsure = () =>
+    `<p>Not sure, or Bosh runs in Docker? Leave it until you’ve read ${guide("trust-the-proxy", "how to tell if it’s yours")}.</p>`;
   function trustNotice(ip, why, attr) {
     const P = window.boshProxies,
       net = P.onInternet(ip);
@@ -366,17 +370,16 @@
       ? `<p>To trust it, add it to ${P.where()}. Then restart Bosh.</p>`
       : net
         ? `<p>To trust it, add it in <a class="ad-guide" href="#settings/network">Reverse proxies</a>. A service in front of Bosh has many addresses, so add them all.</p>`
-        : `<button type="button" class="btn secondary small" ${attr}>Trust ${esc(ip)}</button>`;
+        : P.isGateway(ip)
+          ? `<p>To trust it, add it in <a class="ad-guide" href="#settings/network">Reverse proxies</a>.</p>`
+          : `<button type="button" class="btn secondary small" ${attr}>Trust ${esc(ip)}</button>`;
     // On the internet it may be a service someone uses but doesn't run, and it's never Docker's gateway.
     const only = net
-        ? "Trust it only if it’s a proxy you run, or a service you’ve put in front of Bosh."
-        : "Trust it only if you run a proxy there.",
-      unsure = net
-        ? ""
-        : `<p>Not sure, or Bosh runs in Docker? Leave it until you’ve read ${guide("trust-the-proxy", "how to tell if it’s yours")}.</p>`;
+      ? "Trust it only if it’s a proxy you run, or a service you’ve put in front of Bosh."
+      : "Trust it only if you run a proxy there.";
     return notice(
       `Is ${mono(ip)} your proxy?`,
-      `<p>${only} Bosh believes whatever a trusted proxy says about where people are, so the wrong one could pass a stranger off as someone at home.</p>${unsure}${how}`,
+      `<p>${only} Bosh believes whatever a trusted proxy says about where people are, so the wrong one could pass a stranger off as someone at home.</p>${net ? "" : unsure()}${how}`,
     );
   }
 
@@ -1081,7 +1084,7 @@
     A.dialogEl().querySelector(".btn.primary").focus();
   }
 
-  window.boshAddress = { AD, prompt, summary, addresses, needs, openAt, LAN };
+  window.boshAddress = { AD, prompt, summary, addresses, needs, openAt, LAN, unsure };
 
   /* ---------- The mockup's controls ---------- */
 

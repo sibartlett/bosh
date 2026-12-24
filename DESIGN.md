@@ -5727,8 +5727,8 @@ reverse proxy) whose forwarded headers it believes
 putting a proxy in front of Bosh and seeing everyone as one address.
 `proxies.js` and `proxies.css`; the mock's **Reverse proxies** group picks
 the scene, and `?proxies=` opens each (`empty`, `list`, `adding`, `bad`,
-`catchall`, `wide`, `home`, `public`, `internet`, `suggest`, `file`,
-`filesuggest`, `env`, `flag`, `admin`).
+`catchall`, `wide`, `home`, `public`, `internet`, `suggest`, `docker`,
+`file`, `filesuggest`, `env`, `flag`, `admin`).
 
 **Settings → Network** opens with it, after the address's summary
 ([Bosh's address](#boshs-address)), as a section headed **Reverse
@@ -5800,6 +5800,11 @@ own address through the proxies listed here, and through no others."
   through 127.0.0.1 (this computer), a proxy Bosh doesn't trust, so you
   count as away." Bosh's address's checks offer the same trust
   ([Bosh's address](#boshs-address)).
+- **Docker's gateway** (`docker`): when Bosh runs in a container and the
+  address is its own default gateway, other connections can arrive from it
+  too, so one press doesn't trust it. In the button's place: "Not sure, or
+  Bosh runs in Docker? Leave it until you've read how to tell if it's
+  yours.", linking to the guide's Trust the proxy. The field still takes it.
 - **Set by the server's configuration** (`bosh.toml`,
   `BOSH_TRUSTED_PROXIES` or `--trusted-proxies`): the rows without
   Remove, no field, and a `muted` line with a lock naming where it's set
@@ -5835,7 +5840,7 @@ home. Designed in SEC5. `address.js` and `address.css`, with
 `home-away`, `funnel-long`, `lan`, `lan-proxy`, `admin`, `environment`,
 `environment-proxy`; and for [a proxy Bosh doesn't trust](#checking-through-a-proxy-bosh-doesnt-trust),
 `away-proxy-first`, `away-proxy-other`, `away-proxy`, `away-proxy-trusted`,
-`away-proxy-old`, `away-proxy-another`, `away-proxy-internet`,
+`away-proxy-old`, `away-proxy-another`, `away-proxy-internet`, `away-proxy-docker`,
 `away-proxy-admin`, `away-proxy-file`; and `away-proxy-silent` for
 [a trusted proxy that doesn't say where the phone is](#a-trusted-proxy-that-doesnt-say-where-the-phone-is)).
 
@@ -6075,6 +6080,10 @@ a `muted` line and a secondary button:
   "To trust it, add it in Reverse proxies. A service in front of Bosh has
   many addresses, so add them all." [Reverse proxies](#reverse-proxies)
   asks again there.
+- **Docker's gateway** (`away-proxy-docker`), when Bosh runs in a container
+  and the address is its own default gateway: other connections can arrive
+  from it too, so there's no button. "To trust it, add it in Reverse
+  proxies." follows the guide's link.
 - **Several proxies** (`away-proxy-another`): one at a time. The one the
   phone came through comes before this browser's own, and that before the
   one noticed lately.
