@@ -40,8 +40,9 @@ pub struct Offer {
     /// What it brings to a download; `None` where it can't be downloaded
     /// (one at an address still says so here).
     pub download: Option<Convertible>,
-    /// Whether a download's usual subtitles are pictures, burned in.
-    pub download_burns: bool,
+    /// The subtitles a download has unless others are asked for, for each
+    /// audio it can have.
+    pub download_usual: Vec<DownloadUsual>,
     /// The languages of the subtitles in the file, as it names them: what
     /// a download can ask for.
     pub download_subtitles: Vec<DownloadSubtitles>,
@@ -53,6 +54,61 @@ pub struct DownloadSubtitles {
     pub language: String,
     /// Whether they're pictures, burned in, rather than text beside it.
     pub burned: bool,
+}
+
+/// The subtitles a download has unless others are asked for, over one audio.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadUsual {
+    /// The audio's language as a download asks for it, one of the copy's
+    /// tracks'; `None` with none asked for.
+    pub audio: Option<String>,
+    pub subtitles: UsualSubtitles,
+}
+
+/// The usual subtitles of a download.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsualSubtitles {
+    /// As the file names it; `None` when undetermined.
+    pub language: Option<String>,
+    /// Whether they're pictures, burned in, rather than text beside it.
+    pub burned: bool,
+}
+
+/// The subtitles a download of `media` (as [`media`] gives it) has with
+/// none asked for, over the audio asked for in `asked` (its language; the
+/// usual with none): the track that shows as it plays, if it's in the file
+/// (playback.md#converted-downloads).
+pub(crate) fn usual_subtitles(
+    media: &MediaInfo,
+    wanted: &Wanted,
+    audio_languages: &[String],
+    asked: Option<&str>,
+) -> Option<UsualSubtitles> {
+    let audio = asked
+        .and_then(|asked| crate::decide::audio_of_language(media, asked))
+        .or_else(|| crate::decide::audio_plays(media, audio_languages));
+    let heard = audio.and_then(subtitles::language);
+    let shown = subtitles::choose(media, wanted, heard.as_deref()).filter(|track| !track.external)?;
+    Some(UsualSubtitles { language: SubtitleTrack::of(shown).language, burned: !subtitles::is_text(shown) })
+}
+
+/// [`usual_subtitles`] with no audio asked for, then for each language of
+/// the audio; those that have none left out.
+fn download_usual(media: &MediaInfo, wanted: &Wanted, audio_languages: &[String]) -> Vec<DownloadUsual> {
+    let mut asked = vec![None];
+    for track in media.streams.iter().filter(|s| s.kind == StreamKind::Audio) {
+        let language = audio_track(track).language;
+        if language.is_some() && !asked.contains(&language) {
+            asked.push(language);
+        }
+    }
+    asked
+        .into_iter()
+        .filter_map(|audio| {
+            let subtitles = usual_subtitles(media, wanted, audio_languages, audio.as_deref())?;
+            Some(DownloadUsual { audio, subtitles })
+        })
+        .collect()
 }
 
 /// The languages of the subtitles in the file, each region's or script's
@@ -176,7 +232,7 @@ pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String], ori
         subtitles_show: shown.map(|s| s.index),
         original_kbps: download.as_ref().and_then(|d| d.original_kbps),
         download,
-        download_burns: shown.is_some_and(|s| !s.external && !subtitles::is_text(s)),
+        download_usual: download_usual(&media, wanted, audio_languages),
         download_subtitles: download_subtitles(&media),
     }
 }
@@ -306,6 +362,55 @@ mod tests {
         assert_eq!(offer.subtitles_show, Some(3));
         let off = super::offer(&copy(Some(&media()), Vec::new(), 1), &Wanted::Off, &[], None);
         assert_eq!(off.subtitles_show, None);
+    }
+
+    /// What `offer` says a download's usual subtitles are, over each audio.
+    fn usual(offer: &Offer) -> Vec<(Option<&str>, Option<&str>, bool)> {
+        let of = |u| {
+            let DownloadUsual { audio, subtitles }: &DownloadUsual = u;
+            (audio.as_deref(), subtitles.language.as_deref(), subtitles.burned)
+        };
+        offer.download_usual.iter().map(of).collect()
+    }
+
+    #[test]
+    fn a_downloads_usual_subtitles_are_said_over_each_audio() {
+        let mut english = stream(1, StreamKind::Audio, "aac", "eng");
+        english.default = true;
+        let media = MediaInfo {
+            streams: vec![
+                stream(0, StreamKind::Video, "h264", ""),
+                english,
+                stream(2, StreamKind::Audio, "aac", "jpn"),
+                // Another of the first's language, said once; one of none can't be asked for.
+                stream(3, StreamKind::Audio, "aac", "eng"),
+                stream(4, StreamKind::Audio, "aac", ""),
+                stream(5, StreamKind::Subtitle, "hdmv_pgs_subtitle", "eng"),
+            ],
+            ..MediaInfo::default()
+        };
+        let setting = catalog::SubtitlesWanted {
+            language: Some("en".into()),
+            own: Some("en".into()),
+            ..catalog::SubtitlesWanted::default()
+        };
+        let offered = |sidecars| offer(&copy(Some(&media), sidecars, 1), &Wanted::Setting(setting.clone()), &[], None);
+        // English is the profile's own: none, unless the audio picked is Japanese.
+        assert_eq!(usual(&offered(Vec::new())), [(Some("jpn"), Some("eng"), true)]);
+        // Text beside the file shows as it plays, and doesn't come with a download.
+        let beside =
+            SubtitleSidecar { codec: "subrip".into(), language: Some("eng".into()), ..SubtitleSidecar::default() };
+        assert_eq!(usual(&offered(vec![beside])), []);
+    }
+
+    #[test]
+    fn a_downloads_usual_subtitles_can_have_no_language() {
+        let mut media = media();
+        media.streams.push(stream(5, StreamKind::Subtitle, "hdmv_pgs_subtitle", "und"));
+        // As the profile chose them before.
+        let offer = offer(&copy(Some(&media), Vec::new(), 1), &Wanted::Like(TrackLike::default()), &[], None);
+        assert_eq!(usual(&offer), [(None, None, true), (Some("eng"), None, true)]);
+        assert!(offer.download_subtitles.iter().all(|s| !s.burned), "not one to ask for by its language");
     }
 
     #[test]

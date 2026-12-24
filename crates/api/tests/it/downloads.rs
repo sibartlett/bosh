@@ -722,6 +722,51 @@ async fn subtitles_not_asked_for_are_those_the_profiles_setting_shows() {
     assert_eq!(asked, [(2, "[3]"), (1, "[]"), (2, "[]")]);
 }
 
+/// What `who` is told of the usual subtitles of downloads of `works` at 720p.
+async fn usual(s: &Server, who: &str, works: &str, audio: &str) -> (StatusCode, Value) {
+    let uri = format!("/api/v1/conversions/usual?works={works}&size=720p{audio}");
+    let answer = s.send(who, Method::GET, &uri, None, None).await;
+    (answer.status(), json(answer).await)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_usual_subtitles_are_said_before_a_download_is_asked_for() {
+    let s = server().await;
+    let english = json!({ "language": "eng", "burned": false });
+    // Sam's own is English: subtitles only over the French dub.
+    let film = json(s.send("sam", Method::GET, &format!("/api/v1/works/{}", s.work), None, None).await).await;
+    assert_eq!(film["copies"][0]["download_usual"], json!([{ "audio": "fre", "subtitles": english }]));
+    let heat = s.work.to_string();
+    let said = |usual: &Value| (StatusCode::OK, json!({ "subtitles": usual }));
+    assert_eq!(usual(&s, "sam", &heat, "").await, said(&Value::Null));
+    assert_eq!(usual(&s, "sam", &heat, "&audio=fr").await, said(&english));
+
+    // Another title, in French alone: asked for with the first, its subtitles come though the first has none.
+    s.execute(
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+         VALUES (x'000000000000000000000000000000e1', 'movie', x'000000000000000000000000000000e1', 'en', 'Diva', 'diva', 'provider', 0);
+         INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable)
+         SELECT library_id, x'000000000000000000000000000000e1', x'000000000000000000000000000000e1', kind, 1, 1 FROM library_works;
+         INSERT INTO files (id, location_id, path, size, probe, probe_version, change_seq, added)
+         SELECT x'000000000000000000000000000000e2', location_id, 'Diva.mkv', size, json_remove(probe, '$.streams[1]'), probe_version, change_seq, added
+         FROM files;
+         INSERT INTO copies (id, work_id, origin, added, seq)
+         VALUES (x'000000000000000000000000000000e3', x'000000000000000000000000000000e1', 'scan', 0, 0);
+         INSERT INTO copy_parts (copy_id, position, file_id)
+         VALUES (x'000000000000000000000000000000e3', 0, x'000000000000000000000000000000e2');",
+    )
+    .await;
+    let diva = Uuid::from_u128(0xe1);
+    assert_eq!(usual(&s, "sam", &format!("{heat},{diva}"), "").await, said(&english));
+    // One it can't see counts for nothing.
+    assert_eq!(usual(&s, "sam", &format!("{heat},{}", Uuid::from_u128(9)), "").await, said(&Value::Null));
+    assert_eq!(usual(&s, "sam", "heat", "").await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(usual(&s, "sam", &heat, "&size=8k").await.0, StatusCode::BAD_REQUEST);
+    let off = limits::Limits { downloads: false, ..limits::Limits::default() };
+    s.api.seer().limits().set(SAM.profile, off).await.unwrap();
+    assert_eq!(usual(&s, "sam", &heat, "").await.0, StatusCode::NOT_FOUND);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_profile_that_loses_its_downloads_limit_is_refused_the_next_chunk_and_told_to_remove_it() {
     let s = server().await;

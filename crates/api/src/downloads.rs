@@ -15,8 +15,8 @@ use std::io::SeekFrom;
 
 use axum::Json;
 use axum::body::Body;
-use axum::extract::rejection::{JsonRejection, PathRejection};
-use axum::extract::{Path, State};
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use playback::downloads::{
@@ -26,11 +26,12 @@ use playback::downloads::{
 use serde::{Deserialize, Serialize};
 use targets::{AccountDevice, Who};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
 use crate::play::{file_answer, keyed_cors, wanted};
+use crate::works::UsualSubtitlesInfo;
 use crate::{AppState, Viewer};
 use tokio_util::io::ReaderStream;
 
@@ -304,6 +305,19 @@ pub(crate) fn unreadable(err: impl std::fmt::Display) -> Response {
     internal_error!("downloads.unreadable", "converted downloads can't be read or written: {err}")
 }
 
+/// `viewer` as it asks for downloads: what its limits let it.
+async fn asker(state: &AppState, viewer: &Viewer) -> Result<Asker, Box<Response>> {
+    let effective = crate::profile_limits::effective(state, viewer).await?;
+    Ok(Asker {
+        account: viewer.account,
+        profile: viewer.profile,
+        allowed: makes(state, viewer.account, &effective).await?,
+        access: effective.access,
+        devices: effective.downloading.devices,
+        send: effective.downloading.send,
+    })
+}
+
 /// Asks for converted downloads for a device: one per work, all or none.
 /// Each is an MP4 of H.264 and stereo AAC at the size asked for, HDR
 /// mapped to SDR. Downloads of the same copy at the same size, with the
@@ -336,15 +350,7 @@ pub(crate) async fn ask(
         return ApiError::new(ErrorCode::BadRequest, "downloads.notARequest").into_response();
     };
     let downloads = take!(downloads_of(&state));
-    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
-    let asker = Asker {
-        account: viewer.account,
-        profile: viewer.profile,
-        allowed: take!(makes(&state, viewer.account, &effective).await),
-        access: effective.access,
-        devices: effective.downloading.devices,
-        send: effective.downloading.send,
-    };
+    let asker = take!(asker(&state, &viewer).await);
     let ask = Ask {
         works: body.works,
         copy: body.copy,
@@ -359,6 +365,64 @@ pub(crate) async fn ask(
             (StatusCode::CREATED, Json(DownloadsView { downloads: made.into_iter().map(DownloadView::of).collect() }))
                 .into_response()
         }
+        Err(err) => failed(&err),
+    }
+}
+
+/// Which downloads' usual subtitles are asked about.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct UsualSubtitlesQuery {
+    /// The works, 1 to 100, their ids with commas between.
+    works: String,
+    /// The size they'd be asked for at, which decides each one's copy.
+    size: DownloadSize,
+    /// The audio's language they'd be asked for with; left out, the usual.
+    audio: Option<String>,
+}
+
+/// The subtitles that come with downloads of several works, a season's say,
+/// with none asked for.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct DownloadsUsualView {
+    /// Those of the first work that has any; null where none of them has.
+    subtitles: Option<UsualSubtitlesInfo>,
+}
+
+/// The subtitles that come with downloads of several works asked for at
+/// once with none named, as each has its own.
+#[utoipa::path(
+    get,
+    path = "/conversions/usual",
+    operation_id = "get_usual_download_subtitles",
+    tag = "playback",
+    params(UsualSubtitlesQuery),
+    responses(
+        (status = 200, description = "The first of them that has any", body = DownloadsUsualView),
+        (status = 400, description = "The query isn't a request", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "The profile may not download", body = ApiError),
+        (status = 422, description = "`invalid`: none, too many, or not ids", body = ApiError),
+        (status = 503, description = "Downloads aren't available yet", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn usual_subtitles(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<UsualSubtitlesQuery>, QueryRejection>,
+) -> Response {
+    let viewer = take!(viewer(&state, &headers).await);
+    let Ok(Query(query)) = query else {
+        return ApiError::new(ErrorCode::BadRequest, "downloads.notARequest").into_response();
+    };
+    let Ok(works) = query.works.split(',').map(Uuid::parse_str).collect::<Result<Vec<_>, _>>() else {
+        return failed(&DownloadError::Works);
+    };
+    let downloads = take!(downloads_of(&state));
+    let asker = take!(asker(&state, &viewer).await);
+    match downloads.usual_subtitles(&asker, &works, query.size.size(), query.audio.as_deref()).await {
+        Ok(usual) => Json(DownloadsUsualView { subtitles: usual.map(Into::into) }).into_response(),
         Err(err) => failed(&err),
     }
 }

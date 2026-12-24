@@ -761,6 +761,37 @@ pub(crate) struct DownloadSubtitlesInfo {
     burned: bool,
 }
 
+/// The subtitles a download has unless others are asked for, over one audio.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct DownloadUsualInfo {
+    /// The audio's language as asked for, one of the copy's tracks'; null
+    /// with none asked for.
+    audio: Option<String>,
+    subtitles: UsualSubtitlesInfo,
+}
+
+impl From<playback::offered::DownloadUsual> for DownloadUsualInfo {
+    fn from(usual: playback::offered::DownloadUsual) -> Self {
+        Self { audio: usual.audio, subtitles: usual.subtitles.into() }
+    }
+}
+
+/// Subtitles a download has with none asked for.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct UsualSubtitlesInfo {
+    /// As the file names it (`eng`, `fre`…); null when undetermined.
+    language: Option<String>,
+    /// Pictures, drawn into the download's own: it can't be the `original`
+    /// size with them.
+    burned: bool,
+}
+
+impl From<playback::offered::UsualSubtitles> for UsualSubtitlesInfo {
+    fn from(usual: playback::offered::UsualSubtitles) -> Self {
+        Self { language: usual.language, burned: usual.burned }
+    }
+}
+
 /// What a work's or a show's page shows below its hero (catalog.md#fields).
 #[derive(Serialize, ToSchema)]
 pub(crate) struct PageFactsInfo {
@@ -974,9 +1005,10 @@ pub(crate) struct CopyInfo {
     /// The languages a download of it can ask subtitles in: those in the
     /// file, once read.
     download_subtitles: Vec<DownloadSubtitlesInfo>,
-    /// Whether the subtitles a download has unless others are asked for
-    /// are pictures, drawn into its own: it can't be `original` with them.
-    download_burns: bool,
+    /// The subtitles a download has unless others are asked for: with no
+    /// audio asked for, and over each language of its audio. None listed for
+    /// an audio, none come with it.
+    download_usual: Vec<DownloadUsualInfo>,
     /// Its audio tracks; none until it's read.
     audio_tracks: Vec<AudioTrackInfo>,
     /// Its subtitle tracks, in the file and beside it.
@@ -1172,7 +1204,7 @@ async fn detail(
                 .into_iter()
                 .map(|s| DownloadSubtitlesInfo { language: s.language, burned: s.burned })
                 .collect(),
-            download_burns: offer.download_burns,
+            download_usual: offer.download_usual.into_iter().map(DownloadUsualInfo::from).collect(),
             audio_tracks: offer
                 .audio
                 .into_iter()

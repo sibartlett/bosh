@@ -60,7 +60,7 @@ use uuid::Uuid;
 
 use crate::history::PlayRow;
 use crate::language;
-use crate::offered::Offer;
+use crate::offered::{Offer, UsualSubtitles};
 use crate::profile::{DeviceProfile, VideoDecoder};
 use crate::sessions::Playback;
 use crate::subtitles::Wanted;
@@ -968,6 +968,45 @@ impl Downloads {
             copies.retain(|(copy, _)| !addressed.contains(&copy.id));
         }
         Ok(sizes_of(&copies))
+    }
+
+    /// The subtitles that come with a download of `works` at `size` with
+    /// none asked for, over the audio asked for in `audio`, each work's as
+    /// [`Self::ask`] would take them: those of the first that has any, as
+    /// `None` is said only where none has. A work that can't be downloaded
+    /// counts for nothing.
+    pub async fn usual_subtitles(
+        &self,
+        asker: &Asker,
+        works: &[Uuid],
+        size: Size,
+        audio: Option<&str>,
+    ) -> Result<Option<UsualSubtitles>, DownloadError> {
+        if !asker.allowed {
+            return Err(DownloadError::NotFound);
+        }
+        if works.is_empty() || works.len() > ASK_AT_MOST {
+            return Err(DownloadError::Works);
+        }
+        let catalog = self.inner.playback.catalog();
+        let settings = catalog.tracks_wanted(asker.profile).await;
+        let kept = crate::subtitles::chosen_of(catalog, asker.profile, works).await;
+        for work in works {
+            let Some(found) = catalog.work_to_play(&asker.access, *work).await? else { continue };
+            let addressed = self.at_an_address(&found).await?;
+            let original = found.original_language.as_deref();
+            let Some(media) =
+                chosen(&found, size, &addressed).and_then(|copy| crate::offered::media(copy.parts.first()?, original))
+            else {
+                continue;
+            };
+            let wanted = Wanted::kept(kept.get(work).cloned(), settings.subtitles.clone());
+            let languages = settings.audio.languages(original);
+            if let Some(usual) = crate::offered::usual_subtitles(&media, &wanted, &languages, audio) {
+                return Ok(Some(usual));
+            }
+        }
+        Ok(None)
     }
 
     /// How many of `profile`'s downloads hold something on the server.
@@ -2457,6 +2496,61 @@ mod tests {
             said.iter().map(|s| (s.language.as_str(), s.burned)).collect::<Vec<_>>(),
             [("pt-PT", false), ("pt-BR", true)]
         );
+    }
+
+    #[test]
+    fn the_usual_subtitles_said_are_those_a_download_is_made_with() {
+        let track = |index, kind, codec: &str, language: &str| MediaStream {
+            index,
+            kind,
+            codec: codec.into(),
+            language: Some(language.into()).filter(|l: &String| !l.is_empty()),
+            ..MediaStream::default()
+        };
+        let mut film = copy(1, "h264", 1920, 1080, true);
+        let mut media: MediaInfo = serde_json::from_str(film.parts[0].probe.as_deref().unwrap()).unwrap();
+        media.streams.extend([
+            track(1, StreamKind::Audio, "aac", "eng"),
+            track(2, StreamKind::Audio, "aac", "jpn"),
+            track(3, StreamKind::Subtitle, "subrip", "eng"),
+            track(4, StreamKind::Subtitle, "hdmv_pgs_subtitle", ""),
+        ]);
+        film.parts[0].probe = Some(serde_json::to_string(&media).unwrap());
+        let work = WorkToPlay {
+            id: Uuid::nil(),
+            kind: "movie".into(),
+            title: "Heat".into(),
+            year: None,
+            original_language: None,
+            copies: vec![film],
+        };
+        let setting = Wanted::Setting(catalog::SubtitlesWanted {
+            language: Some("en".into()),
+            own: Some("en".into()),
+            ..catalog::SubtitlesWanted::default()
+        });
+        for wanted in [setting, Wanted::Like(catalog::TrackLike::default()), Wanted::Off, Wanted::Unchosen] {
+            for audio in [None, Some("eng"), Some("ja"), Some("fr")] {
+                let ask = Ask {
+                    works: vec![work.id],
+                    copy: None,
+                    size: Size::P720,
+                    audio: audio.map(str::to_owned),
+                    subtitles: None,
+                    device: Uuid::nil(),
+                    from: None,
+                };
+                let made = plan(&work, None, &ask, &[], &wanted, &HashSet::new()).unwrap();
+                let track = made.subtitles.first().copied().or(Some(made.burned).filter(|burned| *burned >= 0));
+                let made = track.map(|index| (media.streams.iter().find(|s| s.index == index).unwrap(), index == 4));
+                let said = crate::offered::usual_subtitles(&media, &wanted, &[], audio);
+                assert_eq!(
+                    said.map(|s| (s.language, s.burned)),
+                    made.map(|(track, burned)| (track.language.clone(), burned)),
+                    "{wanted:?} over {audio:?}"
+                );
+            }
+        }
     }
 
     #[test]

@@ -1147,6 +1147,7 @@ fn apps_and_devices() -> OpenApiRouter<AppState> {
         .routes(routes!(apps::make))
         .routes(routes!(apps::end))
         .routes(routes!(downloads::ask, downloads::list))
+        .routes(routes!(downloads::usual_subtitles))
         .routes(routes!(downloads::cancel))
         .routes(routes!(downloads::devices))
         .routes(routes!(downloads::device, downloads::set_device, downloads::change_device, downloads::remove_device))
