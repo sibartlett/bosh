@@ -319,8 +319,8 @@ transcoder does at once, and files on the others go on:
   FFmpeg that hangs is stopped at its time limit.
 - From subtitle tracks to FFmpeg's quick runs, all drives together have twice
   what one has: one drive alone loses nothing, and one that hangs leaves the
-  others as much. Two that hang can hold all of a row. Subtitle files, fonts and a file's own
-  index have no limit for all drives.
+  others as much. Two that hang can hold all of a row. Subtitle files, fonts
+  and a file's own index have no limit for all drives.
 - Seek previews, fingerprints and the key frames of credits take the
   processor, so all drives together have `--max-previews` sets and 2 of the
   others, and one drive alone doesn't have them all. With `--max-previews`
@@ -2000,10 +2000,10 @@ that went away, say), the frame is grabbed as it is.
     that FFmpeg converts and later jobs use. A read that outlasts the job's
     request goes on, for two minutes in all, and a job that asks again joins
     it.
-  - After 12 seconds of that (3 for an address), FFmpeg reads the whole file beside it, and the
-    first to be done counts: each block is a seek, which a cloud's drive or an
-    address may take longer over than the file. A whole read that an error
-    cuts short is used only where the Cues give nothing.
+  - After 12 seconds of that (3 for an address), FFmpeg reads the whole file
+    beside it, and the first to be done counts: each block is a seek, which a
+    cloud's drive or an address may take longer over than the file. A whole
+    read that an error cuts short is used only where the Cues give nothing.
   - Where the Cues can't give it ([FFmpeg fallback](#ffmpeg-fallback)),
     FFmpeg reads the whole file at once. That ends with the job's request, so
     the job fails where it takes more than the minute: a big file on a slow
@@ -2292,9 +2292,9 @@ episodes' fingerprints to find shared intros and credits.
 - Runs FFmpeg's `chromaprint` muxer (`-f chromaprint -fp_format raw`) on the
   audio downmixed to mono 11025 Hz. Each value covers 1365 samples (0.124 s,
   `item_seconds`).
-- Two requests run at a time, one for files on each drive, at below-normal priority, paused while a
-  playback starts, a transcode runs or a player's subtitles are read
-  ([Background work and playback](#background-work-and-playback)).
+- Two requests run at a time, one for files on each drive, at below-normal
+  priority, paused while a playback starts, a transcode runs or a player's
+  subtitles are read ([Background work and playback](#background-work-and-playback)).
 - A part that can't be read to its end (a share drops, a bad sector) answers
   `internal`, to be asked for again later, though FFmpeg exits as if what it
   has read were all of it: its log tells, as for [seek previews](#media). So
