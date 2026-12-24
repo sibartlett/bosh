@@ -93,26 +93,27 @@ pub fn to_webvtt(
 pub fn script_to_webvtt(script: &str) -> String {
     let (mut header, mut events) = (String::new(), Vec::<Option<Event>>::new());
     let written = script.rfind('\n').map_or("", |end| &script[..=end]);
-    // Whether the line is still the last event's, whose text may have line
-    // breaks, and whether the one before was blank.
-    let (mut in_event, mut after_blank) = (false, false);
+    let last = written.rfind("\nDialogue: ").map_or(0, |at| at + 1);
+    let (mut at, mut after_blank) = (0, false);
     for line in written.split_inclusive('\n') {
         let said = line.trim_end_matches(['\r', '\n']);
         if let Some(event) = said.strip_prefix("Dialogue: ") {
-            in_event = true;
             events.push(script_event(event));
-        } else {
-            in_event &= !(said.starts_with('[') && after_blank || SCRIPT_LINES.iter().any(|it| said.starts_with(it)));
-            if !in_event {
-                header.push_str(line);
-            } else if let Some(Some(event)) = events.last_mut()
-                && !said.is_empty()
-            {
-                event.data.push(b'\n');
-                event.data.extend_from_slice(said.as_bytes());
-            }
+        } else if events.is_empty() {
+            header.push_str(line);
+        } else if at > last
+            && (said.starts_with('[') && after_blank || SCRIPT_LINES.iter().any(|it| said.starts_with(it)))
+        {
+            break;
+        } else if let Some(Some(event)) = events.last_mut()
+            && !said.is_empty()
+        {
+            // The text of an event may have line breaks.
+            event.data.push(b'\n');
+            event.data.extend_from_slice(said.as_bytes());
         }
         after_blank = said.is_empty();
+        at += line.len();
     }
     let events: Vec<Event> = events.into_iter().flatten().collect();
     let convert = |header: &str| to_webvtt(TextCodec::Ass, header.as_bytes(), &events, |_| Ok(()));
@@ -120,8 +121,9 @@ pub fn script_to_webvtt(script: &str) -> String {
     convert(&header).or_else(|_| convert("")).unwrap_or_default()
 }
 
-/// How the lines of a script begin that aren't an event's text, where they come
-/// after one: its other sections, and what else is among the events.
+/// How the lines of a script begin that aren't an event's text: its other
+/// sections, and what else was among its events. FFmpeg writes them after the
+/// last one.
 const SCRIPT_LINES: [&str; 14] = [
     "[Script Info]",
     "[V4",
@@ -1219,12 +1221,13 @@ mod tests {
         let script = "[Events]\nDialogue: 0,0:00:-3.00,0:00:02.00,Default,,0,0,0,,There already\r\n\
                       Dialogue: 0,0:00:-3.00,0:00:-2.00,Default,,0,0,0,,Gone\nand its rest\n\
                       Dialogue: 0,0:00:03.00,0:00:04.05,Default,,0,0,0,,One line\n[door slams]\nand another\r\n\
-                      Comment: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,Unsaid\n; a note\n\
+                      Comment: as said\n\
                       Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Last\n[a sigh]\n\
+                      Comment: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,Unsaid\n; a note\n\
                       Picture: 0,0:00:07.00,0:00:08.00,Default,,0,0,0,,x.bmp\n[Fonts]\nfontname: a.ttf\n\n[Other]\nx\n";
         let words = [
             (0, 2_000, "There already"),
-            (3_000, 4_050, "One line\n[door slams]\nand another"),
+            (3_000, 4_050, "One line\n[door slams]\nand another\nComment: as said"),
             (5_000, 6_000, "Last\n[a sigh]"),
         ];
         assert_eq!(script_to_webvtt(script), ffmpeg_file(&words));

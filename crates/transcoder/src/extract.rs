@@ -782,7 +782,7 @@ impl Extractor {
         };
         let pass = kept_fresh(pass, self.keep_fresh, || mark_written(&[&window]));
         let read = self.read_whole(file, waiting, &[(part, target.to_owned())], pass).await?;
-        read.into_iter().try_for_each(|read| self.keep_or_remember(file, &failed_pictures(track), read))
+        read.into_iter().try_for_each(|read| self.keep_or_remember(file, &failed_pictures(track), read?))
     }
 
     /// The Matroska codec ID of a picture track, for a file with no block
@@ -1274,7 +1274,7 @@ impl Extractor {
         let (path, key) = (&file.path, &file.key);
         let mut cmd = self.ff.command();
         cmd.args(["-loglevel", "error", "-y"]).args(input_options(path)).arg("-i").arg(input_arg(path));
-        let long = media.duration_ms.is_some_and(|ms| ms >= SCRIPT_ENDS_MS);
+        let long = media.duration_ms.is_none_or(|ms| ms >= SCRIPT_ENDS_MS);
         let mut outputs = Vec::new();
         for stream in streams {
             let kept = self.subs_dir.join(format!("{key}_{}.vtt", stream.index));
@@ -1291,7 +1291,8 @@ impl Extractor {
         };
         let read = self.read_whole(file, waiting, &outputs, pass).await?;
         for (stream, read) in streams.iter().zip(read) {
-            // Said to who asks for the track.
+            // Said to who asks for the track, as one too big is.
+            let Ok(read) = read else { continue };
             let _ = self.keep_or_remember(file, &format!("{key}_{}", stream.index), read);
         }
         Ok(())
@@ -1307,29 +1308,33 @@ impl Extractor {
         waiting: &Waiting,
         outputs: &[(PathBuf, PathBuf)],
         run: impl Future<Output = ApiResult<(Vec<u8>, Option<String>)>>,
-    ) -> ApiResult<Vec<WholeTrack>> {
+    ) -> ApiResult<Vec<ApiResult<WholeTrack>>> {
         let parts: Vec<&Path> = outputs.iter().map(|(part, _)| part.as_path()).collect();
         // Gone with these, unless they are kept.
-        let mut read: Vec<_> =
+        let temporaries: Vec<_> =
             parts.iter().map(|part| WholeTrack { path: part.to_path_buf(), whole: false, kept: false }).collect();
         let run = kept_fresh(run, self.keep_fresh, || mark_written(&parts));
         let (_, log) = self.prober.unless_unread(file, waiting, run).await?;
         let whole = read_to_the_end(&file.path, log.as_deref());
-        for read in &mut read {
-            not_too_big(&read.path).await?;
-            read.whole = whole;
-        }
-        if whole && self.is_same(file, waiting).await == Some(true) {
-            for (read, (_, kept)) in read.iter_mut().zip(outputs) {
-                if kept.extension().is_some_and(|kept| kept == "vtt") && rewrite_as_vtt(&read.path).await.is_err() {
-                    continue;
-                }
-                if flush(&read.path).await.is_ok() && tokio::fs::rename(&read.path, kept).await.is_ok() {
-                    (read.path, read.kept) = (kept.clone(), true);
-                }
+        let keep = whole && self.is_same(file, waiting).await == Some(true);
+        let mut tracks = Vec::new();
+        for (mut read, (_, kept)) in temporaries.into_iter().zip(outputs) {
+            if let Err(err) = not_too_big(&read.path).await {
+                tracks.push(Err(err));
+                continue;
             }
+            read.whole = whole;
+            let vtt = kept.extension().is_some_and(|kept| kept == "vtt");
+            if keep
+                && (!vtt || rewrite_as_vtt(&read.path).await.is_ok())
+                && flush(&read.path).await.is_ok()
+                && tokio::fs::rename(&read.path, kept).await.is_ok()
+            {
+                (read.path, read.kept) = (kept.clone(), true);
+            }
+            tracks.push(Ok(read));
         }
-        Ok(read)
+        Ok(tracks)
     }
 
     /// Write a subtitle track of `input` (`media` is what a probe says of it)
@@ -1486,7 +1491,7 @@ impl Extractor {
         let held = self.background.as_deref().map(|background| (background, waiting));
         let run = capture(cmd, self.whole_file_time(file), held, self.no_longer_serves(file, index, waiting, unneeded));
         let read = self.read_whole(file, waiting, &[(part, kept)], run).await?;
-        read.into_iter().next().ok_or_else(|| ApiError::Failed("nothing read".into()))
+        read.into_iter().next().unwrap_or_else(|| Err(ApiError::Failed("nothing read".into())))
     }
 
     /// Until the read of a whole file for its text track `index` is to end
@@ -1896,8 +1901,8 @@ fn read_to_the_end(path: &Path, log: Option<&str>) -> bool {
     false
 }
 
-/// How long a film may be for its tracks to be read as scripts: FFmpeg writes no
-/// later time in one.
+/// A film this long, or of unknown length, has none of its tracks read as
+/// scripts: FFmpeg writes no later time in one.
 const SCRIPT_ENDS_MS: i64 = 10 * 3_600_000;
 /// A cue of a subtitle file from past that.
 const SCRIPT_ENDED: &str = "\n09:59:59.990 --> ";
