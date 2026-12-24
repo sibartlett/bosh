@@ -216,6 +216,10 @@
   background: var(--color-paper);
   font: 600 var(--text-base)/1.35 var(--font-sans);
 }
+/* A line brought into sight comes under the day's heading, not behind it. */
+.lg-day-h + .lg-list * {
+  scroll-margin-top: calc(1.35 * var(--text-base) + 18px);
+}
 .lg-list {
   margin: 0;
   padding: 0;

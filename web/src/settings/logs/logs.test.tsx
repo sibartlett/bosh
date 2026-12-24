@@ -380,10 +380,12 @@ test("a bar over the page takes its height from the lines' area, and the lines b
   shown(50);
   expect([pane.style.height, lines.scrollTop]).toEqual(["626px", 1000]);
   expect(intoView.mock.contexts).toEqual([newest]);
-  // One scrolled out of sight already stays there.
-  shown(0);
-  line = 120;
-  intoView.mockClear();
-  shown(50);
-  expect(intoView).not.toHaveBeenCalled();
+  // One scrolled out of sight already, above or below, stays there.
+  for (const there of [120, 720]) {
+    shown(0);
+    line = there;
+    intoView.mockClear();
+    shown(50);
+    expect(intoView).not.toHaveBeenCalled();
+  }
 });
