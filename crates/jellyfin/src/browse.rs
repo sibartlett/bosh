@@ -963,7 +963,7 @@ async fn similar(
         check_user(&caller, user)?;
     }
     let id = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?.id;
-    let limit = q.number("Limit").and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).unwrap_or(LIKE);
+    let limit = q.number("Limit").and_then(|n| u32::try_from(n).ok()).unwrap_or(LIKE);
     let like = jellyfin.inner.catalog.works_like(&caller.limits.access, id, limit, catalog::BoxSetFilms::First).await?;
     let works: Vec<Listed> =
         like.into_iter().filter(|w| matches!(w.kind.as_str(), "movie" | "show")).map(listed).collect();

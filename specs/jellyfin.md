@@ -733,7 +733,8 @@ finds none.
   ([catalog.md](catalog.md#more-like-this)), with a film's box set
   first: then TMDB's recommendations and similar titles that are here,
   then what they share (a collection, a director or creator, the first
-  five of the cast, genres, years near).
+  five of the cast, genres, years near). `Limit=0` gives none, and a total
+  of none, as in Jellyfin.
 - **Search** by `IncludeItemTypes`, as Swiftfin searches each type: movies,
   shows, episodes, and (for profiles that watch Live TV) channels and programs;
   `BoxSet` finds collections and box sets, and `Playlist` the profile's
