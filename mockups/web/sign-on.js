@@ -72,15 +72,11 @@
   const live = () => SO.provider !== "none";
   // Disabled accounts count: they keep their links.
   const linkedCount = (k) => accounts.filter((a) => linksOf(a.id)[k]).length;
-  // Accounts that sign in only through the provider: no password, and no Tailscale link to fall back on.
-  const onlyThrough = () =>
-    accounts.filter((a) => {
-      const l = linksOf(a.id);
-      return !a.disabled && l.sso && !l.password && !(SO.ts === "on" && l.ts);
-    });
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   // Accounts with no password: an issuer change or removing the provider leaves them to Tailscale, or nothing.
   const noPasswordAccounts = () => accounts.filter((a) => linksOf(a.id).sso && !linksOf(a.id).password);
+  // Of those, the ones that sign in only through the provider: with no Tailscale link to fall back on.
+  const onlyThrough = () => noPasswordAccounts().filter((a) => !a.disabled && !(SO.ts === "on" && linksOf(a.id).ts));
   const names = (list) => {
     const n = list.map((a) => esc(mainOf(a).name));
     return n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`;
@@ -613,8 +609,9 @@
       fresh = SO.provider === "none",
       issuer = draft.issuer;
     const changed = !fresh && issuer.replace(/\/$/, "") !== SO.issuer.replace(/\/$/, "");
+    const linked = linkedCount("sso");
     // An empty issuer is refused without asking first.
-    const unlinks = changed && issuer !== "" && linkedCount("sso") > 0;
+    const unlinks = changed && issuer !== "" && linked > 0;
     const check = () => {
       btn.setAttribute("aria-disabled", "true");
       btn.innerHTML = `${svg("busy", "spin")}Checking…`;
@@ -646,7 +643,7 @@
     const nopw = noPasswordAccounts();
     A.askFirst({
       title: "Change the issuer?",
-      body: `<p>Another issuer is another provider, so the ${count(linkedCount("sso"), "account")} linked now ${linkedCount("sso") === 1 ? "is unlinked, and" : "are unlinked, and each"} links again from their Account.</p>${nopw.length ? `<p><strong>${names(nopw)} ${nopw.length === 1 ? "has" : "have"} no password</strong>, so ${nopw.length === 1 ? "needs" : "each needs"} one set on their account to get back in.</p>` : ""}`,
+      body: `<p>Another issuer is another provider, so the ${count(linked, "account")} linked now ${linked === 1 ? "is unlinked, and" : "are unlinked, and each"} links again from their Account.</p>${nopw.length ? `<p><strong>${names(nopw)} ${nopw.length === 1 ? "has" : "have"} no password</strong>, so ${nopw.length === 1 ? "needs" : "each needs"} one set on their account to get back in.</p>` : ""}`,
       confirm: "Change it",
       onConfirm: check,
     });
