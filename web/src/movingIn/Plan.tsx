@@ -9,6 +9,8 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { api, BACKGROUND, call, Failure, type Me } from "../api";
 import { nameList, count } from "../format";
+import { locale } from "../i18n";
+import { initialOf } from "../initial";
 import { AreaHead, asError, useFlash, useSay } from "../settings/common";
 import {
   Badge,
@@ -635,7 +637,7 @@ export function Avatar({ name, small }: { name: string; small?: boolean }) {
       )}
       aria-hidden="true"
     >
-      {[...name][0]?.toLocaleUpperCase() ?? ""}
+      {initialOf(name, locale())}
     </span>
   );
 }
