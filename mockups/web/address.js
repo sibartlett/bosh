@@ -33,6 +33,14 @@
     ["away-slow", "From away: too slow for 1080p"],
     ["away-home", "From away: taken for a device at home"],
     ["away-wifi", "From away: the phone was at home"],
+    ["away-proxy-first", "From away: a proxy to trust, before any phone"],
+    ["away-proxy", "From away: the phone came through a proxy Bosh doesn’t trust"],
+    ["away-proxy-trusted", "From away: that proxy trusted, the same code again"],
+    ["away-proxy-old", "From away: an earlier pass that proves nothing"],
+    ["away-proxy-another", "From away: one proxy trusted, the phone came through another"],
+    ["away-proxy-internet", "From away: the proxy is on the internet"],
+    ["away-proxy-admin", "From away: a proxy to trust, for another administrator"],
+    ["away-proxy-file", "From away: a proxy to trust, the list set in bosh.toml"],
     ["home-running", "From home: checking"],
     ["home-long", "From home: the long way, through the internet"],
     ["home-proxy", "From home: through a proxy Bosh doesn’t trust"],
@@ -40,6 +48,7 @@
     ["home-away", "From home: this browser is away"],
     ["funnel-long", "Funnel: a TV at home through Funnel’s relay"],
     ["lan", "HTTPS at home only"],
+    ["lan-proxy", "HTTPS at home only: through a proxy Bosh doesn’t trust"],
     ["admin", "Another administrator (read-only)"],
     ["environment", "Set by the server’s environment"],
     ["environment-proxy", "Set by the server’s environment, as the trusted proxies are"],
@@ -77,10 +86,24 @@
     ? "funnel"
     : scene === "choose-tailscale"
       ? "tailscale"
-      : scene === "lan"
+      : scene.startsWith("lan")
         ? "lan"
         : "proxy";
   const set = !["home", "choose-proxy", "choose-tailscale"].includes(scene);
+  // The scenes with a proxy Bosh doesn't trust: its address, and what Reverse proxies then shows.
+  const PROXY = {
+    "away-proxy-first": { seen: "127.0.0.1" },
+    "away-proxy": { seen: "127.0.0.1" },
+    "away-proxy-trusted": { seen: "127.0.0.1", list: [["127.0.0.1", "just now"]] },
+    "away-proxy-old": { seen: "127.0.0.1" },
+    "away-proxy-another": { seen: "172.18.0.5", list: [["127.0.0.1", "just now"]] },
+    "away-proxy-internet": { seen: "203.0.113.80" },
+    "away-proxy-admin": { seen: "127.0.0.1", as: "admin" },
+    "away-proxy-file": { seen: "127.0.0.1", as: "file" },
+    "home-proxy": { seen: "127.0.0.1" },
+    "environment-proxy": { seen: "127.0.0.1", as: "env" },
+    "lan-proxy": { seen: "127.0.0.1" },
+  };
   const AD = {
     way: set ? wayOf : "home",
     draft: scene === "choose-proxy" ? "proxy" : scene === "choose-tailscale" ? "tailscale" : "",
@@ -88,19 +111,22 @@
     name: set ? NAMES[wayOf] : "",
     saved: false,
     // The check from away: none, waiting (the code shown), running, noshow, pass, or fail with a reason.
+    // proxy: the phone came through one Bosh doesn't trust; old: a pass from before Bosh told those apart.
     away: scene.startsWith("away-")
-      ? scene.slice(5)
+      ? ({
+          "away-proxy-first": "none",
+          "away-proxy-trusted": "waiting",
+          "away-proxy-old": "old",
+        }[scene] ?? (scene.startsWith("away-proxy") ? "proxy" : scene.slice(5)))
       : [
             "pass",
             "home-running",
             "home-long",
-            "home-proxy",
             "home-unreach",
             "home-away",
             "funnel-long",
             "admin",
             "environment",
-            "environment-proxy",
           ].includes(scene)
         ? "pass"
         : "none",
@@ -111,7 +137,7 @@
         : scene.slice(5)
       : scene === "funnel-long"
         ? "long"
-        : scene === "environment-proxy"
+        : ["environment-proxy", "lan-proxy"].includes(scene)
           ? "proxy"
           : ["pass", "away-slow", "lan", "admin", "environment"].includes(scene)
             ? "pass"
@@ -122,8 +148,30 @@
     prev: ["away-waiting", "away-running", "away-noshow"].includes(scene) ? "pass" : "",
     // Only the owner sets or changes the address, unless the server's environment sets it; other administrators
     // read it and run the checks.
-    owner: scene !== "admin" && !scene.startsWith("environment"),
+    owner: !["admin", "away-proxy-admin"].includes(scene) && !scene.startsWith("environment"),
+    // The proxy Bosh doesn't trust: the one the phone came through, else this browser's or the one seen lately.
+    proxy: PROXY[scene]?.seen ?? "",
+    // The proxy was trusted while the code was open: the phone can check again without scanning.
+    again: scene === "away-proxy-trusted",
+    // The proxy just trusted from the check, said beside it while its code shows.
+    trusted: scene === "away-proxy-trusted" ? "127.0.0.1" : "",
   };
+  if (PROXY[scene]) {
+    const { seen, list = [], as = "list" } = PROXY[scene];
+    // One on the internet is never suggested: anyone there can send the headers.
+    const nearby = !window.boshProxies.onInternet(seen);
+    window.boshProxies.follow({
+      scene: as,
+      list: list.map((e) => [...e]),
+      seen: nearby ? seen : "",
+      you: nearby && !list.length ? { peer: seen, forwarded: "192.168.1.20" } : { peer: "192.168.1.20", forwarded: "" },
+    });
+  }
+  // The proxy to trust, until it's on the list, wherever it was added.
+  const untrusted = () => (AD.proxy && !window.boshProxies.listed(AD.proxy) ? AD.proxy : "");
+  // Trusted since, a result that only said to trust it is over.
+  const awayNow = () => (["proxy", "old"].includes(AD.away) && !untrusted() ? "none" : AD.away);
+  const homeNow = () => (AD.home === "proxy" && !untrusted() ? "none" : AD.home);
   // Whether the check from away applies: not for an address that's at home only.
   const awayApplies = () => AD.way !== "lan";
   const WHEN = "Today at 9:14 AM";
@@ -280,9 +328,60 @@
       <div class="ad-saw-opts">${opts.map(([v, t]) => `<button type="button" class="btn secondary small" data-ad-saw="${v}">${t}</button>`).join("")}</div></fieldset>`;
   }
 
+  // The proxy Bosh doesn't trust: whether it's this person's, what trusting it means, and how to, for
+  // whoever can. why: what goes wrong until then, for the check asking.
+  function trustNotice(ip, why, attr) {
+    const P = window.boshProxies,
+      net = P.onInternet(ip);
+    const notice = (title, rest) =>
+      `<div class="notice rp-suggest ad-trust">${svg("proxy")}<div><p><strong>${title}</strong> ${why}</p>${rest}</div></div>`;
+    // Another administrator can't answer for the owner, so isn't asked whose it is.
+    if (!P.where() && !P.canEdit()) return notice(`Only Simon, the owner, can trust ${mono(ip)}.`, "");
+    // A service in front of Bosh answers from many addresses, so trusting this one alone wouldn't do.
+    const many = net
+      ? `<p>If it’s a service in front of Bosh, it has many addresses. Add them all in <a class="ad-guide" href="#settings/network">Reverse proxies</a> instead.</p>`
+      : "";
+    return notice(
+      `Is ${mono(ip)} your proxy?`,
+      `<p>Trust it only if it’s yours. Bosh believes a trusted proxy about who’s at home, so the wrong one could pass a stranger off as someone at home.</p>
+      <p>Not sure? Leave it for now. ${guide("trust-the-proxy", "How to tell if it’s yours")}</p>${many}${
+        P.where()
+          ? `<p>To trust it, add it to ${P.where()}. Then restart Bosh.</p>`
+          : `<button type="button" class="btn secondary small" ${attr}>Trust ${esc(ip)}${net ? "…" : ""}</button>`
+      }`,
+    );
+  }
+
+  // The check from away asks about the proxy: before any phone, or once a phone came through it.
+  const asksAway = () => awayApplies() && untrusted() && ["none", "old", "proxy"].includes(awayNow());
+  function proxyBody() {
+    const r = awayNow(),
+      ip = untrusted(),
+      came = r === "proxy",
+      at = `${mono(ip)} (${window.boshProxies.place(ip)})`;
+    const found = came
+      ? ["warn", "The phone came through a proxy Bosh doesn’t trust", `Through ${at}`]
+      : ["warn", "Requests come through a proxy Bosh doesn’t trust", `From ${at}`];
+    const old =
+      r === "old"
+        ? `<p class="ad-status">Last passed Dec 12 at 9:14 AM, but that phone may have been at home.</p>`
+        : "";
+    return `${old}${steps([found], "What Bosh found")}
+      ${trustNotice(ip, "Until it’s trusted, every phone that comes through it seems to be away, even one at home.", "data-ad-trust-away")}
+      <p class="ad-when">${
+        came
+          ? `A phone tried ${WHEN.replace("Today", "today")}.`
+          : window.boshProxies.canEdit()
+            ? "If it isn’t your proxy, you can still check from a phone."
+            : "You can still check from a phone."
+      }</p>
+      <div class="row-actions"><button type="button" class="btn secondary" data-ad-away>${came ? "Check again" : "Check from a phone"}</button></div>`;
+  }
+
   function awayBody() {
-    const r = AD.away,
+    const r = awayNow(),
       n = mono(AD.name);
+    if (asksAway()) return proxyBody();
     // A Tailscale address is checked from a phone on Tailscale; the others from a phone on mobile data alone.
     const phone =
       AD.way === "tailscale" ? "a phone on mobile data, with Tailscale on" : "a phone on mobile data, with Wi-Fi off";
@@ -293,7 +392,7 @@
       return `<div class="ad-scan">
           ${qr(`A code that opens the check at ${AD.name}`)}
           <div class="ad-scan-text" role="status">
-            <p class="ad-scan-lead">Scan this with ${phone}.</p>
+            <p class="ad-scan-lead">${AD.again && r === "waiting" ? `Turn Wi-Fi off on the phone and press Check again there, or scan this.` : `Scan this with ${phone}.`}</p>
             <p class="ad-scan-addr">Or open ${mono(AD.name + "/away-check")} and enter <span class="mono ad-code">KQ7-4F2</span></p>
             ${r === "waiting" && AD.way !== "tailscale" ? `<p class="ad-here"><a class="btn secondary small" href="away-check.html?scene=running" target="_blank" rel="noopener">Open the check on this phone${svg("external")}<span class="adm-sr"> (opens in a new tab)</span></a><span>Turn Wi-Fi off first.</span></p>` : ""}
             ${r === "waiting" ? `<p class="ad-wait">${svg("busy", "spin")}Waiting for the phone… The code works for 10 minutes.</p>` : ""}
@@ -332,7 +431,9 @@
   function awayPill() {
     return (
       {
-        none: "",
+        none: asksAway() ? '<span class="pill late">Not checked</span>' : "",
+        proxy: '<span class="pill late">Not checked</span>',
+        old: '<span class="pill late">Not checked</span>',
         waiting: `<span class="pill">${svg("busy", "spin")}Checking</span>`,
         running: `<span class="pill">${svg("busy", "spin")}Checking</span>`,
         noshow: `<span class="pill">${svg("busy", "spin")}Checking</span>`,
@@ -340,7 +441,7 @@
         slow: '<span class="pill late">Slow</span>',
         elsewhere: '<span class="pill late">Check from a phone</span>',
         wifi: '<span class="pill late">Not checked</span>',
-      }[AD.away] ?? '<span class="pill bad">Failed</span>'
+      }[awayNow()] ?? '<span class="pill bad">Failed</span>'
     );
   }
 
@@ -398,7 +499,7 @@
         [
           "bad",
           "This browser came through a proxy Bosh doesn’t trust",
-          `Through ${mono("127.0.0.1")} (this computer), which says it’s passing on ${mono("192.168.1.20")}`,
+          `Through ${mono(AD.proxy)} (${window.boshProxies.place(AD.proxy)}), which says it’s passing on ${mono("192.168.1.20")}`,
         ],
       ];
     if (r === "unreach") return [["bad", `This browser couldn’t open ${n}`, "At home, the name leads nowhere"]];
@@ -422,18 +523,19 @@
       return `<div class="ad-fix"><h4>What to do, either of</h4><ul>
         <li><strong>Point the name at the server in your home’s DNS.</strong> In your router’s local DNS, or your own DNS server, send ${n} to ${mono("192.168.1.10")}. Devices at home then go straight to your proxy. ${guide("at-home-with-your-domain", "How to do it")}</li>
         <li><strong>Turn on NAT loopback on your router</strong> (also called hairpin NAT or NAT reflection), if it has it. Devices at home then stay inside your router.</li></ul></div>`;
-    if (r === "proxy") {
-      const act =
-        scene === "environment-proxy"
-          ? `<p>To trust it, add it to ${mono("BOSH_TRUSTED_PROXIES")}.</p>`
-          : `<button type="button" class="btn secondary small" data-ad-trust>Trust 127.0.0.1</button>`;
-      return `<div class="notice rp-suggest ad-trust">${svg("proxy")}<div><p><strong>Is ${mono("127.0.0.1")} your proxy?</strong> Until it’s trusted, everyone who comes through it counts as away, and shares one address for sign-in limits.</p>${act}</div></div>`;
-    }
+    // Asked once on the page: trusting it there checks from home again too.
+    if (r === "proxy" && asksAway()) return `<p class="ad-status">Check from away, above, says what to do.</p>`;
+    if (r === "proxy")
+      return trustNotice(
+        AD.proxy,
+        "Until it’s trusted, everyone who comes through it counts as away, and shares one address for sign-in limits.",
+        "data-ad-trust",
+      );
     return "";
   }
 
   function homeBody() {
-    const r = AD.home;
+    const r = homeNow();
     if (AD.at === "away")
       return `<p class="ad-status">This browser is away from home, in Portugal (${mono("81.2.69.142")}). Run this check from a device at home.</p>
         <div class="row-actions"><button type="button" class="btn secondary" aria-disabled="true">Check from this browser</button></div>`;
@@ -453,13 +555,13 @@
   }
 
   function homePill() {
-    if (AD.at === "away" && AD.home === "none") return "";
+    if (AD.at === "away" && homeNow() === "none") return "";
     return (
       {
         none: "",
         running: `<span class="pill">${svg("busy", "spin")}Checking</span>`,
         pass: overTailscale() ? '<span class="pill late">Over Tailscale</span>' : '<span class="pill ok">Passed</span>',
-      }[AD.home] ?? '<span class="pill bad">Failed</span>'
+      }[homeNow()] ?? '<span class="pill bad">Failed</span>'
     );
   }
 
@@ -584,7 +686,7 @@
     }${
       awayApplies()
         ? `<section class="pb-section ad-check" aria-labelledby="ad-away-h">
-        <div class="pb-head"><h2 id="ad-away-h" tabindex="-1">Check from away</h2>${awayPill()}</div>
+        <div class="pb-head"><h2 id="ad-away-h" tabindex="-1">Check from away</h2>${awayPill()}${AD.trusted && AD.away === "waiting" ? `<span class="saved-note">${svg("check")}Trusted ${esc(AD.trusted)}</span>` : ""}</div>
         ${busy && AD.prev === "pass" ? `<p class="ad-earlier">Last passed ${WHEN.replace("Today", "today")}.</p>` : ""}
         <div class="ad-body" id="ad-away">${awayBody()}</div>
       </section>`
@@ -605,12 +707,13 @@
   // Network's own page leads with a line about the address. Each check is passed, failed or
   // pending, as its own pill says: slow passes; the phone at home or a name leading elsewhere is pending.
   const awayIs = () =>
-    !awayApplies() || ["pass", "slow"].includes(AD.away)
+    !awayApplies() || ["pass", "slow"].includes(awayNow())
       ? "passed"
-      : ["none", "waiting", "running", "noshow", "wifi", "elsewhere"].includes(AD.away)
+      : ["none", "waiting", "running", "noshow", "wifi", "elsewhere", "proxy", "old"].includes(awayNow())
         ? "pending"
         : "failed";
-  const homeIs = () => (AD.home === "pass" ? "passed" : ["none", "running"].includes(AD.home) ? "pending" : "failed");
+  const homeIs = () =>
+    homeNow() === "pass" ? "passed" : ["none", "running"].includes(homeNow()) ? "pending" : "failed";
   function summary() {
     const both = [awayIs(), homeIs()],
       bad = both.includes("failed");
@@ -642,8 +745,13 @@
   const onPage = () => location.hash.startsWith("#settings/network/address");
   const redraw = (focus) => {
     if (!onPage()) return;
+    // A result that arrives by itself leaves focus where it was, or on its check's heading.
+    const was = document.activeElement,
+      check = was?.closest(".ad-check")?.getAttribute("aria-labelledby");
     route();
-    if (focus) document.querySelector(focus)?.focus();
+    if (focus) return document.querySelector(focus)?.focus();
+    const back = (was?.id && document.getElementById(was.id)) || (check && document.getElementById(check));
+    back?.focus({ preventScroll: true });
   };
   // Each check keeps its own timers, so starting one never stops the other.
   const timers = { away: [], home: [] };
@@ -661,18 +769,30 @@
     if (AD.home === "running") AD.home = AD.homePrev || "none";
     AD.homePrev = "";
     AD.prev = "";
+    AD.again = false;
   });
 
-  function startAway() {
+  // again: the phone that came through a proxy, trusted since, is still on its page.
+  function startAway(said = "A code to scan is showing. Waiting for the phone.", again = false, trusted = "") {
     clear("away");
+    AD.again = again;
+    AD.trusted = trusted;
     // What it said before, put back if this one is canceled.
     if (!["waiting", "running", "noshow"].includes(AD.away)) AD.prev = AD.away;
     AD.away = "waiting";
     redraw("#ad-away-h");
-    A.say("A code to scan is showing. Waiting for the phone.");
+    A.say(said);
     // The mockup's phone scans after a moment and checks.
     after("away", 3500, () => {
       if (AD.away !== "waiting") return;
+      AD.again = false;
+      // A phone through a proxy Bosh doesn't trust stops here: the code isn't used up.
+      if (untrusted()) {
+        AD.away = "proxy";
+        AD.prev = "";
+        redraw();
+        return A.say("The phone came through a proxy Bosh doesn’t trust. Bosh can’t tell whether it was away.");
+      }
       AD.away = "running";
       redraw();
       A.say("The phone reached Bosh. Checking.");
@@ -685,11 +805,11 @@
       });
     });
   }
-  function startHome() {
+  function startHome(focus = "#ad-home-h") {
     clear("home");
     if (AD.home !== "running") AD.homePrev = AD.home;
     AD.home = "running";
-    redraw("#ad-home-h");
+    redraw(focus);
     after("home", 2200, () => {
       if (AD.home !== "running") return;
       AD.home = "pass";
@@ -833,6 +953,7 @@
         clear("away");
         AD.away = AD.prev || "none";
         AD.prev = "";
+        AD.again = false;
         return redraw("#ad-away-h");
       }
       const saw = t.closest("[data-ad-saw]");
@@ -842,10 +963,23 @@
         AD.prev = "";
         return redraw("#ad-away-h");
       }
-      if (t.closest("[data-ad-trust]")) {
-        A.say("Trusted 127.0.0.1. Checking from home again.");
-        return startHome();
-      }
+      if (t.closest("[data-ad-trust]"))
+        return window.boshProxies.trust(AD.proxy, () => {
+          A.say(`Trusted ${AD.proxy}. Checking from home again.`);
+          startHome();
+        });
+      // Trusting it goes straight on to the code: the one already open, if a phone tried it.
+      if (t.closest("[data-ad-trust-away]"))
+        return window.boshProxies.trust(AD.proxy, () => {
+          const tried = AD.away === "proxy";
+          // The check from home failed for the same reason, so it runs again too.
+          if (AD.home === "proxy") startHome("");
+          startAway(
+            `Trusted ${AD.proxy}. ${tried ? "Turn Wi-Fi off on the phone and press Check again there, or scan the code showing." : "A code to scan is showing. Waiting for the phone."}`,
+            tried,
+            AD.proxy,
+          );
+        });
       if (t.closest("[data-ad-change]")) {
         AD.draft = AD.way;
         AD.typed = AD.name;
@@ -902,6 +1036,7 @@
     <a href="#settings/network/address">Settings → Network → Address</a>
     <a href="#settings/network">Settings → Network, its summary</a>
     <a href="away-check.html">The phone’s check page</a>
+    <a href="away-check.html?scene=proxy">… through a proxy Bosh doesn’t trust</a>
     <a href="#settings/network" data-mock-prompt="invite">“Watch away from home too?”: the first invitation outside</a>
     <a href="#settings/network" data-mock-prompt="quick">… the first Jellyfin app by Quick Connect</a>
     <a href="#settings/network" data-mock-prompt="phone">… the first sign-in from a phone at home</a>
@@ -917,6 +1052,8 @@
   group.querySelector("#mock-address").onchange = (e) => {
     const u = new URL(location.href);
     u.searchParams.set("address", e.target.value);
+    // Reverse proxies follows this scene.
+    u.searchParams.delete("proxies");
     u.hash = "#settings/network/address";
     location.href = u.href;
   };

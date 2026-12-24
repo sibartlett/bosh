@@ -5,7 +5,9 @@ forwarded headers ([below](#named-proxies), RP1), and the list in
 Settings → Network (RP3); Settings → Network → Address with its ways and
 both checks, the phone's check page, and both addresses where Bosh hands
 its address out (SEC5, [DESIGN.md](../DESIGN.md#boshs-address)). SEC5b adds the owner prompts,
-daily DNS check, Address health and administrator alerts. Still planned:
+daily DNS check, Address health and administrator alerts. Designed, not
+built: what the check from away says [through a proxy Bosh doesn't
+trust](#through-a-proxy-bosh-doesnt-trust) (SEC5d). Still planned:
 the away relay and the home's public addresses from iroh.
 Meets REACH-1 to REACH-5 in the [overview](overview.md#reaching-the-server-reach).
 
@@ -363,7 +365,8 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   192.168.65.1, say) is the failure "outside taken for home". Behind a
   proxy nobody named every phone counts as away
   ([Named proxies](#named-proxies)), so there a phone at home can pass:
-  trust the proxy before checking. A check
+  trust the proxy before checking, until
+  [the check says so itself](#through-a-proxy-bosh-doesnt-trust). A check
   opened at another name for the server (an old one, say) isn't started:
   the page is sent to Bosh's address, so a pass is always of that
   address (a host that's an IP address isn't a name: a proxy that
@@ -432,6 +435,39 @@ nonces of 32 bytes or fewer, and is rate limited per address.
   that server's own check address. It also limits checks per address
   checked (a few an hour), whoever asks, fetches only public addresses,
   and follows no redirects.
+
+#### Through a proxy Bosh doesn't trust
+
+Designed, not built (SEC5d). When a phone's request comes with forwarded
+headers from a peer that isn't named, the server can't tell a phone at
+home from one away, so the check doesn't run and can't pass.
+
+- **When it's known.** Before any phone: this browser's own request came
+  that way, or a nearby peer was noticed in the last day, as [the
+  suggestion](#named-proxies) has it. Settings then asks about that proxy
+  first, but still offers the check: another device nearby may have sent
+  the headers. For certain, when the phone opens the check: its own request
+  decides. One that came another way is checked as usual, and its pass
+  stands whatever else is noticed.
+- **The phone's attempt** doesn't use up the id or the code, as one from
+  home doesn't. Nothing is downloaded. The phone is told to go back to
+  Settings, then to turn Wi-Fi off and check again. It isn't given the
+  proxy's address.
+- **The result is kept**, with the proxy's address: neither passed nor
+  failed, so it never counts toward `away_unreachable`. It ends once
+  that proxy is on the list, however it got there.
+- **Trusting it** follows [Named proxies](#named-proxies)' rules: the owner
+  alone, one on the internet asked again, and where the configuration
+  sets the list, there. It then goes on with the check: the code that's
+  open, its 10 minutes started again, else a new one.
+- **A pass kept from before** this is built doesn't say how its phone
+  arrived. Once an unnamed proxy is known, that pass is set aside for
+  good.
+- **Outside taken for home** is a different failure: that request carries
+  no forwarded header and comes from an address at home, such as Docker
+  Desktop's. There's no proxy to trust, so its fix is where the proxy runs.
+
+DESIGN.md has [the states and their words](../DESIGN.md#checking-through-a-proxy-bosh-doesnt-trust).
 
 ### From home
 

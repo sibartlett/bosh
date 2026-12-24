@@ -16,7 +16,7 @@
       key are in the address's fragment, which never reaches a proxy's logs. The page fetches
       /.well-known/away-check, checks the signature against that key, downloads 10 MB, reads
       /Users/Public, shows what it found here, and sends it back through the same address.
-      ?scene=running|pass|slow|home|wifi|other|code|unknown|expired picks what it shows.
+      ?scene=running|pass|slow|home|wifi|proxy|other|code|unknown|expired picks what it shows.
     -->
     <style>
       * {
@@ -183,6 +183,7 @@
       }
       button {
         width: 100%;
+        min-height: 44px;
         margin-top: 12px;
         padding: 12px 16px;
         border: 0;
@@ -260,6 +261,11 @@
           wifi: () =>
             head("This phone is at home") +
             `<div class="result warn"><p>It reached Bosh over your Wi-Fi, which doesn’t show what people away see.</p><p><strong>Turn Wi-Fi off and open the code again.</strong></p></div>`,
+          // It never names the proxy: nobody has signed in here.
+          proxy: () =>
+            head("Bosh can’t tell where this phone is") +
+            `<div class="result warn" role="status"><p>It came through a proxy Bosh doesn’t trust, so it looks the same at home as away.</p><p><strong>Go back to Settings, which says what to do. Then turn Wi-Fi off and check again here.</strong></p></div>
+            <button type="button" data-again>Check again</button>`,
           other: () =>
             head("This isn’t your Bosh") +
             `<ul class="steps">${[ok[0], ok[1], ["bad", "Another server answered", `It didn’t sign as the server that showed the code. ${name} may lead to an old address.`]].map(step).join("")}</ul>
@@ -277,7 +283,16 @@
             head("This code has run out") +
             `<div class="result warn"><p>A code works once, for 10 minutes. Show a new one in Settings → Network → Address, and scan it again.</p></div>`,
         };
-        document.getElementById("main").innerHTML = (pages[scene] || pages.running)();
+        const main = document.getElementById("main");
+        main.innerHTML = (pages[scene] || pages.running)();
+        // The page kept the check's id, so it tries again without another scan.
+        main.addEventListener("click", (e) => {
+          if (!e.target.closest("[data-again]")) return;
+          main.innerHTML = pages.running();
+          const h = main.querySelector("h1");
+          h.tabIndex = -1;
+          h.focus();
+        });
       })();
     </script>
     <style>

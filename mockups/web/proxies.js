@@ -256,18 +256,23 @@
 
   /* ---------- Changing it ---------- */
 
-  function add(entries, how, publics = []) {
+  // then: what trusting it leads to on the Address page, which says so itself.
+  function add(entries, how, publics = [], then) {
     entries.forEach((e) => RP.list.push([e, "", publics.includes(e) ? "you just now" : undefined]));
     RP.value = "";
     RP.error = "";
-    RP.saved = true;
+    RP.saved = !then;
+    if (then) {
+      window.boshNotifications?.paint();
+      return then();
+    }
     redraw(how === "trust" ? "#rp-h" : "#rp-new");
     A.say(
       `Trusted ${entries.join(", ")}. Requests through ${entries.length === 1 ? "it" : "them"} now show each person’s own address.`,
     );
   }
 
-  function confirmPublic(entries, publics) {
+  function confirmPublic(entries, publics, then) {
     const one = publics.length === 1;
     const nets = publics.some((e) => e.includes("/")) ? "networks" : "addresses";
     A.askFirst({
@@ -277,7 +282,7 @@
       body: `<p>Proxies are almost always on this computer or your home network. A proxy you trust can say who any request is from, so one that isn’t yours could pass anyone off as someone at home.</p><p>Trust ${one ? "it" : "them"} only if you run a proxy there, like a server you rent or a service in front of Bosh.</p>`,
       confirm: one ? `Trust ${esc(publics[0])}` : `Trust ${publics.length} ${nets}`,
       danger: false,
-      onConfirm: () => add(entries, "", publics),
+      onConfirm: () => add(entries, "", publics, then),
     });
   }
 
@@ -371,8 +376,22 @@
 
   // Needs attention, for the owner alone: what's wrong is
   // everyone through the proxy counting as away (decided 2026-12-20, N3), and only the owner can fix it.
+  // For Bosh's address (address.js), whose checks offer the same trust.
+  const listed = (addr) => RP.list.some((e) => inside(parse(addr), parse(e[0])));
   window.boshProxies = {
     section,
+    listed,
+    place: (addr) => kind(addr).toLowerCase(),
+    onInternet: (addr) => isPublic(parse(addr)),
+    // Who can trust one: this person, or where the server's configuration sets the list.
+    canEdit,
+    where: () => WHERE[RP.scene],
+    trust: (addr, then) =>
+      isPublic(parse(addr)) ? confirmPublic([addr], [addr], then) : add([addr], "trust", [], then),
+    // What the Address page's scene needs here, unless ?proxies= picks one.
+    follow: (state) => {
+      if (!asked) Object.assign(RP, state);
+    },
     attention: () =>
       RP.seen && isOwner() && !RP.list.some((e) => e[0] === RP.seen)
         ? [
