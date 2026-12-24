@@ -145,8 +145,8 @@ export function reasonText(reason: Reason, year?: number | null): string | null 
   }
 }
 
-/** What parts a whole path: a backslash in one of Windows', and only there; elsewhere it's part of a name. */
-const parter = (path: string) => (path.startsWith("/") ? "/" : "\\");
+/** What parts a whole path: a backslash in one of Windows' (`D:\`, `\\nas` or `//nas`); elsewhere it's part of a name. */
+const parter = (path: string) => (/^\/(?!\/)/.test(path) ? "/" : "\\");
 
 /** The folder a whole path is in, and its file's name. */
 function split(path: string): [string, string] {

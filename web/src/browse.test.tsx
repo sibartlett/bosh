@@ -600,6 +600,7 @@ test.each([
   stream.send("work_changed", { work: "w9", fields: ["watched"] });
   await vi.waitFor(() => expect(details.isConnected).toBe(false));
   const at = document.activeElement;
+  expect(at).not.toBe(document.body);
   expect(at?.getAttribute("aria-label") ?? at?.textContent).toContain(expected);
 });
 

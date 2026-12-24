@@ -147,7 +147,7 @@ export function HomePage({ me }: { me: Me }) {
   );
   if (libraries.data.items.length === 0) {
     return (
-      <div className="home">
+      <div className="home" ref={page}>
         <h1 className="sr-only">{t("title")}</h1>
         {stale}
         <HomeStatus key={me.profile.id} me={me} line={home.data.moving_in} />
@@ -349,9 +349,19 @@ function ContinueRow({
 }) {
   const client = useQueryClient();
   const { t } = useTranslation("home");
-  // Where focus goes once the row has drawn: a work, "" for Undo, or NOTE, as for a work that isn't there.
+  // Where focus goes once the row has drawn: a work, "" for Undo, or NOTE for what's said, as for a work that isn't there.
   const [focusNext, setFocusNext] = useState<string | null>(null);
   const shelf = useRef<HTMLDivElement>(null);
+  const row = useCallback(
+    (el: HTMLDivElement) => {
+      shelf.current = el;
+      return () => {
+        shelf.current = null;
+        if (el.contains(document.activeElement)) onFocusGone(inSight(el));
+      };
+    },
+    [onFocusGone],
+  );
   const undoButton = useRef<HTMLButtonElement>(null);
   const doneRef = useRef<HTMLParagraphElement>(null);
   const refusedRef = useRef<HTMLParagraphElement>(null);
@@ -431,8 +441,7 @@ function ContinueRow({
     setFocusNext(null);
     // Someone who has scrolled on since isn't brought back.
     const preventScroll = window.scrollY !== pressedAt.current;
-    const find = () =>
-      focusNext ? shelf.current?.querySelector<HTMLElement>(`[data-work="${focusNext}"] :is(a, .resume-card)`) : null;
+    const find = () => shelf.current?.querySelector<HTMLElement>(`[data-work="${focusNext}"] :is(a, .resume-card)`);
     const goTo = (next: HTMLElement) => {
       next.focus({ preventScroll });
       const item = next.closest<HTMLElement>(".resume-item");
@@ -447,13 +456,16 @@ function ContinueRow({
     const next = find();
     if (next) return goTo(next);
     if (focusNext === "") return undoButton.current?.focus();
+    const toNote = () =>
+      [refusedRef.current, doneRef.current].find((line) => line?.textContent)?.focus({ preventScroll });
+    if (focusNext === NOTE) return toNote();
     // Home drawn again may be a moment behind the answer. Not undone by
     // `focusNext` going back to null, which is this effect's own doing.
     setTimeout(() => {
       if (!shelf.current) return;
       const late = find();
       if (late) goTo(late);
-      else (now.current.done ? doneRef : refusedRef).current?.focus({ preventScroll });
+      else toNote();
     }, 0);
   }, [focusNext]);
   const { done, refused } = said;
@@ -463,14 +475,10 @@ function ContinueRow({
   const next = listed ? refused?.work : items[0]?.id;
   useEffect(() => {
     if (!settled) return;
-    const line = refusedRef.current;
-    if (line && line === document.activeElement) {
-      if (next !== undefined) setFocusNext(next);
-      else if (undoButton.current) setFocusNext("");
-      else onFocusGone(inSight(line));
-    }
+    if (refusedRef.current && refusedRef.current === document.activeElement)
+      setFocusNext(next ?? (undoButton.current ? "" : NOTE));
     setSaid((was) => ({ ...was, refused: null }));
-  }, [settled, next, onFocusGone, setSaid]);
+  }, [settled, next, setSaid]);
   if (items.length === 0 && !noting(said, readAt)) return null;
   const note = (
     <>
@@ -491,7 +499,7 @@ function ContinueRow({
     </>
   );
   return (
-    <div className="home-continue" ref={shelf}>
+    <div className="home-continue" ref={row}>
       <Shelf title={title} note={note} rowClassName="resume-row">
         {items.map((work, i) => (
           <div key={work.id} className="resume-item" data-work={work.id}>

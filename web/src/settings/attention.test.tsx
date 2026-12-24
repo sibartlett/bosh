@@ -480,6 +480,7 @@ test.each([
   ["D:\\Beast (2026)\\Beast.2026.1080p.mkv", "D:\\Beast (2026)\\", "D:\\Beast (2026)"],
   ["D:\\Films\\Beast (2026)\\Beast.2026.1080p.mkv", "D:\\Films\\Beast (2026)\\", "Films\\Beast (2026)"],
   ["\\\\nas\\films\\Beast.2026.1080p.mkv", "\\\\nas\\films\\", "nas\\films"],
+  ["//nas/films\\Beast.2026.1080p.mkv", "//nas/films\\", "//nas/films"],
   // A backslash is part of a name anywhere but on Windows.
   ["/media/Odd\\Name/Beast.2026.1080p.mkv", "/media/Odd\\Name/", "media/Odd\\Name"],
 ])("a work waiting at %s shows its folder and its file apart", async (path, folder, alike) => {

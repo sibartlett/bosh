@@ -92,7 +92,7 @@ export const showMetadata: Record<string, TitleMetadata> = {
       ...crew("Torin Borrowdale", "composer"),
     ],
   },
-  "short-takes": { date: "2020-05-29", contentRating: "7+", credits: [] },
+  "short-takes": { date: "2008-05-30", contentRating: "7+", credits: [] },
 };
 
 // Principal credits come from the films' credit rolls and the linked project credits.

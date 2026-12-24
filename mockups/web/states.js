@@ -895,26 +895,26 @@
 
   // ---- The mockup's controls for these states ----
   // Keeps the mockup's other query settings, adding one.
-  const withQuery = (name, value, hash) => {
+  const withQuery = (name, value, hash) => () => {
     const q = new URLSearchParams(location.search);
     q.set(name, value);
     return `?${q}${hash}`;
   };
-  const stillHref = () => withQuery("still", "none", "#home");
+  const hrefOf = (href) => (typeof href === "string" ? href : href());
   const links = [
     ["#library", "Movies, with marked posters"],
     ["#title/raw-sinners", "A movie without details yet"],
     ["#title/nm-beast", "A movie waiting for a match"],
     ["#show/nm-severance", "A show waiting for a match"],
     [withQuery("tmdb", "off", "#settings/libraries/match"), "Needs a match, a movie waiting for a metadata provider"],
-    [stillHref(), "Continue Watching, a show without a still"],
+    [withQuery("still", "none", "#home"), "Continue Watching, a show without a still"],
     [withQuery("refused", "1", "#home"), "Continue Watching, a title that couldn't be taken off"],
     ["#title/film-6830390267", "An unavailable movie"],
     [withQuery("missing", "1", "#title/film-6830390267"), "An unavailable movie, its files missing"],
   ];
   const group = addMock(
     "States",
-    `${state === "empty" || state === "filling" || state === "loading" ? "" : links.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}
+    `${state === "empty" || state === "filling" || state === "loading" ? "" : links.map(([href, label], i) => `<a href="${hrefOf(href)}" data-state-link="${i}">${label}</a>`).join("")}
   <label><input type="checkbox" data-fresh${new URLSearchParams(location.search).has("fresh") ? " checked" : ""}> Home without Continue Watching</label>
   <label><input type="checkbox" data-mock-admin${mock.admin ? " checked" : ""}> Signed in as an administrator</label>
   <label><input type="checkbox" data-mock-away> Away from home</label>
@@ -932,8 +932,8 @@
   window.boshAway = () => away;
   group.addEventListener("click", (e) => {
     // Built when it's followed, as other pages rewrite the query meanwhile.
-    const still = e.target.closest(`a[href$="#home"][href*="still=none"]`);
-    if (still) still.href = stillHref();
+    const link = e.target.closest("[data-state-link]");
+    if (link) link.href = hrefOf(links[link.dataset.stateLink][0]);
     if (e.target.closest("[data-skip]")) scan.skip();
     if (e.target.closest("[data-finish]")) scan.finish();
     if (e.target.closest("[data-loaded]")) {

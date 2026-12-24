@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { act, cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { at, events, me, serve, settled, start, type Route } from "./testing";
@@ -458,6 +458,23 @@ test("a × refused after its Undo was pressed says nothing: the title is where i
   expect(screen.queryByText("Not w1.")).toBeNull();
 });
 
+test("a × and its Undo both refused say nothing: focus goes from Undo to the title, back where it was", async () => {
+  const { server, user, remove, undo, cards, refuse } = slowContinue("Heat", "Ronin");
+  const { client } = start();
+  await remove("Heat");
+  undo().focus();
+  await user.click(undo());
+  refuse("w1");
+  server.saves[0]!();
+  await vi.waitFor(() => expect(server.saves).toHaveLength(2));
+  server.saves[1]!();
+  await vi.waitFor(() => expect(cards()).toHaveLength(2));
+  await settled(client);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Resume Heat, / }));
+  expect(screen.queryByText("Not w1.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
 test("a work whose Undo is refused stays off, even while Home can't be read", async () => {
   const { server, user, remove, undo, cards, refuse } = slowContinue("Heat", "Ronin");
   const { client } = start();
@@ -540,6 +557,28 @@ test("the only work put back while Home can't be read keeps the row, with focus,
   server.down = false;
   await user.click(retry);
   await vi.waitFor(() => expect(cards()).toHaveLength(1));
+});
+
+test("the row leaving with focus on what it says gives it to what the page has", async () => {
+  const { server, user, remove, undo, leave } = slowContinue("Ronin");
+  const { client } = start();
+  await remove("Ronin");
+  server.saves[0]!();
+  await settled(client);
+  await user.click(undo());
+  await vi.waitFor(() => expect(server.saves).toHaveLength(2));
+  server.down = true;
+  server.saves[1]!();
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  await settled(client);
+  const note = screen.getByText("Put back.");
+  expect(document.activeElement).toBe(note);
+  // Watched on another device before Home can be read.
+  leave("w1");
+  server.down = false;
+  fireEvent.click(retry);
+  await vi.waitFor(() => expect(note.isConnected).toBe(false));
+  expect(document.activeElement).not.toBe(document.body);
 });
 
 test("Undo pressed twice keeps its line, with focus, until the work is back", async () => {

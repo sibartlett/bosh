@@ -126,10 +126,10 @@ fn page_of(query: &WaitingQuery) -> Result<Page, Box<Response>> {
 /// The whole path of a file, for showing: its location's `root` and its
 /// `path` there, written as the root's system writes paths. `path` has `/`
 /// between its names whatever the system. Only a root on Windows starts
-/// with anything but `/` (a drive or a share), and only there does a
-/// backslash part names.
+/// with a drive or a share (`\\nas`, or `//nas` if typed so: elsewhere a
+/// root has one `/`), and only there does a backslash part names.
 pub(crate) fn whole_path(root: &str, path: &str) -> String {
-    if root.starts_with('/') {
+    if root.starts_with('/') && !root.starts_with("//") {
         return format!("{}/{path}", root.trim_end_matches('/'));
     }
     format!("{}\\{}", root.trim_end_matches(['\\', '/']), path.replace('/', "\\"))
@@ -505,6 +505,8 @@ mod tests {
             (r"D:\Films", r"D:\Films\Heat (1995)\Heat.mkv"),
             (r"\\nas\films", r"\\nas\films\Heat (1995)\Heat.mkv"),
             (r"\\nas\films\", r"\\nas\films\Heat (1995)\Heat.mkv"),
+            // A share typed with slashes is kept so.
+            (r"//nas/films\", r"//nas/films\Heat (1995)\Heat.mkv"),
         ] {
             assert_eq!(whole_path(root, "Heat (1995)/Heat.mkv"), whole, "{root}");
         }
