@@ -658,6 +658,39 @@ async fn a_new_issuer_unlinks_everyone_once_the_owner_agrees() {
 }
 
 #[tokio::test]
+async fn a_new_issuer_is_asked_about_only_once_nothing_else_is_wrong_with_the_form() {
+    let s = setup().await;
+    s.new_accounts(NewAccounts::Anyone, None, true).await.unwrap();
+    s.sign_in(identity("sub-12", "gus", &[])).await;
+    let good = || ProviderForm {
+        kind: "oidc".into(),
+        name: "Authentik".into(),
+        address: "https://bosh.example".into(),
+        settings: serde_json::json!({ "issuer": "https://new.example", "client_id": "bosh" }),
+        secret: Some(zeroize::Zeroizing::new("n3w-secret".to_owned())),
+        unlink: false,
+    };
+    let issuer = |issuer: &str| serde_json::json!({ "issuer": issuer, "client_id": "bosh" });
+    let save = async |form| s.accounts.save_sign_in_provider(&s.owner, form).await.unwrap_err();
+    let err = save(ProviderForm { name: " ".into(), ..good() }).await;
+    assert!(matches!(err, AccountsError::Invalid { field: "name", .. }), "{err:?}");
+    let err = save(ProviderForm { address: "bosh.example".into(), ..good() }).await;
+    assert!(matches!(err, AccountsError::Invalid { field: "address", .. }), "{err:?}");
+    let err = save(ProviderForm { settings: serde_json::json!({ "client_id": "bosh" }), ..good() }).await;
+    assert!(matches!(err, AccountsError::Provider(KindError::Setting("issuer"))), "{err:?}");
+    let err = save(ProviderForm { settings: issuer("https://down.example"), ..good() }).await;
+    assert!(matches!(err, AccountsError::Provider(KindError::Unreachable(_))), "{err:?}");
+    let err = save(ProviderForm { settings: issuer("https://unsuitable.example"), ..good() }).await;
+    assert!(matches!(err, AccountsError::Provider(KindError::Refused(_))), "{err:?}");
+    let err = save(ProviderForm { secret: None, ..good() }).await;
+    assert!(matches!(err, AccountsError::Invalid { field: "secret", why: Refused::NewIssuerSecret }), "{err:?}");
+    let err = save(good()).await;
+    assert!(matches!(err, AccountsError::Conflict(Clash::IssuerChange)), "{err:?}");
+    // Asked, nobody is unlinked yet.
+    assert_eq!(s.accounts.sign_in_provider(&s.owner, "oidc").await.unwrap().unwrap().linked, 1);
+}
+
+#[tokio::test]
 async fn only_the_owner_sets_a_provider_up() {
     let s = setup().await;
     let make = s.accounts.make_account(&s.owner, "hal", PASSWORD, None).await.unwrap();

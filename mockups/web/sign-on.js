@@ -73,10 +73,11 @@
   // Disabled accounts count: they keep their links.
   const linkedCount = (k) => accounts.filter((a) => linksOf(a.id)[k]).length;
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-  // Accounts with no password: an issuer change or removing the provider leaves them to Tailscale, or nothing.
+  // Accounts with no password, disabled ones too: an issuer change or removing the provider leaves them to
+  // Tailscale, or nothing.
   const noPasswordAccounts = () => accounts.filter((a) => linksOf(a.id).sso && !linksOf(a.id).password);
   // Of those, the ones that sign in only through the provider: with no Tailscale link to fall back on.
-  const onlyThrough = () => noPasswordAccounts().filter((a) => !a.disabled && !(SO.ts === "on" && linksOf(a.id).ts));
+  const onlyThrough = () => noPasswordAccounts().filter((a) => !(SO.ts === "on" && linksOf(a.id).ts));
   const names = (list) => {
     const n = list.map((a) => esc(mainOf(a).name));
     return n.length < 2 ? n.join("") : `${n.slice(0, -1).join(", ")} and ${n.at(-1)}`;
@@ -138,7 +139,7 @@
         ? `<div class="notice trouble so-trouble">${svg("alert")}<div><p><strong>${names(stuck)} ${stuck.length === 1 ? "has" : "have"} no password</strong>, so can't sign in until it's on again, or until ${stuck.length === 1 ? "they have" : "each has"} one.</p></div></div>`
         : "",
     }[p];
-    const left = SO.env === "issuer" ? onlyThrough() : [];
+    const left = SO.env === "issuer" ? onlyThrough().filter((a) => !a.disabled) : [];
     const env = {
       issuer:
         left.length &&
@@ -609,15 +610,13 @@
       fresh = SO.provider === "none",
       issuer = draft.issuer;
     const changed = !fresh && issuer.replace(/\/$/, "") !== SO.issuer.replace(/\/$/, "");
-    const linked = linkedCount("sso");
-    // An empty issuer is refused without asking first.
-    const unlinks = changed && issuer !== "" && linked > 0;
-    const check = () => {
+    // Everything is checked first; then, if a new issuer unlinks people, it's asked, and agreeing checks and saves.
+    const check = (agreed) => {
       btn.setAttribute("aria-disabled", "true");
       btn.innerHTML = `${svg("busy", "spin")}Checking…`;
-      setTimeout(() => save(), 900);
+      setTimeout(() => save(agreed), 900);
     };
-    const save = () => {
+    const save = (agreed) => {
       // Left while it checked.
       if (!f.isConnected) return;
       SO.form = refusal(draft, changed);
@@ -625,6 +624,12 @@
         // With what was typed while it checked.
         SO.draft = typed();
         return rerender(`#${SO.form[0]}`);
+      }
+      const linked = linkedCount("sso");
+      if (changed && linked > 0 && !agreed) {
+        btn.removeAttribute("aria-disabled");
+        btn.textContent = "Check and save";
+        return askIssuer(linked, () => check(true));
       }
       if (changed) Object.values(SO.links).forEach((l) => (l.sso = ""));
       const { name, client } = draft;
@@ -634,20 +639,23 @@
       SO.checked = "2026-11-24T20:00";
       SO.flash = fresh
         ? `Saved. ${esc(SO.name)} answered, and its button is on the sign-in page. Try a sign-in to check the client id and secret.`
-        : unlinks
+        : agreed
           ? "Saved. Everyone linked before links again from their Account."
           : "Saved.";
       location.hash = "#settings/users/sign-in";
     };
-    if (!unlinks) return check();
+    check(false);
+  });
+  // Before a new issuer unlinks people: how many, and who has no password to get back in with.
+  function askIssuer(linked, onConfirm) {
     const nopw = noPasswordAccounts();
     A.askFirst({
       title: "Change the issuer?",
       body: `<p>Another issuer is another provider, so the ${count(linked, "account")} linked now ${linked === 1 ? "is unlinked, and" : "are unlinked, and each"} links again from their Account.</p>${nopw.length ? `<p><strong>${names(nopw)} ${nopw.length === 1 ? "has" : "have"} no password</strong>, so ${nopw.length === 1 ? "needs" : "each needs"} one set on their account to get back in.</p>` : ""}`,
       confirm: "Change it",
-      onConfirm: check,
+      onConfirm,
     });
-  });
+  }
   document.addEventListener("click", (e) => {
     const t = e.target;
     if (t.closest("[data-so-anyone]")) {
@@ -688,7 +696,7 @@
       return;
     }
     if (t.closest("[data-so-remove]")) {
-      const stuck = onlyThrough();
+      const stuck = noPasswordAccounts();
       return A.askFirst({
         title: `Remove ${esc(SO.name)}?`,
         body: `<p>Its ${count(linkedCount("sso"), "linked account")} ${linkedCount("sso") === 1 ? "is" : "are"} unlinked, and the sign-in page loses its button. Setting it up again links nobody back.${window.boshSafety?.K.passwords === false ? " Password sign-in comes back on." : ""}</p>${stuck.length ? `<p><strong>${names(stuck)} ${stuck.length === 1 ? "has" : "have"} no password</strong>, so can't sign in until you set ${stuck.length === 1 ? "one" : "them one each"} on ${stuck.length === 1 ? "their account" : "their accounts"}.</p>` : ""}`,
