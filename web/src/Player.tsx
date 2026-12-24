@@ -44,7 +44,7 @@ import {
   type Previews,
 } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
-import { CUES_ADDED, keepCuesClear } from "./player/cueLift";
+import { CUES_CHANGED, keepCuesClear } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
 import { loadStyle, pipCueSize, saveStyle, SPEEDS, speedLabel, type SubtitleStyle } from "./player/prefs";
 import { useFullScreen, useVolume } from "./player/hooks";
@@ -2001,7 +2001,7 @@ function useBesideSubtitles(
             return new VTTCue(Math.max(0, cue.start + by), Math.max(0, cue.end + by), cue.text);
           });
           // Placed clear of the controls before they show, not as they do.
-          media.dispatchEvent(new Event(CUES_ADDED));
+          media.dispatchEvent(new Event(CUES_CHANGED));
           if (!complete) again = setTimeout(load, AGAIN_EVERY_MS);
         },
         () => {
@@ -2026,7 +2026,8 @@ function useBesideSubtitles(
       cue.startTime = Math.max(0, start + offset);
       cue.endTime = Math.max(0, end + offset);
     }
-  }, [offset]);
+    video.current?.dispatchEvent(new Event(CUES_CHANGED));
+  }, [video, offset]);
 }
 
 /** Seconds loaded past the playhead's, where it ends; `null` when the browser can't say. */

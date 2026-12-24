@@ -42,4 +42,46 @@ describe("subtitles clear of the controls (#97)", () => {
     keepCuesClear(video, controls, false, false);
     expect(video.style.getPropertyValue("--p-cue-lift")).toBe("0px");
   });
+
+  it("places the cues showing or about to, not a film's every one, and the rest as it gets to them", () => {
+    const { video, controls } = stage(1000, 880);
+    const cues = Array.from({ length: 1500 }, (_, n) => ({ ...cue(), startTime: n * 4, endTime: n * 4 + 3 }));
+    const track = Object.assign(new EventTarget(), { cues, activeCues: [] as typeof cues, mode: "showing" });
+    Object.defineProperty(video, "textTracks", { value: Object.assign(new EventTarget(), { 0: track, length: 1 }) });
+    let now = 2000;
+    Object.defineProperty(video, "currentTime", { get: () => now });
+    const lifted = () => cues.filter((c) => c.line !== "auto");
+    const at = (time: number) => cues[time / 4]!;
+
+    let undo = keepCuesClear(video, controls, true, true);
+    expect(at(2000).line).toBe(87.2);
+    expect(at(2008).line).toBe(87.2);
+    expect(lifted().length).toBeLessThan(15);
+    // As it plays on, each is placed before it shows.
+    now = 2006;
+    video.dispatchEvent(new Event("timeupdate"));
+    expect(at(2016).line).toBe(87.2);
+    // Sought: at once.
+    now = 5000;
+    video.dispatchEvent(new Event("seeking"));
+    expect(at(5000).line).toBe(87.2);
+    // One that started long ago, once the browser says it shows.
+    track.activeCues = [at(400)];
+    track.dispatchEvent(new Event("cuechange"));
+    expect(at(400).line).toBe(87.2);
+    track.activeCues = [];
+    undo();
+
+    // The controls hide: those here go down; those left raised, before they show again.
+    undo = keepCuesClear(video, controls, false, true);
+    expect(at(5000).line).toBe("auto");
+    expect(at(2000).line).toBe(87.2);
+    now = 2000;
+    video.dispatchEvent(new Event("seeking"));
+    expect(at(2000).line).toBe("auto");
+    undo();
+    now = 5000;
+    video.dispatchEvent(new Event("seeking"));
+    expect(lifted()).toContain(at(400));
+  });
 });
