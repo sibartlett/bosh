@@ -5,7 +5,7 @@
 //! doesn't see; the filters there are to choose from (`/Items/Filters`,
 //! `/Items/Filters2`); works like a work (`/Items/{id}/Similar`); people
 //! (`/Persons`, and a person as an item); genres and studios (`/Genres`,
-//! `/Studios`, and each as an item); and `/Items`' search of Live TV.
+//! `/Studios`, and each as an item); and `/Items`' lists of Live TV.
 //!
 //! Genres and studios have ids here, as Jellyfin's do: keyed from their
 //! names, and found again among the names the profile sees.
@@ -24,7 +24,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use catalog::{Having, Library, PictureSize, Queried, SortKey, WorksQuery, WorksSort};
-use live::NameBounds;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -257,18 +256,25 @@ pub(crate) fn first_descends(q: &Q) -> bool {
 /// Jellyfin reads them. The first [`SORTS_AT_MOST`] of them, and a shuffle
 /// wherever it is: what comes after it sorts nothing.
 pub(crate) fn sorts_of(q: &Q) -> Vec<(WorksSort, bool)> {
+    let mut sorts = sorts_by(q, sort_named);
+    let shuffle = sorts.iter().position(|(sort, _)| *sort == WorksSort::Random);
+    let shuffle = shuffle.and_then(|at| sorts.split_off(at).into_iter().next());
+    sorts.truncate(SORTS_AT_MOST);
+    sorts.extend(shuffle);
+    sorts
+}
+
+/// Every sort `SortBy` names that `named` has, once each, in turn, with
+/// whether it's descending: by its own `SortOrder`, else the first, the
+/// other way where `named` says it runs so.
+pub(crate) fn sorts_by<T: PartialEq>(q: &Q, named: impl Fn(&str) -> Option<(T, bool)>) -> Vec<(T, bool)> {
     let orders = q.list("SortOrder");
-    let mut sorts: Vec<(WorksSort, bool)> = Vec::new();
+    let mut sorts: Vec<(T, bool)> = Vec::new();
     for (n, name) in q.list("SortBy").iter().enumerate() {
-        let Some((sort, flipped)) = sort_named(name) else { continue };
-        let past = sorts.len() == SORTS_AT_MOST && sort != WorksSort::Random;
-        if past || sorts.iter().any(|(s, _)| *s == sort) {
-            continue;
-        }
-        let descending = orders.get(n).or(orders.first()).is_some_and(|o| descends(o));
-        sorts.push((sort, descending != flipped));
-        if sort == WorksSort::Random {
-            break;
+        let Some((sort, flipped)) = named(name) else { continue };
+        if !sorts.iter().any(|(s, _)| *s == sort) {
+            let descending = orders.get(n).or(orders.first()).is_some_and(|o| descends(o));
+            sorts.push((sort, descending != flipped));
         }
     }
     sorts
@@ -1075,12 +1081,12 @@ pub(crate) async fn genre_or_studio(jellyfin: &Jellyfin, caller: &Caller, id: Uu
     Ok(named.and_then(|(kind, names)| names.first().map(|name| items::name_item(jellyfin, kind, name))))
 }
 
-/// `/Items`' search of Live TV: with `IncludeItemTypes` only `TvChannel`
-/// or only `LiveTvProgram` (`Program`) and a `SearchTerm`, or where names
-/// start (`NameStartsWith` and the like), channels or programs on now or
-/// later whose name has it and that meet its filters ([`Asks`]), for a
-/// profile that watches Live TV. `None` for any other request.
-pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<Option<Response>> {
+/// `/Items`' list of Live TV: with `IncludeItemTypes` only `TvChannel` or
+/// only `LiveTvProgram` (`Program`), the channels, or the programs on now
+/// or later, that its search and its filters keep ([`Asks`]), every one
+/// with none, for a profile that watches Live TV. `None` for any other
+/// request.
+pub(crate) async fn live_items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResult<Option<Response>> {
     let types = q.list("IncludeItemTypes");
     let [one] = types.as_slice() else { return Ok(None) };
     let Some(kind) = items::live_kind(one) else { return Ok(None) };
@@ -1088,16 +1094,10 @@ pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> 
     if !q.list("Ids").is_empty() {
         return Ok(None);
     }
-    let term = items::search_term(q);
-    let by_name = term.is_some() || items::name_bounds(q) != NameBounds::default();
-    let found = if by_name && let Some(asks) = Asks::of(jellyfin, q).await? {
-        if kind == "program" {
-            live_tv::search_programs(jellyfin, caller, term, &asks).await?
-        } else {
-            live_tv::search_channels(jellyfin, caller, term, &asks).await?
-        }
-    } else {
-        QueryResult::new(Vec::new(), 0, items::start_index(q))
+    let found = match Asks::of(jellyfin, q).await? {
+        Some(asks) if kind == "program" => live_tv::list_programs(jellyfin, caller, &asks).await?,
+        Some(asks) => live_tv::list_channels(jellyfin, caller, &asks).await?,
+        None => QueryResult::new(Vec::new(), 0, items::start_index(q)),
     };
     Ok(Some(Json(found).into_response()))
 }

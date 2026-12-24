@@ -3,7 +3,7 @@
 //! order (favorites first where asked), only of channels shown to the
 //! profile; the program on now on a page of channels; and the guide asked
 //! for by channels and a window of time, filtered by kind, for at most
-//! [`APP_CHANNELS_AT_MOST`] channels at a time, or searched on every
+//! [`APP_CHANNELS_AT_MOST`] channels at a time, or listed or searched on every
 //! channel listed.
 //!
 //! Many of those apps load the whole channel list into their guide and
@@ -14,7 +14,9 @@
 //! As everywhere else, hidden channels and groups, and groups the
 //! profile's limits keep from it, are never read.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -24,11 +26,14 @@ use uuid::Uuid;
 
 use crate::names::number_key;
 use crate::view::Seeing;
-use crate::{Live, LiveError};
+use crate::{Live, LiveError, RECENT_FOR};
 
 /// The most channels a page of an app's channel list holds, and the most
 /// channels a guide is read for at once.
 pub const APP_CHANNELS_AT_MOST: u32 = 500;
+/// The most channels one answer holds, in a list like any other of items:
+/// Roku's app asks for its guide's channels in one.
+pub const APP_LISTED_AT_MOST: u32 = 2_000;
 /// The most programs one answer holds.
 pub const APP_PROGRAMS_AT_MOST: u32 = 20_000;
 
@@ -191,6 +196,57 @@ impl ShownChannels {
     }
 }
 
+/// A sort, and whether it's descending.
+pub type Sorted<T> = (T, bool);
+
+/// What an app sorts channels by. One with nothing to sort by is before any
+/// with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelSort {
+    /// Its number, then its name, as [`NameBounds::keep_channel`] has them.
+    Number,
+    Name,
+    /// When the profile last watched it, as far back as Recently watched
+    /// goes.
+    Watched,
+    /// The profile's Favorites after the rest.
+    Favorite,
+    /// When the server first had it.
+    Created,
+    /// A shuffle, the same for the same number.
+    Random(u64),
+}
+
+/// What an app sorts programs by. One with nothing to sort by is before any
+/// with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgramSort {
+    Start,
+    /// Its title, as [`catalog::sort_title`] has it.
+    Title,
+    /// When it was first shown, or its year where the guide says no more.
+    Released,
+    Year,
+    Length,
+    Season,
+    Episode,
+}
+
+impl ProgramSort {
+    /// As the guide's query has it.
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Title => "title",
+            Self::Released => "released",
+            Self::Year => "year",
+            Self::Length => "length",
+            Self::Season => "season",
+            Self::Episode => "episode",
+        }
+    }
+}
+
 /// Asking for a page of an app's channels.
 #[derive(Debug, Clone, Default)]
 pub struct AppChannelQuery {
@@ -203,7 +259,7 @@ pub struct AppChannelQuery {
     /// Only channels in groups of these kinds; empty for every kind.
     pub kinds: Vec<Kind>,
     pub offset: u32,
-    /// At most [`APP_CHANNELS_AT_MOST`].
+    /// At most [`APP_LISTED_AT_MOST`]; 0 only counts them.
     pub limit: u32,
     /// Only channels whose name has this in it, in lower case, or whose
     /// number it is.
@@ -214,6 +270,9 @@ pub struct AppChannelQuery {
     pub except: Vec<Uuid>,
     /// Only channels these keep ([`NameBounds::keep_channel`]).
     pub names: NameBounds,
+    /// Sorted by each of these in turn, in place of `favorites_first`; what's
+    /// alike, and all of them with none, in Group order.
+    pub sorts: Vec<Sorted<ChannelSort>>,
 }
 
 /// Where a sort name starts, and the names it's before or from.
@@ -239,17 +298,25 @@ impl NameBounds {
     /// and 12, and a letter comes after every channel with a number and
     /// starts none.
     pub fn keep_channel(&self, number: Option<&str>, name: &str) -> bool {
-        // A number as wide as any, so they compare as numbers do.
-        let wide = |number: &str| number_key(Some(number)).map(|key| format!("{key:013}"));
         let bound = |value: &str| wide(value).unwrap_or_else(|| catalog::alike(value));
         let number = number.unwrap_or_default();
-        let place = catalog::alike(&format!("{}-{name}", wide(number).as_deref().unwrap_or(number)));
+        let place = place_of(number, name);
         self.starts_with
             .as_ref()
             .is_none_or(|starts| catalog::alike(&format!("{number}-{name}")).starts_with(&catalog::alike(starts)))
             && self.before.as_ref().is_none_or(|before| place < bound(before))
             && self.from.as_ref().is_none_or(|from| place >= bound(from))
     }
+}
+
+/// A channel's number as wide as any, so they compare as numbers do.
+fn wide(number: &str) -> Option<String> {
+    number_key(Some(number)).map(|key| format!("{key:013}"))
+}
+
+/// Where a channel of this number and name is among the others by both.
+fn place_of(number: &str, name: &str) -> String {
+    catalog::alike(&format!("{}-{name}", wide(number).as_deref().unwrap_or(number)))
 }
 
 /// A channel, as an app lists it.
@@ -269,6 +336,41 @@ pub struct AppChannel {
     /// the same before and after it's fetched; never to be sent as it is
     /// (it can be the provider's).
     pub logo: Option<String>,
+}
+
+/// A channel read, with what only sorts it.
+struct Found {
+    channel: AppChannel,
+    created: i64,
+    watched: Option<i64>,
+}
+
+fn sort_channels(channels: &mut [Found], sort: ChannelSort, descending: bool) {
+    match sort {
+        ChannelSort::Number => {
+            sort_by_key(channels, descending, |c| {
+                place_of(c.channel.number.as_deref().unwrap_or_default(), &c.channel.name)
+            });
+        }
+        ChannelSort::Name => sort_by_key(channels, descending, |c| catalog::alike(&c.channel.name)),
+        ChannelSort::Watched => sort_by_key(channels, descending, |c| c.watched),
+        ChannelSort::Favorite => sort_by_key(channels, descending, |c| c.channel.favorite),
+        ChannelSort::Created => sort_by_key(channels, descending, |c| c.created),
+        ChannelSort::Random(seed) => sort_by_key(channels, descending, |c| {
+            let mut hasher = DefaultHasher::new();
+            (seed, c.channel.id).hash(&mut hasher);
+            hasher.finish()
+        }),
+    }
+}
+
+/// Sorts by `key`, what's alike in the order it was in, either way.
+fn sort_by_key<K: Ord>(channels: &mut [Found], descending: bool, key: impl Fn(&Found) -> K) {
+    if descending {
+        channels.sort_by_cached_key(|c| Reverse(key(c)));
+    } else {
+        channels.sort_by_cached_key(key);
+    }
 }
 
 /// A page of an app's channels.
@@ -339,7 +441,7 @@ pub enum ProgramChannels {
     /// those the profile doesn't see are left out too.
     Named(Vec<Uuid>),
     /// Every one the profile is listed, its Favorites first, then in Group
-    /// order: for a search, which reads the whole guide of them.
+    /// order: for a list or a search of the whole lineup.
     Listed {
         /// As [`AppChannelQuery::chosen_only`].
         chosen_only: bool,
@@ -373,28 +475,36 @@ pub struct ProgramQuery {
     /// spares counting a large guide for an app that doesn't ask.
     pub uncounted: bool,
     pub offset: u32,
-    /// At most [`APP_PROGRAMS_AT_MOST`].
+    /// At most [`APP_PROGRAMS_AT_MOST`]; 0 only counts them.
     pub limit: u32,
     /// Only programs whose title has this in it, in lower case.
     pub search: Option<String>,
     /// Only programs whose title, as [`catalog::sort_title`] has it, is
     /// within these.
     pub names: NameBounds,
+    /// Sorted by the first two of these; what's alike, and all of them with
+    /// none, as `by_channel` says.
+    pub sorts: Vec<Sorted<ProgramSort>>,
 }
 
 /// The windows of start a guide page is read within, narrowest first, the
 /// last the query's own: a query by start with no near end to it (as
 /// Swiftfin's Programs tab asks, with none) is read for the next hours
 /// first, then days, then all, so a page filled early doesn't sort the
-/// whole guide of 500 channels. A page in the channels' order, a search, or
-/// names starting with or before one (its few matches seldom fill a page),
-/// and programs on now or over (which start before now) are read at once.
+/// whole guide of 500 channels, or of a whole lineup. A page in another
+/// order, a search, or names starting with or before one (its few matches
+/// seldom fill a page), and programs on now or over (which start before now)
+/// are read at once.
 fn start_windows(query: &ProgramQuery, now: i64) -> Vec<Option<i64>> {
     const SPANS_MS: [i64; 2] = [6 * 3_600_000, 2 * 86_400_000];
     let mut windows = Vec::with_capacity(SPANS_MS.len() + 1);
     let started = query.airing == Some(true) || query.aired == Some(true);
     let searched = query.search.is_some() || query.names.starts_with.is_some() || query.names.before.is_some();
-    if !query.by_channel && !started && !searched {
+    let by_start = match query.sorts.first() {
+        Some(first) => *first == (ProgramSort::Start, false),
+        None => !query.by_channel,
+    };
+    if by_start && !started && !searched {
         let from = query.min_start.map_or(now, |m| m.max(now));
         // Those ending by then start before it.
         let max = match (query.max_start, query.max_end) {
@@ -445,7 +555,7 @@ impl Live {
     }
 
     /// A page of the channels `seeing` sees, as an app lists them: by
-    /// Group order, its Favorites first where asked.
+    /// Group order, its Favorites first where asked, or by its sorts.
     pub async fn app_channels(&self, seeing: &Seeing, query: &AppChannelQuery) -> Result<AppChannelPage, LiveError> {
         let groups = seeing.groups_json();
         let kinds = if query.kinds.is_empty() {
@@ -456,17 +566,23 @@ impl Live {
         let chosen = self.chosen_groups(seeing, query.chosen_only).await?;
         let (favorites, first) = (query.favorites, query.favorites_first);
         let except = catalog::ids_json(&query.except);
-        let limit = query.limit.clamp(1, APP_CHANNELS_AT_MOST);
-        // By their names, the lineup is read whole (no limit), and paged here.
-        let by_name = query.names != NameBounds::default();
-        let (read, skipped) = if by_name { (-1, 0) } else { (i64_of(limit), i64_of(query.offset)) };
+        let since = self.now() - RECENT_FOR;
+        let limit = query.limit.min(APP_LISTED_AT_MOST);
+        // By their names or sorted, the lineup is read whole (no limit), and
+        // paged here.
+        let whole = query.names != NameBounds::default() || !query.sorts.is_empty();
+        let (read, skipped) = if whole { (-1, 0) } else { (i64_of(limit), i64_of(query.offset)) };
         let rows = sqlx::query!(
             r#"SELECT c.id AS "id: Uuid",
                       CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END AS "name!: String",
                       c.number, c.group_id AS "group_id: Uuid", c.offline,
                       c.logo_url AS "logo?: String",
                       EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?1 AND f.channel_id = c.id)
-                          AS "favorite!: bool"
+                          AS "favorite!: bool",
+                      c.created,
+                      (SELECT r.watched FROM live_recent r
+                       WHERE r.profile_id = ?1 AND r.channel_id = c.id AND r.watched > ?12)
+                          AS "watched?: i64"
                FROM live_channels c
                WHERE c.shown = 1
                  AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))
@@ -492,28 +608,38 @@ impl Live {
             skipped,
             query.search,
             query.with_logo,
-            except
+            except,
+            since
         )
         .fetch_all(self.0.db.read())
         .await?;
-        let mut items: Vec<AppChannel> = rows
+        let mut found: Vec<Found> = rows
             .into_iter()
-            .map(|c| AppChannel {
-                id: c.id,
-                name: c.name,
-                number: c.number,
-                group: c.group_id,
-                favorite: c.favorite,
-                offline: c.offline != 0,
-                logo: c.logo,
+            .map(|c| Found {
+                created: c.created,
+                watched: c.watched,
+                channel: AppChannel {
+                    id: c.id,
+                    name: c.name,
+                    number: c.number,
+                    group: c.group_id,
+                    favorite: c.favorite,
+                    offline: c.offline != 0,
+                    logo: c.logo,
+                },
             })
             .collect();
-        if by_name {
-            items.retain(|c| query.names.keep_channel(c.number.as_deref(), &c.name));
-            let total = i64::try_from(items.len()).unwrap_or(i64::MAX);
-            let items = items.into_iter().skip(query.offset as usize).take(limit as usize).collect();
-            return Ok(AppChannelPage { items, total });
+        if whole {
+            found.retain(|c| query.names.keep_channel(c.channel.number.as_deref(), &c.channel.name));
+            // By the last first: each keeps the order of what it finds alike.
+            for (sort, descending) in query.sorts.iter().rev() {
+                sort_channels(&mut found, *sort, *descending);
+            }
+            let total = i64::try_from(found.len()).unwrap_or(i64::MAX);
+            let page = found.into_iter().skip(query.offset as usize).take(limit as usize);
+            return Ok(AppChannelPage { items: page.map(|c| c.channel).collect(), total });
         }
+        let items = found.into_iter().map(|c| c.channel).collect();
         let total = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "n!: i64" FROM live_channels c
                WHERE c.shown = 1
@@ -665,7 +791,11 @@ impl Live {
             patterns_json(SPORTS_PATTERNS),
         );
         let by_channel = query.by_channel;
-        let limit = i64_of(query.limit.clamp(1, APP_PROGRAMS_AT_MOST));
+        let limit = i64_of(query.limit.min(APP_PROGRAMS_AT_MOST));
+        // One not asked for has no direction, so the query skips it.
+        let mut sorts = query.sorts.iter().map(|(sort, descending)| (sort.as_str(), *descending));
+        let (sort, descending) = sorts.next().unzip();
+        let (then, then_descending) = sorts.next().unzip();
         let offset = i64_of(query.offset);
         let windows = start_windows(query, now);
         let mut rows = Vec::new();
@@ -681,17 +811,40 @@ impl Live {
                       WHERE ?1 IS NULL AND l.shown = 1
                         AND (?24 IS NULL OR f.channel_id IS NOT NULL
                              OR l.group_id IN (SELECT unhex(value) FROM json_each(?24))))
-               SELECT c.id AS "channel: Uuid", CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END
-                          AS "channel_name!: String", c.number AS channel_number,
-                      c.logo_url AS "channel_logo?: String",
-                      p.start AS "start!", p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
-                      p.year, p.new, p.live, p.rating, p.series_id, p.episode_id, p.work_id AS "work: Uuid"
+               SELECT channel AS "channel!: Uuid", channel_name AS "channel_name!: String",
+                      channel_number AS "channel_number?: String", channel_logo AS "channel_logo?: String",
+                      start AS "start!: i64", stop AS "stop!: i64", title AS "title!: String",
+                      subtitle AS "subtitle?: String", description AS "description?: String",
+                      categories AS "categories!: String", season AS "season?: i64", episode AS "episode?: i64",
+                      year AS "year?: i64", new AS "new!: bool", live AS "live!: bool", rating AS "rating?: String",
+                      series_id AS "series_id?: String", episode_id AS "episode_id?: String", work AS "work?: Uuid"
+               FROM (SELECT *, CASE ?28 WHEN 'start' THEN start WHEN 'title' THEN sort_title
+                                        WHEN 'released' THEN released WHEN 'year' THEN year
+                                        WHEN 'length' THEN length WHEN 'season' THEN season
+                                        WHEN 'episode' THEN episode END AS one,
+                               CASE ?30 WHEN 'start' THEN start WHEN 'title' THEN sort_title
+                                        WHEN 'released' THEN released WHEN 'year' THEN year
+                                        WHEN 'length' THEN length WHEN 'season' THEN season
+                                        WHEN 'episode' THEN episode END AS two
+               FROM (SELECT c.id AS channel, CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END
+                          AS channel_name, c.number AS channel_number, c.logo_url AS channel_logo,
+                      p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
+                      p.year, p.new, p.live, p.rating, p.series_id, p.episode_id, p.work_id AS work,
+                      COALESCE(p.original_air_date, CAST(p.year AS TEXT)) AS released, p.stop - p.start AS length, j.place,
+                      -- As `catalog::sort_title` has it.
+                      (SELECT CASE WHEN title GLOB 'the *' THEN ltrim(substr(title, 5))
+                                   WHEN title GLOB 'a *' THEN ltrim(substr(title, 3))
+                                   WHEN title GLOB 'an *' THEN ltrim(substr(title, 4))
+                                   ELSE title END
+                       FROM (SELECT trim(p.search_title) AS title)) AS sort_title
                FROM asked j
                CROSS JOIN live_channels c ON c.id = j.id
                CROSS JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
                WHERE c.shown = 1
                  AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))
-                 AND (?3 IS NULL OR p.start >= ?3) AND (?4 IS NULL OR p.start <= ?4)
+                 AND (?3 IS NULL OR p.start >= ?3)
+                 -- Bounded so, only the window is read of each channel's guide.
+                 AND p.start <= COALESCE(?4, 9223372036854775807)
                  AND (?5 IS NULL OR p.stop >= ?5) AND (?6 IS NULL OR p.stop <= ?6)
                  AND (?7 IS NULL OR (p.start <= ?8 AND p.stop > ?8) = ?7)
                  AND (?9 IS NULL OR (p.stop <= ?8) = ?9)
@@ -704,17 +857,13 @@ impl Live {
                                       AND NOT EXISTS (SELECT 1 FROM json_each(?11) WHERE p.categories LIKE value)) = ?18)
                  AND (?22 IS NULL OR instr(p.search_title, ?22) > 0)
                  -- What it starts with is in it: cheaper, and leaves few to sort below.
-                 AND (?25 IS NULL OR instr(p.search_title, ?25) > 0)
-                 AND (COALESCE(?25, ?26, ?27) IS NULL
-                      OR (SELECT (?25 IS NULL OR substr(name, 1, length(?25)) = ?25)
-                                 AND (?26 IS NULL OR name < ?26) AND (?27 IS NULL OR name >= ?27)
-                          -- As `catalog::sort_title` has it.
-                          FROM (SELECT CASE WHEN title GLOB 'the *' THEN ltrim(substr(title, 5))
-                                            WHEN title GLOB 'a *' THEN ltrim(substr(title, 3))
-                                            WHEN title GLOB 'an *' THEN ltrim(substr(title, 4))
-                                            ELSE title END AS name
-                                FROM (SELECT trim(p.search_title) AS title))))
-               ORDER BY CASE WHEN ?19 = 1 THEN j.place ELSE 0 END, p.start, j.place
+                 AND (?25 IS NULL OR instr(p.search_title, ?25) > 0))
+               WHERE COALESCE(?25, ?26, ?27) IS NULL
+                  OR ((?25 IS NULL OR substr(sort_title, 1, length(?25)) = ?25)
+                      AND (?26 IS NULL OR sort_title < ?26) AND (?27 IS NULL OR sort_title >= ?27)))
+               ORDER BY CASE WHEN ?29 = 0 THEN one END, CASE WHEN ?29 = 1 THEN one END DESC,
+                        CASE WHEN ?31 = 0 THEN two END, CASE WHEN ?31 = 1 THEN two END DESC,
+                        CASE WHEN ?19 = 1 THEN place ELSE 0 END, start, place
                LIMIT ?20 OFFSET ?21"#,
                 ids,
                 groups,
@@ -742,7 +891,11 @@ impl Live {
                 chosen,
                 query.names.starts_with,
                 query.names.before,
-                query.names.from
+                query.names.from,
+                sort,
+                descending,
+                then,
+                then_descending
             )
             .fetch_all(self.0.db.read())
             .await?;
@@ -847,8 +1000,8 @@ impl Live {
                     season: r.season,
                     episode: r.episode,
                     year: r.year,
-                    new: r.new != 0,
-                    live: r.live != 0,
+                    new: r.new,
+                    live: r.live,
                     rating: r.rating,
                     numbered,
                     series_id: r.series_id.filter(|s| !s.is_empty()),
@@ -1043,6 +1196,12 @@ mod tests {
         assert_eq!(named(NameBounds { from: Some("a".into()), ..NameBounds::default() }), 3, "most of the guide");
         let airing = ProgramQuery { airing: Some(true), ..ProgramQuery::default() };
         assert_eq!(start_windows(&airing, now), [None]);
+        let sorted = |sorts: &[Sorted<ProgramSort>]| {
+            start_windows(&ProgramQuery { sorts: sorts.to_vec(), ..ProgramQuery::default() }, now).len()
+        };
+        assert_eq!(sorted(&[(ProgramSort::Start, false), (ProgramSort::Title, true)]), 3, "by when they start");
+        assert_eq!(sorted(&[(ProgramSort::Start, true)]), 1, "from the last to start");
+        assert_eq!(sorted(&[(ProgramSort::Title, false)]), 1, "by title");
         let aired = ProgramQuery { aired: Some(true), ..ProgramQuery::default() };
         assert_eq!(start_windows(&aired, now), [None]);
     }
