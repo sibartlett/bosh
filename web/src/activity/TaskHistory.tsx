@@ -613,19 +613,23 @@ function ItemsList({
             .at(-1),
       })),
   });
+  // Once asked for, a file isn't offered again: one done or gone since stays as it failed, never marked as tried.
+  const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
+  const toTry = answers.flatMap(({ data }) => {
+    const items = data?.retries ? data.items.filter((i) => i.error && !i.retried && !asked.has(i.item)) : [];
+    return items.length > 0 ? [{ run: data!.run.id, items: items.map((i) => i.item) }] : [];
+  });
   const retry = useMutation({
-    mutationFn: async () => {
-      const asked = answers.filter((a) => a.data?.retries && a.data.items.some((i) => i.error && !i.retried));
+    mutationFn: async (runs: typeof toTry) => {
       const counts = await Promise.all(
-        asked.map((a) =>
-          call(api.POST("/api/v1/jobs/runs/{id}/retry", { params: { path: { id: a.data!.run.id } } })).then(
-            (r) => r.retried,
-          ),
+        runs.map(({ run }) =>
+          call(api.POST("/api/v1/jobs/runs/{id}/retry", { params: { path: { id: run } } })).then((r) => r.retried),
         ),
       );
       return counts.reduce((n, c) => n + c, 0);
     },
-    onSuccess: (n) => {
+    onSuccess: (n, runs) => {
+      setAsked((was) => new Set([...was, ...runs.flatMap((r) => r.items)]));
       // Done since, or gone: nothing was left to try.
       say(n ? t("tasks.history.tryingItemsSaid", { count: n, shown: count(n) }) : t("tasks.history.nothingToTry"));
       // The button goes.
@@ -644,7 +648,6 @@ function ItemsList({
   // Failures never fold; the videos made show the first few.
   const items = failures ? listed : listed.slice(0, VIDEOS_SHOWN);
   const more = Math.max(0, done - items.length);
-  const canRetry = failures && answers.some((a) => a.data?.retries && a.data.items.some((i) => i.error && !i.retried));
   return (
     <>
       <ul className="tk-items">
@@ -662,14 +665,14 @@ function ItemsList({
           <li className="tk-items-more">{t("tasks.history.whichMore", { n: count(more) })}</li>
         )}
       </ul>
-      {canRetry && (
+      {failures && toTry.length > 0 && (
         <Button
           ref={again}
           kind="quiet"
           className="act-small tk-items-act"
           aria-label={t("tasks.history.tryThemAgainLabel", { what: runKindName(runs[0]!.kind) })}
           busy={retry.isPending && t("tasks.history.trying")}
-          onClick={() => retry.mutate()}
+          onClick={() => retry.mutate(toTry)}
         >
           {t("tasks.history.tryThemAgain")}
         </Button>

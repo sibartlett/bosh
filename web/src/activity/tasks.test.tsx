@@ -1624,12 +1624,19 @@ test("Past runs: Try them again keeps its place in the row, whether it goes or s
   let retried = false;
   const busy = held();
   const read = run("playback.probe", { id: "r", done: 40, failed: 2 });
-  const item = (id: string) => ({ item: id, title: id, path: `/m/${id}.mkv`, error: "ffprobe", retried, again: false });
+  const item = (id: string, retried = false) => ({
+    item: id,
+    title: id,
+    path: `/m/${id}.mkv`,
+    error: "ffprobe",
+    retried,
+    again: false,
+  });
   signedIn({
     "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [read] } }),
     "GET /api/v1/jobs/runs/r/items": () => ({
       status: 200,
-      body: { run: read, retries: true, items: [item("Heat"), item("Ronin")] },
+      body: { run: read, retries: true, items: [item("Heat", retried), item("Ronin")] },
     }),
     "POST /api/v1/jobs/runs/r/retry": async () => {
       await busy.pressed();
@@ -1650,6 +1657,9 @@ test("Past runs: Try them again keeps its place in the row, whether it goes or s
   await press();
   await waitFor(() => expect(screen.queryByRole("button", { name })).toBeNull());
   expect(document.activeElement).toBe(which);
+  expect(await screen.findByText("Heat: tried again")).toBeTruthy();
+  expect(screen.getByText(/^Ronin: the file couldn't be read/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name })).toBeNull();
 });
 
 test("a row that moves group stays busy, keeps focus, and says what went wrong in its new place", async () => {

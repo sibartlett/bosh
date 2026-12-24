@@ -493,6 +493,53 @@ async fn kinds_are_summed_up_with_their_last_run_and_next_time() {
     running.stop().await;
 }
 
+/// Fails at films 1 and 2, of which only 1 still waits on its failure.
+struct Unreadable;
+
+impl Handler for Unreadable {
+    fn kind(&self) -> &'static str {
+        "test.unreadable"
+    }
+
+    fn retries_items(&self) -> bool {
+        true
+    }
+
+    fn retry_item<'a>(&'a self, _: &'a Jobs, item: uuid::Uuid) -> BoxFuture<'a, Result<bool, String>> {
+        Box::pin(std::future::ready(Ok(item == uuid::Uuid::from_u128(1))))
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            for item in [1, 2] {
+                job.item_failed(uuid::Uuid::from_u128(item), "it can't be read");
+            }
+            Ok(Done::Finished)
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_failed_item_is_marked_tried_again_only_if_it_was() {
+    let s = setup().await;
+    let jobs =
+        Jobs::builder(s.context.clone(), s.db.clone()).handler(Arc::new(Unreadable)).cpu(CpuPool::new(1)).build();
+    let running = Running::start(&jobs);
+    jobs.queue("test.unreadable", "", Class::Upkeep, false).await.unwrap();
+    until("the run is kept", async || !all_runs(&jobs).await.is_empty()).await;
+    let run = all_runs(&jobs).await.remove(0).id;
+    let marked = async || {
+        let (_, items) = jobs.run_items(run).await.unwrap().unwrap();
+        items.iter().map(|i| i.retried).collect::<Vec<_>>()
+    };
+
+    assert_eq!(jobs.retry_items(run, Some(uuid::Uuid::from_u128(2))).await.unwrap(), Some(0));
+    assert_eq!(marked().await, [false, false], "done or gone since: not tried");
+    assert_eq!(jobs.retry_items(run, None).await.unwrap(), Some(1));
+    assert_eq!(marked().await, [true, false]);
+    running.stop().await;
+}
+
 #[tokio::test]
 async fn the_databases_statistics_are_gathered_and_a_run_that_finds_none_to_gather_isnt_kept() {
     let s = setup().await;

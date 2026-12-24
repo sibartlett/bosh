@@ -2685,7 +2685,7 @@ confirmed web-client session:
   whether its kind tries them again. `POST /api/v1/jobs/runs/{id}/retry`
   (`?item=` for one) tries its failed files not yet tried again, in
   Waiting: `202` with how many, `404` for a run gone, `409` for a kind
-  that doesn't.
+  that doesn't. One done or gone since isn't tried, nor marked `retried`.
 - `GET /api/v1/jobs/stats?days=7`: by kind over 1 to 30 days in the
   server's time zone, the runs and failed runs, items done, failed and
   skipped, `busy_ms`, `per_item_ms`, `checks` (those that found
