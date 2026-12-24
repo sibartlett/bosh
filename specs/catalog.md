@@ -1111,8 +1111,9 @@ listed, so its works follow the library:
 - **Made a list**, a smart collection or playlist keeps the titles its
   rule finds then, each once, and has no rule any more. The rule is the
   one it has as it's saved, should it change at the same moment; a title
-  gone by then is left out. A collection whose rule finds more than 1,000
-  titles is refused; a playlist keeps the first 5,000. One whose rule this version can't read (it's
+  gone by then is left out, and one only just arriving may be too. A
+  collection whose rule finds more than 1,000 titles is refused; a
+  playlist keeps the first 5,000. One whose rule this version can't read (it's
   from a newer one) is refused and stays as it is, as it would be left
   with nothing.
 - **Labels** in a rule are for those who see labels: administrators and

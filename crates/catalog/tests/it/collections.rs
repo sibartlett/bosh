@@ -968,6 +968,18 @@ async fn a_smart_list_made_manual_keeps_titles_merged_meanwhile() {
     assert_eq!(held, [movies.clone(), [movies, vec![PADDINGTON]].concat()]);
 }
 
+/// Titles going each time they're found again don't hold the change up for
+/// good: after a few it's saved, without the one gone by then.
+#[tokio::test]
+async fn a_smart_list_made_manual_settles_as_titles_keep_going() {
+    // Up and its duplicate merged into each other, over and over.
+    let merged = "UPDATE library_works SET work_id = ?2, root_id = ?2 WHERE work_id = ?1";
+    let there = (merged, [UP, UPS_TWIN]);
+    let back = (merged, [UPS_TWIN, UP]);
+    let held = made_manual_as(&[there, back, there, back, there, back]).await;
+    assert_eq!(held, [vec![HEAT, INCEPTION], vec![HEAT, INCEPTION, PADDINGTON]]);
+}
+
 /// A smart collection or playlist whose rule this version can't read isn't
 /// made a list, which would hold nothing: it's refused, saying what's wrong
 /// with the rule, and left as it was.
