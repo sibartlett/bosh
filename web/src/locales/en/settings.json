@@ -264,6 +264,7 @@
       "stop": {
         "title": "Stop trusting {{network}}?",
         "more": "Requests came through it {{when}}. Without it, everyone who reaches Bosh through it seems to be at {{network}} ({{place}}).",
+        "home": "It doesn’t say where people are, so everyone through it then counts as home, even when they’re away.",
         "confirm": "Stop trusting {{network}}"
       }
     },

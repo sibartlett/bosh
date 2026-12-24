@@ -167,6 +167,17 @@ impl PeerPaths {
     }
 }
 
+/// Whether `ip` is a tailnet device's whose connection comes straight from
+/// the home network.
+pub(crate) async fn direct_from_home(state: &AppState, ip: IpAddr) -> bool {
+    match state.tailscale.get() {
+        Some(local) if addresses::tailscale(ip) => {
+            state.peer_paths.direct_from(&state.context, local, ip, |at| crate::address::on_lan(state, at)).await
+        }
+        _ => false,
+    }
+}
+
 /// Counts a tailnet device at home, for every route, while its connection
 /// comes straight from the home network
 /// ([remote.md](../../../specs/remote.md#from-home)). It never signs in.
@@ -174,9 +185,7 @@ pub(crate) async fn recognize_home(State(state): State<AppState>, mut request: R
     let client = proxies::Client::of_request(request.extensions());
     if client.path_home.is_none()
         && let Some(ip) = client.address
-        && addresses::tailscale(ip)
-        && let Some(local) = state.tailscale.get()
-        && state.peer_paths.direct_from(&state.context, local, ip, |at| crate::address::on_lan(&state, at)).await
+        && direct_from_home(&state, ip).await
     {
         request.extensions_mut().insert(proxies::Client { path_home: Some(true), ..client });
     }

@@ -127,13 +127,28 @@ impl Server {
     /// A request from `who`, arriving from `peer` with `X-Forwarded-For:
     /// 198.51.100.7`.
     async fn send(&self, who: &str, peer: &str, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
-        let request = Request::builder()
+        self.send_with(who, peer, Some(("x-forwarded-for", "198.51.100.7")), method, uri, body).await
+    }
+
+    /// [`send`](Self::send), with the one forwarded header given, or none.
+    async fn send_with(
+        &self,
+        who: &str,
+        peer: &str,
+        forwarded: Option<(&str, &str)>,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let mut request = Request::builder()
             .method(method)
             .uri(uri)
             .header("content-type", "application/json")
             .header("x-requested-with", "web")
-            .header("x-forwarded-for", "198.51.100.7")
             .header("x-who", who);
+        if let Some((name, value)) = forwarded {
+            request = request.header(name, value);
+        }
         let mut request = request.body(body.map_or_else(Body::empty, |b| Body::from(b.to_string()))).unwrap();
         let peer: std::net::SocketAddr = (peer.parse::<std::net::IpAddr>().unwrap(), 50000).into();
         request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
@@ -355,5 +370,63 @@ async fn a_containers_own_gateway_is_suggested_as_one() {
         let server = server_on(None, Some(home.clone())).await;
         let (_, body) = server.send("owner", peer, Method::GET, list, None).await;
         assert_eq!(body["suggested"], json!({ "address": peer, "place": "private", "gateway": gateway }));
+    }
+}
+
+#[tokio::test]
+async fn removing_a_proxy_that_sends_nothing_makes_everyone_through_it_count_as_at_home() {
+    let home = places::Home {
+        subnets: vec![places::Subnet { address: "192.168.1.10".parse().unwrap(), prefix: 24 }],
+        ..places::Home::default()
+    };
+    // Two devices on the tailnet, one connected straight from the home network.
+    let stub = tailscale::stub::Stub::start().await;
+    let (at_home, elsewhere) = ("100.100.1.2", "100.100.1.3");
+    for (ip, id) in [(at_home, 42), (elsewhere, 43)] {
+        stub.knows(ip, tailscale::stub::Device::person(id, "sam@example.com"));
+    }
+    stub.path(at_home, "n42", "192.168.1.12:41641");
+    let mut server = server_on(None, Some(home)).await;
+    server.api = server.api.with(|api| api.with_tailscale(stub.api()));
+
+    let uri = "/api/v1/network/proxies";
+    // Each entry, a proxy in it, the one forwarded header that sends, and
+    // whether everyone through it counts as at home once it isn't trusted.
+    let entries = [
+        ("127.0.0.1", "127.0.0.1", None, true),
+        ("192.168.1.2", "192.168.1.2", None, true),
+        ("172.18.0.0/16", "172.18.0.5", None, true),
+        (at_home, at_home, None, true),
+        // Away by their own address.
+        (elsewhere, elsewhere, None, false),
+        ("203.0.113.80", "203.0.113.80", None, false),
+        // One that sends any is noticed, whether it gives an address or not.
+        ("127.0.0.2", "127.0.0.2", Some(("x-forwarded-for", "198.51.100.7")), false),
+        ("::1", "::1", Some(("x-forwarded-for", "unknown")), false),
+        ("192.168.1.3", "192.168.1.3", Some(("x-forwarded-proto", "https")), false),
+    ];
+    // The owner's own requests come another way.
+    let said = async |who, network| {
+        let (_, list) = server.send(who, "10.9.9.9", Method::GET, uri, None).await;
+        let entry = list["proxies"].as_array().unwrap().iter().find(|p| p["network"] == network).cloned();
+        entry.unwrap()["home_if_removed"].as_bool().unwrap()
+    };
+    let counts_home = async |peer, forwarded| {
+        let (_, me) = server.send_with("member", peer, forwarded, Method::GET, "/api/v1/me", None).await;
+        me["server"]["home"].as_bool().unwrap()
+    };
+    let add = json!({ "add": entries.map(|(network, ..)| network).join(" "), "internet": true });
+    let (status, added) = server.send("owner", "10.9.9.9", Method::POST, uri, Some(add)).await;
+    assert_eq!(status, StatusCode::OK, "{added}");
+    for (network, peer, forwarded, home_after) in entries {
+        let what = format!("{network} {forwarded:?}");
+        assert!(!said("owner", network).await, "{what}: nothing came through it yet");
+        assert!(!counts_home(peer, forwarded).await, "{what}: away while it's trusted");
+        assert_eq!(said("owner", network).await, home_after, "{what}");
+        assert_eq!(said("admin", network).await, home_after, "{what}: another administrator reads the same");
+        let uri = format!("{uri}?network={network}");
+        let (status, removed) = server.send("owner", "10.9.9.9", Method::DELETE, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{what}: {removed}");
+        assert_eq!(counts_home(peer, forwarded).await, home_after, "{what}: what the list said would happen");
     }
 }

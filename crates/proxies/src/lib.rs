@@ -52,8 +52,12 @@ pub const UNKNOWN_CLIENT: IpAddr = IpAddr::V6(Ipv6Addr::new(0x100, 0, 0, 0, 0, 0
 
 /// How long after its last forwarded request a nearby proxy that isn't
 /// named is still suggested: one taken away, or a device that sent the
-/// headers once, isn't for good.
+/// headers once, isn't for good. And how long after one with any forwarded
+/// header a named proxy isn't taken to send none ([`Entry::sends_none`]).
 const NOTICED_FOR: Duration = Duration::from_secs(24 * 3600);
+
+/// How many proxies that send no forwarded header are kept for each entry.
+const BARE_KEPT: usize = 8;
 
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
@@ -197,6 +201,11 @@ impl Trusted {
         self.0.iter().any(|network| network.contains(ip))
     }
 
+    /// Whether `ip` is a named proxy's without `network` on the list.
+    fn contains_without(&self, network: &Network, ip: IpAddr) -> bool {
+        self.0.iter().any(|other| other != network && other.contains(ip))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -250,6 +259,13 @@ pub struct Entry {
     /// When a request last came through it this run, in milliseconds since
     /// 1970.
     pub last_request: Option<i64>,
+    /// The addresses in it that requests came from with no forwarded header,
+    /// when none has had one since, nor in the last day. Off the list, their
+    /// clients can't be told from a device there. Never one another entry
+    /// names too. Not the same as giving no address ([`Client::gave_none`]):
+    /// a proxy that sends any forwarded header is noticed off the list, and
+    /// its clients count as away.
+    pub sends_none: Vec<IpAddr>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -304,25 +320,63 @@ struct Noticed {
 struct Listed {
     trusted: Arc<Trusted>,
     confirmed: HashMap<Network, Confirmed>,
-    /// When a request last came through each this run, beside it in
-    /// `trusted`, milliseconds since 1970; 0 for none yet. Kept without a
+    /// What came through each this run, beside it in `trusted`. Kept without a
     /// lock: every proxied request writes it.
-    used: Vec<AtomicI64>,
+    used: Vec<Arc<Used>>,
+}
+
+/// What came through an entry this run, in milliseconds since 1970; 0 for
+/// nothing yet.
+#[derive(Default)]
+struct Used {
+    last: AtomicI64,
+    /// The last with any forwarded header.
+    forwarded: AtomicI64,
+    /// The last without one from each of the latest [`BARE_KEPT`] addresses to
+    /// send any, but for checks of the server's health, which this computer
+    /// makes itself. Only such a request takes the lock.
+    bare: Mutex<Vec<(IpAddr, i64)>>,
+}
+
+impl Used {
+    fn last_request(&self) -> Option<i64> {
+        Some(self.last.load(Ordering::Relaxed)).filter(|ms| *ms > 0)
+    }
+
+    fn note_bare(&self, peer: IpAddr, now: i64) {
+        let mut bare = self.bare.lock().unwrap_or_else(PoisonError::into_inner);
+        bare.retain(|(ip, _)| *ip != peer);
+        bare.insert(0, (peer, now));
+        bare.truncate(BARE_KEPT);
+    }
+
+    /// Who sent requests without a forwarded header, when none has had one
+    /// since, nor in the [`NOTICED_FOR`] before `now`.
+    fn sends_none(&self, now: i64) -> Vec<IpAddr> {
+        let forwarded = self.forwarded.load(Ordering::Relaxed);
+        if lately(forwarded, now) {
+            return Vec::new();
+        }
+        let bare = self.bare.lock().unwrap_or_else(PoisonError::into_inner);
+        bare.iter().filter(|(_, at)| *at > forwarded).map(|(peer, _)| *peer).collect()
+    }
+}
+
+/// Whether `then` was within [`NOTICED_FOR`] of `now`, both milliseconds
+/// since 1970.
+fn lately(then: i64, now: i64) -> bool {
+    now.saturating_sub(then) < context::ms(NOTICED_FOR)
 }
 
 impl Listed {
     fn new(trusted: Trusted, confirmed: HashMap<Network, Confirmed>) -> Self {
-        let used = trusted.0.iter().map(|_| AtomicI64::new(0)).collect();
+        let used = trusted.0.iter().map(|_| Arc::default()).collect();
         Self { trusted: Arc::new(trusted), confirmed, used }
     }
 
     fn of(kept: Vec<store::Kept>) -> Self {
         let confirmed = kept.iter().filter_map(|k| k.confirmed.map(|c| (k.network, c))).collect();
         Self::new(kept.into_iter().map(|k| k.network).collect(), confirmed)
-    }
-
-    fn last_request(&self, at: usize) -> Option<i64> {
-        Some(self.used.get(at)?.load(Ordering::Relaxed)).filter(|ms| *ms > 0)
     }
 }
 
@@ -371,15 +425,21 @@ impl Proxies {
     /// The list, in its order, with when each was last used.
     pub fn entries(&self) -> Vec<Entry> {
         let listed = self.listed();
-        listed
-            .trusted
+        let now = self.0.context.now_ms();
+        let trusted = &listed.trusted;
+        trusted
             .0
             .iter()
-            .enumerate()
-            .map(|(at, network)| Entry {
+            .zip(&listed.used)
+            .map(|(network, used)| Entry {
                 network: *network,
                 confirmed: listed.confirmed.get(network).copied(),
-                last_request: listed.last_request(at),
+                last_request: used.last_request(),
+                sends_none: used
+                    .sends_none(now)
+                    .into_iter()
+                    .filter(|peer| !trusted.contains_without(network, *peer))
+                    .collect(),
             })
             .collect()
     }
@@ -392,8 +452,7 @@ impl Proxies {
     }
 
     fn still_noticed(&self, noticed: &Noticed) -> bool {
-        let since = self.0.context.now_ms().saturating_sub(noticed.last);
-        u128::try_from(since).unwrap_or(0) < NOTICED_FOR.as_millis() && !self.trusted().contains(noticed.peer)
+        lately(noticed.last, self.0.context.now_ms()) && !self.trusted().contains(noticed.peer)
     }
 
     /// Keeps `peer` as the one noticed, unless another still is: the
@@ -456,7 +515,12 @@ impl Proxies {
     /// holding `peer`, or noticing `peer` when it's a nearby one that
     /// isn't named and sends forwarded headers.
     pub fn client(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> Client {
-        let client = self.seen(peer, headers);
+        self.client_of(peer, headers, false)
+    }
+
+    /// [`client`](Self::client), of a check of the server's health or not.
+    fn client_of(&self, peer: Option<IpAddr>, headers: &HeaderMap, health: bool) -> Client {
+        let client = self.seen(peer, headers, health);
         let Some(peer) = peer.map(|ip| ip.to_canonical()) else { return client };
         // An owner who put a proxy on this computer or the home network in
         // front and didn't name it learns why it's seen as one client: the
@@ -484,17 +548,26 @@ impl Proxies {
     /// names proxies now: its use of an entry is noted, but a peer not named
     /// isn't noticed (it was, if it ever would be, when the request came).
     pub fn client_again(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> Client {
-        self.seen(peer, headers)
+        self.seen(peer, headers, false)
     }
 
     /// The client, noting the request on each entry holding the peer.
-    fn seen(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> Client {
+    fn seen(&self, peer: Option<IpAddr>, headers: &HeaderMap, health: bool) -> Client {
         let peer = peer.map(|ip| ip.to_canonical());
         let listed = self.listed();
         let client = Client::of(peer, headers, &listed.trusted);
-        for (at, network) in listed.trusted.0.iter().enumerate() {
-            if peer.is_some_and(|peer| network.contains(peer)) {
-                listed.used[at].store(self.0.context.now_ms(), Ordering::Relaxed);
+        if let Some(peer) = peer {
+            for (network, used) in listed.trusted.0.iter().zip(&listed.used) {
+                if !network.contains(peer) {
+                    continue;
+                }
+                let now = self.0.context.now_ms();
+                used.last.store(now, Ordering::Relaxed);
+                if forwards(headers) {
+                    used.forwarded.store(now, Ordering::Relaxed);
+                } else if !health {
+                    used.note_bare(peer, now);
+                }
             }
         }
         client
@@ -507,15 +580,17 @@ impl Proxies {
         self.0.db.as_ref().ok_or(ProxiesError::NotKept)
     }
 
-    /// Reads the list again, keeping each entry's last request.
+    /// Reads the list again, keeping what came through each entry, and for a
+    /// new one that names the proxy noticed, when that last sent the headers.
     async fn reload(&self, db: &Db) -> Result<(), StoreError> {
-        let listed = Listed::of(store::list(db).await?);
+        let mut listed = Listed::of(store::list(db).await?);
         let before = self.listed();
-        for (at, network) in listed.trusted.0.iter().enumerate() {
-            if let Some(was) = before.trusted.0.iter().position(|n| n == network)
-                && let Some(ms) = before.last_request(was)
-            {
-                listed.used[at].store(ms, Ordering::Relaxed);
+        let noticed = *self.0.noticed.lock().unwrap_or_else(PoisonError::into_inner);
+        for (network, used) in listed.trusted.0.iter().zip(&mut listed.used) {
+            if let Some(was) = before.trusted.0.iter().position(|n| n == network) {
+                *used = before.used[was].clone();
+            } else if let Some(noticed) = noticed.filter(|n| network.contains(n.peer)) {
+                used.forwarded.store(noticed.last, Ordering::Relaxed);
             }
         }
         *self.0.listed.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(listed);
@@ -636,7 +711,8 @@ pub fn layer<S: Clone + Send + Sync + 'static>(router: Router<S>, proxies: Proxi
 
 async fn find_client(State(proxies): State<Proxies>, mut request: Request, next: Next) -> Response {
     let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
-    let client = proxies.client(peer, request.headers());
+    let health = request.uri().path().starts_with("/health/");
+    let client = proxies.client_of(peer, request.headers(), health);
     request.extensions_mut().insert(client);
     next.run(request).await
 }
@@ -1218,6 +1294,80 @@ mod tests {
         // The other can be, now.
         ask("192.168.1.2", true).await.unwrap();
         assert_eq!(proxies.noticed(), Some(ip("192.168.1.2")));
+    }
+
+    #[tokio::test]
+    async fn a_named_proxy_that_sends_no_forwarded_header_for_a_day_is_told() {
+        let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+        let (_dir, proxies) = kept_at(&clock).await;
+        let told = || {
+            let entries = proxies.entries().into_iter();
+            entries
+                .flat_map(|e| e.sends_none.into_iter().map(move |ip| format!("{} at {ip}", e.network)))
+                .collect::<Vec<_>>()
+        };
+        let through = |peer: &str, pairs: &[(&str, &str)]| {
+            proxies.client(Some(ip(peer)), &headers(pairs));
+        };
+        proxies.add("127.0.0.1, 10.0.0.2, 172.18.0.0/16", &[], None, 0).await.unwrap();
+        assert!(told().is_empty(), "nothing came through any yet");
+        through("127.0.0.1", &[("user-agent", "Firefox")]);
+        through("172.18.0.5", &[]);
+        assert_eq!(told(), ["127.0.0.1 at 127.0.0.1", "172.18.0.0/16 at 172.18.0.5"]);
+        // One that says something, though no address, would be noticed.
+        through("10.0.0.2", &[("x-forwarded-proto", "https")]);
+        // Another proxy in a network gives one.
+        through("172.18.0.6", &[("x-forwarded-for", "203.0.113.9")]);
+        assert_eq!(told(), ["127.0.0.1 at 127.0.0.1"]);
+
+        // A browser on the proxy's own computer sends none, beside those that do.
+        clock.advance(NOTICED_FOR / 2);
+        through("10.0.0.2", &[]);
+        assert_eq!(told(), ["127.0.0.1 at 127.0.0.1"]);
+        clock.advance(NOTICED_FOR / 2);
+        assert_eq!(told(), ["10.0.0.2 at 10.0.0.2", "127.0.0.1 at 127.0.0.1"], "not the network, whose last had one");
+
+        // Kept as the list changes. While another entry names it too, removing one changes nothing.
+        proxies.add("127.0.0.0/8", &[], None, 0).await.unwrap();
+        through("127.0.0.1", &[]);
+        assert_eq!(told(), ["10.0.0.2 at 10.0.0.2"]);
+        // Another in the wider one is told of, whichever came last.
+        through("127.0.0.9", &[]);
+        through("127.0.0.1", &[]);
+        assert_eq!(told(), ["10.0.0.2 at 10.0.0.2", "127.0.0.0/8 at 127.0.0.9"]);
+        // The one left is told of at once, before another request.
+        proxies.remove("127.0.0.1").await.unwrap();
+        assert_eq!(told(), ["10.0.0.2 at 10.0.0.2", "127.0.0.0/8 at 127.0.0.1", "127.0.0.0/8 at 127.0.0.9"]);
+        // However many there are, the latest are kept.
+        for n in 10..30 {
+            through(&format!("127.0.0.{n}"), &[]);
+        }
+        assert_eq!(told().len(), 1 + BARE_KEPT);
+
+        // Noticed for sending them, and trusted for it: one without since is a browser beside it.
+        through("192.168.1.2", &[("x-forwarded-for", "203.0.113.9")]);
+        clock.advance(Duration::from_secs(1));
+        proxies.add("192.168.1.2", &[], None, 0).await.unwrap();
+        through("192.168.1.2", &[]);
+        assert!(!told().iter().any(|t| t.starts_with("192.168.1.2")), "{:?}", told());
+    }
+
+    #[tokio::test]
+    async fn a_check_of_the_servers_health_says_nothing_of_a_proxy_beside_it() {
+        use axum::body::Body;
+        use axum::routing::get;
+        use tower::ServiceExt;
+
+        let (_dir, proxies) = kept().await;
+        proxies.add("127.0.0.1", &[], None, 0).await.unwrap();
+        let routes = Router::new().route("/health/ready", get(|| async { "" })).route("/", get(|| async { "" }));
+        let router: Router = layer(routes, proxies.clone());
+        for (path, sends_none) in [("/health/ready", vec![]), ("/", vec![ip("127.0.0.1")])] {
+            let mut request = Request::builder().uri(path).body(Body::empty()).unwrap();
+            request.extensions_mut().insert(ConnectInfo(SocketAddr::new(ip("127.0.0.1"), 50000)));
+            router.clone().oneshot(request).await.unwrap();
+            assert_eq!(proxies.entries()[0].sends_none, sends_none, "{path}");
+        }
     }
 
     #[tokio::test]
