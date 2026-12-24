@@ -122,6 +122,13 @@ export async function settled(client: QueryClient) {
 /** The next frame drawn: what waited for one, as focus after a dialog does, is done. */
 export const nextFrame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
 
+/** The names of a menu's items, in order. */
+export function itemNames(menu: HTMLElement): string[] {
+  return [...menu.querySelectorAll("button:not(.menu-done):not(.link-button), a")]
+    .filter((item) => !item.closest(".card-note"))
+    .map((item) => item.querySelector("span")?.firstChild?.textContent ?? item.textContent ?? "");
+}
+
 export const me = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "owner" } };
 
 /**

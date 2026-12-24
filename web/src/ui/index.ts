@@ -19,7 +19,7 @@ export { matches, PHONE, prefersStill, useMediaQuery } from "./media";
 export { useClamped } from "./useClamped";
 export { allPages, LoadMore, pagesItems, type Paged } from "./LoadMore";
 export { BrandIcon, Logo } from "./Logo";
-export { Menu, MenuButton, menuItemClass } from "./Menu";
+export { Menu, MenuButton, menuItemClass, swallowClick } from "./Menu";
 export { asError, Notice, Problem, Stale, type NoticeTone } from "./Notice";
 export { NumberStepper } from "./NumberStepper";
 export { QrCode } from "./QrCode";

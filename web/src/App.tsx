@@ -294,7 +294,8 @@ function InShell() {
       {(me) => (
         <>
           <Shell me={me}>
-            <Outlet context={me} />
+            {/* By profile: what a page held for one isn't there for the next once switched. */}
+            <Outlet key={me.profile.id} context={me} />
           </Shell>
           <AddressOffer me={me} />
         </>

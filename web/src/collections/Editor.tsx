@@ -195,6 +195,14 @@ function Editor(props: {
       if (was.rule) opened.current = JSON.stringify({ ...was, rule: { ...was.rule, kind } });
     }
   }, [library?.kind]);
+  const back =
+    target.kind === "collection"
+      ? target.id
+        ? `/collections/${target.id}`
+        : `/libraries/${target.library}/collections`
+      : target.id
+        ? `/playlists/${target.id}`
+        : "/playlists";
   const leaving = useLeaving(
     !saving && shown !== opened.current,
     existing
@@ -202,6 +210,7 @@ function Editor(props: {
       : target.kind === "collection"
         ? t("leave.newCollection")
         : t("leave.newPlaylist"),
+    back,
   );
 
   const collections = list.data?.items.filter((c) => c.id !== props.collection?.id) ?? [];
@@ -386,14 +395,6 @@ function Editor(props: {
   // A new collection's library named in the title once it's known.
   usePageTitle(target.kind === "collection" && !target.id && !library ? undefined : heading);
   if (target.kind === "collection" && libraries.data && !library) return <NothingHere />;
-  const back =
-    target.kind === "collection"
-      ? target.id
-        ? `/collections/${target.id}`
-        : `/libraries/${target.library}/collections`
-      : target.id
-        ? `/playlists/${target.id}`
-        : "/playlists";
   const showPreview = smart;
   const sortOptions: { by: string; descending: boolean }[] = SORTS.flatMap(
     (by): { by: string; descending: boolean }[] =>

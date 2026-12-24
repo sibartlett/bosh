@@ -1209,6 +1209,10 @@ What it shows and in what order comes with the work from the server:
 - **Waiting for a match**: a work titled as its files' names say tells
   administrators it isn't matched yet, named from its file (or folder),
   with the way to Needs a match; to others its details are on the way.
+  Of the administrators' ways to put a title right, its More and its
+  card's Manage then hold only Choose the match and Scan its folder, not
+  Edit details or Choose artwork. Choose the match is also there when Needs a match can't say:
+  more wait than the newest 200 it's read from, or it can't be had.
 - **Seasons and episodes** for a show: seasons as their posters (tabs
   when a season has none), opening on the
   season of the next episode and kept in the address; episodes as rows
@@ -1304,6 +1308,23 @@ Any dialog, editing or not, gives focus back to what opened it as it
 closes, unless the page has put focus somewhere itself
 (`web/src/ui/modal.ts`).
 
+### Leaving the collection editor
+
+The collection and playlist editors are pages, so with changes not saved
+they ask **Leave without saving?** before they're left
+(`web/src/collections/leaving.tsx`; the words are in
+[the design guide](../DESIGN.md#collections-and-playlists)):
+
+- What asks: a link elsewhere, the browser's Back, the top bar's search,
+  switching profile and Sign out. Cancel and the way back don't. Closing or
+  reloading the tab asks as the browser does.
+- Leave does what was asked for; Back goes where it would have, however
+  many pages back that is. In a tab that began at the editor it takes the
+  editor's own way back. Staying keeps the changes and gives focus back.
+- Switching profile asks once, before a PIN, with the user menu still open
+  under the question. What one profile typed is never there for the next.
+  A switch made in another tab can't ask, and drops it.
+
 ### Back with a dialog open
 
 The browser's Back, the phone's swipe and its Back button do what Escape
@@ -1319,6 +1340,9 @@ Escape would, and the page stays (`web/src/shell/dialogHistory.ts`).
 - Opening a dialog drops the pages Forward had, as going to a page does:
   browsers have no way to add an entry and keep them.
 - Loading the page again with a dialog open shows the page without it.
+- An editor with changes not saved has the entry too, so Back can ask
+  ([Leaving the collection editor](#leaving-the-collection-editor)). A
+  dialog open over it is closed first.
 - The router isn't told of the entry: `routerWindow` gives it the history
   without one.
 - A dialog its page's address opens (`addressed`: what a move did) has an

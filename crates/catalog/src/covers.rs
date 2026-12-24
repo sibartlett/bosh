@@ -262,8 +262,9 @@ pub(crate) fn cover_works(picks: &[Uuid], first: &[Uuid], has_poster: impl Fn(&U
 
 /// Each collection's cover works, from its first works with a poster
 /// (`firsts`, oldest collection first): those no collection before it
-/// shows, in order, topped up with the rest.
-pub(crate) fn pick(firsts: &[(Uuid, Vec<Uuid>)]) -> HashMap<Uuid, Vec<Uuid>> {
+/// shows, in order, topped up with the rest. One with a poster of its own
+/// (`chosen_for`) gets what it would have without it, and shows none.
+pub(crate) fn pick(firsts: &[(Uuid, Vec<Uuid>)], chosen_for: impl Fn(&Uuid) -> bool) -> HashMap<Uuid, Vec<Uuid>> {
     let mut used = HashSet::new();
     let mut picks = HashMap::with_capacity(firsts.len());
     for (collection, first) in firsts {
@@ -277,7 +278,9 @@ pub(crate) fn pick(firsts: &[(Uuid, Vec<Uuid>)]) -> HashMap<Uuid, Vec<Uuid>> {
                 chosen.push(*work);
             }
         }
-        used.extend(chosen.iter().copied());
+        if !chosen_for(collection) {
+            used.extend(chosen.iter().copied());
+        }
         picks.insert(*collection, chosen);
     }
     picks
@@ -488,7 +491,6 @@ impl Catalog {
         let mut collections = self.library_collections(library).await?;
         let ids: Vec<Uuid> = collections.iter().map(|c| c.id).collect();
         let art = self.collection_art(&ids).await?;
-        collections.retain(|c| art.get(&c.id).is_none_or(|a| a.poster == ArtChoice::Automatic));
         collections.sort_by_key(|c| (c.created, c.id));
         let counts = self.collection_counts(&Access::everything(), Uuid::nil(), &collections, FIRST_READ).await?;
         let mut all: Vec<Uuid> = counts.values().flat_map(|(_, works)| works.iter().copied()).collect();
@@ -502,7 +504,7 @@ impl Catalog {
                 (c.id, first.iter().filter(|w| posters.contains_key(w)).copied().collect())
             })
             .collect();
-        let picks = Arc::new(pick(&firsts));
+        let picks = Arc::new(pick(&firsts, |c| art.get(c).is_some_and(|a| a.poster != ArtChoice::Automatic)));
         let mut kept = self.cover_picks.lock().unwrap_or_else(PoisonError::into_inner);
         kept.insert(library, KeptPicks { at: now, mark, picks: picks.clone() });
         Ok(picks)
@@ -550,13 +552,6 @@ impl Catalog {
     ) -> Result<HashMap<Uuid, CollectionLook>, CatalogError> {
         let ids: Vec<Uuid> = collections.iter().map(|c| c.id).collect();
         let art = self.collection_art(&ids).await?;
-        let mut picks = HashMap::new();
-        for collection in collections {
-            let automatic = art.get(&collection.id).is_none_or(|a| a.poster == ArtChoice::Automatic);
-            if automatic && !picks.contains_key(&collection.library) {
-                picks.insert(collection.library, self.cover_picks(collection.library).await?);
-            }
-        }
         // The works chosen, where the viewer sees them.
         let mut chosen: Vec<Uuid> = art
             .values()
@@ -577,6 +572,19 @@ impl Catalog {
         all.dedup();
         let posters = self.chosen_pictures(&all, "poster").await?;
         let backdrops = self.chosen_pictures(&all, "backdrop").await?;
+        // Picked for those shown a composed cover: a chosen work's poster
+        // the viewer doesn't see gives way to the automatic one.
+        let mut picks = HashMap::new();
+        for collection in collections {
+            let composed = match art.get(&collection.id).map(|a| &a.poster) {
+                Some(ArtChoice::Own { .. }) => false,
+                Some(ArtChoice::Work(work)) => !(seen.contains(work) && posters.contains_key(work)),
+                _ => true,
+            };
+            if composed && !picks.contains_key(&collection.library) {
+                picks.insert(collection.library, self.cover_picks(collection.library).await?);
+            }
+        }
         let mut looks = HashMap::with_capacity(collections.len());
         for collection in collections {
             let (count, first) = counts.get(&collection.id).cloned().unwrap_or_default();
@@ -608,7 +616,8 @@ impl Catalog {
     }
 
     /// `collection`'s automatic cover as a profile with `access` sees it,
-    /// whatever was chosen: what Choose artwork's Automatic shows.
+    /// whatever was chosen: what Choose artwork's Automatic shows, and its
+    /// cover once Automatic is saved.
     pub async fn automatic_cover(
         &self,
         access: &Access,
@@ -773,13 +782,13 @@ mod tests {
             (Uuid::from_u128(101), works.clone()),
             (Uuid::from_u128(102), works[..5].to_vec()),
         ];
-        let picks = pick(&firsts);
+        let picks = pick(&firsts, |_| false);
         assert_eq!(picks[&Uuid::from_u128(100)], works[..4]);
         assert_eq!(picks[&Uuid::from_u128(101)], works[4..8]);
         // Nothing new left for the third: its first five, the one no
         // collection showed... none: topped up in its order.
         assert_eq!(picks[&Uuid::from_u128(102)], works[..4]);
-        let few = pick(&[(Uuid::from_u128(1), works[..2].to_vec())]);
+        let few = pick(&[(Uuid::from_u128(1), works[..2].to_vec())], |_| false);
         assert_eq!(few[&Uuid::from_u128(1)], works[..2]);
     }
 

@@ -39,10 +39,10 @@ import {
   providerName,
   sharedFacts,
 } from "./aboutWork";
-import { api, call, type CopyInfo, Failure, isAdmin, type WorkDetail, workQuery } from "./api";
+import { api, call, type CopyInfo, Failure, isAdmin, type WorkDetail, workQuery, type WorkSummary } from "./api";
 import type { components } from "./schema";
 import { folderOf, useFolders, type Folder } from "./folders";
-import { useWaiting } from "./waiting";
+import { useMayWait, useWaiting } from "./waiting";
 import {
   andList,
   audioLabel,
@@ -1442,6 +1442,7 @@ export function MoreMenu(props: {
           <>
             <p className="menu-head">{t("more.forAdmins")}</p>
             <WorkManageItems
+              work={work}
               ids={work.ids}
               onOpen={openDialog}
               scanning={scan.isPending}
@@ -1495,29 +1496,31 @@ function matchOf(ids: WorkDetail["ids"] = []) {
 
 /**
  * The administrators' items, in More or a card's Manage: Fix (or Choose)
- * the match, Edit details, Choose artwork, and Scan its folder. Without
- * `details`, no Edit details or Choose artwork; without `match`, no match.
+ * the match, Edit details, Choose artwork, and Scan its folder. A
+ * placeholder has only the match, while it waits for one (or may, as far
+ * as can be told), and Scan.
  */
 export function WorkManageItems({
+  work,
   ids,
-  match = true,
-  details = true,
   scanning,
   onOpen,
   onScan,
 }: {
+  work: Pick<WorkSummary, "id" | "origin">;
+  /** The provider's names for it, once its details are in. */
   ids: WorkDetail["ids"] | undefined;
-  match?: boolean;
-  details?: boolean;
   scanning?: boolean;
   onOpen: (which: WorkDialog) => void;
   onScan: () => void;
 }) {
   const { t } = useTranslation("work");
   const { tmdb, local } = matchOf(ids);
+  const details = work.origin !== "unidentified";
+  const waiting = useMayWait()(work.id);
   return (
     <>
-      {match && (
+      {(details || waiting) && (
         <button type="button" onClick={() => onOpen("fix")}>
           <Icon name="match" />
           <span>
