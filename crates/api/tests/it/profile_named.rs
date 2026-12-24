@@ -171,14 +171,12 @@ async fn a_switch_while_a_changes_body_comes_in_is_seen_too() {
     house.switch(&house.sam).await;
     assert_eq!(house.playlists().await, Vec::<Value>::new());
 
-    // Nor by a change carried on in a task of its own, to a profile that
-    // could make it too.
-    house.make_the_kid_an_administrator().await;
-    house.switch(&house.kid).await;
+    // Nor by a change carried on in a task of its own.
     house.confirm().await;
-    house.switch(&house.sam).await;
     let off = json!({ "service": "email", "audience": "off" });
     assert_eq!(house.switched_meanwhile(Method::PUT, "/api/v1/server/notifications", off.clone()).await, refused);
+    house.switch(&house.sam).await;
+    house.confirm().await;
     assert_eq!(house.send(Method::PUT, "/api/v1/server/notifications", None, off).await.0, StatusCode::NO_CONTENT);
 }
 

@@ -78,7 +78,7 @@ export function DownloadsPage() {
   usePageTitle(t("title"));
   // Leaving Downloads carries out what was removed on Other devices, Undo no longer offered.
   useEffect(() => {
-    const leave = () => void carryOut(true);
+    const leave = () => carryOut(true);
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);

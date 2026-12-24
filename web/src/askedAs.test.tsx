@@ -377,6 +377,19 @@ describe("a switch here", () => {
     expect(here.current.gone[0].size).toBe(0);
   });
 
+  test("refused, leaves its Undo to a removal the server didn't take", async () => {
+    household({
+      "DELETE /api/v1/conversions/d1": () => ({ status: 500 }),
+      "POST /api/v1/auth/switch": () => ({ status: 422, body: { code: "wrong_pin", message: "Wrong PIN." } }),
+    });
+    takeUp("p");
+    const here = page(new QueryClient());
+    act(() => here.current.gone[1]("d1", true));
+    await act(() => expect(here.current.switching.mutateAsync({ profile: "kid" })).rejects.toBeInstanceOf(Failure));
+    expect([...here.current.gone[0].keys()]).toEqual(["d1"]);
+    act(() => here.current.gone[1]("d1", false));
+  });
+
   test("is taken up once, heard of from a request refused before it was answered", async () => {
     const slow = held();
     const { session } = household({

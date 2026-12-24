@@ -16,7 +16,7 @@
 // shown last: each tab says when it's focused or shown (`focus`), which
 // is when the browser was last used, kept in its record on the server.
 import { useSyncExternalStore } from "react";
-import { profileNow } from "../askedAs";
+import { hearWhoItIs, profileNow, SWITCHED } from "../askedAs";
 import { locale, t } from "../i18n";
 import { deviceId, newUuid } from "../profile";
 import type { components } from "../schema";
@@ -375,6 +375,8 @@ function receive(message: ServerMessage) {
       if (typeof message.id === "number") settle(message.id);
       break;
     case "error":
+      // This page hasn't heard of a switch yet, or couldn't ask who's signed in when it did.
+      if (message.code === SWITCHED) void hearWhoItIs();
       if (typeof message.id === "number") settle(message.id, new Refused(message.message, message.code));
       break;
   }
