@@ -9,6 +9,7 @@ Delete the comments and any section that doesn't apply.
 
 <!-- What a person or a client sees, then specs and user guides changed (or why none needed to).
 For a change to what people see, say whether it [needs approval](../AGENTS.md#what-needs-approval) and why.
+List each choice made without asking the owner, and what else it could have been.
 If it does and no screenshot can show it, write "Waiting for the owner." here. -->
 
 ## Screenshots
