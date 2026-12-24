@@ -24,7 +24,8 @@ pub struct FoundWork {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Brought {
     pub work: Uuid,
-    /// The copy the title was found by: a resume point goes to it.
+    /// The copy the title was found by: a resume point goes to it, and all
+    /// of it to that copy's work if `work` was merged into another.
     pub copy: Option<Uuid>,
     /// Times watched on Plex; 0 for not watched.
     pub views: i64,
@@ -61,7 +62,8 @@ pub struct BroughtPlay {
     /// once isn't brought again.
     pub plex_play: String,
     pub work: Uuid,
-    /// The copy the title was found by: it plays as long as that.
+    /// The copy the title was found by: it plays as long as that, and is of
+    /// its work if `work` was merged into another.
     pub copy: Option<Uuid>,
     /// The library the title went into, where the copy says none.
     pub library: Option<Uuid>,
@@ -77,6 +79,25 @@ impl BroughtCounts {
         self.resume_points += other.resume_points;
         self.ratings += other.ratings;
     }
+}
+
+/// The work a title found as `work`, by `copy`, is now: `work`, or if that
+/// was merged into its duplicate since, the one its copy went to. `None`
+/// when it's gone. The collections and playlists a move brings follow
+/// titles the same way (`Store::found_titles` in `moving-in`).
+async fn work_now(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    work: Uuid,
+    copy: Option<Uuid>,
+) -> Result<Option<Uuid>, CatalogError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT id AS "id!: Uuid" FROM works
+           WHERE id = IFNULL((SELECT id FROM works WHERE id = ?1), (SELECT work_id FROM copies WHERE id = ?2))"#,
+        work,
+        copy
+    )
+    .fetch_optional(&mut **tx)
+    .await?)
 }
 
 impl Catalog {
@@ -160,9 +181,11 @@ impl Catalog {
     /// Brings `items`, one person's data from Plex, to `profile`, in one
     /// change: watched where Plex says (a work watched here stays as it
     /// is), a resume point where there's none further on here, a rating
-    /// where there's none here. Works gone meanwhile are left out. The
-    /// caller records them as brought in the same transaction, then sends
-    /// what changed ([`Catalog::tell_brought`]).
+    /// where there's none here. That of a work merged into another since it
+    /// was found goes to that one, where any resume point stays, as when
+    /// both had one as they were merged. Works gone meanwhile are left out.
+    /// The caller records them as brought in the same transaction, then
+    /// sends what changed ([`Catalog::tell_brought`]).
     pub async fn bring(
         &self,
         tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
@@ -173,18 +196,13 @@ impl Catalog {
         let mut counts = BroughtCounts::default();
         let mut changes = Vec::new();
         for item in items {
-            let exists =
-                sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM works WHERE id = ?1) AS "x!: bool""#, item.work)
-                    .fetch_one(&mut **tx)
-                    .await?;
-            if !exists {
-                continue;
-            }
+            let Some(work) = work_now(tx, item.work, item.copy).await? else { continue };
+            let merged = work != item.work;
             let here = sqlx::query!(
                 r#"SELECT watched AS "watched!: bool", times_watched, last_watched, rating FROM work_states
                    WHERE profile_id = ?1 AND work_id = ?2"#,
                 profile,
-                item.work
+                work
             )
             .fetch_optional(&mut **tx)
             .await?;
@@ -213,7 +231,7 @@ impl Catalog {
                              watched = 1, times_watched = MAX(times_watched, excluded.times_watched),
                              last_watched = excluded.last_watched, seq = excluded.seq",
                         profile,
-                        item.work,
+                        work,
                         times,
                         at,
                         s
@@ -237,11 +255,12 @@ impl Catalog {
                 };
                 let further = sqlx::query_scalar!(
                     r#"SELECT EXISTS (SELECT 1 FROM progress WHERE profile_id = ?1 AND work_id = ?2
-                         AND edition_key = ?3 AND position >= ?4) AS "x!: bool""#,
+                         AND edition_key = ?3 AND (?5 OR position >= ?4)) AS "x!: bool""#,
                     profile,
-                    item.work,
+                    work,
                     edition,
-                    position
+                    position,
+                    merged
                 )
                 .fetch_one(&mut **tx)
                 .await?;
@@ -264,7 +283,7 @@ impl Catalog {
                              duration = excluded.duration, rewatch = excluded.rewatch,
                              updated = excluded.updated, seq = excluded.seq",
                         profile,
-                        item.work,
+                        work,
                         edition,
                         position,
                         item.copy,
@@ -294,7 +313,7 @@ impl Catalog {
                          ON CONFLICT (profile_id, work_id) DO UPDATE
                          SET rating = excluded.rating, rated = excluded.rated, seq = excluded.seq",
                         profile,
-                        item.work,
+                        work,
                         rating,
                         now,
                         s
@@ -305,7 +324,7 @@ impl Catalog {
                 }
             }
             if let Some(seq) = seq {
-                changes.push((item.work, seq, fields));
+                changes.push((work, seq, fields));
             }
         }
         Ok((counts, BroughtChanges { profile, works: changes }))
@@ -323,13 +342,15 @@ impl Catalog {
     /// Brings a person's plays into History, each a finished play of its
     /// copy's length ending when Plex says it was watched, on the device
     /// Plex named, played with Plex. A play brought to this profile before
-    /// (by its Plex name) stays as it is, and one whose work, or the
-    /// profile, is gone is left out. How many of them are in History now.
+    /// (by its Plex name) stays as it is, one whose work was merged into
+    /// another meanwhile is that one's, and one whose work, or the profile,
+    /// is gone is left out. How many of them are in History now.
     pub async fn bring_plays(&self, profile: Uuid, plays: &[BroughtPlay]) -> Result<u64, CatalogError> {
         let now = self.context.now_ms();
         let mut there = 0u64;
         let mut tx = self.db.write().await?;
         for play in plays {
+            let work = work_now(&mut tx, play.work, play.copy).await?;
             let id = self.context.new_id();
             let at = play.at.clamp(0, now);
             let device: String = play.device.chars().map(|c| if c.is_control() { ' ' } else { c }).take(200).collect();
@@ -350,7 +371,7 @@ impl Catalog {
                      AND EXISTS (SELECT 1 FROM profiles WHERE id = ?2)"#,
                 id,
                 profile,
-                play.work,
+                work,
                 device,
                 play.library,
                 at,

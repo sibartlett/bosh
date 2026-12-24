@@ -183,6 +183,60 @@ async fn a_double_file_is_watched_once_its_file_is() {
     assert_eq!(page.items.iter().map(|w| w.id).collect::<Vec<_>>(), [Uuid::from_u128(1000)]);
 }
 
+/// What Plex knows of a title merged into another since it was found goes to
+/// that one, where what the person has already stays: it isn't watched
+/// more times, or earlier, nor resumed or rated otherwise.
+#[tokio::test]
+async fn what_plex_knows_of_a_merged_title_never_goes_over_what_is_here() {
+    let (_dir, db, catalog) = setup().await;
+    let mut tx = db.write().await.unwrap();
+    let (kept, merged) = show(&mut tx, 1).await;
+    // As a merge leaves them: the copy is the other's.
+    for sql in ["UPDATE copies SET work_id = ?1 WHERE work_id = ?2", "DELETE FROM works WHERE id = ?2 AND id <> ?1"] {
+        sqlx::query(sql).bind(kept).bind(merged).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let plexs = |views, position, rating| catalog::Brought {
+        work: merged,
+        copy: Some(merged),
+        views,
+        last_viewed: Some(NOW - 5000),
+        position,
+        rating: Some(rating),
+    };
+    let bring = async |brought: catalog::Brought| {
+        let mut tx = db.write().await.unwrap();
+        let (counts, changes) = catalog.bring(&mut tx, SAM, &[brought]).await.unwrap();
+        tx.commit().await.unwrap();
+        catalog.tell_brought(changes);
+        counts
+    };
+    let now = async || {
+        let state: (bool, i64, Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT watched, times_watched, last_watched, rating FROM work_states WHERE profile_id = ?1 AND work_id = ?2",
+        )
+        .bind(SAM)
+        .bind(kept)
+        .fetch_one(db.read())
+        .await
+        .unwrap();
+        (state, catalog.progress(SAM, kept, "").await.unwrap().map(|p| p.position))
+    };
+    // Nothing here: it all comes, a place kept included.
+    let counts = bring(plexs(0, Some(90_000), 6)).await;
+    assert_eq!((counts.resume_points, counts.ratings), (1, 1));
+    assert_eq!(now().await, ((false, 0, None, Some(6)), Some(90_000)));
+    // Further on in Plex's: the place here stays, as when both are here and
+    // are merged. It's watched there, and not here.
+    bring(plexs(3, Some(120_000), 9)).await;
+    let watched = ((true, 3, Some(NOW - 5001), Some(6)), Some(90_000));
+    assert_eq!(now().await, watched);
+    // Watched here by now: nothing of it changes.
+    let counts = bring(plexs(5, Some(150_000), 2)).await;
+    assert_eq!((counts.watched, counts.resume_points, counts.ratings), (1, 1, 1), "found here already, so counted");
+    assert_eq!(now().await, watched);
+}
+
 #[tokio::test]
 async fn imported_progress_recovers_duration_only_from_the_saved_copy() {
     let (_dir, db, catalog) = setup().await;

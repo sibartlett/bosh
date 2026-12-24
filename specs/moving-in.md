@@ -334,6 +334,12 @@ each Plex title among the server's works:
   comes.
 - A resume point goes to the copy the play was on, so it resumes in the
   right edition ([catalog.md](catalog.md#peoples-data)).
+- **A title merged into its duplicate** once the move found it, before this
+  is brought or as it is, brings it to the one its files went to. What the
+  person already has there stays: one they've watched keeps its times
+  watched and when it was last, and a rating or a resume point there isn't
+  replaced. Where Plex has the duplicate too, what it knows of that one
+  comes first. The plays of both are in History.
 - Plex refusing one person's data marks theirs incomplete in the report;
   the move goes on.
 
@@ -393,7 +399,10 @@ finds Plex's shows and seasons through their episodes found.
   here, and the rest are added; moving in again adds it once it's back.
   A title merged into its duplicate before the move comes to the
   collections is the one its files went to; one merged as they're brought
-  is left out like one removed. A
+  is left out like one removed. A collection holds 10,000 titles: with no
+  room for all of them it takes those that fit, in Plex's order, and the
+  report counts only those (its `problem` in the API is
+  `catalog.collections.tooManyWorks`). A
   poster and a background chosen or uploaded on Plex (locked there) come
   too, as the collection's own poster and backdrop, shown unless an
   administrator chose another here since; moving in again brings them

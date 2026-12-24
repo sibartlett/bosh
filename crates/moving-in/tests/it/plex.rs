@@ -365,6 +365,15 @@ impl Server {
             .unwrap()
     }
 
+    /// `profile`'s plays, oldest first: the work of each, and when it ended.
+    async fn plays_of(&self, profile: Uuid) -> Vec<(Uuid, i64)> {
+        sqlx::query_as("SELECT work_id, ended FROM history WHERE profile_id = ?1 ORDER BY ended")
+            .bind(profile)
+            .fetch_all(self.db.read())
+            .await
+            .unwrap()
+    }
+
     async fn watched(&self, profile: Uuid, work: Uuid) -> Option<(bool, i64)> {
         sqlx::query("SELECT watched, times_watched FROM work_states WHERE profile_id = ?1 AND work_id = ?2")
             .bind(profile)
@@ -2258,6 +2267,136 @@ async fn a_merged_titles_edits_dont_replace_its_duplicates() {
     let titles: Vec<String> =
         sqlx::query_scalar("SELECT title FROM works WHERE id = ?1").bind(arrival).fetch_all(s.db.read()).await.unwrap();
     assert_eq!(titles, ["Arrival (ours)"]);
+}
+
+/// Up is merged into Arrival, as a merge does it while nobody's marks are on
+/// Up yet: its copies are Arrival's, and it's gone.
+const UP_MERGED: &str = "UPDATE copies SET work_id = (SELECT id FROM works WHERE title = 'Arrival')
+         WHERE work_id = (SELECT id FROM works WHERE title = 'Up');
+     DELETE FROM works WHERE title = 'Up';";
+
+/// What each person watched of a title follows it into its duplicate,
+/// merged once the move found it: before anything's brought to it, or
+/// between one person's and the next's. Their plays do too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_watched_of_a_merged_title_follows_it() {
+    let found = "AFTER UPDATE OF found ON moving_in_titles WHEN NEW.rating_key = '112' AND NEW.found = 'found'";
+    let alexs_brought = "AFTER UPDATE OF brought ON moving_in_states WHEN NEW.person = '1' AND NEW.rating_key = '101'";
+    for when in [found, alexs_brought] {
+        let fake = FakePlex::start().await;
+        let (s, [_, arrival, ..]) = four_films(&fake).await;
+        fake.watched(
+            "2",
+            "112",
+            FakeState { views: 3, last_viewed: Some(1_789_000_000), rating: Some(6.0), ..FakeState::default() },
+        );
+        fake.add_play(FakePlay {
+            id: 21,
+            account: 2,
+            rating_key: "112".into(),
+            section: "1".into(),
+            viewed_at: 1_789_000_000,
+            device: 1,
+        });
+        s.execute_made(format!("CREATE TRIGGER merges {when} BEGIN {UP_MERGED} END")).await;
+        s.begin(&fake, without_sam()).await;
+        let run = s.until(MoveStateName::Finished).await.run.unwrap();
+        assert_eq!(s.count("SELECT COUNT(*) FROM works WHERE title = 'Up'").await, 0, "merged {when}");
+
+        let (robin, _) = s.profile_named("Robin").await.unwrap();
+        assert_eq!(s.watched(robin, arrival).await, Some((true, 3)), "merged {when}");
+        assert_eq!(s.watched(s.profile, arrival).await, Some((true, 1)), "Alex's own, merged {when}");
+        let rating: i64 = sqlx::query_scalar("SELECT rating FROM work_states WHERE profile_id = ?1 AND work_id = ?2")
+            .bind(robin)
+            .bind(arrival)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+        assert_eq!(rating, 8, "Arrival's own on Plex, not Up's, merged {when}");
+        assert_eq!(s.plays_of(robin).await, [(arrival, 1_789_000_000_000)], "merged {when}");
+        let robins = run.progress.people.iter().find(|p| p.name == "Robin").unwrap();
+        assert_eq!((robins.watched, robins.plays, robins.plays_not_found), (1, 1, 0), "merged {when}");
+    }
+}
+
+/// So do its plays, merged in the instant they're written; and moving in
+/// again counts none of what came twice, nor puts Plex's back over what was
+/// done here since.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_merged_as_its_plays_are_written_takes_them_along_once() {
+    let fake = FakePlex::start().await;
+    let (s, [_, arrival, ..]) = four_films(&fake).await;
+    let play = |id: i64, rating_key: &str, viewed_at: i64| FakePlay {
+        id,
+        account: 1,
+        rating_key: rating_key.into(),
+        section: "1".into(),
+        viewed_at,
+        device: 1,
+    };
+    fake.add_play(play(11, "112", 1_789_000_000));
+    fake.add_play(play(12, "101", 1_790_000_000));
+    fake.hold_path(Some("status/sessions/history/all"));
+    s.begin(&fake, without_sam()).await;
+    s.asked_held(&fake).await;
+    s.as_it_writes(&fake, UP_MERGED).await;
+    s.care().await;
+    let plays = [(arrival, 1_789_000_000_000), (arrival, 1_790_000_000_000)];
+    assert_eq!(s.plays_of(s.profile).await, plays);
+
+    // Since then Up is watched on Plex too, and Arrival again here.
+    fake.watched(
+        "1",
+        "112",
+        FakeState { views: 4, last_viewed: Some(1_789_000_000), offset: Some(600_000), ..FakeState::default() },
+    );
+    let here = "UPDATE work_states SET times_watched = 2, last_watched = 1794000000000 WHERE watched = 1";
+    s.execute(here).await;
+    for _ in 0..2 {
+        s.begin(&fake, StartRequest { again: true, ..without_sam() }).await;
+        let run = s.until(MoveStateName::Finished).await.run.unwrap();
+        assert_eq!(s.plays_of(s.profile).await, plays, "none twice");
+        assert_eq!(s.watched(s.profile, arrival).await, Some((true, 2)), "as it was here");
+        assert_eq!(s.count("SELECT last_watched FROM work_states WHERE watched = 1").await, 1_794_000_000_000);
+        let alex = run.progress.people.iter().find(|p| p.name == "Alex").unwrap();
+        assert_eq!((alex.plays, alex.plays_not_found), (2, 0));
+        // Its place, from before it was watched here, is held.
+        let progress = s.catalog.people_data(s.profile, &[arrival]).await.unwrap();
+        assert!(progress[&arrival].resume.is_none(), "{:?}", progress[&arrival].resume);
+    }
+}
+
+/// A nearly full collection found again takes what it has room for, in
+/// Plex's order, and the report counts only what it holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_nearly_full_collection_found_again_takes_what_fits() {
+    let fake = FakePlex::start().await;
+    let (s, [up, arrival, _, heat]) = four_films(&fake).await;
+    let favorites = s.add_favorites(&[heat]).await;
+    // All but two of what it may hold.
+    s.execute_made(format!(
+        "WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < {})
+         INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+         SELECT randomblob(16), 'movie', (SELECT id FROM works WHERE title = 'Heat'), 'en', 'Filler', 'filler',
+                'provider', 0 FROM n",
+        catalog::COLLECTION_WORKS_AT_MOST - 3
+    ))
+    .await;
+    s.execute(
+        "INSERT INTO collection_works (collection_id, work_id, position, source)
+         SELECT (SELECT id FROM collections WHERE title = 'Favorites'), id, 1, 'owner' FROM works WHERE title = 'Filler'",
+    )
+    .await;
+    for request in [without_sam(), StartRequest { again: true, ..without_sam() }] {
+        s.begin(&fake, request).await;
+        let care = s.care().await;
+        let brought = &care.collections[0];
+        assert_eq!(s.favorites().await, (favorites, vec![heat, up, arrival]), "{brought:?}");
+        assert_eq!(brought.how, moving_in::BroughtAs::FoundAgain);
+        // Alien is here, but not in it.
+        assert_eq!((brought.works, brought.not_found), (3, 0));
+        assert_eq!(brought.problem.as_deref(), Some("catalog.collections.tooManyWorks"));
+    }
 }
 
 /// A show is found by any of its episodes, so one merged into its duplicate
