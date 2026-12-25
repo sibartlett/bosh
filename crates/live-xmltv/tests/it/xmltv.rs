@@ -41,6 +41,7 @@ async fn serve() -> String {
         .route("/guide.xml", get(|| async { GUIDE }))
         .route("/guide.xml.gz", get(|| async { gzipped() }))
         .route("/missing.xml", get(|| async { StatusCode::NOT_FOUND.into_response() }))
+        .route("/cut.xml", get(|| async { GUIDE.split_once("ITV</display-name>").unwrap().0 }))
         .route("/page.html", get(|| async { "<html><body>Not a guide</body></html>" }));
     tokio::spawn(async move { axum::serve(listener, app).await });
     base
@@ -112,6 +113,7 @@ async fn what_isnt_a_guide_is_refused() {
     };
     assert_eq!(reason(json!({ "address": format!("{base}/missing.xml") })).await, "live.not_found");
     assert_eq!(reason(json!({ "address": format!("{base}/page.html") })).await, "live.not_a_guide");
+    assert_eq!(reason(json!({ "address": format!("{base}/cut.xml") })).await, "live.guide_cut_off", "its channels");
     assert_eq!(reason(json!({ "address": "file:///etc/passwd" })).await, "live.address_not_web");
     assert_eq!(reason(json!({ "file": "//host/share/guide.xml" })).await, "live.file_elsewhere");
     assert_eq!(reason(json!({})).await, "live.address_or_file");
@@ -146,6 +148,6 @@ async fn a_guide_cut_off_before_its_end_gives_an_error_after_what_came() {
         let read: Vec<_> =
             guide.programs(&[GuideChannelId("bbc1.uk".into())], ts(DAY)..ts(DAY + 86_400_000)).collect().await;
         assert!(matches!(read.first(), Some(Ok(p)) if p.title == "EastEnders"), "{kind}: what came is read");
-        assert!(matches!(read.last(), Some(Err(live_api::GuideError::Malformed(_)))), "{kind}: {read:?}");
+        assert!(matches!(read.last(), Some(Err(live_api::GuideError::CutOff(_)))), "{kind}: {read:?}");
     }
 }

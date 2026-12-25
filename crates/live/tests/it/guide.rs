@@ -134,7 +134,7 @@ async fn a_guide_cut_off_before_its_end_keeps_the_programs_it_had() {
     setup.serve(whole[..at].to_owned());
     assert!(setup.live.refresh_guide(setup.guide).await.is_err(), "a guide cut off is refused");
     assert_eq!(setup.titles().await, ["Evening", "Morning"], "the programs it had stay");
-    assert_eq!(setup.error().await.as_deref(), Some("live.malformed"), "the reason shows");
+    assert_eq!(setup.error().await.as_deref(), Some("live.guide_cut_off"), "the reason shows");
 
     // Whole again, it's read as before.
     setup.serve(whole);
