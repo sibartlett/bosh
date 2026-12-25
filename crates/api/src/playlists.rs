@@ -41,6 +41,11 @@ pub(crate) struct PlaylistInfo {
     rule_unreadable: bool,
     /// How many entries it has that the profile may see.
     count: usize,
+    /// How long those run, whole, a show's episodes left out. Only for a
+    /// playlist answered by itself, not in the list of them; none when
+    /// nothing says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    runtime_minutes: Option<i64>,
     /// Its first posters, for its cover: four make a 2×2, else the first.
     covers: Vec<PictureInfo>,
     /// When it was made and last changed, in milliseconds.
@@ -93,9 +98,23 @@ pub(crate) struct EntriesQuery {
     after: Option<String>,
 }
 
-async fn info(state: &AppState, access: &Access, playlist: Playlist) -> Result<PlaylistInfo, CatalogError> {
+/// One playlist by itself, with how long it runs.
+async fn whole(state: &AppState, access: &Access, playlist: Playlist) -> Result<PlaylistInfo, CatalogError> {
     let entries = state.catalog.playlist_entries(access, &playlist).await?;
-    let firsts = catalog::first_works(&entries);
+    let works: Vec<Uuid> = entries.iter().map(|entry| entry.work).collect();
+    let scope = catalog::RuleScope::Everywhere;
+    let minutes = state.catalog.run_time(access, scope, playlist.rule.as_ref(), &works).await?;
+    info(state, access, playlist, &entries, minutes).await
+}
+
+async fn info(
+    state: &AppState,
+    access: &Access,
+    playlist: Playlist,
+    entries: &[catalog::PlaylistEntry],
+    runtime_minutes: Option<i64>,
+) -> Result<PlaylistInfo, CatalogError> {
+    let firsts = catalog::first_works(entries);
     let covers =
         in_order(state, playlist.profile, access, &firsts).await?.into_iter().filter_map(|c| c.poster).collect();
     let smart = playlist.smart();
@@ -106,6 +125,7 @@ async fn info(state: &AppState, access: &Access, playlist: Playlist) -> Result<P
         rule: playlist.rule.as_ref().map(SmartRule::to_json),
         rule_unreadable: playlist.unreadable,
         count: entries.len(),
+        runtime_minutes,
         covers,
         created: playlist.created,
         updated: playlist.updated,
@@ -129,7 +149,8 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     let answer = async {
         let mut items = Vec::new();
         for playlist in state.catalog.playlists(viewer.profile).await? {
-            items.push(info(&state, &access, playlist).await?);
+            let entries = state.catalog.playlist_entries(&access, &playlist).await?;
+            items.push(info(&state, &access, playlist, &entries, None).await?);
         }
         Ok::<_, CatalogError>(PlaylistList { items })
     };
@@ -214,7 +235,7 @@ pub(crate) async fn add(
         Ok(made) => made,
         Err(err) => return failed(&err),
     };
-    match info(&state, &access, made).await {
+    match whole(&state, &access, made).await {
         Ok(info) => (StatusCode::CREATED, Json(info)).into_response(),
         Err(err) => internal(&err),
     }
@@ -250,7 +271,7 @@ pub(crate) async fn get(
     let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let playlist = take!(own(&state, &viewer, id).await);
-    match info(&state, &access, playlist).await {
+    match whole(&state, &access, playlist).await {
         Ok(info) => Json(info).into_response(),
         Err(err) => internal(&err),
     }
@@ -318,7 +339,7 @@ pub(crate) async fn change(
     let changed =
         state.catalog.change_playlist(&access, viewer.profile, id, title, rule.as_ref().map(Option::as_ref)).await;
     match changed {
-        Ok(Some(playlist)) => match info(&state, &access, playlist).await {
+        Ok(Some(playlist)) => match whole(&state, &access, playlist).await {
             Ok(info) => Json(info).into_response(),
             Err(err) => internal(&err),
         },
@@ -671,7 +692,7 @@ pub(crate) async fn save_queue(
     let Some(made) = made else {
         return ApiError::invalid("title", "catalog.playlists.titleTaken").into_response();
     };
-    match info(&state, &access, made).await {
+    match whole(&state, &access, made).await {
         Ok(info) => (StatusCode::CREATED, Json(info)).into_response(),
         Err(err) => internal(&err),
     }

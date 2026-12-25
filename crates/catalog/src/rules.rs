@@ -784,10 +784,10 @@ impl RuleScope {
     /// in some looks nowhere else, so a title's copies, date added and
     /// episodes' dates elsewhere don't count. Watch state goes by all the
     /// profile sees.
-    fn libraries(self, rule: &SmartRule) -> Option<Vec<Uuid>> {
+    pub(crate) fn libraries(self, rule: Option<&SmartRule>) -> Option<Vec<Uuid>> {
         match self {
             Self::Library(id) => Some(vec![id]),
-            Self::Everywhere => only_in(&rule.matching),
+            Self::Everywhere => rule.and_then(|rule| only_in(&rule.matching)),
         }
     }
 }
@@ -977,7 +977,7 @@ impl Catalog {
     ) -> Result<RuleFound, CatalogError> {
         let mut query = WorksQuery {
             kinds: vec![rule.kind.clone()],
-            libraries: scope.libraries(rule),
+            libraries: scope.libraries(Some(rule)),
             only: matched.map(|ids| ids.into_iter().collect()),
             profile: Some(profile),
             sort: rule.works_sort(),
@@ -1055,7 +1055,7 @@ impl Catalog {
         let chosen = self.list_matched(access, profile, rule, scope, matched, 0, cap).await?;
         let query = WorksQuery {
             kinds: vec![rule.kind.clone()],
-            libraries: scope.libraries(rule),
+            libraries: scope.libraries(Some(rule)),
             only: Some(chosen.items.iter().map(|w| w.id).collect()),
             profile: Some(profile),
             sort: sorted.works_sort(),
@@ -1194,7 +1194,7 @@ impl Catalog {
         let reordered = sorted.sort != rule.sort || sorted.descending != rule.descending;
         let mut query = WorksQuery {
             kinds: vec![rule.kind.clone()],
-            libraries: scope.libraries(rule),
+            libraries: scope.libraries(Some(rule)),
             profile: Some(profile),
             sort: sorted.works_sort(),
             descending: sorted.descending,
@@ -1356,7 +1356,7 @@ mod tests {
             let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "match": matching })).unwrap();
             let rule = rule.in_library(library).unwrap();
             assert_eq!(rule.to_json()["match"], wanted);
-            assert_eq!(RuleScope::Everywhere.libraries(&rule), Some(vec![library]));
+            assert_eq!(RuleScope::Everywhere.libraries(Some(&rule)), Some(vec![library]));
         }
     }
 

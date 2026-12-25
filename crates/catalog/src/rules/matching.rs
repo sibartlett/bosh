@@ -53,7 +53,7 @@ impl<'a> Evaluation<'a> {
         rule: &'a SmartRule,
         scope: RuleScope,
     ) -> Self {
-        let libraries = scope.libraries(rule);
+        let libraries = scope.libraries(Some(rule));
         Self { catalog, kind: &rule.kind, access, profile, libraries, universe: None, with_copies: None, kept: None }
     }
 

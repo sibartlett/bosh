@@ -35239,6 +35239,14 @@
               }
             ]
           },
+          "runtime_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long those run, whole, a show's episodes left out. Only for a\ncollection answered by itself, not in lists; none when nothing says."
+          },
           "sort": {
             "type": "string",
             "description": "The order it lists in by default: `custom` (its own, or its\nrule's), `release`, `title` or `added`."
@@ -37541,14 +37549,6 @@
           "kind": {
             "$ref": "#/components/schemas/EntryKindName"
           },
-          "season": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "An episode's season (0 for specials) and number."
-          },
           "last_episode": {
             "type": [
               "integer",
@@ -37556,6 +37556,14 @@
             ],
             "format": "int64",
             "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "An episode's season (0 for specials) and number."
           },
           "show": {
             "type": [
@@ -37861,14 +37869,6 @@
             "type": "string",
             "format": "uuid"
           },
-          "number": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "season": {
           "last_number": {
             "type": [
               "integer",
@@ -37877,6 +37877,14 @@
             "format": "int64",
             "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
           },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "season": {
             "type": [
               "integer",
               "null"
@@ -43057,14 +43065,6 @@
             "type": "string",
             "format": "uuid"
           },
-          "number": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "season": {
           "last_number": {
             "type": [
               "integer",
@@ -43073,6 +43073,14 @@
             "format": "int64",
             "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
           },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "season": {
             "type": [
               "integer",
               "null"
@@ -45493,14 +45501,6 @@
         "type": "object",
         "description": "An episode's season and number in its show's own order, which its show's\npage goes by: not always those it aired as.",
         "properties": {
-          "number": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "season": {
           "last_number": {
             "type": [
               "integer",
@@ -45509,6 +45509,14 @@
             "format": "int64",
             "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
           },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "season": {
             "type": [
               "integer",
               "null"
@@ -45757,6 +45765,14 @@
           "rule_unreadable": {
             "type": "boolean",
             "description": "Whether it's a smart one whose rule this version of the server can't\nread (a newer one wrote it): it has no `rule` and holds nothing until\nit's given a new rule, or a server that can read it."
+          },
+          "runtime_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long those run, whole, a show's episodes left out. Only for a\nplaylist answered by itself, not in the list of them; none when\nnothing says."
           },
           "smart": {
             "type": "boolean",
@@ -52105,6 +52121,14 @@
             "format": "uuid",
             "description": "The episode: what the play request names, with `from` the show."
           },
+          "last_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
+          },
           "number": {
             "type": [
               "integer",
@@ -52121,14 +52145,6 @@
               {
                 "type": "null"
               }
-          "last_number": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
-          },
             ]
           },
           "season": {

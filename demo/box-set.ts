@@ -30,9 +30,7 @@ export function boxSet(data: ReturnType<typeof catalog>, lib: LibraryState, owne
     library: data.detail(first.id)!.library,
     summary: "Animated journeys through forests, mountains and outer space.",
     backdrop: backdrop ? first.backdrop : null,
-    runtime_minutes: Math.round(
-      works.reduce((total, work) => total + (data.filmById(work.id)?.duration ?? 0), 0) / 60000,
-    ),
+    runtime_minutes: data.runTime(works.map((work) => work.id)),
     parts: works.map((work) => ({ work, current: work.id === current })),
     of: limited ? undefined : works.length,
   });

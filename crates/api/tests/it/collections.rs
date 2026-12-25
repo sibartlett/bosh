@@ -763,6 +763,68 @@ async fn a_list_in_use_isnt_made_smart_and_nobodys_playlist_is_told() {
     assert_eq!((&kept["title"], &kept["count"]), (&json!("Favorites"), &json!(1)), "nothing of it changed");
 }
 
+/// A collection and a playlist say how long they run, of what the asker may
+/// watch, where they're answered by themselves (catalog.md#how-long-a-list-runs).
+#[tokio::test]
+async fn a_list_says_how_long_it_runs() {
+    let s = server().await;
+    let library = s.library().await;
+    let (heat, alien, arrival) = (s.work("Heat").await, s.work("Alien").await, s.work("Arrival").await);
+    let mut tx = s.db.write().await.unwrap();
+    for (work, minutes, age) in [(heat, 170, 17), (alien, 117, 17), (arrival, 116, 12)] {
+        sqlx::query("UPDATE copies SET duration = ?2 WHERE work_id = ?1")
+            .bind(work)
+            .bind(minutes * 60_000 + 59_000)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE works SET min_age = ?2 WHERE id = ?1")
+            .bind(work)
+            .bind(age)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let limits = format!("/api/v1/profiles/{}/limits", KID.profile);
+    s.ok("sam", Method::PUT, &limits, Some(json!({ "age": { "how": "age", "age": 12 } }))).await;
+
+    let uri = format!("/api/v1/libraries/{library}/collections");
+    let new = json!({ "title": "Late Night", "works": [heat, arrival] });
+    let made = json(s.send("owner", Method::POST, &uri, Some(new)).await).await;
+    assert_eq!(made["runtime_minutes"], 287, "added up before the rest of a minute is left out");
+    let collection = format!("/api/v1/collections/{}", made["id"].as_str().unwrap());
+    for (who, count, minutes) in [("owner", 2, 287), ("sam", 2, 287), ("kid", 1, 116)] {
+        let seen = s.ok(who, Method::GET, &collection, None).await;
+        assert_eq!((&seen["count"], &seen["runtime_minutes"]), (&json!(count), &json!(minutes)), "{who}");
+    }
+    let sorted = s.ok("owner", Method::PATCH, &collection, Some(json!({ "sort": "title" }))).await;
+    assert_eq!(sorted["runtime_minutes"], 287);
+    let listed = s.ok("owner", Method::GET, &uri, None).await;
+    assert!(listed["items"].as_array().unwrap().iter().all(|c| c.get("runtime_minutes").is_none()), "{listed}");
+
+    // A smart one is as long as what its rule finds, its limit and all.
+    let rule = json!({ "version": 1, "kind": "movie", "match": { "all": [] }, "limit": 2,
+        "sort": { "by": "title", "descending": false } });
+    let smart = json!({ "title": "First two", "rule": rule });
+    let made = json(s.send("owner", Method::POST, &uri, Some(smart.clone())).await).await;
+    assert_eq!((&made["count"], &made["runtime_minutes"]), (&json!(2), &json!(234)), "{made}");
+    let made = json(s.send("sam", Method::POST, "/api/v1/playlists", Some(smart)).await).await;
+    assert_eq!((&made["count"], &made["runtime_minutes"]), (&json!(2), &json!(234)), "{made}");
+
+    // A playlist, one title there twice.
+    let new = json!({ "title": "Mine", "works": [arrival, heat, arrival] });
+    let made = json(s.send("sam", Method::POST, "/api/v1/playlists", Some(new)).await).await;
+    assert_eq!(made["runtime_minutes"], 404);
+    let playlist = format!("/api/v1/playlists/{}", made["id"].as_str().unwrap());
+    assert_eq!(s.ok("sam", Method::GET, &playlist, None).await["runtime_minutes"], 404);
+    let listed = s.ok("sam", Method::GET, "/api/v1/playlists", None).await;
+    assert!(listed["items"].as_array().unwrap().iter().all(|p| p.get("runtime_minutes").is_none()), "{listed}");
+    // Nothing in it, nothing said.
+    let empty = json(s.send("sam", Method::POST, "/api/v1/playlists", Some(json!({ "title": "Later" }))).await).await;
+    assert!(empty.get("runtime_minutes").is_none(), "{empty}");
+}
+
 /// What uses a list is told before it's deleted: the smart collections and
 /// the asker's own playlists by name, and other people's only counted.
 /// Members aren't told, and it can still be deleted.

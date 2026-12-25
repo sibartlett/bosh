@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use catalog::{
@@ -525,6 +526,67 @@ async fn sorts_and_durations_are_of_the_copies_a_profile_sees() {
         let (_, season) = f.catalog.season_episodes(access, SHOW, 1).await.unwrap().unwrap();
         assert_eq!(season[0].duration, Some(episode * MINUTE));
     }
+}
+
+/// How long a list runs (catalog.md#how-long-a-list-runs): of the copies a
+/// profile sees where the list looks, the longest of each title.
+#[tokio::test]
+async fn a_lists_length_is_of_the_copies_a_profile_sees() {
+    let f = fixture().await;
+    let (all, limited) = (Access::everything(), limited());
+    let (everywhere, seen) = (RuleScope::Everywhere, RuleScope::Library(SEEN));
+    let run_time = async |access: &Access, scope: RuleScope, works: &[Uuid]| {
+        f.catalog.run_time(access, scope, None, works).await.unwrap()
+    };
+    assert_eq!(run_time(&all, everywhere, &[HEAT, RONIN]).await, Some(290));
+    assert_eq!(run_time(&limited, everywhere, &[HEAT, RONIN]).await, Some(220));
+    assert_eq!(run_time(&all, seen, &[HEAT, RONIN]).await, Some(220), "a collection's own library");
+    let rule = json!({ "version": 1, "kind": "movie",
+        "match": { "all": [{ "field": "library", "op": "is", "values": [SEEN] }] } });
+    let rule = SmartRule::parse(&rule).unwrap();
+    let named = f.catalog.run_time(&all, everywhere, Some(&rule), &[HEAT, RONIN]).await.unwrap();
+    assert_eq!(named, Some(220), "the libraries a playlist's rule names");
+    assert_eq!(run_time(&all, everywhere, &[HEAT, RONIN, HEAT]).await, Some(460), "one there twice plays twice");
+
+    // An episode counts, and a show doesn't, whatever its metadata expects.
+    f.sql("UPDATE works SET runtime = 3000000 WHERE kind = 'show'").await;
+    assert_eq!(run_time(&all, everywhere, &[SHOW, EPISODE]).await, Some(55));
+    assert_eq!(run_time(&all, everywhere, &[SHOW]).await, None);
+    assert_eq!(run_time(&all, everywhere, &[]).await, None);
+
+    // Without a copy's length, what the metadata expects; without either, nothing.
+    f.sql("UPDATE copies SET duration = NULL WHERE work_id = x'00000000000000000000000000000065'").await;
+    assert_eq!(run_time(&all, everywhere, &[HEAT, RONIN]).await, Some(170));
+    f.sql("UPDATE works SET runtime = 7140000 WHERE id = x'00000000000000000000000000000065'").await;
+    assert_eq!(run_time(&all, everywhere, &[HEAT, RONIN]).await, Some(170 + 119));
+}
+
+/// Two episodes in one file play as one, and are numbered as one where the
+/// profile sees the file.
+#[tokio::test]
+async fn two_episodes_in_one_file_run_once_and_say_both_numbers() {
+    let f = fixture().await;
+    later_episode(&f, UNSEEN).await;
+    f.sql(
+        "UPDATE copies SET part_of = x'00000000000000000000000000000130', duration = 3300000
+         WHERE work_id = x'000000000000000000000000000000cb'",
+    )
+    .await;
+    let (all, second) = (Access::everything(), Uuid::from_u128(203));
+    let everywhere = RuleScope::Everywhere;
+    assert_eq!(f.catalog.run_time(&all, everywhere, None, &[EPISODE, second]).await.unwrap(), Some(55));
+    assert_eq!(f.catalog.run_time(&all, everywhere, None, &[second]).await.unwrap(), Some(55));
+
+    let last = f.catalog.last_numbers(&all, &[EPISODE, second, HEAT]).await.unwrap();
+    assert_eq!(last, [(EPISODE, 2)].into());
+    assert_eq!(f.catalog.last_numbers(&limited(), &[EPISODE]).await.unwrap(), HashMap::new());
+    let named = async |access: &Access| {
+        let queued = f.catalog.queue_titles(access, &[EPISODE]).await.unwrap()[0].last_episode;
+        (queued, f.catalog.episode_places(access, &[EPISODE]).await.unwrap()[&EPISODE].last_number)
+    };
+    assert_eq!(named(&all).await, (Some(2), Some(2)));
+    assert_eq!(named(&limited()).await, (None, None));
+    assert_eq!(f.catalog.activity_works(&[EPISODE]).await.unwrap()[&EPISODE].last_index, Some(2));
 }
 
 #[tokio::test]

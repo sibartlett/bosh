@@ -543,6 +543,22 @@ impl Catalog {
         Ok(collections.into_iter().filter_map(|c| looks.remove(&c.id).map(|look| (c, look))).collect())
     }
 
+    /// `collection` as [`Self::collection_looks`] has it, and every work it
+    /// holds for `profile`, in its order: what its page needs, worked out
+    /// once.
+    pub async fn collection_whole(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        collection: &Collection,
+    ) -> Result<(CollectionLook, Vec<Uuid>), CatalogError> {
+        let (works, count) = self.collection_works(access, profile, collection, None, 0, u32::MAX).await?;
+        let first = works.iter().copied().take(FIRST_READ as usize).collect();
+        let counts = HashMap::from([(collection.id, (count, first))]);
+        let mut looks = self.looks_of(access, std::slice::from_ref(collection), &counts).await?;
+        Ok((looks.remove(&collection.id).unwrap_or_default(), works))
+    }
+
     /// `collections`' looks, from how many works each holds and its first
     /// ones.
     async fn looks_of(

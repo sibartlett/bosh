@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { Failure, isAdmin, type Me, type WorkInfo } from "../api";
 import { GridSkeleton, PosterGrid } from "../browse";
+import { duration } from "../format";
 import { NothingHere } from "../nothingHere";
 import { librariesQuery, useSetCurrentLibrary } from "../shell";
 import {
@@ -56,7 +57,7 @@ export function CollectionPage({ me }: { me: Me }) {
   return <Collection_ key={id} id={id} me={me} />;
 }
 
-/** The facts line: how many, and the years they span. */
+/** The facts line: how many, the years they span and how long they run. */
 function facts(
   collection: Collection,
   works: WorkInfo[] | undefined,
@@ -70,6 +71,7 @@ function facts(
     // One year is all of them only when none is without one.
     if (first !== last || years.length === works?.length) out.push(yearSpan(first, last));
   }
+  if (collection.runtime_minutes) out.push(duration(collection.runtime_minutes * 60_000));
   return out;
 }
 

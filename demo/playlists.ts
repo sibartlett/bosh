@@ -40,6 +40,7 @@ function playlistView(list: DemoPlaylist, data: ReturnType<typeof catalog>): Sch
   return {
     ...info,
     count: entries.length,
+    runtime_minutes: data.runTime(entries.map(({ work }) => work)),
     smart: false,
     rule_unreadable: false,
     covers: entries.slice(0, 4).flatMap(({ work }) => data.detail(work)?.poster ?? []),
@@ -75,7 +76,10 @@ export function playlistRequest(
   if (id && !list) return missing();
 
   if (method === "GET") {
-    if (!list) return json({ items: [...lists].sort((a, b) => a.title.localeCompare(b.title)).map(view) });
+    if (!list) {
+      const items = [...lists].sort((a, b) => a.title.localeCompare(b.title)).map(view);
+      return json({ items: items.map((item) => ({ ...item, runtime_minutes: undefined })) });
+    }
     if (!entries) return json(view(list));
     if (entry) return missing();
     const all = visibleEntries(list, data);

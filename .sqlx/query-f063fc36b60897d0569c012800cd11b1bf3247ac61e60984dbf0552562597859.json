@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH asked AS MATERIALIZED (\n                 SELECT unhex(value) AS id, COUNT(*) AS times FROM json_each(?1) GROUP BY value),\n               -- Each one's longest copy (SQLite reads the other columns from the row MAX is of) and its file's first copy.\n               held AS MATERIALIZED (\n                 SELECT a.id, a.times, MAX(c.duration) AS length, COALESCE(c.part_of, c.id) AS file\n                 FROM asked a CROSS JOIN visible_copies c ON c.work_id = a.id\n                 WHERE c.duration > 0\n                   AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id\n                        JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id\n                        AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))\n                 GROUP BY a.id)\n               SELECT CAST(TOTAL(ms) AS INTEGER) AS \"ms!: i64\" FROM (\n                 SELECT MAX(length) * MAX(times) AS ms FROM held GROUP BY file\n                 UNION ALL\n                 SELECT w.runtime * a.times FROM asked a CROSS JOIN works w ON w.id = a.id\n                 WHERE w.kind <> 'show' AND w.runtime > 0 AND a.id NOT IN (SELECT id FROM held))",
+  "describe": {
+    "columns": [
+      {
+        "name": "ms!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "f063fc36b60897d0569c012800cd11b1bf3247ac61e60984dbf0552562597859"
+}

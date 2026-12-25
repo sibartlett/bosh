@@ -982,6 +982,30 @@ places, show orders, Next up or Continue Watching is checked against it.
   next episode. Playing a collection or a playlist, or queueing one,
   takes its id as the queue's source.
 
+### How long a list runs
+
+The top of a collection's, a playlist's and a box set's page says how long
+what it holds runs, in whole minutes:
+
+- **Only what the profile sees** in the list counts, as its count does, so
+  the length tells nothing of the rest.
+- **Each title** counts for its longest copy, among those the profile sees
+  where the list looks: its library for a collection, the libraries its
+  rule names for a smart playlist, every one the profile sees for any other
+  playlist and a box set. That's the length a list sorted by run time goes
+  by. Without a copy's length it's the runtime the metadata gives, and a
+  title with neither is left out.
+- **A show** counts for nothing: how much of it plays depends on who's
+  watching. An episode counts as any title does, and two episodes in one
+  file count once, as they play once.
+- **A title in a playlist twice** counts twice, as it does in its count.
+- **A smart one** is as long as what its rule finds now. A long list is
+  added up whole: there's no size past which it says nothing.
+- With nothing to add up, nothing is said.
+
+It's worked out when one list is asked for by itself, never for the
+listings of many.
+
 
 ### A collection's cover
 

@@ -11,7 +11,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::{Access, BoxSetArt, BoxSetPart, BoxSetView, CatalogError};
+use catalog::{Access, BoxSetArt, BoxSetPart, BoxSetView, CatalogError, RuleScope};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -205,10 +205,7 @@ async fn page(
     let mut summaries = state.catalog.work_summaries(access, &works).await?;
     let ordered: Vec<catalog::WorkSummary> = works.iter().filter_map(|w| summaries.remove(w)).collect();
     let mut cards = cards(state, viewer.profile, access, ordered, false).await?;
-    let runtimes = state.catalog.runtimes(&works).await?;
-    let durations = state.catalog.durations(access, &works).await?;
-    let minutes: i64 =
-        works.iter().filter_map(|w| durations.get(w).or_else(|| runtimes.get(w)).copied()).sum::<i64>() / 60_000;
+    let runtime_minutes = state.catalog.run_time(access, RuleScope::Everywhere, None, &works).await?;
     let backdrop =
         view.backdrop.clone().map(|b| cover_info(&format!("/api/v1/box-sets/{}", view.set.id), "backdrop", b));
     let library = match works.first() {
@@ -240,7 +237,7 @@ async fn page(
         summary: view.set.summary.clone(),
         backdrop,
         years: view.years.map(|(from, to)| YearSpan { from, to }),
-        runtime_minutes: (minutes > 0).then_some(minutes),
+        runtime_minutes,
         parts,
         library,
     })

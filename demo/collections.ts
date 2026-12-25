@@ -41,6 +41,8 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
         : undefined,
     };
   }
+  /** One answered by itself says how long it runs. */
+  const whole = (c: Collection) => ({ ...info(c), runtime_minutes: data.runTime(members(c)) });
   // What counts as a change to it, for "last changed": saving it as it was doesn't.
   const said = ({ title, summary, sort, works }: Collection) => JSON.stringify([title, summary ?? "", sort, works]);
   const rows = (place: string) => order(place).flatMap((id) => find(id) ?? []);
@@ -110,7 +112,7 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
         const items = members(c, query.get("sort") ?? c.sort).map(data.card);
         return json({ items, total: items.length });
       }
-      return json(info(c));
+      return json(whole(c));
     }
     if (!owner) return;
     const works = body.works ?? [];
@@ -141,7 +143,7 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
       if (!c) lib.collections.push(target);
       pin("home", target.id, body.on_home);
       pin(target.library, target.id, body.on_library_home);
-      return json(info(target), { status: c ? 200 : 201 });
+      return json(whole(target), { status: c ? 200 : 201 });
     }
     if (!c) return;
     if (!part && method === "DELETE") {
