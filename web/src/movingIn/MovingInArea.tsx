@@ -5,7 +5,7 @@
 // way and how it ended (Run.tsx); the report (Report.tsx); and moving in
 // again (Again.tsx).
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { MouseEvent, ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import type { Me } from "../api";
@@ -113,7 +113,11 @@ function useAfterSignIn() {
   const navigate = useNavigate();
   const { t } = useTranslation("movingIn");
   return (state: SignInState, after: After) => {
-    if (after === "resume") return navigate(area, { replace: true, state: { flash: t("signIn.resumed") } });
+    if (after === "resume") {
+      const declined = state.wrong_account;
+      const flash = declined ? t("wrongAccount.declinedLine") : t("signIn.resumed");
+      return navigate(area, { replace: true, state: { flash, declined } });
+    }
     if (after === "again") return navigate(`${area}/again`, { replace: true });
     // Signed in to another server, its own choices start over, as when another is chosen.
     if (after === "keep" && choicesKeptFor(state.server?.id))
@@ -129,10 +133,14 @@ function afterOf(state: unknown): After {
 
 /** The area's page for what the move is now. */
 function Overview() {
+  const { t } = useTranslation("movingIn");
   const move = useQuery({
     ...moveQuery,
     refetchInterval: (query) => (underWay(query.state.data?.state) ? runningEvery : false),
   });
+  const location = useLocation();
+  // The sign-in come from wasn't taken: read before the flash is taken out of the history entry.
+  const [declined] = useState(() => (location.state as { declined?: boolean } | null)?.declined === true);
   const flash = useFlash();
   if (move.isPending) {
     return (
@@ -153,7 +161,16 @@ function Overview() {
   const state = move.data!;
   // Signed in, and the move carries on: said while that's so. An account that doesn't own its server doesn't resume it.
   const carriesOn = underWay(state.state) && state.signed_in && !state.wrong_account;
-  const flashed = flash && carriesOn && <Notice tone="good" title={flash} />;
+  const flashed =
+    flash &&
+    carriesOn &&
+    (declined ? (
+      <Notice tone="trouble" icon="key" title={t("wrongAccount.title", { name: state.run?.server_name })}>
+        {flash}
+      </Notice>
+    ) : (
+      <Notice tone="good" title={flash} />
+    ));
   if (underWay(state.state) || state.state === "stopped") return <Progress move={state} flash={flashed} />;
   if (state.state === "finished") return <Done move={state} flash={flashed} />;
   return <Intro flash={flashed} />;

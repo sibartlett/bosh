@@ -199,7 +199,7 @@ impl MovingIn {
             };
             let began = *began.get_or_insert_with(|| Mark::of(index, run.choices.bring, &run.progress));
             started(&mut run, self.now());
-            let lacked = self.session().lacks(&run.server_id);
+            let seen = self.seen(&run);
             if run.progress.pictures_again {
                 self.pictures_again(&mut run).await?;
             }
@@ -244,18 +244,18 @@ impl MovingIn {
                     if waiting == Some("sign_in") {
                         self.couldnt_sign_in(run.id);
                     }
-                    // Or found out, waiting still, that the account
-                    // doesn't own the server.
-                    let changed =
-                        run.progress.waiting.as_deref() != waiting || self.session().lacks(&run.server_id) != lacked;
                     run.progress.waiting = waiting.map(str::to_owned);
                     self.save(&run).await?;
                     // Stopped meanwhile: Stop said so already.
                     if self.stopped(&run).await? {
                         return Ok(Done::Finished);
                     }
-                    if changed {
-                        self.tell(&run, crate::state_name(&run)).await?;
+                    // What it waits for changed, or it couldn't use the
+                    // sign-in it was given, or found out that the account
+                    // doesn't own the server.
+                    let now = self.seen(&run);
+                    if now != seen {
+                        self.tell(&run, crate::state_name(&run, now.0.as_deref())).await?;
                     }
                     // Asked to stop partway: it stopped, rather than waits.
                     if after.is_zero() && job.should_stop() {

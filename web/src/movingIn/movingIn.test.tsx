@@ -661,7 +661,13 @@ describe("signed in to a Plex account that doesn't own the move's server", () =>
     move({ state, signed_in: true, run: run({ ended: minutes(40) }), ...more });
 
   /** Signs in by the token's form for a move, which `now` says of. */
-  const signInFor = async (after: string, before: object, now: object, more: Record<string, Route> = {}) => {
+  const signInFor = async (
+    after: string,
+    before: object,
+    now: object,
+    more: Record<string, Route> = {},
+    answer: object = { signed_in: true },
+  ) => {
     const it = held();
     let shown = before;
     const sent = signedIn({
@@ -678,7 +684,7 @@ describe("signed in to a Plex account that doesn't own the move's server", () =>
     await type("Plex token", "token");
     await press("Connect");
     shown = now;
-    await it.answer({ status: 200, body: { signed_in: true } });
+    await it.answer({ status: 200, body: answer });
     await settled(client);
     return { sent, client, tell: (state: object) => (shown = state) };
   };
@@ -698,6 +704,28 @@ describe("signed in to a Plex account that doesn't own the move's server", () =>
     tell(move({ state: "running", signed_in: true, run: run() }));
     await act(() => client.invalidateQueries({ queryKey: ["moving-in"], exact: true }));
     await waitFor(() => expect(screen.queryByText(NOT_THEIRS)).toBeNull());
+  });
+
+  test("one the owner signed in for meanwhile says why it wasn't taken, and doesn't ask again", async () => {
+    const { client, tell } = await signInFor(
+      "resume",
+      move({ state: "needs_sign_in", run: run() }),
+      move({ state: "running", signed_in: true, run: run() }),
+      {},
+      { signed_in: true, wrong_account: true },
+    );
+    expect(at.current).toBe("/settings/moving-in");
+    expect(screen.getByText(NOT_THEIRS)).toBeTruthy();
+    expect(
+      screen.getByText("Only the account that owns a server can move it in. The move carries on with that one."),
+    ).toBeTruthy();
+    expect(screen.queryByText(RESUMED)).toBeNull();
+    expect(screen.queryByRole("button", ANOTHER)).toBeNull();
+    // The owner's stops working: another is asked for, once.
+    tell(move({ state: "needs_sign_in", signed_in: false, run: run() }));
+    await act(() => client.invalidateQueries({ queryKey: ["moving-in"], exact: true }));
+    expect(await screen.findByText("Sign in with Plex to carry on")).toBeTruthy();
+    expect(screen.queryByText(NOT_THEIRS)).toBeNull();
   });
 
   test("stopped after that, it still doesn't", async () => {

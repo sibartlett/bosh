@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use moving_in::fake::FakePlex;
-use moving_in::{Becomes, MoveError, MoveStateName, PersonRequest, StartRequest};
+use moving_in::{Becomes, MoveError, MoveStateName, MovingIn, PersonRequest, StartRequest};
 use uuid::Uuid;
 
 use crate::plex::{Server, plex, server, without_sam};
@@ -239,4 +239,136 @@ async fn people_arent_made_with_an_account_that_doesnt_own_the_server() {
     let state = s.until(MoveStateName::NeedsSignIn).await;
     assert!(state.wrong_account);
     assert!(state.run.unwrap().progress.people.is_empty(), "nobody is made yet");
+}
+
+/// What every tab, the bell among them, and Home say of the move: its
+/// state, whether another account is asked for, and Home's `waiting`.
+async fn said(s: &Server, tabs: &[&MovingIn]) -> (MoveStateName, bool, Option<String>) {
+    let home = s.moving_in.home_line(s.profile, true).await.unwrap().unwrap();
+    let said = tabs[0].state().await.unwrap();
+    for tab in tabs {
+        let now = tab.state().await.unwrap();
+        assert_eq!((now.state, now.wrong_account, now.signed_in), (said.state, said.wrong_account, said.signed_in));
+        assert_eq!(now.run.unwrap().progress.waiting, home.waiting);
+    }
+    assert_eq!(home.wrong_account, said.wrong_account);
+    (said.state, said.wrong_account, home.waiting)
+}
+
+/// It asks for a sign-in: nobody's signed in, or an account that doesn't own its server is.
+fn asks(wrong_account: bool) -> (MoveStateName, bool, Option<String>) {
+    (MoveStateName::NeedsSignIn, wrong_account, Some("sign_in".into()))
+}
+
+const GOES_ON: (MoveStateName, bool, Option<String>) = (MoveStateName::Running, false, None);
+
+/// The owner's sign-in ends the asking at once, on every tab and on Home,
+/// before the step the move is on has done anything; forgotten (a restart),
+/// it's asked for again, though the step never ended.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_owners_sign_in_ends_the_asking_at_once() {
+    let fake = FakePlex::start().await;
+    let s = waiting_for_a_sign_in(&fake).await;
+    s.jobs.pause(moving_in::MOVE, None).await.unwrap();
+    let [tab, other] = [1, 2].map(|n| s.moving_in.for_tab(s.account, Uuid::from_u128(n)));
+    let tabs = [&tab, &other, &s.moving_in];
+    let mut changes = s.moving_in.changes();
+    tab.start_sign_in().await.unwrap();
+    assert_eq!(said(&s, &tabs).await, asks(false), "not allowed yet");
+    fake.allow();
+    let signed_in = tab.sign_in_state().await.unwrap();
+    assert!(signed_in.signed_in && !signed_in.wrong_account);
+    assert_eq!(said(&s, &tabs).await, GOES_ON);
+    assert_eq!(changes.try_recv().map(|change| change.state), Ok(MoveStateName::Running), "other tabs hear of it");
+    s.moving_in.forget();
+    assert_eq!(said(&s, &tabs).await, asks(false), "a restart forgets the sign-in");
+}
+
+/// Signed in while the step it's on goes on a long time, the move doesn't
+/// ask again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_long_step_signed_in_for_doesnt_ask() {
+    let fake = FakePlex::start().await;
+    let s = waiting_for_a_sign_in(&fake).await;
+    fake.set_down(false);
+    fake.hold_path(Some("library/sections/1/all"));
+    let tab = s.moving_in.for_tab(s.account, Uuid::from_u128(1));
+    tab.sign_in_with_token(s.account, FakePlex::OWNER_TOKEN, None).await.unwrap();
+    s.asked_held(&fake).await;
+    assert_eq!(said(&s, &[&tab, &s.moving_in]).await, GOES_ON);
+    fake.hold_path(None);
+    s.until(MoveStateName::Finished).await;
+}
+
+/// Another account's sign-in doesn't take the place of the owner's, begun
+/// before it or after, and says whose the server isn't; the owner signing in
+/// again does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_accounts_sign_in_leaves_the_owners() {
+    let fake = FakePlex::start().await;
+    let s = waiting_for_a_sign_in(&fake).await;
+    s.jobs.pause(moving_in::MOVE, None).await.unwrap();
+    let [owners, others, early, again] = [1, 2, 3, 4].map(|n| s.moving_in.for_tab(s.account, Uuid::from_u128(n)));
+    let tabs = [&owners, &others, &early, &again, &s.moving_in];
+    early.start_sign_in().await.unwrap();
+    owners.sign_in_with_token(s.account, FakePlex::OWNER_TOKEN, None).await.unwrap();
+    assert_eq!(said(&s, &tabs).await, GOES_ON);
+    s.clock.advance(Duration::from_secs(1));
+
+    // With its window, opened since and before, and asked again, as when
+    // the answer was lost.
+    others.start_sign_in().await.unwrap();
+    fake.allow_as("2");
+    for tab in [&others, &others, &early, &early] {
+        let state = tab.sign_in_state().await.unwrap();
+        assert!(state.signed_in && state.wrong_account, "{state:?}");
+        assert_eq!(said(&s, &tabs).await, GOES_ON);
+        assert!(owners.sign_in_state().await.unwrap().signed_in, "the move has the owner's");
+    }
+    s.clock.advance(Duration::from_secs(1));
+    // With a token.
+    assert!(others.sign_in_with_token(s.account, "tv-3", None).await.unwrap().wrong_account);
+    assert_eq!(said(&s, &tabs).await, GOES_ON);
+    // plex.tv not saying whose the server is, the one that works stays.
+    fake.set_lists_down(true);
+    assert!(!others.sign_in_with_token(s.account, "tv-2", None).await.unwrap().wrong_account, "not known");
+    fake.set_lists_down(false);
+    assert!(owners.sign_in_state().await.unwrap().signed_in);
+
+    s.clock.advance(Duration::from_secs(1));
+    let state = again.sign_in_with_token(s.account, FakePlex::OWNER_TOKEN, None).await.unwrap();
+    assert!(state.signed_in && !state.wrong_account);
+    assert!(!owners.sign_in_state().await.unwrap().signed_in, "the move has the newer one");
+    assert!(again.sign_in_state().await.unwrap().signed_in);
+    assert_eq!(said(&s, &tabs).await, GOES_ON);
+
+    fake.set_down(false);
+    s.jobs.resume(moving_in::MOVE).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+}
+
+/// A sign-in Plex refuses is asked for again, every tab hearing of it, and
+/// then keeps no other account's from being taken.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sign_in_plex_refuses_is_asked_for_again() {
+    let fake = FakePlex::start().await;
+    let s = waiting_for_a_sign_in(&fake).await;
+    s.jobs.pause(moving_in::MOVE, None).await.unwrap();
+    let [owners, others] = [1, 2].map(|n| s.moving_in.for_tab(s.account, Uuid::from_u128(n)));
+    let tabs = [&owners, &others, &s.moving_in];
+    owners.sign_in_with_token(s.account, FakePlex::OWNER_TOKEN, None).await.unwrap();
+    assert_eq!(said(&s, &tabs).await, GOES_ON);
+    let mut changes = s.moving_in.changes();
+    fake.set_down(false);
+    fake.set_tokens_refused(true);
+    s.jobs.resume(moving_in::MOVE).await.unwrap();
+    s.until(MoveStateName::NeedsSignIn).await;
+    assert_eq!(said(&s, &tabs).await, asks(false));
+    let told = tokio::time::timeout(Duration::from_secs(20), changes.recv()).await.expect("other tabs hear of it");
+    assert_eq!(told.map(|change| change.state), Ok(MoveStateName::NeedsSignIn));
+    fake.set_tokens_refused(false);
+    s.jobs.pause(moving_in::MOVE, None).await.unwrap();
+    s.clock.advance(Duration::from_secs(1));
+    assert!(others.sign_in_with_token(s.account, "tv-2", None).await.unwrap().wrong_account);
+    assert_eq!(said(&s, &tabs).await, asks(true));
 }
