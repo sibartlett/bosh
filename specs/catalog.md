@@ -1240,8 +1240,8 @@ listed, so its works follow the library:
 - **A list a smart one is made from** stays a list. A *collection*
   condition reads only collections chosen by hand, so making one smart would
   leave every smart collection and playlist that names it empty. It's
-  refused, naming the smart collections and the asker's own playlists that
-  use it; other people's playlists are private, so they're only counted. A
+  refused, telling what uses it as the question before deleting does
+  (below), or in general words where that names and counts nothing. A
   rule naming a smart collection, or the collection it's for, is refused
   too. Both are checked as the change is saved, so two made at the same
   moment can't get past them. A move from Plex leaves such a collection a

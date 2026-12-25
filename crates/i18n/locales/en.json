@@ -401,6 +401,7 @@
       "queryTooLong": "Search for up to 200 characters.",
       "tooManyToKeep": "The rule finds more than 1,000 titles, too many to keep as a list. Narrow it first.",
       "inUse": "A smart rule can't use a smart collection, and this one is used by {{users}}. Make a new smart collection instead.",
+      "inUseSomewhere": "A smart rule can't use a smart collection, and this one is used by another rule. Make a new smart collection instead.",
       "usedBy": "“{{name}}”",
       "usedByPlaylist": "your playlist “{{name}}”",
       "usedByMore_one": "{{count}} more",
