@@ -132,9 +132,10 @@ rows, which follow `home_changed`); "Starring"
 and the best match's works under People in search; uploading artwork;
 splitting copies, merging works and editions; the other library filters (year, resolution, dynamic range, from the browse
 description), saved views;
-choosing a player moving what plays here there; Now playing for players
+Now playing for players
 other than the one chosen, and its seek, tracks and volume; the bar
-under a work's Play saying where it plays now; the player's Play on… and the
+under a work's Play, with its icon and Stop, saying where it plays now (a plain
+line says it for the device Play goes to); the player's Play on… and the
 copy that plays here as it is, offered when the one asked for can't;
 the works a finished first scan made ready, by kind (the scan's status
 counts files, so Home says how many files are ready); Not matched on
@@ -1629,7 +1630,9 @@ reports what it sees and does what the server answers.
   of the formats Bosh streams in. What plays as it is still plays.
 - **Controls**: play and pause, seek with previews from the sprite sheets,
   ±10 s, chapters, volume, full screen, picture-in-picture, playback speed
-  (for videos too), and next and previous in a show or playlist.
+  (for videos too), next and previous in a show or playlist, and **the cast
+  button**, which moves what plays to another device
+  ([below](#casting-and-remote-control)).
 - **Resuming**: a work's page and its cards offer Resume (with the
   place) or Play from the start; the player asks "Resume from 1:02:14"
   or "Start over" only when it opens without that choice (a bookmarked
@@ -2179,6 +2182,30 @@ the device name and playback protocol.
   cast button names it; a Play button's ▾ says where Play goes, with
   Change, which opens the cast button's list. The menu stays available for discovery and remote control in TV layout.
   Changing layout never changes where Play goes.
+- **Moving a film or an episode from its player**: the player has a cast
+  button too, as the live player does, while there's a device to move to and
+  the title plays. Its panel, "Watch Heat on", lists This browser, then the
+  devices the cast menu does, without the browsers it folds under More.
+  Choosing one there or in the cast menu does the same:
+  - The title pauses here and a card says it's starting on the device, with
+    Keep watching here. It goes on there from the same place, with the same
+    copy, audio, subtitles and queue; the quality is the device's own. A device that
+    wants a PIN asks for it over the picture.
+  - Once it plays there the player closes, back to the page it was opened
+    from, and a screen reader hears "Playing Heat on Kitchen TV." The work's
+    page says so in a line under Play while Play goes to that device.
+  - If the device doesn't play it, or Keep watching here is chosen, it plays
+    on here (paused, if it was) and Play goes back to This browser. A
+    failure says why. Stopped from another remote before it began, it stays
+    paused here and says nothing.
+  - The small player has no button of its own: the cast menu moves what it
+    plays, and a line in it says how that goes. It opens whole only for a PIN.
+  - Closing the player while the device starts stops it there. Another device
+    chosen meanwhile takes its place.
+  - A title played from its download has no button, as the server casts and
+    has no part in that. Nor is there one with nothing to move to, or nothing
+    the profile may use. The server is asked to look for devices as the player opens and
+    while its controls show, at most once a minute.
 - **AirPlay PIN**: when a device wants one, the web client asks the server
   to have it shown and takes the code
   ([casting.md](casting.md#airplay-pairing)).

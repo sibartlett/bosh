@@ -125,7 +125,8 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
 
 ## Casting a title
 
-`POST /api/v1/cast` with the target, and one of a work (movie, episode,
+`POST /api/v1/cast` with the target (by its id in the device list or as a
+target), and one of a work (movie, episode,
 home video, track, album, artist, playlist, show or season), or a channel:
 
 - **Where it starts**: the person's resume point, or `start` in
@@ -155,9 +156,13 @@ home video, track, album, artist, playlist, show or season), or a channel:
   conversion at a time).
 - A new cast the server has no conversion left for, by its limits
   ([playback.md](playback.md#the-transcoder)), ends the device's old one first,
-  whichever profile cast it, if that makes room. No other playback ends for
-  it. The device stops then, and the old cast isn't put back should the new
-  one not play.
+  whichever profile cast it, if that makes room. The device stops then, and
+  the old cast isn't put back should the new one not play.
+- What moves to the device from another of the profile's players, named by its
+  session (`queue_from`), plays on there until the device plays it, and that
+  player ends it then. Where a limit (the profile's streams, or the server's
+  conversions) has no room for both, that session ends first, at the place the
+  cast starts from. No other playback ends for a cast.
 - Stop, from the caster's profile, gives up a cast still starting on the
   device, from the moment it's asked for, and stops what the profile plays
   there meanwhile. The cast answers `cast_failed` with `reason` `stopped`,
@@ -172,7 +177,7 @@ device the server can't find or a work the profile can't see;
 `not_castable` (422) for what the target doesn't play; `pairing_needed`
 (409) for an AirPlay device that wants a PIN; `cast_unreachable` (503) when
 the server listens on no address the device can reach ([Network](#network));
-`cast_failed` (503).
+`cast_failed` (503), whose message says why the device didn't play it.
 
 ## What each device plays
 
