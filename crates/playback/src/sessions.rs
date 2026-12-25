@@ -33,7 +33,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use catalog::{Catalog, CatalogError, CopyToPlay, SubtitleChoice, SubtitlesWanted, TrackLike, WorkToPlay};
+use catalog::{
+    Catalog, CatalogError, CopyToPlay, SubtitleChoice, SubtitlesWanted, TrackLike, WorkToPlay, past_watched,
+};
 use context::Context;
 use futures_util::stream::BoxStream;
 use integrations::Connections;
@@ -2733,6 +2735,8 @@ impl Playback {
                             let until = old.ended.unwrap_or(now);
                             session.record =
                                 old.record.carried(old.id, old.state, until.saturating_sub(old.last_report));
+                            // Reached, and not written yet.
+                            session.record.finished |= past_watched(old.position, old.duration, old.credits);
                             if old.ended.is_some() {
                                 // Ended to make room for this one: it wrote
                                 // the play's end itself, and this one writes

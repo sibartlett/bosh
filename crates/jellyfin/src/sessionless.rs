@@ -38,16 +38,24 @@ impl Unknown {
     }
 }
 
+/// The app's play of the work, as last reported, and whether the report
+/// names it.
+pub(crate) struct Last<'a> {
+    pub(crate) viewing: &'a Viewing,
+    pub(crate) position: i64,
+    pub(crate) named: bool,
+}
+
 /// Writes where `caller` got to in `work`, by the catalog's rules, in its
-/// play's `viewing`; with no play, in the one that marked it watched not long
-/// ago. Whether it was written: the work may be gone.
+/// `last` play's viewing; with none, in the one that marked it watched not
+/// long ago. Whether it was written: the work may be gone.
 pub(crate) async fn keep(
     jellyfin: &Jellyfin,
     caller: &Caller,
     work: Uuid,
     copy: Option<Uuid>,
     position: i64,
-    viewing: Option<&Viewing>,
+    last: Option<Last<'_>>,
 ) -> Result<bool, CatalogError> {
     let catalog = &jellyfin.inner.catalog;
     let Some(found) = catalog.work_to_play(&caller.limits.access, work).await? else { return Ok(false) };
@@ -68,7 +76,12 @@ pub(crate) async fn keep(
         // (playback.md#progress-and-markers).
         credits: catalog.timeline_of(copy.id, None).await?.credits_from(copy.duration),
     };
-    if let Some(viewing) = viewing {
+    // A play not named, left at its end, may be an old one, and the app
+    // playing the title again from a copy it keeps, once it says another
+    // place.
+    let past = |position| catalog::past_watched(position, played.duration, played.credits);
+    let last = last.filter(|last| last.named || !last.viewing.at_end() || (past(position) && past(last.position)));
+    if let Some(Last { viewing, .. }) = last {
         return write(catalog, viewing.clone(), played).await;
     }
     let data = catalog.people_data(profile, &[work]).await?;
@@ -89,8 +102,8 @@ pub(crate) async fn keep(
     write(catalog, viewing, played).await
 }
 
-/// Writes the place in a task of its own: an app that hangs up as it's
-/// written, and says it again, isn't counted twice.
+/// Writes the place in a task of its own: an app that hangs up meanwhile
+/// leaves neither the place nor its viewing half written.
 async fn write(catalog: &Catalog, viewing: Viewing, played: PlayedTo) -> Result<bool, CatalogError> {
     let catalog = catalog.clone();
     let written = tokio::spawn(async move { catalog.played_in(&viewing, &played).await });

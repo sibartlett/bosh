@@ -417,3 +417,37 @@ async fn a_title_shorter_than_a_minute_played_again_counts_again() {
     }
     assert_eq!(s.times_watched().await, 2);
 }
+
+#[tokio::test]
+async fn in_the_first_minute_another_track_goes_on_and_the_start_is_another_viewing() {
+    for (start, times) in [(21_000, 1), (0, 2)] {
+        let s = setup(None).await;
+        let first = s.went_back().await;
+        s.later(2);
+        s.report(sam_on(TV), &first, 20_000, PlayState::Playing).await.unwrap();
+        s.plays_to_the_end(TV, |r| (r.replaces, r.start_ms) = (Some(first.session), Some(start))).await;
+        assert_eq!(s.watched().await, (times, None), "from {start}");
+    }
+}
+
+#[tokio::test]
+async fn history_says_a_play_reached_its_end_whichever_session_wrote_it() {
+    let s = setup(None).await;
+    let first = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.later(2);
+    s.report(sam_on(TV), &first, HOUR * 9 / 10 - 1_000, PlayState::Playing).await.unwrap();
+    // On past ninety percent, not written yet, then another track there.
+    s.later(2);
+    s.report(sam_on(TV), &first, HOUR * 9 / 10 + 1_000, PlayState::Playing).await.unwrap();
+    let request = PlayRequest {
+        replaces: Some(first.session),
+        start_ms: Some(HOUR * 9 / 10 + 2_000),
+        ..s.request(plays_it_all())
+    };
+    let next = s.playback.play(sam_on(TV), request).await.unwrap();
+    s.later(2);
+    s.report(sam_on(TV), &next, BACK, PlayState::Playing).await.unwrap();
+    s.later(2);
+    s.report(sam_on(TV), &next, BACK, PlayState::Stopped).await.unwrap();
+    assert_eq!((s.watched().await, s.history().await), ((1, Some(BACK)), (1, 1)));
+}

@@ -49,7 +49,7 @@ use crate::client::{Body, Q};
 use crate::ids::{hex, parse, same};
 use crate::items::{MediaSource, TICKS_PER_MS, media_source};
 use crate::profile::{self, device_profile};
-use crate::sessionless::{Unknown, keep};
+use crate::sessionless::{Last, Unknown, keep};
 use crate::sessions::{AppReport, AppReported};
 use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller, cues};
 
@@ -425,7 +425,7 @@ async fn start(
     // One thing plays on a device: its channel ends.
     jellyfin.end_live_on(token.profile, device);
     // Played on under its id, it's the same viewing, however long ago its
-    // session ended.
+    // session ended. One reported stopped is as any session after another.
     if let Some(play) = continues.filter(|play| !play.stopped) {
         jellyfin.inner.playback.goes_on_with(played.session, &play.viewing);
     }
@@ -975,8 +975,7 @@ async fn direct_file(
     let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
     let copy = copy.or(named.as_ref().map(|play| play.copy));
     let asked = q.number("SubtitleStreamIndex");
-    // One reported stopped plays from its place, or from its start again.
-    let start_ms = named.as_ref().filter(|play| !play.stopped).map(|play| play.position_ms);
+    let start_ms = named.as_ref().map(|play| play.position_ms);
     let request = direct_request(work, copy, start_ms, named.as_ref(), asked, peer);
     let effective = jellyfin.limits_of(&token).await?;
     let (play, _) = match start(jellyfin, &token, effective, request, named.as_ref()).await {
@@ -1380,10 +1379,8 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         Some(play) => Some(play.copy),
         None => version_named(jellyfin, token, item, source).await?,
     };
-    // A play the report doesn't name, left at its end, may be an old one: the
-    // app may be playing the title again, from a copy it keeps.
-    let viewing = play.as_ref().map(|p| &p.viewing).filter(|viewing| order.is_some() || !viewing.at_end());
-    match keep(jellyfin, caller, work, copy, position, viewing).await {
+    let last = play.as_ref().map(|p| Last { viewing: &p.viewing, position: p.position_ms, named: order.is_some() });
+    match keep(jellyfin, caller, work, copy, position, last).await {
         // Written: the play is where it was written to.
         Ok(true) => {
             if let Some(play) = &play {
