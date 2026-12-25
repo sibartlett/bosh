@@ -771,8 +771,8 @@ impl Accounts {
 
     /// Each time the household's accounts may have changed from now on
     /// (one marked home or no longer, made home, disabled or deleted, a new
-    /// owner), once it's saved: what keeps them reads them again (casting's
-    /// devices, casting.md#who-may-cast).
+    /// owner) or one of their profiles was deleted, once it's saved: what keeps
+    /// them reads them again (casting's devices, casting.md#who-may-cast).
     pub fn home_changes(&self) -> tokio::sync::watch::Receiver<()> {
         self.inner.home_changed.subscribe()
     }

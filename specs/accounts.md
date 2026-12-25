@@ -1792,12 +1792,13 @@ alone ([Sessions](#sessions)).
 ## Disabling and deleting
 
 - An administrator can **disable** an account (not the owner's): its
-  sessions and tokens stop at once, and it can't sign in until enabled.
+  sessions and tokens stop at once, with what it cast
+  ([casting.md](casting.md#who-may-cast)), and it can't sign in until enabled.
 - **Deleting** an account deletes its profiles and their data: progress,
   ratings, lists, history, playlists, tokens. Requests it made stay, without
   its name.
 - **Deleting a profile** deletes its data; the main profile can't be deleted
-  without the account. Its sessions end with it (moved to another
+  without the account. Its sessions and what it cast end with it (moved to another
   profile, a child's device would be its parent's without the PIN); a
   profile doesn't delete itself.
 - The person can download their profiles' data (history, ratings, lists) as

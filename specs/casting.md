@@ -94,6 +94,10 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   always home, and a disabled account never counts. Marking an account
   home, or no longer, and handing the server over change who reaches the
   devices at once; what an account already cast plays on.
+- **Disabling or deleting an account** stops what it cast at once, on every
+  device, as its own Stop would: a title, a channel or a cast still
+  starting, and the device's player closes. Deleting a profile stops that
+  profile's. What others cast there plays on.
 - In version 1, casting is from the web client. The native apps, later,
   cast the same way with the `remote` scope.
 - A cast plays as the **caster's profile**: its limits, its progress, its

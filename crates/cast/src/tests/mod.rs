@@ -1099,6 +1099,81 @@ async fn an_account_marked_home_casts_within_its_profiles_limits() {
     }
 }
 
+/// Changes the friend's account by `sql` (its id `?1`, its profile's `?2`),
+/// and says so as the accounts do.
+async fn friend_changes(s: &Setup, changed: &tokio::sync::watch::Sender<()>, sql: &str) {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(sql)).bind(FRIEND.account).bind(FRIEND.profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    changed.send_replace(());
+}
+
+/// What ends an account's casts: disabled or deleted, or the profile that
+/// casts deleted.
+const GONE: [&str; 3] = [
+    "UPDATE accounts SET disabled = 1 WHERE id = ?1 AND ?2 = ?2",
+    "DELETE FROM accounts WHERE id = ?1 AND ?2 = ?2",
+    "DELETE FROM profiles WHERE account_id = ?1 AND id = ?2",
+];
+
+/// What an account cast stops as its own Stop would once it's disabled or
+/// gone, and what another cast plays on (#482).
+#[tokio::test]
+async fn a_cast_stops_as_its_casters_account_is_disabled_or_goes_and_anothers_stays() {
+    for gone in GONE {
+        let s = setup_with("Heat (1995).mp4", here(), 9).await;
+        let (home_changed, changes) = tokio::sync::watch::channel(());
+        s.casting.follow_home(changes);
+        let (theirs, mut sent, _say, _) = fake_device().await;
+        let (mine, mut sent_mine, _say_mine, _) = fake_device().await;
+        let theirs = cast_device(theirs, "Chromecast");
+        let mine = Found { id: "mine".into(), name: "Bedroom".into(), ..cast_device(mine, "Chromecast") };
+        s.sees(vec![theirs.clone(), mine.clone()]);
+        s.casting.cast(FRIEND, s.cast(&theirs)).await.unwrap();
+        s.casting.cast(SAM, s.cast(&mine)).await.unwrap();
+        next(&mut sent, "LOAD").await;
+
+        // No longer of the household, it casts no more, but what plays stays.
+        friend_changes(&s, &home_changed, "UPDATE accounts SET home = 0 WHERE id = ?1 AND ?2 = ?2").await;
+        reached(&s, &theirs, false).await;
+        assert_eq!(s.casting.sessions(FRIEND.account).len(), 1);
+        never_closed(&mut sent);
+
+        friend_changes(&s, &home_changed, gone).await;
+        closed(&mut sent).await;
+        s.casts_become(1).await;
+        assert_eq!(s.casting.sessions(SAM.account).len(), 1, "{gone}");
+        never_closed(&mut sent_mine);
+    }
+}
+
+/// One still starting is given up, and the one it would have replaced plays on.
+#[tokio::test]
+async fn a_cast_starting_is_given_up_as_its_casters_account_is_disabled_or_goes() {
+    for gone in GONE {
+        let setup_api = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let s = setup_with("Heat (1995).mp4", here(), setup_api.local_addr().unwrap().port()).await;
+        let (home_changed, changes) = tokio::sync::watch::channel(());
+        s.casting.follow_home(changes);
+        let (address, mut sent, _say, _) = fake_device().await;
+        let tv = cast_device(address, "Chromecast");
+        s.sees(vec![tv.clone()]);
+        let (mine, asked) = tokio::join!(s.casting.cast(SAM, s.cast(&tv)), setup_api.accept());
+        drop(asked);
+        mine.unwrap();
+        next(&mut sent, "LOAD").await;
+        s.clock.advance(crate::ASK_SETUP_AGAIN);
+        let (got, _asked) = tokio::join!(s.casting.cast(FRIEND, s.cast(&tv)), async {
+            let asked = setup_api.accept().await.unwrap();
+            friend_changes(&s, &home_changed, gone).await;
+            asked
+        });
+        assert!(matches!(got, Err(CastError::Stopped)), "{gone}: {got:?}");
+        assert_eq!(s.casting.sessions(SAM.account).len(), 1, "{gone}");
+        never_closed(&mut sent);
+    }
+}
+
 /// Waits until the friend's account reaches `device`, or no longer does.
 async fn reached(s: &Setup, device: &Found, reaches: bool) {
     let mut told = s.targets.changes();
