@@ -17,7 +17,7 @@ import { serverSettingsQuery } from "../settings/ServerArea";
 import { countryName } from "../names";
 import { Button, buttonClass, cx, EmptyState, Field, Problem, Skeleton } from "../ui";
 import { choiceQuery, LISTED_AT_MOST, liveKey, providersQuery, type Choice } from "./data";
-import { finds, regionNames } from "./region";
+import { finds, regionNames, RegionTag, tagsWhereAlike } from "./region";
 import { Chevron, Sent, Steps, TriBox, useTyped } from "./parts";
 
 export function ChoosePage() {
@@ -102,6 +102,7 @@ function Chooser(props: { id: string; name: string; choosing: boolean; choice: C
     const isOpen = open.has(key) || (Boolean(find.trim()) && !regionHit);
     const shown = isOpen ? hits.slice(0, Math.max(0, LISTED_AT_MOST - listed)) : [];
     listed += shown.length;
+    const tagOf = tagsWhereAlike(shown.length > 0 ? r.groups : []);
     const name = nameOf(region);
     return (
       <li key={key} className="border-b border-line">
@@ -173,6 +174,7 @@ function Chooser(props: { id: string; name: string; choosing: boolean; choice: C
                   onChange={(e) => toggle([g.id], e.target.checked)}
                   className="size-[18px] shrink-0 accent-primary"
                 />
+                <RegionTag region={tagOf(g)} />
                 <Sent>{g.name}</Sent>
                 <small className="ml-auto shrink-0 text-xs text-muted tabular-nums">
                   {t("choose.channels", { count: g.channels, shown: count(g.channels) })}

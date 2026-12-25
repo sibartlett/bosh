@@ -306,7 +306,9 @@ is paged.
   region as well it's refused (`regionAndNoRegion`). A country written two
   ways in one lineup (`CA| News`, `CAN| Sport`) is one region wherever
   regions are listed, chosen or filtered by: one row, by the shortest way
-  it's written, with both's groups. The filter's `region` takes any of
+  it's written, with both's groups. Two groups of one name in it (`CA|
+  Sport`, `CAN| Sport`) each show the tag their own name gives them; no
+  other group in a region's row does. The filter's `region` takes any of
   them. It's the rule channels' twins are told by, so SD and TV are never
   a country's.
 - **Choosing what to bring in.** Nothing from a large provider is shown

@@ -5330,7 +5330,12 @@ channels) or every group.
   "Sport" after a small `well` tag "UK" (10px, 600, tracked, `radius-xs`).
   The region's full name is its title. The tag is used in pills, section
   heads and the picker, but not inside a region's own list, where it goes
-  without saying. A channel's name loses its region prefix the same way
+  without saying, unless two groups there have one name: "CA| Sport" and
+  "CAN| Sport", both in Canada's list, each have their tag, as their
+  provider writes it. That holds in every list by region (Groups, choosing
+  what to bring in, a profile's limits). Where words stand alone, as in a
+  menu, a sentence or what a screen reader says, the tag comes after:
+  "Sport (CAN)". A channel's name loses its region prefix the same way
   ("US: Iravel" is "Iravel"); the provider's own name stays the feed's,
   in the lineup. When two channels' cleaned names are the same from
   different regions ("BBC 1 HD" from UK and CA), each wears its region

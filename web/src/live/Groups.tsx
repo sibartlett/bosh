@@ -37,7 +37,7 @@ import {
   type GroupEdit,
   type Provider,
 } from "./data";
-import { byRegion, finds, regionNames } from "./region";
+import { byRegion, finds, regionNames, tagsWhereAlike, taggedName } from "./region";
 import { Chevron, Grip, LiveTabs, MoveButtons, Pill, RegionTag, Sent, useReorder, useTyped } from "./parts";
 import { NoProvider } from "./Providers";
 
@@ -156,6 +156,8 @@ function NewGroups({ groups }: { groups: GroupEdit[] }) {
   const change = useGroupsChange();
   const fresh = groups.filter((g) => g.is_new);
   if (fresh.length === 0) return null;
+  const tagOf = tagsWhereAlike(fresh);
+  const names = fresh.map((g) => taggedName(g.name, tagOf(g)));
   return (
     <>
       <Notice
@@ -176,14 +178,11 @@ function NewGroups({ groups }: { groups: GroupEdit[] }) {
       >
         {fresh.length > 3
           ? t("groups.newLineMore", {
-              names: fresh
-                .slice(0, 3)
-                .map((g) => g.name)
-                .join(", "),
+              names: names.slice(0, 3).join(", "),
               count: fresh.length - 3,
               shown: count(fresh.length - 3),
             })
-          : t("groups.newLine", { names: fresh.map((g) => g.name).join(", ") })}
+          : t("groups.newLine", { names: names.join(", ") })}
       </Notice>
       {change.error != null && <Problem error={asError(change.error)} />}
     </>
@@ -232,6 +231,8 @@ function Ordered({
     (ids) => order.mutate(ids),
   );
   const names = new Map(providers.map((p) => [p.id, p.name]));
+  const tagOf = tagsWhereAlike(groups);
+  const said = (g: GroupEdit) => taggedName(g.name, tagOf(g));
   const smallNames = providers.filter((p) => !p.large).map((p) => p.name);
   return (
     <section aria-labelledby="live-groups-h" className="flex max-w-[56rem] flex-col gap-4">
@@ -301,7 +302,7 @@ function Ordered({
                 }}
                 className="size-5 accent-primary"
               />
-              <span className="sr-only">{t("groups.pick", { name: g.name })}</span>
+              <span className="sr-only">{t("groups.pick", { name: said(g) })}</span>
             </label>
             <span className="grid min-w-0 flex-[1_1_14rem] leading-snug">
               <strong className="flex flex-wrap items-center gap-2 font-medium">
@@ -324,23 +325,24 @@ function Ordered({
             <Button
               kind="quiet"
               icon="pencil"
-              aria-label={t("groups.renameName", { name: g.name })}
+              aria-label={t("groups.renameName", { name: said(g) })}
               onClick={() => setRenaming(g)}
             >
               {t("groups.rename")}
             </Button>
             <Switch
               label={t("groups.shown")}
-              name={t("groups.showName", { name: g.name })}
+              name={t("groups.showName", { name: said(g) })}
               checked={!g.hidden}
               labelClass="text-sm"
               onChange={(on) => {
                 change.mutate({ id: g.id, change: { hidden: !on } });
-                say(on ? t("groups.shownSaid", { name: g.name }) : t("groups.hiddenSaid", { name: g.name }));
+                const name = said(g);
+                say(on ? t("groups.shownSaid", { name }) : t("groups.hiddenSaid", { name }));
               }}
             />
             <MoveButtons
-              name={g.name}
+              name={said(g)}
               first={n === 0}
               last={n === groups.length - 1}
               busy={order.isPending}
@@ -349,7 +351,7 @@ function Ordered({
           </li>
         ))}
       </ol>
-      {renaming && <RenameGroup group={renaming} onClose={() => setRenaming(null)} />}
+      {renaming && <RenameGroup group={renaming} called={said(renaming)} onClose={() => setRenaming(null)} />}
       {merging && (
         <MergeGroups
           groups={groups.filter((g) => picked.has(g.id))}
@@ -364,7 +366,7 @@ function Ordered({
   );
 }
 
-function RenameGroup({ group, onClose }: { group: GroupEdit; onClose: () => void }) {
+function RenameGroup({ group, called, onClose }: { group: GroupEdit; called: string; onClose: () => void }) {
   const { t } = useTranslation("live");
   const say = useSay();
   const change = useGroupChange();
@@ -387,7 +389,7 @@ function RenameGroup({ group, onClose }: { group: GroupEdit; onClose: () => void
     <Dialog
       open
       onClose={onClose}
-      title={t("groups.renameTitle", { name: group.name })}
+      title={t("groups.renameTitle", { name: called })}
       editor={{ saving: change.isPending }}
     >
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
@@ -416,6 +418,7 @@ function MergeGroups({ groups, onClose, onDone }: { groups: GroupEdit[]; onClose
   const say = useSay();
   const [keep, setKeep] = useState(groups[0]?.id ?? "");
   const kept = groups.find((g) => g.id === keep);
+  const tagOf = tagsWhereAlike(groups);
   const merge = useMutation({
     mutationFn: () =>
       call(
@@ -447,6 +450,7 @@ function MergeGroups({ groups, onClose, onDone }: { groups: GroupEdit[]; onClose
               onChange={() => setKeep(g.id)}
               className="size-5 accent-primary"
             />
+            <RegionTag region={tagOf(g)} />
             <span>{g.name}</span>
             <small className="text-sm text-muted">
               {t("groups.channels", { count: g.channels, shown: count(g.channels) })}
@@ -478,6 +482,7 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
   const [open, setOpen] = useState<Set<string>>(new Set());
   const shownGroups = groups.filter((g) => !g.hidden);
   const starts = groups.filter((g) => g.start_here);
+  const startTag = tagsWhereAlike(starts);
   // The server's cap is over every provider's groups, not this one's.
   const everyStart = (useQuery(adminGroupsQuery).data?.items ?? []).filter((g) => g.start_here).length;
   const sum = (list: GroupEdit[]) => list.reduce((n, g) => n + g.channels, 0);
@@ -508,6 +513,7 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
     const isOpen = open.has(key) || (Boolean(find.trim()) && !regionHit);
     const show = isOpen ? hits.slice(0, Math.max(0, LISTED_AT_MOST - listed)) : [];
     listed += show.length;
+    const tagOf = tagsWhereAlike(show.length > 0 ? list : []);
     const name = nameOf(region);
     return (
       <li key={key} className="border-b border-line">
@@ -579,7 +585,10 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
                 className={cx("flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1", g.hidden && "text-muted")}
               >
                 <span className="grid min-w-0 flex-[1_1_12rem] leading-snug">
-                  <Sent>{g.name}</Sent>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <RegionTag region={tagOf(g)} />
+                    <Sent>{g.name}</Sent>
+                  </span>
                   <small className="text-xs text-muted">
                     {t("groups.channels", { count: g.channels, shown: count(g.channels) })}
                   </small>
@@ -599,7 +608,7 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
                 </Button>
                 <Switch
                   label={t("groups.shown")}
-                  name={t("groups.showName", { name: g.name })}
+                  name={t("groups.showName", { name: taggedName(g.name, tagOf(g)) })}
                   checked={!g.hidden}
                   labelClass="text-sm"
                   onChange={(on) =>
@@ -648,10 +657,11 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
                 className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-tint py-1 pr-1 pl-3 text-sm font-semibold text-primary-strong"
               >
                 <Icon name="home" className="size-4" />
+                <RegionTag region={startTag(g)} />
                 <span>{g.name}</span>
                 <button
                   type="button"
-                  aria-label={t("groups.unstart", { name: g.name })}
+                  aria-label={t("groups.unstart", { name: taggedName(g.name, startTag(g)) })}
                   onClick={() => {
                     change.mutate({ id: g.id, change: { start_here: false } });
                     setFocusStart(true);

@@ -144,7 +144,7 @@
                 .slice(0, 200)
                 .map(
                   (g) =>
-                    `<li><label><input type="checkbox" data-lim-group="${esc(g)}"${chosenSet.has(g) ? " checked" : ""}><span>${esc(window.boshLive?.groupLabel?.(g) ?? g)}<small>${nf(groupChannels(g))} channels</small></span></label></li>`,
+                    `<li><label><input type="checkbox" data-lim-group="${esc(g)}"${chosenSet.has(g) ? " checked" : ""}><span>${L.groupAlike(g, gs) ? L.groupTag(g) : esc(L.groupLabel(g))}<small>${nf(groupChannels(g))} channels</small></span></label></li>`,
                 )
                 .join("")
             : ""

@@ -28,7 +28,8 @@
   },
   "region": {
     "none": "No region",
-    "twin": "{{name}}, {{region}}"
+    "twin": "{{name}}, {{region}}",
+    "tagged": "{{name}} ({{tag}})"
   },
   "none": {
     "title": "Set up Live TV",
@@ -487,7 +488,6 @@
       "everyProvider": "Every provider",
       "region": "Region",
       "everyRegion": "Every region",
-      "regionOption": "{{name}} ({{code}})",
       "group": "Group",
       "everyGroup": "Every group",
       "regionFirst": "Choose a region for its groups.",
