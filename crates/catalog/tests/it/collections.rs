@@ -1411,6 +1411,207 @@ async fn a_rule_on_what_was_lately_released_finds_only_what_is_out() {
     }
 }
 
+/// A rule finding what's in `collections`.
+fn from(collections: &[Uuid]) -> SmartRule {
+    let ids: Vec<String> = collections.iter().map(Uuid::to_string).collect();
+    SmartRule::parse(&json!({ "version": 1, "kind": "movie",
+        "match": { "all": [ { "field": "collection", "op": "is", "values": ids } ] } }))
+    .unwrap()
+}
+
+/// Asks for a collection to have `rule`, as `PROFILE`.
+fn made_smart(rule: SmartRule) -> CollectionChange {
+    CollectionChange {
+        rule: Some(Some(rule)),
+        by: Some((PROFILE, Access::everything())),
+        ..CollectionChange::default()
+    }
+}
+
+/// What a refused rule says, in English, and where.
+fn refusal<T: std::fmt::Debug>(refused: Result<T, CatalogError>) -> (Vec<usize>, &'static str, String) {
+    match refused {
+        Err(CatalogError::Rule(problem)) => {
+            let said = problem.why.render("en");
+            (problem.condition, problem.part, said)
+        }
+        other => panic!("not refused by its rule: {other:?}"),
+    }
+}
+
+/// A list a smart collection or playlist is made from stays one: smart, it
+/// would leave them empty. The refusal names them, but for another profile's
+/// playlist, which it only counts.
+#[tokio::test]
+async fn a_list_a_smart_one_names_isnt_made_smart() {
+    let (f, [inception, heat, ..]) = movies().await;
+    let all = Access::everything();
+    let list = f.catalog.add_collection(manual("Favorites")).await.unwrap();
+    f.catalog.add_to_collection(list.id, &[inception, heat], None).await.unwrap();
+    let holds = async || f.catalog.collection_works(&all, PROFILE, &list, None, 0, 10).await.unwrap().0;
+    let make =
+        async || f.catalog.change_collection(list.id, made_smart(SmartRule::parse(&family("is")).unwrap())).await;
+    let other = Uuid::from_u128(4001);
+
+    let theirs = f.catalog.add_playlist(&all, other, "Secret", Some(&from(&[list.id])), &[]).await.unwrap();
+    let (at, part, said) = refusal(make().await);
+    assert_eq!((at, part), (vec![], "rule"));
+    assert_eq!(
+        said,
+        "A smart rule can't use a smart collection, and this one is used by someone else's playlist. \
+         Make a new smart collection instead."
+    );
+    let mine = f.catalog.add_playlist(&all, PROFILE, "Tonight", Some(&from(&[list.id])), &[]).await.unwrap();
+    let smart =
+        f.catalog.add_collection(NewCollection { rule: Some(from(&[list.id])), ..manual("Best") }).await.unwrap();
+    let (.., said) = refusal(make().await);
+    assert_eq!(
+        said,
+        "A smart rule can't use a smart collection, and this one is used by “Best”, your playlist “Tonight”, and \
+         someone else's playlist. Make a new smart collection instead."
+    );
+    assert_eq!(holds().await, [inception, heat]);
+
+    // With many, the last place counts the rest, before other people's.
+    let mut more = Vec::new();
+    for n in 1..=5 {
+        let new = NewCollection { rule: Some(from(&[list.id])), ..manual(&format!("More {n}")) };
+        more.push(f.catalog.add_collection(new).await.unwrap().id);
+    }
+    let (.., said) = refusal(make().await);
+    assert!(said.contains("by “Best”, “More 1”, “More 2”, “More 3”, 3 more, and someone else's playlist."), "{said}");
+    for id in more {
+        f.catalog.remove_collection(id).await.unwrap();
+    }
+
+    // Nothing using it any more, it's made smart.
+    f.catalog.remove_playlist(other, theirs.id).await.unwrap();
+    f.catalog.remove_playlist(PROFILE, mine.id).await.unwrap();
+    f.catalog.remove_collection(smart.id).await.unwrap();
+    assert_eq!(make().await.unwrap().unwrap().kind, CollectionKind::Smart);
+}
+
+/// A list made smart as another list's rule comes to name it: whichever is
+/// written first, the other is refused.
+#[tokio::test]
+async fn a_list_isnt_made_smart_as_a_rule_comes_to_name_it() {
+    let (f, [inception, ..]) = movies().await;
+    let all = Access::everything();
+    let family = || made_smart(SmartRule::parse(&family("is")).unwrap());
+    let list = async |title: &str| {
+        let list = f.catalog.add_collection(manual(title)).await.unwrap().id;
+        f.catalog.add_to_collection(list, &[inception], None).await.unwrap();
+        list
+    };
+    // Makes a smart playlist or collection from `list`.
+    let name_it = async |list: Uuid, playlist: bool| {
+        let title = format!("From {list}");
+        if playlist {
+            f.catalog.add_playlist(&all, PROFILE, &title, Some(&from(&[list])), &[]).await.map(|_| ())
+        } else {
+            let new = NewCollection { rule: Some(from(&[list])), ..manual(&title) };
+            f.catalog.add_collection(new).await.map(|_| ())
+        }
+    };
+    // Asks for the second change once the first waits to write.
+    async fn after_one<T>(db: &db::Db, change: impl Future<Output = T>) -> T {
+        while db.waiting_to_write() < 1 {
+            tokio::task::yield_now().await;
+        }
+        change.await
+    }
+    for playlist in [false, true] {
+        let first = list(&format!("Named first {playlist}")).await;
+        let holding = f.db.write().await.unwrap();
+        let both = async {
+            tokio::join!(name_it(first, playlist), after_one(&f.db, f.catalog.change_collection(first, family())))
+        };
+        let (naming, making) = done_during(both, f.commit_as_they_wait(holding, 2)).await;
+        naming.unwrap();
+        assert_eq!(refusal(making).1, "rule");
+
+        let first = list(&format!("Smart first {playlist}")).await;
+        let holding = f.db.write().await.unwrap();
+        let both = async {
+            tokio::join!(f.catalog.change_collection(first, family()), after_one(&f.db, name_it(first, playlist)))
+        };
+        let (making, naming) = done_during(both, f.commit_as_they_wait(holding, 2)).await;
+        assert_eq!(making.unwrap().unwrap().kind, CollectionKind::Smart);
+        assert_eq!(refusal(naming).0, [0]);
+    }
+}
+
+/// A rule can't be given to the collection it names, nor to a playlist or
+/// collection there already as the one it names is made smart.
+#[tokio::test]
+async fn a_rule_naming_what_isnt_a_list_is_refused_as_its_saved() {
+    let (f, _) = movies().await;
+    let all = Access::everything();
+    let list = f.catalog.add_collection(manual("Favorites")).await.unwrap().id;
+    let another = f.catalog.add_collection(manual("Another")).await.unwrap().id;
+    let playlist = f.catalog.add_playlist(&all, PROFILE, "Tonight", None, &[]).await.unwrap().id;
+    let own = refusal(f.catalog.change_collection(list, made_smart(from(&[list]))).await);
+    assert_eq!((own.0, own.1), (vec![0], "values"), "{}", own.2);
+
+    f.catalog.change_collection(list, made_smart(SmartRule::parse(&family("is")).unwrap())).await.unwrap();
+    let rule = from(&[another, list]);
+    let said = [
+        refusal(f.catalog.change_collection(another, made_smart(rule.clone())).await),
+        refusal(f.catalog.change_playlist(&all, PROFILE, playlist, None, Some(Some(&rule))).await),
+        refusal(f.catalog.add_playlist(&all, PROFILE, "New", Some(&rule), &[]).await),
+    ];
+    for (at, part, why) in said {
+        assert_eq!((at, part, why.as_str()), (vec![0], "values", "That isn't a collection a rule can use here."));
+    }
+}
+
+/// A move fills a nearly full playlist as far as it goes, in Plex's order,
+/// and says how many had no room; one it makes is filled so too.
+#[tokio::test]
+async fn a_move_fills_a_playlist_as_far_as_it_goes() {
+    let (f, [inception, heat, up, paddington]) = movies().await;
+    let made = f.catalog.add_playlist(&Access::everything(), PROFILE, "Everything", None, &[]).await.unwrap().id;
+    // Inception over and over, each in a place of its own, and room for one.
+    let most = catalog::ENTRIES_AT_MOST;
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query(
+        "WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < ?3)
+         INSERT INTO playlist_entries (id, playlist_id, work_id, position)
+         SELECT randomblob(16), ?1, ?2, n FROM n",
+    )
+    .bind(made)
+    .bind(inception)
+    .bind(i64::try_from(most - 1).unwrap())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    // One gone from here, and one it holds, take none of the room.
+    let films = [Uuid::from_u128(9_999_999), inception, up, heat, paddington];
+    for _ in 0..2 {
+        let mut tx = f.db.write().await.unwrap();
+        let written = f.catalog.fill_moved_playlist(&mut tx, PROFILE, made, &films).await.unwrap().unwrap();
+        tx.commit().await.unwrap();
+        let works = f.playlist_works(made).await;
+        assert_eq!((works.len(), works.last()), (most, Some(&up)), "in Plex's order");
+        assert_eq!((written.left_out, written.no_room), (1, 2));
+    }
+
+    // Exactly full, and one more that's gone from here: none had no room.
+    let works = [vec![heat; most], vec![Uuid::from_u128(9_999_999)]].concat();
+    let mut tx = f.db.write().await.unwrap();
+    let written = f.catalog.make_moved_playlist(&mut tx, PROFILE, "Full", None, &works).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!((written.left_out, written.no_room), (1, 0));
+
+    let works = [vec![Uuid::from_u128(9_999_999), up], vec![heat; most]].concat();
+    let mut tx = f.db.write().await.unwrap();
+    let written = f.catalog.make_moved_playlist(&mut tx, PROFILE, "New", None, &works).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!((written.left_out, written.no_room), (1, 1));
+    assert_eq!(f.playlist_works(written.id).await, works[1..=most]);
+}
+
 #[tokio::test]
 async fn replacing_a_playlists_entries_keeps_those_the_caller_doesnt_see_in_place() {
     let (f, [inception, heat, up, paddington]) = movies().await;

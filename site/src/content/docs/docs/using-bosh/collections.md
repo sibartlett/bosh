@@ -78,6 +78,11 @@ allow it. If her limits hide every movie from the last 30 days,
 she won’t see the collection. If she’s watched all the recent movies
 she’s allowed to see, she can still open the empty collection.
 
+A rule can use another collection, but only one with **Titles you choose**.
+While a smart collection or playlist uses yours, you can’t switch it to
+**Whatever a rule finds**, as the other list would end up empty. Make a new
+smart collection instead.
+
 <span id="check-why-a-movie-is-missing"></span>
 
 ## Check Date added when a movie is missing

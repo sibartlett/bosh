@@ -402,8 +402,8 @@ finds Plex's shows and seasons through their episodes found.
   collections is the one its files went to; one merged as they're brought
   is left out like one removed. A collection holds 10,000 titles: with no
   room for all of them it takes those that fit, in Plex's order, and the
-  report counts only those (its `problem` in the API is
-  `catalog.collections.tooManyWorks`). A
+  report counts only those and says the collection is full (its `problem`
+  in the API is `catalog.collections.tooManyWorks`). A
   poster and a background chosen or uploaded on Plex (locked there) come
   too, as the collection's own poster and backdrop, shown unless an
   administrator chose another here since; moving in again brings them
@@ -425,7 +425,10 @@ finds Plex's shows and seasons through their episodes found.
   PIN typed for the move; without it, the report says theirs weren't
   read). A title gone from here since it was found is left out, and the
   rest are added; one merged into its duplicate is treated as for a
-  collection. Music and photo playlists stay behind.
+  collection. A playlist holds 5,000 titles: with no room for all of them,
+  whether it's new or already here, it takes those that fit, in Plex's
+  order, and the report says it's full (`catalog.playlists.tooManyEntries`).
+  Music and photo playlists stay behind.
 - **Edits** (matches and edits on): fields Plex locks, because someone
   edited them, become the owner's, so refreshes don't undo them: titles,
   sort titles, original titles, summaries, taglines, release dates,
@@ -530,7 +533,12 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   unchanged here since (its title, summary, order and titles as the move
   left them): it keeps its id, its rows and its pins, and the report says
   so. One changed here since stays as it is, gets the titles it lacks,
-  and can be made smart by hand. A move records when it last changed such
+  and can be made smart by hand. So does one that a smart collection or
+  playlist here is made from, as [smart, it would leave them
+  empty](catalog.md#smart-rules): a later move makes it smart once neither
+  uses it. A smart Plex collection or playlist whose filter names a
+  collection that's smart here comes as Plex lists it.
+  A move records when it last changed such
   a collection; for one from a move before that was kept, unchanged means
   made during that move and changed no later than its end.
 
@@ -555,7 +563,9 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   with why and what to do); per person, the profile, its limits and what
   couldn't be kept, watched titles, resume points, ratings, plays and
   playlists; collections made, smart ones translated, and those brought
-  as ordinary collections, with why; matches and edits brought; recording
+  as ordinary collections, with why; collections and playlists Plex
+  wouldn't give the titles of, and those too full for all of them, each
+  playlist with whose it is; matches and edits brought; recording
   rules; how long each step took. A step stopped partway through a
   library goes on from that library's start, finding what it made
   there as made, so nothing is counted twice: a collection or playlist

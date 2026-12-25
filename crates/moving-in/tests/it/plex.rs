@@ -2393,6 +2393,192 @@ async fn a_nearly_full_collection_found_again_takes_what_fits() {
     }
 }
 
+/// Alex's playlist Films on Plex.
+fn films_playlist(items: Vec<String>) -> FakePlaylist {
+    FakePlaylist {
+        person: "1".into(),
+        rating_key: "602".into(),
+        title: "Films".into(),
+        kind: "video".into(),
+        content: None,
+        items,
+    }
+}
+
+const FULL_PLAYLIST: Option<&str> = Some("catalog.playlists.tooManyEntries");
+
+/// A nearly full playlist found again takes what it has room for, in Plex's
+/// order; the report counts only what it holds, says it's full, and the
+/// move goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_nearly_full_playlist_found_again_takes_what_fits() {
+    let fake = FakePlex::start().await;
+    let (s, [up, arrival, _, heat]) = four_films(&fake).await;
+    fake.add_playlist(films_playlist(["112", "101", "113", "111"].map(str::to_owned).to_vec()));
+    s.catalog.add_playlist(&catalog::Access::everything(), s.profile, "Films", None, &[heat]).await.unwrap();
+    // All but two of what it may hold.
+    let most = catalog::ENTRIES_AT_MOST;
+    s.execute_made(format!(
+        "WITH RECURSIVE n (n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM n WHERE n < {})
+         INSERT INTO playlist_entries (id, playlist_id, work_id, position)
+         SELECT randomblob(16), playlist_id, work_id, -n FROM n, (SELECT * FROM playlist_entries LIMIT 1)",
+        most - 3
+    ))
+    .await;
+    for request in [without_sam(), StartRequest { again: true, ..without_sam() }] {
+        s.begin(&fake, request).await;
+        let care = s.care().await;
+        let brought = &care.playlists[0];
+        let held = s.playlist(s.profile, "Films").await.1;
+        assert_eq!((held.len(), &held[most - 3..]), (most, &[heat, up, arrival][..]), "{brought:?}");
+        // Alien is here, but not in it.
+        assert_eq!((brought.works, brought.not_found, brought.problem.as_deref()), (3, 0, FULL_PLAYLIST));
+    }
+}
+
+/// So does a new one Plex has more in than any holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_playlist_with_more_than_it_may_hold_takes_what_fits() {
+    let fake = FakePlex::start().await;
+    let (s, [up, ..]) = four_films(&fake).await;
+    let most = catalog::ENTRIES_AT_MOST;
+    fake.add_playlist(films_playlist(vec!["112".to_owned(); most + 1]));
+    s.begin(&fake, without_sam()).await;
+    let care = s.care().await;
+    let brought = &care.playlists[0];
+    assert_eq!(s.playlist(s.profile, "Films").await.1, vec![up; most]);
+    assert_eq!((brought.works, brought.not_found, brought.problem.as_deref()), (most as u64, 0, FULL_PLAYLIST));
+}
+
+/// A smart collection or playlist on Plex made from a collection that's a
+/// smart one here, already or by the time it's written, comes as Plex lists
+/// it: a rule here can't use a smart one, and would find nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_smart_list_made_from_one_thats_smart_here_comes_as_listed() {
+    use moving_in::BroughtAs::{AsListed, Smart};
+    let made_smart = "UPDATE collections SET kind = 'smart', rule = '{\"version\":1,\"kind\":\"movie\"}' \
+                      WHERE title = 'Best'";
+    let from_best = "/library/sections/1/all?type=1&collection=55";
+    for (already, held) in
+        [(true, None), (false, Some("library/collections/505/thumb/1")), (false, Some("playlists/602/items"))]
+    {
+        let fake = FakePlex::start().await;
+        plex(&fake);
+        fake.set_extra("101", serde_json::json!({ "Collection": [{ "id": 55, "tag": "Best" }] }));
+        fake.add_picture("/library/collections/505/thumb/1", picture());
+        fake.add_collection(FakeCollection {
+            section: "1".into(),
+            rating_key: "505".into(),
+            title: "Of the best".into(),
+            content: Some(from_best.into()),
+            items: vec!["101".into()],
+            extra: serde_json::json!({
+                "thumb": "/library/collections/505/thumb/1", "Field": [{ "name": "thumb", "locked": true }],
+            }),
+        });
+        fake.add_playlist(FakePlaylist { content: Some(from_best.into()), ..films_playlist(vec!["101".into()]) });
+        let s = server(&fake).await;
+        // Films is then the only library of its kind, so a rule can be kept.
+        s.execute("DELETE FROM libraries WHERE name = 'Home videos'").await;
+        let new = catalog::NewCollection {
+            library: s.library_named("Films").await,
+            title: "Best".into(),
+            summary: None,
+            rule: None,
+            works: vec![s.arrival],
+            builtin: None,
+            kept_by: None,
+        };
+        s.catalog.add_collection(new).await.unwrap();
+        if already {
+            s.execute(made_smart).await;
+        }
+        fake.hold_path(held);
+        s.begin(&fake, without_sam()).await;
+        if held.is_some() {
+            s.asked_held(&fake).await;
+            s.as_it_writes(&fake, made_smart).await;
+        }
+        let care = s.care().await;
+        let (collection, playlist) = (&care.collections[0], &care.playlists[0]);
+        // Made before its playlist's turn, the collection was a rule's then.
+        let how = if held == Some("playlists/602/items") { Smart } else { AsListed };
+        assert_eq!((collection.how, collection.works), (how, 1), "{held:?}: {collection:?}");
+        assert_eq!((playlist.how, playlist.works, &playlist.problem), (AsListed, 1, &None), "{held:?}: {playlist:?}");
+        assert_eq!(s.playlist(s.profile, "Films").await.1, [s.arrival], "{held:?}");
+    }
+}
+
+/// A list an earlier move brought that a smart collection or playlist here
+/// is made from stays a list when its filter translates later, and gets the
+/// titles it lacks; once neither names it, the next move makes it smart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_list_a_smart_one_names_stays_one_and_is_still_filled() {
+    for by_playlist in [false, true] {
+        let fake = FakePlex::start().await;
+        let (s, [_, arrival, _, heat]) = four_films(&fake).await;
+        t_films(&fake);
+        s.begin(&fake, without_sam()).await;
+        let care = s.care().await;
+        let the_t = care.collections.iter().find(|c| c.plex_key == "503").unwrap();
+        assert_eq!(the_t.how, moving_in::BroughtAs::AsListed);
+        let list = the_t.collection.unwrap();
+        let named = serde_json::json!({ "version": 1, "kind": "movie", "match": { "all": [
+            { "field": "collection", "op": "is", "values": [list.to_string()] }
+        ] } });
+        let rule = catalog::SmartRule::parse(&named).unwrap();
+        let everything = catalog::Access::everything();
+        let library = s.library_named("Films").await;
+        let user = if by_playlist {
+            s.catalog.add_playlist(&everything, s.profile, "Of these", Some(&rule), &[]).await.unwrap().id
+        } else {
+            let new = catalog::NewCollection {
+                library,
+                title: "Of these".into(),
+                summary: None,
+                rule: Some(rule.clone()),
+                works: Vec::new(),
+                builtin: None,
+                kept_by: None,
+            };
+            s.catalog.add_collection(new).await.unwrap().id
+        };
+        let found = async || {
+            let scope = catalog::RuleScope::Library(library);
+            let found = s.catalog.evaluate_rule(&everything, s.profile, &rule, scope, 0, 10).await.unwrap();
+            found.items.iter().map(|w| w.id).collect::<Vec<_>>()
+        };
+        assert_eq!(found().await, [arrival]);
+
+        // Its filter translates now, and it holds one more on Plex.
+        fake.change_collection("503", |c| {
+            c.content = Some("/library/sections/1/all?type=1&year=2016".into());
+            c.items.push("111".into());
+        });
+        for named in [true, false] {
+            if !named {
+                match by_playlist {
+                    true => assert!(s.catalog.remove_playlist(s.profile, user).await.unwrap()),
+                    false => assert!(s.catalog.remove_collection(user).await.unwrap()),
+                }
+            }
+            s.begin(&fake, StartRequest { again: true, ..without_sam() }).await;
+            let care = s.care().await;
+            let brought = care.collections.iter().find(|c| c.plex_key == "503").unwrap();
+            let now = s.catalog.collection(list).await.unwrap().unwrap();
+            if named {
+                assert_eq!(now.kind, catalog::CollectionKind::Manual, "{brought:?}");
+                assert_eq!((brought.how, brought.made_smart), (moving_in::BroughtAs::FoundAgain, false));
+                assert_eq!((brought.works, &brought.problem), (2, &None));
+                assert_eq!(s.works_of(&now).await, [arrival, heat]);
+                assert_eq!(found().await, [arrival, heat], "the smart one still finds them");
+            } else {
+                assert_eq!((now.kind, brought.made_smart), (catalog::CollectionKind::Smart, true), "{brought:?}");
+            }
+        }
+    }
+}
+
 /// A show is found by any of its episodes, so one merged into its duplicate
 /// once found doesn't leave its show out of a collection, nor does the whole
 /// show merged into another.
