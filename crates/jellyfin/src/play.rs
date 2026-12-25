@@ -426,7 +426,7 @@ async fn start(
     jellyfin.end_live_on(token.profile, device);
     // Played on under its id, it's the same viewing, however long ago its
     // session ended.
-    if let Some(play) = continues {
+    if let Some(play) = continues.filter(|play| !play.stopped) {
         jellyfin.inner.playback.goes_on_with(played.session, &play.viewing);
     }
     let viewing = jellyfin.inner.playback.viewing_of(played.session);
@@ -975,7 +975,8 @@ async fn direct_file(
     let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
     let copy = copy.or(named.as_ref().map(|play| play.copy));
     let asked = q.number("SubtitleStreamIndex");
-    let start_ms = named.as_ref().map(|play| play.position_ms);
+    // One reported stopped plays from its place, or from its start again.
+    let start_ms = named.as_ref().filter(|play| !play.stopped).map(|play| play.position_ms);
     let request = direct_request(work, copy, start_ms, named.as_ref(), asked, peer);
     let effective = jellyfin.limits_of(&token).await?;
     let (play, _) = match start(jellyfin, &token, effective, request, named.as_ref()).await {
@@ -1379,7 +1380,10 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         Some(play) => Some(play.copy),
         None => version_named(jellyfin, token, item, source).await?,
     };
-    match keep(jellyfin, caller, work, copy, position, play.as_ref().map(|p| &p.viewing)).await {
+    // A play the report doesn't name, left at its end, may be an old one: the
+    // app may be playing the title again, from a copy it keeps.
+    let viewing = play.as_ref().map(|p| &p.viewing).filter(|viewing| order.is_some() || !viewing.at_end());
+    match keep(jellyfin, caller, work, copy, position, viewing).await {
         // Written: the play is where it was written to.
         Ok(true) => {
             if let Some(play) = &play {

@@ -3,8 +3,8 @@
 // in Late Night"); Shuffle plays one at random and puts the rest in Up next
 // in a random order. A whole show plays on from the profile's next episode
 // (catalog.md#collections-and-playlists), one of its episodes in turn with
-// the list's other titles: one with none left is passed by. Played first, or
-// by its card's menu, a show starts where its page's Play would.
+// the list's other titles: one with none left is passed by. Played first, a
+// show starts where its page's Play would.
 // Play goes where the casting and remote control menu says
 // (specs/web.md#casting-and-remote-control), carrying the list with it, so
 // the queue there follows it as it would here; or, in an order that isn't
@@ -54,21 +54,16 @@ interface Step {
   start_ms?: number;
 }
 
-/** Plays a show, or a list from a place in it or shuffled; says false when there's nothing it can play. */
+/** Plays a list from a place in it, or shuffled; says false when there's nothing it can play. */
 export function usePlayList() {
   const navigate = useNavigate();
   const client = useQueryClient();
-  /** What a show's Play plays: its next episode, from its place or its beginning. */
-  const nextOf = async (show: Pick<WorkInfo, "id" | "title">): Promise<Step | null> => {
-    const { next } = await client.fetchQuery(showQuery(show.id));
-    if (!next) return null;
-    return { id: next.id, title: show.title, ...(next.resume ? {} : { start_ms: 0 }) };
-  };
-  /** What plays for a title: itself, or a show's next episode. */
+  /** What plays for a title: itself, or a show's next episode, where the show's page would start it. */
   const step = async (work: WorkInfo): Promise<Step | null> => {
     if (work.kind !== "show") return work.available ? { id: work.id, title: work.title } : null;
     try {
-      return await nextOf(work);
+      const { next } = await client.fetchQuery(showQuery(work.id));
+      return next ? { id: next.id, title: work.title, ...(next.resume ? {} : { start_ms: 0 }) } : null;
     } catch {
       return null;
     }
@@ -97,12 +92,6 @@ export function usePlayList() {
     }
   };
   return {
-    /** Plays a show as its page's Play does; false when it has nothing to play. Throws why it can't. */
-    async show(show: Pick<WorkInfo, "id" | "title">): Promise<boolean> {
-      const plays = await nextOf(show);
-      if (plays) await start(plays.id, plays.title, { start_ms: plays.start_ms });
-      return !!plays;
-    },
     /**
      * Plays from the title at `at`, the source's queue carrying on after it.
      * Throws why it can't, as `start` does.

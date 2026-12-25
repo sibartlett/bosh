@@ -799,7 +799,8 @@ Kept per profile, on works, never on copies or files:
   from part way, while the session is remembered
   ([playback.md](playback.md#sessions)). Played from its start again, or
   from part way once it had stopped at its end, it's another viewing, and so
-  is one on another device it wasn't moved to.
+  is one on another device it wasn't moved to. Marked unwatched by hand and
+  gone back in, a viewing counts at its end again.
 - **Marking by hand** isn't a play, so history is untouched. Marking
   watched counts one more time watched, now; a work already watched
   counts no more, but a rewatch in progress is held. Marking unwatched makes it not seen: never watched,

@@ -25,8 +25,9 @@ pub(super) fn gone_on_with(state: &State, who: Who, session: &Session, named: [O
     let part_way = session.position >= catalog::RESUME_AFTER_MS;
     let same_viewing = match going_on {
         // Another track in the first minute, which the one before was in.
-        true => part_way || before.position < catalog::RESUME_AFTER_MS,
-        false => part_way && !past(before),
+        true => part_way || (before.position < catalog::RESUME_AFTER_MS && !past(before)),
+        // Its end may have been reached with no session alive.
+        false => part_way && !past(before) && !before.viewing.at_end(),
     };
     (past(session) || same_viewing).then(|| before.viewing.clone())
 }

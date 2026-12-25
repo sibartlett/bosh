@@ -357,3 +357,63 @@ async fn history_lists_a_play_opened_again_after_going_back_as_unfinished_until_
     s.report(sam_on(TV), &again, HOUR, PlayState::Stopped).await.unwrap();
     assert_eq!((s.history().await, s.times_watched().await), ((2, 2), 1));
 }
+
+#[tokio::test]
+async fn a_title_marked_unwatched_after_going_back_is_watched_again_at_its_end() {
+    let unwatched = catalog::Mark::Unwatched;
+    // In the session it counted in, or resumed in another.
+    for resumed in [false, true] {
+        let s = setup(None).await;
+        let first = s.went_back().await;
+        s.later(2);
+        if resumed {
+            s.report(sam_on(TV), &first, BACK, PlayState::Stopped).await.unwrap();
+        }
+        s.catalog.mark_watched(SAM, s.work, unwatched).await.unwrap();
+        if resumed {
+            s.plays_to_the_end(TV, |_| ()).await;
+        } else {
+            s.report(sam_on(TV), &first, LATE, PlayState::Playing).await.unwrap();
+            // Marked at its end, it stays so as the credits run out.
+            assert_eq!(s.watched().await, (1, None));
+            s.catalog.mark_watched(SAM, s.work, unwatched).await.unwrap();
+            s.later(20);
+            s.report(sam_on(TV), &first, HOUR, PlayState::Stopped).await.unwrap();
+        }
+        assert_eq!(s.watched().await, (i64::from(resumed), None), "{resumed}");
+    }
+}
+
+#[tokio::test]
+async fn a_play_moved_to_a_device_that_has_the_title_goes_on_with_its_own_viewing() {
+    let s = setup(None).await;
+    let tv = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.later(2);
+    s.report(sam_on(TV), &tv, LATE, PlayState::Paused).await.unwrap();
+    let phone = s.play(sam_on(PHONE), plays_it_all()).await.unwrap();
+    s.later(2);
+    s.report(sam_on(PHONE), &phone, BACK, PlayState::Playing).await.unwrap();
+    s.plays_to_the_end(LAPTOP, |r| {
+        (r.start_ms, r.carries, r.queued.queue_from) = (Some(BACK), Some(tv.session), Some(phone.session));
+    })
+    .await;
+    assert_eq!(s.times_watched().await, 2);
+}
+
+#[tokio::test]
+async fn a_title_shorter_than_a_minute_played_again_counts_again() {
+    let s = setup(None).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = 50000").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut last = None;
+    for _ in 0..2 {
+        let request = PlayRequest { replaces: last, start_ms: Some(0), ..s.request(plays_it_all()) };
+        let played = s.playback.play(sam_on(TV), request).await.unwrap();
+        assert_eq!(played.duration_ms, Some(50_000));
+        s.later(2);
+        s.report(sam_on(TV), &played, 50_000, PlayState::Paused).await.unwrap();
+        last = Some(played.session);
+    }
+    assert_eq!(s.times_watched().await, 2);
+}

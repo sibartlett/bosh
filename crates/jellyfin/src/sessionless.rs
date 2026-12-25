@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 
-use catalog::{PlayedTo, Viewing};
+use catalog::{Catalog, CatalogError, PlayedTo, Viewing};
 use uuid::Uuid;
 
 use crate::play::PLAYS_AT_MOST;
@@ -48,7 +48,7 @@ pub(crate) async fn keep(
     copy: Option<Uuid>,
     position: i64,
     viewing: Option<&Viewing>,
-) -> Result<bool, catalog::CatalogError> {
+) -> Result<bool, CatalogError> {
     let catalog = &jellyfin.inner.catalog;
     let Some(found) = catalog.work_to_play(&caller.limits.access, work).await? else { return Ok(false) };
     let copy = match copy {
@@ -69,8 +69,7 @@ pub(crate) async fn keep(
         credits: catalog.timeline_of(copy.id, None).await?.credits_from(copy.duration),
     };
     if let Some(viewing) = viewing {
-        catalog.played_in(viewing, &played).await?;
-        return Ok(true);
+        return write(catalog, viewing.clone(), played).await;
     }
     let data = catalog.people_data(profile, &[work]).await?;
     let now = jellyfin.inner.context.now_ms();
@@ -87,8 +86,21 @@ pub(crate) async fn keep(
             }
         }
     };
-    catalog.played_in(&viewing, &played).await?;
-    Ok(true)
+    write(catalog, viewing, played).await
+}
+
+/// Writes the place in a task of its own: an app that hangs up as it's
+/// written, and says it again, isn't counted twice.
+async fn write(catalog: &Catalog, viewing: Viewing, played: PlayedTo) -> Result<bool, CatalogError> {
+    let catalog = catalog.clone();
+    let written = tokio::spawn(async move { catalog.played_in(&viewing, &played).await });
+    match written.await {
+        Ok(kept) => kept.map(|_| true),
+        Err(err) => {
+            tracing::warn!("writing a position failed: {err}");
+            Ok(false)
+        }
+    }
 }
 
 #[cfg(test)]

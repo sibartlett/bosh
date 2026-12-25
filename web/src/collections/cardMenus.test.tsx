@@ -535,7 +535,12 @@ test("a show card's Play goes to the player chosen in the cast menu, as its page
     work: "e1",
     start_ms: 0,
   });
+  expect(screen.getByText("Starting Slow Horses on Kitchen TV…")).toBeTruthy();
   expect(at.current).toBe("/");
+  // One that wants a PIN first asks for it there.
+  const { id } = socket.sent.find((m) => m.type === "command")!;
+  socket.say({ type: "error", id: id as number, code: "pairing_needed", message: "That device wants a PIN first." });
+  expect(await screen.findByRole("button", { name: "Show a PIN on the TV" })).toBeTruthy();
 });
 
 test("a list whose first title is a show starts it where its page's Play does", async () => {

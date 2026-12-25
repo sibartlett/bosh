@@ -24,12 +24,20 @@ struct Counted {
     /// Where it was last written to be since, having gone back: an
     /// edition's key and the place in it, one an edition.
     back: Vec<(String, i64)>,
+    /// It was last at its end.
+    at_end: bool,
 }
 
 impl Viewing {
     /// One that has counted already, whatever wrote it.
     pub fn counted() -> Self {
-        Self(Arc::new(Mutex::new(Counted { counted: true, back: Vec::new() })))
+        Self(Arc::new(Mutex::new(Counted { counted: true, ..Counted::default() })))
+    }
+
+    /// Whether it was at its end when last written, whichever session or app
+    /// said so; not while it's being written.
+    pub fn at_end(&self) -> bool {
+        self.0.try_lock().is_ok_and(|viewing| viewing.at_end)
     }
 }
 
@@ -37,11 +45,13 @@ impl Catalog {
     /// Keeps where a profile got to in `viewing`, as [`Catalog::played_to`]
     /// does, but counts it as watched once: at its end again, the places it
     /// went back to go, and nothing else changes. A place kept elsewhere
-    /// since stays.
+    /// since stays. Marked unwatched by hand since it counted, then gone back
+    /// in, it counts at the end again.
     pub async fn played_in(&self, viewing: &Viewing, played: &PlayedTo) -> Result<Kept, CatalogError> {
         // One write at a time, so two at the end count once.
         let mut viewing = viewing.0.lock().await;
-        if viewing.counted && crate::past_watched(played.position, played.duration, played.credits) {
+        viewing.at_end = crate::past_watched(played.position, played.duration, played.credits);
+        if viewing.counted && viewing.at_end && !self.unmarked(&viewing, played).await? {
             while let Some((edition_key, position)) = viewing.back.last().cloned() {
                 let kept = self.progress(played.profile, played.work, &edition_key).await?;
                 if kept.is_some_and(|place| (place.position - position).abs() < SAME_PLACE_MS) {
@@ -55,10 +65,21 @@ impl Catalog {
         let kept = self.played_to(played).await?;
         if kept == Kept::Watched {
             viewing.counted = true;
+            viewing.back.clear();
         } else if viewing.counted {
             viewing.back.retain(|(edition_key, _)| *edition_key != played.edition_key);
             viewing.back.push((played.edition_key.clone(), played.position));
         }
         Ok(kept)
+    }
+
+    /// Whether the work was marked unwatched since `viewing` counted and then
+    /// went back: left at its end, it stays as it was marked.
+    async fn unmarked(&self, viewing: &Counted, played: &PlayedTo) -> Result<bool, CatalogError> {
+        if viewing.back.is_empty() {
+            return Ok(false);
+        }
+        let data = self.people_data(played.profile, &[played.work]).await?;
+        Ok(!data.get(&played.work).is_some_and(|data| data.watched))
     }
 }

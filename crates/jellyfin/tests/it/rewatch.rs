@@ -268,3 +268,48 @@ async fn a_file_opened_again_long_after_going_back_goes_on_with_its_play() {
     app.says("/Stopped", Some(&play), END).await;
     assert_eq!(app.played().await, (1, 0));
 }
+
+#[tokio::test]
+async fn a_title_played_again_in_an_app_long_after_its_end_counts_again() {
+    // From a copy the app keeps, its reports naming no play; or its stream's
+    // address opened again after it stopped.
+    for kept in [true, false] {
+        let s = server().await;
+        let app = app(&s).await;
+        let play = app.asks(0).await;
+        for (path, at) in [("", 0), ("/Progress", 400_000), ("/Stopped", END)] {
+            app.says(path, Some(&play), at).await;
+        }
+        assert_eq!(app.played().await, (1, 0));
+        // Sent again, naming none: the same viewing.
+        app.says("/Stopped", None, END).await;
+        assert_eq!(app.played().await, (1, 0));
+        let named = if kept {
+            s.clock.advance(Duration::from_secs(7 * 24 * 3_600));
+            None
+        } else {
+            let file = format!("/Videos/{}/stream?static=true&PlaySessionId={play}", hex(app.work));
+            s.send(Method::GET, &file, None, Some(&app.token)).await;
+            Some(play.as_str())
+        };
+        for (path, at) in [("/Progress", 100_000), ("/Progress", 400_000), ("/Stopped", END), ("/Stopped", END)] {
+            app.says(path, named, at).await;
+        }
+        assert_eq!(app.played().await, (2, 0), "{kept}");
+    }
+}
+
+#[tokio::test]
+async fn a_chapter_played_after_an_end_reached_with_no_session_is_another_viewing() {
+    let s = server().await;
+    let app = app(&s).await;
+    let play = app.asks(0).await;
+    app.says("/Progress", Some(&play), 400_000).await;
+    app.goes_quiet().await;
+    app.says("/Stopped", Some(&play), END).await;
+    assert_eq!(app.played().await, (1, 0));
+    let again = app.asks(300_000).await;
+    app.says("/Progress", Some(&again), 310_000).await;
+    app.says("/Stopped", Some(&again), END).await;
+    assert_eq!(app.played().await, (2, 0));
+}

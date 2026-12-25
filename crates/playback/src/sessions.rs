@@ -2679,7 +2679,7 @@ impl Playback {
             match limits {
                 Err(err) => Err(err),
                 Ok(()) => {
-                    let named = [replaces, request.carries, request.queued.queue_from];
+                    let named = [replaces, request.queued.queue_from, request.carries];
                     if let Some(viewing) = viewing::gone_on_with(&state, who, &session, named) {
                         session.viewing = viewing;
                     }
