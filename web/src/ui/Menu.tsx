@@ -20,17 +20,23 @@ export function swallowClick(longest?: number) {
   const swallow = (click: MouseEvent) => {
     click.preventDefault();
     click.stopPropagation();
+    stop();
   };
   window.addEventListener("click", swallow, { capture: true, once: true });
   const stop = () => {
+    clearTimeout(longestOver);
+    clearTimeout(clickOver);
     window.removeEventListener("click", swallow, { capture: true });
     document.removeEventListener("pointerup", ended);
     document.removeEventListener("pointercancel", stop);
   };
-  const ended = (up: PointerEvent) => setTimeout(stop, up.pointerType === "mouse" ? 0 : 400);
+  let clickOver: ReturnType<typeof setTimeout> | undefined;
+  const ended = (up: PointerEvent) => {
+    clickOver = setTimeout(stop, up.pointerType === "mouse" ? 0 : 400);
+  };
   document.addEventListener("pointerup", ended, { once: true });
   document.addEventListener("pointercancel", stop, { once: true });
-  if (longest !== undefined) setTimeout(stop, longest);
+  const longestOver = longest === undefined ? undefined : setTimeout(stop, longest);
 }
 
 /** Calls `close` on Escape or a press outside `inside`'s elements, while `open`. */

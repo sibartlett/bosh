@@ -1420,9 +1420,8 @@ const MOVING_ON_MS: i64 = 30_000;
 /// play to say otherwise: the same viewing, not another.
 const WATCHED_AGAIN_AFTER_MS: i64 = 6 * 60 * 60 * 1000;
 
-/// Writes where a profile got to in `work` with no session alive, by the
-/// catalog's rules: not marked watched again for the same viewing. Whether
-/// it was written.
+/// Writes where a profile got to in `work` with no session alive, by the catalog's rules: not marked watched again
+/// for the same viewing, whose place it went back to goes. Whether the play is there now.
 async fn keep(
     jellyfin: &Jellyfin,
     access: &catalog::Access,
@@ -1442,6 +1441,15 @@ async fn keep(
     // (playback.md#progress-and-markers).
     let credits = jellyfin.inner.catalog.timeline_of(copy.id, None).await?.credits_from(copy.duration);
     let past = catalog::past_watched(position, copy.duration, credits);
+    let played = catalog::PlayedTo {
+        profile,
+        work,
+        copy: copy.id,
+        edition_key: copy.edition_key.clone(),
+        position,
+        duration: copy.duration,
+        credits,
+    };
     if past {
         let seen = match play {
             // Claimed before the write, so two stops at once count once.
@@ -1457,18 +1465,10 @@ async fn keep(
             }
         };
         if seen {
-            return Ok(false);
+            let Some(play) = play else { return Ok(false) };
+            return jellyfin.inner.catalog.finished_again(&played, play.position_ms).await.map(|_| true);
         }
     }
-    let played = catalog::PlayedTo {
-        profile,
-        work,
-        copy: copy.id,
-        edition_key: copy.edition_key.clone(),
-        position,
-        duration: copy.duration,
-        credits,
-    };
     let kept = jellyfin.inner.catalog.played_to(&played).await;
     if past
         && !matches!(kept, Ok(catalog::Kept::Watched))

@@ -92,6 +92,8 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
   const Wrap = strict ? StrictMode : Fragment;
   const client = new QueryClient({ mutationCache: new Changes(), defaultOptions: { queries: { retry: false } } });
   at.visited = [];
+  // The page goes with its test: a change queued behind another isn't sent to the next test's server.
+  onTestFinished(() => client.getMutationCache().clear());
   render(
     <Wrap>
       <QueryClientProvider client={client}>

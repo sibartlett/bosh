@@ -1,0 +1,69 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.origin, w.revision, w.match_by_owner AS \"by_owner!: bool\",\n                      EXISTS (SELECT 1 FROM match_attempts a WHERE a.work_id = w.id) AS \"tried!: bool\"\n               FROM works w WHERE w.id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "origin",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "name": "revision",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "name": "by_owner!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "match_by_owner"
+          }
+        }
+      },
+      {
+        "name": "tried!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e7995fe23e5b663a69e342a27e1a8ab9ce3b4b71a83c8a6c10b204a7a882585c"
+}

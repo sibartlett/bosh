@@ -1449,7 +1449,7 @@ details[open] > summary .chev {
 dialog.adm-dialog {
   width: min(100% - 24px, 560px);
   max-width: none;
-  max-height: min(90dvh, 900px);
+  max-height: min(90 * var(--dvh), 900px);
   padding: clamp(20px, 3vw, 32px);
   background: var(--color-paper);
   color: var(--color-ink);
@@ -1535,11 +1535,6 @@ dialog.adm-dialog.wide {
   .dialog-save .lv-grow {
     display: none;
   }
-}
-/* The TV zooms the page by 1.5, so a dialog's height is divided by it to
-   keep its foot on the screen. */
-html.tv dialog.adm-dialog {
-  max-height: min(60dvh, 600px);
 }
 dialog.ask-discard {
   width: min(100% - 24px, 440px);

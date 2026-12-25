@@ -227,7 +227,7 @@ test("all tasks expands the list independently of read state and the filter", as
   await userEvent.click(panel.getByRole("link", { name: "All 4 tasks" }));
   expect(await screen.findByText("Source 3")).toBeTruthy();
   await userEvent.click(screen.getByRole("link", { name: "Unread" }));
-  await userEvent.click(screen.getByText("Mark all as read"));
+  await userEvent.click(await screen.findByText("Mark all as read"));
   expect(await screen.findByText("No unread notifications.")).toBeTruthy();
   expect(screen.getByText("Source 3")).toBeTruthy();
 });

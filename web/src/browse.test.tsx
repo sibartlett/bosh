@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { fillEvery, Shelf, useResumeLayout } from "./browse";
+import { held } from "./forms/testing";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { reopenAfter, reopenAtMost } from "./shell";
@@ -1069,7 +1070,7 @@ test("a work's page says how it will play, and plays it as chosen", async () => 
   expect(screen.getByText("8 min left")).toBeTruthy();
   // Its library is where it goes back to, and current in the sidebar, as the page of something in it.
   // A library opens on Recommended.
-  expect(screen.getByRole("link", { name: "Movies", current: true }).getAttribute("href")).toBe(
+  expect((await screen.findByRole("link", { name: "Movies", current: true })).getAttribute("href")).toBe(
     "/libraries/l1/recommended",
   );
   // An administrator is told of the offline copy: only they can bring it back.
@@ -2217,6 +2218,27 @@ test("a scan that starts and ends between two renders still ends the ask", async
     stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
     stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
   });
+  await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
+});
+
+test.each([
+  ["its end", "scan_finished", { library: "l1", location: "o1", scan: 1 }],
+  ["the stream coming back after a gap", "reset", {}],
+])("a scan over before the first answer about it still ends the ask: %s", async (_said, event, data) => {
+  const stream = events();
+  const first = held();
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+    "POST /api/v1/libraries/l1/scan": () => ({ status: 202, body: {} }),
+    "GET /api/v1/libraries/l1/scan": async (body, url) => ((asked += 1) === 1 ? first.route(body, url) : scanStatus()),
+  });
+  start("/libraries/l1");
+  await userEvent.click(await screen.findByRole("button", { name: "Scan now" }));
+  expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
+  await first.sent();
+  stream.send(event, data);
+  await first.answer(scanStatus({ queued: true }));
   await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
 });
 

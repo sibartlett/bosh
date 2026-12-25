@@ -2,7 +2,8 @@
 // (specs/moving-in.md#progress-and-the-report): the server sends codes,
 // and more may come, so one it doesn't know yet is said generally rather
 // than dropped.
-import { andList, count } from "../format";
+import { andList, count, nameList } from "../format";
+import type { Report } from "./data";
 import { i18n, t } from "../i18n";
 
 /** A code's words by `key`, or its group's `other` words for one not known yet. */
@@ -94,6 +95,17 @@ export function pinOutcome(outcome: string, name: string): string {
 /** What of a Plex filter couldn't be kept: its part, and why. */
 export function filterNotKept(why: string, part: string): string {
   return coded((c) => `movingIn:filterNotKept.${c}`, why, { part: why === "order" ? plexSort(part) : part });
+}
+
+/** The matches of Plex's that weren't kept for one reason, with what to do and the titles the report lists. */
+export function matchLost(lost: NonNullable<Report["care"]["matches"]["not_kept"]>[number]): string {
+  const more = lost.count - lost.titles.length;
+  const names = nameList(lost.titles);
+  return coded((c) => `movingIn:report.edits.matchLost.${c}`, lost.why, {
+    count: lost.count,
+    n: count(lost.count),
+    list: more > 0 ? t("movingIn:report.edits.andMore", { list: names, n: count(more) }) : names,
+  });
 }
 
 /** Why a recording rule wasn't made, with what to do. */

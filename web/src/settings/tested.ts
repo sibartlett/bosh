@@ -9,6 +9,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api, BACKGROUND, call, Failure } from "../api";
 import { begunFor, noteIfMovedOn, profileNow, SWITCHED } from "../askedAs";
+import { readAgain } from "../queries";
 import { connectionsQuery, type Connection } from "./tmdb";
 
 /** A connection as Test left it: saved since, `updated` is another. */
@@ -77,13 +78,6 @@ async function remove(by: string | null, made: Tested, { asItWas, keepalive }: H
   }
 }
 
-async function refresh(client: QueryClient) {
-  const { queryKey } = connectionsQuery;
-  // A first read on its way would be waited for, and may still have it.
-  await client.cancelQueries({ queryKey });
-  await client.invalidateQueries({ queryKey });
-}
-
 /**
  * Takes back what `by`'s Test kept, its form left without adding it; later,
  * if it can't be now. Dropped by a switch in another tab, that's said.
@@ -91,7 +85,7 @@ async function refresh(client: QueryClient) {
 export async function takeBack(client: QueryClient, by: string | null, made: Tested, keepalive = false) {
   noteIfMovedOn(by);
   await remove(by, made, { keepalive });
-  void refresh(client);
+  void readAgain(client, connectionsQuery.queryKey);
 }
 
 /** A library's import target, as the server has it. */
@@ -113,6 +107,9 @@ export function useTakeBackLeft() {
     const by = profileNow();
     const left = readLeft().filter((l) => l.by === by);
     // Those it can't are tried again at the next visit.
-    if (left.length) void Promise.all(left.map((l) => remove(by, l, { asItWas: true }))).then(() => refresh(client));
+    if (left.length)
+      void Promise.all(left.map((l) => remove(by, l, { asItWas: true }))).then(() =>
+        readAgain(client, connectionsQuery.queryKey),
+      );
   }, [client]);
 }

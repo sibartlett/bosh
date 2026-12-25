@@ -53,7 +53,7 @@ pub mod tmdb_lists;
 pub mod tone;
 mod webp;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -357,6 +357,10 @@ impl Matcher {
         let country = detail.country.as_str();
         let tried_before = self.context.now_ms().saturating_sub(context::ms(TRY_AGAIN_AFTER));
         let mut after = None;
+        // Ids moving in put on some weren't known: looked for again, once
+        // the rest are, by what's left (scanning.md#identifying).
+        let mut again = false;
+        let mut held_here: HashSet<Uuid> = HashSet::new();
         loop {
             if stop() {
                 matched.stopped = true;
@@ -367,6 +371,10 @@ impl Matcher {
                 None => self.catalog.unmatched_works(library, "movie", tried_before, after, BATCH).await?,
             };
             let Some(last) = works.last() else {
+                if std::mem::take(&mut again) {
+                    after = None;
+                    continue;
+                }
                 break;
             };
             let found_before = matched.matched + matched.merged;
@@ -430,7 +438,12 @@ impl Matcher {
                             Written::Stale => matched.stale += 1,
                         }
                     }
-                    Ok(Outcome::Later) => matched.held += 1,
+                    Ok(Outcome::Later) => matched.held += usize::from(held_here.insert(work.id)),
+                    Ok(Outcome::Waiting(none))
+                        if none.is_empty() && self.catalog.take_back_ids(work, provider.provider()).await? =>
+                    {
+                        again = true;
+                    }
                     Ok(outcome @ (Outcome::Waiting(_) | Outcome::Unreadable)) => {
                         // An answer that couldn't be read keeps the
                         // candidates an earlier try found.
@@ -453,7 +466,7 @@ impl Matcher {
             if let Some(err) = failed {
                 return Err(err);
             }
-            if title.is_some() {
+            if title.is_some() && !std::mem::take(&mut again) {
                 return Ok(());
             }
         }
@@ -985,7 +998,7 @@ pub async fn queue_all(jobs: &jobs::Jobs, class: Class) -> Result<(), db::DbErro
 /// Queues fetching pictures, unless it's waiting out a wait of its own
 /// (its servers down, or a failure to try again later): queuing it would
 /// end the wait, and the pictures are fetched when it's over.
-async fn queue_pictures(jobs: &jobs::Jobs) {
+pub async fn queue_pictures(jobs: &jobs::Jobs) {
     let subject = [String::new()];
     // Due first: a run that ends between the two reads is then taken as
     // not waiting, and queued.

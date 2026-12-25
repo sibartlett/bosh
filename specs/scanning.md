@@ -655,6 +655,10 @@ A copy's work is decided by the first of these that answers:
    [catalog.md](catalog.md#identity-and-ids)) is never second-guessed.
 2. **Ids** from the name, an NFO, or tags (TMDB, IMDb, TheTVDB,
    MusicBrainz, an ASIN or ISBN): looked up, and taken without searching.
+   So are the ids moving in from Plex puts on a work
+   ([moving-in.md](moving-in.md#matches)); those TMDB doesn't know are
+   taken back, and the work is looked for by its name, any id its files'
+   names or an NFO gave having gone as Plex's were put.
 3. **Another copy**: a file with the same fingerprint and size as one
    already identified, here or on a source server, joins its work.
 4. **A search** of the kind's providers by the parsed title and year, or

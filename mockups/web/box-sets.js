@@ -187,7 +187,7 @@
   });
 
   /* ---------- A box set's page ---------- */
-  const nextUp = (b) => had(b).find(([id]) => formats[id]?.[0] !== "Watched") || had(b)[0];
+  const nextUp = (b) => had(b).find(([id]) => !filmWatched(id)) || had(b)[0];
   // A film by its own title, without the series' name it begins with: "Catching Fire".
   const ownTitle = (b, title) => {
     const series = b.name.replace(/ Collection$/, "");
@@ -201,7 +201,7 @@
     if (current === id)
       return `<li class="entry bs-current" aria-current="page"><span class="cover"><img src="${id}.jpg" alt=""></span><strong>${esc(bareTitle(film(id)[1], year))}</strong><small><span class="media-meta">${year}</span> · This film</small></li>`;
     // Its year, and whether this profile has watched it: the order reads down the years.
-    const watched = formats[id]?.[0] === "Watched";
+    const watched = filmWatched(id);
     return `<li><a class="entry" href="#title/${id}"><span class="cover"><img src="${id}.jpg" alt=""></span><strong>${esc(bareTitle(film(id)[1], year))}</strong> <small><span class="media-meta">${year}</span>${watched ? " · Watched" : ""}</small></a></li>`;
   }
   // Play as its page has it: from the first film here not watched, named
@@ -209,7 +209,7 @@
   function playOf(b) {
     const mine = had(b),
       next = nextUp(b),
-      started = mine.slice(0, mine.indexOf(next)).some(([id]) => formats[id]?.[0] === "Watched");
+      started = mine.slice(0, mine.indexOf(next)).some(([id]) => filmWatched(id));
     return { next, label: started ? `Play ${ownTitle(b, bareTitle(film(next[0])[1], next[2]))}` : "Play" };
   }
   // A box set card's menu: Play, then Manage (Edit) for administrators. Its

@@ -56,6 +56,8 @@ impl Matcher {
         let asked_in = provider_language(language, country);
         let tried_before = self.context.now_ms().saturating_sub(context::ms(crate::TRY_AGAIN_AFTER));
         let mut after = None;
+        // As a movie's ([`Matcher::match_in`]).
+        let mut again = false;
         loop {
             if stop() {
                 matched.stopped = true;
@@ -65,7 +67,13 @@ impl Matcher {
                 Some(work) => self.catalog.unmatched_title(library, work, "show", tried_before).await?,
                 None => self.catalog.unmatched_works(library, "show", tried_before, after, BATCH).await?,
             };
-            let Some(last) = works.last() else { break };
+            let Some(last) = works.last() else {
+                if std::mem::take(&mut again) {
+                    after = None;
+                    continue;
+                }
+                break;
+            };
             let found_before = matched.matched + matched.merged;
             after = Some((last.added, last.id));
             let (works, asked_in) = (&works, asked_in.as_str());
@@ -110,6 +118,11 @@ impl Matcher {
                             self.write_seasons(provider, show, &found, &detail.language).await?;
                         }
                     }
+                    Ok(Outcome::Waiting(none))
+                        if none.is_empty() && self.catalog.take_back_ids(work, provider.provider()).await? =>
+                    {
+                        again = true;
+                    }
                     Ok(outcome @ (Outcome::Waiting(_) | Outcome::Unreadable)) => {
                         let candidates = match &outcome {
                             Outcome::Waiting(candidates) => Some(candidates.as_slice()),
@@ -130,7 +143,7 @@ impl Matcher {
             if let Some(err) = failed {
                 return Err(err);
             }
-            if title.is_some() {
+            if title.is_some() && !std::mem::take(&mut again) {
                 return Ok(());
             }
         }

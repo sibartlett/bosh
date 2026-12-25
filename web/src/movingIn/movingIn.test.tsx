@@ -1,6 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
 import { describedAs, focused, goElsewhere, held, press, refused, type } from "../forms/testing";
@@ -9,6 +10,9 @@ import { choicesFor, chooseLibrary, forgetChoices, keepPlan, type Plan } from ".
 import { forgetSignInPage } from "./SignIn";
 import { minutes, move, progress, run } from "./testing";
 import { libraryProblem, notFoundWhy, notKeptLines, personNotKept, pinOutcome, stepName } from "./words";
+
+// Settings' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.settings();
 
 const server = { id: "m1", name: "DS920", owned: true, reachable: true, version: "1.41.0" };
 
@@ -915,6 +919,16 @@ test("the report: its sections, and the titles not found with why and what to do
             },
           ],
           recording_rules: [],
+          matches: {
+            matched: 1234,
+            changed: 3,
+            kept_here: 1,
+            not_kept: [
+              { why: "unknown", count: 21, titles: ["Heat (1995)", "Ran (1985)"] },
+              { why: "together", count: 1, titles: ["Dune"] },
+              { why: "not_known_yet", count: 1, titles: ["Up (2009)"] },
+            ],
+          },
           edits: { fields: 0, works: 0, labeled: 3, kept_here: 0, not_kept: { labels: 2 } },
           artwork: { pictures: 0, kept_here: 0, overlays_left: 0, unreadable: 0 },
           markers: { copies: 0, had_own: 0, parts: 0 },
@@ -939,6 +953,17 @@ test("the report: its sections, and the titles not found with why and what to do
   }
   expect(screen.getByText("42 titles keep the date they were added on Plex.")).toBeTruthy();
   expect(screen.getByText(/^2 titles had more labels than fit/)).toBeTruthy();
+  // Plex's matches: how many, what stayed as chosen here, and what couldn't come, by why.
+  const matched = "1,234 titles are matched as they were on Plex. 3 were matched to something else here before.";
+  expect(screen.getByText(matched)).toBeTruthy();
+  expect(screen.getByText("1 match made here was kept over Plex's.")).toBeTruthy();
+  expect(
+    screen.getByText(
+      /^TMDB doesn't know what Plex matched 21 titles to\. .*: Heat \(1995\),? and Ran \(1985\) and 19 more\.$/,
+    ),
+  ).toBeTruthy();
+  expect(screen.getByText(/^1 title on Plex is one with another here.*: Dune\.$/)).toBeTruthy();
+  expect(screen.getByText("1 match didn't come over: Up (2009).")).toBeTruthy();
   const rules = screen.getByRole("region", { name: "Recording rules" });
   expect(within(rules).getByText("Plex wouldn't give its recording rules.")).toBeTruthy();
   expect(screen.getByText(/couldn't read some collections/)).toBeTruthy();
@@ -972,6 +997,37 @@ test("opening an old move notification never shows a newer report", async () => 
   expect(await screen.findByRole("heading", { name: "The report is gone" })).toBeTruthy();
   screen.getByRole("dialog").dispatchEvent(new Event("cancel", { cancelable: true }));
   await waitFor(() => expect(at.current).toBe("/settings/moving-in"));
+});
+
+test("a report from before matches came over says nothing of them", async () => {
+  const { matches: _, ...care } = progress().care;
+  const bring = {
+    watch_history: true,
+    collections_and_playlists: true,
+    matches_and_edits: true,
+    recording_rules: true,
+  };
+  signedIn({
+    "GET /api/v1/moving-in/plex/report": () => ({
+      status: 200,
+      body: {
+        run: "r1",
+        kind: "first",
+        server_name: "DS920",
+        started: minutes(0),
+        ended: minutes(40),
+        libraries: [],
+        people: [],
+        titles: { read: 1, found: 1, not_found: 0 },
+        steps: [],
+        bring,
+        care,
+      },
+    }),
+  });
+  start("/settings/moving-in/report");
+  expect(await screen.findByRole("heading", { level: 2, name: "Edits and artwork" })).toBeTruthy();
+  expect(screen.queryByText(/matched/)).toBeNull();
 });
 
 test("a report gone after its week says so", async () => {
@@ -1149,8 +1205,12 @@ test("Done doesn't warn of who was left out, nor of libraries that weren't on Pl
   expect(screen.getByRole("heading", { name: "Moved in" })).toBeTruthy();
 });
 
-test("Done says labels and pictures were lost, not that everything came", async () => {
+test("Done says labels, matches and pictures were lost, not that everything came", async () => {
   const done = progress({ titles: { read: 1, found: 1, not_found: 0 } });
+  done.care.matches.not_kept = [
+    { why: "unknown", count: 2, titles: ["Heat (1995)", "Ran (1985)"] },
+    { why: "not_asked", count: 1, titles: ["Up (2009)"] },
+  ];
   done.care.edits.not_kept = { labels: 2 };
   done.care.artwork.unreadable = 1;
   signedIn({
@@ -1163,6 +1223,7 @@ test("Done says labels and pictures were lost, not that everything came", async 
   const lost = (await screen.findByText(/^2 titles had more labels than fit\./)).closest("li")!;
   expect(within(lost).getByRole("link").getAttribute("href")).toBe("/settings/moving-in/report#mv-r-edits");
   expect(lost.textContent).toMatch(/if a label hides them from someone/);
+  expect(screen.getByText(/^3 titles couldn't take their matches from Plex\./)).toBeTruthy();
   expect(screen.getByText(/^Plex wouldn't give 1 picture\./)).toBeTruthy();
   expect(screen.queryByText(/Everything you chose came over/)).toBeNull();
 });

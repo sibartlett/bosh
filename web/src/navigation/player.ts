@@ -29,12 +29,27 @@ function reveal(open: HTMLElement) {
   open.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
 }
 
+// A device's remote has no Play: there it's the cast button, as when it opens. A card over either has its own way on.
+const STARTS = [
+  ".p-play",
+  ".p-card-actions .p-first",
+  ".p-card-actions :is(button, a)",
+  ".p-card :is(input, button)",
+  ".is-remote .lv-castbtn",
+  // Play on a phone, in the middle.
+  ".p-big",
+];
+
 export function showPlayerControls(nowhere: boolean) {
   const open = openPlayer();
   if (!open) return;
   reveal(open);
-  if (nowhere || document.activeElement === open)
-    open.querySelector<HTMLElement>(".p-play")?.focus({ preventScroll: true });
+  if (!nowhere && document.activeElement !== open) return;
+  for (const start of STARTS) {
+    const el = open.querySelector<HTMLElement>(start);
+    el?.focus({ preventScroll: true });
+    if (el && document.activeElement === el) return;
+  }
 }
 
 // Leave playback shortcuts and seeking on the bar to the player.

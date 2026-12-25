@@ -364,6 +364,31 @@ test("an episode with a saved position and unknown duration still offers Resume"
   expect(button.querySelector("progress")).toBeNull();
 });
 
+test("an episode seen before and stopped part way again stays watched, with its bar and Resume", async () => {
+  signedIn({
+    "GET /api/v1/shows/s1/seasons/1": () => ({
+      status: 200,
+      body: {
+        ...seasonOne,
+        episodes: [
+          episode("e1", 1, "Failure's Contagious", {
+            watched: true,
+            resume: { position_ms: 600_000, duration_ms: 3_540_000 },
+          }),
+        ],
+      },
+    }),
+  });
+  start("/works/s1/season-1");
+  const button = await screen.findByRole("button", { name: "Resume S1 E1, Failure's Contagious, 49 min left" });
+  expect(button.querySelector("progress")).toBeTruthy();
+  const row = button.closest<HTMLElement>("li.episode")!;
+  expect(within(row).getByText("45 min · Apr 1, 2022 · Watched · 49 min left")).toBeTruthy();
+  expect(
+    within(row).getByRole("button", { name: "Watched: S1 E1, Failure's Contagious" }).getAttribute("aria-pressed"),
+  ).toBe("true");
+});
+
 test("an episode's row has its still, number, title, runtime, date and summary, and its states", async () => {
   signedIn();
   start("/works/s1/season-1");

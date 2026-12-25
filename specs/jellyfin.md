@@ -490,10 +490,15 @@ same limits as the server's own API: an episode is seen where its show is.
   Next up (`catalog::next_up`), so it agrees with the web's Continue
   Watching and the queue: after the episode watched last, the next one
   here not watched; going through again goes on to the next one;
-  specials, missing episodes and ones hidden by limits are left out.
+  specials, missing episodes and ones hidden by limits are left out. An
+  episode being seen again is in Resume, and leaves Next Up as it is
+  until it's finished.
 - **Continue Watching** (`/UserItems/Resume`, `/Users/{id}/Items/Resume`)
   has episodes as well as movies, with `ParentId` a library, show or
-  season. They're paged by `StartIndex` and `Limit` (50 without one) once
+  season. Movies and episodes watched before and stopped part way again
+  are there too, still `Played`, with their `PlaybackPositionTicks`; every
+  episode part way is listed, where Bosh's own row has one card for a
+  show. They're paged by `StartIndex` and `Limit` (50 without one) once
   what's asked for is kept, however many there are. All are `Video`, so `MediaTypes=Audio` or `Book` has none:
   jellyfin-web's Home asks for the three apart, as Continue Watching,
   Continue Listening and Continue Reading.

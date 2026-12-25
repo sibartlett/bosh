@@ -8,7 +8,7 @@
 //! matched to a movie, and a show to a show, with its seasons and
 //! episodes ([`crate::shows`]).
 
-use catalog::{Catalog, CatalogError, Written};
+use catalog::{Catalog, CatalogError, Tx, Written};
 use integrations::{Connections, StoreError};
 use metadata_api::{MetadataProvider, MovieCandidate, MovieSearch, ProviderError};
 use uuid::Uuid;
@@ -290,9 +290,59 @@ pub async fn rematch_telling<T: Send>(
     (fixed, told)
 }
 
-/// What became of `work` (of its movie `copy` alone, when given), and,
-/// when it became the one chosen, the provider's name and what it wrote,
-/// for the works alike.
+/// What `work` is to become, fetched and yet to be written
+/// ([`Fetched::write_in`]).
+pub struct Fetched {
+    work: Uuid,
+    /// The work's revision as it was asked for: one changed since isn't
+    /// written.
+    pub revision: i64,
+    provider: &'static str,
+    found: catalog::Metadata,
+    /// A show, with its seasons, and the language they're in.
+    show: Option<crate::shows::FoundShow>,
+    language: String,
+}
+
+impl Fetched {
+    /// Makes the work what was fetched, or its movie `copy` alone, as
+    /// [`rematch_telling`] says; a show with its seasons, in one write.
+    async fn write(&self, catalog: &Catalog, copy: Option<Uuid>) -> Result<Fixed, CatalogError> {
+        let Self { work, revision, provider, found, .. } = self;
+        let written = match (&self.show, copy) {
+            (Some(show), _) => {
+                let (facts, seasons) = crate::shows::to_write(show, &self.language);
+                catalog.rematch_show(*work, *revision, provider, found, &facts, &seasons).await?
+            }
+            (None, Some(copy)) => catalog.write_copy_metadata(*work, *revision, copy, provider, found).await?,
+            (None, None) => catalog.write_metadata(*work, *revision, provider, found, true).await?,
+        };
+        Ok(fixed(written))
+    }
+
+    /// Makes the work what was fetched, in `tx`, given back for the caller
+    /// to commit as [`Catalog::rematch_in`] says.
+    pub async fn write_in(&self, catalog: &Catalog, tx: Tx) -> Result<(Tx, Fixed), CatalogError> {
+        let show = self.show.as_ref().map(|show| crate::shows::to_write(show, &self.language));
+        let seasons = show.as_ref().map(|(facts, seasons)| (facts, seasons.as_slice()));
+        let (tx, written) =
+            catalog.rematch_in(tx, self.work, self.revision, self.provider, &self.found, seasons).await?;
+        Ok((tx, fixed(written)))
+    }
+}
+
+fn fixed(written: Written) -> Fixed {
+    match written {
+        Written::Matched => Fixed::Matched,
+        Written::Merged { into } => Fixed::Merged { into },
+        Written::KeptApart => Fixed::KeptApart,
+        Written::Stale => Fixed::Stale,
+    }
+}
+
+/// What `work` (of its movie `copy` alone, when given) became, and, when
+/// it became the one chosen, the provider's name and what it wrote, for the
+/// works alike.
 #[allow(clippy::too_many_arguments, reason = "what's matched, to what, and what's told")]
 async fn rematch_one(
     catalog: &Catalog,
@@ -304,15 +354,37 @@ async fn rematch_one(
     id: &str,
     about_to_write: impl FnOnce() + Send,
 ) -> Result<(Fixed, Option<(&'static str, catalog::Metadata)>), FixError> {
+    let fetched = match fetch(catalog, connections, work, library, provider_name, id).await? {
+        Ok(fetched) => fetched,
+        Err(fixed) => return Ok((fixed, None)),
+    };
+    about_to_write();
+    let fixed = fetched.write(catalog, copy).await?;
+    Ok((fixed, Some((fetched.provider, fetched.found))))
+}
+
+/// Fetches the movie `provider_name` (`tmdb`, or `imdb` looked up) calls
+/// `id`, or for a show, the show, for `work` to become: nothing is written
+/// until it's asked to be. A work in no library is asked for as `library`
+/// would. What came of it instead, when there's nothing to write: the
+/// provider has no such work, or `work` isn't there to match.
+pub async fn fetch(
+    catalog: &Catalog,
+    connections: &Connections,
+    work: Uuid,
+    library: Option<Uuid>,
+    provider_name: &str,
+    id: &str,
+) -> Result<Result<Fetched, Fixed>, FixError> {
     let Some(revision) = catalog.work_revision(work).await? else {
-        return Ok((Fixed::Stale, None));
+        return Ok(Err(Fixed::Stale));
     };
     let provider = crate::provider(connections).await?.ok_or(FixError::NoProvider)?;
     let own = catalog.libraries_of(&catalog::Access::everything(), work).await?.first().map(|l| l.id);
     let (language, country) = match own.or(library) {
         Some(library) => match catalog.library(library).await? {
             Some(detail) => (detail.language, detail.country),
-            None => return Ok((Fixed::Stale, None)),
+            None => return Ok(Err(Fixed::Stale)),
         },
         None => {
             let defaults = catalog.defaults().await?;
@@ -320,45 +392,29 @@ async fn rematch_one(
         }
     };
     let Some(kind) = catalog.work_kind(work).await? else {
-        return Ok((Fixed::Stale, None));
+        return Ok(Err(Fixed::Stale));
     };
     let Some(wanted) = Wanted::of(&kind) else {
-        return Ok((Fixed::Stale, None));
+        return Ok(Err(Fixed::Stale));
     };
     let Some(own) = own_id(provider.as_ref(), wanted, provider_name, id).await? else {
-        return Ok((Fixed::NotFound, None));
+        return Ok(Err(Fixed::NotFound));
     };
     let asked_in = crate::provider_language(&language, &country);
     let (found, show) = match wanted {
         Wanted::Movie => {
             let Some(movie) = provider.movie(&own, &asked_in).await? else {
-                return Ok((Fixed::NotFound, None));
+                return Ok(Err(Fixed::NotFound));
             };
             (crate::metadata(&movie, &country), None)
         }
         Wanted::Show => {
             let Some(show) = crate::shows::fetch(provider.as_ref(), &own, &asked_in).await? else {
-                return Ok((Fixed::NotFound, None));
+                return Ok(Err(Fixed::NotFound));
             };
             (crate::shows::show_metadata(&show.show, &country), Some(show))
         }
     };
     let found = catalog::Metadata { language: Some(language.clone()), ..found };
-    about_to_write();
-    // A show with its seasons, in one write.
-    let written = match (&show, copy) {
-        (Some(show), _) => {
-            let (facts, seasons) = crate::shows::to_write(show, &language);
-            catalog.rematch_show(work, revision, provider.provider(), &found, &facts, &seasons).await?
-        }
-        (None, Some(copy)) => catalog.write_copy_metadata(work, revision, copy, provider.provider(), &found).await?,
-        (None, None) => catalog.write_metadata(work, revision, provider.provider(), &found, true).await?,
-    };
-    let fixed = match written {
-        Written::Matched => Fixed::Matched,
-        Written::Merged { into } => Fixed::Merged { into },
-        Written::KeptApart => Fixed::KeptApart,
-        Written::Stale => Fixed::Stale,
-    };
-    Ok((fixed, Some((provider.provider(), found))))
+    Ok(Ok(Fetched { work, revision, provider: provider.provider(), found, show, language }))
 }

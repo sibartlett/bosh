@@ -1431,9 +1431,18 @@ as it's typed. A recording rule being stopped can't be saved, nor one being
 saved stopped. Refused, by the form's own check or by the server, focus
 goes to the first field in error.
 
+"Stop recording?" over Live TV's player, or a cast's remote, stays until it's
+answered: through the end of the program, a change of channel and whatever
+another device plays there
+(`web/src/live/recordings/StopQuestion.tsx`). If the recording ends
+meanwhile, it says so and has only Close. Stop recording reads the schedule
+first, so one that ended a while ago, unheard of here, isn't deleted.
+
 Any dialog, editing or not, gives focus back to what opened it as it
 closes, unless the page has put focus somewhere itself
-(`web/src/ui/modal.ts`).
+(`web/src/ui/modal.ts`). Where that's gone from a player (Record goes
+between programs), focus goes to Play, or to the cast button on a device's
+remote, which has no Play. A card over either has it on its first action.
 
 ### Leaving the collection editor
 

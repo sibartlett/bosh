@@ -248,7 +248,7 @@
     "historyLine_one": "{{watched}} watched, {{inProgress}} in progress and {{ratings}} ratings, for {{people}} person.",
     "historyLine_other": "{{watched}} watched, {{inProgress}} in progress and {{ratings}} ratings, across {{people}} people.",
     "collectionsLine": "Each collection and playlist, made the same way or listed as it is now.",
-    "editsLine": "Titles, summaries, dates and labels you changed, posters you chose, and skip markers.",
+    "editsLine": "Matches, titles, summaries, dates and labels you changed, posters you chose, and skip markers.",
     "rulesLine": "Your Plex recording rules, waiting for Live TV if it isn't set up here yet."
   },
   "check": {
@@ -264,7 +264,7 @@
     "staysTitle": "Stays behind",
     "history": "What everyone watched: {{watched}} watched, {{inProgress}} in progress, {{ratings}} ratings",
     "collections": "Collections and playlists",
-    "edits": "Your edits, artwork and skip markers",
+    "edits": "Your matches, edits, artwork and skip markers",
     "rules": "Recording rules",
     "staysLeftOut": "{{name}}, left out",
     "staysPhotos": "{{name}}: photos stay behind",
@@ -379,6 +379,8 @@
     "seeWhich": "See which",
     "labelsLost_one": "{{n}} title had more labels than fit. Check it if a label hides it from someone.",
     "labelsLost_other": "{{n}} titles had more labels than fit. Check them if a label hides them from someone.",
+    "matchesLost_one": "{{n}} title couldn't take its match from Plex.",
+    "matchesLost_other": "{{n}} titles couldn't take their matches from Plex.",
     "picturesUnread_one": "Plex wouldn't give {{n}} picture.",
     "picturesUnread_other": "Plex wouldn't give {{n}} pictures.",
     "asListed_one": "{{n}} collection or playlist is listed as it was, since Bosh can't make it the same way.",
@@ -416,7 +418,7 @@
     "newTitle": "What comes",
     "newWatched": "What everyone watched since",
     "newCollections": "Collections and playlists, as they are now",
-    "newEdits": "Your edits and artwork since",
+    "newEdits": "Your matches, edits and artwork since",
     "newRules": "Recording rules",
     "librariesTitle": "New libraries on Plex",
     "newLibrariesLine": "Libraries made on Plex since, or left out before. Bring any of them now.",
@@ -547,7 +549,25 @@
       "markersOwn_other": "{{n}} episodes already had their own and kept them.",
       "markersParts_one": "{{n}} title in parts: its markers didn't come.",
       "markersParts_other": "{{n}} titles in parts: their markers didn't come.",
-      "matchesLater": "Fixed matches don't come over yet; fix any wrong ones here."
+      "matched_one": "{{n}} title is matched as it was on Plex.",
+      "matched_other": "{{n}} titles are matched as they were on Plex.",
+      "rematched_one": "{{n}} was matched to something else here before.",
+      "rematched_other": "{{n}} were matched to something else here before.",
+      "matchesKeptHere_one": "{{n}} match made here was kept over Plex's.",
+      "matchesKeptHere_other": "{{n}} matches made here were kept over Plex's.",
+      "matchLost": {
+        "unknown_one": "TMDB doesn't know what Plex matched {{n}} title to. Check its match here: {{list}}.",
+        "unknown_other": "TMDB doesn't know what Plex matched {{n}} titles to. Check their matches here: {{list}}.",
+        "apart_one": "{{n}} title kept its match: it's kept apart here from the one Plex matched it to: {{list}}.",
+        "apart_other": "{{n}} titles kept their matches: they're kept apart here from the ones Plex matched them to: {{list}}.",
+        "together_one": "{{n}} title on Plex is one with another here, so its match didn't come: {{list}}.",
+        "together_other": "{{n}} titles on Plex are one with others here, so their matches didn't come: {{list}}.",
+        "not_asked_one": "TMDB couldn't be asked about {{n}} match. Check your TMDB key in Settings, then move in again: {{list}}.",
+        "not_asked_other": "TMDB couldn't be asked about {{n}} matches. Check your TMDB key in Settings, then move in again: {{list}}.",
+        "other_one": "{{n}} match didn't come over: {{list}}.",
+        "other_other": "{{n}} matches didn't come over: {{list}}."
+      },
+      "andMore": "{{list}} and {{n}} more"
     },
     "rules": {
       "none": "No recording rules came over.",

@@ -791,14 +791,18 @@ Kept per profile, on works, never on copies or files:
   durations differ by less than 2 %, the same position; otherwise the same
   share of the duration, taken back by up to 10 seconds.
 - **Watched** is set at 90 % of the duration, or past the credits marker
-  where there is one.
+  where there is one, once for each viewing. Gone back to before that in the same
+  viewing and stopped there, it keeps the place to resume; at the end again,
+  that place goes.
 - **Marking by hand** isn't a play, so history is untouched. Marking
   watched counts one more time watched, now; a work already watched
   counts no more, but a rewatch in progress is held. Marking unwatched makes it not seen: never watched,
   times watched back to none. A work marked watched part way through
   keeps its place, held: its resume points from before the mark aren't
   offered and leave Continue Watching, and marking it unwatched brings
-  them back. A play after the mark is a rewatch, resumed as usual, and a play
+  them back. A play after the mark is a rewatch, resumed as usual: the work
+  stays watched, its date and times unchanged until the rewatch is
+  finished. A play
   that names no start begins at the start, not at a held place. Undo
   puts the mark back exactly as it was, times and when included, and is
   refused once the mark has changed since (another mark, a play that
@@ -1498,8 +1502,13 @@ From Pley's rules:
   through a show again skips nothing.
 - **Otherwise** (a gap filled, one favorite seen again), the first
   unwatched episode after where the person had gotten to.
-- A seen episode stopped part way stays out of Continue Watching (it plays
-  from its start), and can still be next up.
+- **A seen episode stopped part way again** is its show's place while
+  it's the last of its kind (the show's own episodes, or its specials)
+  the person played: Continue Watching, the show's Play and a queue made
+  from the show resume it, and the queue goes on in order from it, seen
+  or not. Once another is finished or marked watched, that one sets what's
+  next, so an old rewatch never holds a show back; its place stays on
+  its own row.
 - **What's skipped**: specials (season 0) are outside the order, never
   next up after the show's own episodes, and a special played doesn't move
   the show's place; an episode with no copy the person may play (not in
@@ -1526,7 +1535,7 @@ From Pley's rules:
   single episode seen again, the one before it not, is a favorite (a
   double episode is one step here too).
 - **Continue Watching** has one card per show: its episode stopped part
-  way, when it was stopped after the show's last finished episode, else
+  way, seen before or not, when it was stopped after the show's last finished episode, else
   its next episode ("Next episode"), dated by when any of the show's
   episodes, specials too, was last played or marked.
   A special stopped part way is resumed there too; specials never make

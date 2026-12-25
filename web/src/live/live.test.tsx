@@ -7,6 +7,10 @@ import { LOOK_EVERY } from "../shell/liveEntry";
 import { at, DROPPED, me, serve, start, twoTabs, type Handler } from "../testing";
 import { limitsServer } from "../limits/testing";
 import { everyPage } from "./data";
+import { pages } from "../ahead";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.settings(), pages.live()]);
 
 const member = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "member" } };
 
@@ -533,6 +537,12 @@ test("while another filter's channels come, the last stay dimmed and say so; a n
   expect(screen.queryByText("Updating…")).toBeNull();
 });
 
+/** A select's options, as they read. */
+const options = (of: HTMLElement) =>
+  within(of)
+    .getAllByRole("option")
+    .map((o) => o.textContent);
+
 test("a country written two ways is one row of a large provider's groups, and one region to filter by", async () => {
   const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, channels: 25_000, groups: 200 });
   const groups = [
@@ -548,11 +558,10 @@ test("a country written two ways is one row of a large provider's groups, and on
   });
   start("/settings/live-tv/channels");
   const region = await screen.findByLabelText("Region");
-  const options = (of: HTMLElement) =>
-    within(of)
-      .getAllByRole("option")
-      .map((o) => o.textContent);
-  expect(options(region)).toEqual(["Every region", "Canada (CA)", "United Kingdom (UK)", "No region"]);
+  // The filter shows before the groups are read, which name its regions.
+  await waitFor(() =>
+    expect(options(region)).toEqual(["Every region", "Canada (CA)", "United Kingdom (UK)", "No region"]),
+  );
   await userEvent.selectOptions(region, "Canada (CA)");
   expect(options(screen.getByLabelText("Group"))).toEqual(["Every group", "Sport", "News"]);
   cleanup();
@@ -639,17 +648,9 @@ test("No region lists the channels whose group has no region, with those groups 
   });
   start("/settings/live-tv/channels");
   const region = await screen.findByLabelText("Region");
-  expect(
-    within(region)
-      .getAllByRole("option")
-      .map((o) => o.textContent),
-  ).toEqual(["Every region", "United Kingdom (UK)", "No region"]);
+  await waitFor(() => expect(options(region)).toEqual(["Every region", "United Kingdom (UK)", "No region"]));
   await userEvent.selectOptions(region, "No region");
-  expect(
-    within(screen.getByLabelText("Group"))
-      .getAllByRole("option")
-      .map((o) => o.textContent),
-  ).toEqual(["Every group", "Local"]);
+  expect(options(screen.getByLabelText("Group"))).toEqual(["Every group", "Local"]);
   await waitFor(() => {
     const asked = sent.filter((s) => s.route === "GET /api/v1/live/lineup").at(-1)?.url;
     expect(asked?.searchParams.get("no_region")).toBe("true");
@@ -671,6 +672,7 @@ test("a region narrows the groups, and a channel is edited", async () => {
   start("/settings/live-tv/channels");
   const groupField = await screen.findByLabelText("Group");
   expect(groupField).toHaveProperty("disabled", true);
+  await within(screen.getByLabelText("Region")).findByRole("option", { name: /US/ });
   await userEvent.selectOptions(screen.getByLabelText("Region"), "US");
   expect(groupField).toHaveProperty("disabled", false);
   expect(
@@ -1073,7 +1075,7 @@ test("a profile whose groups share none with its main profile's is told it has n
   editingMila({ live_groups: ["g-sport"] });
   start(`/account/profiles/${MILA}/can-do`);
   expect(await screen.findByText("Mila has no Live TV now.")).toBeTruthy();
-  expect(screen.getByText("No Live TV.")).toBeTruthy();
+  expect(await screen.findByText("No Live TV.")).toBeTruthy();
 });
 
 test("the recordings folder is saved beside the pause buffer, and an empty one is the default", async () => {
@@ -1150,8 +1152,8 @@ test("a recordings folder the server refuses says why, under the field", async (
   });
   start("/settings/live-tv");
   const folder = await screen.findByRole("textbox", { name: "Recordings folder" });
-  // Set, the folder is in the field.
-  expect(folder).toHaveProperty("value", "/volume1/Recordings");
+  // Set, the folder is in the field, once it's read.
+  await waitFor(() => expect(folder).toHaveProperty("value", "/volume1/Recordings"));
   await userEvent.clear(folder);
   await userEvent.type(folder, "relative");
   await userEvent.click(screen.getByRole("button", { name: "Save" }));

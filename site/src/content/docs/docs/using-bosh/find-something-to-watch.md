@@ -10,6 +10,10 @@ sidebar:
 On **Home**, look under **Continue Watching**. Select a title to keep
 watching. For a show, check the episode number and time left.
 
+Something you’ve already watched appears here too if you start it again and
+stop partway. It still counts as watched. Once you finish or mark another
+episode of the same show, the show moves on to the next one.
+
 If your progress looks wrong, select your profile picture. Each profile has
 its own history, so make sure you’re using the same one as last time.
 

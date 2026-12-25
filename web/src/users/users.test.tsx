@@ -7,6 +7,10 @@ import { setTvMode, stopTv } from "../shell/tv";
 import { at, events, serve, settled, start, type Route } from "../testing";
 import { forgetLabelsOpened } from "../limits/Labels";
 import { i18n } from "../i18n";
+import { pages } from "../ahead";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.settings();
 
 const SIMON_A = "a0000000-0000-4000-8000-000000000001";
 const JORDAN_A = "a0000000-0000-4000-8000-000000000002";
@@ -437,7 +441,8 @@ test("invitations: waiting, used, and withdrawn after asking", async () => {
   });
   start("/settings/users/invitations");
   expect(await screen.findByText("Sam, next door")).toBeTruthy();
-  expect(screen.getByText(/Member · Movies · Up to 15 \(United Kingdom\) · Hides “Scary”/)).toBeTruthy();
+  // The library's name and the rating are read by themselves.
+  expect(await screen.findByText(/Member · Movies · Up to 15 \(United Kingdom\) · Hides “Scary”/)).toBeTruthy();
   expect(screen.getByText(/By priya.n/)).toBeTruthy();
   // The tab says how many wait.
   expect(screen.getByText("1 waiting")).toBeTruthy();
@@ -962,18 +967,22 @@ async function milaAdministrator(options: { refuse?: boolean; main?: boolean } =
 }
 const seesTab = async () =>
   within(await screen.findByRole("navigation", { name: "Mila's limits" })).getByRole("link", { name: "Sees" });
+const focusOnSees = async () => {
+  const sees = await seesTab();
+  await waitFor(() => expect(document.activeElement).toBe(sees));
+};
 
 test("made a member with the pointer, focus goes to the Sees tab (#491)", async () => {
   const { member } = await milaAdministrator();
   await userEvent.click(member);
-  expect(document.activeElement).toBe(await seesTab());
+  await focusOnSees();
 });
 
 test("made a member with the keyboard, focus goes to the Sees tab (#491)", async () => {
   const { admin } = await milaAdministrator();
   admin.focus();
   await userEvent.keyboard("{ArrowLeft}");
-  expect(document.activeElement).toBe(await seesTab());
+  await focusOnSees();
 });
 
 test("made a member with a TV's remote, focus goes to the Sees tab (#491)", async () => {
@@ -1010,7 +1019,7 @@ test("a refused change of role keeps focus on the choice; the next one takes it 
   expect(document.activeElement).toBe(member);
   expect(screen.queryByRole("navigation", { name: "Mila's limits" })).toBeNull();
   await userEvent.click(member);
-  expect(document.activeElement).toBe(await seesTab());
+  await focusOnSees();
 });
 
 test("focus moved on while a change of role saves stays where it went (#491)", async () => {

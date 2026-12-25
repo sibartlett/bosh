@@ -139,7 +139,7 @@
       pick: () =>
         films
           .map((f) => f[0])
-          .filter((id) => audience(id) >= 7 && watchState(id) !== "Watched")
+          .filter((id) => audience(id) >= 7 && !filmWatched(id))
           .sort((a, b) => audience(b) - audience(a)),
       pickAll: () => films.map((f) => f[0]).filter((id) => audience(id) >= 7),
     },
@@ -163,9 +163,7 @@
       pick: () =>
         films
           .filter(
-            (f) =>
-              (["Thriller", "Horror"].includes(f[3]) || creditsOf(f[0]).rating === "R") &&
-              watchState(f[0]) !== "Watched",
+            (f) => (["Thriller", "Horror"].includes(f[3]) || creditsOf(f[0]).rating === "R") && !filmWatched(f[0]),
           )
           .map((f) => f[0])
           .slice(0, 20),
@@ -441,7 +439,7 @@
           sort: "released",
           limit: 0,
         },
-        pick: () => films.filter((f) => f[3] === "Thriller" && watchState(f[0]) !== "Watched").map((f) => f[0]),
+        pick: () => films.filter((f) => f[3] === "Thriller" && !filmWatched(f[0])).map((f) => f[0]),
       },
     ],
     kids: [
@@ -1901,8 +1899,13 @@
             (n) => (creditsOf(f[0]).director || "").includes(n) || (creditsOf(f[0]).cast || []).some((x) => x[0] === n),
           );
       else if (c.field === "watch") {
-        const s = as === "kids" ? "Unwatched" : watchState(f[0]);
-        r = c.value === "watched" ? s === "Watched" : c.value === "in progress" ? s === "In progress" : s !== "Watched";
+        const seen = as !== "kids" && filmWatched(f[0]);
+        r =
+          c.value === "watched"
+            ? seen
+            : c.value === "in progress"
+              ? as !== "kids" && watchState(f[0]) === "In progress"
+              : !seen;
         return c.op === "not" ? !r : r;
       } else if (c.field === "title") r = !v || f[1].toLowerCase().includes(String(v).toLowerCase());
       return neg && c.field !== "watch" && c.field !== "released" ? !r : r;
@@ -3005,7 +3008,7 @@
         );
         return;
       }
-      const watched = watchState(id) === "Watched";
+      const watched = filmWatched(id);
       openCardMenu(
         b,
         bareTitle(f[1], f[2]),
@@ -3040,7 +3043,8 @@
     const w = t.closest("[data-card-watched]");
     if (w) {
       const id = w.dataset.cardWatched;
-      formats[id][0] = formats[id][0] === "Watched" ? "Unwatched" : "Watched";
+      if (seenAgain.has(id)) seenAgain.delete(id);
+      else formats[id][0] = formats[id][0] === "Watched" ? "Unwatched" : "Watched";
       cardMenu().hidePopover();
       say(formats[id][0] === "Watched" ? "Marked as watched." : "Marked as unwatched.");
       pickTrigger?.focus();
