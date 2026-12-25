@@ -4967,7 +4967,9 @@ See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
   both sides set, not sized by max-width and max-height, which a grid or
   flex box can leave unresolved, cropping it. Without a picture, the
   channel's initials on a `tint` or profile tone, in the same box.
-  Grayscale at 60% when the channel is offline. Sizes, by the plate's
+  Grayscale at 60% when the channel is offline; where nothing else says
+  so (the player's guide band, Watched most, recording a program), the
+  channel's name is followed by "Offline" for a screen reader. Sizes, by the plate's
   width: 48px in lists, the player's guide band, Casting, Watched most
   and the phone guide; 56px in the player's top bar; 64px in the guide;
   80px on a TV; 112px as the channel card's stand-in picture and 176px in

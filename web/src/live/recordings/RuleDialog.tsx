@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import { api, call } from "../../api";
 import { asError } from "../../settings/common";
 import { librariesQuery } from "../../shell";
-import { BareButton, DiscardQuestion, Icon, Problem, showModal, Spinner, useBackOut, useModal } from "../../ui";
+import { BareButton, DiscardQuestion, Icon, Problem, showModal, Spinner, Unseen, useBackOut, useModal } from "../../ui";
 import { ChannelLogo } from "../logo";
 import { programLine } from "../player/data";
 import { channelLabel, type ChannelView, type ProgramView } from "../watch";
@@ -258,7 +258,7 @@ export function RuleDialog(props: {
             <Icon name="close" className="lv-icon" />
           </BareButton>
         </div>
-        <p className="lv-rule-what">
+        <p className="lv-rule-what relative">
           {isNew && (
             <ChannelLogo
               id={opening.channel.id}
@@ -271,7 +271,10 @@ export function RuleDialog(props: {
           )}
           <span>
             <strong>{title}</strong>
-            <small>{whatLine}</small>
+            <small>
+              {whatLine}
+              <Unseen>{isNew && opening.channel.offline && t("guide.offline")}</Unseen>
+            </small>
           </span>
         </p>
         {owner && (
