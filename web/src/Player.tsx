@@ -38,6 +38,7 @@ import { inIntro, SkipIntro, UpNext, useMarkers, useNextUp, useSkipAlone, useUpN
 import { QueuePanel } from "./player/QueuePanel";
 import { useMedia, type Handle } from "./player/media";
 import { useMediaSession, type SessionActions } from "./player/mediaSession";
+import { MiniBar } from "./player/MiniBar";
 import { useMoving } from "./player/moving";
 import { Playing, type StopNote } from "./player/Playing";
 import { useHiding } from "./player/hiding";
@@ -1633,37 +1634,15 @@ export function PlayerPage(props: {
         </>
       )}
       {mini && (
-        <div className="p-mini-bar">
-          <button type="button" className="p-mini-open" onClick={() => props.onExpand(title ?? undefined)}>
-            <span className="sr-only">{t("player:ui.openThe")} </span>
-            <strong>{title ?? t("player:ui.playing")}</strong>
-            {cast.line && <small className="p-mini-said">{worded(cast.line)}</small>}
-          </button>
-          <button type="button" className="p-button" aria-label={playLabel} onClick={toggle}>
-            <PIcon name={paused ? "play" : "pause"} />
-          </button>
-          <button
-            type="button"
-            className="p-button p-mini-expand"
-            aria-label={t("player:ui.open")}
-            title={t("player:ui.open")}
-            onClick={() => props.onExpand(title ?? undefined)}
-          >
-            <PIcon name="expand" />
-          </button>
-          <button
-            type="button"
-            className="p-button"
-            aria-label={t("player:ui.stopClose")}
-            title={t("player:ui.stopCloseShort")}
-            onClick={props.onClose}
-          >
-            <PIcon name="close" />
-          </button>
-          <span className="p-mini-progress" aria-hidden="true">
-            <span style={{ width: `${share}%` } as CSSProperties} />
-          </span>
-        </div>
+        <MiniBar
+          title={title}
+          line={cast.line}
+          paused={paused}
+          share={share}
+          onExpand={() => props.onExpand(title ?? undefined)}
+          onToggle={toggle}
+          onClose={props.onClose}
+        />
       )}
       <p className="sr-only" aria-live="polite">
         <span key={said.n}>{said.text}</span>
