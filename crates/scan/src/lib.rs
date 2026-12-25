@@ -1312,23 +1312,23 @@ fn report_scan(job: &JobCx, s: &Scanned) {
     job.done((s.added + s.changed + s.moved + s.returned) as u64);
     job.failed(newly as u64);
     job.skipped((s.settling + s.unreadable - newly) as u64);
-    let mut also = String::new();
-    if s.settling > 0 {
-        also.push_str(&format!("; {} still being written", s.settling));
+    let mut notes: Vec<_> = (!said.is_empty()).then(|| format!("Files: {}", said.join(", "))).into_iter().collect();
+    if let Some((first, more)) = s.newly_unreadable.split_first() {
+        // Said alone by a scan that found nothing else.
+        let cant = if notes.is_empty() { "Can't" } else { "can't" };
+        notes.push(match more.len() {
+            0 => format!("{cant} read {first}"),
+            1 => format!("{cant} read {first} and 1 other folder"),
+            n => format!("{cant} read {first} and {n} other folders"),
+        });
     }
-    if newly > 0 {
-        let first = &s.newly_unreadable[0];
-        if newly == 1 {
-            also.push_str(&format!("; can't read {first}"));
-        } else {
-            also.push_str(&format!("; can't read {first} and {} other folders", newly - 1));
-        }
+    if s.settling > 0 {
+        notes.push(format!("{} still being written", s.settling));
     }
     if s.unreadable > newly {
-        also.push_str(&format!("; {} folders still unreadable", s.unreadable - newly));
+        notes.push(format!("{} still unreadable", s.unreadable - newly));
     }
-    let files = if said.is_empty() { "nothing new".to_owned() } else { said.join(", ") };
-    job.summary(format!("Files: {files}{also}"));
+    job.summary(notes.join("; "));
 }
 
 impl Handler for Scanner {

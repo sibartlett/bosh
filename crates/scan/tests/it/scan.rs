@@ -1618,6 +1618,47 @@ async fn a_folder_that_cant_be_read_keeps_its_nfo() {
     assert!(sources.contains("\"summary\":\"local\""), "{sources}");
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_scans_line_says_only_which_folders_it_cant_read_when_it_found_nothing_else() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = setup().await;
+    let films = ["Alien (1979)", "Heat (1995)", "Ran (1985)"];
+    for film in films {
+        s.file(&format!("{film}/{film}.mkv"), 300_000);
+    }
+    s.scan().await;
+    let allow = |film: &str, mode| {
+        std::fs::set_permissions(s.media.path().join(film), std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let ran = async |mode, some: &[&str]| {
+        some.iter().for_each(|film| allow(film, mode));
+        s.scan_as_job(Vec::new()).await;
+        let (failed, line): (i64, String) =
+            sqlx::query_as("SELECT failed, summary FROM job_runs ORDER BY ended DESC, id DESC LIMIT 1")
+                .fetch_one(s.db.read())
+                .await
+                .unwrap();
+        // Whichever the walk met first is named.
+        (failed, films.iter().fold(line, |line, film| line.replace(film, "one")))
+    };
+    allow(films[0], 0o000);
+    if std::fs::read_dir(s.media.path().join(films[0])).is_ok() {
+        return; // Run as root: nothing is unreadable.
+    }
+    let one = ran(0o000, &films[..1]).await;
+    let two = ran(0o000, &films[1..]).await;
+    s.file("New (2000)/New (2000).mkv", 200_000);
+    films.iter().for_each(|film| allow(film, 0o755));
+    s.scan().await;
+    s.file("Newer (2001)/Newer (2001).mkv", 250_000);
+    let all = ran(0o000, &films).await;
+    films.iter().for_each(|film| allow(film, 0o755));
+    assert_eq!(one, (1, "Can't read one".to_owned()));
+    assert_eq!(two, (2, "Can't read one and 1 other folder; 1 still unreadable".to_owned()));
+    assert_eq!(all, (3, "Files: 1 added; can't read one and 2 other folders".to_owned()));
+}
+
 #[tokio::test]
 async fn movie_nfo_in_a_folder_of_several_movies_is_none_of_theirs() {
     let s = setup().await;
