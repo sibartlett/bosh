@@ -481,7 +481,7 @@ export function RestoreScreen(props: {
         const element = event.currentTarget;
         if (!element.open) showModal(element);
       }}
-      className="restore-screen fixed inset-0 m-0 grid h-dvh max-h-none w-screen max-w-none place-items-center overflow-auto border-0 bg-paper px-4 py-6 text-ink"
+      className="restore-screen fixed inset-0 m-0 grid h-full max-h-none w-full max-w-none place-items-center overflow-auto border-0 bg-paper px-4 py-6 text-ink"
     >
       <div className="grid w-[min(100%,30rem)] justify-items-start gap-3">
         <span

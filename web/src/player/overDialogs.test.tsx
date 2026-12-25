@@ -364,3 +364,105 @@ test("Play from another device over Live TV keeps the recording's options over t
   await waitFor(() => expect(document.activeElement?.classList.contains("p-play")).toBe(true));
   expect(at.current).toBe("/play/w1");
 });
+
+const newsRule = { ...rule, id: "r3", kind: "program", title: "News", channel: "ch101" };
+const newsRecording = {
+  id: "rec1",
+  profile: "p",
+  profile_name: "Sam",
+  library: "lib-tv",
+  channel: "ch101",
+  channel_name: "Seven",
+  program_start: news.start,
+  program_stop: news.stop,
+  start: news.start,
+  stop: news.stop,
+  title: "News",
+  state: "recording",
+  conflicts: [],
+  incomplete: false,
+  rule: "r3",
+};
+
+/** Live TV as it records News, asked whether to stop. What's on, and what records, are the test's to change. */
+async function stopOverLive(more: Record<string, Route> = {}) {
+  const server = { programs: [news], schedule: [newsRecording] };
+  const sent = signedIn({
+    "GET /api/v1/live/guide": () => ({
+      status: 200,
+      body: { rows: [{ channel, programs: server.programs }], total: 1, next: null },
+    }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: server.schedule } }),
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [newsRule] } }),
+    ...more,
+  });
+  const { client } = start("/live/watch/ch101");
+  const ask = async () => {
+    await userEvent.click(await screen.findByRole("button", { name: /^Recording/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    return screen.findByRole("dialog", { name: "Stop recording News?" });
+  };
+  return { server, sent, ask, again: () => act(() => client.invalidateQueries()) };
+}
+
+test("Stop recording? stays as the program ends with none after it, and stops the recording it asked about", async () => {
+  const { server, sent, ask, again } = await stopOverLive({
+    "DELETE /api/v1/live/rules/r3": () => ({ status: 204 }),
+    "DELETE /api/v1/live/recordings/rec1": () => {
+      server.schedule = [];
+      return { status: 204 };
+    },
+  });
+  const question = await ask();
+  server.programs = [];
+  await again();
+  await waitFor(() => expect(document.querySelector(".lv-recbtn")).toBeNull());
+  expect(question.isConnected).toBe(true);
+  await userEvent.click(within(question).getByRole("button", { name: "Stop recording" }));
+  await waitFor(() => expect(question.isConnected).toBe(false));
+  expect(sent.map((s) => s.route).filter((r) => r.startsWith("DELETE"))).toEqual([
+    "DELETE /api/v1/live/rules/r3",
+    "DELETE /api/v1/live/recordings/rec1",
+  ]);
+  await waitFor(() => expect(document.activeElement?.classList.contains("p-play")).toBe(true));
+});
+
+test("Stop recording? says so once the recording has ended, with only the way out", async () => {
+  const { server, ask, again } = await stopOverLive();
+  const question = await ask();
+  act(() => within(question).getByRole("button", { name: "Stop recording" }).focus());
+  server.schedule = [];
+  await again();
+  expect(await within(question).findByText(/^This recording has already ended/)).toBeTruthy();
+  expect(within(question).queryByRole("button", { name: "Stop recording" })).toBeNull();
+  const close = within(question).getByRole("button", { name: "Close" });
+  expect(document.activeElement).toBe(close);
+  await userEvent.click(close);
+  await waitFor(() => expect(question.isConnected).toBe(false));
+  await waitFor(() => expect(document.activeElement?.classList.contains("lv-recbtn")).toBe(true));
+});
+
+test("Stop recording? leaves alone a recording that ended without the page hearing of it", async () => {
+  const { server, sent, ask } = await stopOverLive();
+  const question = await ask();
+  // Asleep past its end, say: what's kept still has it recording.
+  server.schedule = [];
+  await userEvent.click(within(question).getByRole("button", { name: "Stop recording" }));
+  expect(await within(question).findByText(/^This recording has already ended/)).toBeTruthy();
+  expect(document.activeElement).toBe(within(question).getByRole("button", { name: "Close" }));
+  expect(sent.map((s) => s.route).filter((r) => r.startsWith("DELETE"))).toEqual([]);
+});
+
+test("Stop recording? stays over the film another device plays in Live TV's place", async () => {
+  const sockets = remoteSockets();
+  const { ask } = await stopOverLive();
+  const socket = await connected(sockets);
+  const question = await ask();
+  playHere(socket);
+  await vi.waitFor(() => expect(at.current).toBe("/play/w1"));
+  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  expect(question.isConnected).toBe(true);
+  await userEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(question.isConnected).toBe(false));
+  expect(at.current).toBe("/play/w1");
+});

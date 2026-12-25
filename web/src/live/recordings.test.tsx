@@ -765,6 +765,38 @@ test("stopping a one-off under way asks first, then drops its rule and stops the
   expect(deletes).toEqual(["DELETE /api/v1/live/rules/r1", "DELETE /api/v1/live/recordings/rec1"]);
 });
 
+test("a program's detail keeps Stop recording? as the program and its recording end, then has focus on its title", async () => {
+  const stream = events();
+  let items = [
+    recording({
+      state: "recording",
+      title: "News",
+      program_start: nowOn.start,
+      program_stop: nowOn.stop,
+      start: nowOn.start,
+      stop: nowOn.stop,
+    }),
+  ];
+  signedIn({ "GET /api/v1/live/schedule": () => ({ status: 200, body: { items } }) });
+  start("/live");
+  await userEvent.click(await screen.findByRole("gridcell", { name: /^News, / }));
+  const detail = await screen.findByRole("dialog", { name: "News" });
+  await userEvent.click(await within(detail).findByRole("button", { name: "Stop" }));
+  const ask = await screen.findByRole("dialog", { name: "Stop recording News?" });
+  await waitFor(() => expect(stream.opened.some((s) => s.readyState === 1)).toBe(true));
+  const real = Date.now;
+  const later = vi.spyOn(Date, "now").mockImplementation(() => real() + HOUR);
+  try {
+    items = [];
+    stream.send("recording_changed", { recording: "rec1", state: "recorded" });
+    expect(await within(ask).findByText(/^This recording has already ended/)).toBeTruthy();
+    await userEvent.click(within(ask).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(document.activeElement).toBe(within(detail).getByRole("heading", { name: "News" })));
+  } finally {
+    later.mockRestore();
+  }
+});
+
 test("Don't record on a one-off says so at the top of Coming up, and Undo makes its rule again", async () => {
   let gone = false;
   const sent = signedIn({

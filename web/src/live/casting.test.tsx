@@ -430,6 +430,61 @@ test("a recording's options over a cast's remote have the keys, with focus nowhe
   expect(editor.isConnected).toBe(true);
 });
 
+/** The remote of the Kitchen TV's channel, Record's panel open. What's on is the test's to change. */
+async function recordOnRemote() {
+  const sockets = remoteSockets();
+  const server = { on: true };
+  signedIn({
+    "GET /api/v1/live/guide": (_, url) => {
+      const body = rows(url);
+      return {
+        status: 200,
+        body: server.on ? body : { ...body, rows: body.rows.map((r) => ({ ...r, programs: [] })) },
+      };
+    },
+    "GET /api/v1/libraries": () => ({
+      status: 200,
+      body: { items: [{ id: "lib-tv", name: "TV Shows", kind: "shows", hidden: false }] },
+    }),
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/live/recordings": () => ({ status: 200, body: { items: [] } }),
+  });
+  const { client } = start("/live/watch/ch101?on=t-kitchen");
+  await connected(sockets, [playing(kitchen)]);
+  await userEvent.click(await screen.findByRole("button", { name: "Record" }));
+  const options = await screen.findByRole("button", { name: /^Options/ });
+  const turn = async (on: boolean) => {
+    server.on = on;
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(!!document.querySelector(".lv-recbtn")).toBe(on));
+  };
+  return { options, turn };
+}
+const onCastButton = () => waitFor(() => expect(document.activeElement?.classList.contains("lv-castbtn")).toBe(true));
+
+test("Record's panel on a cast's remote, gone between programs, doesn't come back by itself", async () => {
+  const { options, turn } = await recordOnRemote();
+  act(() => options.focus());
+  await turn(false);
+  await onCastButton();
+  await turn(true);
+  expect(document.querySelector(".lv-recpanel")).toBeNull();
+  expect(screen.getByRole("button", { name: "Record" }).getAttribute("aria-expanded")).toBe("false");
+  await onCastButton();
+});
+
+test("a recording's options over a cast's remote, closed between programs, leave focus on its cast button", async () => {
+  const { options, turn } = await recordOnRemote();
+  await userEvent.click(options);
+  const editor = await screen.findByRole("dialog", { name: "Record" });
+  await turn(false);
+  expect(editor.isConnected).toBe(true);
+  await userEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(editor.isConnected).toBe(false));
+  await onCastButton();
+});
+
 /** The guide, with every channel but 103 offline. */
 const offlineBut103 = (_: unknown, url: URL) => {
   const body = rows(url);

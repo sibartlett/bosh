@@ -125,7 +125,7 @@ html.tv .rail:focus-within .rail-name.rail-count {
   html.tv .rail {
     z-index: 35;
     width: var(--rail-width);
-    height: calc(100dvh / var(--tv-zoom, 1));
+    height: calc(100 * var(--dvh));
     padding-inline: 12px;
     scroll-padding-block: 12px;
     scrollbar-width: none;

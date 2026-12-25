@@ -2249,7 +2249,9 @@ that all 27 fit.
   editors: a `heading`, a line saying what will happen, the action named
   for what it does ("Remove the library"), and Cancel. A dialog that
   edits never saves on its own: nothing is written until its Save
-  ([Saving in a dialog](#saving-in-a-dialog)).
+  ([Saving in a dialog](#saving-in-a-dialog)). None is taller than the
+  screen: what's in it scrolls. A TV's zoom enlarges `vh` and `dvh`, so a
+  height set by the screen is said in `--dvh`, which leaves the zoom out.
 
 ### Form fields and errors
 
@@ -5177,7 +5179,8 @@ library", or New episodes only, "As the guide marks them") and
 **Channel** (any it airs on, or only this one) as radios; Start early and
 End late (selects); Keep (All, The latest *n*, Until watched); Priority
 (Low, Normal, High) for its owner and administrators; the library it goes
-to. The foot stays in view while the choices scroll: **Stop recording
+to. The foot stays in view while the choices scroll, and on a TV the
+head too: **Stop recording
 this series…** at the left (it asks in place: the button becomes "Yes,
 stop it: what it recorded stays"), Cancel and **Save** at the right; on
 phones the stop takes its own line under them. Opening, focus goes to the
@@ -5254,7 +5257,13 @@ Family".
   of its progress) and next, the channel playing marked **Watching**.
 - **Record** is the player's panel with three rows: This program (from
   now, since what aired is in the buffer only), The series, Options (the
-  rule dialog).
+  rule dialog). While it records, **Stop** asks first ("Stop recording
+  Silo?"). The question is about the recording, not the program on now, so
+  it stays until it's answered. If the recording ends meanwhile it says "This
+  recording has already ended, so there's nothing to stop.", with only
+  Close. A program's detail asks the same way, for as long as it's open.
+  Between programs Record and its panel go, and the panel stays closed when
+  the next one starts.
 - **Cards over the picture** (the `p-card`), each with the channel's
   logo and words for what happened:
   - **Switching to another feed…** with the spinner ("Northwind IPTV
@@ -6697,7 +6706,8 @@ What the mockup uses, and the rules for the client:
   remote's do (A opens its choices); a radio is chosen with A. In the player: A plays and pauses with nothing focused (or on the
   seek bar), LB and RB are −10 s and +10 s, LT and RT the previous and
   next item (in the live player, channel down and up), Y Skip intro
-  while one plays (as S), and Start shows the controls with focus on Play.
+  while one plays (as S), and Start shows the controls with focus on Play (on a
+  device's remote, which has none, on its cast button).
 - **The player's keys**, listed with `?`: space or K pause, J and L ±10 s,
   arrows seek 5 s and change volume 5 %, Page Up and Page Down seek a
   minute on the bar, F full screen, M mute, C subtitles, Q the queue, S
