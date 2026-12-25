@@ -156,6 +156,31 @@ const specials = {
 };
 
 /** A signed-in server with Slow Horses, as `who`, and `routes`. */
+/** What the profile may request: shows, for this library. */
+const requestOptions = (requests: boolean) => ({
+  may: true,
+  not_here: "on",
+  libraries: [{ library: tv.id, name: tv.name, kind: "shows" }],
+  requests,
+});
+
+/** The profile's request of the show, as the server lists it. */
+const showRequest = (asked: { episodes: string; seasons: number[] } & Record<string, unknown>) => ({
+  id: "r1",
+  work: "s1",
+  kind: "show",
+  title: "Slow Horses",
+  library: tv.id,
+  profile: me.profile.id,
+  by: [me.profile.id],
+  names: [me.profile.name],
+  made: Date.now() - 60_000,
+  state: "requested",
+  wanted: 3,
+  here: 0,
+  ...asked,
+});
+
 function signedIn(routes: Record<string, Route> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
@@ -1064,15 +1089,7 @@ test("two episodes in one file are marked with one mark, and both are asked for 
 
 test("a season whose box says what isn't here doesn't say it again in its line", async () => {
   signedIn({
-    "GET /api/v1/requests/options": () => ({
-      status: 200,
-      body: {
-        may: true,
-        not_here: "on",
-        libraries: [{ library: tv.id, name: tv.name, kind: "shows" }],
-        requests: false,
-      },
-    }),
+    "GET /api/v1/requests/options": () => ({ status: 200, body: requestOptions(false) }),
     "GET /api/v1/requests": () => ({ status: 200, body: { requests: [] } }),
   });
   start("/works/s1/season-1");
@@ -1082,35 +1099,13 @@ test("a season whose box says what isn't here doesn't say it again in its line",
 });
 
 test("specials are requested from their own tab, though the whole show is asked for", async () => {
-  const asked = {
-    id: "r1",
-    work: "s1",
-    kind: "show",
-    title: "Slow Horses",
-    library: tv.id,
-    by: ["p1"],
-    names: ["Sam"],
-    made: Date.now() - 60_000,
-    state: "requested",
-    wanted: 1,
-    here: 0,
-    episodes: "all",
-    seasons: [] as number[],
-  };
+  const asked = showRequest({ episodes: "all", seasons: [] });
   const sent = signedIn({
     "GET /api/v1/shows/s1": () => ({
       status: 200,
       body: { ...show, seasons: [season(0, { copied: 1, missing: 2 }), ...show.seasons.filter((s) => s.number > 0)] },
     }),
-    "GET /api/v1/requests/options": () => ({
-      status: 200,
-      body: {
-        may: true,
-        not_here: "on",
-        libraries: [{ library: tv.id, name: tv.name, kind: "shows" }],
-        requests: true,
-      },
-    }),
+    "GET /api/v1/requests/options": () => ({ status: 200, body: requestOptions(true) }),
     "GET /api/v1/requests": () => ({ status: 200, body: { requests: [asked] } }),
     "POST /api/v1/requests": () => {
       asked.seasons = [0];
@@ -1132,8 +1127,14 @@ test("specials are requested from their own tab, though the whole show is asked 
 });
 
 const whole = { episodes: "all", seasons: [0] };
-const someSeasons = { episodes: "seasons", seasons: [0, 1, 2], state: "downloading", progress: 0.4 };
-const alexs = { profile: "p9", by: ["p9"], names: ["Alex"] };
+const alexs = {
+  profile: "p9",
+  by: ["p9"],
+  names: ["Alex"],
+  episodes: "seasons",
+  seasons: [0, 1, 2],
+  state: "searching",
+};
 // The state and Remove request in a season's tab are the whole request's.
 test.each([
   [
@@ -1144,7 +1145,7 @@ test.each([
     "Waiting for a copy · Every season, with specials · Requested by you",
   ],
   ["a member's own", 1, whole, member, "Waiting for a copy · Every season, with specials · Requested by you"],
-  ["someone else's", 2, { ...someSeasons, ...alexs }, me, "Seasons 1 and 2, with specials · Requested by Alex"],
+  ["someone else's", 2, alexs, me, "Seasons 1 and 2, with specials · Requested by Alex"],
   // The tab names the season already.
   ["that season's alone", 2, { episodes: "seasons", seasons: [2] }, me, "Waiting for a copy · Requested by you"],
   ["the specials' alone", 0, { episodes: "seasons", seasons: [0] }, me, "Waiting for a copy · Requested by you"],
@@ -1155,37 +1156,8 @@ test.each([
         status: 200,
         body: { ...show, seasons: [1, 2, 0].map((n) => season(n, { missing: 1 })) },
       }),
-      "GET /api/v1/requests/options": () => ({
-        status: 200,
-        body: {
-          may: true,
-          not_here: "on",
-          libraries: [{ library: tv.id, name: tv.name, kind: "shows" }],
-          requests: true,
-        },
-      }),
-      "GET /api/v1/requests": () => ({
-        status: 200,
-        body: {
-          requests: [
-            {
-              id: "r1",
-              work: "s1",
-              kind: "show",
-              title: "Slow Horses",
-              library: tv.id,
-              profile: me.profile.id,
-              by: [me.profile.id],
-              names: [me.profile.name],
-              made: Date.now() - 60_000,
-              state: "requested",
-              wanted: 3,
-              here: 0,
-              ...asked,
-            },
-          ],
-        },
-      }),
+      "GET /api/v1/requests/options": () => ({ status: 200, body: requestOptions(true) }),
+      "GET /api/v1/requests": () => ({ status: 200, body: { requests: [showRequest(asked)] } }),
     },
     who,
   );

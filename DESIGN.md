@@ -2039,12 +2039,11 @@ request sees its Request.
     (primary: the box's one action), or the request's state as on a page
     (its words, its bar, then the sub-line, what was asked and who asked),
     **Request again** (primary) once it failed, and Remove request. The state
-    and Remove request are the whole request's, so what was asked is there
-    whenever it's more than that season ("Every season, with specials",
-    "Seasons 2 and 3"), and left out when it's that season alone, which the
-    tab already names. All this is said once there and not again on each
-    missing episode, nor in the season bar's line above it, which keeps "1
-    not in the library" only where there's no box. The hero adds a quiet Request whose popover lists
+    and Remove request are the whole request's, so what was asked is said when
+    it's more than that season ("Every season, with specials"). All this is
+    said once there and not again on each missing episode, nor in the season
+    bar's line above it, which keeps "1 not in the library" only where there's
+    no box. The hero adds a quiet Request whose popover lists
     the seasons with episodes missing, and "Everything that isn't here"
     when more than one is. Specials with episodes missing get the box too,
     with **Request specials**, even with the whole show asked for (which

@@ -158,8 +158,8 @@ export type SeasonBox = ReturnType<typeof useSeasonBox>;
 
 /**
  * The box after a season's bar: "2 episodes aren't here" with Request
- * season 2, or the request's state with what it covers beyond the season
- * and Remove request; said once there, not on each missing episode.
+ * season 2, or the request's state with Remove request; said once there,
+ * not on each missing episode.
  */
 export function SeasonRequest({ show, box }: { show: ShowDetail; box: SeasonBox }) {
   const me = useMe();
