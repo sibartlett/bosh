@@ -55,6 +55,7 @@ mod compress;
 mod connections;
 mod downloads;
 mod email;
+mod erased;
 mod error;
 pub mod events;
 mod follows;
@@ -137,8 +138,9 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 use utoipa::{OpenApi, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
+
+use crate::erased::routes;
 
 pub use auth::{SESSION_COOKIE, SessionAuth, UNCHECKED_AT_MOST};
 pub use error::{ApiError, ErrorCode};
