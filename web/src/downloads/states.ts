@@ -31,8 +31,8 @@ function bestOf(list: Download[], here: Here, key: (d: Download) => string): See
   const best = new Map<string, Seen>();
   for (const d of list) {
     const s = seen(d, here);
-    // Removed here, the server still to hear of it: there no more.
-    if (s.kept?.state === "removed") continue;
+    // Removed here, the server still to hear of it, or to be, with nothing kept: there no more.
+    if (s.kept?.state === "removed" || (s.mine && s.shown === "removing")) continue;
     const had = best.get(key(d));
     if (!had || rank(s) > rank(had)) best.set(key(d), s);
   }

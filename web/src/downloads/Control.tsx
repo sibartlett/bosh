@@ -45,6 +45,7 @@ import {
   type Download,
   type AccountDevice,
   cancelDownload,
+  endDownload,
   usualOfSeveralQuery,
   usualSubtitles,
   type Seen,
@@ -67,7 +68,7 @@ import {
   seasonWords,
   type SeasonShare,
 } from "./states";
-import { elsewhereWords, wordsOf, type Words } from "./words";
+import { clearedWords, elsewhereWords, wordsOf, type Words } from "./words";
 import "./downloads.css";
 
 /** The server's downloads and devices, and this device's own. */
@@ -1409,6 +1410,8 @@ export function EndButton(props: {
   label: string;
   title: string;
   busy?: boolean;
+  /** Pressed, till its row goes: it keeps focus. */
+  ending?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -1418,6 +1421,7 @@ export function EndButton(props: {
       aria-label={props.label}
       title={props.title}
       disabled={props.busy}
+      aria-disabled={props.ending}
       onClick={props.onClick}
     >
       <Icon name={props.icon} />
@@ -1542,7 +1546,7 @@ function Entry(props: {
         askable={props.askable}
         busy={busy}
         onAgain={() => void act(() => askAgain(d), t("said.again", { title }))}
-        onClear={() => void act(cancel, t("said.cleared", { title }))}
+        onClear={() => void act(cancel, clearedWords(title, [d], props.devices))}
       />,
     );
   // One to be removed has nothing more to be done with it.
@@ -1619,13 +1623,7 @@ function SeasonStatus(props: {
   );
 }
 
-/** Ends a download, one gone already (cleared or removed in another tab) as well. */
-const endDownload = (d: Download) =>
-  cancelDownload(d).catch((error: unknown) => {
-    if (!(error instanceof Failure && error.status === 404)) throw error;
-  });
-
-/** The profile's failed downloads, and those the browser cleared, that new ones were just asked for in place of: they go, as Try again's do. */
+/** The profile's failed downloads, and those the browser cleared, that new ones were just asked for in place of: they're cleared. */
 const clearReplaced = (failed: Download[]) => Promise.all(failed.map((d) => cancelDownload(d).catch(() => undefined)));
 
 /**
@@ -1765,7 +1763,9 @@ function SeasonEntry(props: {
               askable={props.askable}
               busy={busy}
               onAgain={() => void act(() => each.mutateAsync(askAgain), t("said.again", { title: subject.title }))}
-              onClear={() => void act(() => each.mutateAsync(endDownload), t("said.cleared", { title: subject.title }))}
+              onClear={() =>
+                void act(() => each.mutateAsync(endDownload), clearedWords(subject.title, failed, props.devices))
+              }
             />
           ) : (
             canRemove && (

@@ -4,7 +4,17 @@
 import { t } from "../i18n";
 import { aboutLeft, size } from "../format";
 import type { IconName } from "../ui";
-import { longName, plainName, sizeWords, whyFailed, type AccountDevice, type Download, type Seen } from "./data";
+import {
+  goesLater,
+  longName,
+  plainName,
+  shortName,
+  sizeWords,
+  whyFailed,
+  type AccountDevice,
+  type Download,
+  type Seen,
+} from "./data";
 import { keptBytes } from "./kept";
 
 export interface Words {
@@ -175,4 +185,15 @@ export function elsewhereWords(s: Seen): string {
     case "failed":
       return whyFailed(d);
   }
+}
+
+/**
+ * What's said once `failed`, all for one device, are cleared: that they are,
+ * or, with some that device is still to remove, when they go from it.
+ */
+export function clearedWords(title: string, failed: Download[], devices: AccountDevice[] | undefined): string {
+  const going = failed.find(goesLater);
+  return going
+    ? t("downloads:said.removedFrom", { title, device: shortName(going.device, devices) })
+    : t("downloads:said.cleared", { title });
 }

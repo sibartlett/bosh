@@ -2835,7 +2835,8 @@ Downloads**, its states by `?dl=…`).
     720p", "Downloaded · 720p · 3.1 GB"); a failed one's reason in
     `danger`, behind the alert icon. A thin bar under the row where it
     moves. One removed says "Removed · it goes when Bosh opens there" until
-    it does, with no actions (`?dl=removed`).
+    it does, with no actions (`?dl=removed`); so does a failed one cleared
+    before its device has removed what it has of it (`?dl=failed-there`).
   - **How long converting has left**, wherever its percentage has a line
     of its own (here, both Downloads tabs, Activity's queue): "about 12
     min", "under a minute" below one, "about 2 hr" from 90 minutes, and
@@ -2969,7 +2970,9 @@ Left from Mine returns to Downloads in the sidebar without changing the choice.
   anyone else, two ("Yours 3.4 GB · Other profiles 15 GB"), whose titles
   it never sees. Yours is `primary`; the others take the charts' steps
   (`chart-2`, then `chart-1`; Other profiles `chart-1`). The meter's
-  name says it all for screen readers. Where the browser didn't promise to keep
+  name says it all for screen readers. Opened offline, it's one
+  profile's: the amount is "3.4 GB used by your downloads", the meter
+  that against the free space, with no word of anyone else's. Where the browser didn't promise to keep
   the site's storage, one line under it: "This browser may remove
   downloads when the device is short of space." (`?dl=unkept`).
 - **On this device**, with its count (the profile's own, or in Everyone
@@ -3060,7 +3063,8 @@ Left from Mine returns to Downloads in the sidebar without changing the choice.
   in Everyone, where that's more than one profile's, the dialog says
   whose: "That frees 21 GB: 6 of yours, 2 of Alex’s and 1 of Robin’s."
   In Mine, on a device holding other profiles' downloads too, the foot
-  says **Remove all of yours from this device**.
+  says **Remove all of yours from this device** (not offline, when the
+  page is one profile's).
   One row's trash can on this page doesn't ask while Bosh is
   reachable; offline it does, since what's removed can't come back until
   then.
@@ -3146,8 +3150,9 @@ or iPad), so each device's line says so.
   whose where it's another profile's, in Everyone ("Remove Robin’s Shrek
   from iPad"). It doesn't ask, but the row stays until the page is left:
   its still gray, its title struck through, "Canceled" (or "Removed · it
-  goes when Bosh opens there" for one on its device, "Removed" for one
-  ended), and **Undo** (quiet, small) where the button was, named
+  goes when Bosh opens there" for one on its device, a failed one its
+  device is still to remove included, "Removed" for any other failed one),
+  and **Undo** (quiet, small) where the button was, named
   "Undo removing Heat" ("Undo canceling Heat" for one canceled),
   which takes focus. The heading's count leaves it out (and goes, at
   none). A TV's remote presses OK easily, and a download

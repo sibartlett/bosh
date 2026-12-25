@@ -11,7 +11,7 @@
 2008 crates/metadata/src/resize.rs
 4515 crates/moving-in/tests/it/plex.rs
 2456 crates/playback/src/decide.rs
-2520 crates/playback/src/downloads.rs
+2474 crates/playback/src/downloads.rs
 2543 crates/playback/src/queue.rs
 4810 crates/playback/src/sessions.rs
 3329 crates/playback/tests/it/play.rs
