@@ -5078,7 +5078,9 @@ and on a phone on its side four rows show (it was one).
     field stays open.
 - **The panel fills the window** down to the bottom bar, edge to edge, so
   the page itself doesn't scroll: the controls above stay put and the
-  guide scrolls both ways inside. The time row is 30px, a section's
+  guide scrolls both ways inside. In a very short window (a page zoomed
+  in, say) the panel stops at 200px and the page does scroll, until the
+  panel's foot is clear of the bottom bar. The time row is 30px, a section's
   heading 30px. The line on how many channels and how far the guide
   reaches moves inside, after the last row.
 - **A row** is 62px; the channel cell 88px, centered: the logo's plate
