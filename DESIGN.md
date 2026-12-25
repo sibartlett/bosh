@@ -1417,7 +1417,8 @@ but plainly a collection of films. Administrators also read what keeps it, under
   in `danger`, saying the films stay. Deleting asks first, naming the rows
   it leaves and then, as a line of its own, what uses it in a rule ("The
   rules of “Best” and someone else’s playlist use it, and may find other
-  titles, or none, once it’s gone."); a built-in one says New collection
+  titles, or none, once it’s gone."), three of them named at most and the
+  rest counted; a built-in one says New collection
   can make it again. Pinning or unpinning
   says so under the actions with Undo, and where to arrange the rows.
 - **Change the order** turns the grid into the ordered list ([Reordering a

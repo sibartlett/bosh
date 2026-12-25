@@ -1317,8 +1317,8 @@ none answers `404`, as a work it can't see does
   it has, or `on_home` or `on_library_home` when those rows are full), nothing. Making one with
   a place on full rows makes nothing either.
 - **What uses one**: `GET /collections/{id}/uses` (administrators) gives
-  the smart `collections` and the profile's own `playlists` whose rules
-  name it, by title, and how many `others` there are: other people's
+  the smart `collections` in libraries the profile sees and the profile's
+  own `playlists` whose rules name it, by title, and how many `others` there are: other people's
   playlists, which are private
   ([catalog.md](catalog.md#smart-rules)). The client asks before deleting
   one.

@@ -179,6 +179,9 @@ impl MovingIn {
             }
             return Ok(made);
         }
+        let items = plex_ok(server.playlist_items(theirs, &item.rating_key).await, false)?;
+        let unread = items.is_none();
+        // Looked for once Plex has answered, as one may be made meanwhile.
         let brought = self.inner.store.brought_thing(&run.server_id, "playlist", &key).await?;
         let mut earlier = None;
         if let Some(thing) = &brought
@@ -201,8 +204,6 @@ impl MovingIn {
         }
         // One here already gets each title once, so repeats on Plex count
         // once.
-        let items = plex_ok(server.playlist_items(theirs, &item.rating_key).await, false)?;
-        let unread = items.is_none();
         let (works, not_found) = self.works_of(found, &items.unwrap_or_default(), None, earlier.is_some()).await?;
         outcome.works = works.len() as u64;
         outcome.not_found = not_found;
@@ -319,6 +320,7 @@ impl MovingIn {
             return Ok(None);
         };
         (outcome.how, outcome.made_smart) = (BroughtAs::Smart, true);
+        outcome.works = outcome.works.min(catalog::ENTRIES_AT_MOST as u64);
         let made = async {
             let mut tx = self.inner.store.db().write().await?;
             let made = self

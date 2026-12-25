@@ -52,7 +52,7 @@ async fn repeats_count_once_in_a_playlist_here_already() {
 /// theirs stays the list it is, and gets the titles it lacks.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_smart_playlist_brought_as_a_list_is_made_smart_unless_changed_here() {
-    for changed in [None, Some("titles"), Some("name")] {
+    for changed in [None, Some("titles"), Some("name"), Some("titles, the clock set back")] {
         let fake = FakePlex::start().await;
         let (s, [up, arrival, alien, heat]) = four_films(&fake).await;
         fake.add_playlist(on_plex(Some(UNTRANSLATED), &["112", "101"]));
@@ -69,11 +69,14 @@ async fn a_smart_playlist_brought_as_a_list_is_made_smart_unless_changed_here() 
         let everything = Access::everything();
         s.clock.advance(Duration::from_secs(1));
         match changed {
-            Some("titles") => {
-                s.catalog.add_to_playlist(&everything, s.profile, id, &[alien], None).await.unwrap();
-            }
-            Some(_) => {
+            Some("name") => {
                 s.catalog.change_playlist(&everything, s.profile, id, Some("Ours"), None).await.unwrap();
+            }
+            Some(change) => {
+                s.catalog.add_to_playlist(&everything, s.profile, id, &[alien], None).await.unwrap();
+                if change != "titles" {
+                    s.execute("UPDATE playlists SET updated = updated - 3600000").await;
+                }
             }
             None => {}
         }
@@ -89,8 +92,7 @@ async fn a_smart_playlist_brought_as_a_list_is_made_smart_unless_changed_here() 
             Some(change) => {
                 assert_eq!((last.how, last.made_smart), (BroughtAs::FoundAgain, false), "{change}");
                 assert!(!here.smart(), "{change}");
-                let theirs: &[Uuid] =
-                    if change == "titles" { &[up, arrival, heat, alien] } else { &[up, arrival, heat] };
+                let theirs: &[Uuid] = if change == "name" { &[up, arrival, heat] } else { &[up, arrival, heat, alien] };
                 assert_eq!(works, theirs, "{change}");
             }
         }
@@ -145,4 +147,22 @@ async fn a_playlist_changed_as_plex_is_asked_stays_a_list() {
     assert_eq!((here.smart(), works), (false, vec![arrival, heat]));
     // Theirs now, so the next leaves it so too.
     assert!(!s.films_moved(&fake, true).await.made_smart);
+}
+
+/// One its person makes with the same name while Plex is asked for the
+/// titles is found, and gets them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_playlist_made_here_as_plex_is_asked_is_found() {
+    let fake = FakePlex::start().await;
+    let (s, [up, _, _, heat]) = four_films(&fake).await;
+    fake.add_playlist(on_plex(None, &["112"]));
+    fake.hold_path(Some("playlists/602/items"));
+    s.begin(&fake, without_sam()).await;
+    s.asked_held(&fake).await;
+    let theirs = s.catalog.add_playlist(&Access::everything(), s.profile, "Films", None, &[heat]).await.unwrap();
+    fake.hold_path(None);
+    let care = s.care().await;
+    let brought = care.playlists.iter().find(|p| p.plex_key == "602").unwrap();
+    assert_eq!((brought.how, brought.playlist), (BroughtAs::FoundAgain, Some(theirs.id)));
+    assert_eq!(s.playlist(s.profile, "Films").await.1, [heat, up]);
 }

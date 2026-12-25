@@ -350,6 +350,8 @@ test("the question before deleting a collection says what uses it, another perso
       { collections: ["A", "B", "C"], playlists: ["D"], others: 2 },
       "The rules of “A”, “B”, 2 more and 2 of other people’s playlists use it, and may find other titles, or none, once it’s gone.",
     ],
+    // Not the answer before.
+    [null, "Bosh couldn’t check whether a smart collection or playlist uses it."],
   ] as const) {
     uses = answer
       ? { status: 200, body: answer }

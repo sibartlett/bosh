@@ -810,11 +810,11 @@ pub(crate) async fn remove(
     }
 }
 
-/// What uses a collection in its rule: it finds nothing by one that's
-/// deleted.
+/// What uses a collection in its rule: once it's deleted, a condition that
+/// says it finds nothing, and one that says it isn't leaves nothing out.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct CollectionUses {
-    /// The smart collections, by title.
+    /// The smart collections in libraries the profile sees, by title.
     collections: Vec<String>,
     /// The profile's own smart playlists, by title.
     playlists: Vec<String>,

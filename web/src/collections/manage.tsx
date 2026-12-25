@@ -115,7 +115,9 @@ export function useCollectionManage(props: {
   // What its deletion takes from the rules that name it. Another person's
   // playlist is only counted: its name is theirs.
   const usedBy = (): string | null => {
-    if (!uses.data) return uses.isError ? t("delete.usesUnknown") : null;
+    // An earlier answer isn't enough: a list may have come to use it since.
+    if (uses.isError) return t("delete.usesUnknown");
+    if (!uses.data || uses.isFetching) return null;
     const { collections, playlists, others } = uses.data;
     const named = [
       ...collections.map((name) => t("delete.usesCollection", { name })),

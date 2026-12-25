@@ -1051,7 +1051,7 @@ impl MovingIn {
         // Kept since moves have said: when it last changed by a move, for
         // one still as Plex listed it.
         if let Some(unedited) = value.get("unedited") {
-            return Ok(unedited.as_i64().is_some_and(|at| updated <= at));
+            return Ok(unedited.as_i64() == Some(updated));
         }
         // Kept before: made as Plex listed it by that move, and changed
         // last as that move made it.
@@ -1060,9 +1060,8 @@ impl MovingIn {
         }
         let Some(made_by) = value["run"].as_str().and_then(|r| r.parse::<Uuid>().ok()) else { return Ok(false) };
         let Some(that) = self.inner.store.run(made_by).await? else { return Ok(false) };
-        Ok(that
-            .ended
-            .is_some_and(|ended| created >= that.started && updated <= ended && updated - created <= made_within))
+        let within = (0..=made_within).contains(&(updated - created));
+        Ok(within && that.ended.is_some_and(|ended| created >= that.started && updated <= ended))
     }
 
     /// The collections made from a library's, on the rows Plex promoted

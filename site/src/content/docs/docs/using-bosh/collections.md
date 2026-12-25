@@ -83,9 +83,9 @@ While a smart collection or playlist uses yours, you can’t switch it to
 **Whatever a rule finds**, as the other list would end up empty. Make a new
 smart collection instead.
 
-You can still delete yours. The question before deleting names the smart
-collections and your own smart playlists that use it, and says how many of
-other people’s do. Without it, those lists may find other titles or none. To
+You can still delete yours. The question before deleting names up to three of
+the smart collections and your own smart playlists that use it, and counts the
+rest. It also says how many of other people’s playlists do. Without it, those lists may find other titles or none. To
 fix one, open it, choose **More → Edit the rule** and change or remove the
 condition.
 
