@@ -1377,6 +1377,44 @@ async fn a_device_that_keeps_its_channel_as_it_refuses_another_plays_it_on() {
 }
 
 #[tokio::test]
+async fn a_channel_that_played_on_past_a_refusal_was_lost_when_it_later_stops() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 2).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, mut sent, say, knobs) = s.device_and_knobs().await;
+    let mut told = s.casting.channels_stopped();
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    knobs.refuse.store(1, Ordering::SeqCst);
+    assert!(s.casting.step_channel(sam(), &tv.key(), true, None, None).await.is_err());
+    left_open(&mut sent).await;
+    // Turned off, some seconds on.
+    say.send(status(&json!(0), "PLAYING", 0.0)).unwrap();
+    say.send(status(&json!(0), "IDLE", 0.0)).unwrap();
+    assert_eq!(stopped(&mut told).await.reason, StopReason::Lost);
+}
+
+#[tokio::test]
+async fn a_step_onto_a_channel_off_air_says_whether_the_devices_own_had_to_stop_for_it() {
+    for (connections, stops) in [(1, true), (2, false)] {
+        let s = setup().await;
+        s.provider("Antenna", &["Alpha", "Bravo"], connections).await;
+        s.feeds.failing.lock().unwrap().insert("Bravo".into(), true);
+        let alpha = s.channel("Alpha").await;
+        let (tv, _sent, _say) = s.device().await;
+        let mut told = s.casting.channels_stopped();
+        let first = s.cast(&sam(), &tv, alpha).await.unwrap();
+        let got = s.casting.step_channel(sam(), &tv.key(), true, None, None).await;
+        assert!(matches!(&got, Err(ChannelError::OffAir { stopped, .. }) if *stopped == stops), "{got:?}");
+        if stops {
+            assert_eq!(stopped(&mut told).await.session, first.session);
+        } else {
+            assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).map(|(on, _)| on), Some(first.session));
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_device_stuck_on_the_channel_it_dropped_another_for_is_closed() {
     let s = setup_within(Duration::from_secs(4)).await;
     s.provider("Antenna", &["Alpha", "Bravo"], 2).await;
@@ -1472,7 +1510,7 @@ async fn a_step_from_a_channel_off_air_goes_on_past_it_whatever_the_device_plays
     let (tv, _sent, _say) = s.device().await;
     s.cast(&sam(), &tv, alpha).await.unwrap();
     let off_air = |got: Result<crate::ChannelStarted, ChannelError>| match got {
-        Err(ChannelError::OffAir(channel)) => channel,
+        Err(ChannelError::OffAir { channel, stopped: false }) => channel,
         got => panic!("it's off air: {got:?}"),
     };
     let step = async |from| s.casting.step_channel(sam(), &tv.key(), true, from, None).await;

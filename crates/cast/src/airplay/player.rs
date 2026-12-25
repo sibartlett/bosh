@@ -369,15 +369,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         let item = uuid(&self.context);
         // A live stream starts at its live edge, which no place names.
         let insert = insert(&item, &media.url, (!media.live).then_some(media.start_ms));
-        let lost = |_| Failure::Lost;
-        self.command(insert).await.map_err(lost)?;
         let date_range = dict([
             ("type", "setProperty".into()),
             ("property", "isInterestedInDateRange".into()),
             ("value", true.into()),
             ("item", dict([("uuid", item.clone().into())])),
         ]);
-        self.command(date_range).await.map_err(lost)?;
         // Paused at its end, the stream stays the device's last item, and
         // its place says it played to the end.
         let at_end = dict([
@@ -385,14 +382,24 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
             ("property", "actionAtItemEnd".into()),
             ("value", Value::Integer(1.into())),
         ]);
-        self.command(at_end).await.map_err(lost)?;
-        self.command(rate(1.0)).await.map_err(lost)?;
 
         let (commands, received) = mpsc::channel(8);
         let (events, ours) = mpsc::channel(32);
         let (started, starting) = oneshot::channel();
         let playing = Playing { item, position_ms: media.start_ms, ..Playing::default() };
-        tokio::spawn(self.drive(playing, media.url.clone(), received, events, started));
+        let url = media.url.clone();
+        // Queued by the task that ends the session, so a cast given up or
+        // refused meanwhile leaves no player open.
+        tokio::spawn(async move {
+            for command in [insert, date_range, at_end, rate(1.0)] {
+                if self.command(command).await.is_err() {
+                    self.end().await;
+                    let _ = started.send(Err(Failure::Lost));
+                    return;
+                }
+            }
+            self.drive(playing, url, received, events, started).await;
+        });
         match tokio::time::timeout(LOAD_WITHIN, starting).await {
             Ok(Ok(Ok(()))) => Ok((Player { commands }, ours)),
             Ok(Ok(Err(failure))) => Err(failure),
@@ -531,10 +538,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                     Ended::Lost => Failure::Lost,
                     _ => Failure::NotStarted("the device stopped before it played".into()),
                 };
-                // Its player would stay open, empty.
-                if failure != Failure::Lost {
-                    self.end().await;
-                }
+                // Its player would stay open, empty: also where it only
+                // refused a command, and answers still.
+                self.end().await;
                 let _ = started.send(Err(failure));
             }
             // Told once there is room, unless the follower stops the cast
@@ -654,6 +660,8 @@ impl Player {
 
 #[cfg(test)]
 mod tests {
+    use tokio::sync::watch;
+
     use super::*;
 
     fn test_context() -> Context {
@@ -844,13 +852,23 @@ mod tests {
 
     #[tokio::test]
     async fn a_session_that_never_played_is_ended_on_the_device() {
-        // The device refuses the stream; and the cast is given up while it loads.
-        for refused in [true, false] {
+        // The device refuses the stream, or a command, or the cast is given
+        // up: as its first command is sent, or while it loads.
+        for (refused, queued) in [(true, true), (false, true), (true, false), (false, false)] {
             let (session, tell, mut device) = session();
             let (loading, loads) = oneshot::channel();
+            let (go_on, mut goes_on) = watch::channel(queued);
             let answering = tokio::spawn(async move {
                 let (mut seen, mut loading) = (Vec::new(), Some(loading));
                 while let Ok(request) = device.read().await {
+                    if !queued && let Some(loading) = loading.take() {
+                        let _ = loading.send(());
+                        goes_on.wait_for(|on| *on).await.unwrap();
+                        seen.push(request.first);
+                        let answer = if refused { "HTTP/1.1 500 Error" } else { "HTTP/1.1 200 OK" };
+                        device.reply(answer, &[], &[]).await.unwrap();
+                        continue;
+                    }
                     device.reply("HTTP/1.1 200 OK", &[], &[]).await.unwrap();
                     let kind = notice(&request.body).and_then(|n| n.get("type")?.as_string().map(str::to_owned));
                     // Asked where it is, it's loading.
@@ -874,15 +892,27 @@ mod tests {
             };
             let starting = tokio::spawn(async move { session.start(&media).await.map(|_| ()) });
             loads.await.unwrap();
-            if refused {
-                let failed = dict([("type", "playbackState".into()), ("name", "itemFailedToPlay".into())]);
-                tell.send(failed.into_dictionary()).await.unwrap();
-                assert!(matches!(starting.await.unwrap(), Err(Failure::Refused(_))));
-            } else {
-                starting.abort();
+            match (refused, queued) {
+                (true, true) => {
+                    let failed = dict([("type", "playbackState".into()), ("name", "itemFailedToPlay".into())]);
+                    tell.send(failed.into_dictionary()).await.unwrap();
+                    assert!(matches!(starting.await.unwrap(), Err(Failure::Refused(_))));
+                }
+                (true, false) => {
+                    go_on.send_replace(true);
+                    assert!(matches!(starting.await.unwrap(), Err(Failure::Lost)));
+                }
+                (false, _) => {
+                    starting.abort();
+                    assert!(starting.await.unwrap_err().is_cancelled());
+                    go_on.send_replace(true);
+                }
             }
             let seen = tokio::time::timeout(Duration::from_secs(10), answering).await.expect("it ends").unwrap();
-            assert!(seen.iter().any(|first| first.starts_with("TEARDOWN")), "refused: {refused}, {seen:?}");
+            assert!(
+                seen.iter().any(|first| first.starts_with("TEARDOWN")),
+                "refused: {refused}, queued: {queued}, {seen:?}"
+            );
         }
     }
 

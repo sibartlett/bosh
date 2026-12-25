@@ -503,17 +503,19 @@ async fn channel_error(state: &AppState, err: cast::ChannelError, viewer: &Viewe
                 }))
                 .into_response()
         }
-        cast::ChannelError::OffAir(channel) => off_air(channel),
+        cast::ChannelError::OffAir { channel, stopped } => off_air(channel, stopped),
         cast::ChannelError::Tune(err) => crate::live_watch::tune_error(state, err, viewer).await,
     }
 }
 
-/// The channel is off air: as watching it says, with the channel a step came to.
-pub fn off_air(channel: cast::OnChannel) -> Response {
+/// The channel is off air: as watching it says, with the channel a step came
+/// to, and whether the device's own stopped to make way for it.
+pub fn off_air(channel: cast::OnChannel, stopped: bool) -> Response {
     ApiError::new(ErrorCode::Unavailable, "liveTv.offline")
         .with_details(serde_json::json!({
             "reason": "offline",
             "channel": LiveChannelBrief::from(channel),
+            "stopped": stopped,
         }))
         .into_response()
 }
@@ -548,7 +550,7 @@ fn channel_started(started: cast::ChannelStarted) -> Response {
         (status = 409, description = "`no_connection_free`: `details.connections` says what holds each, and `details.channel` what was asked for; or `pairing_needed`: `details.device` names the device", body = ApiError),
         (status = 422, description = "There's no transcoder to send the channel", body = ApiError),
         (status = 429, description = "Too many casts to the device", body = ApiError),
-        (status = 503, description = "`cast_unreachable`, `cast_failed` (`details.reason`: `stopped`, when its caster stopped it), the channel is offline (`details.reason`: `offline`; `details.channel`, which), or the transcoder can't make its HLS", body = ApiError),
+        (status = 503, description = "`cast_unreachable`, `cast_failed` (`details.reason`: `stopped`, when its caster stopped it), the channel is offline (`details.reason`: `offline`; `details.channel`, which; `details.stopped`, whether what the device played ended for it), or the transcoder can't make its HLS", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -598,7 +600,7 @@ pub(crate) async fn cast_channel(
         (status = 403, description = "Not the household's account, or the profile doesn't watch Live TV", body = ApiError),
         (status = 404, description = "No such device, or no channel the profile cast plays there to count from", body = ApiError),
         (status = 409, description = "`no_connection_free`: the device stays on its channel; or `pairing_needed`: `details.device` names the device", body = ApiError),
-        (status = 503, description = "`cast_failed` (`details.reason`: `stopped`, when its caster stopped it), or the channel is offline (`details.reason`: `offline`; `details.channel`, which)", body = ApiError),
+        (status = 503, description = "`cast_failed` (`details.reason`: `stopped`, when its caster stopped it), or the channel is offline (`details.reason`: `offline`; `details.channel`, which; `details.stopped`, whether what the device played ended for it)", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]

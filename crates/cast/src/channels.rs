@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use crate::casts::{Control, Live, Noted, SETTLE_EVERY, Starting, moved_away};
 use crate::devices::{Found, Protocol};
-use crate::player::{Event, Failure, Launched, Media, Player, State as Playing};
+use crate::player::{Ended, Event, Failure, Launched, Media, Player, State as Playing};
 use crate::{CastError, Caster, Casting, State, menu};
 
 /// How often the device is asked where it is, and its viewer kept.
@@ -143,9 +143,10 @@ pub enum ChannelError {
     /// the device's "No connection free".
     #[error("no connection is free for {}", .channel.name)]
     NoConnectionFree { channel: OnChannel, busy: Vec<Busy> },
-    /// None of the channel's feeds plays.
-    #[error("{} is off air", .0.name)]
-    OffAir(OnChannel),
+    /// None of the channel's feeds plays. `stopped`: what the device played
+    /// had to let its connection go for it, and has ended.
+    #[error("{} is off air", .channel.name)]
+    OffAir { channel: OnChannel, stopped: bool },
     #[error(transparent)]
     Tune(TuneError),
 }
@@ -485,7 +486,10 @@ impl Casting {
         let watching = match tuning.watch(watch).await {
             Ok(watching) => watching,
             Err(TuneError::NoConnectionFree(busy)) => return Err(ChannelError::NoConnectionFree { channel, busy }),
-            Err(TuneError::Offline) => return Err(ChannelError::OffAir(channel)),
+            Err(TuneError::Offline) => {
+                let stopped = changing.marked.is_some_and(|(old, _)| !tuning.session_ids().contains(&old));
+                return Err(ChannelError::OffAir { channel, stopped });
+            }
             // Something else started since the count above.
             Err(TuneError::StreamsLimit(_)) => return Err(CastError::Failed("casting.failed.streamsInUse").into()),
             Err(err) => return Err(ChannelError::Tune(err)),
@@ -966,6 +970,9 @@ impl ChannelFollowing {
                             if let Some(live) = state.sessions.get_mut(&session) {
                                 live.state = playing;
                             }
+                            if playing == Playing::Playing {
+                                Casting::outlived(&mut state, &following.key, cast_id);
+                            }
                             menu::changed(&state, &device.key());
                         }
                         let as_played = match playing {
@@ -989,7 +996,7 @@ impl ChannelFollowing {
                     // app. A newer cast starting there ends this one's media
                     // as it loads: once it plays, it takes the device; should
                     // it not, this one was lost.
-                    Some(Event::Ended(_)) | None => {
+                    event @ (Some(Event::Ended(_)) | None) => {
                         let mut waiting = Waiting { endings: &mut endings, commands: &mut commands, commanded: &mut commanded };
                         break match settle(&casting, &tuning, &following, &superseded, &stop, &mut waiting, false).await {
                             Settled::Over(over) => over.media_ended(),
@@ -998,9 +1005,12 @@ impl ChannelFollowing {
                             // Its connection went to a change that didn't start.
                             Settled::Failed { to: Some(to), ended: true } => Over::Left(StopReason::ChangeFailed { to: Some(to) }, true),
                             // It kept its connection: the device dropped it,
-                            // for the cast that failed if one just did.
+                            // for the cast that failed if one just did, unless
+                            // the device itself went away.
                             Settled::Failed { ended, .. } => {
-                                let why = match casting.undone_since(&following.key, cast_id, caster.profile) {
+                                let dropped = !matches!(event, None | Some(Event::Ended(Ended::Lost)));
+                                let undone = casting.undone_since(&following.key, cast_id, caster.profile);
+                                let why = match undone.filter(|_| dropped) {
                                     Some(to) => StopReason::ChangeFailed { to },
                                     None => StopReason::Lost,
                                 };

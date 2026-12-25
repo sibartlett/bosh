@@ -310,7 +310,7 @@ impl Casting {
             Err(crate::ChannelError::NotAllowed) => {
                 Err(TargetError::Said(Refusal::NotAllowed, Text::new("casting.said.noLiveTv")))
             }
-            Err(crate::ChannelError::OffAir(_) | crate::ChannelError::Tune(_)) => {
+            Err(crate::ChannelError::OffAir { .. } | crate::ChannelError::Tune(_)) => {
                 Err(TargetError::Said(Refusal::Failed, said(&CastError::Failed("casting.failed.didntPlay"))))
             }
         }

@@ -448,6 +448,14 @@ impl Casting {
         Some(undone.shown_to.contains(&profile).then(|| undone.title.clone()))
     }
 
+    /// The device plays the cast `cast_id` on after a newer one failed there:
+    /// what ends it later isn't that one's doing.
+    pub(crate) fn outlived(state: &mut State, key: &str, cast_id: u64) {
+        if state.undone.get(key).is_some_and(|undone| undone.cast_id > cast_id) {
+            state.undone.remove(key);
+        }
+    }
+
     async fn cast_here(&self, caster: Caster, cast: Cast, asked: &Noted) -> Result<Started, CastError> {
         // Casting turned off from here on, even if on again, gives it up.
         let turned_off = self.state().turned_off;
