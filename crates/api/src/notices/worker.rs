@@ -237,7 +237,8 @@ impl Api {
         let folders = crate::server_numbers::folders(state, machine).await;
         let (disks, all) = state.disk_looks.disks(folders, now).await;
         // While none is but one can't be read yet, that one may be.
-        let low = disks.iter().any(|disk| playback::machine::low(disk.free, disk.total));
+        let set = state.playback.get().map(playback::Playback::settings).unwrap_or_default().low_disk();
+        let low = disks.iter().any(|disk| set.is(disk.free, disk.total));
         if low || all {
             alerts::watched(&state.db, now, "disk_low", Uuid::nil(), low.then_some(now)).await?;
         }

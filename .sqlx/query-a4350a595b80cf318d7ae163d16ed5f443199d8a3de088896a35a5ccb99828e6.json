@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT decodes FROM account_devices WHERE account_id = ?1 AND id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "decodes",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "decodes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "a4350a595b80cf318d7ae163d16ed5f443199d8a3de088896a35a5ccb99828e6"
+}

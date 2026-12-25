@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT video FROM download_files\n             WHERE copy_id = ?1 AND size = ?2 AND audio = ?3 AND burned = ?4 AND kept IS NULL AND state <> 'failed'",
+  "describe": {
+    "columns": [
+      {
+        "name": "video",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "video"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "aa608477f0217f022aa92fbaa6e7c3c925622390be323517f5847cb59fc29bd7"
+}

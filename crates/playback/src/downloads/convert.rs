@@ -154,7 +154,13 @@ impl Downloads {
         // collecting, else this waits. The file's size is
         // guessed from its bitrates, never more than the copy's own.
         let asked = row.size;
-        let (row, original) = as_made(row, &media, source_bytes);
+        let original = match row.size {
+            Size::Original if row.burned < 0 => {
+                self.original_for_all(file, &media, source_bytes).await.map_err(retry)?
+            }
+            _ => None,
+        };
+        let row = as_made(row, &media, original);
         if row.size != asked {
             // Recorded as what it's made at, so it's said so, and said once;
             // where that kind is made already, its downloads take that file.
@@ -906,22 +912,16 @@ fn retry(err: impl std::fmt::Display) -> JobError {
     JobError::retry(err.to_string())
 }
 
-/// What a file is made as, now its copy is read again, and the original's
-/// video bitrate: the copy's file may have changed since it was asked for
-/// (replaced by an HEVC or HDR one, say), and an original whose video can
-/// no longer be copied is made at the ladder's largest within it instead.
-fn as_made(row: FileRow, media: &MediaInfo, bytes: u64) -> (FileRow, Option<u32>) {
-    if row.size != Size::Original {
-        return (row, None);
+/// What a file is made as, now its copy is read again, `original` its
+/// video's bitrate where it can be copied: the copy's file may have changed
+/// since it was asked for (replaced by an HDR one, say), or a device
+/// stopped saying it plays its video, and an original whose video can no
+/// longer be copied is made at the ladder's largest within it instead.
+fn as_made(row: FileRow, media: &MediaInfo, original: Option<u32>) -> FileRow {
+    if row.size != Size::Original || original.is_some() {
+        return row;
     }
-    match super::original_kbps(media, bytes).filter(|_| row.burned < 0) {
-        Some(kbps) => (row, Some(kbps)),
-        None => {
-            let video = media.video();
-            let size = Size::P1080.within(video.and_then(|v| v.width), video.and_then(|v| v.height));
-            (FileRow { size, ..row }, None)
-        }
-    }
+    FileRow { size: super::original::instead(media), ..row }
 }
 
 /// The transcoder's request for a file: H.264 at its size and the ladder's
@@ -1073,10 +1073,9 @@ mod tests {
             }],
             ..MediaInfo::default()
         };
-        let (kept, kbps) = as_made(row(), &film("h264"), 0);
-        assert_eq!((kept.size, kbps), (Size::Original, Some(5_000)));
-        let (made, kbps) = as_made(row(), &film("hevc"), 0);
-        assert_eq!((made.size, kbps), (Size::P720, None));
+        assert_eq!(as_made(row(), &film("h264"), Some(5_000)).size, Size::Original);
+        let made = as_made(row(), &film("hevc"), None);
+        assert_eq!(made.size, Size::P720);
         assert_eq!(request(&made, "/m/a.mkv", &film("hevc")).video.unwrap().mode, VideoMode::Transcode);
     }
 

@@ -425,6 +425,8 @@
     "videoConversions": "Video conversions at once are 1 to {{most}}.",
     "streams": "Streams at once are 1 to {{most}}.",
     "conversionsBudget": "Space for downloads is 1 to {{most}} GB.",
+    "lowDiskSpace": "The free space to warn at is 1 to {{most}} GB.",
+    "lowDiskShare": "The share of a disk to warn at is 1 to {{most}}%.",
     "notSettings": "The body isn't the server's settings.",
     "noPlayback": "This server doesn't play anything yet.",
     "notPlaybackSettings": "The body isn't playback settings.",

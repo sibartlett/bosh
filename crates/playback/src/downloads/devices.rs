@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use db::DbError;
 use uuid::Uuid;
 
-use super::{DAY_MS, DownloadError, Downloads, forget_keys};
+use super::{DAY_MS, Decodes, DownloadError, Downloads, forget_keys};
 
 /// How long a device unseen, with nothing waiting for it on the server, is
 /// kept: then it's forgotten, with what it held.
@@ -156,10 +156,17 @@ pub struct DeviceRemoved {
 }
 
 impl Downloads {
-    /// Says what a device of `account` is called, and whether it keeps
-    /// downloads (playback.md#converted-downloads): a target only while it
-    /// does.
-    pub async fn set_device(&self, account: Uuid, device: Uuid, name: &str, keeps: bool) -> Result<(), DownloadError> {
+    /// Says what a device of `account` is called, whether it keeps
+    /// downloads (playback.md#converted-downloads), a target only while it
+    /// does, and the video it plays from them.
+    pub async fn set_device(
+        &self,
+        account: Uuid,
+        device: Uuid,
+        name: &str,
+        keeps: bool,
+        decodes: Decodes,
+    ) -> Result<(), DownloadError> {
         let name = own_name(name);
         if name.is_empty() {
             return Err(DownloadError::DeviceName);
@@ -173,18 +180,20 @@ impl Downloads {
         if !room_for_browser(&mut tx, account, device, &forgetting).await? {
             return Err(DownloadError::TooManyDevices);
         }
+        let decodes = decodes.to_keep();
         // An app's device is the app's to say: a browser never takes it.
         let set = sqlx::query!(
-            "INSERT INTO account_devices (account_id, id, name, keeps, seen, version)
-             VALUES (?1, ?2, ?3, ?4, ?5, (SELECT version FROM account_device_names))
+            "INSERT INTO account_devices (account_id, id, name, keeps, seen, version, decodes)
+             VALUES (?1, ?2, ?3, ?4, ?5, (SELECT version FROM account_device_names), ?6)
              ON CONFLICT (account_id, id) DO UPDATE SET name = excluded.name, keeps = excluded.keeps,
-                 seen = excluded.seen
+                 seen = excluded.seen, decodes = excluded.decodes
              WHERE account_devices.app IS NULL",
             account,
             device,
             name,
             keeps,
-            now
+            now,
+            decodes
         )
         .execute(&mut *tx)
         .await?;
