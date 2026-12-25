@@ -1788,22 +1788,11 @@ async fn serve_subtitles(state: &AppState, method: &Method, key: &str, track: i6
 }
 
 /// A file's name, percent-encoded for `filename*` (RFC 8187).
-fn percent(name: &str) -> String {
+pub fn percent(name: &str) -> String {
     name.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
             _ => format!("%{b:02X}"),
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_files_name_is_percent_encoded() {
-        assert_eq!(percent("Heat (1995) - 720p.mp4"), "Heat%20%281995%29%20-%20720p.mp4");
-        assert_eq!(percent("Amélie"), "Am%C3%A9lie");
-    }
 }

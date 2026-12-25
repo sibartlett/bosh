@@ -65,7 +65,14 @@ utoipa-axum.workspace = true
 uuid = { workspace = true, features = ["serde"] }
 zeroize.workspace = true
 
+[lib]
+# Every test is in tests/it: tests in the library would compile all of it a
+# second time (specs/practices.md#testing).
+test = false
+
 [dev-dependencies]
+# Itself, with the tests' way in to what it keeps private (src/testing.rs).
+api = { path = ".", features = ["test-util"] }
 # A browser's side of web push, for the fake push service: its keys, and
 # reading what was sent to it.
 base64 = "0.22.1"
@@ -104,3 +111,5 @@ workspace = true
 default = ["schedulesdirect"]
 # Schedules Direct's own screens (its lineups and stations).
 schedulesdirect = ["dep:schedulesdirect"]
+# The crate's own tests' way in to what it keeps private (src/testing.rs).
+test-util = []

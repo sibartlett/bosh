@@ -671,7 +671,7 @@ pub(crate) async fn stream(
 
 /// A name the transcoder's live channel gives its files: letters, digits,
 /// `-`, `_` and one `.`, never a path.
-fn is_file_name(file: &str) -> bool {
+pub fn is_file_name(file: &str) -> bool {
     !file.is_empty()
         && file.len() <= 64
         && file.matches('.').count() == 1
@@ -748,19 +748,5 @@ pub(crate) async fn send_endings(mut endings: tokio::sync::broadcast::Receiver<E
             data.extend(details);
         }
         hub.publish(Event::new(EventType::LiveSessionEnded, Audience::Profile(ending.profile), data));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_transcoders_own_names_are_files() {
-        assert!(is_file_name("index.m3u8"));
-        assert!(is_file_name("s000123.ts"));
-        for bad in ["", "..", "../index.m3u8", "a/b.ts", "index", ".hidden", "a.b.ts", "a%2fb.ts"] {
-            assert!(!is_file_name(bad), "{bad}");
-        }
     }
 }

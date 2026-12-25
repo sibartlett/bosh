@@ -696,7 +696,7 @@ fn requester(ip: IpAddr, headers: &HeaderMap) -> u64 {
 
 /// The device a Jellyfin app names in its authorization header
 /// (`MediaBrowser Client="…", Device="Living room TV", …`).
-fn jellyfin_device(headers: &HeaderMap) -> Option<String> {
+pub fn jellyfin_device(headers: &HeaderMap) -> Option<String> {
     [header::AUTHORIZATION.as_str(), "x-emby-authorization"].into_iter().find_map(|name| {
         let value = headers.get(name)?.to_str().ok()?;
         let (_, rest) = value.split_once("Device=\"")?;
@@ -721,20 +721,4 @@ pub(crate) fn on_lan(state: &AppState, ip: IpAddr) -> bool {
         && !home.bridges.iter().any(|b| b.contains(ip))
         && !ip.is_loopback()
         && !home.is_own(ip)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_jellyfin_apps_device_is_read_from_its_header() {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            "x-emby-authorization",
-            r#"MediaBrowser Client="Infuse", Device="Living%20room%20TV", DeviceId="x", Version="8""#.parse().unwrap(),
-        );
-        assert_eq!(jellyfin_device(&headers).as_deref(), Some("Living room TV"));
-        assert_eq!(jellyfin_device(&HeaderMap::new()), None);
-    }
 }

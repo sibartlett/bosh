@@ -181,10 +181,10 @@ pub(crate) fn from_this_site(request: &Request) -> bool {
 /// the web client's headers. Read from the routes' own document as the
 /// router is built.
 #[derive(Debug, PartialEq, Eq)]
-struct KeyedRoutes(HashSet<(Method, String)>);
+pub struct KeyedRoutes(pub HashSet<(Method, String)>);
 
 impl KeyedRoutes {
-    fn of(document: &OpenApi) -> Self {
+    pub fn of(document: &OpenApi) -> Self {
         let mut keyed = HashSet::new();
         for (path, item) in &document.paths.paths {
             for (method, operation) in [
@@ -205,7 +205,7 @@ impl KeyedRoutes {
         Self(keyed)
     }
 
-    fn has(&self, method: &Method, route: &str) -> bool {
+    pub fn has(&self, method: &Method, route: &str) -> bool {
         self.0.contains(&(method.clone(), route.to_owned()))
     }
 }
@@ -377,7 +377,7 @@ async fn method_not_allowed(uri: Uri) -> Response {
 /// An API answer that isn't a success and isn't JSON came from axum itself
 /// (a body over the limit, a query or body it couldn't read): it's given
 /// the API's one shape, so clients can always decide by `code`.
-pub(crate) fn in_the_error_shape(response: Response) -> Response {
+pub fn in_the_error_shape(response: Response) -> Response {
     let status = response.status();
     let json =
         response.headers().get(header::CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
@@ -423,49 +423,5 @@ async fn limited(limit: std::time::Duration, request: Request, next: Next) -> Re
     match tokio::time::timeout(limit, next.run(request)).await {
         Ok(response) => response,
         Err(_) => ApiError::new(ErrorCode::Unavailable, "errors.tookTooLong").into_response(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use axum::body::Body;
-    use http_body_util::BodyExt;
-
-    use super::*;
-
-    #[tokio::test]
-    async fn axums_own_errors_take_the_apis_shape() {
-        let plain = Response::builder()
-            .status(StatusCode::PAYLOAD_TOO_LARGE)
-            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-            .header(header::RETRY_AFTER, "5")
-            .body(Body::from("length limit exceeded"))
-            .unwrap();
-        let shaped = in_the_error_shape(plain);
-        assert_eq!(shaped.status(), StatusCode::PAYLOAD_TOO_LARGE);
-        assert_eq!(shaped.headers()[header::CONTENT_TYPE], "application/json");
-        assert_eq!(shaped.headers()[header::RETRY_AFTER], "5", "other headers stay");
-        let body = shaped.into_body().collect().await.unwrap().to_bytes();
-        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["code"], "too_large");
-
-        let ok = in_the_error_shape(StatusCode::NO_CONTENT.into_response());
-        assert_eq!(ok.status(), StatusCode::NO_CONTENT, "successes are left alone");
-    }
-
-    #[test]
-    fn the_operations_opened_by_a_key_are_those_the_document_says() {
-        let document: serde_json::Value = serde_json::from_str(&crate::openapi_json()).unwrap();
-        let mut said = HashSet::new();
-        for (path, operations) in document["paths"].as_object().unwrap() {
-            for (method, operation) in operations.as_object().unwrap() {
-                if operation["x-access"] == "key" {
-                    said.insert((method.to_ascii_uppercase().parse().unwrap(), path.clone()));
-                }
-            }
-        }
-        let keyed = KeyedRoutes::of(&crate::routes().split_for_parts().1);
-        assert!(keyed.has(&Method::POST, "/api/v1/automation/hooks/{connection}/{key}"), "{keyed:?}");
-        assert_eq!(keyed, KeyedRoutes(said));
     }
 }

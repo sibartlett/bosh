@@ -151,7 +151,7 @@ pub(crate) fn unavailable() -> Response {
     ApiError::new(ErrorCode::Unavailable, "casting.unavailable").into_response()
 }
 
-pub(crate) fn cast_error(err: CastError) -> Response {
+pub fn cast_error(err: CastError) -> Response {
     match err {
         CastError::NotFound => ApiError::new(ErrorCode::NotFound, "casting.notHere").into_response(),
         CastError::NotCastable => ApiError::new(ErrorCode::NotCastable, "casting.notCastable").into_response(),
@@ -653,32 +653,5 @@ pub(crate) async fn send_stops(
             _ => {}
         }
         hub.publish(Event::new(EventType::CastStopped, Audience::Profile(stop.profile), data));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-    use http_body_util::BodyExt;
-
-    use super::*;
-
-    #[tokio::test]
-    async fn a_device_that_wants_a_pin_is_named() {
-        let response = cast_error(CastError::PairingNeeded { device: "Den".into() });
-        assert_eq!(response.status(), StatusCode::CONFLICT);
-        let body = response.into_body().collect().await.unwrap().to_bytes();
-        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!((&body["code"], &body["details"]["device"]["name"]), (&"pairing_needed".into(), &"Den".into()));
-    }
-
-    #[tokio::test]
-    async fn a_cast_its_caster_stopped_says_so() {
-        let response = cast_error(CastError::Stopped);
-        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let body = response.into_body().collect().await.unwrap().to_bytes();
-        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!((&body["code"], &body["details"]["reason"]), (&"cast_failed".into(), &"stopped".into()));
     }
 }

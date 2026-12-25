@@ -222,10 +222,9 @@ jobs:
         with:
           tool: cargo-nextest@0.9.152
           fallback: none
-      # The API crate and its own tests are the two largest compiles. Side by
-      # side they outgrow the memory of macOS's runner (7 GB), which slows
-      # both. The integration tests need only the first, so the second waits
-      # for the next step.
+      # The largest compiles side by side outgrow the memory of macOS's runner
+      # (7 GB), which slows them all. The crates' own unit tests, which compile
+      # each crate again, wait for the next step.
       - name: Build integration tests
         if: runner.os == 'macOS'
         run: ${{ env.BOSH_CARGO }} nextest list --profile ci --locked --test '*' --list-type binaries-only

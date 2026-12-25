@@ -230,7 +230,17 @@ mirrors Pley's layout, and the mockups are exempt.
   they share are a module of it too (`tests/it/common/`). A program
   links against the whole server, so one a crate keeps CI's builds
   short; nextest still runs each test in a process of its own, and names
-  it by the program and module (`jobs::it queue::…`). Unit tests stay beside the code they test.
+  it by the program and module (`jobs::it queue::…`). Unit tests stay
+  beside the code they test, except in the `api` crate.
+- The `api` crate has no unit tests: with even one, Cargo compiles the
+  whole crate a second time. Cargo wouldn't build a
+  test in its library (`test = false`), so `scripts/check-rules.mjs`
+  refuses one. What would be unit tests are in
+  `crates/api/tests/it/parts/`, named for the file they test. Test through
+  the API where you can. To test something the crate keeps to itself, make
+  it `pub` in its private module and name it in
+  [`testing.rs`](../crates/api/src/testing.rs), which only the crate's
+  `test-util` feature compiles.
 - Outside services are never called in CI: TMDB, providers and IPTV are
   fakes or recorded answers.
 - A test that fails is fixed, never weakened or skipped to pass; a test
@@ -325,11 +335,11 @@ Checked by hand, in two tiers:
   caches. Pull requests and manual runs can restore them.
   `rust-cache`'s keys include a hash of the root `Cargo.toml`'s dev and test profiles.
 - The macOS tests take the longest to build, mostly the API crate, which
-  nearly any change compiles twice: as a library and for its own tests.
-  Its handlers are [registered erased](#rust) to shorten that. On macOS the
-  integration tests are built first, so the two compiles don't run side by
-  side in the runner's 7 GB of memory. In December 2026 this took a build
-  after a wide change from about 17 minutes to 12 on the same runner.
+  nearly any change compiles again. To shorten that it has
+  [no unit tests](#testing), which would compile it twice, and its handlers
+  are [registered erased](#rust). On macOS the integration tests are built
+  first, so fewer of the largest compiles run side by side in the runner's
+  7 GB of memory.
 - SQLx checks the saved queries in parallel with Clippy. Its own
   `rust-cache` keeps the SQLx CLI with SQLite support and compiled
   dependencies. The job always migrates a new database and checks the

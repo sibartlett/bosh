@@ -224,7 +224,7 @@ pub(crate) fn to_token(marked: &[(Uuid, Marked)], always: &[Uuid]) -> String {
 
 /// An Undo's works and the marks to put back: `None` when it can't be
 /// read. Each is `<work>:<a work's undo>`, joined by commas.
-pub(crate) fn from_token(token: &str) -> Option<Vec<(Uuid, Mark)>> {
+pub fn from_token(token: &str) -> Option<Vec<(Uuid, Mark)>> {
     if token.is_empty() {
         return Some(Vec::new());
     }
@@ -239,24 +239,4 @@ pub(crate) fn from_token(token: &str) -> Option<Vec<(Uuid, Mark)>> {
         marks.push((episode, Mark::Restore { mark, after, changes }));
     }
     Some(marks)
-}
-
-#[cfg(test)]
-mod tests {
-    use catalog::WatchedMark;
-
-    use super::*;
-
-    #[test]
-    fn an_undo_reads_back_its_episodes() {
-        let one = Uuid::from_u128(7);
-        let watched = WatchedMark { watched: true, times_watched: 1, last_watched: Some(5) };
-        let token = format!("{}:{}", one.simple(), undo(WatchedMark::default(), watched, 1));
-        let read = from_token(&token).unwrap();
-        assert_eq!(read, vec![(one, Mark::Restore { mark: WatchedMark::default(), after: watched, changes: 1 })]);
-        assert_eq!(from_token(""), Some(Vec::new()));
-        for bad in ["x", "nope:w0.0.-.w0.0.-.0", &format!("{}:w9", one.simple()), &format!("{}", one.simple())] {
-            assert_eq!(from_token(bad), None, "{bad}");
-        }
-    }
 }
