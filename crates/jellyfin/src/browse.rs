@@ -544,15 +544,18 @@ pub(crate) async fn named_kept(jellyfin: &Jellyfin, caller: &Caller, q: &Q, ids:
 
 /// Keeps those of `works` a search for `term` finds, each with how near it
 /// is: by any of its names the catalog has, else by its titles, as it has
-/// no names of a season, nor of an episode with no copy.
+/// no names of a season, nor of an episode with no copy. `within` is the
+/// library they were gathered from, if it was one.
 pub(crate) async fn keep_found(
     jellyfin: &Jellyfin,
     caller: &Caller,
     term: &str,
+    within: Option<Uuid>,
     works: &mut Vec<Listed>,
 ) -> JfResult<HashMap<Uuid, SortKey>> {
     let query = WorksQuery {
         kinds: ["movie", "show", "episode"].map(str::to_owned).to_vec(),
+        libraries: within.map(|library| vec![library]),
         only: Some(works.iter().map(|w| w.id).collect()),
         without_copies: true,
         profile: Some(caller.token.profile),
@@ -850,7 +853,7 @@ pub(crate) async fn held(
         let (read, mut works): (HashMap<_, _>, Vec<_>) =
             page.items.into_iter().map(|w| ((w.id, w.key.clone()), listed(w))).unzip();
         let first = match term {
-            Some(term) => keep_found(jellyfin, caller, &term, &mut works).await?,
+            Some(term) => keep_found(jellyfin, caller, &term, None, &mut works).await?,
             None => read,
         };
         keep_having(jellyfin, caller, &having, &mut works).await?;

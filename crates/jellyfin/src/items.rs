@@ -1191,6 +1191,7 @@ pub(crate) async fn found(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
     let mut works: Vec<Listed> = Vec::new();
     let mut ids: Vec<Uuid> = Vec::new();
     let mut live = HashMap::new();
+    let mut within = None;
     if !q.list("Ids").is_empty() {
         let asked = q.list("Ids").into_iter().filter_map(|id| jellyfin.item_named(caller.token.id, &id));
         let asked: Vec<Named> = asked.take(LIMIT_AT_MOST).collect();
@@ -1234,6 +1235,7 @@ pub(crate) async fn found(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
                 return browse::query(jellyfin, caller, q, asked, Some(vec![library.id]), None).await;
             }
             library_works(jellyfin, caller, library, gathered_kinds(q, &asked), recursive, &mut works).await?;
+            within = Some(library.id);
         } else if let Some(parent) = named(jellyfin, caller, &[parent]).await?.pop() {
             children(jellyfin, caller, &parent, kinds, recursive, &mut works).await?;
         } else if let Some(found) = browse::parent_of(jellyfin, caller, parent).await? {
@@ -1261,7 +1263,7 @@ pub(crate) async fn found(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
         let total = items.len();
         return Ok(QueryResult::new(items, total, start_index(q)));
     }
-    gathered(jellyfin, caller, q, works, &ids, live).await
+    gathered(jellyfin, caller, q, works, &ids, within, live).await
 }
 
 /// Whether `q` asks for what only works have, which no channel or program
@@ -1324,14 +1326,15 @@ pub(crate) fn subtitle_languages(q: &Q) -> Vec<String> {
     if q.flag("HasSubtitles") == Some(false) { Vec::new() } else { q.list("SubtitleLanguages") }
 }
 
-/// Works gathered from their shows or named by `Ids`, filtered, sorted and
-/// paged here, as [`items`] says.
+/// Works gathered from their shows (of the library `within`, else of any)
+/// or named by `Ids`, filtered, sorted and paged here, as [`items`] says.
 async fn gathered(
     jellyfin: &Jellyfin,
     caller: &Caller,
     q: &Q,
     mut works: Vec<Listed>,
     ids: &[Uuid],
+    within: Option<Uuid>,
     live: HashMap<Uuid, crate::live_tv::LiveItem>,
 ) -> JfResult<QueryResult<Listing>> {
     let kinds = kinds_of_media(q);
@@ -1381,7 +1384,7 @@ async fn gathered(
     }
     let mut near = HashMap::new();
     if let Some(term) = search_term(q) {
-        near = browse::keep_found(jellyfin, caller, &term, &mut works).await?;
+        near = browse::keep_found(jellyfin, caller, &term, within, &mut works).await?;
     }
     // By the sort name, as Jellyfin does.
     let bounds = name_bounds(q);

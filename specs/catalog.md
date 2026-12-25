@@ -372,7 +372,8 @@ sees, those aired with no copy there (missing), those that play now
 and those it has watched; a season's episodes are each here (a copy in
 a library the profile sees), missing (aired, or without a date, with
 none) or to air (after today), and a double episode's second is listed
-in its first's row when its only copies are that file's. A season or
+in its first's row when its only copies are that file's, in a library the
+profile sees. A season or
 an episode the profile may not see (a label on it, its season or its
 show) is left out of all of it: the show's seasons and their counts,
 its episodes, and, for a limited profile, a show's count of episodes

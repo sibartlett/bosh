@@ -596,7 +596,7 @@ finds none.
   `IsKids`, `IsNews` and `IsSports` set true (a genre that would make a
   guide's program of that kind: "Kids", "Animation", "News", "Sport").
   A double file's episode, one item, is found by its second's title and people
-  too. A language is found by any of its codes, two letters or three (`fr`,
+  too, by its files in the libraries looked through. A language is found by any of its codes, two letters or three (`fr`,
   `fre`, `fra`), those withdrawn since among them (`iw` for Hebrew, `in` for
   Indonesian, `mo` and `mol` for Romanian), and whatever region a track or a
   subtitle file is tagged with: `por` finds `pt-BR`, which itself finds only

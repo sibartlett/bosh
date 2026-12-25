@@ -364,6 +364,70 @@ async fn a_search_inside_a_list_finds_seasons_as_it_finds_titles() {
     finds(&s, &token, &[(seen, &["Kier"])]).await;
 }
 
+/// A search by an episode of a double file: the file's item answers for both,
+/// in the libraries searched.
+#[tokio::test]
+async fn a_double_files_item_is_found_by_either_episode() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    // Severance's fifth, in a file with its first, in a library of its own.
+    let two = Uuid::from_u128(0x7702);
+    let mut tx = s.db.write().await.unwrap();
+    for sql in [
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'More TV', 'shows', 9, 'en', 'US', 0, 0)",
+        "INSERT INTO locations (id, library_id, connection_id, root, position)
+         SELECT ?1, ?1, connection_id, '/more', 1 FROM locations LIMIT 1",
+        "INSERT INTO files (id, location_id, path, size, change_seq, added) VALUES (?1, ?1, 'both.mkv', 1, 0, 0)",
+        "INSERT INTO copies (id, work_id, origin, added, seq)
+         SELECT ?1, id, 'scanned', 0, 0 FROM works WHERE title = 'Good News About Hell'",
+        "INSERT INTO copies (id, work_id, origin, added, seq, part_of)
+         SELECT id, id, 'scanned', 0, 0, ?1 FROM works WHERE title = 'The Grim Barbarity'",
+        "INSERT INTO copy_parts (copy_id, position, file_id)
+         SELECT id, 1, ?1 FROM copies WHERE id = ?1 OR part_of = ?1",
+        "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
+         SELECT ?1, id, parent_id, root_id, kind, 1, 1, 0 FROM works
+         WHERE title IN ('Severance', 'Good News About Hell', 'The Grim Barbarity')",
+        "INSERT INTO people (id, name, sort_name, language, seq) VALUES (?1, 'Guest Star', 'star', 'en', 0)",
+        "INSERT INTO credits (work_id, person_id, role, character, position, source)
+         SELECT id, ?1, 'actor', 'Guest', 0, 'provider' FROM works WHERE title = 'The Grim Barbarity'",
+    ] {
+        sqlx::query(sql).bind(two).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let playlist = made(&s, &token, &format!("/Playlists?name=Mine&ids={}", hex(first))).await;
+    let season_1 = hex(season(&s.db, work(&s.db, "show", "Severance").await, 1).await);
+    let everywhere = "/Items?Recursive=true";
+    let asked = [
+        format!("{everywhere}&IncludeItemTypes=Episode&SearchTerm=barbarity"),
+        // With seasons, both are found through their shows.
+        format!("{everywhere}&IncludeItemTypes=Season,Episode&SearchTerm=barbarity"),
+        format!("/Items?ParentId={season_1}&SearchTerm=barbarity"),
+        format!("/Items?ParentId={playlist}&IncludeItemTypes=Episode&SearchTerm=barbarity"),
+        format!("{everywhere}&IncludeItemTypes=Episode&PersonIds={}", hex(two)),
+    ];
+    let of = |found: &'static [&'static str]| -> Vec<(String, &[&str])> {
+        asked.iter().map(|uri| (uri.clone(), found)).collect()
+    };
+    let its_library = |library: Uuid, types: &str| {
+        format!("/Items?ParentId={}&Recursive=true&IncludeItemTypes={types}&SearchTerm=barbarity", hex(library))
+    };
+    finds(&s, &token, &of(&["Good News About Hell"])).await;
+    for types in ["Episode", "Season,Episode"] {
+        let table: [(String, &[&str]); 2] =
+            [(its_library(two, types), &["Good News About Hell"]), (its_library(s.library, types), &[])];
+        finds(&s, &token, &table).await;
+    }
+    let missing = format!("/Items?ParentId={season_1}&IsMissing=true");
+    finds(&s, &token, &[(missing.clone(), &[])]).await;
+
+    let one = limits::Limits { libraries: Some(vec![s.library]), ..limits::Limits::default() };
+    limit(&s, &user, one).await;
+    finds(&s, &token, &of(&[])).await;
+    finds(&s, &token, &[(missing, &["The Grim Barbarity"])]).await;
+}
+
 /// The filters apps send that Bosh once left out, listing everything
 /// (Jellyfin 12's `BaseItemRepository.TranslateQuery`).
 #[tokio::test]
