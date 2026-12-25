@@ -9,7 +9,18 @@ import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import type { components } from "../schema";
-import { Button, Dialog, DialogCancel, DialogFoot, DialogSave, Icon, Problem, Spinner } from "../ui";
+import {
+  BareButton,
+  BareRadio,
+  Button,
+  Dialog,
+  DialogCancel,
+  DialogFoot,
+  DialogSave,
+  Icon,
+  Problem,
+  Spinner,
+} from "../ui";
 import { collectionQuery, refreshCollections, type Collection } from "./data";
 import "../work.css";
 
@@ -123,6 +134,8 @@ export function ArtTiles({
   const fetchNow = () => {
     if (link.trim() && !fetchLink.isPending) fetchLink.mutate(link.trim());
   };
+  // Each goes off by itself, not with their fieldset, which would take focus from the one that has it.
+  const off = busy || upload.isPending || fetchLink.isPending;
   const size = (p: { width?: number | null; height?: number | null }) =>
     p.width && p.height ? `${p.width} × ${p.height}` : null;
   const tile = (
@@ -134,10 +147,10 @@ export function ArtTiles({
     icon: "refresh" | "close" = "refresh",
   ) => (
     <label key={key} className="art-opt">
-      <input
-        type="radio"
+      <BareRadio
         name={name}
         checked={samePick(chosen, pick)}
+        disabled={off}
         onChange={() => onChoose(pick)}
         aria-label={[title, hint].filter(Boolean).join(", ")}
       />
@@ -157,7 +170,7 @@ export function ArtTiles({
   const own = side.own && !added.some((a) => a.hash === side.own?.hash) ? side.own : null;
   return (
     <>
-      <fieldset className={`art-grid art-${kind}`} disabled={busy || upload.isPending || fetchLink.isPending}>
+      <fieldset className={`art-grid art-${kind}`}>
         <legend className="sr-only">{poster ? t("art.poster") : t("art.backdrop")}</legend>
         {side.tmdb &&
           tile(
@@ -204,16 +217,21 @@ export function ArtTiles({
             size(a),
           ),
         )}
-        <button type="button" className="art-opt art-add" onClick={() => file.current?.click()}>
+        <BareButton
+          className="art-opt art-add"
+          busy={upload.isPending}
+          disabled={off}
+          onClick={() => file.current?.click()}
+        >
           <span className="art-auto">{upload.isPending ? <Spinner /> : <Icon name="upload" />}</span>
           <span>
             <strong>{t("art.addPicture")}</strong>
             <small>{t("art.addPictureHint")}</small>
           </span>
-        </button>
-        <button
-          type="button"
+        </BareButton>
+        <BareButton
           className="art-opt art-add"
+          disabled={off}
           aria-expanded={linking}
           onClick={() => setLinking((on) => !on)}
         >
@@ -224,7 +242,7 @@ export function ArtTiles({
             <strong>{t("art.fromLink")}</strong>
             <small>{t("art.fromLinkHint")}</small>
           </span>
-        </button>
+        </BareButton>
       </fieldset>
       <input
         ref={file}
