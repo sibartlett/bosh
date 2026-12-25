@@ -6825,11 +6825,7 @@
         selectedDevice = i === selectedDevice ? null : i;
         // Choosing a device moves what plays in this browser there, from where it is.
         const here = window.boshPlayingHere?.();
-        if (selectedDevice !== null && here) {
-          window.boshStopHere();
-          castPlay(here, selectedDevice, false);
-          window.boshQueue?.moveTo("here", selectedDevice);
-        }
+        if (selectedDevice !== null && here) window.boshMoveTo(selectedDevice);
         focus = `[data-device="${selectedDevice === null ? "here" : selectedDevice}"]`;
       } else if (button.hasAttribute("data-transport")) {
         const c = casts.get(Number(button.dataset.transport));

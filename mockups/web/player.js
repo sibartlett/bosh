@@ -36,6 +36,9 @@
     right: "M9.5 6l6 6-6 6",
     left: "M14.5 6l-6 6 6 6",
     check: "M5 12.5l4.5 4.5L19 7.5",
+    cast: "M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1",
+    tv: "M3 7h18v13H3z M8 2l4 5 4-5",
+    computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4",
     skip: "M4.5 6.5v11l7-5.5zM12.5 6.5v11l7-5.5z",
     alert: "M12 3.8L2.8 19.5h18.4z M12 9.8v4.6M12 17v.1",
     cast: "M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1",
@@ -411,6 +414,7 @@
   <div class="p-top">
     <button class="p-button" data-p="leave" aria-label="Leave the player (it keeps playing)" title="Leave the player">${pIcon("minimize")}</button>
     <div class="p-titles"><h1 id="p-title"${titleLangOf(it.id)}>${titleText(it.id, escapeText(it.title))}</h1>${it.line ? `<p>${escapeText(it.line)}</p>` : ""}</div>
+    ${off ? "" : `<button class="p-button p-castbtn" data-p="panel-cast" aria-label="Watch on another device" title="Watch on another device" aria-expanded="false" aria-controls="p-cast">${pIcon("cast")}</button>`}
     <button class="p-button" data-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${pIcon("keyboard")}</button>
     <button class="p-button" data-p="close" aria-label="Stop and close the player" title="Stop and close">${pIcon("close")}</button>
   </div>
@@ -537,6 +541,8 @@
     </div>
   </div>
 
+  ${off ? "" : '<div class="p-panel p-castpanel" id="p-cast" role="dialog" aria-labelledby="p-cast-h" hidden></div>'}
+
   <aside class="p-queue" id="p-queue" aria-labelledby="p-queue-title" data-q-target="here" hidden></aside>
 
   <aside class="p-details" id="p-details" aria-labelledby="p-details-title" hidden>
@@ -573,7 +579,7 @@
   <div class="p-overlay" hidden></div>
 
   <div class="p-mini-bar">
-    <button class="p-mini-open" data-p="expand"><span class="p-sr">Open the player: </span><strong${titleLangOf(it.id)}>${titleText(it.id, escapeText(it.title))}</strong>${it.line ? `<small>${escapeText(it.line)}</small>` : ""}</button>
+    <button class="p-mini-open" data-p="expand"><span class="p-sr">Open the player: </span><strong${titleLangOf(it.id)}>${titleText(it.id, escapeText(it.title))}</strong>${it.line ? `<small>${escapeText(it.line)}</small>` : ""}<small class="p-mini-said" hidden></small></button>
     <button class="p-button" data-p="toggle" aria-label="Play">${pIcon("play")}</button>
     <button class="p-button p-mini-expand" data-p="expand" aria-label="Open the player" title="Open the player">${pIcon("expand")}</button>
     <button class="p-button" data-p="close" aria-label="Stop and close the player" title="Stop and close">${pIcon("close")}</button>
@@ -653,7 +659,10 @@
     if (P.mini) root.removeAttribute("role");
     else root.setAttribute("role", "main");
     root.classList.toggle("is-paused", !P.playing);
-    root.classList.toggle("is-blocked", ["ask", "error", "starting", "converting", "ended"].includes(P.state));
+    root.classList.toggle(
+      "is-blocked",
+      ["ask", "error", "starting", "converting", "moving", "ended"].includes(P.state),
+    );
     root.classList.toggle("p-idle", P.idle && !P.mini);
     // Play and pause
     $$('[data-p="toggle"]').forEach((b) => {
@@ -796,6 +805,11 @@
       <h2 id="p-overlay-title">Starting <bdi${titleLangOf(it.id)}>${escapeText(it.kind === "episode" ? it.line : it.title)}</bdi></h2>
       <p>${P.state === "converting" ? "Converting the video for this browser. This takes a few seconds." : "Asking the server how this plays here…"}</p>
       <div class="p-card-actions">${P.state === "converting" ? `<button class="p-action" data-p="pause-start">${pIcon("pause")}Pause</button>` : ""}${back.replace("Back to", "Cancel and go back to")}</div></div>`;
+    } else if (P.state === "moving") {
+      html = `<div class="p-card p-starting" role="status"><svg class="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg>
+      <h2 id="p-overlay-title">Starting <bdi${titleLangOf(it.id)}>${escapeText(it.title)}</bdi> on ${escapeText(devices[P.movingTo][0])}</h2>
+      <p>It goes on from ${fmt(P.time)} there. It’s paused here until then.</p>
+      <div class="p-card-actions"><button class="p-action" data-p="keep-here">${pIcon("play")}Keep watching here</button></div></div>`;
     } else if (P.state === "error") {
       const e = P.error;
       html = `<div class="p-card p-error"><span class="p-error-mark${P.errorKind === "unavailable" ? " is-trouble" : ""}">${pIcon(P.errorKind === "unavailable" ? "offline" : "alert")}</span><h2 id="p-overlay-title">${e.title}</h2><p>${e.message}</p>
@@ -807,9 +821,82 @@
     }
     o.hidden = !html;
     o.innerHTML = html;
+    // Small, it has no room for the card: a line under the title says so.
+    miniSaid(P.state === "moving" ? `Starting on ${devices[P.movingTo][0]}` : "");
+    const castBtn = $(".p-castbtn");
+    if (castBtn) castBtn.hidden = !["playing", "buffering"].includes(P.state);
     if (html) o.setAttribute("aria-labelledby", "p-overlay-title");
     else o.removeAttribute("aria-labelledby");
   }
+
+  function miniSaid(text) {
+    const said = $(".p-mini-said");
+    said.textContent = text;
+    said.hidden = !text;
+    const line = $(".p-mini-open small:not(.p-mini-said)");
+    if (line) line.hidden = !!text;
+  }
+
+  // ---- Playing on a device ---------------------------------------------------
+  // The cast button's panel: This browser, then each device, in the cast menu's
+  // order, without the browsers it folds under More.
+  function drawCast() {
+    const kind = (i) => {
+      const c = casts.get(i);
+      return `${devices[i][1]}${c && !c.stopped ? ` · ${c.paused ? "Paused" : "Playing"} ${escapeText(c.title[1])}` : ""}`;
+    };
+    const rows = devices
+      .map((d, i) => ({ d, i }))
+      .filter(({ d, i }) => !d[3] || casts.has(i))
+      .sort((a, b) => Number(b.d[2] === "Computer") - Number(a.d[2] === "Computer"));
+    $("#p-cast").innerHTML = `<div class="p-view" data-view="main">
+      <div class="p-view-head p-sheet-head"><h2 id="p-cast-h">Watch ${escapeText(P.item.title)} on</h2><button class="p-quiet p-done" data-p="panel-close">Done</button></div>
+      <p class="p-hint">It goes on from the same place there, with the same audio and subtitles.</p>
+      <div class="p-rows">
+        <button class="p-row" data-cast-to="here" aria-pressed="true">${pIcon("computer")}<span>This browser<small>Playing here</small></span>${pIcon("check", "p-castcheck")}</button>
+        ${rows.map(({ d, i }) => `<button class="p-row" data-cast-to="${i}" aria-pressed="false">${pIcon(d[2] === "TV" ? "tv" : "computer")}<span>${escapeText(d[0])}<small>${kind(i)}</small></span></button>`).join("")}
+      </div></div>`;
+  }
+  // What plays goes on there from where it is, paused here until the device
+  // plays it. A film moved shows its page, which says where it plays.
+  let moveTimer = null;
+  function moveTo(i, hold) {
+    closePanels(false);
+    closeQueue(false);
+    closeDetails();
+    selectedDevice = i;
+    P.movingTo = i;
+    P.state = "moving";
+    P.playing = false;
+    updateDevices();
+    overlay();
+    sync();
+    if (P.open) focusPlayer();
+    clearTimeout(moveTimer);
+    if (hold) return;
+    moveTimer = setTimeout(() => {
+      if (P.state !== "moving") return;
+      const spec = P.item.key;
+      window.boshStopHere();
+      castPlay(spec, i, false);
+      BQ.moveTo("here", i);
+    }, 1600);
+  }
+  // It stays here: the device didn't play it, or Keep watching here.
+  function stayHere(why) {
+    clearTimeout(moveTimer);
+    selectedDevice = null;
+    P.state = "playing";
+    P.playing = true;
+    updateDevices();
+    overlay();
+    sync();
+    if (P.open) focusPlayer();
+    if (!why) return;
+    miniSaid(why);
+    notice(why);
+  }
+  window.boshMoveTo = moveTo;
 
   function details() {
     const it = P.item,
@@ -1008,6 +1095,7 @@
   }
   function toggle() {
     if (P.state === "ended") return startOver();
+    if (P.state === "moving") return stayHere();
     if (!["playing", "buffering"].includes(P.state)) return;
     P.playing = !P.playing;
     sync();
@@ -1317,6 +1405,18 @@
       openDetails();
       return;
     }
+    // Moving to a device: the panel, the device starting, and one that didn't.
+    if (s.startsWith("cast")) {
+      play(at);
+      if (s === "cast") openPanel("cast");
+      if (s === "cast-starting") moveTo(1, true);
+      if (s === "cast-failed") {
+        stayHere("Can’t play on Kitchen TV: the device didn’t start it.");
+        P.playing = false;
+        sync();
+      }
+      return;
+    }
     if (s === "tracks") {
       play(at);
       P.playing = false;
@@ -1430,7 +1530,7 @@
     closeHelp();
     closeDetails();
     closeQueue(false);
-    const keep = ["playing", "buffering", "starting", "converting"].includes(P.state);
+    const keep = ["playing", "buffering", "starting", "converting", "moving"].includes(P.state);
     setInert(false);
     if (document.fullscreenElement) document.exitFullscreen?.();
     P.open = false;
@@ -1450,6 +1550,7 @@
   function stop() {
     clearTimeout(startTimer);
     clearTimeout(bufferTimer);
+    clearTimeout(moveTimer);
     P.item = null;
     P.state = "idle";
     P.playing = false;
@@ -1514,6 +1615,7 @@
     const was = P.panel;
     closePanels(false);
     if (was === name && view === "main" && panel.dataset.view === "main") return;
+    if (name === "cast") drawCast();
     P.panel = name;
     panelTrigger = $(`[data-p="panel-${name}"]`);
     panelTrigger.setAttribute("aria-expanded", "true");
@@ -1529,7 +1631,10 @@
     const shown = panel.querySelector(`.p-view[data-view="${view}"]`);
     setTimeout(
       () =>
-        (shown.querySelector("input:checked") || shown.querySelector("button:not([aria-disabled]), input"))?.focus(),
+        (
+          shown.querySelector('input:checked, [aria-pressed="true"]') ||
+          shown.querySelector("button:not([aria-disabled]), input")
+        )?.focus(),
       0,
     );
   }
@@ -1716,6 +1821,12 @@
       showView(goto.closest(".p-panel"), goto.dataset.goto);
       return;
     }
+    const castTo = e.target.closest("[data-cast-to]");
+    if (castTo) {
+      if (castTo.dataset.castTo === "here") closePanels();
+      else moveTo(Number(castTo.dataset.castTo));
+      return;
+    }
     const chapter = e.target.closest("[data-chapter]");
     if (chapter) {
       seek(P.item.chapters[Number(chapter.dataset.chapter)].at + 0.5, true);
@@ -1780,6 +1891,8 @@
         closePanels();
         location.replace(`#play/${P.item.key}/resume`);
       },
+      "panel-cast": () => (P.panel === "cast" ? closePanels() : openPanel("cast")),
+      "keep-here": () => stayHere(),
       "panel-tracks": () => (P.panel === "tracks" ? closePanels() : openPanel("tracks")),
       "panel-settings": () => (P.panel === "settings" ? closePanels() : openPanel("settings")),
       details: () => openDetails(),
@@ -2154,6 +2267,9 @@
     ["Direct play details", `#play/film-6808370288/start/state-details`],
     ["Keyboard shortcuts", `#play/${film}/resume/state-help`],
     ["Small player", `#play/${film}/resume/state-mini`],
+    ["Watch on another device", `#play/${film}/resume/state-cast`],
+    ["Starting on a device", `#play/${film}/resume/state-cast-starting`],
+    ["A device didn’t play it", `#play/${film}/resume/state-cast-failed`],
   ];
   const markers = [
     ["Seek preview, with its picture", `#play/${ep}/resume/state-seeking`],
