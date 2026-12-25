@@ -83,6 +83,17 @@ the web client, the mockups, the scripts and the YAML, at a width of 120
 as `cargo fmt` (`bun run format` at the root; CI runs
 `bun run format:check`). Markdown stays as written.
 
+**File sizes**: a code file has at most 2,000 lines and a test file 3,000
+(those under `tests/`, and `*.test.*`), so that one can be read whole and
+two branches seldom change the same one. Every line counts, a Rust file's
+own tests included. The files already longer are in
+[`scripts/long-files.txt`](../scripts/long-files.txt) and can't grow. When a
+change takes a file over, first consider moving out a part that does one job.
+If the file truly has to be longer, raise its number in that list, or add it,
+and give the reason in the pull request. `crates/transcoder`, which mirrors
+Pley's layout, and the mockups are exempt.
+[`check-file-sizes.mjs`](../scripts/check-file-sizes.mjs) says what's covered.
+
 ## Rust
 
 - **Edition 2024**, built with the stable Rust pinned in
@@ -254,7 +265,8 @@ Checked by hand, in two tiers:
   `bun scripts/check.mjs --all` to run every group. It reports failures together and exits unsuccessfully if
   any check failed. Run `bun install --frozen-lockfile` at the root, in `web/` for client or site work, and
   in `site/` for site work.
-  - Always: formatting, spelling, repository rules and their tests. Run `bun run format` to fix formatting.
+  - Always: formatting, spelling, repository rules, [file sizes](#the-repository) and the scripts' tests.
+    Run `bun run format` to fix formatting.
   - Server paths: Rust formatting (`cargo fmt --all` to fix), Clippy, nextest (four tests at once to leave room
     for other worktrees), doc tests, SQLx against a fresh temporary database, cargo-deny and crate boundaries.
     Install nextest with `cargo install --locked cargo-nextest`. See [migrations](../crates/db/migrations/README.md)
@@ -277,7 +289,8 @@ Checked by hand, in two tiers:
   containing only `@AGENTS.md`, including at the root.
   The local command checks commits too. Only CI has the pull request description. The English catalog check
   flags known product examples and placeholders. Reviewers still check whether a name is needed, including
-  in the mockup. Web lint rejects download attributes and device save pickers.
+  in the mockup. Web lint rejects download attributes and device save pickers. The same job checks
+  [file sizes](#the-repository).
 
 - On every change: Linux, macOS and Windows (x86-64 and ARM64) build and
   run the tests for what changed; the web app's checks; the licenses; the
