@@ -299,18 +299,30 @@ test("the system's Next plays small under a rule being changed, and with none op
 
 /** Live TV over the whole window, with a recording's options open over it. */
 async function optionsOverLive() {
-  start("/live/watch/ch101");
+  const { client } = start("/live/watch/ch101");
   await userEvent.click(await screen.findByRole("button", { name: "Record" }));
   await userEvent.click(await screen.findByRole("button", { name: /^Options/ }));
-  return screen.findByRole("dialog", { name: "Record" });
+  return { editor: await screen.findByRole("dialog", { name: "Record" }), client };
 }
+
+test("a recording's options stay as the program ends with none after it", async () => {
+  let programs = [news];
+  signedIn({
+    "GET /api/v1/live/guide": () => ({ status: 200, body: { rows: [{ channel, programs }], total: 1, next: null } }),
+  });
+  const { editor, client } = await optionsOverLive();
+  programs = [];
+  await act(() => client.invalidateQueries());
+  await waitFor(() => expect(document.querySelector(".lv-recbtn")).toBeNull());
+  expect(editor.isConnected).toBe(true);
+});
 
 test("Play from another device over Live TV takes a recording's options with nothing changed with it", async () => {
   const sockets = remoteSockets();
   signedIn();
   const opening = optionsOverLive();
   const socket = await connected(sockets);
-  const editor = await opening;
+  const { editor } = await opening;
   playHere(socket);
   await vi.waitFor(() => expect(at.current).toBe("/play/w1"));
   await waitFor(() => expect(editor.isConnected).toBe(false));
@@ -321,7 +333,7 @@ test("Play from another device over Live TV keeps the recording's options over t
   const sent = signedIn();
   const opening = optionsOverLive();
   const socket = await connected(sockets);
-  const editor = await opening;
+  const { editor } = await opening;
   await userEvent.click(within(editor).getByRole("radio", { name: "High" }));
   playHere(socket);
   await vi.waitFor(() => expect(at.current).toBe("/play/w1"));

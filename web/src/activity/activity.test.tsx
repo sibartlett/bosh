@@ -441,6 +441,9 @@ test("a shorter time asked about while another is saved isn't shown as confirmed
   await waitFor(() => expect(screen.getByText(/Something went wrong/)).toBeTruthy());
   expect(within(dialog).queryByText(/Something went wrong/)).toBeNull();
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  // What wasn't saved is still said, and what's saved shown.
+  expect(screen.getByText(/Something went wrong/)).toBeTruthy();
+  expect(select.value).toBe("1y");
   await act(async () => waiting.shift()!());
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(sent.filter((s) => s.route === "PUT /api/v1/server/history")).toHaveLength(1);

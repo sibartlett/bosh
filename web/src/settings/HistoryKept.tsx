@@ -39,6 +39,7 @@ export function HistoryKept() {
       if (keep !== last.current) return;
       // Asked twice about the same time, it's one question.
       last.current = null;
+      ask.reset();
       if (answer.any && answer.before) setAsking({ keep, plays: answer.plays ?? null, before: answer.before });
       else save.mutate(keep);
     },
@@ -100,7 +101,7 @@ export function HistoryKept() {
           onConfirm={() => save.mutate(asking.keep)}
           onCancel={() => {
             setAsking(null);
-            save.reset();
+            if (confirmed) save.reset();
           }}
         >
           <p>{t(asking.plays == null ? "server.shortenAllLine" : "server.shortenLine")}</p>

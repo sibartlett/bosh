@@ -61,8 +61,10 @@ export function PlayerRecord(props: {
   onAsking: (asking: boolean) => void;
 }) {
   const who = useRecorder();
+  // Here, not in Record: that goes between programs, with the player still there.
+  const over = useOverPlayer();
   if (!props.channel || !props.program || !who.records) return null;
-  return <Record {...props} channel={props.channel} program={props.program} who={who} />;
+  return <Record {...props} channel={props.channel} program={props.program} who={who} over={over} />;
 }
 
 function Record(props: {
@@ -72,12 +74,13 @@ function Record(props: {
   onOpen: (open: boolean) => void;
   onAsking: (asking: boolean) => void;
   who: { profile: string; admin: boolean };
+  over: ReturnType<typeof useOverPlayer>;
 }) {
   const { t } = useTranslation(["live", "player"]);
   const { channel, program } = props;
   const recording = useRecording(channel, program, true, props.who.profile);
   // The rule dialog is drawn over the player, not in it: another device's Play may take the player away.
-  const [ruling, setRuling] = useOverPlayer();
+  const [ruling, setRuling] = props.over;
   const [said, setSaid] = useState("");
   // The recording a Stop question is about: the program on now moves on.
   const [stopping, setStopping] = useState<Recording | null>(null);
