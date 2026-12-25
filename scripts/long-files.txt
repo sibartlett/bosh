@@ -1,5 +1,5 @@
-# The source files over their limit, with the most lines each may have:
-# 2,000, or 3,000 for a test (specs/practices.md#the-repository).
+# The source files over their limit (specs/practices.md#the-repository),
+# with the most lines each may have.
 # Each line is "<lines> <path>", in order of path. When a file gets shorter,
 # lower its number, and remove its line once it's back within the limit.
 2136 crates/api/src/libraries.rs

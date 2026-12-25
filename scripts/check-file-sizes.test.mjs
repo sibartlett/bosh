@@ -1,23 +1,14 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { checkSizes, covered, LISTED, limit, parse } from "./check-file-sizes.mjs";
 
 const check = (sizes, list = "") => checkSizes(new Map(Object.entries(sizes)), parse(list));
 
 test("hand-written source is covered, and not the transcoder, the mockups, migrations, data or prose", () => {
-  for (const path of [
-    "crates/api/src/lib.rs",
-    "crates/transcoder-api/src/lib.rs",
-    "web/src/Player.tsx",
-    "web/src/a.css",
-  ])
+  const yes = ["crates/transcoder-api/src/lib.rs", "web/src/Player.tsx", "web/src/a.css", "demo/main.ts"];
+  for (const path of [...yes, "scripts/check.mjs", "web/public/theme.js", "web/vite.config.mts"])
     expect(covered(path)).toBe(true);
-  for (const path of ["demo/main.ts", "scripts/check.mjs", "web/public/theme.js", "web/vite.config.mts"])
-    expect(covered(path)).toBe(true);
-  for (const path of ["crates/transcoder/src/job.rs", "mockups/web/app.js", "crates/db/migrations/1_a.sql"])
-    expect(covered(path)).toBe(false);
-  for (const path of ["crates/api/openapi.json", "bun.lock", "README.md", "site/src/content/docs/docs/index.mdx"])
+  const no = ["crates/transcoder/src/job.rs", "mockups/web/app.js", "crates/db/migrations/1_a.sql"];
+  for (const path of [...no, "crates/api/openapi.json", "bun.lock", "README.md", "site/src/index.mdx"])
     expect(covered(path)).toBe(false);
 });
 
@@ -54,20 +45,15 @@ test("a listed file that's gone or back within its limit passes, and is named", 
     errors: [],
     notes: [
       "a.rs is back within 2000 lines. Remove its line from " + LISTED + ".",
-      "gone.rs is gone. Remove its line from " + LISTED + ".",
+      "gone.rs is gone or isn't covered. Remove its line from " + LISTED + ".",
     ],
   });
 });
 
-test("a line that can't be read, or a file named twice after a merge, is refused", () => {
+test("a line that can't be read, or a merge that leaves a file twice or out of order, is refused", () => {
   expect(() => parse("a.rs 2500")).toThrow("a.rs 2500");
   expect(() => parse("2,500 a.rs")).toThrow("2,500 a.rs");
   expect(() => parse("<<<<<<< HEAD")).toThrow("<<<<<<< HEAD");
   expect(() => parse("2500 a.rs\n2600 a.rs")).toThrow("a.rs twice");
-});
-
-test("the list holds only covered files, in order of path", () => {
-  const paths = [...parse(readFileSync(join(import.meta.dir, "..", LISTED), "utf8")).keys()];
-  expect(paths.filter((path) => !covered(path))).toEqual([]);
-  expect(paths).toEqual(paths.toSorted());
+  expect(() => parse("2500 b.rs\n2600 a.rs")).toThrow("a.rs twice or out of order");
 });

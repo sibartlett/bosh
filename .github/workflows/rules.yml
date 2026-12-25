@@ -29,7 +29,9 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun test ./scripts
-      - run: bun scripts/check-file-sizes.mjs
       - run: bun scripts/check-rules.mjs
         env:
           GH_TOKEN: ${{ github.token }}
+      # One run lists what both find.
+      - if: ${{ !cancelled() }}
+        run: bun scripts/check-file-sizes.mjs

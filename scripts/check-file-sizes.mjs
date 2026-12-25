@@ -33,12 +33,14 @@ export function limit(path) {
 /** The list's lines, each a length and a path, as a map from path to length. */
 export function parse(list) {
   const listed = new Map();
+  let last = "";
   for (const line of list.split("\n")) {
     if (!line.trim() || line.startsWith("#")) continue;
     const [, lines, path] = line.match(/^(\d+) (\S.*)$/) ?? [];
     if (!path) throw Error(LISTED + ' has a line that isn\'t "<lines> <path>": ' + line);
-    if (listed.has(path)) throw Error(LISTED + " names " + path + " twice. Keep the line with its present length.");
+    if (path <= last) throw Error(LISTED + " names " + path + " twice or out of order. Keep one line each, by path.");
     listed.set(path, Number(lines));
+    last = path;
   }
   return listed;
 }
@@ -56,7 +58,7 @@ export function checkSizes(sizes, listed) {
   }
   for (const [path, most] of listed) {
     const lines = sizes.get(path);
-    if (lines === undefined) notes.push(path + " is gone. Remove its line from " + LISTED + ".");
+    if (lines === undefined) notes.push(path + " is gone or isn't covered. Remove its line from " + LISTED + ".");
     else if (lines <= limit(path))
       notes.push(path + " is back within " + limit(path) + " lines. Remove its line from " + LISTED + ".");
     else if (lines < most) notes.push(path + " is down to " + lines + " lines. Lower its number in " + LISTED + ".");

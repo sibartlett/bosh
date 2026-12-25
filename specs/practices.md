@@ -83,9 +83,9 @@ the web client, the mockups, the scripts and the YAML, at a width of 120
 as `cargo fmt` (`bun run format` at the root; CI runs
 `bun run format:check`). Markdown stays as written.
 
-**File sizes**: a code file has at most 2,000 lines and a test file 3,000
-(those under `tests/`, and `*.test.*`), so that one can be read whole and
-two branches seldom change the same one. Every line counts, a Rust file's
+**File sizes**: a Rust, TypeScript, JavaScript or CSS file has at most 2,000
+lines, or 3,000 for a test (under `tests/`, or `*.test.*`), so that it can be
+read whole and two branches seldom change the same one. Every line counts, a Rust file's
 own tests included. The files already longer are in
 [`scripts/long-files.txt`](../scripts/long-files.txt) and can't grow. When a
 change takes a file over, first consider moving out a part that does one job.
@@ -282,15 +282,14 @@ Checked by hand, in two tiers:
   pull requests that aren't drafts they require a matching before and after pair on desktop, phone and TV (desktop and
   phone when the change is to the public website and nothing the client shows). Reviewers check the
   content and coverage. They also run on `main`, where two pull requests that passed alone can break a
-  link between them. The rules check migration numbers
+  link between them. The job checks [file sizes](#the-repository) too. The rules check migration numbers
   against the base, commit and pull request attribution lines, and emoji in client and website sources.
   They also check local links and images in Markdown and MDX, written as Markdown or HTML, against repository
   paths, and links to headings in Markdown files. The guide checks (`bun run check:docs`) cover published routes. Each `AGENTS.md` needs a neighboring `CLAUDE.md`
   containing only `@AGENTS.md`, including at the root.
   The local command checks commits too. Only CI has the pull request description. The English catalog check
   flags known product examples and placeholders. Reviewers still check whether a name is needed, including
-  in the mockup. Web lint rejects download attributes and device save pickers. The same job checks
-  [file sizes](#the-repository).
+  in the mockup. Web lint rejects download attributes and device save pickers.
 
 - On every change: Linux, macOS and Windows (x86-64 and ARM64) build and
   run the tests for what changed; the web app's checks; the licenses; the
