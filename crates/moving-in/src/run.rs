@@ -23,6 +23,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::folders;
+use crate::matches::Matching;
 use crate::plex::{self, Item, PlexError, PlexServer, Resource, legacy_episode};
 use crate::store::{self, Run, State, Title};
 use crate::types::{
@@ -42,11 +43,13 @@ const FILES_AT_MOST_MS: i64 = 12 * 60 * 60 * 1000;
 const BATCH: i64 = 500;
 /// Titles not found listed in the report at most.
 const NOT_FOUND_LISTED: i64 = 5000;
+/// How long finding waits for TMDB to have Plex's matches, at most, before
+/// the move goes on: works that took one are fetched by it all the same.
+const MATCHES_AT_MOST_MS: i64 = 30 * 60 * 1000;
 /// The jobs that mean a library's files are still being read, and
-/// identified (metadata's match, by its kind's name: the move doesn't
-/// depend on metadata).
+/// identified.
 const SCAN_LOCATION: &str = scan::SCAN_LOCATION;
-const MATCH: &str = "metadata.match";
+pub(crate) const MATCH: &str = metadata::MATCH;
 /// What a profile picture brought is kept as, for moving in again.
 const PICTURE: &str = "profile_picture";
 
@@ -1252,23 +1255,42 @@ impl MovingIn {
         // one ran is followed by another.
         let settled_before = !waits || !self.settling(run).await?;
         let locations = self.locations().await?;
-        let mut after = String::new();
-        loop {
-            let pending = self.inner.store.pending(run.id, &after, BATCH).await.map_err(failed)?;
-            let Some(last) = pending.last() else { break };
-            after = last.rating_key.clone();
-            for title in &pending {
-                if let Some((work, how)) = self.find_title(title, &locations).await? {
-                    let found = self.inner.store.found(run.id, &title.rating_key, work.work, work.copy, how);
-                    self.write(run, found).await?.map_err(failed)?;
-                }
-            }
-            self.bring_found(run).await?;
-            if job.should_stop() || self.stopped(run).await? {
+        let matching = run.choices.bring.matches_and_edits;
+        let given_up = run.progress.matching_since.is_some_and(|since| now - since >= MATCHES_AT_MOST_MS);
+        let mut again = false;
+        let (read, found, pending, matches) = loop {
+            if !self.find_pending(run, job, &locations).await? {
                 return Ok(Step::Wait(Duration::ZERO, None));
             }
-        }
-        self.bring_found(run).await?;
+            let (read, found, pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
+            if !matching {
+                self.bring_found(run, &[]).await?;
+                break (read, found, pending, Matching::Done);
+            }
+            // Looked at again only for more titles while files are still
+            // read and identified: it reads every title. What could be
+            // brought to those there was then.
+            if !(again || settled_before || given_up || run.progress.matches_looked != Some(found)) {
+                break (read, found, pending, Matching::Waits);
+            }
+            let matched = self.matches(run, job, &locations).await?;
+            if matched.ended == Matching::Stopped {
+                return Ok(Step::Wait(Duration::ZERO, None));
+            }
+            // Ids are on other works now, and files may be here since:
+            // titles are looked for again, and those found then have
+            // matches too.
+            again = matched.changed;
+            if again {
+                continue;
+            }
+            // What people have of a title waits for its match, unless the
+            // move goes on without.
+            let waits = matched.ended == Matching::Waits && !given_up;
+            self.bring_found(run, if waits { &matched.left } else { &[] }).await?;
+            run.progress.matches_looked = Some(found);
+            break (read, found, pending, matched.ended);
+        };
         #[cfg(feature = "test-util")]
         if let Some(looked) = &self.inner.looked {
             looked().await;
@@ -1280,7 +1302,6 @@ impl MovingIn {
             let waiting = (run.progress.waiting.as_deref() == Some("files")).then_some("files");
             return Ok(Step::Wait(Duration::ZERO, waiting));
         }
-        let (read, found, pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
         run.progress.titles.read = read;
         run.progress.titles.found = found;
         self.save(run).await?;
@@ -1297,6 +1318,9 @@ impl MovingIn {
                 return Ok(Step::Wait(Duration::ZERO, waiting));
             }
         }
+        if matches == Matching::Waits && now - *run.progress.matching_since.get_or_insert(now) < MATCHES_AT_MOST_MS {
+            return Ok(Step::Wait(LOOK_AGAIN, None));
+        }
         self.write(run, self.inner.store.not_found_rest(run.id)).await?.map_err(failed)?;
         run.progress.titles.not_found = pending;
         brought(run, "found", found);
@@ -1304,10 +1328,34 @@ impl MovingIn {
         Ok(Step::Next)
     }
 
+    /// Finds the titles not found yet, bringing each person's state as it
+    /// goes; with Plex's matches coming, that waits for them to be on their
+    /// works, as a copy may leave for another. `false` when it's to stop.
+    async fn find_pending(&self, run: &mut Run, job: &JobCx, locations: &[(Uuid, PathBuf)]) -> Result<bool, JobError> {
+        let mut after = String::new();
+        loop {
+            let pending = self.inner.store.pending(run.id, &after, BATCH).await.map_err(failed)?;
+            let Some(last) = pending.last() else { return Ok(true) };
+            after = last.rating_key.clone();
+            for title in &pending {
+                if let Some((work, how)) = self.find_title(title, locations).await? {
+                    let found = self.inner.store.found(run.id, &title.rating_key, work.work, work.copy, how);
+                    self.write(run, found).await?.map_err(failed)?;
+                }
+            }
+            if !run.choices.bring.matches_and_edits {
+                self.bring_found(run, &[]).await?;
+            }
+            if job.should_stop() || self.stopped(run).await? {
+                return Ok(false);
+            }
+        }
+    }
+
     /// Whether the move's libraries' files are still being read or
     /// identified: a scan of one of their locations, or a match of one of
     /// them, queued, running or waiting out a failure.
-    async fn settling(&self, run: &Run) -> Result<bool, JobError> {
+    pub(crate) async fn settling(&self, run: &Run) -> Result<bool, JobError> {
         let Some(jobs) = self.inner.jobs.get() else { return Ok(false) };
         let libraries: Vec<Uuid> = run.progress.libraries.iter().filter_map(|l| l.library).collect();
         let mut locations = Vec::new();
@@ -1348,24 +1396,7 @@ impl MovingIn {
     ) -> Result<Option<(catalog::FoundWork, &'static str)>, JobError> {
         let catalog = &self.inner.catalog;
         for (file, size) in &title.files {
-            let file = PathBuf::from(file);
-            let Some((location, root)) = locations.iter().find(|(_, root)| folders::within(&file, root)) else {
-                continue;
-            };
-            let names: Vec<String> = file
-                .components()
-                .skip(root.components().count())
-                .filter_map(|c| c.as_os_str().to_str())
-                .map(str::to_owned)
-                .collect();
-            let path = names.join("/");
-            if let Some(found) = catalog.work_of_file(*location, &path, *size).await.map_err(failed)? {
-                return Ok(Some((found, "file")));
-            }
-            // Plex's spelling, where the disk's differs in case or form.
-            let folded = folders::fold(&path);
-            let same = catalog.works_of_size(*location, *size).await.map_err(failed)?;
-            if let Some((_, found)) = same.into_iter().find(|(here, _)| folders::fold(here) == folded) {
+            if let Some(found) = self.find_file(file, *size, locations).await? {
                 return Ok(Some((found, "file")));
             }
         }
@@ -1393,12 +1424,41 @@ impl MovingIn {
         Ok(None)
     }
 
-    /// Brings what's read of each person to the titles found so far.
-    async fn bring_found(&self, run: &mut Run) -> Result<(), JobError> {
+    /// The work and copy the file at `file` is, of `size` bytes.
+    pub(crate) async fn find_file(
+        &self,
+        file: &str,
+        size: i64,
+        locations: &[(Uuid, PathBuf)],
+    ) -> Result<Option<catalog::FoundWork>, JobError> {
+        let catalog = &self.inner.catalog;
+        let file = PathBuf::from(file);
+        let Some((location, root)) = locations.iter().find(|(_, root)| folders::within(&file, root)) else {
+            return Ok(None);
+        };
+        let names: Vec<String> = file
+            .components()
+            .skip(root.components().count())
+            .filter_map(|c| c.as_os_str().to_str())
+            .map(str::to_owned)
+            .collect();
+        let path = names.join("/");
+        if let Some(found) = catalog.work_of_file(*location, &path, size).await.map_err(failed)? {
+            return Ok(Some(found));
+        }
+        // Plex's spelling, where the disk's differs in case or form.
+        let folded = folders::fold(&path);
+        let same = catalog.works_of_size(*location, size).await.map_err(failed)?;
+        Ok(same.into_iter().find(|(here, _)| folders::fold(here) == folded).map(|(_, found)| found))
+    }
+
+    /// Brings what's read of each person to the titles found so far, but
+    /// those on the works of `held`.
+    async fn bring_found(&self, run: &mut Run, held: &[Uuid]) -> Result<(), JobError> {
         let profiles: HashMap<String, Uuid> =
             run.progress.people.iter().filter_map(|p| Some((p.plex_user.clone(), p.profile?))).collect();
         loop {
-            let batch = self.inner.store.to_bring(run.id, BATCH).await.map_err(failed)?;
+            let batch = self.inner.store.to_bring(run.id, held, BATCH).await.map_err(failed)?;
             if batch.is_empty() {
                 return Ok(());
             }

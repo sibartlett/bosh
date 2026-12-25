@@ -294,16 +294,19 @@ test("Shuffle and Clear say what they did, and Undo puts the order and the title
   expect(screen.getByRole("status")).toBe(said);
   expect(said.textContent).toContain("Up next is shuffled.");
   await user.click(screen.getByRole("button", { name: "Undo" }));
-  await vi.waitFor(() => expect(server.titles).toEqual(["The Thing", "Alien", "Missiles"]));
-  expect(
-    sent
-      .filter((s) => s.route.endsWith("/move"))
-      .map((s) => [s.route.split("/").at(-2), (s.body as { after: string | null }).after]),
-  ).toEqual([
-    ["e1", null],
-    ["e2", "e1"],
-    ["e3", "e2"],
-  ]);
+  // The last move leaves the order as the one before it made it: it's waited for by itself.
+  await vi.waitFor(() =>
+    expect(
+      sent
+        .filter((s) => s.route.endsWith("/move"))
+        .map((s) => [s.route.split("/").at(-2), (s.body as { after: string | null }).after]),
+    ).toEqual([
+      ["e1", null],
+      ["e2", "e1"],
+      ["e3", "e2"],
+    ]),
+  );
+  expect(server.titles).toEqual(["The Thing", "Alien", "Missiles"]);
   await vi.waitFor(() => expect(rowNames()).toEqual(["The Thing", "Alien", "Slow Horses"]));
 
   await user.click(screen.getByRole("button", { name: "Clear" }));
@@ -746,7 +749,8 @@ test("a film's More offers Play next and Add to queue while something plays here
   start("/works/w9");
   await user.click(await screen.findByRole("button", { name: "More" }));
   const more = screen.getByRole("dialog", { name: "More for Tenet" });
-  expect((await within(more).findByRole("button", { name: /Play next/ })).textContent).toContain("After Heat here");
+  // Offered at once, and what they come after is named once the queue's read.
+  expect(await within(more).findByRole("button", { name: /Play next.*After Heat here/ })).toBeTruthy();
   expect(within(more).getByRole("button", { name: /Add to queue/ }).textContent).toContain("After 3 more here");
 
   await user.click(within(more).getByRole("button", { name: /Play next/ }));
@@ -969,7 +973,7 @@ test("Up next follows the queue: what's first now takes the card's place, and no
   await vi.waitFor(() => expect(video().src).not.toBe(""));
   video().dispatchEvent(new Event("playing"));
   await screen.findByRole("region", { name: "The Thing" });
-  await user.click(screen.getByRole("button", { name: "Queue, 2 up next" }));
+  await user.click(await screen.findByRole("button", { name: "Queue, 2 up next" }));
   await user.click(screen.getByRole("button", { name: "Remove The Thing from the queue" }));
   expect(await screen.findByRole("region", { name: "Alien" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Remove Alien from the queue" }));

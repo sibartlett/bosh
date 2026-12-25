@@ -170,6 +170,24 @@ pub(crate) struct NotFound {
     pub had_ids: bool,
 }
 
+/// A movie found by its file, or the show an episode's file was found in,
+/// with the match Plex gives it.
+#[derive(Debug, Clone)]
+pub(crate) struct Matchable {
+    /// Plex's rating key: the movie's or the show's.
+    pub key: String,
+    pub show: bool,
+    pub title: String,
+    pub year: Option<i64>,
+    /// As `provider:value`; none for one Plex didn't match.
+    pub ids: Vec<String>,
+    /// The movie or show it is here.
+    pub work: Uuid,
+    /// A movie's files, and the copy the first of them found is.
+    pub files: Vec<(String, i64)>,
+    pub copy: Option<Uuid>,
+}
+
 /// A title read, as a play finds it.
 #[derive(Debug, Clone)]
 pub(crate) struct TitleFound {
@@ -183,7 +201,12 @@ pub(crate) struct Store {
     db: Db,
 }
 
-fn json<T: Serialize>(value: &T) -> String {
+/// Ids as SQL takes a list of them, from JSON.
+fn hex(ids: &[Uuid]) -> Vec<String> {
+    ids.iter().map(|id| id.simple().to_string()).collect()
+}
+
+pub(crate) fn json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "null".to_owned())
 }
 
@@ -615,6 +638,112 @@ impl Store {
             .collect())
     }
 
+    /// The movies and shows the run found by their files: a show once for
+    /// each it's in here, by its episodes.
+    pub async fn matchable(&self, run: Uuid) -> Result<Vec<Matchable>, db::DbError> {
+        let movies = sqlx::query!(
+            r#"SELECT t.rating_key, t.title, t.year, t.ids, t.files, c.id AS "copy!: Uuid", c.work_id AS "work!: Uuid"
+               FROM moving_in_titles t JOIN copies c ON c.id = t.copy_id
+               WHERE t.run_id = ?1 AND t.found = 'found' AND t.kind = 'movie' AND t.how = 'file'
+               ORDER BY t.rating_key"#,
+            run
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        // An older agent names a show in its episodes too: the fullest list.
+        let shows = sqlx::query!(
+            r#"SELECT t.show_key AS "key!", MAX(t.show_title) AS "title?: String",
+                      MIN(t.show_ids) AS "ids!: String", w.root_id AS "work!: Uuid"
+               FROM moving_in_titles t JOIN copies c ON c.id = t.copy_id JOIN works w ON w.id = c.work_id
+               WHERE t.run_id = ?1 AND t.found = 'found' AND t.kind = 'episode' AND t.how = 'file'
+                 AND t.show_key IS NOT NULL AND w.kind = 'episode'
+               GROUP BY t.show_key, w.root_id ORDER BY t.show_key, w.root_id"#,
+            run
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        let movies = movies.into_iter().map(|r| Matchable {
+            key: r.rating_key,
+            show: false,
+            title: r.title,
+            year: r.year,
+            ids: serde_json::from_str(&r.ids).unwrap_or_default(),
+            work: r.work,
+            files: serde_json::from_str(&r.files).unwrap_or_default(),
+            copy: Some(r.copy),
+        });
+        let shows = shows.into_iter().map(|r| Matchable {
+            key: r.key,
+            show: true,
+            title: r.title.unwrap_or_default(),
+            year: None,
+            ids: serde_json::from_str(&r.ids).unwrap_or_default(),
+            work: r.work,
+            files: Vec::new(),
+            copy: None,
+        });
+        Ok(movies.chain(shows).collect())
+    }
+
+    /// The movies and shows titles were found in by their ids alone.
+    pub async fn works_by_ids(&self, run: Uuid) -> Result<HashSet<Uuid>, db::DbError> {
+        let works = sqlx::query_scalar!(
+            r#"SELECT DISTINCT w.root_id AS "work!: Uuid" FROM moving_in_titles t JOIN works w ON w.id = t.work_id
+               WHERE t.run_id = ?1 AND t.found = 'found' AND t.how = 'ids'"#,
+            run
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(works.into_iter().collect())
+    }
+
+    /// Titles found by their ids in `works`, movies and shows whose match
+    /// changes, are looked for again.
+    pub async fn look_again_by_ids_in(tx: &mut catalog::Tx, run: Uuid, works: &[Uuid]) -> Result<(), db::DbError> {
+        let works = json(&hex(works));
+        sqlx::query!(
+            "UPDATE moving_in_titles SET found = 'pending', work_id = NULL, copy_id = NULL, how = NULL
+             WHERE run_id = ?1 AND found = 'found' AND how = 'ids'
+               AND work_id IN (SELECT id FROM works WHERE root_id IN (SELECT unhex(value) FROM json_each(?2)))",
+            run,
+            works
+        )
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
+    /// Titles found by a file whose copy went to another work, the one it
+    /// was in staying: found as the work it's in now. One whose work was merged into
+    /// another keeps it, as [`Self::to_bring`] and [`Self::found_titles`]
+    /// tell those apart.
+    pub async fn follow_copies(&self, run: Uuid) -> Result<(), db::DbError> {
+        // Seldom any: looked for without holding the writer.
+        let any = sqlx::query_scalar!(
+            r#"SELECT 1 AS "x!: i64" FROM moving_in_titles t JOIN copies c ON c.id = t.copy_id
+               WHERE t.run_id = ?1 AND t.found = 'found' AND t.how = 'file' AND c.work_id IS NOT t.work_id
+                 AND EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id) LIMIT 1"#,
+            run
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        if any.is_none() {
+            return Ok(());
+        }
+        let mut tx = self.db.write().await?;
+        sqlx::query!(
+            "UPDATE moving_in_titles AS t SET work_id = c.work_id FROM copies c
+             WHERE t.run_id = ?1 AND t.found = 'found' AND t.how = 'file' AND c.id = t.copy_id
+               AND c.work_id IS NOT t.work_id
+               AND EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id)",
+            run
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn found(
         &self,
         run: Uuid,
@@ -732,16 +861,24 @@ impl Store {
     /// each person's on titles merged into another since last, as what Plex
     /// has for that other itself comes first. `CROSS JOIN` has SQLite look
     /// each title's states up, not go through every state for each batch.
-    pub async fn to_bring(&self, run: Uuid, limit: i64) -> Result<Vec<ToBring>, db::DbError> {
+    /// None on `held`, movies and shows still to be matched to something
+    /// else.
+    pub async fn to_bring(&self, run: Uuid, held: &[Uuid], limit: i64) -> Result<Vec<ToBring>, db::DbError> {
+        let held = json(&hex(held));
         let rows = sqlx::query!(
             r#"SELECT s.rating_key, s.person, t.work_id AS "work!: Uuid", t.copy_id AS "copy: Uuid",
                       s.views, s.last_viewed, s.position, s.rating
                FROM moving_in_titles t CROSS JOIN moving_in_states s
                  ON t.run_id = s.run_id AND t.rating_key = s.rating_key
                WHERE s.run_id = ?1 AND s.brought = 0 AND t.found = 'found' AND t.work_id IS NOT NULL
+                 AND (?3 = '[]' OR NOT EXISTS (SELECT 1 FROM works w
+                                               WHERE w.id = IFNULL((SELECT id FROM works WHERE id = t.work_id),
+                                                                   (SELECT work_id FROM copies WHERE id = t.copy_id))
+                                                 AND w.root_id IN (SELECT unhex(value) FROM json_each(?3))))
                ORDER BY s.person, NOT EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id) LIMIT ?2"#,
             run,
-            limit
+            limit,
+            held
         )
         .fetch_all(self.db.read())
         .await?;
@@ -853,6 +990,19 @@ impl Store {
         Ok(row.map(|r| BroughtThing { target: r.target, value: r.value }))
     }
 
+    /// All of `kind` brought from `server`, by what each is on Plex.
+    pub async fn all_brought(&self, server: &str, kind: &str) -> Result<HashMap<String, BroughtThing>, db::DbError> {
+        let rows = sqlx::query!(
+            r#"SELECT plex_key, target AS "target: Uuid", value FROM moving_in_brought
+               WHERE server_id = ?1 AND kind = ?2"#,
+            server,
+            kind
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.plex_key, BroughtThing { target: r.target, value: r.value })).collect())
+    }
+
     pub async fn set_brought(
         &self,
         server: &str,
@@ -891,14 +1041,15 @@ impl Store {
     }
 
     /// Forgets, as a move ends, what only that move needed (the works it
-    /// labeled, to count them again after a halt) and what was brought to
-    /// works gone since (their edits and pictures): what stays is what
-    /// moving in again needs. How many records went.
+    /// labeled, to count them again after a halt; the matches it couldn't
+    /// bring) and what was brought to works gone since (their edits
+    /// and pictures): what stays is what moving in again needs. How
+    /// many records went.
     pub async fn prune_brought(&self, server: &str) -> Result<u64, db::DbError> {
         let mut tx = self.db.write().await?;
         let pruned = sqlx::query!(
             "DELETE FROM moving_in_brought WHERE server_id = ?1
-               AND (kind = 'labels'
+               AND (kind IN ('labels', 'match_tried')
                     OR (kind IN ('edit', 'picture') AND target IS NOT NULL
                         AND NOT EXISTS (SELECT 1 FROM works w WHERE w.id = moving_in_brought.target)))",
             server

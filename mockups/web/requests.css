@@ -864,7 +864,7 @@ a.rq-line.rq-why span {
   margin: auto;
   width: min(440px, calc(100vw - 48px));
   height: fit-content;
-  max-height: calc(100dvh - 48px);
+  max-height: calc(100 * var(--dvh) - 48px);
 }
 
 /* Touch: the menu's buttons and the Requests rows' controls at 44px. */

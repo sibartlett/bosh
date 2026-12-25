@@ -1021,10 +1021,9 @@ test("a dialog of where requests go keeps its library as a scan adds to it, and 
     "PUT /api/v1/libraries/l1/import-target": () => ({ status: 200, body: { connection: "c1" } }),
   });
   const { client } = start("/settings/automation");
-  await screen.findAllByText("/movies");
-  await userEvent.click(screen.getByRole("button", { name: /Movies/ }));
+  await userEvent.click(await screen.findByRole("button", { name: /Movies/ }));
+  await waitFor(() => expect(screen.getAllByRole<HTMLSelectElement>("combobox")[0]!.value).toBe("c1"));
   const [to, folder] = screen.getAllByRole<HTMLSelectElement>("combobox");
-  expect(to!.value).toBe("c1");
   works = 2;
   await act(() => client.refetchQueries({ queryKey: ["libraries"] }));
   expect(to!.value).toBe("c1");

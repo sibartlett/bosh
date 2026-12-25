@@ -1162,6 +1162,7 @@
     "stopYes": "Stop recording",
     "stopping": "Stopping…",
     "stopLine": "What it’s recorded so far is deleted, and it isn’t recorded again.",
+    "stopEnded": "This recording has already ended, so there’s nothing to stop.",
     "overlap_one": "One recording",
     "overlap_other": "{{count, number}} recordings competing for connections",
     "clashSummary": "{{title}} will be missed",

@@ -307,7 +307,7 @@ pub(crate) async fn forget(tx: &mut Transaction<'static, Sqlite>, work: Uuid) ->
 /// match, named as its close call's search was (else as `work` is), for
 /// the owner's choice to be written to it alone. The new work's id and
 /// revision.
-async fn apart(
+pub(crate) async fn apart(
     tx: &mut Transaction<'static, Sqlite>,
     context: &Context,
     work: Uuid,

@@ -389,7 +389,8 @@ fn clean_summary(summary: Option<&str>) -> Result<Option<String>, CatalogError> 
     Ok(Some(summary.to_owned()))
 }
 
-pub(crate) type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
+/// One write to the database, committed or nothing.
+pub type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
 
 struct CollectionRow {
     id: Uuid,

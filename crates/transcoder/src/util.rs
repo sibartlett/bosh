@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
@@ -59,7 +59,7 @@ pub fn write_atomically(target: &Path, data: &[u8]) -> std::io::Result<()> {
 /// Mark a cache file as used now, so cache pruning keeps it (see
 /// `cache.rs`). At most once a day per file: it costs a write.
 pub fn touch(path: &Path) {
-    const EVERY: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+    const EVERY: Duration = Duration::from_secs(24 * 3600);
     let recent = std::fs::metadata(path)
         .and_then(|m| m.modified())
         .is_ok_and(|t| t.elapsed().map(|age| age < EVERY).unwrap_or(true));
@@ -71,7 +71,12 @@ pub fn touch(path: &Path) {
 /// Has the file at `path` last written now. Writing nothing to an empty one
 /// may leave its time as it was (on Windows).
 pub fn mark_written(path: &Path) -> std::io::Result<()> {
-    std::fs::File::options().write(true).open(path)?.set_modified(SystemTime::now())
+    mark_written_ago(path, Duration::ZERO)
+}
+
+/// Has the file at `path` last written `ago`.
+pub fn mark_written_ago(path: &Path, ago: Duration) -> std::io::Result<()> {
+    std::fs::File::options().write(true).open(path)?.set_modified(SystemTime::now() - ago)
 }
 
 /// Seconds with millisecond precision, the way ffmpeg expects time arguments.
