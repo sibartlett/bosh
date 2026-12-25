@@ -2033,6 +2033,43 @@ describe("a season's Download menu", () => {
     expect((await choosingSeason(null)).shown()).toBe("Off");
   });
 
+  test.each([
+    ["is cleared on the server once the new one is asked for", false],
+    ["isn't, and that's said, where a switch of profile went ahead first", true],
+  ])("one the browser cleared here %s", async (_, switched) => {
+    const keeps = vi.spyOn(thisDevice, "useKeeps").mockReturnValue({ keeps: true, why: null });
+    onTestFinished(() => keeps.mockRestore());
+    let answer = (): void => undefined;
+    const asked = new Promise<void>((done) => (answer = done));
+    const sent = signedIn([download("x1", deviceId(), "on_device", { work: "e1" })], {
+      ...seasonRoutes,
+      "POST /api/v1/conversions": async () => {
+        await asked;
+        return { status: 200, body: { downloads: [] } };
+      },
+      "DELETE /api/v1/conversions/x1": () => ({ status: 204 }),
+    });
+    const changes = () => sent.map((s) => s.route).filter((r) => /^(POST|DELETE) \/api\/v1\/conversions/.test(r));
+    const user = userEvent.setup();
+    const { client } = start("/works/s1/season-1");
+    await screen.findByRole("button", { name: /^Download season 1/ });
+    // Nothing is kept here: the browser cleared it.
+    await act(() => readHere(me.profile.id, me.account.id));
+    await user.click(await screen.findByRole("button", { name: /^Download season 1/ }));
+    const choose = await screen.findByRole("group", { name: "Download season 1" });
+    const go = within(choose).getByRole<HTMLButtonElement>("button", { name: /^Download/ });
+    await vi.waitFor(() => expect(go.disabled).toBe(false));
+    await user.click(go);
+    await vi.waitFor(() => expect(changes()).toEqual(["POST /api/v1/conversions"]));
+    if (switched) act(() => nowWatching(client, kid as Parameters<typeof nowWatching>[1]));
+    answer();
+    if (switched) await vi.waitFor(() => expect(isDropped()).toBe(true));
+    else await vi.waitFor(() => expect(changes()).toHaveLength(2));
+    await settled(client);
+    expect(changes().slice(1)).toEqual(switched ? [] : ["DELETE /api/v1/conversions/x1"]);
+    expect(isDropped()).toBe(switched);
+  });
+
   test("removing a season here never shows the chooser on the way", async () => {
     const mine = ["e1", "e2"].map((work, i) => download(`k${i}`, deviceId(), "on_device", { work }));
     storeKept(...mine.map((d) => keptDownload({ id: d.id, work: d.work })));
