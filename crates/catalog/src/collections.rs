@@ -332,7 +332,7 @@ pub(crate) fn top_kind(library_kind: &str) -> Option<&'static str> {
 }
 
 /// The fewest votes a work needs to be among the highest rated: Top Rated's.
-const TOP_RATED_VOTES: i64 = 100;
+pub(crate) const TOP_RATED_VOTES: i64 = 100;
 
 /// A built-in collection's rule, for a library listing `kind`.
 pub fn built_in_rule(builtin: &str, kind: &str) -> SmartRule {

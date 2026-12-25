@@ -107,6 +107,18 @@ Turning **Play next episode automatically** on or off in an app changes
 **Account → Profile → Playing → Autoplay** in Bosh too, and an app shows it
 as it’s set there.
 
+### Library pictures
+
+Apps that show a picture for each library get one made from the posters of
+its best rated movies or shows. Bosh makes it and keeps it up to date, so
+there’s nothing to set.
+
+Everyone sees the same picture, so it only includes titles that every
+profile with that library may watch. If a library has no picture, its
+titles may have no posters yet, or its profiles’ limits may leave nothing
+they can all watch. If a profile can’t watch anything in a library, turn
+that library off for the profile.
+
 ### Search
 
 Searching in an app can find your collections, box sets, playlists and

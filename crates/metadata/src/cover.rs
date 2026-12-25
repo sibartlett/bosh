@@ -15,10 +15,14 @@
 //! first four works' posters in a 2×2 (each cropped to a square cell of 719,
 //! the same seam), or the first alone, cropped to the square.
 //!
+//! A library's is wide, 1280 by 720: its three posters side by side (each
+//! cropped at its sides to 425 by 720, the same seam). Fewer stand whole in the
+//! middle, on the first's field, as a collection's lone poster does.
+//!
 //! Made on the processor pool, at most two at once, beside resizes, with
 //! the crates resizing uses (`image` to decode, place and encode;
-//! `fast_image_resize` to scale). A collection's four works are read from
-//! their posters' 480-pixel card copies (each cell is 479 wide); the wider
+//! `fast_image_resize` to scale). A collection's four works, and a library's, are read from
+//! their posters' 480-pixel card copies (no place is wider); the wider
 //! places from the posters as stored. A cover is stored in the blob store
 //! like any picture, under a key ([`catalog::CoverShape::key`]: the shape,
 //! the layout's version and the posters' hashes in order), so it's remade only when one of them or
@@ -49,6 +53,8 @@ pub const WIDTH: u32 = 960;
 pub const HEIGHT: u32 = 1440;
 /// A square cover's width and height.
 pub const SQUARE: u32 = 1440;
+/// A wide cover's width and height.
+pub const WIDE: (u32, u32) = (1280, 720);
 /// The most posters a cover is made from.
 pub const AT_MOST: usize = catalog::COVER_WORKS;
 
@@ -60,6 +66,12 @@ const CELL: (u32, u32) = (479, 719);
 const SECOND: (u32, u32) = (WIDTH - CELL.0, HEIGHT - CELL.1);
 /// A cell of a square cover's 2×2.
 const SQUARE_CELL: u32 = 719;
+/// Where a wide cover's three posters go: from where, and how wide.
+const COLUMNS: [(u32, u32); catalog::LIBRARY_COVER_WORKS] = [(0, 425), (427, 426), (855, 425)];
+/// A poster on a wide cover with fewer: as much of its height as a lone one
+/// has of a collection's, and what's between two.
+const STANDING: (u32, u32) = (365, 547);
+const BETWEEN: u32 = 40;
 /// A lone poster's width (76 % of the cover's), and its height at 2:3.
 const LONE: (u32, u32) = (730, 1095);
 /// How wide a lone poster's field is made before it's scaled back up.
@@ -155,43 +167,56 @@ impl Making {
 }
 
 /// Makes `cover` from its posters (one to four, in order) and keeps it in
-/// `blobs`: its hash. `None` when a poster isn't in the blob store, or can't
-/// be read: then the cover isn't tried again until the next start.
+/// `blobs`: its hash. `None` when a poster isn't in the blob store (it's
+/// fetched again, for a later request), or can't be read: then the cover isn't
+/// tried again until the next start. A library's is made without one that
+/// can't be read, while there's another.
 async fn compose(blobs: &Blobs, cover: &ComposedCover) -> io::Result<Option<String>> {
     let (shape, hashes) = (cover.shape, &cover.posters);
     if hashes.is_empty() || hashes.len() > AT_MOST || blobs.resizer().has_failed(&cover.key) {
         return Ok(None);
     }
-    // A collection's four fill cells as wide as a card's copy; the rest are
-    // wider.
+    // A collection's four fill cells as wide as a card's copy, and so do a
+    // library's, unless a poster is wider than most; the rest are wider.
+    let ask = match shape {
+        CoverShape::Wide => Some(Ask { fill_width: Some(CARD_WIDTH), fill_height: Some(WIDE.1), ..Ask::default() }),
+        CoverShape::Poster if hashes.len() == AT_MOST => Some(Ask { max_width: Some(CARD_WIDTH), ..Ask::default() }),
+        CoverShape::Poster | CoverShape::Square => None,
+    };
     let mut posters = Vec::with_capacity(hashes.len());
     for hash in hashes {
-        let bytes = if shape == CoverShape::Poster && hashes.len() == AT_MOST {
-            let ask = Ask { max_width: Some(CARD_WIDTH), ..Ask::default() };
-            blobs.made(hash, &ask).await?.map(|made| made.bytes)
-        } else {
-            blobs.read(hash).await?
+        let bytes = match &ask {
+            Some(ask) => blobs.made(hash, ask).await?.map(|made| made.bytes),
+            None => blobs.read(hash).await?,
         };
-        let Some(bytes) = bytes else { return Ok(None) };
-        posters.push(bytes);
+        match bytes {
+            Some(bytes) => posters.push(bytes),
+            // Fetched again, for a later request.
+            None => blobs.report_missing(hash).await,
+        }
+    }
+    if posters.len() < hashes.len() {
+        return Ok(None);
     }
     #[cfg(test)]
     tests::drawn(&cover.key);
     let Some(made) = blobs.resizer().run(move || caught(|| draw(shape, &posters)).flatten()).await? else {
         blobs.resizer().failed(&cover.key);
         let (key, posters) = (&cover.key, &cover.posters);
-        tracing::warn!(key, ?posters, "a cover can't be made: one of its posters can't be read");
+        tracing::warn!(key, ?posters, "a cover can't be made: its posters can't be read");
         return Ok(None);
     };
     Ok(Some(blobs.put(made).await?))
 }
 
-/// The cover of `posters`, as a JPEG; `None` if one can't be read. Each is
+/// The cover of `posters`, as a JPEG; `None` if one can't be read (for a
+/// library's, if none can). Each is
 /// decoded as it's laid, so one at a time is held whole.
 fn draw(shape: CoverShape, posters: &[Vec<u8>]) -> Option<Vec<u8>> {
     let cover = match shape {
         CoverShape::Poster => poster(posters),
         CoverShape::Square => square(posters),
+        CoverShape::Wide => wide(posters),
     }?;
     let mut out = Vec::new();
     JpegEncoder::new_with_quality(&mut out, QUALITY).encode_image(&cover).ok()?;
@@ -222,23 +247,15 @@ fn quarters(cover: &mut RgbImage, posters: &[Vec<u8>], cell: (u32, u32)) -> Opti
 
 /// A collection's or a box set's: a 2×2, three, two, or one on its own field.
 fn poster(posters: &[Vec<u8>]) -> Option<RgbImage> {
+    if let [one] = posters {
+        let one = &decode(one)?;
+        let mut cover = field(one, WIDTH, HEIGHT)?;
+        let front = fit(one, LONE.0, LONE.1, 0.5, fir::FilterType::Lanczos3)?;
+        place(&mut cover, &front, (WIDTH - LONE.0) / 2, (HEIGHT - LONE.1) / 2);
+        return Some(cover);
+    }
     let mut cover = RgbImage::from_pixel(WIDTH, HEIGHT, SEAM);
     match posters {
-        [one] => {
-            let one = &decode(one)?;
-            let small = fit(one, FIELD_WIDTH, FIELD_WIDTH * 3 / 2, 0.5, fir::FilterType::Box)?;
-            let mut field = fit(&small, WIDTH, HEIGHT, 0.5, fir::FilterType::Bilinear)?;
-            for pixel in field.pixels_mut() {
-                for channel in &mut pixel.0 {
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                    let darker = (f32::from(*channel) * FIELD_LIGHT).round() as u8;
-                    *channel = darker;
-                }
-            }
-            place(&mut cover, &field, 0, 0);
-            let front = fit(one, LONE.0, LONE.1, 0.5, fir::FilterType::Lanczos3)?;
-            place(&mut cover, &front, (WIDTH - LONE.0) / 2, (HEIGHT - LONE.1) / 2);
-        }
         [first, second] => {
             place(&mut cover, &fit(&decode(first)?, CELL.0, HEIGHT, 0.5, fir::FilterType::Lanczos3)?, 0, 0);
             place(&mut cover, &fit(&decode(second)?, CELL.0, HEIGHT, 0.5, fir::FilterType::Lanczos3)?, SECOND.0, 0);
@@ -252,6 +269,56 @@ fn poster(posters: &[Vec<u8>]) -> Option<RgbImage> {
         _ => return None,
     }
     Some(cover)
+}
+
+/// A library's: three side by side, or fewer whole on the first's field. A
+/// poster that can't be read is left out, as nobody can choose another for a
+/// library.
+fn wide(posters: &[Vec<u8>]) -> Option<RgbImage> {
+    let (width, height) = WIDE;
+    let (across, down) = STANDING;
+    let sized = |poster: &RgbImage, width, height| fit(poster, width, height, 0.5, fir::FilterType::Lanczos3);
+    // As large as it can be laid, so only one is held whole.
+    let posters: Vec<RgbImage> =
+        posters.iter().filter_map(|poster| sized(&decode(poster)?, CARD_WIDTH, height)).collect();
+    match &posters[..] {
+        [_, _, _] => {
+            let mut cover = RgbImage::from_pixel(width, height, SEAM);
+            for (poster, (x, across)) in posters.iter().zip(COLUMNS) {
+                place(&mut cover, &sized(poster, across, height)?, x, 0);
+            }
+            Some(cover)
+        }
+        [first] => {
+            let mut cover = field(first, width, height)?;
+            place(&mut cover, &sized(first, across, down)?, (width - across) / 2, (height - down) / 2);
+            Some(cover)
+        }
+        [first, second] => {
+            let mut cover = field(first, width, height)?;
+            let left = (width - BETWEEN) / 2 - across;
+            for (poster, x) in [(first, left), (second, left + across + BETWEEN)] {
+                place(&mut cover, &sized(poster, across, down)?, x, (height - down) / 2);
+            }
+            Some(cover)
+        }
+        _ => None,
+    }
+}
+
+/// What a poster that doesn't fill a cover stands on: the poster itself,
+/// filling `width` by `height`, blurred and darkened.
+fn field(poster: &RgbImage, width: u32, height: u32) -> Option<RgbImage> {
+    let small = fit(poster, FIELD_WIDTH, FIELD_WIDTH * height / width, 0.5, fir::FilterType::Box)?;
+    let mut field = fit(&small, width, height, 0.5, fir::FilterType::Bilinear)?;
+    for pixel in field.pixels_mut() {
+        for channel in &mut pixel.0 {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let darker = (f32::from(*channel) * FIELD_LIGHT).round() as u8;
+            *channel = darker;
+        }
+    }
+    Some(field)
 }
 
 /// A poster decoded, turned as its EXIF says; `None` if it can't be, or it
@@ -312,6 +379,7 @@ pub fn shape(cover: &Cover, kind: &str) -> Picture {
             let (width, height) = match composed.shape {
                 CoverShape::Poster => (WIDTH, HEIGHT),
                 CoverShape::Square => (SQUARE, SQUARE),
+                CoverShape::Wide => WIDE,
             };
             Picture {
                 kind: kind.to_owned(),
@@ -623,5 +691,37 @@ mod tests {
         // Never two or three: with fewer than four, the first stands alone.
         assert!(draw(CoverShape::Square, &posters[..3]).is_none());
         assert!(draw(CoverShape::Square, &[]).is_none());
+    }
+
+    #[test]
+    fn a_wide_cover_is_three_posters_side_by_side_or_fewer_on_a_field() {
+        let shades = [10, 90, 250];
+        let posters: Vec<Vec<u8>> = shades.iter().map(|shade| jpeg(480, 720, *shade)).collect();
+        let read = |posters: &[Vec<u8>]| {
+            let made = draw(CoverShape::Wide, posters).expect("a cover");
+            assert_eq!(size(&made), WIDE);
+            image::load_from_memory(&made).expect("decoded").into_rgb8()
+        };
+        let near = |picture: &RgbImage, x, y, shade: u8| picture.get_pixel(x, y).0[0].abs_diff(shade) < 6;
+        let three = read(&posters);
+        for ((x, y), shade) in [(5, 5), (640, 360), (1275, 715)].into_iter().zip(shades) {
+            assert!(near(&three, x, y, shade), "{x}, {y}");
+        }
+        assert_eq!(COLUMNS.map(|(x, across)| x + across), [425, 853, WIDE.0]);
+        assert!(three.get_pixel(854, 360).0[0] < 200, "a seam");
+        // Two whole, with the first's field around and between them.
+        let two = read(&posters[1..]);
+        assert!(near(&two, 455, 360, 90) && near(&two, 825, 360, 250));
+        for x in [5, 640, 1275] {
+            assert!(near(&two, x, 360, 50), "{x}");
+        }
+        let one = read(&posters[2..]);
+        assert!(near(&one, 640, 90, 250) && near(&one, 440, 360, 138) && near(&one, 640, 80, 138));
+        // One that can't be read is left out.
+        let without = read(&[posters[0].clone(), b"no picture".to_vec(), posters[2].clone()]);
+        assert!(near(&without, 455, 360, 10) && near(&without, 825, 360, 250));
+        assert!(draw(CoverShape::Wide, &[b"no picture".to_vec()]).is_none());
+        assert!(draw(CoverShape::Wide, &[]).is_none());
+        assert!(draw(CoverShape::Wide, &[posters.clone(), posters].concat()).is_none());
     }
 }

@@ -33,6 +33,11 @@ use crate::shows::{self, Episode, Season, Tree};
 use crate::users::iso;
 use crate::{AsAsked, Caller, Jellyfin, JfError, JfResult, MaybeCaller};
 
+mod libraries;
+
+use libraries::{as_views, grouping_options, live_view, media_folders, user_views, views, virtual_folders};
+pub(crate) use libraries::{libraries, libraries_in_order};
+
 /// Jellyfin counts time in ticks of 100 nanoseconds.
 pub(crate) const TICKS_PER_MS: i64 = 10_000;
 /// The most works a listing reads.
@@ -623,141 +628,9 @@ pub(crate) struct Stream {
     pub(crate) delivery_url: Option<String>,
 }
 
-/// A library kind's Jellyfin `CollectionType`: movies and shows so far.
-/// Music and videos come with phase 1c.
-fn collection_type(kind: &str) -> Option<&'static str> {
-    match kind {
-        "movies" => Some("movies"),
-        "shows" => Some("tvshows"),
-        _ => None,
-    }
-}
-
-/// The views: the movie and show libraries the profile sees, as
-/// Jellyfin's `CollectionFolder`s.
-pub(crate) async fn libraries(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Library>> {
-    let seen = jellyfin.inner.catalog.libraries_seen(&caller.limits.access).await?;
-    Ok(seen.into_iter().filter(|l| collection_type(&l.kind).is_some()).collect())
-}
-
-/// [`libraries`], in the profile's order: its own, else the shared one.
-pub(crate) async fn libraries_in_order(
-    jellyfin: &Jellyfin,
-    profile: Uuid,
-    access: &catalog::Access,
-) -> JfResult<Vec<catalog::ProfileLibrary>> {
-    let listed = jellyfin.inner.catalog.profile_libraries(profile).await?.into_iter();
-    Ok(listed.filter(|l| access.sees_library(l.library.id) && collection_type(&l.library.kind).is_some()).collect())
-}
-
-/// [`libraries`], sorted by name.
-async fn libraries_by_name(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Library>> {
-    let mut libraries = libraries(jellyfin, caller).await?;
-    libraries.sort_by_cached_key(|library| library.name.to_lowercase());
-    Ok(libraries)
-}
-
-fn view(jellyfin: &Jellyfin, library: &Library) -> Item {
-    Item {
-        name: library.name.clone(),
-        server_id: jellyfin.server_id(),
-        id: hex(library.id),
-        etag: Some(hex(library.id)),
-        sort_name: Some(library.name.to_lowercase()),
-        is_folder: true,
-        kind: "CollectionFolder",
-        collection_type: collection_type(&library.kind),
-        media_type: "Unknown",
-        location_type: Some("FileSystem"),
-        play_access: Some("Full"),
-        ..Item::default()
-    }
-}
-
 /// A user id in a path must be the token's profile's.
 pub(crate) fn check_user(caller: &Caller, user: &str) -> JfResult<()> {
     if parse(user) == Some(caller.token.profile) { Ok(()) } else { Err(JfError::NotFound) }
-}
-
-/// `/UserViews`: the profile's libraries, in its order, then the views.
-async fn views(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
-    if let Some(user) = q.get("userId") {
-        check_user(&caller, user)?;
-    }
-    let libraries = libraries_in_order(&jellyfin, caller.token.profile, &caller.limits.access).await?;
-    let mut items: Vec<Item> = libraries.iter().map(|l| view(&jellyfin, &l.library)).collect();
-    items.extend(crate::lists::views(&jellyfin, &caller).await?);
-    // Live TV's trouble (said by `has_live`) leaves the libraries listed.
-    if crate::live_tv::has_live(&jellyfin, &caller).await.unwrap_or(false) {
-        items.push(live_view(&jellyfin).await);
-    }
-    Ok(Json(QueryResult::all(items)))
-}
-
-/// Live TV's view, where apps open it from (jellyfin.md#live-tv).
-async fn live_view(jellyfin: &Jellyfin) -> Item {
-    let id = hex(crate::live_tv::view_id(jellyfin));
-    let name = i18n::Text::new("jellyfin.liveTv").render(jellyfin.language(None).await);
-    Item {
-        sort_name: Some(name.to_lowercase()),
-        name,
-        server_id: jellyfin.server_id(),
-        etag: Some(id.clone()),
-        id,
-        is_folder: true,
-        kind: "UserView",
-        collection_type: Some("livetv"),
-        media_type: "Unknown",
-        location_type: Some("Virtual"),
-        play_access: Some("Full"),
-        ..Item::default()
-    }
-}
-
-async fn user_views(
-    State(jellyfin): State<Jellyfin>,
-    caller: Caller,
-    Path(user): Path<String>,
-    q: Q,
-) -> JfResult<Json<QueryResult<Item>>> {
-    check_user(&caller, &user)?;
-    views(State(jellyfin), caller, q).await
-}
-
-/// The libraries Infuse checks when opening its home screen.
-async fn grouping_options(
-    State(jellyfin): State<Jellyfin>,
-    caller: Caller,
-    user: Option<Path<String>>,
-    q: Q,
-) -> JfResult<Json<Vec<NameId>>> {
-    if let Some(Path(user)) = user {
-        check_user(&caller, &user)?;
-    }
-    if let Some(user) = q.get("UserId") {
-        check_user(&caller, user)?;
-    }
-    let libraries = libraries_by_name(&jellyfin, &caller).await?;
-    Ok(Json(libraries.into_iter().map(|library| NameId { name: library.name, id: hex(library.id) }).collect()))
-}
-
-/// `/Library/MediaFolders`: the libraries, sorted by name, which tools that
-/// offer a choice of them ask for (LatestArr). Jellyfin lists every library
-/// there to its administrators; a token here is one profile's, so it lists
-/// the libraries that profile may open, as `/UserViews` does, and no folders
-/// on disk. Jellyfin leaves hidden folders out before `isHidden` filters,
-/// so `isHidden=true` finds none there, and none here.
-async fn media_folders(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
-    if q.flag("isHidden") == Some(true) {
-        return Ok(Json(QueryResult::all(Vec::new())));
-    }
-    let libraries = libraries_by_name(&jellyfin, &caller).await?;
-    Ok(Json(QueryResult::all(libraries.iter().map(|l| view(&jellyfin, l)).collect())))
-}
-
-/// Infuse probes this administrator endpoint when opening a library.
-async fn virtual_folders(_caller: Caller) -> JfError {
-    JfError::Forbidden
 }
 
 /// A work as a listing has it.
@@ -1257,7 +1130,9 @@ pub(crate) async fn found(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
         works.retain(|w| seen.insert(w.id));
     } else {
         let libraries = libraries_in_order(jellyfin, caller.token.profile, &caller.limits.access).await?;
-        let items: Vec<Listing> = libraries.iter().map(|l| Listing::work(view(jellyfin, &l.library))).collect();
+        let libraries: Vec<&Library> = libraries.iter().map(|l| &l.library).collect();
+        let views = as_views(jellyfin, &libraries).await;
+        let items: Vec<Listing> = views.into_iter().map(Listing::work).collect();
         // Every one, whatever `StartIndex` and `Limit` ask, as Jellyfin
         // answers: only its API document says they page this.
         let total = items.len();
@@ -1704,7 +1579,8 @@ async fn item(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     }
     let Named { id, copy } = jellyfin.item_named(caller.token.id, &id).ok_or(JfError::NotFound)?;
     if let Some(library) = libraries(&jellyfin, &caller).await?.iter().find(|l| l.id == id) {
-        return Ok(Json(view(&jellyfin, library)).into_response());
+        let view = as_views(&jellyfin, &[library]).await.pop().ok_or(JfError::NotFound)?;
+        return Ok(Json(view).into_response());
     }
     if let Some(work) = named(&jellyfin, &caller, &[id]).await?.pop() {
         let work = Listed { version: copy, ..work };
@@ -1762,7 +1638,7 @@ async fn ancestors(
     for work in [id, show] {
         let holding = jellyfin.inner.catalog.libraries_holding(&[work]).await?.libraries;
         if let Some(library) = libraries.iter().find(|l| holding.contains(&l.library.id)) {
-            items.push(view(&jellyfin, &library.library));
+            items.extend(as_views(&jellyfin, &[&library.library]).await);
             break;
         }
     }
@@ -2708,8 +2584,17 @@ async fn picture(
     let work = work.ok_or(JfError::NotFound)?;
     // A program matched to a work has the work's pictures.
     let work = crate::live_tv::program_work(jellyfin, work).unwrap_or(work);
-    // A collection's, a box set's or a playlist's cover or backdrop.
-    if let Some((cover, tagged)) = crate::lists::list_picture(jellyfin, caller.0.as_ref(), work, kind, q).await? {
+    // A library's cover, its only picture, or a collection's, a box set's or a
+    // playlist's cover or backdrop.
+    let library = match kind {
+        "poster" => libraries::cover(jellyfin, caller.0.as_ref(), work, q).await?,
+        _ => None,
+    };
+    let listed = match library {
+        Some(cover) => Some(cover),
+        None => crate::lists::list_picture(jellyfin, caller.0.as_ref(), work, kind, q).await?,
+    };
+    if let Some((cover, tagged)) = listed {
         let Some(blobs) = &jellyfin.inner.blobs else { return Err(JfError::NotFound) };
         let hash = match metadata::cover::hash(&jellyfin.inner.catalog, blobs, &cover).await {
             Ok(Some(hash)) => hash,

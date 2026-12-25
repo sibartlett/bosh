@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use catalog::{Access, ArtChoice, ArtSet, Catalog, Collection, Cover, NewCollection, Rule};
+use catalog::{Access, ArtChoice, ArtSet, Catalog, Collection, Cover, CoverShape, NewCollection, Rule};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -360,4 +360,108 @@ async fn a_playlists_cover_is_its_first_four_posters_or_the_first_alone() {
     assert_eq!(cover(&[bare, b, c, d, e]).await.unwrap(), ["p2"]);
     assert_eq!(cover(&[bare]).await, None);
     assert_eq!(cover(&[]).await, None);
+}
+
+/// Rates film `n`, by so many votes.
+async fn rate(f: &Fixture, n: u128, rating: i64, votes: i64) {
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET audience_rating = ?2, audience_votes = ?3 WHERE id = ?1")
+        .bind(Uuid::from_u128(n))
+        .bind(rating)
+        .bind(votes)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn run(f: &Fixture, sql: &'static str) {
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query(sql).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The posters of the Movies library's cover for `access`; empty without one.
+async fn wide(f: &Fixture, access: &Access) -> Vec<String> {
+    let Some(cover) = f.catalog.library_cover(access, MOVIES).await.unwrap() else { return Vec::new() };
+    assert_eq!((cover.shape, &cover.key), (CoverShape::Wide, &CoverShape::Wide.key(&cover.posters)));
+    cover.posters
+}
+
+#[tokio::test]
+async fn a_librarys_cover_is_of_its_best_rated_titles() {
+    let f = fixture().await;
+    let all = Access::everything();
+    assert!(wide(&f, &all).await.is_empty(), "nothing in it");
+    // Unrated, the first known come first, and one title is enough. Fewer
+    // than it has room for are looked for again soon.
+    let soon = std::time::Duration::from_secs(30);
+    f.film(5, 0, MOVIES, false).await;
+    f.clock.advance(soon);
+    assert_eq!(wide(&f, &all).await, ["p5"]);
+    for n in [1, 2, 3, 4] {
+        f.film(n, 0, MOVIES, false).await;
+    }
+    f.clock.advance(soon);
+    // A show counts as added when its latest episode was, which moves nothing.
+    run(&f, "UPDATE library_works SET added = 10 - substr(hex(work_id), -1)").await;
+    assert_eq!(wide(&f, &all).await, ["p1", "p2", "p3"]);
+
+    // The kept ones stay until they're due, then the best rated show: few
+    // votes come after many, and before none.
+    rate(&f, 3, 70, 500).await;
+    rate(&f, 4, 95, 3).await;
+    rate(&f, 5, 80, 500).await;
+    assert_eq!(wide(&f, &all).await, ["p1", "p2", "p3"]);
+    let later = std::time::Duration::from_secs(11 * 60);
+    f.clock.advance(later);
+    assert_eq!(wide(&f, &all).await, ["p3", "p4", "p5"]);
+    // Ratings that change places among them leave the cover alone.
+    rate(&f, 3, 90, 500).await;
+    f.clock.advance(later);
+    assert_eq!(wide(&f, &all).await, ["p3", "p4", "p5"]);
+
+    // A new poster shows at once.
+    run(&f, "UPDATE artwork SET blob = 'blob:new' WHERE blob = 'blob:p3'").await;
+    assert_eq!(wide(&f, &all).await, ["new", "p4", "p5"]);
+    // Titles without a poster fetched, a place in the library or a copy (as
+    // one only asked for) are left out, at once too.
+    run(&f, "UPDATE artwork SET blob = NULL WHERE blob = 'blob:new'").await;
+    assert_eq!(wide(&f, &all).await, ["p1", "p4", "p5"]);
+    run(&f, "DELETE FROM library_works WHERE substr(hex(work_id), -1) = '4'").await;
+    assert_eq!(wide(&f, &all).await, ["p1", "p2", "p5"]);
+    run(&f, "UPDATE library_works SET copies = 0, added = NULL WHERE substr(hex(work_id), -1) = '1'").await;
+    assert_eq!(wide(&f, &all).await, ["p2", "p5"]);
+}
+
+#[tokio::test]
+async fn a_librarys_cover_is_of_titles_the_viewer_sees() {
+    let f = fixture().await;
+    let all = Access::everything();
+    for (n, age) in [(1, 6), (2, 18), (3, 6), (4, 18), (5, 6)] {
+        f.film(n, age, MOVIES, false).await;
+        rate(&f, n, 90 - i64::try_from(n).unwrap(), 500).await;
+    }
+    let children = Access::new(None, vec![Rule { age: Some(12), ..Rule::default() }]);
+    // Asked by turns, neither gets what was kept for the other.
+    for _ in 0..2 {
+        assert_eq!(wide(&f, &all).await, ["p1", "p2", "p3"]);
+        assert_eq!(wide(&f, &children).await, ["p1", "p3", "p5"]);
+    }
+    // One they no longer may see is gone at once.
+    run(&f, "UPDATE works SET min_age = 18 WHERE substr(hex(id), -1) = '3'").await;
+    assert_eq!(wide(&f, &children).await, ["p1", "p5"]);
+    // Nor has a library it isn't shown a cover, or one of another library's.
+    assert!(wide(&f, &Access::new(Some(vec![OTHER]), Vec::new())).await.is_empty());
+    assert!(f.catalog.library_cover(&all, OTHER).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_librarys_cover_is_kept_with_its_shape() {
+    let f = fixture().await;
+    f.film(1, 0, MOVIES, false).await;
+    let cover = f.catalog.library_cover(&Access::everything(), MOVIES).await.unwrap().unwrap();
+    assert_ne!(cover.key, CoverShape::Poster.key(&cover.posters));
+    f.catalog.cover_made(&cover, Some("made")).await.unwrap();
+    assert_eq!(f.catalog.composed_cover(&cover.key).await.unwrap(), Some((cover, Some("made".to_owned()))));
 }

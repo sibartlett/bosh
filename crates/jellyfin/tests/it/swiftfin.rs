@@ -64,10 +64,10 @@ const FILES: &[&str] = &[
 const SIDECAR: &str = "Severance (2022)/Season 01/Severance S01E01.fr.srt";
 
 pub(crate) struct Server {
-    _dir: tempfile::TempDir,
+    pub(crate) _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
     _tmdb: FakeTmdb,
-    clock: Arc<ManualClock>,
+    pub(crate) clock: Arc<ManualClock>,
     pub(crate) router: Router,
     pub(crate) db: db::Db,
     pub(crate) library: Uuid,
@@ -78,9 +78,9 @@ pub(crate) struct Server {
     /// Pictures put in the blob store, by what they are.
     still: Vec<u8>,
     logo: Vec<u8>,
-    limits: limits::ProfileLimits,
+    pub(crate) limits: limits::ProfileLimits,
     /// The blob store the server serves from.
-    blobs: metadata::Blobs,
+    pub(crate) blobs: metadata::Blobs,
 }
 
 /// Severance, rated TV-MA: a special, five episodes in its first season
@@ -138,7 +138,7 @@ fn png(width: u32, height: u32, mark: u8) -> Vec<u8> {
 }
 
 /// A real JPEG of `width` by `height`, for pictures that are resized.
-fn jpeg(width: u32, height: u32) -> Vec<u8> {
+pub(crate) fn jpeg(width: u32, height: u32) -> Vec<u8> {
     let picture = image::RgbImage::from_fn(width, height, |x, y| image::Rgb([(x % 256) as u8, (y % 256) as u8, 90]));
     let mut out = Vec::new();
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85).encode_image(&picture).unwrap();
@@ -160,7 +160,7 @@ fn logo_png(width: u32, height: u32) -> Vec<u8> {
 }
 
 /// Makes `bytes` `work`'s chosen picture of `kind`.
-async fn choose(db: &db::Db, blobs: &metadata::Blobs, work: Uuid, kind: &str, bytes: Vec<u8>, id: u128) {
+pub(crate) async fn choose(db: &db::Db, blobs: &metadata::Blobs, work: Uuid, kind: &str, bytes: Vec<u8>, id: u128) {
     let hash = blobs.put(bytes).await.unwrap();
     let mut tx = db.write().await.unwrap();
     sqlx::query("UPDATE artwork SET chosen = 0 WHERE work_id = ?1 AND kind = ?2")
@@ -2219,7 +2219,7 @@ async fn box_sets_are_a_view_of_their_own() {
 }
 
 /// The hash of `work`'s chosen poster.
-async fn poster_of(s: &Server, work: Uuid) -> String {
+pub(crate) async fn poster_of(s: &Server, work: Uuid) -> String {
     let blob: String =
         sqlx::query_scalar("SELECT blob FROM artwork WHERE work_id = ?1 AND kind = 'poster' AND chosen = 1")
             .bind(work)
@@ -2273,7 +2273,7 @@ pub(crate) async fn box_set_of(s: &Server, n: u128, films: &[Uuid]) {
 }
 
 /// Another profile of Sam's account, a member under `limits`: its id.
-async fn member(s: &Server, n: u128, limits: limits::Limits) -> Uuid {
+pub(crate) async fn member(s: &Server, n: u128, limits: limits::Limits) -> Uuid {
     let id = Uuid::from_u128(n);
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
@@ -2292,7 +2292,7 @@ async fn member(s: &Server, n: u128, limits: limits::Limits) -> Uuid {
 
 /// The posters the cover at `uri`, asked for without a token, is made of;
 /// none for no picture.
-async fn shown_without_a_token(s: &Server, uri: &str) -> Option<Vec<String>> {
+pub(crate) async fn shown_without_a_token(s: &Server, uri: &str) -> Option<Vec<String>> {
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("DELETE FROM composed_covers").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
@@ -2592,7 +2592,7 @@ async fn an_administrator_sees_an_empty_collection() {
 
 /// What a test's blob store was asked to fetch again.
 #[derive(Default)]
-struct Noted(std::sync::Mutex<Vec<String>>);
+pub(crate) struct Noted(pub(crate) std::sync::Mutex<Vec<String>>);
 
 impl metadata::blobs::Repair for Noted {
     fn missing<'a>(&'a self, hash: &'a str) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
@@ -2731,7 +2731,7 @@ async fn a_persons_photo_is_found_by_name_by_those_who_see_them() {
 }
 
 /// The size of a picture's bytes, as its header says.
-fn size_of(bytes: &[u8]) -> (u32, u32) {
+pub(crate) fn size_of(bytes: &[u8]) -> (u32, u32) {
     let (_, width, height) = metadata::picture::read(bytes).unwrap();
     (width, height)
 }

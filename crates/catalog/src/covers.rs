@@ -1,5 +1,6 @@
 //! A collection's cover and backdrop (catalog.md#a-collections-cover), and
-//! the covers the server composes for collections, box sets and playlists.
+//! the covers the server composes for collections, box sets and playlists
+//! (and libraries, whose posters [`Catalog::library_cover`] picks).
 //!
 //! - **Chosen first**: a collection's chosen poster (uploaded, fetched from
 //!   a link, brought from Plex, or one of its works' posters) is its
@@ -36,6 +37,8 @@ use crate::{Access, Catalog, CatalogError, Collection, Picture, PlaylistEntry, i
 pub const COVER_LAYOUT: u32 = 1;
 /// The same, of a playlist's square cover.
 pub const SQUARE_LAYOUT: u32 = 1;
+/// The same, of a library's wide cover.
+pub const WIDE_LAYOUT: u32 = 1;
 /// The most works a composed cover shows.
 pub const COVER_WORKS: usize = 4;
 /// A collection's cover works and backdrop come from its first works with
@@ -55,6 +58,8 @@ pub enum CoverShape {
     Poster,
     /// Square: a playlist's.
     Square,
+    /// 16:9: a library's.
+    Wide,
 }
 
 impl CoverShape {
@@ -63,7 +68,13 @@ impl CoverShape {
         match self {
             Self::Poster => "poster",
             Self::Square => "square",
+            Self::Wide => "wide",
         }
+    }
+
+    /// The shape kept as `code`.
+    fn of_code(code: &str) -> Self {
+        [Self::Square, Self::Wide].into_iter().find(|shape| shape.code() == code).unwrap_or(Self::Poster)
     }
 
     /// The key a cover composed of posters `hashes` (in order) is kept
@@ -73,6 +84,7 @@ impl CoverShape {
         let layout = match self {
             Self::Poster => format!("cover:{COVER_LAYOUT}:"),
             Self::Square => format!("square:{SQUARE_LAYOUT}:"),
+            Self::Wide => format!("wide:{WIDE_LAYOUT}:"),
         };
         let mut hash = Sha256::new();
         hash.update(layout.as_bytes());
@@ -287,12 +299,9 @@ pub(crate) fn pick(firsts: &[(Uuid, Vec<Uuid>)], chosen_for: impl Fn(&Uuid) -> b
 }
 
 /// The composed cover of `works`, from their `posters`; none without any.
-pub(crate) fn composed(works: &[Uuid], posters: &HashMap<Uuid, Picture>) -> Option<Cover> {
+pub(crate) fn composed(shape: CoverShape, works: &[Uuid], posters: &HashMap<Uuid, Picture>) -> Option<ComposedCover> {
     let hashes: Vec<String> = works.iter().filter_map(|w| posters.get(w).map(|p| p.hash.clone())).collect();
-    if hashes.is_empty() {
-        return None;
-    }
-    Some(Cover::Composed(ComposedCover::new(CoverShape::Poster, hashes)))
+    (!hashes.is_empty()).then(|| ComposedCover::new(shape, hashes))
 }
 
 /// The works a playlist's cover is made from: the first [`COVER_WORKS`] of
@@ -589,7 +598,7 @@ impl Catalog {
                 _ => {
                     let picked = picks.get(&collection.library).and_then(|p| p.get(&collection.id));
                     let works = cover_works(picked.map_or(&[][..], Vec::as_slice), &first, |w| posters.contains_key(w));
-                    composed(&works, &posters)
+                    composed(CoverShape::Poster, &works, &posters).map(Cover::Composed)
                 }
             };
             let backdrop = match art.backdrop {
@@ -622,10 +631,7 @@ impl Catalog {
         let posters = self.chosen_pictures(&first, "poster").await?;
         let picked = picks.get(&collection.id).map_or(&[][..], Vec::as_slice);
         let works = cover_works(picked, &first, |w| posters.contains_key(w));
-        Ok(match composed(&works, &posters) {
-            Some(Cover::Composed(cover)) => Some(cover),
-            _ => None,
-        })
+        Ok(composed(CoverShape::Poster, &works, &posters))
     }
 
     /// The covers of playlists (by id, each with its entries the viewer
@@ -666,9 +672,8 @@ impl Catalog {
             .fetch_optional(self.db.read())
             .await?;
         Ok(row.map(|r| {
-            let shape = if r.shape == CoverShape::Square.code() { CoverShape::Square } else { CoverShape::Poster };
             let posters: Vec<String> = serde_json::from_str(&r.posters).unwrap_or_default();
-            let cover = ComposedCover { shape, key: key.to_owned(), posters };
+            let cover = ComposedCover { shape: CoverShape::of_code(&r.shape), key: key.to_owned(), posters };
             (cover, r.blob.as_deref().and_then(hash_of).map(str::to_owned))
         }))
     }
