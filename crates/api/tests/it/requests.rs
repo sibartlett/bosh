@@ -27,6 +27,8 @@ const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_
 /// The owner's other profile: an administrator's, which never requests.
 const OWNERS_OTHER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(5), admin: true };
 const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
+/// Another profile of the member's account.
+const KID: Viewer = Viewer { account: MEMBER.account, profile: Uuid::from_u128(6), admin: false };
 const FILMS: Uuid = Uuid::from_u128(10);
 const TV: Uuid = Uuid::from_u128(11);
 const HEAT: Uuid = Uuid::from_u128(100);
@@ -40,6 +42,7 @@ impl Auth for Signed {
         let viewer = match headers.get("x-as").and_then(|v| v.to_str().ok()) {
             Some("owner") => Some(OWNER),
             Some("member") => Some(MEMBER),
+            Some("kid") => Some(KID),
             _ => *self.0.lock().unwrap(),
         };
         Box::pin(std::future::ready(viewer))
@@ -750,6 +753,30 @@ impl Server {
         tx.commit().await.unwrap();
     }
 
+    /// The want of `work` is met, at `ended`.
+    async fn arrived(&self, work: Uuid, ended: i64) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query("UPDATE wants SET state = 'met', note = NULL, progress = NULL, ended = ?2 WHERE work_id = ?1")
+            .bind(work)
+            .bind(ended)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// Waits until the last event is number `latest`, as wants' changes are
+    /// told of after the answer.
+    async fn told_up_to(&self, latest: u64) {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while self.api.hub().latest() < latest {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
     async fn listed(&self, query: &str) -> Vec<Value> {
         let page = json(self.send(Method::GET, &format!("/api/v1/requests{query}"), None).await).await;
         page["requests"].as_array().unwrap().clone()
@@ -795,4 +822,112 @@ async fn a_members_request_is_told_by_the_episodes_its_profile_sees() {
     s.sign_in(OWNER);
     let all = s.listed("?all=true&state=failed").await;
     assert_eq!((told(&all[0]), &all[0]["work"]), (whole, &json!(SHOW)));
+}
+
+impl Server {
+    /// [`Server::show_requested`], and the same request by another profile
+    /// of the account, which doesn't see season 2, sharing its wants.
+    async fn request_shared(&self) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'B', 3, 0, 0)")
+            .bind(KID.profile)
+            .bind(KID.account)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        for (viewer, limits) in
+            [(MEMBER, json!({ "wanting": true })), (KID, json!({ "wanting": true, "hidden": ["Scary"] }))]
+        {
+            let uri = format!("/api/v1/profiles/{}/limits", viewer.profile);
+            assert_eq!(self.send(Method::PUT, &uri, Some(limits)).await.status(), StatusCode::OK);
+        }
+        self.show_requested().await;
+        self.hide(&[EPISODES[2]]).await;
+        let mut tx = self.db.write().await.unwrap();
+        for query in [
+            "INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, seasons, made, seq)
+             SELECT ?1, ?2, work_id, library_id, connection_id, episodes, seasons, made, seq FROM requests",
+            "INSERT INTO want_requests (want_id, request_id) SELECT wants.id, r.id FROM wants JOIN requests r
+             WHERE r.id = ?1 AND r.profile_id = ?2",
+        ] {
+            sqlx::query(query).bind(Uuid::from_u128(301)).bind(KID.profile).execute(&mut *tx).await.unwrap();
+        }
+        // The first episode can be played, as a notice of the show needs.
+        sqlx::query("UPDATE library_works SET copies = 1, reachable = 1").execute(&mut *tx).await.unwrap();
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable)
+             VALUES (?1, ?2, ?3, 'episode', 1, 1)",
+        )
+        .bind(TV)
+        .bind(EPISODES[0])
+        .bind(SHOW)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    /// The state `viewer`'s request is in, and once the notices are sent,
+    /// how many of it are new to it, and how many it has.
+    async fn told(&self, viewer: Viewer) -> (String, usize, usize) {
+        self.api.notify().await.unwrap();
+        self.sign_in(viewer);
+        let state = self.listed("").await[0]["state"].as_str().unwrap().to_owned();
+        let now = Context::system().now_ms();
+        let notices = notifications::inbox::history(&self.db, viewer.profile, now).await.unwrap();
+        assert!(notices.iter().all(|n| n.kind == "requests"));
+        let ids: Vec<_> = notices.iter().map(|n| n.id).collect();
+        notifications::inbox::mark(&self.db, viewer.profile, &ids, true).await.unwrap();
+        (state, notices.iter().filter(|n| !n.seen).count(), notices.len())
+    }
+}
+
+/// Two share a request and see different episodes of it.
+#[tokio::test]
+async fn a_shared_request_is_ready_and_told_of_for_each_by_the_episodes_it_sees() {
+    let s = server().await;
+    s.request_shared().await;
+    assert_eq!(s.told(MEMBER).await, ("failed".into(), 0, 0));
+    assert_eq!(s.told(KID).await, ("downloading".into(), 0, 0));
+
+    s.arrived(EPISODES[1], 8000).await;
+    assert_eq!(s.told(KID).await, ("available".into(), 1, 1));
+    assert_eq!(s.told(MEMBER).await, ("failed".into(), 0, 0));
+
+    s.arrived(EPISODES[2], 9000).await;
+    assert_eq!(s.told(MEMBER).await, ("available".into(), 1, 1));
+    assert_eq!(s.told(KID).await, ("available".into(), 0, 1), "told once");
+}
+
+/// What a profile sees changes while its request is on its way.
+#[tokio::test]
+async fn a_request_made_ready_by_a_change_of_limits_alone_isnt_told_of() {
+    let s = server().await;
+    s.request_shared().await;
+    s.hide(&[EPISODES[1]]).await;
+    assert_eq!(s.told(KID).await, ("available".into(), 0, 0));
+    s.arrived(EPISODES[1], 8000).await;
+    assert_eq!(s.told(KID).await, ("available".into(), 0, 0), "nothing it sees arrived");
+}
+
+#[tokio::test]
+async fn a_shared_requests_events_go_to_each_by_the_episodes_it_sees() {
+    let s = server().await;
+    s.request_shared().await;
+    let (mut members, mut kids) = (s.events("member").await, s.events("kid").await);
+    s.sign_in(MEMBER);
+    let id = s.listed("").await[0]["id"].as_str().unwrap().to_owned();
+    let before = s.api.hub().latest();
+    let removed = s.send(Method::DELETE, &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    // Three wants, each told of to the one who left and to the one who stays.
+    s.told_up_to(before + 6).await;
+    s.api.hub().publish(api::Event::new(api::EventType::ServerStopping, api::Audience::Everyone, Default::default()));
+    let mut told = async |events| {
+        let told = told_until(events, "event: server_stopping\n").await;
+        EPISODES.map(|e| told.contains(&format!(r#""work":"{e}""#)))
+    };
+    assert_eq!(told(&mut members).await, [true, true, true]);
+    assert_eq!(told(&mut kids).await, [true, true, false]);
 }

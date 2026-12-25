@@ -20,7 +20,7 @@
 //! The hub starts here, in `api`, the one part that reads it; it moves to
 //! a crate of its own when the first other part publishes to it.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
@@ -292,25 +292,51 @@ pub enum Audience {
     /// A profile's recordings: the profile, and every administrator
     /// (live.md#recordings).
     Recording(Uuid),
-    /// A want: the profiles that asked for it, and every administrator
+    /// A want: the profiles that asked for it, while their limits let them
+    /// see its library and its work, and every administrator
     /// (automation.md#security).
-    Wanted(Arc<[Uuid]>),
+    Wanted {
+        profiles: Arc<[Uuid]>,
+        library: Uuid,
+        work: Uuid,
+    },
+}
+
+/// What a viewer's limits let it see of some events.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Seen {
+    pub access: catalog::Access,
+    /// Of the works wanted ([`Audience::Wanted`]) in the events, those its
+    /// rules allow.
+    pub works: HashSet<Uuid>,
+}
+
+impl Seen {
+    fn nothing() -> Self {
+        Self { access: catalog::Access::nothing(), works: HashSet::new() }
+    }
 }
 
 impl Audience {
-    /// Whether `viewer` sees the event; `access` is what its limits let it
+    /// Whether `viewer` sees the event; `seen` is what its limits let it
     /// see, read for an event about a library (`None`: no limits apply).
-    pub fn includes(&self, viewer: &Viewer, access: Option<&catalog::Access>) -> bool {
+    pub fn includes(&self, viewer: &Viewer, seen: Option<&Seen>) -> bool {
+        let sees_library = |id| seen.is_none_or(|s| s.access.sees_library(id));
         match *self {
             Self::Everyone => true,
             Self::Administrators => viewer.admin,
             Self::Profile(id) => viewer.profile == id,
-            Self::Library(id) => viewer.admin || access.is_none_or(|a| a.sees_library(id)),
+            Self::Library(id) => viewer.admin || sees_library(id),
             Self::Libraries { ref libraries, everyone } => {
-                everyone || viewer.admin || access.is_none_or(|a| libraries.iter().any(|l| a.sees_library(*l)))
+                everyone || viewer.admin || seen.is_none_or(|s| libraries.iter().any(|l| s.access.sees_library(*l)))
             }
             Self::Recording(id) => viewer.admin || viewer.profile == id,
-            Self::Wanted(ref profiles) => viewer.admin || profiles.contains(&viewer.profile),
+            Self::Wanted { ref profiles, library, work } => {
+                viewer.admin
+                    || (profiles.contains(&viewer.profile)
+                        && sees_library(library)
+                        && seen.is_none_or(|s| s.works.contains(&work)))
+            }
             Self::Activity { account, guarded } => {
                 viewer.admin && (viewer.account == account || guarded.is_none_or(|owner| viewer.profile == owner))
             }
@@ -918,7 +944,7 @@ pub(crate) async fn stream(
     let events = events_within(
         state.hub.clone(),
         viewer,
-        Some(state.seer.clone()),
+        Some((state.seer.clone(), state.catalog.clone())),
         after,
         state.stopping.subscribe(),
         Some(sign_in),
@@ -932,9 +958,9 @@ pub(crate) async fn stream(
 struct Reader {
     hub: Hub,
     viewer: Viewer,
-    /// The viewer's limits, read again for each batch with an event about
-    /// a library, so a change applies at once.
-    seer: Option<limits::Seer>,
+    /// The viewer's limits, and the works they're of, read again for each
+    /// batch with an event about a library, so a change applies at once.
+    limits: Option<(limits::Seer, catalog::Catalog)>,
     last: u64,
     pending: VecDeque<SseEvent>,
     latest: watch::Receiver<u64>,
@@ -948,41 +974,59 @@ struct Reader {
 }
 
 impl Reader {
-    /// What the viewer's limits let it see, when `events` has one about a
-    /// library and limits may apply; with them unreadable, no library.
-    async fn access(&self, events: &[Arc<Kept>]) -> Option<catalog::Access> {
-        let seer = self.seer.as_ref()?;
-        if self.viewer.admin
-            || !events.iter().any(|e| matches!(e.audience, Audience::Library(_) | Audience::Libraries { .. }))
-        {
+    /// What the viewer's limits let it see of `events`, when one is about a
+    /// library and limits may apply; with them unreadable, nothing. The
+    /// works it asked for are looked up together.
+    async fn seen(&self, events: &[Arc<Kept>]) -> Option<Seen> {
+        let (seer, catalog) = self.limits.as_ref()?;
+        if self.viewer.admin {
             return None;
         }
-        Some(match seer.effective(self.viewer.profile, self.viewer.admin).await {
+        let mut about_libraries = false;
+        let mut works = Vec::new();
+        for event in events {
+            match &event.audience {
+                Audience::Library(_) | Audience::Libraries { .. } => about_libraries = true,
+                Audience::Wanted { profiles, work, .. } if profiles.contains(&self.viewer.profile) => works.push(*work),
+                _ => {}
+            }
+        }
+        if !about_libraries && works.is_empty() {
+            return None;
+        }
+        let access = match seer.effective(self.viewer.profile, self.viewer.admin).await {
             Ok(effective) => effective.access,
             Err(err) => {
                 tracing::warn!("the events stream can't read a profile's limits: {err}");
-                catalog::Access::nothing()
+                return Some(Seen::nothing());
             }
-        })
+        };
+        let works = catalog.allowed(&access, &works).await.unwrap_or_else(|err| {
+            tracing::warn!("the events stream can't read which works a profile sees: {err}");
+            HashSet::new()
+        });
+        Some(Seen { access, works })
     }
 
     async fn push_seen(&mut self, events: Vec<Arc<Kept>>) {
-        let access = self.access(&events).await;
+        let seen = self.seen(&events).await;
         for e in events {
-            if e.audience.includes(&self.viewer, access.as_ref()) {
-                self.pending.push_back(sse(e.seq, e.kind, e.data_for(&self.viewer, access.as_ref())));
+            if e.audience.includes(&self.viewer, seen.as_ref()) {
+                self.told_stopping |= e.kind == EventType::ServerStopping;
+                let access = seen.as_ref().map(|s| &s.access);
+                self.pending.push_back(sse(e.seq, e.kind, e.data_for(&self.viewer, access)));
             }
         }
     }
 }
 
 /// The events for `viewer` after `after` (or from now), until the server
-/// stops; those about a library only if its limits (from `seer`) let it
-/// see the library.
+/// stops; those about a library or a work it asked for only if its
+/// `limits` let it see that.
 pub fn events_within(
     hub: Hub,
     viewer: Viewer,
-    seer: Option<limits::Seer>,
+    limits: Option<(limits::Seer, catalog::Catalog)>,
     after: Option<u64>,
     stopping: watch::Receiver<bool>,
     sign_in: Option<SignIn>,
@@ -998,7 +1042,7 @@ pub fn events_within(
     let mut check = tokio::time::interval(CHECK_EVERY);
     check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let pending = VecDeque::new();
-    let reader = Reader { hub, viewer, seer, last, pending, latest, stopping, told_stopping: false, sign_in, check };
+    let reader = Reader { hub, viewer, limits, last, pending, latest, stopping, told_stopping: false, sign_in, check };
     futures_util::stream::unfold((reader, Some(scanning)), |(mut r, mut first)| async move {
         if let Some(scanning) = first.take() {
             r.push_seen(scanning).await;
@@ -1017,14 +1061,8 @@ pub fn events_within(
             }
             match r.hub.since(r.last) {
                 Since::Events(events) => {
-                    let access = r.access(&events).await;
-                    for e in events {
-                        r.last = e.seq;
-                        if e.audience.includes(&r.viewer, access.as_ref()) {
-                            r.told_stopping |= e.kind == EventType::ServerStopping;
-                            r.pending.push_back(sse(e.seq, e.kind, e.data_for(&r.viewer, access.as_ref())));
-                        }
-                    }
+                    r.last = events.last().map_or(r.last, |e| e.seq);
+                    r.push_seen(events).await;
                 }
                 Since::TooMuch { latest, scanning } => {
                     r.last = latest;

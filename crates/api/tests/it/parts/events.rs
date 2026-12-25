@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use api::testing::auth::Unchecked;
 use api::testing::events::{
-    CHECK_EVERY, EDITS_TOLD_EVERY, HOME_CHANGED_EVERY, KEPT_FOR, Kept, SignIn, Since, audience, events_within,
+    CHECK_EVERY, EDITS_TOLD_EVERY, HOME_CHANGED_EVERY, KEPT_FOR, Kept, Seen, SignIn, Since, audience, events_within,
     languages_changed, languages_changes, limits_changed, profile_changed, since, works_edited, works_settled,
 };
 use api::{Audience, Auth, Event, EventType, Hub, UNCHECKED_AT_MOST, Viewer};
@@ -40,6 +40,11 @@ fn events(
 
 fn viewer(admin: bool) -> Viewer {
     Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin }
+}
+
+/// What limits of `access` let a viewer see, with no work wanted.
+fn seen(access: &catalog::Access) -> Seen {
+    Seen { access: access.clone(), works: [].into() }
 }
 
 fn event(audience: Audience) -> Event {
@@ -217,9 +222,18 @@ fn audiences() {
     let kids = Uuid::from_u128(7);
     let only_kids = catalog::Access::new(Some(vec![kids]), Vec::new());
     let none = catalog::Access::nothing();
-    assert!(Audience::Library(kids).includes(&alex, Some(&only_kids)));
-    assert!(!Audience::Library(kids).includes(&alex, Some(&none)), "a library a profile doesn't see");
-    assert!(Audience::Library(kids).includes(&sam, Some(&none)), "an administrator sees every library");
+    assert!(Audience::Library(kids).includes(&alex, Some(&seen(&only_kids))));
+    assert!(!Audience::Library(kids).includes(&alex, Some(&seen(&none))), "a library a profile doesn't see");
+    assert!(Audience::Library(kids).includes(&sam, Some(&seen(&none))), "an administrator sees every library");
+    // A want: who asked for it, of what they see, and administrators.
+    let work = Uuid::from_u128(12);
+    let wanted = |work| Audience::Wanted { profiles: [alex.profile].into(), library: kids, work };
+    let with = |access: &catalog::Access| Seen { access: access.clone(), works: [work].into() };
+    assert!(wanted(work).includes(&alex, None) && wanted(work).includes(&alex, Some(&with(&only_kids))));
+    assert!(!wanted(work).includes(&alex, Some(&with(&none))), "its library isn't one it sees");
+    assert!(!wanted(Uuid::from_u128(13)).includes(&alex, Some(&with(&only_kids))), "a work it doesn't see");
+    assert!(!wanted(work).includes(&viewer(false), Some(&with(&only_kids))), "it didn't ask");
+    assert!(wanted(Uuid::from_u128(13)).includes(&sam, None), "an administrator is told of every one");
     // Activity: a member's account's sessions to every administrator;
     // an administrator's account's to its own and the owner's alone.
     let member = Audience::Activity { account: Uuid::from_u128(9), guarded: None };
@@ -240,9 +254,9 @@ fn works_changed_in_several_libraries_names_only_those_seen() {
     assert!(Event::works_changed(&[], false).is_none(), "nothing to tell");
 
     let both = Event::works_changed(&[kids, films], false).unwrap();
-    assert!(audience(&both).includes(&alex, Some(&only_kids)), "one of them is seen");
-    assert!(!audience(&both).includes(&alex, Some(&none)), "neither is");
-    assert!(audience(&both).includes(&sam, Some(&none)), "an administrator sees every library");
+    assert!(audience(&both).includes(&alex, Some(&seen(&only_kids))), "one of them is seen");
+    assert!(!audience(&both).includes(&alex, Some(&seen(&none))), "neither is");
+    assert!(audience(&both).includes(&sam, Some(&seen(&none))), "an administrator sees every library");
     let kept = Kept::new(5, 0, &both);
     let libraries = |data: String| serde_json::from_str::<Value>(&data).unwrap()["libraries"].clone();
     assert_eq!(libraries(kept.data_for(&alex, Some(&only_kids))), serde_json::json!([kids.to_string()]));
@@ -263,7 +277,7 @@ fn works_changed_in_several_libraries_names_only_those_seen() {
 
     // Of works in no library too: everyone's, naming what each sees.
     let elsewhere = Event::works_changed(&[films], true).unwrap();
-    assert!(audience(&elsewhere).includes(&alex, Some(&none)));
+    assert!(audience(&elsewhere).includes(&alex, Some(&seen(&none))));
     let kept = Kept::new(6, 0, &elsewhere);
     assert_eq!(libraries(kept.data_for(&alex, Some(&only_kids))), serde_json::json!([]));
     assert!(kept.data_for(&alex, Some(&only_kids)).contains("\"seq\":6"));

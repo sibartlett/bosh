@@ -46,7 +46,7 @@ or declined, and titles from paired servers.
 | `list_available` | A movie or show in My List becomes available, from any location or paired server | On |
 | `recording_done` | A recording the profile scheduled finished, finished cut short, failed or was missed, with why ([live.md](live.md#recordings)) | On |
 | `recording_at_risk` | A recording the profile scheduled can't get a provider connection: a day ahead, and again an hour before | On |
-| `requests` | A request ready to watch ([automation.md](automation.md#phase-7-requests-through-radarr-and-sonarr)), and from phase 8 approved or declined; ready to watch takes the place of `list_available` for the same work, unless the profile has `requests` off on every channel | On |
+| `requests` | A request ready to watch, told once all of it the profile sees has arrived ([automation.md](automation.md#as-built-requests)), and from phase 8 approved or declined; ready to watch takes the place of `list_available` for the same work, unless the profile has `requests` off on every channel | On |
 | `download_ready` | A converted download the profile asked for, in the web client or a native app, is ready, or failed, with why ([playback.md](playback.md#converted-downloads)); its device is told, and nudged when it's ready or stalled, by web push ([Downloads by web push](#downloads-by-web-push)) | On |
 
 - What the profile's limits hide never causes a notification: a new
@@ -59,6 +59,11 @@ or declined, and titles from paired servers.
   found while its location is offline counts once the location is back. An
   episode less than a day old that joins another show when it's matched is
   news of that show, but not to anyone told of it already.
+- A request is ready for a profile as the request's own state says, by the
+  episodes that profile sees, so two who share one can be told at
+  different times. It's told when the last of them arrives: an episode the
+  profile doesn't see tells it nothing, nor does a change of its limits
+  alone.
 - A show in My List that becomes available is one notification. The
   episodes it came with, up to 10 minutes after the profile is told, aren't
   told apart from it, unless the profile has `list_available` off on every

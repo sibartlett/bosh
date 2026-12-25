@@ -165,7 +165,7 @@ event with `following` among its fields.
 | `GET` | `/api/v1/not-here/{kind}/{tmdb}` | A title that isn't here, for its page (`kind` is `movie` or `show`): its title, date and year, overview, poster, a show's seasons, and whether it's in My List |
 | `GET` | `/api/v1/not-here/{kind}/{tmdb}/poster` | Its poster, through the server (`width` as for any picture) |
 | `PUT` | `/api/v1/not-here/{kind}/{tmdb}/my-list` | Put it in the profile's My List, or take it out (`{ "listed" }`); one no list has named yet is fetched from TMDB and kept first, as its page would be |
-| `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`), newest first, a page at a time (`limit`, 1 to 200, 50 unless asked; `after`, the page before's `next`: [api.md](api.md#listings)); only those of titles the profile sees now, by its current [Access](catalog.md#access) (the request's library, and its work by the profile's ages and labels). In the profile's own list, every count and state (`wanted`, `here`, `state`, `progress`, `seasons_waiting`, `watched`, `ready_at`) is of the episodes it sees now, by the same rules, so it matches the show's page; a request with none of them is still listed, as `requested` with `wanted` 0. `all=true` counts every episode, in `watched_by` too. From RQ9 (built in RQ10), each has `watched`, whether the profile has watched all it asked for (the film, or every episode of the seasons asked for; never for a whole show or its coming episodes), and, for administrators with `all=true`, `watched_by`, the profiles that asked and have; and `state` (also RQ10) narrows the list to one state, so the Needs attention section reads others' failures with `all=true&state=failed`. From RQ11, an available request has `ready_at`, when its last want was met: All requests' "Since 4 days ago", and Ready to watch's order. `seasons_waiting` says whether it still waits for an episode of the `seasons` it names that's out (one without a date isn't): false once only episodes still to air are missing. The web client groups them and picks Your requests' row itself ([web.md](web.md#requests-and-the-calendar)) |
+| `GET` | `/api/v1/requests` | The profile's requests, or, for administrators, everyone's (`all=true`), newest first, a page at a time (`limit`, 1 to 200, 50 unless asked; `after`, the page before's `next`: [api.md](api.md#listings)); only those of titles the profile sees now, by its current [Access](catalog.md#access) (the request's library, and its work by the profile's ages and labels). In the profile's own list, every count and state (`wanted`, `here`, `state`, `progress`, `seasons_waiting`, `watched`, `ready_at`) is of the episodes it sees now, by the same rules, so it matches the show's page; a request with none of them is still listed, as `requested` with `wanted` 0. `all=true` counts every episode, in `watched_by` too. From RQ9 (built in RQ10), each has `watched`, whether the profile has watched all it asked for (the film, or every episode of the seasons asked for; never for a whole show or its coming episodes), and, for administrators with `all=true`, `watched_by`, the profiles that asked and have; and `state` (also RQ10) narrows the list to one state, so the Needs attention section reads others' failures with `all=true&state=failed`. From RQ11, an available request has `ready_at`, when its last want was met: All requests' "Since 4 days ago", and Ready to watch's order. `seasons_waiting` says whether it still waits for an episode that's out (one without a date isn't) of the `seasons` it names or, for a whole show, of any season but specials: false once only episodes still to air are missing. The web client groups them and picks Your requests' row itself ([web.md](web.md#requests-and-the-calendar)) |
 | `DELETE` | `/api/v1/requests/{id}` | Remove a request (whoever made it, or an administrator) |
 | `GET` | `/api/v1/requests/rows` | [Rows of titles to request](api.md#screens-the-server-composes) |
 | `GET` | `/api/v1/requests/rows/{kind}` | The full list for one row |
@@ -194,8 +194,8 @@ event with `following` among its fields.
   found it ([As built](#as-built-requests)). A want carries
   the same `state` as the catalog's, with `failure`, `progress` and
   `done_at`.
-- Events: `want_changed` for the profile's wants (and everyone's for
-  administrators). The planned calendar adds `calendar_changed` when the
+- Events: `want_changed` for the profile's wants, of the episodes it sees
+  (and everyone's for administrators). The planned calendar adds `calendar_changed` when the
   profile’s coming week changes ([api.md](api.md#events)).
 
 ## Phase 7: Requests through Radarr and Sonarr
@@ -248,8 +248,8 @@ approval (decided by the owner, #642 and its follow-up):
   title not yet out or not yet found; searching; downloading; importing;
   available; failed, with why), kept current by the event stream.
   Administrators see everyone's there, and may remove any. The `requests`
-  notification tells the profile when its request is ready to watch
-  ([notifications.md](notifications.md#phases)).
+  notification tells the profile when its request is ready to watch, by
+  the same episodes as its state ([notifications.md](notifications.md#phases)).
 - **One want, several who asked**: a second profile requesting what's
   already requested into the same library joins that want (its `by` is
   everyone who asked), and follows it as its own request. Into another
@@ -297,6 +297,13 @@ What building phase 7's requests settled, beyond the above:
   widening, not from when it was made), by the server's time zone. A
   show still running can be requested for its coming episodes with none
   listed yet.
+- **By the episodes a profile sees**: a request, its events and its
+  notifications go by the episodes the profile sees now (its library, and
+  each episode by the profile's ages and labels). A request shared by
+  several can be ready for each at another time. What can be asked for
+  goes by them too: whether a season has episodes, and whether all of it
+  is here. The request still covers each season whole, as Radarr or Sonarr
+  gets it, and administrators follow every episode of it.
 - **Placing it**: the work joins the request's library with no copies,
   so the person who asked can open it, and stays while a request asks
   for it there; removed, it goes as [When works go](catalog.md#when-works-go)
@@ -346,8 +353,10 @@ What building phase 7's requests settled, beyond the above:
   asked for again unbidden. A movie's or some seasons' request whose
   every want failed is removed 30 days after, and undone there as if its
   profile removed it; a whole show's, or its coming episodes', stays for
-  what's to come, with its failed wants. A request with no wants left
-  (all met and gone) goes 30 days after it was made. A request
+  what's to come, with its failed wants. Some seasons' request keeps its
+  met wants until every one is met or failed for 30 days, so it reads the
+  same until then; it goes with them, as a movie's does, and not before 30
+  days after it was made. A request
   that goes with its profile or library (an account deleted takes its
   profiles) takes its wants that no one else asked for, and is undone in
   Radarr or Sonarr as removing it would be, by the same rules: a title it
@@ -400,7 +409,8 @@ What building phase 7's requests settled, beyond the above:
 - **Specials** aren't part of a whole show. They can be asked for beside
   it, before or after, and the request then asks for both.
 - **Events**: removing a request tells its profile each of its wants is
-  `removed`, and the others who asked of the want as it is now.
+  `removed`, and the others who asked of the want as it is now; each of
+  them, of the episodes it sees when it's told.
 - **At scale**: the requests list is paged and reads its works in one
   query. Each read fetches the service's whole title list in one call
   (cheaper than one call per title for the thousands a library holds),
@@ -538,10 +548,10 @@ so the design leaves room:
 | Code | Status | When |
 |---|---|---|
 | `not_found` | 404 | A work, want or feed the profile can't see; a `tmdb` request for a title not kept, or one TMDB no longer has |
-| `invalid` | 422 | A title put in a My List holding 500 that aren't here; a range over 92 days; `follow` on what isn't a show; a request with `seasons` and `episodes` together, either on a movie or a season, no seasons, seasons over 1,000, or a season the show doesn't have, an `episodes` other than `all` or `coming`, or a `tmdb` that isn't an id, comes without a `kind` of `movie` or `show`, or comes with a `work`; a request with more than one library it could go to and none picked (`library`); a work not matched well enough to find in Radarr or Sonarr, or one they couldn't find or refused (`work`); an import target on a library that isn't movies or shows, a connection that isn't Radarr for movies or Sonarr for shows with the `Fulfiller` role, or a root folder it doesn't list; a `limit` outside 1 to 1,000 |
+| `invalid` | 422 | A title put in a My List holding 500 that aren't here; a range over 92 days; `follow` on what isn't a show; a request with `seasons` and `episodes` together, either on a movie or a season, no seasons, seasons over 1,000, or a season with no episode the profile sees, an `episodes` other than `all` or `coming`, or a `tmdb` that isn't an id, comes without a `kind` of `movie` or `show`, or comes with a `work`; a request with more than one library it could go to and none picked (`library`); a work not matched well enough to find in Radarr or Sonarr, or one they couldn't find or refused (`work`); an import target on a library that isn't movies or shows, a connection that isn't Radarr for movies or Sonarr for shows with the `Fulfiller` role, or a root folder it doesn't list; a `limit` outside 1 to 1,000 |
 | `forbidden` | 403 | Search everywhere from a profile that isn't shown titles that aren't here; `all=true` from someone not an administrator; a request from a profile whose Wanting limit is off; a `tmdb` request from a profile that doesn't see titles that aren't here, checked before any match against works, so the answer says nothing of what the server holds |
 | `no_library` | 422 | A request with no library to go to: none of its kind, with an import target, that the profile sees |
-| `already_here` | 409 | Nothing to get: the movie, or every episode the request would cover (its seasons, the whole show, or those still to air, none for an ended show), already has a copy here; or this profile already asked for it and it hasn't failed. A `tmdb` request matching a work here names it in `details.work`, to request by it |
+| `already_here` | 409 | Nothing to get: the movie, or every episode the request would cover (its seasons, the whole show, or those still to air, none for an ended show), of those the profile sees, already has a copy here; or this profile already asked for it and it hasn't failed. A `tmdb` request matching a work here names it in `details.work`, to request by it |
 | `bad_request` | 400 | Search everywhere's `q` empty or over 200 characters; the requests list's `limit` outside 1 to 200 or an `after` that isn't one of its places (`paging.badLimit`, `paging.badAfter`) |
 | `conflict` | 409 | A `/not-here/…` title the server has, that the profile sees: `details.work` is its work |
 | `unavailable` | 503 | Search everywhere, a title that isn't kept, or a `tmdb` request, while there's no TMDB connection or TMDB can't be reached |

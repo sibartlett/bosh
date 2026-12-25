@@ -102,8 +102,8 @@ pub(crate) struct RequestView {
     /// many of them are here.
     wanted: u32,
     here: u32,
-    /// Whether it still waits for a copy of an episode of `seasons` that's
-    /// out, not only for what's still to air.
+    /// Whether it still waits for a copy of an episode that's out, of
+    /// `seasons` or of the whole show, not only for what's still to air.
     seasons_waiting: bool,
     /// Whether its profile has watched all it asked for: the film, or
     /// every episode of the seasons asked for. Never for a whole show or
@@ -795,7 +795,7 @@ async fn views(
                 seasons_waiting: seasons_waiting(&row.asked, theirs),
                 watched: watched.contains(&(row.id, row.profile)),
                 watched_by: all.then_some(watched_by),
-                ready_at: (going.state == "available").then(|| theirs.iter().filter_map(|w| w.ended).max()).flatten(),
+                ready_at: (going.state == "available").then(|| ready_at(theirs)).flatten(),
             }
         })
         .collect())
@@ -805,11 +805,12 @@ fn asked_view(asked: &Asked) -> (&'static str, Vec<u32>) {
     (asked.episodes(), asked.seasons.iter().copied().collect())
 }
 
-/// Whether an episode of the seasons `asked` names that's out isn't here yet.
+/// Whether an episode that's out of the seasons `asked` names, or of the
+/// whole show, isn't here yet.
 pub fn seasons_waiting(asked: &Asked, wants: &[WantListed]) -> bool {
     wants.iter().any(|w| {
-        let named = w.season.and_then(|n| u32::try_from(n).ok()).is_some_and(|n| asked.seasons.contains(&n));
-        named && !w.to_air && w.state != "met"
+        let asked = w.season.and_then(|n| u32::try_from(n).ok()).is_some_and(|n| asked.asks_season(n));
+        asked && !w.to_air && w.state != "met"
     })
 }
 
@@ -854,8 +855,26 @@ pub fn going(wants: &[WantListed]) -> Going {
     plain("requested")
 }
 
+/// When a request's last want was met: for one that's available.
+fn ready_at(wants: &[WantListed]) -> Option<i64> {
+    wants.iter().filter_map(|w| w.ended).max()
+}
+
+/// Whether what `arrived` made the profile's request available, by the wants
+/// `access` sees: the last of those was met then, not before.
+pub(crate) async fn became_ready(
+    state: &AppState,
+    access: &catalog::Access,
+    arrived: &notifications::inbox::Incoming,
+) -> Result<bool, catalog::CatalogError> {
+    let (Some(work), Ok(library)) = (arrived.subject, Uuid::parse_str(&arrived.detail)) else { return Ok(false) };
+    let Some(request) = state.catalog.request_of(arrived.profile, work, library).await? else { return Ok(false) };
+    let wants = state.catalog.requests_wants(&[request.id], access).await?.remove(&request.id).unwrap_or_default();
+    Ok(going(&wants).state == "available" && ready_at(&wants).is_none_or(|at| at >= arrived.first))
+}
+
 /// Publishes wants' changes as events, each to the profiles that asked and
-/// the administrators, until `changes` ends.
+/// see its work and the administrators, until `changes` ends.
 pub(crate) async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<::automation::WantChange>, hub: Hub) {
     use tokio::sync::broadcast::error::RecvError;
     loop {
@@ -871,7 +890,9 @@ pub(crate) async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<:
             data.insert("library".into(), change.library.to_string().into());
         }
         data.insert("state".into(), change.state.into());
-        hub.publish(Event::new(EventType::WantChanged, Audience::Wanted(change.profiles.into()), data));
+        let audience =
+            Audience::Wanted { profiles: change.profiles.into(), library: change.library, work: change.work };
+        hub.publish(Event::new(EventType::WantChanged, audience, data));
     }
 }
 
