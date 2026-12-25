@@ -39,6 +39,7 @@
 //!   are removed after 30 days, and devices unseen for a year forgotten.
 //! - **Activity** lists the queue for administrators ([`Downloads::queue`]).
 
+mod cancel;
 mod clear;
 mod convert;
 mod copies;
@@ -1231,53 +1232,6 @@ impl Downloads {
         Ok(u64::try_from(count.min(ACTIVITY_AT_MOST)).unwrap_or(0))
     }
 
-    /// Cancels one of `profile`'s downloads, or with `manage` any of
-    /// `account`'s; one on a device is removed from it at its next check-in.
-    pub async fn cancel(
-        &self,
-        account: Uuid,
-        profile: Uuid,
-        manage: bool,
-        download: Uuid,
-    ) -> Result<(), DownloadError> {
-        let mut tx = self.db().write().await?;
-        let row = sqlx::query!(
-            r#"SELECT d.profile_id AS "profile!: Uuid", d.state, d.file_id AS "file?: Uuid", d.remove AS "remove!: bool",
-                      -- Its device may yet check in, and be told to remove it.
-                      EXISTS (SELECT 1 FROM account_devices v
-                          WHERE v.account_id = d.account_id AND v.id = d.device_id)
-                          AS "live!: bool"
-               FROM downloads d WHERE d.id = ?1 AND d.account_id = ?2 AND (d.profile_id = ?3 OR ?4)"#,
-            download,
-            account,
-            profile,
-            manage
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(DownloadError::NotFound)?;
-        match State::of(&row.state) {
-            // One being collected simply goes: its device drops what it
-            // fetched of one its check-in no longer names.
-            Some(State::OnDevice) if row.live => {
-                sqlx::query!("UPDATE downloads SET remove = 1 WHERE id = ?1", download).execute(&mut *tx).await?;
-                forget_keys(&mut tx, download).await?;
-            }
-            // Its device is still to be told to remove it: a device
-            // removed, too, until it checks in again or is forgotten.
-            _ if row.remove => {}
-            _ => {
-                sqlx::query!("DELETE FROM downloads WHERE id = ?1", download).execute(&mut *tx).await?;
-            }
-        }
-        tx.commit().await?;
-        if let Some(file) = row.file {
-            self.release(file).await?;
-        }
-        self.changed(row.profile, vec![download]);
-        Ok(())
-    }
-
     // ---------------------------------------------------------------------
     // Turns and files
     // ---------------------------------------------------------------------
@@ -1499,7 +1453,8 @@ impl Downloads {
                 theirs.push((row.id, row.profile, row.work, row.copy, size));
             }
             let lost = !holder.allowed || !sees.contains(&row.work) || out_of_reach.contains(&row.copy);
-            let action = if lost && state != State::Failed {
+            // One to be removed already goes, not failing for it too.
+            let action = if lost && state != State::Failed && !row.remove {
                 // On the device, or on its way there: it's to go.
                 let remove = matches!(state, State::OnDevice | State::Collecting);
                 self.fail(row.id, why::NOT_ALLOWED, remove).await?;
