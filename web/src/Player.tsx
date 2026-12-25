@@ -1338,7 +1338,7 @@ export function PlayerPage(props: {
       !blocked &&
       coming &&
       leaveThen(() => {
-        const other = gone.current ? openAddress() : null;
+        const other = gone.current ? openAddress("film") : null;
         if (other) void navigate(other);
         else playEntry(coming.entry);
       }),

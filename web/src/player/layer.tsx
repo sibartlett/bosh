@@ -270,11 +270,11 @@ function useSmall(small: boolean) {
  * Autoplay, or Play from another device, may have put another in its place
  * (unpressed.ts): that's the one opened.
  */
-function useExpand() {
+function useExpand(of: "film" | "channel") {
   const navigate = useNavigate();
   return (key: number, address: string, state: Opened | null = null) =>
     leaveThen(() => {
-      const other = stillOpen(key) ? null : openAddress();
+      const other = stillOpen(key) ? null : openAddress(of);
       navigate(other ?? address, { state: other ? null : state });
     });
 }
@@ -285,7 +285,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const watching = useWatching();
   const location = useLocation();
   const navigate = useNavigate();
-  const expand = useExpand();
+  const expand = useExpand("channel");
   const at = matchPath(CHANNEL, location.pathname)?.params.channel;
   const full = !!watching && at === watching.channel;
   // A film's player, while a remote is open over it: one thing plays here at a time.
@@ -404,7 +404,7 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const playing = usePlaying();
   const location = useLocation();
   const navigate = useNavigate();
-  const expand = useExpand();
+  const expand = useExpand("film");
   const at = matchPath(FILM, location.pathname)?.params.work;
   const full = !!playing && at === playing.work;
   useSmall(!!playing && !full);
