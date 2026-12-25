@@ -28,6 +28,8 @@ pub struct QueueTitle {
     /// An episode's season and number.
     pub season: Option<i64>,
     pub episode: Option<i64>,
+    /// The last episode its file holds, for two episodes in one file.
+    pub last_episode: Option<i64>,
     /// Milliseconds: its newest copy's, else what its metadata expects.
     pub duration: Option<i64>,
     /// When it came out, or airs: `YYYY-MM-DD`, or a part of it.
@@ -109,9 +111,12 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
+        let episodes: Vec<Uuid> = rows.iter().filter(|r| r.kind == "episode").map(|r| r.id).collect();
+        let last = self.last_numbers(access, &episodes).await?;
         let mut found: Vec<QueueTitle> = rows
             .into_iter()
             .map(|row| QueueTitle {
+                last_episode: last.get(&row.id).copied(),
                 id: row.id,
                 kind: row.kind,
                 title: row.title,

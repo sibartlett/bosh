@@ -381,7 +381,7 @@ export function OfflinePlayer(props: {
 
   const episode =
     kept?.show && kept.show.season != null && kept.show.number != null
-      ? `${kept.show.title} · ${episodeCode(kept.show.season, kept.show.number)}`
+      ? `${kept.show.title} · ${episodeCode(kept.show.season, kept.show.number, kept.show.last)}`
       : null;
   // The window's title, over Downloads', once it's found: what plays, as the heading has it.
   usePageTitle([episode, kept?.title], !!kept);

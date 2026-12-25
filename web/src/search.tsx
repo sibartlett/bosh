@@ -273,7 +273,7 @@ export function SearchPage({ me }: { me: Me }) {
           <ul className="episode-hits" role="list">
             {episodes.map((work) => {
               const place = work.show!;
-              const code = place.season != null ? episodeCode(place.season, place.number) : null;
+              const code = place.season != null ? episodeCode(place.season, place.number, place.last_number) : null;
               const line = code ? t("episode.line", { code, title: work.title }) : work.title;
               return (
                 <li key={work.id} onClickCapture={() => recent.keep(query)}>

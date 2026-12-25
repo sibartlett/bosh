@@ -140,6 +140,10 @@ pub(crate) struct ShowNextInfo {
     season: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     number: Option<i64>,
+    /// The last episode its file holds, for two episodes in one file
+    /// ("S1 E1–2").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_number: Option<i64>,
     title: String,
     why: NextReason,
     /// How long it runs: its copy's duration, else the provider's runtime.
@@ -354,6 +358,7 @@ async fn show(
                 id: next.episode.id,
                 season: next.episode.season,
                 number: next.episode.number,
+                last_number: catalog.last_numbers(access, &[next.episode.id]).await?.remove(&next.episode.id),
                 duration_ms: durations.get(&next.episode.id).copied().or(next.episode.runtime),
                 resume: next.episode.resume.filter(|_| next.why == NextWhy::Resume).map(ResumeInfo::from),
                 title: next.episode.title,

@@ -13,6 +13,7 @@ import { qualityName } from "../quality";
 import { change, entryName, queueQuery, upcoming, type Queue } from "../queue/data";
 import { QIcon } from "../queue/icons";
 import { useSay } from "../settings/common";
+import { episodeCode } from "../shows/episodes";
 import {
   appName,
   copyWords,
@@ -33,13 +34,11 @@ const deviceIcons: Record<Session["device"]["kind"], IconName> = {
 };
 
 /** The title's line under it: the episode, or the year and library. */
-function workLine(session: Session, t: (key: "card.episode", values: Record<string, unknown>) => string): string {
+function workLine(session: Session): string {
   const { work } = session;
   if (work.show) {
     const episode =
-      work.season != null && work.episode != null
-        ? t("card.episode", { season: work.season, episode: work.episode })
-        : null;
+      work.season != null && work.episode != null ? episodeCode(work.season, work.episode, work.last_episode) : null;
     return [episode, work.title !== work.show ? work.title : null].filter(Boolean).join(" · ");
   }
   return [work.year ? String(work.year) : null, work.library].filter(Boolean).join(" · ");
@@ -104,7 +103,7 @@ export function SessionCard({
           <strong>
             <bdi>{title}</bdi>
           </strong>
-          <small>{workLine(session, t)}</small>
+          <small>{workLine(session)}</small>
         </div>
         {length > 0 && (
           <>

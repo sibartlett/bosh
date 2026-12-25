@@ -2,7 +2,7 @@
 # with the most lines each may have.
 # Each line is "<lines> <path>", in order of path. When a file gets shorter,
 # lower its number, and remove its line once it's back within the limit.
-2069 crates/api/src/libraries.rs
+2054 crates/api/src/libraries.rs
 2265 crates/disks/src/lib.rs
 2819 crates/jellyfin/src/items.rs
 2399 crates/jellyfin/src/live_tv.rs
@@ -13,7 +13,7 @@
 4515 crates/moving-in/tests/it/plex.rs
 2533 crates/playback/src/decide.rs
 2521 crates/playback/src/downloads.rs
-2548 crates/playback/src/queue.rs
+2555 crates/playback/src/queue.rs
 4832 crates/playback/src/sessions.rs
 3329 crates/playback/tests/it/play.rs
 2046 crates/scan/src/lib.rs

@@ -65,8 +65,8 @@ export interface Kept {
   audio: string | null;
   /** The work's title; an episode's own. Empty for one collected from another profile's session, which isn't told it: filled in at its own profile's next check-in. */
   title: string;
-  /** An episode's show, season and number. */
-  show: { id: string; title: string; season: number | null; number: number | null } | null;
+  /** An episode's show, season and number, and the last its file holds, for two in one (not in one kept before that was). */
+  show: { id: string; title: string; season: number | null; number: number | null; last?: number | null } | null;
   durationMs: number | null;
   /** Where the profile had got to, in ms. */
   resumeMs: number | null;

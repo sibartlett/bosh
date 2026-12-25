@@ -30845,6 +30845,14 @@
             "type": "string",
             "description": "`movie`, `episode`, `video`, …"
           },
+          "last_episode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file."
+          },
           "library": {
             "type": [
               "string",
@@ -37541,6 +37549,14 @@
             "format": "int64",
             "description": "An episode's season (0 for specials) and number."
           },
+          "last_episode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
+          },
           "show": {
             "type": [
               "string",
@@ -37853,6 +37869,14 @@
             "format": "int64"
           },
           "season": {
+          "last_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
+          },
             "type": [
               "integer",
               "null"
@@ -43041,6 +43065,14 @@
             "format": "int64"
           },
           "season": {
+          "last_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
+          },
             "type": [
               "integer",
               "null"
@@ -45469,6 +45501,14 @@
             "format": "int64"
           },
           "season": {
+          "last_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
+          },
             "type": [
               "integer",
               "null"
@@ -52081,6 +52121,14 @@
               {
                 "type": "null"
               }
+          "last_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
+          },
             ]
           },
           "season": {

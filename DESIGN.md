@@ -1196,7 +1196,8 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
 - **Two episodes in one file** with no chapters to split them are one
   row, numbered "1–2", the titles joined with a slash, the runtime the
   file's, and one toggle (`#show/show-dark-matter/season-1`). Their code
-  is "S1 E1–2" wherever it's written: Play, Continue Watching, the player.
+  is "S1 E1–2" wherever it's written: Play, Continue Watching, the player,
+  search, the queue, Downloads, Activity ("Specials 1–2" for specials).
   With chapters, they're two rows as usual.
 - **A limited profile** sees a smaller show, never a fenced one. An
   episode or season its limits hide (by a label on it; age limits go by
