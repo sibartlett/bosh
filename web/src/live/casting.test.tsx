@@ -24,7 +24,7 @@ import {
   type Handler,
   type Route,
 } from "../testing";
-import { DROPPED_WITHIN_MS, forgetCastStops } from "./cast";
+import { DROPPED_WITHIN_MS, forgetCastStops, noteCastStopped } from "./cast";
 import { LIST_WITHIN_MS } from "../player/layer";
 
 vi.mock("./player/stream", async (original) => {
@@ -761,6 +761,70 @@ test("a small channel sent to a device from the cast menu asks before leaving un
   playGoesTo(kitchen);
   await userEvent.click(await screen.findByRole("button", { name: "Leave without saving" }));
   await waitFor(() => expect(at.current).toBe("/live/watch/ch101?on=t-kitchen"));
+});
+
+test("over changes not saved, a small remote whose device stopped waits until it's opened", async () => {
+  const sockets = remoteSockets();
+  signedIn({ "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }) });
+  start("/live/watch/ch101?on=t-kitchen");
+  await connected(sockets, [playing(kitchen)]);
+  await screen.findByText("Playing on");
+  act(() => at.navigate("/playlists/new"));
+  const name = await screen.findByLabelText<HTMLInputElement>("Name");
+  await userEvent.type(name, "Picks");
+  act(() =>
+    noteCastStopped({
+      session: "c1",
+      device: "t-kitchen",
+      device_name: "Kitchen TV",
+      channel: seven,
+      reason: "taken_over",
+      by: "Sam",
+      by_you: false,
+      taken_channel: null,
+    }),
+  );
+  expect(await screen.findByText("Seven isn't playing on Kitchen TV. Open the remote to see why.")).toBeTruthy();
+  expect(at.current).toBe("/playlists/new");
+  expect(name.value).toBe("Picks");
+  await userEvent.click(screen.getByRole("button", { name: /^Open the remote:.*Not playing on Kitchen TV$/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Leave without saving" }));
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch101?on=t-kitchen"));
+  expect(await screen.findByRole("heading", { name: "Sam took over the connection" })).toBeTruthy();
+});
+
+/** Channel `on` is off air, as the server answers a cast or a step to it. */
+const offAir = (on: { id: string; name: string; number: string }) => ({
+  status: 503,
+  body: { code: "unavailable", message: "It's off air.", details: { reason: "offline", channel: on } },
+});
+const wantsItsPin = {
+  status: 409,
+  body: { code: "pairing_needed", message: "It wants a PIN.", details: { device: { name: "Kitchen TV" } } },
+};
+test.each([
+  { card: "a channel off air", answer: offAir(nine) },
+  { card: "a PIN to type", answer: wantsItsPin },
+])("a small remote waiting with $card closes, and leaves the device what it plays", async ({ answer }) => {
+  const sockets = remoteSockets();
+  const change = starting();
+  signedIn({
+    "POST /api/v1/cast/channel/step": change.handler,
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+  });
+  start("/live/watch/ch101?on=t-kitchen");
+  const socket = await connected(sockets, [playing(kitchen)]);
+  await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
+  act(() => at.navigate("/playlists/new"));
+  await userEvent.type(await screen.findByLabelText("Name"), "Picks");
+  await change.answer(answer);
+  await screen.findByText("Nine isn't playing on Kitchen TV. Open the remote to see why.");
+  expect(screen.getByRole("button", { name: /^Open the remote:\s*Nine\s*Not playing on Kitchen TV$/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Stop .* on Kitchen TV$/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Close the remote" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Open the remote/ })).toBeNull());
+  expect(stopped(socket)).toEqual([]);
+  expect(at.current).toBe("/playlists/new");
 });
 
 test("Watch here stops the device and plays the channel in this browser, which becomes where Play goes", async () => {
@@ -1662,11 +1726,6 @@ test("a channel moved back before it has moved is the server's to keep at the fi
   expect(stopped(socket)).toEqual([]);
 });
 
-/** Channel `on` is off air, as the server answers a cast or a step to it. */
-const offAir = (on: { id: string; name: string; number: string }) => ({
-  status: 503,
-  body: { code: "unavailable", message: "It's off air.", details: { reason: "offline", channel: on } },
-});
 const third = { id: "ch103", name: "Channel 103", number: "103" };
 const stepsSent = (sent: { route: string; body?: unknown }[]) =>
   sent.filter((s) => s.route === "POST /api/v1/cast/channel/step").map((s) => s.body);

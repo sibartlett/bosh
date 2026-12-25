@@ -1532,6 +1532,8 @@ has the room it needs and a phone gets the whole screen. Its title at
   `danger` and Cancel, which has focus and stays. Closing or reloading the
   tab asks as the browser does. Autoplay's next title and Play from another
   device ask nothing: they start in the small player, over the page as it is.
+  A channel that stops in the small player waits there too, with
+  [its sign](#live-tv), until it's opened.
 - **Errors**: Save checks first: a missing name on its field; a condition
   with nothing chosen on its row ("Choose a genre, or remove this
   condition."), focus on the first. Then the server checks the rule; what
@@ -5463,7 +5465,10 @@ Family".
   (it keeps playing) at the left; Keyboard shortcuts and Stop at the
   right. A card has nothing playing, so leaving one stops the channel;
   a card that arrives in the small player (taken over, off air) opens the
-  player, as the bar has no room to say why.
+  player, as the bar has no room to say why. Over changes not saved it
+  waits instead: the alert icon and **Not playing**, in `danger`, stand
+  where Live does, said once ("Seven isn't playing. Open the player to see
+  why."), until the player is opened, which asks about the changes first.
   A film starting stops the channel, and a channel starting stops a
   film's small player.
 - **A small player holds a connection**, so "No connection free" names it
@@ -5681,7 +5686,9 @@ the device plays from live with no pause or seek. The mock's **Live TV
   for Cinema Classics, so Kitchen TV stays on Cinema One." with **Who's
   using them**, which opens that card.
 - **Stopped, and why.** A cast that stops opens its remote with a card
-  (a small remote opens to say it), headed "Was on Kitchen TV", its first
+  (a small remote opens to say it, or over changes not saved waits, as the
+  small player does: the channel the card is about, "Not playing on Kitchen
+  TV", and × to close it, which leaves the device what it plays), headed "Was on Kitchen TV", its first
   focus its way on:
   - **taken over**: by whoever may take it, which, from an administrator,
     is only themselves elsewhere: "You took over the connection on the
