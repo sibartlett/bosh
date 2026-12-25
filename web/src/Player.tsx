@@ -53,6 +53,7 @@ import { useMoving } from "./player/moving";
 import { loadStyle, pipCueSize, saveStyle, SPEEDS, speedLabel, type SubtitleStyle } from "./player/prefs";
 import { useFullScreen, useVolume } from "./player/hooks";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
+import { canLeaveOut, refuse, withoutRefused, type Refused } from "./player/refused";
 import { SeekBar } from "./player/SeekBar";
 import {
   closePlayer,
@@ -86,7 +87,7 @@ import {
   type NextUp,
 } from "./queue/data";
 import { QIcon } from "./queue/icons";
-import { deviceId, deviceProfile, type DeviceProfile } from "./profile";
+import { deviceId, deviceProfile } from "./profile";
 import { PREVIEWS_EVENT, STOPPED_EVENT, type PreviewsNote, type StoppedNote } from "./shell/events";
 import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
@@ -105,7 +106,6 @@ import { BareButton, matches, usePageTitle } from "./ui";
 import { giveBack, modalOpen } from "./ui/modal";
 
 type Decision = components["schemas"]["Decision"];
-type CopyInfo = components["schemas"]["CopyInfo"];
 type Change = components["schemas"]["QualityChange"];
 type State = components["schemas"]["ReportState"];
 
@@ -177,43 +177,12 @@ function firstAsk(opened: Opened | null): Ask {
   return ask;
 }
 
-/** Codecs this browser failed to decode in a work, by the server's names. */
-interface Refused {
-  work: string;
-  audio: string[];
-  video: string[];
-  /** Of `audio`, those left out though the browser didn't say whose track it refused. */
-  guessed: string[];
-  /** Where the furthest of them was, in ms: played past it without them, they're what was refused. */
-  guessedFrom: number;
-}
-
 /** hls.js's errors for a codec the browser won't take. */
 const REFUSED_CODEC: string[] = [
   "bufferAddCodecError",
   "bufferIncompatibleCodecsError",
   "manifestIncompatibleCodecsError",
 ];
-
-/** The last the server converts to: never left out, or nothing would be left to play. */
-const LAST_RESORT = { audio: "aac", video: "h264" } as const;
-
-/** Whether a stream's codec can be left out, for the server to convert to another. */
-function canLeaveOut(kind: "audio" | "video", codec: string | null | undefined): codec is string {
-  return !!codec && codec !== LAST_RESORT[kind];
-}
-
-/** The profile without the codecs this browser failed to decode: the server converts them instead. */
-export function withoutRefused(profile: DeviceProfile, refused: { audio: string[]; video: string[] }): DeviceProfile {
-  if (!refused.audio.length && !refused.video.length) return profile;
-  const kept = (codecs: string[]) => codecs.filter((c) => !refused.audio.includes(c));
-  return {
-    ...profile,
-    audio_decode: kept(profile.audio_decode),
-    audio_passthrough: kept(profile.audio_passthrough),
-    video: profile.video.filter((v) => !refused.video.includes(v.codec)),
-  };
-}
 
 /** A stream that stops this soon after it began to play may have refused a track as it got to it (the picture first, then the sound). */
 const JUST_PLAYED_MS = 5_000;
@@ -491,7 +460,7 @@ export function PlayerPage(props: {
     // failure again and doesn't count: the server gets to AAC and H.264
     // however many it converted to on the way. A video codec is left out
     // once, and an audio codec once between two of them, so this ends.
-    if (!(why?.decode && refuse(d, why, copy, position))) failures.current += 1;
+    if (!(why?.decode && refuse(refused.current, d, why, copy, position, sourceAt(d, position)))) failures.current += 1;
     if (failures.current > RETRIES) {
       setDecision(null);
       setNext(null);
@@ -508,50 +477,6 @@ export function PlayerPage(props: {
   const sourceAt = (d: Decision, at: number) =>
     // Of files played one after the other, the player knows which.
     (part && playsParts(d) ? d.parts[part.index] : joinedAt(d.parts, at))?.source ?? null;
-  /**
-   * A decoder refused what `d` sent it at `at`, as it is, copied or
-   * converted: that codec is left out of the profile for the rest of the
-   * work, and the server converts to another. The track the browser named,
-   * else the audio first, then the video; never AAC or H.264, the last the
-   * server converts to. Of several parts joined, those read by then, the
-   * furthest first: the next is read while this one plays. What the one
-   * playing sends too comes last, as it plays there. With the video left
-   * out, the audio left out on a guess before it wasn't it, and comes back.
-   * Whether there was one to leave out.
-   */
-  const refuse = (d: Decision, why: Failed, copy: CopyInfo | undefined, at: number): boolean => {
-    const r = refused.current;
-    const { track } = why;
-    const source = d.method === "direct" ? sourceAt(d, at) : null;
-    const audioTrack = copy?.audio_tracks.find((t) => t.id === (d.audio ?? copy.audio));
-    const sent =
-      d.method === "direct"
-        ? [{ from: at, output: source ?? { audio: audioTrack, video: { codec: copy?.video_codec } } }]
-        : outputsRead(d, at, why.read ?? at);
-    const playing = sent.at(-1);
-    const candidates = sent.flatMap(({ from, output }) =>
-      (["audio", "video"] as const)
-        .filter((kind) => !track || kind === track)
-        .map((kind) => ({ kind, from, codec: output[kind]?.codec }))
-        .filter(({ kind, codec }) => output === playing?.output || codec !== playing?.output[kind]?.codec),
-    );
-    for (const { kind, from, codec } of candidates) {
-      if (!canLeaveOut(kind, codec) || r[kind].includes(codec)) continue;
-      if (kind === "audio") {
-        if (!track) {
-          r.guessedFrom = r.guessed.length ? Math.max(r.guessedFrom, from) : from;
-          r.guessed = [...r.guessed, codec];
-        }
-      } else {
-        r.audio = r.audio.filter((c) => !r.guessed.includes(c));
-        r.guessed = [];
-      }
-      r[kind] = [...r[kind], codec];
-      return true;
-    }
-    return false;
-  };
-
   /**
    * Plays at another quality, or with other audio or subtitles, from where
    * it is, the new stream made ready beside this one. False when it can't
