@@ -11,7 +11,8 @@
 // that when Bosh can't be reached or away from home, and says so ("Play ·
 // downloaded"); the ▾ offers the other (downloads/playHere.ts).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, use, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { type CopyInfo, isAdmin, type Me, workQuery } from "./api";
@@ -248,6 +249,20 @@ function useAhead(
   };
 }
 
+/** Where a row of actions has why its Play can't play drawn: null until the row is drawn; with none, it's under Play. */
+const BelowActions = createContext<HTMLElement | null | undefined>(undefined);
+
+/** A row's actions, then why its Play can't play: under them all, so the note's width leaves them side by side. */
+export function WhyBelow({ children }: { children: ReactNode }) {
+  const [below, setBelow] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <BelowActions value={below}>{children}</BelowActions>
+      <div ref={setBelow} className="below-actions" />
+    </>
+  );
+}
+
 export function PlayButton(props: {
   work: string;
   title: string;
@@ -302,6 +317,10 @@ export function PlayButton(props: {
       ? t("play.resume")
       : t("play.play");
   const label = downloaded ? t("play.verbDownloaded", { verb }) : where ? t("play.verbOn", { verb, where }) : verb;
+  const below = use(BelowActions);
+  const why = !plays && (
+    <Unavailable work={props.work} forgets={props.forgets ?? { work: props.work, title: props.title }} />
+  );
   return (
     <div className={props.onArt ? "play-group on-art" : "play-group"}>
       <span className="split-play" data-alternatives={where || kept ? "" : undefined}>
@@ -400,7 +419,7 @@ export function PlayButton(props: {
       {props.note && <p className="play-note">{props.note}</p>}
       {status}
       {there && <p className="mt-2 text-sm text-muted">{there}</p>}
-      {!plays && <Unavailable work={props.work} forgets={props.forgets ?? { work: props.work, title: props.title }} />}
+      {why && (below === undefined ? why : below && createPortal(why, below))}
     </div>
   );
 }

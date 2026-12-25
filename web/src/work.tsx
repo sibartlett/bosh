@@ -62,7 +62,7 @@ import { ForgetFiles, useUnplayable } from "./forgetFiles";
 import { Announcer, useSay } from "./settings/common";
 import { locale, t } from "./i18n";
 import { NothingHere } from "./nothingHere";
-import { FromTheStart, PlayButton, whyNot } from "./play";
+import { FromTheStart, PlayButton, WhyBelow, whyNot } from "./play";
 import { QueueMenuItems, useQueueTarget } from "./queue/QueueMenuItems";
 import { useSetCurrentLibrary } from "./shell";
 import { languageName } from "./names";
@@ -496,7 +496,7 @@ export function ActionRow({ hero, children }: { hero: boolean; children: ReactNo
       if (!(lead instanceof HTMLElement)) return setSplit(false);
       const quiet: HTMLElement[] = [];
       for (let next = brk?.nextElementSibling; next; next = next.nextElementSibling) {
-        if (next.matches(".play-line, .work-note, .next-note")) break;
+        if (next.matches(".play-line, .work-note, .next-note, .below-actions")) break;
         if (next instanceof HTMLElement && next.offsetParent) quiet.push(next);
       }
       // From the start shows on a TV only: Play leads without it.
@@ -542,7 +542,7 @@ export function ActionRow({ hero, children }: { hero: boolean; children: ReactNo
   }, [hero]);
   return (
     <div ref={row} data-start-row="" className={split ? "sheet-actions two-rows" : "sheet-actions"}>
-      {children}
+      <WhyBelow>{children}</WhyBelow>
     </div>
   );
 }

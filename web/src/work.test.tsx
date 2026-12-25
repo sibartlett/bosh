@@ -1723,6 +1723,11 @@ test("an unavailable work tells an administrator which folder can't be reached, 
   expect(screen.getByRole("link", { name: "See the location in Settings" }).getAttribute("href")).toBe(
     "/settings/libraries",
   );
+  // The note comes after every button of the row, not between Play and the next.
+  const buttons = [...document.querySelectorAll(".sheet-actions button:not(.below-actions *)")];
+  expect(buttons.length).toBeGreaterThan(1);
+  for (const button of buttons)
+    expect(button.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING, button.textContent!).toBeTruthy();
 });
 
 test("a folder gone offline since the folders were last asked for is named, not a minute late", async () => {

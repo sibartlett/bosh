@@ -718,6 +718,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   Casting from its own button in the top bar, focus on the chosen
   device). Choosing one plays this title there at once and
   changes nothing else. On a TV, From the start is a quiet button of its own after Play.
+  When the title can't play, why stands under the whole row, never between its buttons.
   Show ▾ there when a remote destination or a local download offers another way to play.
   **A download kept here** (`?state=offline#title/film-1538251548`, with
   Heat downloaded to this device in the mockup's Downloads; States →
