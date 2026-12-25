@@ -865,6 +865,8 @@ fn run_once(
         tokio::spawn(api.send_activity(tuning.changes()));
         tokio::spawn(api.send_live_endings(tuning.endings()));
         tokio::spawn(api.send_cast_stops());
+        // What plays ends with its sign-in (accounts.md#what-ends-with-a-sign-in).
+        tokio::spawn(api.clone().end_with_sign_ins());
         tokio::spawn(api.clone().send_previews_ready());
         tokio::spawn(api.clone().send_download_changes());
         tokio::spawn(api.clone().send_nudges());

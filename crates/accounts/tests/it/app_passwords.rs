@@ -85,7 +85,8 @@ async fn an_app_password_signs_a_jellyfin_app_in_as_its_profile() {
     let token = s.accounts.jellyfin_token(signed_in.token.expose()).await.unwrap().unwrap();
     assert_eq!((token.profile, token.device_id.as_str()), (kid.profile, "ha-0123"));
     let plain = password.replace('-', "");
-    s.accounts.jellyfin_sign_in("Sam", &plain, &home_assistant(), &device()).await.unwrap();
+    let again = s.accounts.jellyfin_sign_in("Sam", &plain, &home_assistant(), &device()).await.unwrap();
+    assert_eq!(again.id, signed_in.id, "it goes on, by a new token");
 
     // Home Assistant signs in at each start, from the same device: one sign-in stays.
     let apps = s.accounts.apps(&sam).await.unwrap();

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { count } from "../../format";
 import { Icon, useModal } from "../../ui";
-import { byRegion, finds, regionName } from "../region";
+import { byRegion, finds, regionName, tagsWhereAlike, taggedName } from "../region";
 import { RegionTag } from "../parts";
 import { pinsOf, PINS_AT_MOST, sameView, type Group, type Groups, type Start, type View } from "./views";
 
@@ -32,9 +32,11 @@ export function Picker(props: {
   const total = groups.reduce((sum, g) => sum + g.channels, 0);
   const current = (view: View) => sameView(props.view, view);
 
-  const row = (g: Group, where: "list" | "region" | "find") => {
+  // In a region's own list its tag goes without saying, but where two groups there are named alike.
+  const row = (g: Group, where: "list" | "region" | "find", tagOf: (g: Group) => string | null) => {
     const pinned = pins.includes(g.id);
     const name = g.name || t("channels.noGroup");
+    const said = taggedName(name, tagOf(g));
     const channels = t("picker.channels", { count: g.channels, shown: count(g.channels) });
     return (
       <li key={g.id} className="lv-pick-row">
@@ -45,7 +47,7 @@ export function Picker(props: {
           onClick={() => props.onChoose({ kind: "group", id: g.id })}
         >
           <span className="lv-pick-name">
-            {where !== "region" && <RegionTag region={g.region} className="lv-region" />}
+            <RegionTag region={where === "region" ? tagOf(g) : g.region} className="lv-region" />
             {name}
           </span>
           <small>
@@ -56,7 +58,7 @@ export function Picker(props: {
           type="button"
           className="lv-pin"
           aria-pressed={pinned}
-          aria-label={pinned ? t("picker.unpin", { name }) : t("picker.pin", { name })}
+          aria-label={pinned ? t("picker.unpin", { name: said }) : t("picker.pin", { name: said })}
           title={
             pinned
               ? t("picker.unpinShort")
@@ -76,6 +78,11 @@ export function Picker(props: {
     );
   };
 
+  const rows = (list: Group[], where: "list" | "region" | "find") => {
+    const tagOf = tagsWhereAlike(list);
+    return list.map((g) => row(g, where, tagOf));
+  };
+
   const q = find.trim();
   let body;
   if (q) {
@@ -88,7 +95,7 @@ export function Picker(props: {
           <p className="lv-pick-count" role="status">
             {t("picker.found", { count: hits.length, shown: count(hits.length) })}
           </p>
-          <ul className="lv-pick-list">{hits.slice(0, FOUND_AT_MOST).map((g) => row(g, "find"))}</ul>
+          <ul className="lv-pick-list">{rows(hits.slice(0, FOUND_AT_MOST), "find")}</ul>
           {hits.length > FOUND_AT_MOST && <p className="lv-pick-more">{t("picker.more", { count: FOUND_AT_MOST })}</p>}
         </>
       );
@@ -159,7 +166,7 @@ export function Picker(props: {
           <small>{t("picker.pinnedOf", { count: pinnedGroups.length, of: PINS_AT_MOST })}</small>
         </h3>
         {pinnedGroups.length > 0 ? (
-          <ul className="lv-pick-list">{pinnedGroups.map((g) => row(g, "list"))}</ul>
+          <ul className="lv-pick-list">{rows(pinnedGroups, "list")}</ul>
         ) : (
           <p className="lv-pick-hint">{picks > 0 ? t("picker.pinHintPicks", { count: picks }) : t("picker.pinHint")}</p>
         )}
@@ -168,7 +175,7 @@ export function Picker(props: {
             <h3 className="lv-pick-h">
               {t("picker.noRegion")} <small>{count(noRegion.length)}</small>
             </h3>
-            <ul className="lv-pick-list">{noRegion.map((g) => row(g, "list"))}</ul>
+            <ul className="lv-pick-list">{rows(noRegion, "list")}</ul>
           </>
         )}
         {withRegion.length > 0 && (
@@ -209,7 +216,7 @@ export function Picker(props: {
                         <Icon name="down" className="lv-icon lv-pick-chev" />
                       </summary>
                       {/* Drawn when it opens: a region can hold hundreds. */}
-                      {isOpen && <ul className="lv-pick-list">{list.map((g) => row(g, "region"))}</ul>}
+                      {isOpen && <ul className="lv-pick-list">{rows(list, "region")}</ul>}
                     </details>
                   </li>
                 );

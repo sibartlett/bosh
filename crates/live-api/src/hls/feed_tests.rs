@@ -1320,3 +1320,86 @@ async fn a_provider_that_says_to_slow_down_holds_the_first_picture_no_longer_tha
     feed.reload(sound("\na10\n")).await;
     assert_eq!(feed.picture(11, 1, 8).await, [10, 11]);
 }
+
+/// The seconds of sound in each second of the picture `seconds`, as they go by
+/// on the clock, the sound's playlist read before each as `sound` gives it.
+async fn as_they_go_by(
+    feed: &mut Apart,
+    seconds: std::ops::Range<u64>,
+    sound: impl Fn(u64) -> String,
+) -> Vec<(u64, Vec<u64>)> {
+    let mut heard = Vec::new();
+    for at in seconds {
+        feed.reload(sound(at)).await;
+        heard.push((at, feed.picture(at, 1, 0).await));
+        feed.clock.advance(Duration::from_secs(1));
+    }
+    heard.retain(|(_, sound)| !sound.is_empty());
+    heard
+}
+
+#[tokio::test]
+async fn sound_that_alone_starts_its_numbers_again_is_found_again() {
+    // By its timestamps, or as it comes when they start again too.
+    for restarted_at in [0, 5_000] {
+        let sound = |at: u64| match at {
+            ..20 => sound_of(900 + at, at - 5..=at, 1),
+            _ => sound_of(at - 20, restarted_at + at - 5..=restarted_at + at, 1),
+        };
+        let mut feed = Apart::new(sound(10), second).await;
+        let heard = as_they_go_by(&mut feed, 10..50, sound).await;
+        let beside = |at: u64| (at, vec![if at < 20 { at } else { restarted_at + at }]);
+        assert_eq!(heard, (10..20).chain(35..50).map(beside).collect::<Vec<_>>());
+    }
+}
+
+/// The seconds of the picture with sound put in them, and those of sound, in
+/// the order heard.
+fn apart(heard: Vec<(u64, Vec<u64>)>) -> (Vec<u64>, Vec<u64>) {
+    let (picture, sound): (Vec<_>, Vec<_>) = heard.into_iter().unzip();
+    (picture, sound.concat())
+}
+
+#[tokio::test]
+async fn sound_from_a_server_that_catches_up_isnt_looked_for_afresh() {
+    // For 14 s, what's listed came before.
+    let sound = |at: u64| {
+        let last = if (20..34).contains(&at) { at - 15 } else { at };
+        sound_of(900 + last, last - 5..=last, 1)
+    };
+    let mut feed = Apart::new(sound(16), second).await;
+    let (picture, sound) = apart(as_they_go_by(&mut feed, 16..40, sound).await);
+    assert_eq!(picture, (16..20).chain(34..40).collect::<Vec<_>>());
+    // What's still listed is made up for.
+    assert_eq!(sound, (16..20).chain(29..40).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn sound_from_a_server_that_stays_behind_goes_on_without_what_was_heard() {
+    // From second 20 on, by a server 20 s behind the one before.
+    let sound = |at: u64| {
+        let last = if at < 20 { at } else { at - 20 };
+        sound_of(900 + last, last.saturating_sub(5)..=last, 1)
+    };
+    let mut feed = Apart::new(sound(10), second).await;
+    let (picture, sound) = apart(as_they_go_by(&mut feed, 10..60, sound).await);
+    assert_eq!(picture, (10..20).chain(40..60).collect::<Vec<_>>());
+    assert_eq!(sound, (10..40).collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn sound_that_stops_for_minutes_isnt_heard_again() {
+    // Its playlist lists nothing new for them, its numbers going on or started again.
+    // Looked for afresh, it starts with the picture again.
+    for (number, from, back) in [(900, 195, 200), (0, 201, 201)] {
+        let sound = |at: u64| match at {
+            ..20 => sound_of(900 + at, at - 5..=at, 1),
+            20..200 => sound_of(number + 19, 14..=19, 1),
+            _ => sound_of(number + at, at - 5..=at, 1),
+        };
+        let mut feed = Apart::new(sound(10), second).await;
+        let (picture, sound) = apart(as_they_go_by(&mut feed, 10..210, sound).await);
+        assert_eq!(picture, (10..20).chain(back..210).collect::<Vec<_>>());
+        assert_eq!(sound, (10..20).chain(from..210).collect::<Vec<_>>());
+    }
+}

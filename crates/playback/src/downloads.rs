@@ -43,6 +43,7 @@ mod clear;
 mod convert;
 mod copies;
 mod devices;
+mod keys;
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -54,7 +55,6 @@ use catalog::{Access, CatalogError, CopyToPlay, PlayedTo, WorkToPlay};
 use context::Listeners;
 use db::DbError;
 use jobs::{Class, Jobs};
-use sha2::{Digest, Sha256};
 use tokio::sync::mpsc::UnboundedReceiver;
 use transcoder_api::{AudioCodec, MediaInfo, MediaStream};
 use uuid::Uuid;
@@ -72,6 +72,7 @@ pub use devices::{
     CHOSEN_NAME_AT_MOST, Connected, DEVICES_AT_MOST, Device, DeviceChange, DeviceRemoved, NAME_AT_MOST, Naming,
     OnDevice, OpenDevice,
 };
+pub use keys::KEY_LASTS_MS;
 
 /// The job that converts a file; its subject is the file's id.
 pub const DOWNLOADS: &str = "playback.downloads";
@@ -87,8 +88,6 @@ pub const PER_PROFILE: usize = 20;
 pub const ASK_AT_MOST: usize = 100;
 /// The chunks a file is fetched and checked in.
 pub const CHUNK_BYTES: u64 = 8 * 1024 * 1024;
-/// How long a file's keyed address lasts, renewed by each check-in.
-pub const KEY_LASTS_MS: i64 = 24 * 60 * 60 * 1000;
 /// A day, in milliseconds.
 pub(crate) const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// Text subtitle tracks made beside a file, at most.
@@ -101,13 +100,8 @@ pub const PLAYED_AT_MOST: usize = 500;
 const LISTED_AT_MOST: i64 = 1000;
 /// Downloads in Activity's queue, at most: the oldest asked.
 const ACTIVITY_AT_MOST: i64 = 2000;
-/// Keys a download's file stays open at, given at its last check-ins,
-/// besides the newest: more than a device checks in while it fetches.
-const KEYS_KEPT: i64 = 31;
 /// A download's sound: stereo AAC.
 const DOWNLOAD_CHANNELS: u32 = 2;
-/// A key's length: 32 random bytes in hex, as [`Playback`]'s keys.
-const KEY_LENGTH: usize = 64;
 
 /// A size from the ladder (playback.md#several-sizes), or the copy's own
 /// video as it is ([`Size::Original`]).
@@ -584,6 +578,9 @@ pub struct Keyed {
     file: Uuid,
     /// Its device has fetched from it before.
     collecting: bool,
+    /// The sign-in that checked in for the key: it opens nothing once that
+    /// ends.
+    pub sign_in: Option<Uuid>,
 }
 
 impl Keyed {
@@ -1430,9 +1427,11 @@ impl Downloads {
     /// [`Downloads::others_here`]): those its profile may no longer reach
     /// (its limits allow no downloads, or a work it doesn't see) fail, and
     /// any on the device are to be removed. With a profile's offline
-    /// limit, what's on the device plays that long from now.
+    /// limit, what's on the device plays that long from now. The keys it's
+    /// given are `sign_in`'s ([`Keyed::sign_in`]).
     pub async fn check_in(
         &self,
+        sign_in: Option<Uuid>,
         account: Uuid,
         profile: Uuid,
         device: Uuid,
@@ -1523,7 +1522,7 @@ impl Downloads {
                         let file = row.file.filter(|_| row.file_state.as_deref() == Some("ready"));
                         match (file, row.bytes.and_then(|b| u64::try_from(b).ok())) {
                             (Some(_), Some(bytes)) => {
-                                let key = self.new_key(row.id, now).await?;
+                                let key = self.new_key(row.id, sign_in, now).await?;
                                 let asked = parse_tracks(&row.asked_subtitles);
                                 let made = parse_tracks(row.file_subtitles.as_deref().unwrap_or("[]"));
                                 let languages = match row.file_copy {
@@ -1651,83 +1650,6 @@ impl Downloads {
         let Ok(Some(probe)) = probe else { return HashMap::new() };
         let Ok(media) = serde_json::from_str::<MediaInfo>(&probe) else { return HashMap::new() };
         crate::subtitles::tracks(&media).map(|s| (s.index, crate::subtitles::language(s))).collect()
-    }
-
-    /// A new key for a download's file, lasting [`KEY_LASTS_MS`]; the
-    /// newest [`KEYS_KEPT`] given before stay good as they were, so a fetch
-    /// under way goes on, and the rest go.
-    async fn new_key(&self, download: Uuid, now: i64) -> Result<String, DbError> {
-        let key = self.inner.playback.new_key();
-        let hash = key_hash(&key);
-        let expires = now.saturating_add(KEY_LASTS_MS);
-        let mut tx = self.db().write().await?;
-        // The last few given stay good, so a fetch under way goes on; the
-        // rest go.
-        sqlx::query!(
-            "DELETE FROM download_keys WHERE download_id = ?1 AND (expires <= ?2 OR hash NOT IN (
-                 SELECT hash FROM download_keys WHERE download_id = ?1 ORDER BY expires DESC LIMIT ?3))",
-            download,
-            now,
-            KEYS_KEPT
-        )
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query!(
-            "INSERT INTO download_keys (hash, download_id, expires) VALUES (?1, ?2, ?3)",
-            hash,
-            download,
-            expires
-        )
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok(key)
-    }
-
-    /// The download a key opens, while it lasts, with its file ready and
-    /// its account enabled. Access isn't checked here: the caller checks
-    /// the profile's, and [`Downloads::refuse`]s it.
-    pub async fn by_key(&self, key: &str) -> Result<Option<Keyed>, DbError> {
-        if key.len() != KEY_LENGTH || !key.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
-            return Ok(None);
-        }
-        let hash = key_hash(key);
-        let now = self.now();
-        let row = sqlx::query!(
-            r#"SELECT d.id AS "id!: Uuid", d.account_id AS "account!: Uuid", d.profile_id AS "profile!: Uuid",
-                      d.work_id AS "work!: Uuid",
-                      IFNULL(w.title, '') AS "title!: String", d.size, d.subtitles, d.state,
-                      d.copy_id AS "copy!: Uuid",
-                      f.id AS "file!: Uuid", f.bytes AS "bytes!: i64", f.subtitles AS "made!: String"
-               FROM download_keys k
-               JOIN downloads d ON d.id = k.download_id
-               JOIN download_files f ON f.id = d.file_id
-               JOIN accounts a ON a.id = d.account_id
-               LEFT JOIN works w ON w.id = d.work_id
-               WHERE k.hash = ?1 AND k.expires > ?2 AND a.disabled = 0 AND f.state = 'ready' AND f.bytes IS NOT NULL
-                 AND d.state IN ('ready', 'collecting') AND d.remove = 0"#,
-            hash,
-            now
-        )
-        .fetch_optional(self.db().read())
-        .await?;
-        Ok(row.and_then(|r| {
-            let made = parse_tracks(&r.made);
-            Some(Keyed {
-                account: r.account,
-                id: r.id,
-                profile: r.profile,
-                work: r.work,
-                copy: r.copy,
-                title: r.title,
-                size: Size::of(&r.size)?,
-                path: self.file_path(r.file),
-                bytes: u64::try_from(r.bytes).ok()?,
-                subtitles: parse_tracks(&r.subtitles).into_iter().filter(|t| made.contains(t)).collect(),
-                file: r.file,
-                collecting: r.state == "collecting",
-            })
-        }))
     }
 
     /// A device asked for a download's file up to byte `to`: it's
@@ -2312,11 +2234,6 @@ async fn find_or_make_file(
     }
 }
 
-/// A key's SHA-256: what's stored of it.
-fn key_hash(key: &str) -> Vec<u8> {
-    Sha256::digest(key.as_bytes()).to_vec()
-}
-
 /// About how long a conversion `progress` of the way through has left at
 /// `now`, in milliseconds, at the rate it has gone since it was first seen
 /// running (`started`, when it was that far): `None` until it has come 1%
@@ -2600,12 +2517,5 @@ mod tests {
         for name in ["queued", "converting", "ready", "collecting", "on_device", "waiting", "failed"] {
             assert_eq!(State::of(name).map(State::as_str), Some(name));
         }
-    }
-
-    #[test]
-    fn only_a_keys_hash_is_kept() {
-        let key = "ab".repeat(KEY_LENGTH / 2);
-        assert_eq!(key_hash(&key).len(), 32);
-        assert_ne!(key_hash(&key), key.as_bytes()[..32].to_vec());
     }
 }

@@ -494,6 +494,20 @@ impl Server {
         assert_eq!(asked.status(), StatusCode::OK);
     }
 
+    /// An app password for sam's main profile.
+    async fn app_password(&self) -> String {
+        let main = self.accounts.session(self.sam.split_once('=').unwrap().1).await.unwrap().unwrap();
+        self.accounts.make_app_password(&main, "Phone").await.unwrap().password.expose().to_owned()
+    }
+
+    /// The token of the app `client` as it signs in with sam's app `password`.
+    async fn sign_in_with(&self, client: &str, password: &str) -> String {
+        let body = json!({ "Username": "sam", "Pw": password });
+        let answer =
+            self.send(Method::POST, "/Users/AuthenticateByName", Some(body), &[("authorization", client)]).await;
+        json(answer).await["AccessToken"].as_str().unwrap().to_owned()
+    }
+
     /// The apps' devices recorded, by their own ids.
     async fn kept(&self) -> Vec<String> {
         sqlx::query_scalar("SELECT app_device_id FROM account_devices WHERE app IS NOT NULL")
@@ -540,6 +554,25 @@ async fn an_app_whose_device_made_way_is_recorded_again_as_it_connects_or_signs_
     s.heard("ipad-1").await;
     assert!(s.keeps("ipad-0").await && s.keeps("ipad-1").await);
     assert_eq!(s.kept().await.len(), usize::try_from(most).unwrap());
+}
+
+/// So is one that signs in again with its app password, though its sign-in
+/// goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_app_whose_device_made_way_is_recorded_again_as_it_signs_in_with_its_app_password() {
+    let s = server().await;
+    let password = s.app_password().await;
+    let sign_in = async || {
+        let token = s.sign_in_with(&ipad("ipad-0"), &password).await;
+        s.asks("ipad-0", &token).await;
+    };
+    sign_in().await;
+    for n in 1..=playback::downloads::DEVICES_AT_MOST {
+        s.heard(&format!("ipad-{n}")).await;
+    }
+    assert!(!s.keeps("ipad-0").await);
+    sign_in().await;
+    assert!(s.keeps("ipad-0").await);
 }
 
 /// An app whose device there's no room for is tried again an hour on, or as
@@ -698,6 +731,44 @@ async fn an_app_ended_elsewhere_is_no_target_at_once() {
         }
     }
     until(&mut web, |m| m["type"] == "target_gone" && m["id"] == id).await;
+}
+
+#[tokio::test]
+async fn an_app_that_signs_in_again_is_the_same_target_anew() {
+    let s = server_checking_every(Duration::from_secs(3600)).await;
+    let password = s.app_password().await;
+    let starts = async || {
+        let token = s.sign_in_with(MOONFIN, &password).await;
+        s.app(MOONFIN, &token, Method::POST, "/Sessions/Capabilities/Full", Some(moonfin_capabilities())).await;
+        let socket = app_socket(&s, &token).await;
+        (token, socket)
+    };
+    let session = async |token: &str| {
+        let sessions = json(s.app(MOONFIN, token, Method::GET, "/Sessions?DeviceId=pixel-1", None).await).await;
+        sessions[0].clone()
+    };
+    let (token, mut before) = starts().await;
+    s.app(MOONFIN, &token, Method::POST, &format!("/Items/{}/PlaybackInfo", s.id()), Some(json!({}))).await;
+    let report = json!({ "ItemId": s.id(), "MediaSourceId": s.id(), "PositionTicks": 0, "IsPaused": false });
+    s.app(MOONFIN, &token, Method::POST, "/Sessions/Playing", Some(report)).await;
+    let first = session(&token).await;
+    assert_eq!(first["NowPlayingItem"]["Id"], s.id(), "{first}");
+
+    // Killed as it played, it starts again and signs in. The socket of the
+    // token before closes, which leaves it the target it is by its new one.
+    let (token, _socket) = starts().await;
+    loop {
+        let message = next(&mut before).await;
+        if let Some(code) = message.get("closed") {
+            assert_eq!(code, jellyfin::CLOSE_SIGNED_OUT);
+            break;
+        }
+    }
+    let again = session(&token).await;
+    assert_eq!(again["Id"], first["Id"]);
+    assert!(again["NowPlayingItem"].is_null(), "it plays nothing yet: {again}");
+    let mut web = web_socket(&s, &s.sam).await;
+    assert_eq!(target(&mut web, &as_target(again["Id"].as_str().unwrap())).await["name"], "Pixel");
 }
 
 #[tokio::test]

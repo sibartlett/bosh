@@ -102,6 +102,7 @@ mod settings;
 mod setup;
 mod show_marks;
 mod shows;
+mod sign_ins;
 mod sso;
 mod tailscale;
 mod task_runs;
@@ -171,6 +172,9 @@ pub struct Viewer {
     pub admin: bool,
 }
 
+/// Who's signed in, with the session it is, as [`Auth::signed_in`] tells.
+pub type SignedInAs<'a> = Pin<Box<dyn Future<Output = Option<(Viewer, Option<Uuid>)>> + Send + 'a>>;
+
 /// Works out who a request is from, from its cookie or token: the server
 /// uses [`SessionAuth`]; tests may stand in their own.
 pub trait Auth: Send + Sync + 'static {
@@ -200,11 +204,11 @@ pub trait Auth: Send + Sync + 'static {
         Box::pin(async move { Ok(self.confirmed(headers).await) })
     }
 
-    /// The session the request's sign-in is, for what ends with it (a
-    /// push subscription); `None` for a token, or a stand-in's sign-in.
-    fn session<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Uuid>> + Send + 'a>> {
-        let _ = headers;
-        Box::pin(std::future::ready(None))
+    /// [`Auth::viewer`], with the session it is, for what ends with it (what
+    /// it plays, a push subscription); `None` for a token, or a stand-in's
+    /// sign-in.
+    fn signed_in<'a>(&'a self, headers: &'a HeaderMap) -> SignedInAs<'a> {
+        Box::pin(async move { self.viewer(headers).await.map(|viewer| (viewer, None)) })
     }
 
     /// Who the request's sign-in is for now, for a connection that checks
@@ -370,6 +374,9 @@ pub(crate) struct Inner {
     pub(crate) previews: OnceLock<Arc<playback::Previews>>,
     /// Converted downloads and their queue ([`Api::with_downloads`]).
     pub(crate) downloads: OnceLock<playback::Downloads>,
+    /// Downloads' files being sent, which end with their sign-ins
+    /// ([`Api::end_with_sign_ins`]).
+    pub(crate) sent_to: playback::SentTo,
     /// Web push, for notifications and download reminders ([`Api::with_push`]).
     pub(crate) push: OnceLock<notifications::Push>,
     /// The logs and their levels, for Settings → Logs ([`Api::with_logs`]).
@@ -517,6 +524,7 @@ impl Api {
             pictures: OnceLock::new(),
             front: OnceLock::new(),
             proxies: OnceLock::new(),
+            sent_to: playback::SentTo::default(),
             tailscale: OnceLock::new(),
             peer_paths: tailscale::PeerPaths::default(),
             away: OnceLock::new(),

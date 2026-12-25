@@ -57,7 +57,7 @@ use targets::{
     Browser, Capability, Command, Description, Reach, Reason, Refusal, Registration, Sent, System, Target, TargetError,
     TargetKind, TargetState, Who,
 };
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -759,6 +759,8 @@ pub(crate) async fn socket(
     headers: HeaderMap,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
+    // Told from before it's checked: a sign-in ending meanwhile isn't missed.
+    let ended = state.accounts.sign_ins_ended();
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
     };
@@ -770,7 +772,7 @@ pub(crate) async fn socket(
     };
     upgrade
         .max_message_size(MESSAGE_AT_MOST)
-        .on_upgrade(move |socket| Remote::new(state, headers, viewer, language).run(socket))
+        .on_upgrade(move |socket| Remote::new(state, headers, viewer, language, ended).run(socket))
 }
 
 /// How fast a client may send: a bucket of [`BURST`] refilled at
@@ -867,6 +869,8 @@ struct Remote {
     outbox: Vec<RemoteOut>,
     /// Since when its sign-in couldn't be checked.
     unchecked: Unchecked,
+    /// Told as sign-ins end ([`accounts::Accounts::sign_ins_ended`]).
+    ended: watch::Receiver<()>,
 }
 
 /// What a socket does next.
@@ -899,7 +903,7 @@ impl Next {
 }
 
 impl Remote {
-    fn new(state: AppState, headers: HeaderMap, viewer: Viewer, language: Lang) -> Self {
+    fn new(state: AppState, headers: HeaderMap, viewer: Viewer, language: Lang, ended: watch::Receiver<()>) -> Self {
         let now = state.context.clock().elapsed();
         Self {
             state,
@@ -915,6 +919,7 @@ impl Remote {
             opened: now,
             outbox: Vec::new(),
             unchecked: Unchecked::default(),
+            ended,
         }
     }
 
@@ -1023,6 +1028,7 @@ impl Remote {
                     out.map_or(Next::Carry, Next::say)
                 }
                 _ = check.tick() => self.checked(&mut socket).await,
+                Ok(()) = self.ended.changed() => self.still_signed_in(false).await,
                 // A profile's languages changed, the server's maybe: this
                 // one's words are chosen again, and the targets worded anew.
                 Ok(()) = languages.changed() => {

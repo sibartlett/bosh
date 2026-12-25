@@ -779,7 +779,7 @@ pub(crate) async fn play(
     address: PeerAddress,
     body: Result<Json<PlayBody>, JsonRejection>,
 ) -> Response {
-    let Some(viewer) = state.auth.viewer(&headers).await else {
+    let Some((viewer, sign_in)) = state.auth.signed_in(&headers).await else {
         return ApiError::unauthorized().into_response();
     };
     let Ok(Json(body)) = body else {
@@ -821,6 +821,7 @@ pub(crate) async fn play(
             device: named.clone().unwrap_or_default(),
             account_device: Some(body.device),
             user_agent: headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(str::to_owned),
+            sign_in,
             ..playback::Client::default()
         },
         queued: playback::Queued {
@@ -1333,7 +1334,7 @@ async fn serve(state: &AppState, method: &Method, headers: &HeaderMap, key: &str
                 Body::empty()
             } else {
                 match source.read(&path, range.clone()).await {
-                    // Stopped short once the profile's limits end the session.
+                    // Stopped short once its session is cut off.
                     Ok(bytes) => Body::from_stream(cut.guard(bytes.map_err(io::Error::other))),
                     Err(SourceError::NotFound) => return ApiError::not_found().into_response(),
                     Err(err) => {

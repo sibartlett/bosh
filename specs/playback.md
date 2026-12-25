@@ -798,8 +798,11 @@ them:
   a remote or by an administrator (with an optional message of 200
   characters at most, which the report's `stop` carries and the player
   shows; a Jellyfin app gets it as a message where it shows them;
-  [web.md](web.md#activity)), or 90 seconds without a report (its
-  conversion stops; segments answer `gone`). Forgotten after 15 minutes.
+  [web.md](web.md#activity)), with the sign-in that plays it
+  ([accounts.md](accounts.md#what-ends-with-a-sign-in)), or 90 seconds
+  without a report (its conversion stops; segments answer `gone`; a file
+  being sent is cut off when it's stopped or signed out). Forgotten after 15
+  minutes.
 - **Seen by**: the profile's account's remotes
   ([api.md](api.md#remote-control), as each target reports its state) and
   administrators' activity view ([web.md](web.md#activity)): who,
@@ -1830,8 +1833,9 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   ([api.md](api.md#media-addresses)): a random key, stored only as its
   hash, a new one at each check-in, each lasting 24 hours, the last 32
   good at once (so a fetch under way goes on), taking `Range`, and named for the work and
-  its size ("Heat (1995) - 720p.mp4"). It fetches in ranges, checks each
-  chunk against its hash, and reports the download `on_device`; then the
+  its size ("Heat (1995) - 720p.mp4"). They end with the sign-in that
+  checked in ([accounts.md](accounts.md#what-ends-with-a-sign-in)). It
+  fetches in ranges, checks each chunk against its hash, and reports the download `on_device`; then the
   key opens nothing. A download on a device stays there until it's
   removed: by the person, with its device, by a change in access, or
   once watched where its device says so, each carried out at the

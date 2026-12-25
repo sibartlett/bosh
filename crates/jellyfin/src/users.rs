@@ -641,6 +641,7 @@ async fn authenticate(
         }
         Err(err) => return Err(err.into()),
     };
+    jellyfin.app_signed_in(signed_in.id);
     Ok(signed_in_answer(&jellyfin, client, &signed_in).await.into_response())
 }
 

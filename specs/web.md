@@ -2779,7 +2779,8 @@ confirmed web-client session:
   For administrators, an error of the server's own (a 5xx) has **See it
   in the log**, which opens that request's lines in Settings → Logs.
 - **Signed out elsewhere** (a password change, an administrator):
-  back to the sign-in page, saying why.
+  back to the sign-in page at once, saying why, from a film or a channel
+  playing too.
 - **A newer server**: when the server's version changes while the page is
   open, a note offers to reload.
 - **An unavailable work**: Play can't start; the page says why (with the

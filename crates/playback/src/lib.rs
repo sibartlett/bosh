@@ -66,7 +66,7 @@ pub use queue::{
 };
 pub use sessions::{
     Change, Cut, Limit, LimitsNow, OtherStreams, PlayError, PlayLimits, PlayRequest, PlayState, Playback, Played,
-    PlayedPart, PlayedQuality, PlayedSubtitles, Report, Reported, SUBTITLES_FILE, StreamAnswer, StreamError,
+    PlayedPart, PlayedQuality, PlayedSubtitles, Report, Reported, SUBTITLES_FILE, SentTo, StreamAnswer, StreamError,
     StreamsCount, SubtitleTrack, SubtitlesAsked, SubtitlesAt, SubtitlesRead, Unplayable, Who, preview_sheet,
 };
 pub use settings::{PictureSubtitles, Settings, SettingsError};

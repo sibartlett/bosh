@@ -34597,6 +34597,13 @@
           "name": {
             "type": "string"
           },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its region as its own name gives it: `CAN` in the region `CA`."
+          },
           "suggested": {
             "type": "boolean",
             "description": "What the choice starts with: the server's country, without its\nadult, shopping and radio groups."

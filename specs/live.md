@@ -306,7 +306,9 @@ is paged.
   region as well it's refused (`regionAndNoRegion`). A country written two
   ways in one lineup (`CA| News`, `CAN| Sport`) is one region wherever
   regions are listed, chosen or filtered by: one row, by the shortest way
-  it's written, with both's groups. The filter's `region` takes any of
+  it's written, with both's groups. Two groups of one name in it (`CA|
+  Sport`, `CAN| Sport`) each show the tag their own name gives them; no
+  other group in a region's row does. The filter's `region` takes any of
   them. It's the rule channels' twins are told by, so SD and TV are never
   a country's.
 - **Choosing what to bring in.** Nothing from a large provider is shown
@@ -712,9 +714,15 @@ Wave 2 settled these:
   Sound for the picture's first segment is asked for as long as that waits.
   Requests for sound never wait past their time for the provider's limit,
   which holds for those after them. A sound playlist that alone starts its
-  numbers again is silent until the next connection. The read proxy is the
-  tuner itself: the server reads the provider, writes the buffer, and players
-  and the transcoder read the buffer, so neither ever sees an address.
+  numbers again looks like one from a server that's behind: when for 15 s
+  it lists only segments before the one that's due, the sound is looked for
+  beside the picture afresh, as after an outage. Should the server have been
+  behind after all, the last 8 segments heard are known by what they hold
+  and aren't heard again: at worst, a few seconds before them are. A playlist
+  that lists nothing new isn't behind, so a gap in the sound changes nothing.
+  The read proxy is the tuner itself: the server reads the provider, writes
+  the buffer, and players and the transcoder read the buffer, so neither ever
+  sees an address.
 - **Choosing a feed.** A running tuner of the channel first. Then, among
   the channel's feeds whose provider is open: online before offline, a
   connection free before none, the quality nearest at or under the
@@ -929,6 +937,10 @@ Wave 2 settled these:
   profile's Live TV access and groups as they are now: one it may no
   longer watch ends (`not_allowed`), whether or not its player reports.
   Limits that can't be read leave sessions playing.
+- **Signed out.** A session ends with the sign-in that watches
+  ([accounts.md](accounts.md#what-ends-with-a-sign-in)), as when its viewer
+  leaves (`left`): its raw stream stops, and the tuner with it when nobody
+  else watches.
 - **Starting.** Buffers a stop left behind in `cache/live/` are taken away
   in the background, so the server doesn't wait on them to start.
 

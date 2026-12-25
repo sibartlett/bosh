@@ -15,7 +15,7 @@ import { cx, Field, Icon, Notice, Skeleton, Switch } from "../ui";
 import type { Limits } from "../limits/data";
 import { Choice, FieldProblem } from "../limits/parts";
 import { myGroupsQuery, type GroupView } from "./data";
-import { byRegion, finds, regionNames } from "./region";
+import { byRegion, finds, regionNames, tagsWhereAlike, taggedName } from "./region";
 import { Chevron, RegionTag, TriBox, useTyped } from "./parts";
 
 /** Past this many groups, the picker: chips, Find, and regions. */
@@ -41,6 +41,7 @@ export function LivePart(props: {
   const groups = useQuery({ ...myGroupsQuery, retry: false });
   const missing = groups.error instanceof Failure && (groups.error.status === 503 || groups.error.status === 403);
   const all = groups.data?.items ?? [];
+  const tagOf = tagsWhereAlike(all.length > LISTED ? [] : all);
   const watchLocked = Boolean(top && !top.live_tv.watch);
   const recordLocked = Boolean(top && !top.live_tv.record);
   const topGroups = top?.live_groups ?? null;
@@ -148,7 +149,10 @@ export function LivePart(props: {
                             className="mt-1 size-4 accent-primary"
                           />
                           <span className={cx("flex flex-col", !ok && "opacity-60")}>
-                            <span className="text-md text-ink">{g.name}</span>
+                            <span className="flex flex-wrap items-center gap-2 text-md text-ink">
+                              <RegionTag region={tagOf(g)} />
+                              {g.name}
+                            </span>
                             <small className="text-sm text-muted">
                               {ok
                                 ? t("groups.channels", { count: g.channels, shown: count(g.channels) })
@@ -212,6 +216,7 @@ function Picker(props: {
   const picked = props.groups.filter((g) => props.chosen.has(g.id));
   const channels = picked.reduce((n, g) => n + g.channels, 0);
   const chips = allChips ? picked : picked.slice(0, CHIPS);
+  const chipTag = tagsWhereAlike(chips);
   const regions = byRegion(props.groups);
   const nameOf = regionNames(regions.map((r) => r.region));
   const rows = regions.map(({ region, groups }) => {
@@ -221,6 +226,7 @@ function Picker(props: {
     const on = groups.filter((g) => props.chosen.has(g.id));
     const key = region || "-";
     const isOpen = open.has(key) || (Boolean(find.trim()) && !regionHit);
+    const tagOf = tagsWhereAlike(isOpen ? groups : []);
     const name = nameOf(region);
     return (
       <li key={key} className="border-b border-line">
@@ -278,6 +284,7 @@ function Picker(props: {
                     onChange={(e) => props.onToggle([g.id], e.target.checked)}
                     className="size-4 accent-primary"
                   />
+                  <RegionTag region={tagOf(g)} />
                   <span className="text-md">{g.name}</span>
                   <small className="text-sm text-muted">
                     {t("groups.channels", { count: g.channels, shown: count(g.channels) })}
@@ -311,7 +318,7 @@ function Picker(props: {
             <span>{g.name}</span>
             <button
               type="button"
-              aria-label={t("limits.takeOut", { name: g.name })}
+              aria-label={t("limits.takeOut", { name: taggedName(g.name, chipTag(g)) })}
               onClick={() => props.onToggle([g.id], false)}
               className="tap-room grid size-8 cursor-pointer place-items-center rounded-full hover:bg-tint-soft pointer-coarse:size-11"
             >
@@ -373,8 +380,10 @@ export function useLiveSeesLine(limits: Limits | undefined, top?: Limits | null)
   let text: string | null = null;
   if (!limits.live_tv.watch || (top && !top.live_tv.watch) || (ids && ids.length === 0)) text = t("limits.line.none");
   else if (ids) {
-    const byId = new Map((groups.data?.items ?? []).map((g) => [g.id, g.name]));
-    const names = ids.map((id) => byId.get(id)).filter((name): name is string => Boolean(name));
+    const byId = new Map((groups.data?.items ?? []).map((g) => [g.id, g]));
+    const named = ids.map((id) => byId.get(id)).filter((g): g is GroupView => Boolean(g?.name));
+    const tagOf = tagsWhereAlike(named);
+    const names = named.map((g) => taggedName(g.name, tagOf(g)));
     const list = (items: string[]) => new Intl.ListFormat([locale()], { type: "conjunction" }).format(items);
     if (names.length === 0)
       text = t(record ? "limits.line.count" : "limits.line.countNoRecord", {

@@ -238,30 +238,19 @@ impl Auth for SessionAuth {
         &'a self,
         headers: &'a HeaderMap,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Viewer>> + Send + 'a>> {
+        Box::pin(async move { Some(self.signed_in(headers).await?.0) })
+    }
+
+    fn signed_in<'a>(&'a self, headers: &'a HeaderMap) -> crate::SignedInAs<'a> {
         Box::pin(async move {
             let token = session_token(headers)?;
             match find(&self.0, token).await {
                 Ok(Some(s)) => {
                     count_for(&s, headers);
-                    Some(Viewer { account: s.account, profile: s.profile, admin: s.role.is_admin() })
+                    let viewer = Viewer { account: s.account, profile: s.profile, admin: s.role.is_admin() };
+                    Some((viewer, Some(s.session)))
                 }
                 Ok(None) => None,
-                Err(err) => {
-                    tracing::error!("can't read a session: {err}");
-                    None
-                }
-            }
-        })
-    }
-
-    fn session<'a>(
-        &'a self,
-        headers: &'a HeaderMap,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Uuid>> + Send + 'a>> {
-        Box::pin(async move {
-            let token = session_token(headers)?;
-            match find(&self.0, token).await {
-                Ok(found) => found.map(|s| s.session),
                 Err(err) => {
                     tracing::error!("can't read a session: {err}");
                     None

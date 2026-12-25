@@ -65,19 +65,19 @@ struct ByHeader;
 
 impl Auth for ByHeader {
     fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
+        Box::pin(async move { Some(self.signed_in(headers).await?.0) })
+    }
+
+    /// `x-session`, a session's id, where it's sent.
+    fn signed_in<'a>(&'a self, headers: &'a HeaderMap) -> api::SignedInAs<'a> {
         let viewer = match headers.get("x-viewer").and_then(|v| v.to_str().ok()) {
             Some("alex") => ALEX,
             Some("kid") => SAMS_KID,
             Some("sams-admin") => SAMS_ADMIN,
             _ => SAM,
         };
-        Box::pin(std::future::ready(Some(viewer)))
-    }
-
-    /// `x-session`, a session's id, where it's sent.
-    fn session<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Uuid>> + Send + 'a>> {
         let session = headers.get("x-session").and_then(|v| v.to_str().ok()).and_then(|v| Uuid::parse_str(v).ok());
-        Box::pin(std::future::ready(session))
+        Box::pin(std::future::ready(Some((viewer, session))))
     }
 }
 
@@ -225,6 +225,7 @@ pub(crate) struct Server {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
     pub(crate) api: Served,
+    accounts: accounts::Accounts,
     pub(crate) db: db::Db,
     pub(crate) context: Context,
     pub(crate) work: Uuid,
@@ -351,9 +352,10 @@ async fn server_converting(size: usize) -> Server {
         let jobs = jobs.clone();
         async move { jobs.run().await.unwrap() }
     });
-    let api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(ByHeader))
-        .with_playback(playback.clone())
-        .with_downloads(downloads.clone());
+    let api =
+        Api::new(context.clone(), db.clone(), accounts.clone(), catalog, connections, jobs.clone(), Arc::new(ByHeader))
+            .with_playback(playback.clone())
+            .with_downloads(downloads.clone());
     // Downloads are off until allowed.
     for viewer in [SAM, ALEX] {
         let limits = limits::Limits { downloads: true, ..limits::Limits::default() };
@@ -363,6 +365,7 @@ async fn server_converting(size: usize) -> Server {
         _dir: dir,
         _media: media,
         api: api.into(),
+        accounts,
         db,
         context,
         work,
@@ -1121,6 +1124,58 @@ async fn a_profile_that_loses_its_downloads_limit_is_refused_the_next_chunk_and_
     let off = limits::Limits { downloads: false, ..limits::Limits::default() };
     s.api.seer().limits().set(SAM.profile, off).await.unwrap();
     assert_eq!(s.ask("sam", SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_being_sent_stops_and_its_address_opens_nothing_once_its_sign_in_ends() {
+    // Large enough that it isn't sent before anyone reads it.
+    let s = server_converting(CONVERTED * 64).await;
+    let [phones, laptops] = [71, 72].map(Uuid::from_u128);
+    for session in [phones, laptops] {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO sessions (id, token_hash, account_id, profile_id, created, last_used)
+             VALUES (?1, ?1, ?2, ?3, 0, 0)",
+        )
+        .bind(session)
+        .bind(SAM.account)
+        .bind(SAM.profile)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    tokio::spawn((*s.api).clone().end_with_sign_ins());
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    assert_eq!(s.ask("sam", SAMS_PHONE).await.status(), StatusCode::CREATED);
+    s.ready("sam").await;
+    let uri = format!("/api/v1/devices/{SAMS_PHONE}/downloads");
+    let address = async |session| {
+        let check_in = json(s.send_in(session, Method::GET, &uri, None).await).await;
+        check_in["downloads"][0]["file"]["url"].as_str().unwrap().to_owned()
+    };
+    let (signed_out, stays) = (address(phones).await, address(laptops).await);
+    let sent = async |url: &str| {
+        let answer = s.send("nobody", Method::GET, url, None, None).await;
+        assert_eq!(answer.status(), StatusCode::OK);
+        let mut body = answer.into_body();
+        assert!(body.frame().await.unwrap().is_ok(), "it's being sent");
+        body
+    };
+    let (mut cut, whole) = (sent(&signed_out).await, sent(&stays).await);
+
+    s.execute("DELETE FROM sessions WHERE id = x'00000000000000000000000000000047'").await;
+    s.accounts.sign_ins_may_have_ended();
+    // Read no faster than a device does: at full speed it could be sent whole
+    // before its end is seen to.
+    while cut.frame().await.expect("it stops short, never as if it were whole").is_ok() {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let again = s.send("nobody", Method::GET, &signed_out, None, None).await;
+    assert_eq!(again.status(), StatusCode::NOT_FOUND);
+    // The other browser's goes on, to its end.
+    assert!(whole.collect().await.is_ok());
+    drop(sent(&stays).await);
 }
 
 #[tokio::test(flavor = "multi_thread")]

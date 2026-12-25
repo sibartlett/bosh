@@ -12,6 +12,7 @@ mod live_recordings;
 mod live_tv;
 mod remote;
 mod shapes;
+mod signed_out;
 mod swiftfin;
 mod transcoder;
 mod trusted_proxies;

@@ -339,7 +339,9 @@ pub(crate) async fn watch(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<WatchBody>, JsonRejection>,
 ) -> Response {
-    let Some(caller) = state.auth.viewer(&headers).await else { return ApiError::unauthorized().into_response() };
+    let Some((caller, sign_in)) = state.auth.signed_in(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
     let (live, seeing) = take!(seeing(&state, &headers).await);
     let tuning = take!(tuning(&state));
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
@@ -380,6 +382,7 @@ pub(crate) async fn watch(
             device: named.unwrap_or_default(),
             account_device: Some(body.device),
             user_agent: headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(str::to_owned),
+            sign_in,
             ..playback::Client::default()
         },
         address: address.ip,

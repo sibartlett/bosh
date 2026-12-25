@@ -9,14 +9,14 @@
 2016 crates/jellyfin/src/play.rs
 2464 crates/jellyfin/src/sessions.rs
 3149 crates/jellyfin/tests/it/swiftfin.rs
-3061 crates/live/src/tuning/mod.rs
+3052 crates/live/src/tuning/mod.rs
 2008 crates/metadata/src/resize.rs
 2059 crates/moving-in/src/care.rs
 4535 crates/moving-in/tests/it/plex.rs
 2533 crates/playback/src/decide.rs
-2611 crates/playback/src/downloads.rs
+2521 crates/playback/src/downloads.rs
 2548 crates/playback/src/queue.rs
-5022 crates/playback/src/sessions.rs
+4950 crates/playback/src/sessions.rs
 3342 crates/playback/tests/it/play.rs
 2046 crates/scan/src/lib.rs
 2504 crates/transcoder-api/src/lib.rs

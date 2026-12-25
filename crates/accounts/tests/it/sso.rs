@@ -572,8 +572,10 @@ async fn the_only_way_in_cant_be_unlinked_and_unlinking_can_sign_its_sessions_ou
     s.accounts.set_password(&s.owner, dee.account, PASSWORD).await.unwrap();
     // Setting a password for someone else signed them out already; sign in again.
     let third = s.sign_in(identity("sub-9", "dee", &[])).await;
+    let told = s.accounts.sign_ins_ended();
     let ended = s.accounts.unlink(&s.owner, dee.account, s.provider, true).await.unwrap();
     assert_eq!(ended, 1);
+    assert!(told.has_changed().unwrap(), "what they play ends too");
     assert!(s.accounts.session(&token(&third)).await.unwrap().is_none());
     assert!(s.accounts.session(&token(&second)).await.unwrap().is_none());
     // Unlinked, the identity is a stranger again: with accounts for

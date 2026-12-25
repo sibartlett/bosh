@@ -368,8 +368,8 @@ impl Accounts {
     /// none is the same device when it gives the same app and device names
     /// from the same address, unless no address is known (a named proxy
     /// that gave none, [`unknown_address`]): installs behind it would
-    /// replace each other's. With how many sign-ins it replaced; none when
-    /// it was ended meanwhile.
+    /// replace each other's. With the sign-ins whose tokens it ended, for the
+    /// one it makes to go on with; none when it was ended meanwhile.
     pub(crate) async fn app_password_signs_in(
         &self,
         tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
@@ -377,7 +377,7 @@ impl Accounts {
         profile: Uuid,
         app: &AppDevice,
         address: Option<IpAddr>,
-    ) -> Result<Option<(MadeBy, u64)>, AccountsError> {
+    ) -> Result<Option<(MadeBy, Vec<Uuid>)>, AccountsError> {
         let now = self.now();
         let still =
             sqlx::query!("UPDATE app_passwords SET last_used = ?3 WHERE id = ?1 AND profile_id = ?2", id, profile, now)
@@ -389,26 +389,29 @@ impl Accounts {
         // As the token keeps them, so they match.
         let device_id = crate::jellyfin::clean_device_id(&app.device_id);
         let replaced = if device_id.is_empty() && address.is_some_and(unknown_address) {
-            0
+            Vec::new()
         } else if device_id.is_empty() {
             let (app_name, device) = (crate::jellyfin::clean(&app.app), crate::jellyfin::clean(&app.device));
             let address = address.map(|a| a.to_string()).unwrap_or_default();
-            sqlx::query!(
-                "DELETE FROM jellyfin_tokens
-                 WHERE app_password_id = ?1 AND device_id = '' AND app = ?2 AND device = ?3 AND address = ?4",
+            sqlx::query_scalar!(
+                r#"DELETE FROM jellyfin_tokens
+                   WHERE app_password_id = ?1 AND device_id = '' AND app = ?2 AND device = ?3 AND address = ?4
+                   RETURNING id AS "id!: Uuid""#,
                 id,
                 app_name,
                 device,
                 address
             )
-            .execute(&mut **tx)
+            .fetch_all(&mut **tx)
             .await?
-            .rows_affected()
         } else {
-            sqlx::query!("DELETE FROM jellyfin_tokens WHERE app_password_id = ?1 AND device_id = ?2", id, device_id)
-                .execute(&mut **tx)
-                .await?
-                .rows_affected()
+            sqlx::query_scalar!(
+                r#"DELETE FROM jellyfin_tokens WHERE app_password_id = ?1 AND device_id = ?2 RETURNING id AS "id!: Uuid""#,
+                id,
+                device_id
+            )
+            .fetch_all(&mut **tx)
+            .await?
         };
         Ok(Some((MadeBy::AppPassword { id }, replaced)))
     }

@@ -184,16 +184,17 @@ impl Accounts {
                 .app_password_signs_in(&mut tx, app_password, profile.id, app, device.address)
                 .await?
                 .ok_or(AccountsError::WrongNameOrPassword)?,
-            None => (MadeBy::Password, 0),
+            None => (MadeBy::Password, Vec::new()),
         };
-        let id = self.inner.context.new_id();
+        // The device's sign-in goes on, by a new token, so what it plays does.
+        let id = replaced.first().copied().unwrap_or_else(|| self.inner.context.new_id());
         let (token, ended) = self
             .insert_jellyfin_token(&mut tx, id, account.id, profile.id, app, device.address, device.path_home, made)
             .await?;
         tx.commit().await?;
-        // The device's earlier sign-in with an app password ended, or the
+        // The device's earlier token from an app password ended, or the
         // profile's least recently used past the most it holds.
-        if replaced + ended > 0 {
+        if !replaced.is_empty() || ended > 0 {
             self.sign_ins_may_have_ended();
         }
         tracing::info!(account = %account.id, token = %id, app_password = ?profile.app_password,

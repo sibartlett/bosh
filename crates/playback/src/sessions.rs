@@ -66,6 +66,9 @@ use crate::sidecars;
 use crate::subtitles::{self, Wanted};
 use crate::transcoder::{Transcoder, TranscoderError, Transcoders};
 
+mod cut;
+pub use cut::{Cut, SentTo};
+
 /// Streams a profile plays at once (accounts.md#limits); per profile with
 /// profiles' limits.
 pub const PROFILE_STREAMS: usize = 3;
@@ -200,54 +203,6 @@ impl StreamsCount {
     }
 }
 
-/// Whether a file being sent was cut off: its session ended because the
-/// profile's limits no longer let it through (accounts.md#limits). Other
-/// ends leave a response already being sent to run on.
-#[derive(Clone)]
-pub struct Cut(watch::Receiver<bool>);
-
-impl Cut {
-    /// One never cut off.
-    pub fn never() -> Self {
-        Self(watch::channel(false).1)
-    }
-
-    /// `body`, ending in an error once its session is cut off, so a
-    /// response being sent stops short rather than run to its end.
-    pub fn guard<S>(self, body: S) -> BoxStream<'static, Result<Bytes, io::Error>>
-    where
-        S: futures_util::Stream<Item = Result<Bytes, io::Error>> + Send + 'static,
-    {
-        use futures_util::StreamExt;
-        let body = body.boxed();
-        Box::pin(futures_util::stream::unfold((body, Some(self.0)), |(mut body, cut)| async move {
-            let Some(mut cut) = cut else {
-                return body.next().await.map(|item| (item, (body, None)));
-            };
-            // `Ok`: the body's next; `Err`: the watch ended, cut off or not.
-            let next = tokio::select! {
-                biased;
-                ended = cut.wait_for(|cut| *cut) => Err(ended.is_ok()),
-                item = body.next() => Ok(item),
-            };
-            let ended = match next {
-                Ok(item) => return item.map(|item| (item, (body, Some(cut)))),
-                Err(ended) => ended,
-            };
-            if ended {
-                let rest: BoxStream<'static, Result<Bytes, io::Error>> = Box::pin(futures_util::stream::empty());
-                return Some((Err(cut_off()), (rest, None)));
-            }
-            // The session is forgotten without being cut off: it runs on.
-            body.next().await.map(|item| (item, (body, None)))
-        }))
-    }
-}
-
-fn cut_off() -> io::Error {
-    io::Error::other("the session was ended: the profile's limits no longer let it through")
-}
-
 struct Inner {
     context: Context,
     db: db::Db,
@@ -306,7 +261,7 @@ pub(crate) struct State {
     /// the device's.
     limits_changes: LimitsChanges,
     /// Files still being sent of sessions forgotten: what limits changed
-    /// cut off, as they do a session's not yet forgotten.
+    /// or a sign-in's end cut off, as they do a session's not yet forgotten.
     sending: Vec<Sending>,
 }
 
@@ -326,6 +281,7 @@ struct Sending {
     profile: Uuid,
     work: Uuid,
     copy: Uuid,
+    sign_in: Option<Uuid>,
     cut: watch::Sender<bool>,
 }
 
@@ -392,7 +348,8 @@ struct Session {
     subtitles_for: Option<TrackLike>,
     /// The copy's parts, in order: one for a copy of one file.
     parts: Vec<SessionPart>,
-    /// Set once the profile's limits end it: its files being sent stop.
+    /// Set once the profile's limits or its sign-in's end end it: its files
+    /// being sent stop.
     cut: watch::Sender<bool>,
     /// Its play, as History keeps it.
     record: Record,
@@ -3064,7 +3021,7 @@ impl Playback {
             crate::traffic::name(session.profile, || {
                 session.shown.ready.then(|| crate::traffic::Device::from(&session.shown.client))
             });
-            (session.stream.clone(), session.subtitles, session.parts.clone(), Cut(session.cut.subscribe()))
+            (session.stream.clone(), session.subtitles, session.parts.clone(), Cut::of(&session.cut))
         };
         if let Some(n) = sheet_named(file) {
             let previews = self.inner.previews.get().ok_or(StreamError::NotFound)?;
@@ -3562,6 +3519,7 @@ impl Playback {
                         profile: session.profile,
                         work: session.work,
                         copy: session.copy,
+                        sign_in: session.shown.client.sign_in,
                         cut: session.cut,
                     };
                     if sending.running() {
@@ -3729,40 +3687,10 @@ impl Playback {
                 }
             }
         }
-        let ended: Vec<Ended> = {
-            let now = self.now();
-            let mut state = self.state();
-            // Those forgotten meanwhile included.
-            for sent in state
-                .sending
-                .iter()
-                .filter(|s| s.profile == profile && (unseen_sent.contains(&s.copy) || unseen.contains(&s.id)))
-            {
-                sent.cut.send_replace(true);
-            }
-            state.sending.retain(Sending::running);
-            // Its files being sent stop too.
-            for id in &unseen {
-                if let Some(session) = state.sessions.get(id) {
-                    session.cut.send_replace(true);
-                }
-            }
-            unseen.iter().filter_map(|id| end(&mut state, *id, now)).collect()
-        };
-        let count = ended.len();
-        // In a task of its own, as `discard`: a caller gone meanwhile
-        // doesn't leave positions unwritten or jobs running.
-        let this = self.clone();
-        tokio::spawn(async move {
-            let mut jobs = Vec::new();
-            for ended in ended {
-                let _ = this.inner.changes.send(LiveChange::Ended { session: ended.id, profile: ended.profile });
-                this.write_now(ended.id).await;
-                jobs.extend(ended.jobs);
-            }
-            futures_util::future::join_all(jobs.iter().map(|(transcoder, jobs)| end_jobs(transcoder, jobs))).await;
-        });
-        count
+        self.cut_short(
+            |s| unseen.contains(&s.id),
+            |s| unseen.contains(&s.id) || (s.profile == profile && unseen_sent.contains(&s.copy)),
+        )
     }
 
     /// Whether `access` reaches `copy` of `work`, as a copy of the work

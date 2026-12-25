@@ -63,9 +63,15 @@ impl Numbering {
         }
         let resumes = (believed || known.is_some()) && now.goes_on_from(next);
         if !resumes {
-            self.again = Some(Again { to: now.last_sequence(), came: self.contents, new: false });
+            self.joins_again(now.last_sequence());
         }
         resumes
+    }
+
+    /// The playlist is joined again: some of its segments up to `to` may have
+    /// come before, and are known by what they hold.
+    pub(super) fn joins_again(&mut self, to: u64) {
+        self.again = Some(Again { to, came: self.contents, new: false });
     }
 
     /// Numbers `now`'s segments to go on from `before`'s, the playlist as

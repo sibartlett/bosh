@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM sessions s JOIN accounts a ON a.id = s.account_id\n                              WHERE s.id = ?1 AND a.disabled = 0)\n                   OR EXISTS (SELECT 1 FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id\n                              WHERE t.id = ?1 AND a.disabled = 0) AS \"holds!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "holds!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6288765f4ea394c1d46c3f44b06186c2e3da75c378ca1bce522c75f9fb1e6cab"
+}

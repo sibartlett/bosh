@@ -41,7 +41,7 @@ export function regionNames(regions: readonly string[]): (region: string) => str
   for (const name of regions.map(regionName)) (once.has(name) ? again : once).add(name);
   return (region) => {
     const name = regionName(region);
-    return again.has(name) ? t("live:channels.filter.regionOption", { name, code: region }) : name;
+    return again.has(name) ? taggedName(name, region) : name;
   };
 }
 
@@ -73,6 +73,27 @@ export function byRegion<G extends { region?: string | null }>(
     }
   }
   return [...rows.values()].sort((a, b) => Number(!a.region) - Number(!b.region));
+}
+
+/**
+ * The tags that tell apart groups listed together where the list doesn't say their region, or is their region's:
+ * a group's own, as its provider writes it, where another of its name has another ("CA| Sport" and "CAN| Sport" are
+ * both "Sport" in Canada's); null for every other.
+ */
+export function tagsWhereAlike<G extends { name: string; region?: string | null }>(
+  groups: readonly G[],
+): (group: G) => string | null {
+  const tags = new Map<string, Set<string>>();
+  for (const { name, region } of groups) {
+    const alike = caseless(name);
+    tags.set(alike, (tags.get(alike) ?? new Set()).add(region ?? ""));
+  }
+  return ({ name, region }) => (region && (tags.get(caseless(name))?.size ?? 0) > 1 ? region : null);
+}
+
+/** A name in words alone, with its tag where it has one shown: "Sport (CAN)", "Serbia (RS)". */
+export function taggedName(name: string, tag: string | null | undefined): string {
+  return tag ? t("live:region.tagged", { name, tag }) : name;
 }
 
 /**

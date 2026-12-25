@@ -850,6 +850,9 @@ async fn a_country_written_two_ways_is_one_region() {
             (None, 1, 1)
         ]
     );
+    // Each group as its own name writes it, so two of one name in a row are told apart.
+    let canada: Vec<_> = choice[0].groups.iter().map(|g| (g.name.as_str(), g.region.as_deref())).collect();
+    assert_eq!(canada, [("Sport", Some("CAN")), ("News", Some("CA")), ("Sport", Some("CA"))]);
     // So a server in Sudan starts with Sudan's, not what's in standard definition.
     let choice = setup.live.choice(world, Some("SD")).await.unwrap();
     let suggested = choice.iter().flat_map(|r| &r.groups).filter(|g| g.suggested);
