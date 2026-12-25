@@ -981,7 +981,8 @@ client still draws the same one itself, from the posters its listing gives.
   poster four times, as in the web client) make a square 2×2. With fewer than four, the first fills the
   square alone, cropped to its middle. An empty one has none.
 - **Composed once, shared**: the composed picture is one JPEG (2:3 at
-  960×1440 for a collection, 1440 square for a playlist), stored in the
+  960×1440 for a collection, 1440 square for a playlist, 1280×720 for
+  [a library](#a-librarys-cover)), stored in the
   blob store by its SHA-256 like any picture, and recorded under a key:
   the layout's version, for its shape, and the hashes of the posters it was
   made from, in order. Asked again with the same key, it's served, not made again, so
@@ -1084,6 +1085,40 @@ client still draws the same one itself, from the posters its listing gives.
   the id, no `composed_covers` row. Per viewer, as the rest: a collection
   can be empty for one profile (its works hidden by limits or libraries)
   and have a cover for another.
+
+### A library's cover
+
+What a movie or show library shows as its picture in Jellyfin's apps
+([jellyfin.md](jellyfin.md#libraries-covers); the look is DESIGN.md's, "A
+library's cover"). The web client shows none. The server always draws it:
+there's nothing to upload or set.
+
+- **Its titles**: three, the best rated movies or shows there by audience
+  rating. As for Top Rated, a rating counts from 100 votes: those with fewer
+  come next, then those without a rating, the first Bosh knew of first. Only titles
+  with a copy, and with a poster the server has fetched. A library with one or
+  two such titles shows those, and one with none has no picture. A poster that can't be
+  read is left out, as there's no choosing another; one gone from the blob
+  store is fetched again.
+- **Steady**: the three are laid out in an order of their own, not by
+  rating, so the cover, and the tag apps keep it by, changes only when a
+  title joins or leaves the three or has another poster. A scan that finds
+  nothing better changes nothing.
+- **Kept in memory** for ten minutes (30 seconds while there are fewer than
+  three), as finding them reads the whole library: 10 ms for 10,000 movies on
+  a fast computer, about 40 ms with limits. What was kept is checked at each use, so a
+  title that's removed or hidden leaves the cover at once.
+- **Never a title someone who sees the library can't see**: one cover for
+  everyone, only of titles that every profile shown the library may see. Apps load
+  pictures without a token, and an address can be passed on, so what a
+  library shows can't depend on who listed it. A collection's covers are per
+  profile because it's often made for whoever is looking; a library's title
+  is rarely missed among the rest. The cost: where two profiles' limits leave
+  nothing they both see, the library has no picture for anyone.
+- **Made, kept and forgotten** as a collection's is
+  ([above](#a-collections-cover)): on the processor pool when first asked
+  for, from the posters' 480-pixel copies, recorded in `composed_covers` with the shape
+  `wide`. Only a request for the picture counts as naming it, not a listing.
 
 ### Smart rules
 
@@ -1540,7 +1575,8 @@ From Pley's rules:
   again** is when it was seen more than once and so was the one before
   it in order, watched just before it (or it's the show's first); a
   single episode seen again, the one before it not, is a favorite (a
-  double episode is one step here too).
+  double episode is one step here too, when that file is in a library the profile
+  sees).
 - **Continue Watching** has one card per show: its episode stopped part
   way, seen before or not, when it was stopped after the show's last finished episode, else
   its next episode ("Next episode"), dated by when any of the show's

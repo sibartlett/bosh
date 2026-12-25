@@ -1346,7 +1346,25 @@ by a rule, so a cover never tells anyone how a collection is made
    posters, or cost the server drawing, storage and a hash for a card that
    says only "nothing here yet".
 
-It stays apart from its neighbors while plainly of their family: a
+**A library's cover** is only for Jellyfin's apps, which show libraries as
+wide tiles; the web client shows none. The server draws it, 16:9
+(1280×720):
+
+- **Three posters side by side**, each filling the height and a third of the
+  width, cropped equally at its sides (about a ninth of it in all), with a
+  collection's 2 px seam of `night`. They're the library's best rated titles
+  that everyone who sees the library may see ([catalog.md](specs/catalog.md#a-librarys-cover)).
+- **Two, or one**, stand whole in the middle, 76 % of the height, on the
+  first's own poster enlarged, blurred and darkened, as a collection of one
+  does.
+- **None**: no picture. The app draws its own icon.
+- **No text**: apps write the library's name themselves, and a name drawn on
+  it would treat some scripts worse than others.
+- Weighed: ten posters in two rows (no title can be told on a phone), and
+  three whole posters on the blurred field for every library (nothing
+  cropped, but smaller, and most of the tile is blur).
+
+A collection's cover stays apart from its neighbors while plainly of their family: a
 film is one poster; a [box set](#box-sets) is drawn as a collection is, its
 own poster from TMDB or the same automatic cover; a playlist's cover is square, four posters in
 a 2×2, which the server composes too. At the smallest sizes (a shelf on a phone, about 120px; the rows page's

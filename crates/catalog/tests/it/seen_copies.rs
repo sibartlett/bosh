@@ -818,3 +818,33 @@ async fn a_requested_title_whose_last_file_goes_has_no_copies() {
         assert!(recent.iter().all(|w| w.id != work), "{recent:?}");
     }
 }
+
+/// Next up has a double file's two episodes as one step only through a file in
+/// a library the profile sees, as a season's list does.
+#[tokio::test]
+async fn next_up_joins_a_double_file_by_the_copies_a_profile_sees() {
+    let second = Uuid::from_u128(203);
+    let (all, both) = (Access::everything(), Access::new(Some(vec![SEEN, UNSEEN]), Vec::new()));
+    // The first episode's file in `double` holds the second too.
+    for double in [SEEN, UNSEEN] {
+        let f = fixture().await;
+        later_episode(&f, double).await;
+        let mut tx = f.db.write().await.unwrap();
+        sqlx::query("UPDATE copies SET part_of = ?1 WHERE id = ?2")
+            .bind(Uuid::from_u128(if double == SEEN { 303 } else { 304 }))
+            .bind(Uuid::from_u128(305))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        for (access, joined) in [(&all, true), (&both, true), (&limited(), double == SEEN)] {
+            let first = joined.then_some(EPISODE);
+            let (_, page) = f.catalog.season_episodes(access, SHOW, 1).await.unwrap().unwrap();
+            assert_eq!(page.iter().map(|e| (e.id, e.follows)).collect::<Vec<_>>(), [(EPISODE, None), (second, first)]);
+            let episodes = f.catalog.show_episodes(access, PROFILE, SHOW).await.unwrap();
+            assert_eq!(episodes.iter().map(|e| e.follows).collect::<Vec<_>>(), [None, first]);
+            let batch = f.catalog.shows_episodes_for(SHOW, &[(PROFILE, access)]).await.unwrap();
+            assert_eq!(batch, [(PROFILE, episodes)]);
+        }
+    }
+}

@@ -174,7 +174,7 @@ async fn all_shown(jellyfin: &Jellyfin, shared: Shared<'_>) -> JfResult<Access> 
             continue;
         }
         if access.is_everything() || shared.shown(jellyfin, profile, &access).await? {
-            all = Some(all.map_or_else(|| access.clone(), |all| all.and(&access)));
+            all = Some(narrowed(all, &access));
         } else {
             not_shown.push(access);
         }
@@ -182,9 +182,18 @@ async fn all_shown(jellyfin: &Jellyfin, shared: Shared<'_>) -> JfResult<Access> 
     Ok(all.unwrap_or_else(Access::nothing))
 }
 
+/// `all`, what every profile so far sees, less what one with `access` doesn't.
+pub(crate) fn narrowed(all: Option<Access>, access: &Access) -> Access {
+    match all {
+        Some(all) if all.within(access) => all,
+        Some(all) => all.and(access),
+        None => access.clone(),
+    }
+}
+
 /// A cover's tag, as a listing gives it for `owner`: a composed one's keyed
 /// for the owner, any other its picture's.
-fn cover_tag(jellyfin: &Jellyfin, owner: Uuid, cover: &Cover) -> String {
+pub(crate) fn cover_tag(jellyfin: &Jellyfin, owner: Uuid, cover: &Cover) -> String {
     match cover {
         Cover::Composed(composed) => jellyfin.inner.keys.cover_tag(owner, &composed.key),
         Cover::Own(picture) | Cover::Work(_, picture) => crate::items::tag(&picture.hash),
