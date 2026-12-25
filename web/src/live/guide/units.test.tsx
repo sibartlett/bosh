@@ -72,16 +72,15 @@ test("a logo sits on the plate the server read, and keeps it where it's drawn wi
   expect(container.querySelector(".live-logo")?.className).toContain("plate-dark");
 });
 
-test("a logo filled to its corners has them rounded, in every place it's drawn; no other changes", () => {
-  // Each picture's four corners, by its address: how opaque each is.
-  const corners: Record<string, number[]> = {
-    box: [255, 255, 255, 255],
-    badge: [0, 0, 0, 0],
-    slanted: [0, 255, 255, 0],
-    cutout: [255, 255, 255, 255],
-  };
+test("a logo that's a box has its corners rounded, in every place it's drawn; no other changes", () => {
+  // The logos with a gap somewhere along their edge: a round badge, or letters cropped tight.
+  const gaps = new Set(["badge", "letters"]);
   let drawn = "";
-  const read = vi.fn(() => ({ data: corners[drawn]!.flatMap((alpha) => [9, 9, 9, alpha]) }));
+  const read = vi.fn((_x: number, _y: number, w: number, h: number) => {
+    const data = new Uint8ClampedArray(w * h * 4).fill(255);
+    if (gaps.has(drawn)) data[5 * 4 + 3] = 0;
+    return { data };
+  });
   const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
     clearRect: () => {},
     drawImage: (img: HTMLImageElement) => (drawn = /channels\/(\w+)\/logo/.exec(img.src)![1]!),
@@ -100,20 +99,22 @@ test("a logo filled to its corners has them rounded, in every place it's drawn; 
       <ChannelLogo id="box" name="Box" logo plate="panel" />
       <ChannelLogo id="box" name="Box" logo plate="panel" />
       <ChannelLogo id="badge" name="Badge" logo plate="panel" />
-      <ChannelLogo id="slanted" name="Slanted" logo plate="panel" />
+      <ChannelLogo id="letters" name="Letters" logo plate="dark" />
       <ChannelLogo id="cutout" name="Its name cut out of a white box" logo plate="dark" />
     </>,
   );
   const images = [...container.querySelectorAll("img")];
-  for (const img of images) loaded(img, 160, 100);
+  loaded(images[0]!, 160, 100);
+  const once = read.mock.calls.length;
+  for (const img of images.slice(1)) loaded(img, 160, 100);
   expect(images.map((img) => img.className)).toEqual(["is-box", "is-box", "", "", "is-box"]);
   expect(images[0]!.style.getPropertyValue("--ratio")).toBe("1.6");
   // Once for each channel.
-  expect(read).toHaveBeenCalledTimes(4);
+  expect(read).toHaveBeenCalledTimes(4 * once);
   // Drawn again, it's rounded before it loads.
   expect(render(<ChannelLogo id="box" name="Box" logo />).container.querySelector("img")?.className).toBe("is-box");
   // A new logo of another shape for the channel is read as its own.
-  corners.box = [0, 0, 0, 0];
+  gaps.add("box");
   loaded(images[0]!, 500, 100);
   expect(images[0]!.className).toBe("");
 });

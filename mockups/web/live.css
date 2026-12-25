@@ -3883,7 +3883,7 @@ html.tv .lv-jump {
   height: calc(100% - 2 * var(--logo-pad));
   object-fit: contain;
 }
-/* A logo filled to its corners (BOX in live.js) has them rounded as the plate's are. Its box is the picture's
+/* A logo that's a box (BOX in live.js) has its corners rounded as the plate's are. Its box is the picture's
    own, so the corners are too: as wide as the room, or as the room's height lets it be. */
 .lv-logo.has-art img.is-box {
   inset: 0;

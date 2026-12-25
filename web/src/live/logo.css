@@ -18,7 +18,7 @@
   height: calc(100% - 2 * var(--logo-pad));
   object-fit: contain;
 }
-/* A logo filled to its corners (logo.tsx) has them rounded as the plate's
+/* A logo that's a box (logo.tsx) has its corners rounded as the plate's
    are. Its box is the picture's own, so the corners are too: as wide as the
    room, or as the room's height lets it be. */
 .live-logo > img.is-box {

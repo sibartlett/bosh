@@ -209,7 +209,7 @@
       40,
       `<circle cx="26" cy="20" r="16" fill="#16a34a"/><ellipse cx="26" cy="20" rx="24" ry="6" fill="none" stroke="#bbf7d0" stroke-width="3" transform="rotate(-18 26 20)"/><text x="58" y="32" font-size="32" font-weight="800" fill="#f0fdf4" letter-spacing="1">PLANET DOCS</text>`,
     ),
-    // Two lines in a box, filled to its corners.
+    // Two lines in a box, filled to its edge.
     cin1: svg(
       130,
       62,
@@ -241,7 +241,7 @@
     ledger: "light",
     laugh: "mid",
   };
-  // The logos filled to their own corners, by width over height: their corners are rounded as the plate's are. The
+  // The logos that are boxes, filled to their edge all round, by width over height: their corners are rounded as the plate's are. The
   // client sees which are as they load; here it's given.
   const BOX = { cin1: 130 / 62 };
 
