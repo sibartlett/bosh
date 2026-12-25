@@ -1415,7 +1415,10 @@ but plainly a collection of films. Administrators also read what keeps it, under
   ("Row 3 of 4, for everyone"); **Choose artwork** ("Its poster and
   backdrop", [below](#choosing-a-collections-artwork)); **Delete the collection**
   in `danger`, saying the films stay. Deleting asks first, naming the rows
-  it leaves; a built-in one says New collection can make it again. Pinning or unpinning
+  it leaves and then, as a line of its own, what uses it in a rule ("The
+  rules of “Best” and someone else’s playlist use it, and may find other
+  titles, or none, once it’s gone."); a built-in one says New collection
+  can make it again. Pinning or unpinning
   says so under the actions with Undo, and where to arrange the rows.
 - **Change the order** turns the grid into the ordered list ([Reordering a
   list](#reordering-a-list)) with "Drag a film, or use its arrows.

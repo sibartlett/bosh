@@ -10,7 +10,6 @@
 3149 crates/jellyfin/tests/it/swiftfin.rs
 3052 crates/live/src/tuning/mod.rs
 2008 crates/metadata/src/resize.rs
-2059 crates/moving-in/src/care.rs
 4515 crates/moving-in/tests/it/plex.rs
 2533 crates/playback/src/decide.rs
 2521 crates/playback/src/downloads.rs

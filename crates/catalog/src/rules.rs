@@ -782,8 +782,8 @@ pub enum RuleScope {
 impl RuleScope {
     /// The libraries `rule` looks in: a playlist's that says its titles are
     /// in some looks nowhere else, so a title's copies, date added and
-    /// episodes' dates elsewhere don't count. Watch state and duration's
-    /// sort go by all the profile sees.
+    /// episodes' dates elsewhere don't count. Watch state goes by all the
+    /// profile sees.
     fn libraries(self, rule: &SmartRule) -> Option<Vec<Uuid>> {
         match self {
             Self::Library(id) => Some(vec![id]),

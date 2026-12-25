@@ -1149,12 +1149,12 @@ listed, so its works follow the library:
   one. A playlist has no library of its own, so it reads the copies in
   every library the profile sees, or only in those its rule names. Only
   copies the profile sees count, either way, and a show's are its
-  episodes' (but for edition and duration, which are a title's own). A
-  title with no files there is in neither answer: "is not 4K", "HDR is no"
+  episodes' (but for duration, which is a title's own): a show with an
+  episode in a director's cut has that edition. A title with no files there is in neither answer: "is not 4K", "HDR is no"
   and "audio language is not French" leave it out as "is" does, as there's
   nothing to judge. Duration falls back to TMDB's for a title with no
-  files, or a show. Sorting by duration goes by the longest copy the
-  profile sees in any library.
+  files, or a show. Sorting by duration goes by the longest of those same
+  copies, and a library's own listing by the longest in it.
 - **Released in the last…** counts titles that are out: a release date up to
   and including today. "Isn't in the last…" counts those that came out before
   then. A title still to come, or with no date, is in neither. One whose year
@@ -1174,6 +1174,8 @@ listed, so its works follow the library:
     words calls either "one that isn't here", and saving or counting a rule
     that names one is refused in the same words for both, so neither says
     whether there is such a library.
+- **Collection** (is, is not) goes by the libraries the profile has, as
+  the library condition does.
 - **Episodes' release dates**, for rules that list shows, count the
   episodes with a file where the rule looks that the profile sees,
   specials included:
@@ -1225,6 +1227,15 @@ listed, so its works follow the library:
   too. Both are checked as the change is saved, so two made at the same
   moment can't get past them. A move from Plex leaves such a collection a
   list and carries on ([moving-in.md](moving-in.md#smart-collections-and-playlists)).
+- **Deleting a list a smart one is made from** isn't refused. A rule that
+  says "is" finds nothing by it from then on, and one that says "is not"
+  leaves nothing out, so the question before deleting names what uses it:
+  the smart collections in libraries the administrator sees and their own
+  playlists, with other people's playlists only counted.
+- **A rule that names something gone** (a collection, a library, a tag)
+  stays as it is while its collection or playlist is renamed or changed
+  otherwise, though the rule is sent again with the change. A rule that
+  does change is checked, and refused if it still names it.
 - **A rule this version can't read** (a newer one wrote it, and the server
   went back) is kept as it was written, through any other change to its
   collection or playlist, until it's given a new one or a server that can
@@ -1801,7 +1812,7 @@ RQ9, built in RQ10
 From Pley's search, which finds what people mean through slips.
 
 - **What it searches**: titles, sort and original titles, aliases,
-  people's names and characters, collection and box set names, and Live TV channels
+  people's names and characters, collection, playlist and box set names, and Live TV channels
   by name, number and what's on, for those who may watch Live TV.
 - **Words in any order**, each word of the query matching the start of a
   word in the name; case, accents, apostrophes and punctuation aside.

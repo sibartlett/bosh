@@ -374,6 +374,8 @@
   // What a profile sees of a collection: only in the libraries it sees, only
   // the works its limits let through. A collection with none isn't listed.
   const libOf = (c) => accessibleLibraries.find((l) => l.id === c.library);
+  // One added in Settings → Libraries says its kind (admin.js).
+  const ofShows = (lib) => (lib?.kind ? lib.kind === "shows" : lib?.id === "shows");
   const allOf = (c) => (c.kind === "smart" ? c.pick() : c.items).filter(seen);
   // One made for whoever is looking that leaves this profile nothing is still
   // listed (its page says so), and administrators see empty ones too; only a
@@ -1430,6 +1432,20 @@
   <hr><button type="button" data-cl-art>${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>
   <button type="button" data-cl-delete class="cl-danger">${ic("trash")}<span>Delete the collection<small>Not its films: they stay in ${esc(lib.name)}</small></span></button></div>`;
   }
+  // The collections and playlists here whose rules use a collection. (On a server other
+  // people's playlists are counted too: “someone else’s playlist”.)
+  const namesIt = (group, c) =>
+    group.items.some((n) => (n.items ? namesIt(n, c) : n.field === "collection" && [n.value].flat().includes(c.name)));
+  function usedBy(c) {
+    const uses = (x) => x.rule && namesIt(x.rule.where, c);
+    const users = [
+      ...collections.filter(uses).map((x) => `“${esc(x.name)}”`),
+      ...playlists.filter(uses).map((x) => `your playlist “${esc(x.name)}”`),
+    ];
+    if (!users.length) return "";
+    const said = users.length === 1 ? users[0] : `${users.slice(0, -1).join(", ")} and ${users.at(-1)}`;
+    return `<p>The ${users.length === 1 ? `rule of ${said} uses` : `rules of ${said} use`} it, and may find other titles, or none, once it’s gone.</p>`;
+  }
   // Deleting a collection, from its page's More or its card's Manage: the same question.
   function askDelete(c, done) {
     const placed = ["home", c.library]
@@ -1438,7 +1454,7 @@
     A.askFirst({
       title: `Delete ${esc(c.name)}?`,
       confirm: "Delete the collection",
-      body: `<p>The collection goes for everyone${placed.length ? `, and its row on ${placed.join(" and ")}` : ""}. Its ${plural(allOf(c).length, "film")} stay in ${esc(libOf(c).name)}.</p>${c.builtIn ? "<p>It’s one of the four Bosh starts with: New collection can make it again.</p>" : "<p>This can’t be undone.</p>"}`,
+      body: `<p>The collection goes for everyone${placed.length ? `, and its row on ${placed.join(" and ")}` : ""}. Its ${plural(allOf(c).length, "film")} stay in ${esc(libOf(c).name)}.</p>${c.builtIn ? "<p>It’s one of the four Bosh starts with: New collection can make it again.</p>" : "<p>This can’t be undone.</p>"}${usedBy(c)}`,
       onConfirm: () => {
         const i = collections.indexOf(c);
         if (i < 0) return;
@@ -2036,7 +2052,7 @@
         name: item?.name || "",
         summary: item?.summary || "",
         smart: wantRule || item?.kind === "smart" || false,
-        rule: JSON.parse(JSON.stringify(item?.rule || blankRule(lib?.id === "shows" ? "shows" : "movies"))),
+        rule: JSON.parse(JSON.stringify(item?.rule || blankRule(ofShows(lib) ? "shows" : "movies"))),
         home: item ? rows.home.includes(item.id) : false,
         libHome: item ? (rows[item.library] || []).includes(item.id) : false,
         as: me.id,
@@ -2145,7 +2161,7 @@
       <div class="row cl-rule-top"><div class="field"><label for="cl-list">It lists</label><select id="cl-list" data-d="list">${Object.entries(
         LISTS,
       )
-        .filter(([k]) => what === "playlist" || (lib?.id === "shows" ? k !== "movies" : k === "movies"))
+        .filter(([k]) => what === "playlist" || (ofShows(lib) ? k !== "movies" : k === "movies"))
         .map(([k, [l]]) => `<option value="${k}"${k === d.rule.list ? " selected" : ""}>${l}</option>`)
         .join("")}</select></div></div>
       ${
@@ -2226,7 +2242,7 @@
           ? ["Christopher Nolan", "Matt Damon", "Anne Hathaway", "Zendaya"]
           : key === "library"
             ? accessibleLibraries
-                .filter((l) => (draft.rule.list === "movies" ? l.items : l.id === "shows"))
+                .filter((l) => l.id !== "playlists" && ofShows(l) === (draft.rule.list !== "movies"))
                 .map((l) => l.name)
             : [
                 ...new Set(

@@ -917,6 +917,15 @@ test("the report: its sections, and the titles not found with why and what to do
               not_found: 0,
               problem: "catalog.playlists.tooManyEntries",
             },
+            {
+              plex_key: "p2",
+              plex_user: "u-robin",
+              title: "Since 2016",
+              how: "smart",
+              works: 4,
+              not_found: 0,
+              made_smart: true,
+            },
           ],
           recording_rules: [],
           matches: {
@@ -969,6 +978,7 @@ test("the report: its sections, and the titles not found with why and what to do
   expect(screen.getByText(/couldn't read some collections/)).toBeTruthy();
   expect(screen.getByText(/couldn't read some skip markers/)).toBeTruthy();
   expect(screen.getByText(/^Robin's playlist Long is full/)).toBeTruthy();
+  expect(screen.getByText("Since 2016 came over before as it was listed, and is smart now.")).toBeTruthy();
   // Each person's plays, in a line of their own.
   expect(screen.getByText("950 plays in History. 4 more were of titles not found here.")).toBeTruthy();
   expect(screen.getByText("1 play in History.")).toBeTruthy();

@@ -488,6 +488,8 @@ finds Plex's shows and seasons through their episodes found.
   collection. A playlist holds 5,000 titles: with no room for all of them,
   whether it's new or already here, it takes those that fit, in Plex's
   order, and the report says it's full (`catalog.playlists.tooManyEntries`).
+  One made here keeps a title as often as Plex lists it. One here already
+  gets each title once, so the report counts a title Plex repeats once.
   Music and photo playlists stay behind.
 - **Edits** (matches and edits on): fields Plex locks, because someone
   edited them, become the owner's, so refreshes don't undo them: titles,
@@ -603,6 +605,9 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   A move records when it last changed such
   a collection; for one from a move before that was kept, unchanged means
   made during that move and changed no later than its end.
+  A smart playlist an earlier move brought as Plex listed it is made smart
+  in the same way, unless its person changed it since (its name or its
+  titles).
 
 ## Progress and the report
 
