@@ -12,10 +12,18 @@ export function playUnpressed(work: string, opened: Opened, whole: () => void) {
   if (!asksFirst()) return whole();
   const inside = document.activeElement?.closest(".player.mini");
   openPlayer(work, opened);
-  // The small player it takes the place of had focus: this one has it.
-  if (inside)
-    requestAnimationFrame(() => {
-      if (!inside.isConnected && lost())
-        document.querySelector<HTMLElement>(".player.mini .p-mini-open")?.focus({ preventScroll: true });
-    });
+  if (inside) giveFocus(inside);
+}
+
+/** How many frames the next small player may take to be drawn: a film's code loads as the first one plays. */
+const FRAMES = 300;
+
+/** The small player `was`, which had focus, gives it to the one taking its place, once that's drawn. */
+function giveFocus(was: Element, frames = FRAMES) {
+  requestAnimationFrame(() => {
+    const next = was.isConnected ? null : document.querySelector<HTMLElement>(".player.mini .p-mini-open");
+    if (!was.isConnected && !lost()) return;
+    if (next) next.focus({ preventScroll: true });
+    else if (frames > 0) giveFocus(was, frames - 1);
+  });
 }

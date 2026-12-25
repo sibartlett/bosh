@@ -17,8 +17,10 @@ import {
   closeLive,
   closePlayer,
   MINI_GAP,
+  openAddress,
   openLive,
   openPlayer,
+  stillOpen,
   usePlaying,
   useWatching,
   type Opened,
@@ -263,12 +265,27 @@ function useSmall(small: boolean) {
   }, [small]);
 }
 
+/**
+ * Opens the small player whole, once the page under it has asked. By then
+ * Autoplay, or Play from another device, may have put another in its place
+ * (unpressed.ts): that's the one opened.
+ */
+function useExpand() {
+  const navigate = useNavigate();
+  return (key: number, address: string, state: Opened | null = null) =>
+    leaveThen(() => {
+      const other = stillOpen(key) ? null : openAddress();
+      navigate(other ?? address, { state: other ? null : state });
+    });
+}
+
 /** A channel's player: whole at its address, else small in a corner. */
 function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const { t } = useTranslation(["common", "player"]);
   const watching = useWatching();
   const location = useLocation();
   const navigate = useNavigate();
+  const expand = useExpand();
   const at = matchPath(CHANNEL, location.pathname)?.params.channel;
   const full = !!watching && at === watching.channel;
   // A film's player, while a remote is open over it: one thing plays here at a time.
@@ -320,7 +337,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
               closeLive(watching.key);
               if (full) back();
             }}
-            onExpand={() => leaveThen(() => navigate(`/live/watch/${watching.channel}?on=${on}`))}
+            onExpand={() => expand(watching.key, `/live/watch/${watching.channel}?on=${on}`)}
             onCard={() => navigate(`/live/watch/${watching.channel}?on=${on}`)}
             // The device plays another channel: the remote follows it, small or whole where it is.
             onSwitch={(channel, opened) => {
@@ -362,7 +379,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
             closeLive(watching.key);
             if (full) back();
           }}
-          onExpand={() => leaveThen(() => navigate(`/live/watch/${watching.channel}`))}
+          onExpand={() => expand(watching.key, `/live/watch/${watching.channel}`)}
           onCard={() => navigate(`/live/watch/${watching.channel}`)}
           // Another channel, from the player: its address, in place of this one's.
           onSwitch={(channel, opened) => navigate(`/live/watch/${channel}${here()}`, { replace: true, state: opened })}
@@ -387,10 +404,9 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const playing = usePlaying();
   const location = useLocation();
   const navigate = useNavigate();
+  const expand = useExpand();
   const at = matchPath(FILM, location.pathname)?.params.work;
   const full = !!playing && at === playing.work;
-  const now = useRef(playing);
-  now.current = playing;
   useSmall(!!playing && !full);
   if (!playing) return null;
   // Back where the player was opened from; else the work's page.
@@ -424,13 +440,7 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
             closePlayer(playing.key);
             if (full) back();
           }}
-          onExpand={(title) =>
-            leaveThen(() => {
-              // Autoplay may have moved on to another while the page asked: that's the one to open.
-              const { work } = now.current ?? playing;
-              navigate(`/play/${work}`, { state: title && work === playing.work ? { title } : null });
-            })
-          }
+          onExpand={(title) => expand(playing.key, `/play/${playing.work}`, title ? { title } : null)}
         />
       </Suspense>
     </LoadBoundary>

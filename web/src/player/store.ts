@@ -264,6 +264,16 @@ export function openLive(channel: string, opened: WatchOpened | null, on: string
   setWatching({ channel, opened, on, key: openings });
 }
 
+/** Whether the opening `key` still has the player: Autoplay or another device may have put another in its place. */
+export const stillOpen = (key: number): boolean => playing?.key === key || watching?.key === key;
+
+/** The address of what has the player now, a film before the remote over it; null when nothing does. */
+export function openAddress(): string | null {
+  if (playing) return `/play/${playing.work}`;
+  if (!watching) return null;
+  return `/live/watch/${watching.channel}${watching.on === null ? "" : `?on=${watching.on}`}`;
+}
+
 /** Stops the channel and closes its player; given `key`, only while that opening plays. */
 export function closeLive(key?: number) {
   if (watching && (key === undefined || watching.key === key)) setWatching(null);

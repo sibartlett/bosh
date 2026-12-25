@@ -520,6 +520,24 @@ test("Autoplay's next plays small over an editor with unsaved changes, which sta
   expect(at.visited.filter((path) => path.startsWith("/play/"))).toEqual(["/play/w1", "/play/w2"]);
 });
 
+test("the system's Next, asked over an editor as Autoplay moves on by itself, opens what plays then", async () => {
+  const handlers = new Map<string, (() => void) | null>();
+  const session = { setActionHandler: (name: string, act: (() => void) | null) => handlers.set(name, act) };
+  vi.stubGlobal("navigator", { ...navigator, mediaSession: session });
+  const sent = await smallOver("/playlists/new");
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  act(() => handlers.get("nexttrack")?.());
+  await screen.findByRole("dialog", { name: "Leave without saving?" });
+  video().dispatchEvent(new Event("ended"));
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  await user.click(screen.getByRole("button", { name: "Leave without saving" }));
+  await vi.waitFor(() => expect(at.current).toBe("/play/w2"));
+  // The Thing plays on: it isn't started again.
+  await act(async () => {});
+  expect(plays(sent)).toHaveLength(2);
+});
+
 test("Autoplay's next, small over an editor, keeps the focus the small player had, and asks nothing", async () => {
   const sent = await smallOver("/playlists/new");
   const user = userEvent.setup();

@@ -50,7 +50,15 @@ import { loadStyle, pipCueSize, saveStyle, SPEEDS, speedLabel, type SubtitleStyl
 import { useFullScreen, useVolume } from "./player/hooks";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
-import { closePlayer, forgetSession, notePlaying, notePosition, noteSession, type Opened } from "./player/store";
+import {
+  closePlayer,
+  forgetSession,
+  notePlaying,
+  notePosition,
+  noteSession,
+  openAddress,
+  type Opened,
+} from "./player/store";
 import { playUnpressed } from "./player/unpressed";
 import {
   browserCodes,
@@ -1311,6 +1319,11 @@ export function PlayerPage(props: {
   }, [mini]);
 
   // ---- The system's media controls (the Media Session API) ----
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => void (gone.current = true);
+  }, []);
   const sessionActions = useRef<Partial<Record<MediaSessionAction, () => void>>>({});
   const seekToRef = useRef(seekTo);
   seekToRef.current = seekTo;
@@ -1320,7 +1333,11 @@ export function PlayerPage(props: {
     seekbackward: () => seekBy(-10_000),
     seekforward: () => seekBy(10_000),
     // Small, it opens whole over a page that may ask before it's left.
-    nexttrack: () => !blocked && coming && leaveThen(() => playEntry(coming.entry)),
+    // Autoplay may have started it meanwhile, in a player of its own: that's opened instead.
+    nexttrack: () =>
+      !blocked &&
+      coming &&
+      leaveThen(() => (gone.current ? void navigate(openAddress() ?? `/play/${work}`) : playEntry(coming.entry))),
   };
   const artwork = info.data?.backdrop?.address ?? info.data?.poster?.address ?? null;
   useEffect(() => {
