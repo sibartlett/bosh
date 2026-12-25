@@ -2096,8 +2096,8 @@ that went away, say), the frame is grabbed as it is.
     One a read error cut short serves the jobs that wait for it alone, until the
     third is kept as far as it goes, [as for players](#ffmpeg-fallback). Reads
     are counted no sooner after one another than players' are. When the file is
-    to be read again, a job has what is kept at once, and the read goes on as for
-    a job that was given up.
+    to be read again, a job has what is kept unless the Cues give the track, and
+    the read goes on as for a job that was given up.
   - A failure isn't remembered: the next job starts another.
 - NVIDIA's GPU and the Mac's lay text on frames they decoded, where their
   start-up tests passed (`cuda_subtitles`, `vt_subtitles`). On NVIDIA's,
@@ -2386,7 +2386,7 @@ FFmpeg's passes:
     that any of them read. The pass's other tracks count as cut short too, but one
     whose Cues weren't tried is still read through them first.
   - The third time, the track is kept as far as it goes, with a warning in the log, in
-    `subtitles/` beside where it goes once whole (`.cut` at the end of its name). The
+    `subtitles/` (`.cut` at the end of its name). The
     file isn't read for it again at every play, nor after a restart. The tries before
     that are forgotten when the transcoder restarts.
   - It is read for again, once, when the track is asked for a week after the last read.
