@@ -92,6 +92,13 @@ async function forget(rpId: string, credentialId: string) {
   }
 }
 
+/** Of one made with `options` that they then chose not to add. */
+export function forgetPasskey(options: unknown, credential: Json) {
+  void forget(rpIdOf(publicKeyOf(options)), String(credential.id));
+}
+
+const rpIdOf = (key: Json) => String((key.rp as Json | undefined)?.id ?? window.location.hostname);
+
 /**
  * Makes a passkey, as `navigator.credentials.create` with the server's
  * options (`POST /account/passkeys/options`): the browser's answer, as JSON,
@@ -106,11 +113,10 @@ export async function makePasskey(options: unknown, signal?: AbortSignal): Promi
     user: { ...user, id: bytes(String(user.id)) },
     excludeCredentials: credentials(key.excludeCredentials),
   } as unknown as PublicKeyCredentialCreationOptions;
-  const rpId = String((key.rp as Json | undefined)?.id ?? window.location.hostname);
   const made = (await stillTheirs(
     () => navigator.credentials.create({ publicKey, signal }),
     signal,
-    (unkept) => unkept && void forget(rpId, unkept.id),
+    (unkept) => unkept && void forget(rpIdOf(key), unkept.id),
   )) as PublicKeyCredential | null;
   if (!made) throw new DOMException("", "NotAllowedError");
   const response = made.response as AuthenticatorAttestationResponse;

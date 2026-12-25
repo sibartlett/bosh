@@ -189,6 +189,53 @@ describe("canceled while the browser's window is open", () => {
     expect(sentTo(sent, "POST /api/v1/account/two-step/off")).toEqual([]);
   });
 
+  test("as the password is checked before a passkey is added, the browser's window never opens", async () => {
+    const browser = heldWindow();
+    const it = held();
+    accountServer({}, [], { "POST /api/v1/account/passkeys/options": it.route });
+    open("/account/sign-in");
+    await press("Add a passkey…");
+    await type("Your password", "a long password");
+    await press("Continue");
+    await it.sent();
+    await press("Cancel", screen.getByRole("dialog"));
+    await answer(it, makingOptions());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(browser.windows).toHaveLength(0);
+  });
+
+  test("as a passkey is named, the browser is told to forget it, but not once the server may have it", async () => {
+    const browser = heldWindow();
+    const it = held();
+    accountServer({}, [], {
+      "POST /api/v1/account/passkeys/options": makingOptions,
+      "POST /api/v1/account/passkeys": it.route,
+    });
+    open("/account/sign-in");
+    const naming = async (nth: number) => {
+      await press("Add a passkey…");
+      await type("Your password", "a long password");
+      await press("Continue", screen.getByRole("dialog"));
+      await browser.opened(nth);
+      await browser.answer();
+      return screen.findByRole("dialog", { name: "Name your passkey" });
+    };
+    const escape = (dialog: HTMLElement) => act(() => void dialog.dispatchEvent(new Event("cancel")));
+    escape(await naming(1));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(browser.forgotten).toHaveBeenCalledTimes(1);
+    const dialog = await naming(2);
+    await press("Save", dialog);
+    await it.sent();
+    // Its answer may be recovery codes, shown only then.
+    escape(dialog);
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    await answer(it, broken);
+    escape(dialog);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(browser.forgotten).toHaveBeenCalledTimes(1);
+  });
+
   test("back at sign-in from its second step, they aren't signed in", async () => {
     const browser = heldWindow({ deaf: true });
     const { sent } = await secondStep(passkeyOnly);
@@ -322,6 +369,13 @@ describe("someone who moved on while the window was open stays where they are", 
     await press("Confirm", dialog);
     await it.answer(wrongCode);
     await waitFor(() => expect(focused()).toBe(code));
+    // So does one sent over the window, opened from the passkey's button.
+    await press("Use a passkey", dialog);
+    await browser.opened(2);
+    await paste(code, "111111");
+    await press("Confirm", dialog);
+    await it.answer(wrongCode);
+    await waitFor(() => expect(focused()).toBe(code));
   });
 });
 
@@ -402,6 +456,19 @@ describe("sign-in's second step", () => {
     await answer(it, wrongCode);
     expect(sentTo(sent, TWO_STEP).map((s) => s.body)).toEqual([{ code: "111111" }]);
     expect(screen.queryByText(NONE_USED)).toBeNull();
+  });
+
+  test("a code sent over the open window, and wrong, takes focus", async () => {
+    const browser = heldWindow();
+    const it = held();
+    await secondStep(either, { [TWO_STEP]: it.route });
+    const code = await screen.findByLabelText("Code from your app");
+    await press("Use a passkey instead");
+    await browser.opened();
+    await paste(code, "111111");
+    await press("Continue");
+    await answer(it, wrongCode);
+    await waitFor(() => expect(focused()).toBe(code));
   });
 
   test("too many wrong codes: none is sent, a passkey still is, and the wait goes on, then ends by itself", async () => {
@@ -529,9 +596,17 @@ describe("forms that ask for a code", () => {
     expect(tries()).toBe(2);
     expect(screen.getByText(LOCKED)).toBeTruthy();
     expect(code.readOnly).toBe(true);
+    await press("Use a passkey instead", form());
+    await browser.opened(2);
+    await browser.answer();
+    await answer(it, broken);
+    expect(screen.getByText("Something went wrong.")).toBeTruthy();
+    expect(screen.getByText(LOCKED)).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(15 * 60_000));
     expect(screen.queryByText(LOCKED)).toBeNull();
     expect(code.readOnly).toBe(false);
+    // The wrong one isn't there to be sent again.
+    expect(code.value).toBe("");
   });
 
   test.each(forms)("%s: that no passkey was used goes once a code is sent", async (...asked) => {
@@ -597,6 +672,20 @@ describe("Account → Email's question", () => {
     await userEvent.type(code, "{Enter}");
     await userEvent.click(send);
     expect(sentTo(sent, ROUTE)).toHaveLength(3);
+  });
+
+  test("a wrong password is said at its field, which takes focus", async () => {
+    const it = held();
+    const { dialog, code } = await removing(it);
+    const password = within(dialog).getByLabelText("Current password");
+    await paste(code, "111111");
+    await press(/^Remove/, dialog);
+    await answer(it, wrongPassword);
+    await waitFor(() => expect(focused()).toBe(password));
+    expect(describedAs()).toMatch(/That isn't your password\./);
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    await userEvent.paste("!");
+    expect(password.getAttribute("aria-invalid")).not.toBe("true");
   });
 
   test("canceled while the window is open, the address stays", async () => {

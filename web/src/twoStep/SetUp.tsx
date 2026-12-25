@@ -33,7 +33,9 @@ import { AppKey } from "./AppKey";
 import { CodeField } from "./CodeField";
 import {
   aboutProof,
+  CHANGING,
   codeProblem,
+  lockedFor,
   useLockedFor,
   lockedWords,
   sixDigits,
@@ -183,6 +185,7 @@ export function AppForm(props: {
   const [password, setPassword] = useState("");
   const [problems, setProblems] = useState<{ code?: string; password?: string }>({});
   const finish = useMutation({
+    mutationKey: CHANGING,
     mutationFn: (body: { code: string; password?: string }) => call(api.PUT("/api/v1/account/two-step/app", { body })),
     onSuccess: props.onSet,
     onError: (error) => {
@@ -194,13 +197,21 @@ export function AppForm(props: {
       }
     },
   });
-  const [form, toError] = useErrorFocus(finish);
   const failure = finish.error instanceof Failure ? finish.error : null;
-  const wait = useLockedFor(failure, finish.reset);
   const gone = failure?.reason === "setup_gone";
-  const said = wait !== null ? lockedWords(wait) : gone ? failure.message : null;
+  // Gone, it stays so whatever's typed, with Start again.
+  const [form, toError] = useErrorFocus({ ...finish, reset: gone ? undefined : finish.reset });
+  const wait = useLockedFor(failure, finish.reset, () => setCode(""));
+  const said = gone ? failure.message : wait !== null ? lockedWords(wait) : null;
   const other =
-    finish.error && !said && !problems.code && !problems.password && !aboutProof(finish.error) ? finish.error : null;
+    finish.error &&
+    !gone &&
+    lockedFor(failure) === null &&
+    !problems.code &&
+    !problems.password &&
+    !aboutProof(finish.error)
+      ? finish.error
+      : null;
   const needed = props.app.password_needed;
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -284,7 +295,13 @@ export function AppForm(props: {
         )}
       </div>
       {other && <Problem error={asError(other)} />}
-      {props.cancel ? <DialogFoot cancel={props.cancel}>{button}</DialogFoot> : <div>{button}</div>}
+      {props.cancel ? (
+        <DialogFoot cancel={props.cancel} waits={finish.isPending}>
+          {button}
+        </DialogFoot>
+      ) : (
+        <div>{button}</div>
+      )}
     </form>
   );
 }

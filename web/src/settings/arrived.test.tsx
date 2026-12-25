@@ -2,13 +2,14 @@
 // brought into view as they're opened, but not past what the top of the page
 // says once a switch of profile has it drawn afresh.
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { forgetTakenUp, noteDropped } from "../askedAs";
 import { focused, ok, signedIn } from "../forms/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { nowWatching } from "../signin/session";
-import { alex, DROPPED, nextFrame, settled, start } from "../testing";
+import { alex, at, DROPPED, nextFrame, settled, start } from "../testing";
 
 await pages.settings();
 
@@ -73,4 +74,19 @@ test("Notifications opened at #email has it focused, but not past what a switch 
   await switched(client);
   expect(screen.getByRole("combobox")).toBeTruthy();
   expect(focused()).not.toBe(screen.getByRole("combobox"));
+});
+
+test("Back to Notifications opened at #email gives focus to what they left it by", async () => {
+  signedIn({ ...routes, "GET /api/v1/connections": ok([]) });
+  const { client } = start("/settings/notifications#email");
+  const who = await screen.findByRole("combobox");
+  await waitFor(() => expect(focused()).toBe(who));
+  await userEvent.click(document.querySelector("main a[href='/settings/connections/smtp']")!);
+  await waitFor(() => expect(at.current).toBe("/settings/connections/smtp"));
+  await settled(client);
+  await act(async () => void at.go(-1));
+  await screen.findByRole("combobox");
+  await waitFor(() => expect(focused()?.getAttribute("href")).toBe("/settings/connections/smtp"));
+  await nextFrame();
+  expect(focused()?.getAttribute("href")).toBe("/settings/connections/smtp");
 });

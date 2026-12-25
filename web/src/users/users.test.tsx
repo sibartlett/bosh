@@ -476,6 +476,10 @@ describe("handing over ownership, with two-step on", () => {
     await userEvent.type(code, "{Enter}");
     await press(send, dialog);
     expect(tries()).toBe(1);
+    // Opened again, it doesn't say a wait that may be over.
+    await press("Cancel", dialog);
+    await press("Hand over ownership…");
+    expect(within(await screen.findByRole("dialog")).queryByText(/Too many wrong codes/)).toBeNull();
   });
 
   test("canceled while the browser's passkey window is open, it isn't handed over", async () => {

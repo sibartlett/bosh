@@ -79,10 +79,13 @@ export function ConfirmAdmin() {
   const [problem, setProblem] = useState<string | null>(null);
   /** Too many tries, which are an account's: until when, and what says so, which stays while a passkey is tried. */
   const [lock, setLock] = useState<{ until: number; words: string; account?: string } | null>(null);
-  const [checking, setChecking] = useState(false);
+  /** What the server is checking. */
+  const [sent, setSent] = useState<"password" | "passkey" | null>(null);
+  const checking = sent !== null;
   // Focus goes to what's wrong, unless they moved on while they waited.
-  const stayed = useStayed(checking || browser.waiting);
-  const codeNowNeeded = useCodeNowNeeded(codeField, second, checking || browser.waiting);
+  const asked = browser.waiting ? "passkey" : (sent ?? false);
+  const stayed = useStayed(asked);
+  const codeNowNeeded = useCodeNowNeeded(codeField, second, asked);
   /** That it was confirmed, said where the page hears it once the prompt has gone. */
   const [said, setSaid] = useState("");
   const field = useRef<HTMLDivElement>(null);
@@ -162,7 +165,7 @@ export function ConfirmAdmin() {
     setCodeError(undefined);
     setFieldError(null);
     setProblem(null);
-    setChecking(false);
+    setSent(null);
     if (lock && lock.account === account?.id) return heading.current?.focus();
     setLock(null);
     focusPassword();
@@ -203,13 +206,13 @@ export function ConfirmAdmin() {
   };
 
   const send = async (body: { password?: string; code?: string; passkey?: Record<string, unknown> }) => {
-    setChecking(true);
+    setSent(body.passkey ? "passkey" : "password");
     setProblem(null);
     const mine = round.current;
     try {
       await call(api.POST("/api/v1/auth/confirm", { body }));
       if (round.current === mine) {
-        setChecking(false);
+        setSent(null);
         setPassword("");
         setCode("");
       }
@@ -224,7 +227,7 @@ export function ConfirmAdmin() {
       // outlasts the prompt it was asked in counts: the session's end, or
       // the wait for too many tries.
       const current = round.current === mine;
-      if (current) setChecking(false);
+      if (current) setSent(null);
       const still = stayed();
       if (failure?.status === 401) {
         // The session is over: the page says so, from who's signed in.
@@ -275,7 +278,7 @@ export function ConfirmAdmin() {
   // Always possible, even while the server checks: the browser may have
   // closed the dialog already (a second Escape).
   const cancel = () => {
-    setChecking(false);
+    setSent(null);
     setPassword("");
     setDismissed(true);
     settleConfirmation(false);

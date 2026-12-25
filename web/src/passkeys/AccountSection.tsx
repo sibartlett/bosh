@@ -5,7 +5,7 @@
 // address passkeys belong to, a line says where to open Bosh in place of
 // the button; the list stays, as removing works anywhere. One made at a
 // name passkeys no longer belong to says so, with Remove only.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure, type Me } from "../api";
@@ -16,6 +16,7 @@ import { meQuery } from "../signin/session";
 import { useDroppedOnSwitch } from "../ui/backOut";
 import {
   codeProblem,
+  lockedFor,
   lockedWords,
   ownTwoStepQuery,
   sendable,
@@ -42,9 +43,13 @@ import {
   useSent,
 } from "../ui";
 import { ownPasskeysQuery, PASSKEYS_AT_MOST, usePasskeysWhere, working, type Passkey } from "./data";
-import { makePasskey } from "./webauthn";
+import { forgetPasskey, makePasskey } from "./webauthn";
+import { useHeldOpen } from "../account/parts";
 import { usePasskeyWindow } from "./window";
 import { OpenAt } from "../address/Addresses";
+
+/** The key of adding one: once sent, the dialog waits for the answer. */
+const ADDING = ["add a passkey"];
 
 export function PasskeysSection({ me, onDone }: { me: Me; onDone: (said: string) => void }) {
   const { t } = useTranslation(["account", "signin"]);
@@ -193,6 +198,14 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
   const [codes, setCodes] = useState<{ codes: string[]; said: string } | null>(null);
   // The options stay good for a while, so Try again needn't ask for the password again.
   const [options, setOptions] = useState<unknown>(null);
+  /** Whether the passkey being named is only in the browser: once sent, the server may have it. */
+  const unsent = useRef(false);
+  // Naming the first may turn two-step on, with recovery codes shown only then: the dialog waits for them.
+  const sending = useIsMutating({ mutationKey: ADDING }) > 0;
+  const held = useHeldOpen(sending, () => {
+    if (stage.kind === "name" && unsent.current) forgetPasskey(options, stage.credential);
+    props.onClose();
+  });
   // Closed with the dialog: a passkey made all the same is never added.
   const browser = usePasskeyWindow();
   const make = async (options: unknown) => {
@@ -200,7 +213,9 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
     setStage({ kind: "waiting" });
     const signal = browser.open();
     try {
-      setStage({ kind: "name", credential: await makePasskey(options, signal) });
+      const credential = await makePasskey(options, signal);
+      unsent.current = true;
+      setStage({ kind: "name", credential });
     } catch {
       if (signal.aborted) return;
       // Closed, timed out, or refused by the browser (one it has already): none was made.
@@ -218,7 +233,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
             ? t("passkeys.noneTitle")
             : t("passkeys.addingTitle");
   return (
-    <Dialog open onClose={props.onClose} title={title}>
+    <Dialog key={held.key} open onClose={held.onClose} title={title}>
       {codes ? (
         <>
           <p className="text-base text-ink-soft">{t("twoStep.codesLede")}</p>
@@ -258,9 +273,11 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
         <NameForm
           credential={stage.credential}
           twoStepOn={props.me.account.two_step}
+          onSent={() => (unsent.current = false)}
           onAdded={(said, recovery) => (recovery ? setCodes({ codes: recovery, said }) : props.onDone(said))}
           onGone={() => {
-            // The server forgot the options: Try again starts over.
+            // The server forgot the options, and so never kept it: Try again starts over.
+            forgetPasskey(options, stage.credential);
             setOptions(null);
             setStage({ kind: "none" });
           }}
@@ -294,10 +311,10 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
     },
   });
   const [form, toError] = useErrorFocus({ error: ask.error, isPending: ask.isPending || step.busy, reset: ask.reset });
-  const wait = useLockedFor(ask.error, ask.reset);
+  const wait = useLockedFor(ask.error, ask.reset, () => setCode(""));
   const other =
     ask.error &&
-    wait === null &&
+    lockedFor(ask.error) === null &&
     !problems.password &&
     !problems.code &&
     !(ask.error instanceof Failure && ask.error.status === 422)
@@ -382,6 +399,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
 function NameForm(props: {
   credential: PasskeyAnswer;
   twoStepOn: boolean;
+  onSent: () => void;
   onAdded: (said: string, recoveryCodes: string[] | null) => void;
   onGone: () => void;
 }) {
@@ -391,6 +409,7 @@ function NameForm(props: {
   const [problem, setProblem] = useState<string | undefined>();
   const sent = useSent({ name });
   const add = useMutation({
+    mutationKey: ADDING,
     mutationFn: (named: string) =>
       call(api.POST("/api/v1/account/passkeys", { body: { credential: props.credential, name: named } })),
     onSuccess: (answer) => {
@@ -418,6 +437,7 @@ function NameForm(props: {
     }
     setProblem(undefined);
     sent.send();
+    props.onSent();
     add.mutate(name.trim());
   };
   const [form, toError] = useErrorFocus(add);

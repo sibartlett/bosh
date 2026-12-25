@@ -16,8 +16,9 @@ export function focusFirst(form: ParentNode | null) {
 /**
  * While something is asked of the server (`isPending`), remembers what had focus as it was sent.
  * Once it's answered, says whether the person is still there, rather than moved on to something else.
+ * Where one thing can be asked while another still is, `isPending` names which: each is sent from its own place.
  */
-export function useStayed(isPending: boolean): () => boolean {
+export function useStayed(isPending: boolean | string): () => boolean {
   const from = useRef<Element | null>(null);
   useEffect(() => {
     if (isPending) from.current = document.activeElement;
@@ -38,7 +39,7 @@ export function useStayed(isPending: boolean): () => boolean {
  */
 export function useErrorFocus<Form extends HTMLElement = HTMLFormElement>(save: {
   error: unknown;
-  isPending: boolean;
+  isPending: boolean | string;
   reset?: () => void;
 }): [RefObject<Form | null>, () => void] {
   const form = useRef<Form>(null);

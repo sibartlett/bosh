@@ -19,6 +19,7 @@ import {
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
 import { isDropped } from "../askedAs";
+import { isRestoring } from "../shell/scrollPlace";
 import { cx, Field, Icon } from "../ui";
 import guides from "./guides.json";
 import { areaLine, areaName, type AreaId } from "./areas";
@@ -209,14 +210,14 @@ export function useHeadingFocus() {
  * Arriving at a part of a page by its address: `show` brings it into view
  * once they've `arrived`, after the page's own scroll to the top. Not where
  * a page drawn afresh by a switch of profile says at the top that a change
- * wasn't saved.
+ * wasn't saved, nor on the way back to the place they left.
  */
 export function useArrived(arrived: boolean, show: () => void) {
   const { key } = useLocation();
   useEffect(() => {
     if (!arrived) return;
     const frame = requestAnimationFrame(() => {
-      if (!isDropped()) show();
+      if (!isDropped() && !isRestoring()) show();
     });
     return () => cancelAnimationFrame(frame);
   }, [arrived, key]);

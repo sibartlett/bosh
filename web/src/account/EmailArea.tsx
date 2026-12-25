@@ -8,12 +8,14 @@ import { goThrough, oidcWay, ownSignInQuery, useArrival, waysQuery } from "../ss
 import { confirmAnswer } from "../sso/answers";
 import {
   codeProblem,
+  lockedFor,
   lockedWords,
   ownTwoStepQuery,
   sendable,
   signInOptionsQuery,
   useCodeNowNeeded,
   useLockedFor,
+  wrongPassword,
 } from "../twoStep/data";
 import { SecondStepPart, usePasskeyStep } from "../twoStep/ProveStep";
 import { Button, buttonClass, Dialog, DialogFoot, Field, Notice, Problem, Skeleton, useErrorFocus } from "../ui";
@@ -275,10 +277,11 @@ function Confirm({
   const passwordField = useRef<HTMLInputElement>(null);
   const working = busy || step.busy;
   const codeNowNeeded = useCodeNowNeeded(codeField, needsCode, working);
-  const wait = useLockedFor(error, change.reset);
+  const wait = useLockedFor(error, change.reset, () => setCode(""));
   const [form] = useErrorFocus({ error, isPending: working });
   const two = useQuery({ ...ownTwoStepQuery, enabled: needsCode });
-  const appWorks = !!two.data?.app_added && !two.data.stopped;
+  // Still being read, the app's, as it most often is.
+  const appWorks = two.data ? !!two.data.app_added && !two.data.stopped : !two.isError;
   const held = useHeldOpen(busy, close);
   // Once the dialog is open, which puts focus on its first control: the provider's button is before it.
   useEffect(() => passwordField.current?.focus(), [withPassword, held.key]);
@@ -309,6 +312,7 @@ function Confirm({
         },
       },
     );
+  const wrong = withPassword && wrongPassword(error) ? error?.message : undefined;
   const askKey = () => {
     if (!working) step.ask(send);
   };
@@ -353,7 +357,11 @@ function Confirm({
             label={t("signIn.current")}
             autoComplete="current-password"
             value={password}
-            onChange={(ev) => setPassword(ev.target.value)}
+            error={wrong}
+            onChange={(ev) => {
+              setPassword(ev.target.value);
+              if (wrong) change.reset();
+            }}
           />
         )}
         {!provider && !needsCode && step.offered && (
@@ -376,10 +384,9 @@ function Confirm({
             passkey={{ ...step, onUse: askKey }}
           />
         )}
-        {wait !== null ? (
-          <Notice tone="problem" title={lockedWords(wait)} alert />
-        ) : (
-          error && !(codeProblem(error) && needsCode) && <Problem error={error} />
+        {wait !== null && <Notice tone="problem" title={lockedWords(wait)} alert />}
+        {error && !wrong && lockedFor(error) === null && !(codeProblem(error) && needsCode) && (
+          <Problem error={error} />
         )}
         <DialogFoot cancel={t("cancel")} waits={busy}>
           {(provider || withPassword) && (

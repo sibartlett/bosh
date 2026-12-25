@@ -83,7 +83,13 @@ export function usePasskeySignIn(props: { offering: boolean; onSignedIn: (me: Me
     start,
     busy: browser.waiting || signIn.isPending,
     said,
-    clear: () => setSaid(null),
+    /** Another way in is tried: the window closes, and the name field offers again. */
+    clear: () => {
+      setSaid(null);
+      if (!browser.waiting) return;
+      browser.close();
+      setRound((n) => n + 1);
+    },
     failed: signIn.error instanceof Failure ? signIn.error : null,
   };
 }

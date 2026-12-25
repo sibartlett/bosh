@@ -554,10 +554,10 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     await send(it, client, [button, wrongCode]);
     expectFocus(code, /Codes change every 30 seconds/);
     await paste(code, "111111");
-    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
-    await send(it, client, [button, wrongCode], cancel);
+    const show = within(dialog).getByRole("button", { name: /show/i });
+    await send(it, client, [button, wrongCode], show);
     expect(code.getAttribute("aria-invalid")).toBe("true");
-    expect(focused()).toBe(cancel);
+    expect(focused()).toBe(show);
   }
 
   test("turning it off", async () => {
@@ -597,6 +597,51 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     const { client } = start("/account/sign-in");
     await press("Turn on…");
     await both(it, client, "Check the code", await screen.findByLabelText("The code your app shows"));
+  });
+
+  test("turning it on with an app, sent already: Cancel waits, and the recovery codes are shown", async () => {
+    const it = held();
+    accountServer(
+      { app_added: null },
+      {
+        "POST /api/v1/account/two-step/app": () => ({ status: 200, body: newApp }),
+        "PUT /api/v1/account/two-step/app": it.route,
+      },
+    );
+    const { client } = start("/account/sign-in");
+    await press("Turn on…");
+    await paste(await screen.findByLabelText("The code your app shows"), "111111");
+    await press("Check the code");
+    await it.sent();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole<HTMLButtonElement>("button", { name: "Cancel" }).disabled).toBe(true);
+    act(() => void dialog.dispatchEvent(new Event("cancel")));
+    await it.answer({ status: 200, body: { recovery_codes: ["code-1"] } });
+    await settled(client);
+    expect(within(screen.getByRole("dialog", { name: "Two-step sign-in is on" })).getByText("code-1")).toBeTruthy();
+  });
+
+  test("turning it on with an app whose setup has gone: Start again stays, whatever's typed", async () => {
+    const it = held();
+    accountServer(
+      { app_added: null },
+      {
+        "POST /api/v1/account/two-step/app": () => ({ status: 200, body: newApp }),
+        "PUT /api/v1/account/two-step/app": it.route,
+      },
+    );
+    const { client } = start("/account/sign-in");
+    await press("Turn on…");
+    const code = await screen.findByLabelText("The code your app shows");
+    await paste(code, "111111");
+    await send(it, client, [
+      "Check the code",
+      { status: 409, body: { code: "conflict", message: "Start again.", details: { reason: "setup_gone" } } },
+    ]);
+    await userEvent.clear(code);
+    await press("Check the code");
+    expectFocus(code, /digits/);
+    expect(screen.getByRole("button", { name: "Start again" })).toBeTruthy();
   });
 
   test("turning it on with an app, too many wrong codes: none is sent during the wait", async () => {

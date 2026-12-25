@@ -99,7 +99,11 @@ export function codeProblem(error: unknown, recovery = false): string | undefine
  * again, so the field shows, and focus moves to it once it's there, unless
  * the person moved to something else since it was sent (`isPending`).
  */
-export function useCodeNowNeeded(field: RefObject<HTMLInputElement | null>, shown: boolean, isPending: boolean) {
+export function useCodeNowNeeded(
+  field: RefObject<HTMLInputElement | null>,
+  shown: boolean,
+  isPending: boolean | string,
+) {
   const client = useQueryClient();
   const [waiting, setWaiting] = useState(false);
   const stayed = useStayed(isPending || waiting);
@@ -128,6 +132,9 @@ export function aboutProof(error: unknown): boolean {
   return error instanceof Failure && ["wrong_password", "wrong_code", "passkey_refused"].includes(error.code ?? "");
 }
 
+/** The key of what changes two-step sign-in: once sent, the dialog it's in waits for the answer. */
+export const CHANGING = ["change two-step"];
+
 /** Too many wrong codes: how long to wait, in seconds, where the server said. */
 export function lockedFor(error: unknown): number | null {
   if (!(error instanceof Failure) || error.status !== 429 || error.reason !== "two_step_locked") return null;
@@ -139,13 +146,16 @@ export function lockedFor(error: unknown): number | null {
  * How long a refusal locks the code field, in seconds, or `null`. The wait
  * goes on whatever else is tried meanwhile (a passkey, a missing password),
  * and ends by itself: `end` runs then, to clear the refusal, if it's still
- * the last answer.
+ * the last answer. `empty` clears the code that was wrong, so it isn't there
+ * to be sent again after.
  */
-export function useLockedFor(error: unknown, end: () => void): number | null {
+export function useLockedFor(error: unknown, end: () => void, empty: () => void): number | null {
   const [lock, setLock] = useState<{ wait: number; until: number } | null>(null);
   useEffect(() => {
     const wait = lockedFor(error);
-    if (wait !== null) setLock({ wait, until: Date.now() + wait * 1000 });
+    if (wait === null) return;
+    setLock({ wait, until: Date.now() + wait * 1000 });
+    empty();
   }, [error]);
   useUntil(lock?.until ?? null, () => {
     setLock(null);

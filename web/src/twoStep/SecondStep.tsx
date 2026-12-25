@@ -63,16 +63,18 @@ export function SecondStep(props: {
   const failure = take.error instanceof Failure ? take.error : null;
   const withPasskey = take.variables !== undefined && "passkey" in take.variables;
   // Too many wrong codes: a passkey still signs in meanwhile.
-  const wait = useLockedFor(take.error, take.reset);
+  const wait = useLockedFor(take.error, take.reset, () => setCode(""));
   const asking = take.isPending || browser.waiting;
-  const [form, toError] = useErrorFocus({ ...take, isPending: asking });
-  const stayed = useStayed(asking);
+  // A code sent over the open window is another thing asked, with focus where they sent it from.
+  const asked = browser.waiting || (take.isPending && withPasskey) ? "passkey" : take.isPending;
+  const [form, toError] = useErrorFocus({ ...take, isPending: asked });
+  const stayed = useStayed(asked);
   /** The server failed, or wasn't reached, before it could say whether the passkey is right. */
   const unchecked = (why: string) => setPasskeySaid({ title: t("passkeys.notChecked"), why });
   useEffect(() => {
     if (!failure) return;
     if (failure.status === 401) return props.onGone(failure.message);
-    if (lockedFor(failure) !== null) return setCode("");
+    if (lockedFor(failure) !== null) return;
     // Said by the passkey's button, which tries again; what's typed as a code stays.
     if (withPasskey)
       return failure.code === "passkey_refused"

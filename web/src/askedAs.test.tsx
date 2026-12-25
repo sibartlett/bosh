@@ -679,6 +679,7 @@ describe("a switch here", () => {
     ["refused, says so", () => ({ status: 422, body: { code: "invalid", message: "Sam's words." } }), true],
     ["unanswered, says so", () => Promise.reject(new TypeError("Failed to fetch")) as never, true],
     ["of what's gone, says nothing", () => ({ status: 404, body: { code: "not_found", message: "Gone." } }), false],
+    ["answered by a proxy, says so", () => ({ status: 404, body: "<h1>Not found</h1>" }), true],
     ["saved, says nothing", () => ({ status: 204 }), false],
   ])("overtaking a change of one request that's then %s, once, and never sends it again", async (_, answer, said) => {
     const [slow, reached] = [held(), held()];

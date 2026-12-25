@@ -35,6 +35,7 @@ import { TwoStepSection } from "../twoStep/AccountSection";
 import { passkeyProblem, SecondStepPart, usePasskeyStep, type PasskeyAnswer } from "../twoStep/ProveStep";
 import {
   codeProblem,
+  lockedFor,
   lockedWords,
   ownTwoStepQuery,
   sendable,
@@ -268,7 +269,7 @@ function PasswordPart({ me }: { me: Me }) {
   });
   const busy = change.isPending || step.busy;
   const codeNowNeeded = useCodeNowNeeded(codeField, second, busy);
-  const wait = useLockedFor(change.error, change.reset);
+  const wait = useLockedFor(change.error, change.reset, () => setCode(""));
   const [form, toError] = useErrorFocus({ error: change.error, isPending: busy, reset: change.reset });
   /** What's missing before it's sent: the second step only when it's a code. */
   const missing = (withCode: boolean) => {
@@ -299,7 +300,9 @@ function PasswordPart({ me }: { me: Me }) {
     step.ask((passkey) => change.mutate({ current, new: next, sign_out_elsewhere: out, passkey }));
   };
   const other =
-    change.error && wait === null && !(change.error instanceof Failure && change.error.status === 422)
+    change.error &&
+    lockedFor(change.error) === null &&
+    !(change.error instanceof Failure && change.error.status === 422)
       ? change.error
       : null;
   return (

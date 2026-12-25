@@ -7,7 +7,7 @@
 // it on asks for the password and the second step first. With passkeys, it
 // turns on with them or an app, and with passkeys only, Add an
 // authenticator app… takes Move's place.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -34,7 +34,9 @@ import {
 import { ownPasskeysQuery, usePasskeysWhere, working, type Passkey } from "../passkeys/data";
 import {
   aboutProof,
+  CHANGING,
   codeProblem,
+  lockedFor,
   useLockedFor,
   lockedWords,
   ownTwoStepQuery,
@@ -203,7 +205,9 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
     void client.invalidateQueries({ queryKey: meQuery.queryKey });
   };
   const fresh = useNewApp(doing === "on");
-  const held = useHeldOpen(false, () => props.onDone(codes && doing === "on" ? t("twoStep.onNow") : undefined));
+  // Sent, it happens: the dialog waits for the answer, which may be recovery codes shown only now.
+  const sending = useIsMutating({ mutationKey: CHANGING }) > 0;
+  const held = useHeldOpen(sending, () => props.onDone(codes && doing === "on" ? t("twoStep.onNow") : undefined));
   const title =
     doing === "on"
       ? codes
@@ -334,6 +338,7 @@ function Prove(props: {
   const [code, setCode] = useState("");
   const [problems, setProblems] = useState<{ password?: string; code?: string }>({});
   const prove = useMutation({
+    mutationKey: CHANGING,
     mutationFn: (body: { password: string; code?: string; passkey?: PasskeyAnswer }) => {
       switch (props.doing) {
         case "move":
@@ -361,9 +366,9 @@ function Prove(props: {
     isPending: prove.isPending || step.busy,
     reset: prove.reset,
   });
-  const wait = useLockedFor(prove.error, prove.reset);
+  const wait = useLockedFor(prove.error, prove.reset, () => setCode(""));
   const other =
-    prove.error && wait === null && !problems.password && !problems.code && !aboutProof(prove.error)
+    prove.error && lockedFor(prove.error) === null && !problems.password && !problems.code && !aboutProof(prove.error)
       ? prove.error
       : null;
   const missing = (withCode: boolean) => {
@@ -442,7 +447,7 @@ function Prove(props: {
         {wait !== null && <Notice tone="problem" live={false} title={lockedWords(wait)} />}
       </div>
       {other && <Problem error={asError(other)} />}
-      <DialogFoot cancel={t("cancel")}>
+      <DialogFoot cancel={t("cancel")} waits={prove.isPending}>
         <Button
           type="submit"
           kind={props.doing === "off" ? "danger-fill" : "primary"}

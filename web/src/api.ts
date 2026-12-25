@@ -94,7 +94,7 @@ async function fetchAs(request: Request, byItself: boolean): Promise<Response> {
     askedFor.set(response, profile);
     if (!(await refusedWith(response, 409, SWITCHED))) {
       // Refused for a reason of its own, which nobody's left to hear; not what's gone (`404`), with nothing to lose.
-      if (asked && !response.ok && response.status !== 404) noteIfFailedAfter(profile);
+      if (asked && !response.ok && (response.status !== 404 || (await notBoshs(response)))) noteIfFailedAfter(profile);
       return response;
     }
     if (!movedOnFrom(profile)) await hearWhoItIs();

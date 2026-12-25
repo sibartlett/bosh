@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { forgetDoorShown } from "../signin/Door";
 import { forgetShellShown } from "../shell/Shell";
 import { ratings } from "../limits/testing";
+import { challenge, HERE, heldWindow } from "../passkeys/testing";
 import { describedAs, focused, goElsewhere, heard, held, press, wrongPassword } from "../forms/testing";
 import { at, DROPPED, nextFrame, serve, settled, start, twoTabs, type Handler, type Route } from "../testing";
 import { browser, forgetArrival } from "./data";
@@ -1511,6 +1512,35 @@ test("the sign-in page puts Continue as first, then the provider's button, under
   expect(continueAs.compareDocumentPosition(provider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await waitFor(() => expect(document.activeElement).toBe(continueAs));
   expect(screen.getAllByText("or")).toHaveLength(1);
+});
+
+test("signing in with Tailscale instead closes the browser's passkey window", async () => {
+  const browser = heldWindow({ deaf: true });
+  onTestFinished(() => void Reflect.deleteProperty(navigator, "credentials"));
+  const sent = server(
+    tailnet(
+      { state: "linked", login: "simon@example.com", account: { profile: SIMON, name: "Simon" } },
+      {
+        "GET /api/v1/auth/sign-in-options": () => ({
+          status: 200,
+          body: { password: true, owner_password: false, home: false, passkeys: HERE },
+        }),
+        "POST /api/v1/auth/passkey/challenge": () => ({ status: 200, body: { id: "c1", options: challenge } }),
+        "POST /api/v1/auth/tailscale/sign-in": () => ({ status: 503, body: { code: "unavailable", message: "Busy." } }),
+      },
+    ),
+    null,
+  );
+  const { client } = start("/sign-in");
+  await press("Sign in with a passkey");
+  await browser.opened();
+  const window = browser.windows[0]!;
+  await press(/Continue as Simon/);
+  await settled(client);
+  expect(window.signal?.aborted).toBe(true);
+  await act(async () => window.settle());
+  await settled(client);
+  expect(sent.filter((s) => s.route === "POST /api/v1/auth/passkey")).toEqual([]);
 });
 
 test("back from the provider, signing in with Tailscale keeps its button where it was, and focused", async () => {
