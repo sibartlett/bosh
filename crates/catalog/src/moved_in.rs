@@ -10,10 +10,12 @@ use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
-use crate::collections::{Added, Tx, add_works, delete_collection, is_named, place_row, row_of, set_rule};
-use crate::playlists::{append, read_playlist, still_there, touch};
+use crate::collections::{Added, Tx, add_works, delete_collection, place_row, row_of, set_rule};
+use crate::naming::is_named;
+use crate::playlists::{append, read_playlist, set_playlist_rule, still_there, touch};
 use crate::{
-    Access, Catalog, CatalogError, ENTRIES_AT_MOST, NewCollection, Picture, RowPlace, SmartRule, TITLE_AT_MOST,
+    Access, Catalog, CatalogError, ENTRIES_AT_MOST, NewCollection, Picture, Playlist, RowPlace, SmartRule,
+    TITLE_AT_MOST,
 };
 use crate::{ids_json, next_seq};
 
@@ -51,6 +53,9 @@ pub struct CollectionCare {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlaylistWritten {
     pub id: Uuid,
+    /// As a collection's ([`CollectionWritten`]).
+    pub was: i64,
+    pub updated: i64,
     /// Titles left out, gone from here since they were found.
     pub left_out: usize,
     /// Titles left out, as it holds as many as it can: the last of them.
@@ -302,13 +307,35 @@ impl Catalog {
         rule: Option<&SmartRule>,
         works: &[Uuid],
     ) -> Result<PlaylistWritten, CatalogError> {
-        let id = self.insert_playlist(tx, profile, title, rule).await?.id;
-        if rule.is_some() {
-            return Ok(PlaylistWritten { id, left_out: 0, no_room: 0 });
+        let Playlist { id, updated, .. } = self.insert_playlist(tx, profile, title, rule).await?;
+        let (mut left_out, mut no_room) = (0, 0);
+        if rule.is_none() {
+            let fit;
+            (fit, left_out, no_room) = fitting(tx, works, ENTRIES_AT_MOST, |_| true).await?;
+            append(tx, &self.context, id, &fit).await?;
         }
-        let (fit, left_out, no_room) = fitting(tx, works, ENTRIES_AT_MOST, |_| true).await?;
-        append(tx, &self.context, id, &fit).await?;
-        Ok(PlaylistWritten { id, left_out, no_room })
+        Ok(PlaylistWritten { id, was: updated, updated, left_out, no_room })
+    }
+
+    /// Makes `profile`'s playlist `id`, a list, smart in place, unless it
+    /// changed here after `unchanged_since` or is gone: whether it did.
+    /// Refused for a rule that names what a rule can't. The caller records it in the same
+    /// transaction.
+    pub async fn make_moved_playlist_smart(
+        &self,
+        tx: &mut Tx,
+        profile: Uuid,
+        id: Uuid,
+        unchanged_since: i64,
+        rule: &SmartRule,
+    ) -> Result<bool, CatalogError> {
+        let Some(playlist) = read_playlist(&mut **tx, profile, id).await? else { return Ok(false) };
+        if playlist.smart() || playlist.updated != unchanged_since {
+            return Ok(false);
+        }
+        set_playlist_rule(tx, id, rule).await?;
+        touch(tx, id, self.context.now_ms()).await?;
+        Ok(true)
     }
 
     /// Adds to the end of `profile`'s playlist `id`, an ordinary one, those
@@ -324,8 +351,9 @@ impl Catalog {
         works: &[Uuid],
     ) -> Result<Option<PlaylistWritten>, CatalogError> {
         let Some(playlist) = read_playlist(&mut **tx, profile, id).await? else { return Ok(None) };
+        let was = playlist.updated;
         if playlist.smart() {
-            return Ok(Some(PlaylistWritten { id, left_out: 0, no_room: 0 }));
+            return Ok(Some(PlaylistWritten { id, was, updated: was, left_out: 0, no_room: 0 }));
         }
         let held =
             sqlx::query_scalar!(r#"SELECT work_id AS "w!: Uuid" FROM playlist_entries WHERE playlist_id = ?1"#, id)
@@ -335,11 +363,13 @@ impl Catalog {
         let room = ENTRIES_AT_MOST.saturating_sub(held.len());
         let mut seen: HashSet<Uuid> = held.into_iter().collect();
         let (here, left_out, no_room) = fitting(tx, works, room, |w| seen.insert(w)).await?;
+        let mut updated = was;
         if !here.is_empty() {
+            updated = self.context.now_ms();
             append(tx, &self.context, id, &here).await?;
-            touch(tx, id, self.context.now_ms()).await?;
+            touch(tx, id, updated).await?;
         }
-        Ok(Some(PlaylistWritten { id, left_out, no_room }))
+        Ok(Some(PlaylistWritten { id, was, updated, left_out, no_room }))
     }
 
     /// Makes `value` the owner's for `work`'s `field`, as

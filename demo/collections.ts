@@ -7,7 +7,7 @@ import { moveAfter } from "./queue";
 
 type Schema = components["schemas"];
 export const collectionPath =
-  /^\/api\/v1\/(?:libraries\/(movies|shows)\/(collections|rows)|rows\/(home)|collections\/([^/]+)(?:\/(artwork|works)(?:\/([^/]+)(\/position)?)?)?)$/;
+  /^\/api\/v1\/(?:libraries\/(movies|shows)\/(collections|rows)|rows\/(home)|collections\/([^/]+)(?:\/(artwork|uses|works)(?:\/([^/]+)(\/position)?)?)?)$/;
 export function collections(lib: LibraryState, data: ReturnType<typeof catalog>, owner: boolean) {
   const members = (c: Collection, sort = c.sort) =>
     data.inOrder(
@@ -100,6 +100,11 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
           poster: { chosen: "automatic", works: [], automatic: info(c).poster ?? null },
           backdrop: { chosen: "automatic", works: [] },
         } satisfies Schema["CollectionArtwork"]);
+      // No rule here names a collection.
+      if (part === "uses")
+        return owner
+          ? json({ collections: [], playlists: [], others: 0 } satisfies Schema["CollectionUses"])
+          : undefined;
       if (part === "works") {
         const items = members(c, query.get("sort") ?? c.sort).map(data.card);
         return json({ items, total: items.length });

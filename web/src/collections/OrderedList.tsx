@@ -14,8 +14,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { WorkInfo } from "../api";
 import { count } from "../format";
-import { episodeOf } from "../shows/cards";
-import { episodeCode, episodePath } from "../shows/episodes";
+import { episodeOf, placeLine } from "../shows/cards";
+import { episodePath } from "../shows/episodes";
 import { sized } from "../pictures";
 import { Icon, inDragOrder, kindIcon, useDragOrder, Unseen, VirtualList } from "../ui";
 import { onTv } from "../shell/tv";
@@ -30,16 +30,13 @@ export interface Row {
   work: WorkInfo;
 }
 
-/** A row's line: an episode's show and number, a film's year and genre, a show's seasons. */
+/** A row's line: an episode's show and number ("S1 E1–2" for two in one file), a film's year and genre, a show's seasons. */
 function lineOf(
   work: WorkInfo,
   t: (key: "ordered.seasons", options: { count: number; shown: string }) => string,
 ): string {
   const episode = episodeOf(work);
-  if (episode)
-    return [episode.show_title, episode.season != null ? episodeCode(episode.season, episode.number) : null]
-      .filter(Boolean)
-      .join(" · ");
+  if (episode) return placeLine(episode);
   if (work.kind === "show")
     return [work.year, work.seasons ? t("ordered.seasons", { count: work.seasons, shown: count(work.seasons) }) : null]
       .filter((p) => p != null)

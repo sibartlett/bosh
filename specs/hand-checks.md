@@ -1161,8 +1161,9 @@ owner's Plex account owns, with a Plex Pass for the DVR)
   [smart collections](moving-in.md#smart-collections-and-playlists),
   [recording rules](moving-in.md#recording-rules).
 
-**PLX-2 · A shared Plex account reads the original** (before the Plex
-backend is built: it decides whether that's worth building;
+**PLX-2 · A shared Plex account reads the original** (before the owner
+decides on friends' Plex shares; the household's own Plex doesn't wait for
+it;
 [considered/media-server-sources.md](considered/media-server-sources.md#plex))
 - Set up: PLX-1's Plex Media Server (the owner's account, with its Plex
   Pass), on the current release; a second Plex account (a test one) it shares a movie library
@@ -1181,7 +1182,8 @@ backend is built: it decides whether that's worth building;
   whether a file renamed on Plex keeps its part id.
 - Covers: [considered/media-server-sources.md: Plex](considered/media-server-sources.md#plex).
 
-**PLX-3 · Plex's remote playback check** (with PLX-2's test account;
+**PLX-3 · Plex's remote playback check** (before the owner decides on
+friends' Plex shares, as PLX-2 is; with PLX-2's test account;
 needs a second network, such as a phone's hotspot, and a second Plex
 server, in a VM, signed in to a Plex account with no Plex Pass, sharing a
 movie library with the test account, which has no pass either; both
@@ -1355,7 +1357,7 @@ diagnose problems before the reference run.
 - **Requests through Radarr and Sonarr**: SVC-4, [passed on a Mac with both
   services in Docker](../bench-results/2026-12-18-mac.md). Repeat on the reference
   machines before a release.
-- **Before a Plex source is built** (under consideration): PLX-2 and PLX-3.
+- **Before friends' Plex shares are decided** (under consideration): PLX-2 and PLX-3.
 - **[Offline downloads](web.md#offline-downloads)**: CLI-22 (iPhone storage),
   CLI-23 (Android Background Fetch) and CLI-24 (notifications).
 - **Recordings downloaded**: CLI-25.

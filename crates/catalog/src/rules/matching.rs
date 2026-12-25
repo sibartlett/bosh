@@ -254,14 +254,21 @@ impl<'a> Evaluation<'a> {
                 .collect()
             }
             Values::Collection => {
+                // As a library: one of a library the profile can't see holds
+                // nothing.
                 let ids = serde_json::Value::from(strings).to_string();
+                let libraries = self.access.libraries_json();
                 sqlx::query_scalar!(
                     r#"SELECT w.id AS "id!: Uuid" FROM works w
                        WHERE w.kind = ?1 AND EXISTS (SELECT 1 FROM collection_works cw
+                                                     JOIN collections c ON c.id = cw.collection_id
                                                      WHERE cw.work_id IN (w.id, w.root_id)
-                                                       AND cw.collection_id IN (SELECT unhex(value) FROM json_each(?2)))"#,
+                                                       AND c.id IN (SELECT unhex(value) FROM json_each(?2))
+                                                       AND (?3 IS NULL OR c.library_id IN (SELECT unhex(value)
+                                                                                           FROM json_each(?3))))"#,
                     kind,
-                    ids
+                    ids,
+                    libraries
                 )
                 .fetch_all(db)
                 .await?
@@ -591,7 +598,7 @@ watch AS MATERIALIZED (
                             SELECT 1 FROM library_works v WHERE v.work_id = w.id
                               AND v.library_id IN (SELECT unhex(value) FROM json_each(?7))) THEN (
                             -- Its newest that's out, of those `episode_released` counts.
-                            SELECT MAX(e.date) FROM works e
+                            SELECT MAX(e.date) FROM works e INDEXED BY works_by_root_date
                             WHERE w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode' AND e.date <= ?6
                               AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
                                           AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4)))
@@ -606,11 +613,29 @@ watch AS MATERIALIZED (
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))) END
-                        WHEN 'edition' THEN (SELECT group_concat(lower(c.edition), char(10)) FROM visible_copies c
-                                             WHERE c.work_id = w.id AND c.edition IS NOT NULL
-                                               AND (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
-                                                    JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
-                                                    AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?8)))))
+                        -- A show's: those of its episodes the profile sees.
+                        WHEN 'edition' THEN CASE WHEN w.kind = 'show' THEN (
+                            SELECT group_concat(lower(c.edition), char(10)) FROM works e JOIN visible_copies c ON c.work_id = e.id
+                            WHERE e.root_id = w.id AND e.kind = 'episode' AND c.edition IS NOT NULL
+                              AND (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                   JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
+                                   AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?8))))
+                              -- The episode, as `w` here for the rules' text, hiding the outer `w`.
+                              AND (?5 IS NULL OR EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
+    AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))))
+                          ELSE (
+                            SELECT group_concat(lower(c.edition), char(10)) FROM visible_copies c
+                            WHERE c.work_id = w.id AND c.edition IS NOT NULL
+                              AND (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                   JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
+                                   AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?8))))) END
                         WHEN 'watch_state' THEN CASE WHEN w.kind = 'show' THEN
                             IFNULL((SELECT CASE WHEN ws.files > 0 AND ws.files_watched >= ws.files THEN 'watched'
                                                 WHEN ws.files_watched > 0 OR ws.last_played IS NOT NULL

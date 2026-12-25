@@ -7,8 +7,9 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::collections::Tx;
+use crate::labels::{Moves, labels_follow};
 use crate::local::{add_ids, held_elsewhere, local_artwork};
-use crate::matched::{as_read, ids_of, ids_put, kept_apart, labels_too, merge, owners_copies};
+use crate::matched::{as_read, ids_of, ids_put, kept_apart, merge, owners_copies};
 use crate::{Catalog, CatalogError, Unmatched, ids_json, next_seq};
 
 /// What a movie or a show is matched to.
@@ -139,11 +140,10 @@ impl Catalog {
                 return Ok(MatchPut::Stale);
             }
             let (own, _) = crate::close_calls::apart(tx, &self.context, work, *copy, seq, now).await?;
-            // As those of works that join do; a film it joins has its own.
-            if holder.is_none() {
-                labels_too(tx, work, own).await?;
-            }
-            holder = Some(self.put_ids(tx, own, &row.kind, holder, ids, seq, now).await?);
+            let on = self.put_ids(tx, own, &row.kind, holder, ids, seq, now).await?;
+            let mut moves = Moves::of(tx, *copy).await?;
+            labels_follow(tx, work, on, &mut moves, seq).await?;
+            holder = Some(on);
         }
         Ok(holder.map_or(MatchPut::Stale, MatchPut::On))
     }

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT p.file_id AS \"file!: Uuid\", w.id AS \"work!: Uuid\"\n               FROM works w JOIN visible_copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id\n               WHERE w.id = ?1 OR w.parent_id = ?1 OR w.root_id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "file!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copy_parts",
+            "name": "file_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "fb6519ce236c3a45978a2cac8a20610e293567b3df889b02e767e987eca3f5ed"
+}

@@ -6806,6 +6806,70 @@
         "x-access": "session"
       }
     },
+    "/api/v1/collections/{id}/uses": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "The smart collections and playlists whose rules name a collection, for\nthe question before deleting it.",
+        "operationId": "collection_uses",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What uses it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionUses"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "manager_session"
+      }
+    },
     "/api/v1/collections/{id}/works": {
       "get": {
         "tags": [
@@ -35206,6 +35270,36 @@
           }
         }
       },
+      "CollectionUses": {
+        "type": "object",
+        "description": "What uses a collection in its rule: once it's deleted, a condition that\nsays it finds nothing, and one that says it isn't leaves nothing out.",
+        "required": [
+          "collections",
+          "playlists",
+          "others"
+        ],
+        "properties": {
+          "collections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The smart collections in libraries the profile sees, by title."
+          },
+          "others": {
+            "type": "integer",
+            "description": "How many of other people's smart playlists.",
+            "minimum": 0
+          },
+          "playlists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The profile's own smart playlists, by title."
+          }
+        }
+      },
       "ComingEpisodeCard": {
         "type": "object",
         "description": "An episode on Coming soon: a card in Continue Watching's shape, which\nopens its season; nothing plays until it's here.",
@@ -45511,6 +45605,10 @@
         "properties": {
           "how": {
             "$ref": "#/components/schemas/BroughtAs"
+          },
+          "made_smart": {
+            "type": "boolean",
+            "description": "As a collection's."
           },
           "not_found": {
             "type": "integer",

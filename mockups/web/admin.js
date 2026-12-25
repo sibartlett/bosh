@@ -998,7 +998,7 @@
       const known = accessibleLibraries.find((a) => a.id === lib.id);
       return known
         ? Object.assign(known, { name: lib.name })
-        : { id: lib.id, name: lib.name, items: [], icon: lib.kind === "shows" ? P.tv : P.film };
+        : { id: lib.id, name: lib.name, kind: lib.kind, items: [], icon: lib.kind === "shows" ? P.tv : P.film };
     });
     accessibleLibraries.splice(0, accessibleLibraries.length, ...next, ...(playlistsLib ? [playlistsLib] : []));
     paintDestinations();

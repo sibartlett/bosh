@@ -99,6 +99,10 @@ export function collectionQuery(id: string) {
   };
 }
 
+/** What uses a collection in its rule, for administrators. */
+export const collectionUses = (id: string) =>
+  call(api.GET("/api/v1/collections/{id}/uses", { params: { path: { id } } }));
+
 /** A page of a collection's works in an order (its own unless asked): `after` is a page's `next` in that order. */
 export function collectionWorks(id: string, sort: CollectionSort | null, after: string, limit = WORKS_PAGE) {
   return call(

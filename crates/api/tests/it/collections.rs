@@ -763,6 +763,84 @@ async fn a_list_in_use_isnt_made_smart_and_nobodys_playlist_is_told() {
     assert_eq!((&kept["title"], &kept["count"]), (&json!("Favorites"), &json!(1)), "nothing of it changed");
 }
 
+/// What uses a list is told before it's deleted: the smart collections and
+/// the asker's own playlists by name, and other people's only counted.
+/// Members aren't told, and it can still be deleted.
+#[tokio::test]
+async fn what_uses_a_collection_is_told_and_nobodys_playlist_is_named() {
+    let s = server().await;
+    let (library, heat) = (s.library().await, s.work("Heat").await);
+    let uri = format!("/api/v1/libraries/{library}/collections");
+    let made = s.send("owner", Method::POST, &uri, Some(json!({ "title": "Favorites", "works": [heat] }))).await;
+    let id = json(made).await["id"].as_str().unwrap().to_owned();
+    let (collection, uses) = (format!("/api/v1/collections/{id}"), format!("/api/v1/collections/{id}/uses"));
+    let none = json!({ "collections": [], "playlists": [], "others": 0 });
+    assert_eq!(s.ok("owner", Method::GET, &uses, None).await, none);
+
+    let rule = |op: &str| {
+        json!({ "version": 1, "kind": "movie",
+            "match": { "all": [ { "field": "collection", "op": op, "values": [id] } ] } })
+    };
+    for (who, uri, title, op) in [
+        ("owner", uri.as_str(), "Best", "is"),
+        ("owner", "/api/v1/playlists", "Not those", "is_not"),
+        ("sam", "/api/v1/playlists", "Surprise party", "is"),
+    ] {
+        let made = s.send(who, Method::POST, uri, Some(json!({ "title": title, "rule": rule(op) }))).await;
+        assert_eq!(made.status(), StatusCode::CREATED);
+    }
+    let told = json!({ "collections": ["Best"], "playlists": ["Not those"], "others": 1 });
+    assert_eq!(s.ok("owner", Method::GET, &uses, None).await, told);
+    assert_eq!(s.send("sam", Method::GET, &uses, None).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(s.send("owner", Method::DELETE, &collection, None).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.send("owner", Method::GET, &uses, None).await.status(), StatusCode::NOT_FOUND);
+}
+
+/// A smart list whose rule names a collection that's gone is renamed with
+/// that rule sent along, as the editor does; another rule naming it is
+/// refused, and nothing of that change is saved.
+#[tokio::test]
+async fn a_list_whose_rule_names_what_is_gone_is_renamed() {
+    let s = server().await;
+    let (library, heat) = (s.library().await, s.work("Heat").await);
+    let uri = format!("/api/v1/libraries/{library}/collections");
+    let made = s.send("owner", Method::POST, &uri, Some(json!({ "title": "Favorites", "works": [heat] }))).await;
+    let id = json(made).await["id"].as_str().unwrap().to_owned();
+    let rule = |values: serde_json::Value| {
+        json!({ "version": 1, "kind": "movie", "sort": { "by": "title", "descending": false },
+            "match": { "all": [ { "field": "collection", "op": "is", "values": values } ] } })
+    };
+    let mut lists = Vec::new();
+    for (who, uri, list) in
+        [("owner", uri.as_str(), "/api/v1/collections"), ("sam", "/api/v1/playlists", "/api/v1/playlists")]
+    {
+        let made = s.send(who, Method::POST, uri, Some(json!({ "title": "Best", "rule": rule(json!([id])) }))).await;
+        assert_eq!(made.status(), StatusCode::CREATED);
+        lists.push((who, format!("{list}/{}", json(made).await["id"].as_str().unwrap())));
+    }
+    let gone = s.send("owner", Method::DELETE, &format!("/api/v1/collections/{id}"), None).await;
+    assert_eq!(gone.status(), StatusCode::NO_CONTENT);
+
+    for (who, list) in &lists {
+        let change = json!({ "title": "Better", "rule": rule(json!([id])) });
+        let changed = s.ok(who, Method::PATCH, list, Some(change)).await;
+        assert_eq!(changed["title"], "Better");
+        let mut other = rule(json!([id]));
+        other["limit"] = json!(5);
+        let refused = s.send(who, Method::PATCH, list, Some(json!({ "title": "Best of all", "rule": other }))).await;
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(json(refused).await["details"]["condition"], json!([0]));
+        let kept = s.ok(who, Method::GET, list, None).await;
+        let kept_rule = if *who == "owner" { &kept["made"]["rule"] } else { &kept["rule"] };
+        assert_eq!((&kept["title"], &kept_rule["limit"]), (&json!("Better"), &serde_json::Value::Null));
+    }
+    // A new one naming it is refused as before.
+    let new = json!({ "title": "Another", "rule": rule(json!([id])) });
+    for (who, uri) in [("owner", uri.as_str()), ("sam", "/api/v1/playlists")] {
+        assert_eq!(s.send(who, Method::POST, uri, Some(new.clone())).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+}
+
 /// A smart collection or playlist whose rule this version can't read (a
 /// newer version wrote it) is shown as a smart one that can't be read, and
 /// making it a list is refused in words that say what to do. Nothing else

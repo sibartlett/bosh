@@ -1491,6 +1491,23 @@ async fn a_list_a_smart_one_names_isnt_made_smart() {
     assert_eq!(make().await.unwrap().unwrap().kind, CollectionKind::Smart);
 }
 
+/// What uses a list, as an administrator with some of the libraries is told:
+/// a smart collection in another isn't named.
+#[tokio::test]
+async fn what_uses_a_collection_is_told_by_the_libraries_seen() {
+    let (f, _) = movies().await;
+    let all = Access::everything();
+    let list = f.catalog.add_collection(manual("Favorites")).await.unwrap().id;
+    f.catalog.add_collection(NewCollection { rule: Some(from(&[list])), ..manual("Best") }).await.unwrap();
+    f.catalog.add_playlist(&all, PROFILE, "Tonight", Some(&from(&[list])), &[]).await.unwrap();
+    f.catalog.add_playlist(&all, Uuid::from_u128(4001), "Secret", Some(&from(&[list])), &[]).await.unwrap();
+    let told = f.catalog.collection_uses(&all, PROFILE, list).await.unwrap();
+    assert_eq!((told.collections, told.playlists, told.others), (vec!["Best".into()], vec!["Tonight".into()], 1));
+    let elsewhere = Access::new(Some(vec![Uuid::from_u128(77)]), Vec::new());
+    let told = f.catalog.collection_uses(&elsewhere, PROFILE, list).await.unwrap();
+    assert_eq!((told.collections, told.playlists.len(), told.others), (vec![], 1, 1));
+}
+
 /// A list made smart as another list's rule comes to name it: whichever is
 /// written first, the other is refused.
 #[tokio::test]
