@@ -222,12 +222,15 @@ refs/heads/release/0.1`.
 |---|---|---|
 | What would be released | Holds the branch, the manifests, the changelog and the tags to each other; before publishing, also the environment and the checks on the commit ([`release.mjs plan`](../scripts/release.mjs)) | Read the code and the Actions runs |
 | Build | [Build packages](../.github/workflows/build-packages.yml), as the Packages workflow runs it, with no caches: each job says the SHA-256 of what it made | Read the code |
-| Check what was built | Compares the files with those checksums, writes `SHA256SUMS`, joins the two images into one and tries publishing it to a registry on the runner | Read the code |
+| Check what was built | Compares the files with those checksums, adds the API's document (`bosh-<version>-openapi.json`), writes `SHA256SUMS`, joins the two images into one and tries publishing it to a registry on the runner | Read the code |
 | Approve and attest | Waits for the approval, then signs the checksums and the image's digest | Sign and store attestations |
 | Plan again, now it's approved | The first job's work once more, since the approval may come weeks later | Read the code and the Actions runs |
 | Publish | Compares the files, the image and the notes with what was approved, then publishes | Write releases, tags and packages |
 
 - The jobs that sign and publish run none of the repository's code.
+- The API's document is the commit's `crates/api/openapi.json`. The Server
+  workflow, which must pass on that commit, checks that it's what the server
+  serves.
 - Two builds of one commit can still differ. They share the base images, Rust,
   Bun and the locked dependencies, but the Dockerfile installs the Debian
   packages of the day it runs (the GPU drivers and what FFmpeg needs), and

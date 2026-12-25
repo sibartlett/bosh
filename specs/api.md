@@ -1247,7 +1247,8 @@ What the web client names, and what it does when it's refused, is in
   differ (`BOSH_WRITE_OPENAPI=1 cargo nextest run -p api
   the_served_document_is_the_committed_one` writes it).
 - Served at `GET /api/v1/openapi.json`, made when it's first asked for,
-  in the background, and then kept; and published with each release.
+  in the background, and then kept; and attached to each release as
+  `bosh-<version>-openapi.json` ([practices.md](practices.md#releases)).
 - Carries, for each route: its access (`x-access`), its errors, its
   listing's sorts and filters where they're fixed, and examples.
 - The TypeScript client library for the web client is generated from it

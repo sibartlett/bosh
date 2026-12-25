@@ -9,7 +9,8 @@
 // The Release workflow (.github/workflows/release.yml) runs the other two:
 //
 //   node scripts/release.mjs plan              what this commit would release, and what stops it
-//   node scripts/release.mjs files <folder>    checks the built files and writes their SHA256SUMS
+//   node scripts/release.mjs files <folder>    adds the API's document to the built files,
+//                                              checks them and writes their SHA256SUMS
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -251,7 +252,7 @@ export function trialVersion(current) {
 
 export const imageName = (repository) => `ghcr.io/${repository.toLowerCase()}`;
 
-/** Every release's last words: the image, and how to check a download. */
+/** Every release's last words: the image, the API's document, and how to check a download. */
 export function notesPage(notes, version, repository) {
   return `${notes}
 
@@ -259,16 +260,21 @@ export function notesPage(notes, version, repository) {
 
 The Docker image is \`${imageName(repository)}:${version}\`, for x86-64 and ARM64.
 
+For writing an app, \`${apiDocument(version)}\` describes this version's API (OpenAPI).
+
 To check a download, put \`SHA256SUMS\` in the same folder and run \`sha256sum --check --ignore-missing SHA256SUMS\` (on a Mac, \`shasum -a 256 --check --ignore-missing SHA256SUMS\`). To check that it was built from this repository, run \`gh attestation verify <file> --repo ${repository}\` with the GitHub CLI.
 `;
 }
 
 // ---- The files -------------------------------------------------------------
 
+/** The API's OpenAPI document, by its name in a release. */
+const apiDocument = (version) => `bosh-${version}-openapi.json`;
+
 /** Windows' archives join them once Windows is checked by hand (specs/practices.md#releases). */
 export function releaseFiles(version) {
   return ["linux-arm64.tar.gz", "linux-x86_64-static.tar.gz", "linux-x86_64.tar.gz", "macos-arm64.tar.gz"]
-    .concat("synology-x86_64.spk")
+    .concat("synology-x86_64.spk", "openapi.json")
     .map((end) => `bosh-${version}-${end}`);
 }
 
@@ -407,13 +413,19 @@ function plan(root, env) {
   );
 }
 
-function files(folder, env) {
-  const hash = (name) =>
-    createHash("sha256")
-      .update(readFileSync(join(folder, name)))
-      .digest("hex");
-  const found = new Map(readdirSync(folder).map((name) => [name, hash(name)]));
-  const sums = checksums(env.VERSION, found, env.DIGESTS);
+/**
+ * No job builds the API's document: it's the committed one, which a test holds
+ * to what the server serves, so its checksum is taken here. Setting its version
+ * changes only a dry run's: `plan` stops a release whose document has another.
+ * A document that came from a build job instead stops the release.
+ */
+export function files(root, folder, env) {
+  const version = env.VERSION;
+  const hash = (content) => createHash("sha256").update(content).digest("hex");
+  const document = replaceIn(read(root, API), apiVersion, version, API);
+  writeFileSync(join(folder, apiDocument(version)), document, { flag: "wx" });
+  const found = new Map(readdirSync(folder).map((name) => [name, hash(readFileSync(join(folder, name)))]));
+  const sums = checksums(version, found, `${hash(document)}  ${apiDocument(version)}\n${env.DIGESTS}`);
   writeFileSync(join(folder, "SHA256SUMS"), sums);
   console.log(sums);
 }
@@ -424,7 +436,7 @@ function main([command, argument, ...rest]) {
   if (rest.length) throw Error(`I don't know what to do with ${rest.join(" ")}`);
   if (command === "set" && argument) setVersion(root, argument);
   else if (command === "prepare" && argument) prepare(root, argument, today);
-  else if (command === "files" && argument) return files(argument, process.env);
+  else if (command === "files" && argument) return files(root, argument, process.env);
   else if (command === "plan" && !argument) return plan(root, process.env);
   else if (command) throw Error("Usage: bun scripts/release.mjs [set <version> | prepare <version>]");
   const errors = versionErrors(root);

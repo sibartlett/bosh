@@ -423,7 +423,8 @@ transcoder and the web app it embeds:
   musl) and macOS (`macos-arm64`), as `.tar.gz`; the Synology package
   (`synology-x86_64.spk`); and `SHA256SUMS`. Windows' archives and
   installers, for x86-64 and ARM64, come once Windows has been checked by
-  hand.
+  hand. For whoever writes an app, `bosh-<version>-openapi.json` is the
+  [API's document](api.md#the-openapi-document) as that version serves it.
 - **Docker images** for x86-64 and ARM64, tagged `:1.3.2`, `:1.3`, `:1`
   and `:latest`. A pre-release has its own tag and `:beta`. Each tag
   moves only to a newer version, so a fix to an older line leaves
@@ -437,10 +438,10 @@ transcoder and the web app it embeds:
   of their own beside each program, `bosh.pdb` and `bosh_transcoder.pdb`,
   which the archive carries and an installer must too. A Mac's
   cross-build of Linux (`BOSH_ZIGBUILD`) strips the names.
-- **Signed**: the archives, the Synology package and the Docker images
-  carry GitHub's signed provenance (artifact attestations), which says
-  which workflow and commit they were built from, and the files have
-  checksums in `SHA256SUMS` ([how to check
+- **Signed**: the archives, the Synology package, the API's document and
+  the Docker images carry GitHub's signed provenance (artifact
+  attestations), which says which workflow and commit they were built
+  from, and the files have checksums in `SHA256SUMS` ([how to check
   them](../docs/RELEASING.md#checking-a-download)). Later: the Windows
   installer, with a code-signing certificate.
 - **Notes** say, for each version, whether the schema changes and how
