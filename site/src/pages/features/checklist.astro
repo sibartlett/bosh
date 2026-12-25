@@ -291,10 +291,13 @@ const description = "Check what Bosh supports today and what is planned, from pl
         menu.open = false;
       }
     });
-    menu.addEventListener("focusout", event => {
-      if (event.relatedTarget instanceof Node && !menu.contains(event.relatedTarget)) menu.open = false;
+    document.addEventListener("focusin", event => {
+      // Safari doesn't focus a link that's pressed. Focus goes to what the menu is in, and closing
+      // the menu then would take the link away before its click.
+      const focused = event.target;
+      if (focused instanceof Node && !menu.contains(focused) && !focused.contains(menu)) menu.open = false;
     });
-    index.addEventListener("keydown", event => {
+    document.addEventListener("keydown", event => {
       if (event.key === "Escape" && menu.open) {
         menu.open = false;
         summary.focus();

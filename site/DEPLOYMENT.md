@@ -29,8 +29,8 @@ See the [documentation spec](../specs/user-documentation.md) for URLs and checks
 
 The MDX override keeps Starlight compatible with Astro 7.4. Revisit it when
 upgrading Astro. Search uses the production build. Run `bun run check:docs` from `site/` after
-building. It uses Playwright’s Chromium (install once with
-`node node_modules/playwright-core/cli.js install chromium`). The check
+building. It uses Playwright’s Chromium and WebKit (install once with
+`node node_modules/playwright-core/cli.js install chromium webkit`). The check
 reads the built files locally without contacting the live site.
 
 ## Cloudflare

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { chromium, devices, webkit } from "playwright-core";
 
 const origin = "https://bosh.test";
 const files = new Set(await readdir("dist", { recursive: true }));
@@ -123,7 +123,10 @@ try {
   const landed = async (id, status) => {
     await topic(id);
     assert.equal(await page.inputValue("#status-filter"), status, id);
-    const off = await page.locator("#" + id).evaluate((el) => {
+    await atTopic(id);
+  };
+  const atTopic = async (id, on = page) => {
+    const off = await on.locator("#" + id).evaluate((el) => {
       const landing = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
       return el.getBoundingClientRect().top - landing;
     });
@@ -259,6 +262,33 @@ try {
   // Playwright's click scrolls the page to the sticky menu first.
   await page.locator(".checklist-index-narrow summary").evaluate((summary) => summary.click());
   await topic("offline", "narrow");
+  // In Safari's engine, tapping a topic in the phone menu goes there and closes the menu.
+  const safari = await webkit.launch();
+  try {
+    const phone = await safari.newPage({ ...devices["iPhone 15"], reducedMotion: "reduce" });
+    phone.setDefaultTimeout(8000);
+    await phone.route("**/*", serve);
+    await phone.goto(origin + checklist);
+    // Pressing a link there moves focus to what the menu is in. WebKit on Linux focuses the link instead.
+    await phone
+      .locator("#features")
+      .evaluate((el) => el.addEventListener("mousedown", () => el.focus({ preventScroll: true })));
+    const summary = phone.locator(".checklist-index-narrow summary");
+    const closed = phone.locator(".checklist-index-narrow:not([open])");
+    await summary.tap();
+    await phone.locator('.checklist-index-narrow a[href="#offline"]').tap();
+    await phone.waitForURL("**#offline");
+    await closed.waitFor();
+    await atTopic("offline", phone);
+    // Pressing between the links moves focus there too. Escape still closes the menu.
+    await summary.tap();
+    await phone.locator(".checklist-index-narrow nav").click({ position: { x: 3, y: 3 } });
+    await phone.locator(".checklist-index-narrow[open]").waitFor();
+    await phone.keyboard.press("Escape");
+    await closed.waitFor();
+  } finally {
+    await safari.close();
+  }
   // A menu too long for the window opens at the current topic.
   await page.setViewportSize({ width: 740, height: 220 });
   await page.goto(origin + checklist + "?menu#" + all.at(-1));
