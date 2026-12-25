@@ -3009,9 +3009,10 @@ confirmed web-client session:
   runs past it, on a desktop too. In a zoomed or short window, which can end
   above the guide's foot, the page scrolls no further than shows the row with
   focus whole, above a phone's bottom bar too, and the rows move clear of a
-  small player over it, as far as the guide's times let them. On a phone, what
+  small player over it, as far as the guide's times let them. At every width, what
   Tab moves to, and what a dialog gives focus back to, stops clear of the bars
-  over the page, and of the small player. While the
+  over the page, and of the small player. A click or a touch never moves the
+  page for it. While the
   arrows or a controller move focus, the title under a pointer left resting
   isn't underlined, until the pointer moves or Tab is pressed.
 - **Shelves** suspend scroll snapping while focused in every layout.

@@ -1,29 +1,32 @@
-// On a phone, bars lie over the page: the top bar and the server's under it, the bottom bar, the small player, and
-// what a page holds there itself (Logs' filters, Save for a collection). What has focus stays clear of them
+// Bars lie over the page: the top bar and the server's under it, a phone's bottom bar, the small player, and what a
+// page holds there itself (Logs' filters, Save for a collection). What has focus stays clear of them
 // (DESIGN.md#focus-and-keyboard). The bars are found as they're drawn, so a new one needs nothing here.
-import { matches, PHONE } from "../ui";
-import { topOfPage } from "../ui/focusable";
-import { directional, ringOf } from "./tv";
+import { remote, topOfPage } from "../ui/focusable";
+import { directional, onTv, ringOf } from "./tv";
 
 /** Frames a page's own scrolling holds still for before it counts as over. */
 const STILL = 6;
 
-/** Keeps what focus goes to, by a key or as a dialog gives it back, clear of a phone's bars. Returns how to stop. */
+/** Keeps what focus goes to, by a key or as a dialog gives it back, clear of the bars. Returns how to stop. */
 export function keepClearOfBars(): () => void {
   let frame = 0;
   let tabbed = false;
-  let pressed: EventTarget | null = null;
+  let arrowed = false;
+  let pressed = false;
   let left: Element | null = null;
   const stop = () => cancelAnimationFrame(frame);
-  const onPress = (event: PointerEvent) => {
+  const onPress = () => {
     stop();
-    pressed = event.target;
-    tabbed = false;
+    pressed = true;
+    tabbed = arrowed = false;
   };
   const onKey = (event: KeyboardEvent) => {
-    pressed = null;
+    pressed = false;
     tabbed = event.key === "Tab";
+    arrowed = event.key.startsWith("Arrow");
   };
+  // A controller's A is a click alone.
+  const onClick = () => (arrowed = false);
   const onLeave = () => (left = document.activeElement);
   const onFocus = (event: FocusEvent) => {
     stop();
@@ -32,11 +35,11 @@ export function keepClearOfBars(): () => void {
     // The window has focus again, which nothing on the page moved.
     const back = event.target === left;
     left = null;
-    // A controller's arrows bring what they reach into sight themselves (tv.ts).
-    if (back || !matches(PHONE) || directional()) return;
+    // A TV keeps focus in sight its own way, and arrows bring what they reach into sight themselves (tv.ts).
+    if (back || onTv() || (arrowed && directional())) return;
+    // Nothing moves under a mouse or a finger. A controller used since has no press of its own.
+    if (pressed && !remote()) return;
     const el = drawnOf(event.target as HTMLElement);
-    // What was pressed stays under the pointer.
-    if (pressed instanceof Node && [el, ...labelsOf(event.target)].some((at) => at.contains(pressed as Node))) return;
     let top = NaN;
     let still = 0;
     let done = 0;
@@ -57,7 +60,9 @@ export function keepClearOfBars(): () => void {
   const off = new AbortController();
   const how = { capture: true, passive: true, signal: off.signal };
   document.addEventListener("pointerdown", onPress, how);
-  document.addEventListener("keydown", onKey, how);
+  // Heard before tv.ts, which moves focus as it hears an arrow.
+  window.addEventListener("keydown", onKey, how);
+  document.addEventListener("click", onClick, how);
   document.addEventListener("wheel", stop, how);
   document.addEventListener("focusin", onFocus, how);
   window.addEventListener("blur", onLeave, how);
@@ -67,16 +72,14 @@ export function keepClearOfBars(): () => void {
   };
 }
 
-const labelsOf = (el: EventTarget | null) => [...((el as HTMLInputElement | null)?.labels ?? [])];
-
 /** What shows that it has focus: a choice's label, where the radio button or checkbox itself may not be drawn. */
 const drawnOf = (el: HTMLElement) =>
   (el.matches("[type=radio], [type=checkbox]") && el.closest<HTMLElement>("label")) || el;
 
 function clear(el: HTMLElement) {
   const at = document.activeElement;
-  // Only where focus is drawn: a button tapped shows none, and nothing moves.
-  if (!el.contains(at) || !at?.matches("main :focus-visible") || el.closest(OVER_PAGE)) return;
+  // Only where focus is drawn.
+  if (!el.contains(at) || !at?.matches("main :is(:focus-visible, [data-pad-focus] *)") || el.closest(OVER_PAGE)) return;
   const ring = ringOf(el);
   let foot = true;
   // Clear of one bar, it can be behind another above it.

@@ -486,56 +486,80 @@ const touched = (browser, options, pages) =>
   });
 
 /**
- * On a phone, what focus goes to is clear of the bars over the page: as Tab reaches something behind the bottom bar
- * or a page's own foot, as Shift+Tab reaches something behind the top bar, and as a dialog gives it back.
+ * What focus goes to is clear of the bars over the page: as Tab reaches something behind a phone's bottom bar or a
+ * page's own foot, as Shift+Tab reaches something behind the top bar, and as a dialog gives it back, closed with the
+ * keyboard or a controller.
  */
 const inSight = async (browser) => {
   const labels = "main button:has-text('Edit labels')";
   const channel = "main li:nth-child(6) button[title^='Edit']";
   const line = (n) => `.lg-line:nth-child(${n}) .lg-row`;
-  const ways = {
-    "works/spring": { Tab: labels, "Shift+Tab": labels, dialog: labels },
-    "settings/live-tv/channels": { Tab: channel, "Shift+Tab": channel, dialog: channel },
-    "libraries/movies": { "Shift+Tab": ".library-sections a:last-child" },
-    "libraries/movies/collections/new": { Tab: "main button:has-text('Add a group')" },
-    "settings/logs": { Tab: line(9), "Shift+Tab": line(2) },
-    "account/profile": { Tab: "main label:has(:checked) input[type=radio]" },
-    // Short: a card taller than half the window, and the guide's page, which then scrolls.
-    "": { Tab: ".poster-row:not(.resume-row) a >> nth=1" },
-    live: { dialog: ".lv-cell.is-now >> nth=1" },
-  };
-  const heights = { "": 553, live: 330 };
+  const editor = "libraries/movies/collections/new";
+  const add = "main button:has-text('Add a group')";
+  await clearOfBars(
+    browser,
+    phone,
+    {
+      "works/spring": { Tab: labels, "Shift+Tab": labels, dialog: labels, controller: labels },
+      "settings/live-tv/channels": { Tab: channel, "Shift+Tab": channel, dialog: channel, controller: channel },
+      "libraries/movies": { "Shift+Tab": ".library-sections a:last-child" },
+      [editor]: { Tab: add },
+      "settings/logs": { Tab: line(9), "Shift+Tab": line(2) },
+      "account/profile": { Tab: "main label:has(:checked) input[type=radio]" },
+      // Short: a card taller than half the window, and the guide's page, which then scrolls.
+      "": { Tab: ".poster-row:not(.resume-row) a >> nth=1" },
+      live: { dialog: ".lv-cell.is-now >> nth=1" },
+    },
+    { "": 553, live: 330 },
+  );
+  // Wider, there's the top bar, and up to 900px the collection editor's foot.
+  await clearOfBars(browser, { viewport: { width: 800, height: 600 } }, { [editor]: { Tab: add, "Shift+Tab": add } });
+  await clearOfBars(
+    browser,
+    { viewport: { width: 1366, height: 600 } },
+    {
+      "settings/live-tv/channels": { "Shift+Tab": channel, "Shift+dialog": channel },
+      "": { "Shift+Tab": ".poster-row:not(.resume-row) a >> nth=1" },
+    },
+  );
+};
+const clearOfBars = async (browser, options, ways, heights = {}) => {
+  const { width } = options.viewport;
   const pages = Object.keys(ways).map((path) => [path, "main"]);
   const tab = tabKey(browser);
-  await look(browser, "in sight", phone, pages, async (page, path) => {
-    // A rule brings the count and Save, which stay above the bottom bar.
+  await look(browser, "in sight", options, pages, async (page, path) => {
+    // A rule brings the count and Save, which stay in sight at the foot.
     if (path.endsWith("/new")) await page.getByRole("radio", { name: "Whatever a rule finds" }).check({ force: true });
-    if (heights[path]) await page.setViewportSize({ width: 390, height: heights[path] });
+    if (heights[path]) await page.setViewportSize({ width, height: heights[path] });
     for (const [way, selector] of Object.entries(ways[path])) {
       const control = page.locator(selector).first();
-      const back = way === "Shift+Tab";
+      const back = way.startsWith("Shift+");
+      const dialog = way.endsWith("dialog") || way === "controller";
       const [there, away] = back ? ["Shift+" + tab, tab] : [tab, "Shift+" + tab];
       await control.focus();
       // To what's after it, or before, to come back from there.
-      if (way !== "dialog") await page.keyboard.press(away);
+      if (!dialog) await page.keyboard.press(away);
       // In the window, but behind a bar, once the page has settled from that.
       await control.evaluate(async (el, back) => {
         for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
         const { top, bottom } = (el.closest("label") ?? el).getBoundingClientRect();
         window.scrollBy(0, back ? top - 4 : bottom - innerHeight + 4);
       }, back);
-      assert.ok(await control.evaluate(covered), `${path}: ${way} starts behind a bar`);
-      if (way === "dialog") {
-        await page.keyboard.press("Enter");
+      assert.ok(await control.evaluate(covered), `${path} at ${width}: ${way} starts behind a bar`);
+      if (dialog) {
+        // A controller's A, then B.
+        const press = (key, button) =>
+          way === "controller" ? page.evaluate((i) => window.pressPad(i), button) : page.keyboard.press(key);
+        await press("Enter", 0);
         await page.locator("dialog[open]").waitFor();
-        await page.keyboard.press("Escape");
+        await press("Escape", 1);
         await page.locator("dialog[open]").waitFor({ state: "detached" });
       } else await page.keyboard.press(there);
       await control.and(page.locator(":focus")).waitFor({ state: "attached" });
       // The page scrolls a moment after.
       await page
         .waitForFunction(`!(${covered})(document.activeElement)`, null, { timeout: 2000 })
-        .catch(() => assert.fail(`${path}: ${way} leaves focus behind a bar`));
+        .catch(() => assert.fail(`${path} at ${width}: ${way} leaves focus behind a bar`));
     }
   });
 };
