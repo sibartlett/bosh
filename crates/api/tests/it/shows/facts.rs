@@ -88,6 +88,7 @@ async fn a_guest_star_has_the_episodes_the_profile_sees() {
         for work in &works {
             assert_eq!(work["roles"], json!([{ "role": "guest", "character": "Ines Calloway" }]));
             assert_eq!(work["work"]["episode"]["show"], show.to_string());
+            assert_eq!(work["work"]["episode"]["show_title"], "Severance");
         }
         works.iter().map(|w| w["work"]["title"].as_str().unwrap().to_owned()).collect()
     };

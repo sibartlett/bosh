@@ -1106,7 +1106,9 @@ person's work in this house, the posters leading:
 - **In your libraries** (`subheading`, the count beside it): every work
   of theirs this profile may see, newest first, as the library's poster
   grid. Under each title, the year and their part ("as Neil",
-  "Director, Producer, Writer"); a show's card keeps its badges.
+  "Director, Producer, Writer"); a show's card keeps its badges. An
+  episode they guest in has its show and number between the two ("Harbor
+  Lights · S1 E3"), as a playlist's row does. A long name wraps.
 - Their jobs as a segmented choice with counts (All 3, Producing 1; in
   the address, `#person/robert-pattinson/producing`): only the jobs that
   narrow the grid, so one they did in every title isn't offered, and
