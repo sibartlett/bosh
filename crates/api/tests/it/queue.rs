@@ -974,6 +974,34 @@ async fn a_lists_titles_arent_put_back_once_another_list_was_played() {
     assert_eq!(next(&mixed), [ronin, heat, alien], "what was added by hand alone");
 }
 
+/// Undo of a removal puts the title back where it was, in one step, by the
+/// entries it was between, whichever of them are still there (#482).
+#[tokio::test]
+async fn a_title_put_back_goes_where_it_was() {
+    let s = server().await;
+    let [alien, brazil, fargo, heat, ronin] = s.films[..] else { unreachable!() };
+    let session = s.play(alien, json!({})).await["session"].as_str().unwrap().to_owned();
+    let at = format!("/api/v1/playback/{session}/queue");
+    let queue = json(s.add(&session, &[brazil, fargo, heat], "last").await).await;
+    let ids = [entry(&queue, 0), entry(&queue, 1), entry(&queue, 2)];
+    let gone = Uuid::from_u128(77);
+    let back = async |place: Value| {
+        let body = json!({ "works": [ronin], "at": "last", "place": place });
+        let answer = json(s.send(Method::POST, &at, Some(body)).await).await;
+        let put = next(&answer).iter().position(|work| *work == ronin).unwrap();
+        s.send(Method::DELETE, &format!("{at}/{}", entry(&answer, put)), None).await;
+        put
+    };
+    assert_eq!(back(json!({ "after": null, "before": ids[0] })).await, 0, "it was first");
+    assert_eq!(back(json!({ "after": ids[0], "before": ids[1] })).await, 1);
+    assert_eq!(back(json!({ "after": ids[2], "before": null })).await, 3, "it was last");
+    // The one before it was played or taken out meanwhile, and then both were.
+    assert_eq!(back(json!({ "after": gone, "before": ids[1] })).await, 1);
+    assert_eq!(back(json!({ "after": gone, "before": gone })).await, 3);
+    let body = json!({ "works": [ronin], "at": "next", "place": { "after": null } });
+    assert_eq!(s.send(Method::POST, &at, Some(body)).await.status(), StatusCode::BAD_REQUEST);
+}
+
 /// A change sent just as another stream took the session's place (a
 /// quality, Automatic's step) is made to the queue where it is now (#482).
 #[tokio::test]

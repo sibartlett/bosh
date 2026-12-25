@@ -10,7 +10,7 @@
 4515 crates/moving-in/tests/it/plex.rs
 2456 crates/playback/src/decide.rs
 2463 crates/playback/src/downloads.rs
-2486 crates/playback/src/queue.rs
+2456 crates/playback/src/queue.rs
 4810 crates/playback/src/sessions.rs
 3329 crates/playback/tests/it/play.rs
 2046 crates/scan/src/lib.rs

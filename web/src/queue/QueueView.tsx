@@ -55,9 +55,10 @@ class PartlyUndone extends Error {
 /** Whether a change was refused as the queue had changed, not as it's full or the session had switched profile. */
 const changed = (error: unknown) => error instanceof Failure && error.code === "conflict";
 
-/** Whether a change was refused for now, and made nothing: the queue's full, or too many changes were sent at once. */
+/** Whether a change was refused for now, and made nothing: the queue's full, too many changes were sent at once, or the profile's limits can't be read. */
 const refusedForNow = (error: unknown) =>
-  error instanceof Failure && (error.code === "queue_full" || error.status === 429);
+  error instanceof Failure &&
+  (error.code === "queue_full" || error.details.why === "limits_unreadable" || error.status === 429);
 
 /** An entry's still, the other picture failing that, else the empty frame. */
 function Art({ entry }: { entry: Entry }) {
@@ -169,25 +170,14 @@ export function QueueView(props: {
 
   const remove = (entry: Entry, index: number) => {
     const { version } = queue;
-    const before = entries[index - 1]?.id ?? null;
-    // Back where it was: added again, then put after the one it followed. Refused for now, Undo stays.
-    const undo = (): Promise<Queue> => {
-      let added: Queue;
-      return inTurn([
-        async () => {
-          try {
-            added = await change.putBack(session, [entry], version);
-          } catch (error) {
-            throw refusedForNow(error) ? new PartlyUndone(error, undo) : error;
-          }
-        },
-        async () => {
-          const again = added.next.filter((e) => e.work === entry.work).at(-1);
-          if (!again) return added;
-          const after = before && added.next.some((e) => e.id === before) ? before : index === 0 ? null : undefined;
-          return after === undefined ? added : change.move(session, again.id, after);
-        },
-      ]);
+    const place = { after: entries[index - 1]?.id ?? null, before: entries[index + 1]?.id ?? null };
+    // Back where it was, in one step: all of it, or none. Refused for now, Undo stays.
+    const undo = async (): Promise<Queue> => {
+      try {
+        return await change.putBack(session, [entry], version, place);
+      } catch (error) {
+        throw refusedForNow(error) ? new PartlyUndone(error, undo) : error;
+      }
     };
     void run(
       () => change.remove(session, entry.id),

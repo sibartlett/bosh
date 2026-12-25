@@ -30,9 +30,11 @@ use crate::sessions::{FORGOTTEN_AFTER, LimitsUnread, Playback};
 mod files;
 mod follow;
 mod found;
+mod put_back;
 mod source;
 pub use follow::ToFollow;
 pub(crate) use found::Turn;
+pub use put_back::{Place, TakenOut};
 
 /// Entries Up next holds at most.
 pub const QUEUE_AT_MOST: usize = 500;
@@ -257,17 +259,8 @@ pub enum At {
     /// At its end, to follow a list's first title: in place of the source
     /// and of what the list before put in, as many as there's room for.
     Then,
-}
-
-/// Titles taken out of a queue, for [`Playback::queue_put_back`].
-#[derive(Debug, Clone, Default)]
-pub struct TakenOut {
-    /// The places, among those put back, of the ones that were a list's
-    /// ([`Entry::from_list`]).
-    pub from_list: HashSet<usize>,
-    /// The queue's version they were taken out of; `None` where it isn't
-    /// known, and a list's are put back whatever was played since.
-    pub version: Option<u64>,
+    /// Where it was before it was taken out (Undo).
+    Back(Place),
 }
 
 /// Who changes a queue, as the caller worked it out: the session's own
@@ -462,6 +455,7 @@ impl Queue {
         let at = match at {
             Some(At::Next) => 0,
             Some(At::Last) => self.next.len(),
+            Some(At::Back(place)) => place.among(&self.next),
             Some(At::Then) => {
                 let by_hand: Vec<Entry> = self.next.iter().filter(|e| !e.from_list).cloned().collect();
                 entries.truncate(QUEUE_AT_MOST.saturating_sub(by_hand.len()));
@@ -1148,7 +1142,7 @@ impl Playback {
     }
 
     /// Tells the listener the queue `session` holds, or held, changed.
-    fn queue_changed(&self, session: Uuid) {
+    pub fn queue_changed(&self, session: Uuid) {
         let holder = self.queues().queues.held(session).and_then(|q| q.session);
         if let Some(listener) = self.inner_queue_listener() {
             listener(holder.unwrap_or(session));
@@ -1222,6 +1216,12 @@ impl Playback {
     /// over, as [`Playback::queue`] gives it: what a change made to it
     /// answers.
     pub async fn queue_held(&self, session: Uuid) -> Result<QueueView, QueueError> {
+        self.queue_within(session, None).await
+    }
+
+    /// [`Playback::queue_held`], within `read` where its profile's limits can't
+    /// be read now: a change that read them, once made, isn't answered that.
+    async fn queue_within(&self, session: Uuid, read: Option<Access>) -> Result<QueueView, QueueError> {
         let (profile, access, works, mut skipped, with, source) = {
             let state = self.queues();
             let queue = state.queues.held(session).ok_or(QueueError::NotFound)?;
@@ -1229,7 +1229,10 @@ impl Playback {
             let plays: Vec<Uuid> = queue.next.iter().filter(|e| !e.passed).map(|e| e.work).collect();
             (queue.profile, queue.access.clone(), works, plays, queue.with.clone(), queue.source.clone())
         };
-        let access = self.queue_access(profile, access).await?;
+        let access = match (self.queue_access(profile, access).await, read) {
+            (Err(QueueError::LimitsUnreadable(_)), Some(read)) => read,
+            (now, _) => now?,
+        };
         let titles = self.inner_catalog().queue_titles(&access, &works).await?;
         let next_of_source = match source {
             Some(source) => {
@@ -1379,60 +1382,6 @@ impl Playback {
         self.each_file_once(access, titles, shuffled).await
     }
 
-    /// Adds `works` to `session`'s queue (Play next or Add to queue), by
-    /// `changer`, the session's own profile: each checked against the
-    /// session's profile, whoever adds it.
-    pub async fn queue_add(
-        &self,
-        session: Uuid,
-        changer: &Changer,
-        works: &[Uuid],
-        at: At,
-    ) -> Result<QueueView, QueueError> {
-        self.queue_put_back(session, changer, works, at, &TakenOut::default()).await
-    }
-
-    /// As [`Playback::queue_add`], of titles taken out before (Undo): a
-    /// list's are the list's again, unless another list was played since,
-    /// which would have taken their place too. With nothing else to put
-    /// back, that answers [`QueueError::Conflict`] with the queue.
-    pub async fn queue_put_back(
-        &self,
-        session: Uuid,
-        changer: &Changer,
-        works: &[Uuid],
-        at: At,
-        taken: &TakenOut,
-    ) -> Result<QueueView, QueueError> {
-        let (profile, access, group) = self.queue_change_start(session, changer, true)?;
-        let access = self.queue_access(profile, access).await?;
-        let titles = self.titles_to_add(profile, &access, &group, works).await?;
-        let Changer::Own { device } = changer else { return Err(QueueError::NotAllowed) };
-        let mut added = self.entries_of(&titles, profile, device);
-        for (place, entry) in added.iter_mut().enumerate() {
-            // A film or an episode, as an entry is, stands where it was named.
-            entry.from_list = taken.from_list.contains(&place) && works.get(place) == Some(&entry.work);
-            entry.unplaced = entry.from_list;
-        }
-        let changed = {
-            let mut state = self.queues();
-            let queue = state.queues.changeable(session, changer, true)?;
-            let late = taken.version.is_some_and(|version| version < queue.listed);
-            if late && !added.is_empty() && added.iter().all(|e| e.from_list) {
-                None
-            } else {
-                added.retain(|e| !(late && e.from_list));
-                Some(queue.put(added, Some(at))?.is_some())
-            }
-        };
-        match changed {
-            Some(true) => self.queue_changed(session),
-            Some(false) => {}
-            None => return Err(QueueError::Conflict(Box::new(self.queue_held(session).await?))),
-        }
-        self.queue_held(session).await
-    }
-
     /// Entries for `titles`, added by `profile` from `device`.
     fn entries_of(&self, titles: &[QueueTitle], profile: Uuid, device: &str) -> Vec<Entry> {
         titles
@@ -1510,19 +1459,33 @@ impl Playback {
         at: Option<At>,
     ) -> Result<QueueUndo, QueueError> {
         let Changer::Own { device: name } = changer else { return Err(QueueError::NotAllowed) };
-        let now = self.now_elapsed();
         let undo = {
             let mut state = self.queues();
-            let queue = state.queues.changeable(session, changer, true)?;
-            let (profile, device, access, holder) = (queue.profile, queue.device, queue.access.clone(), queue.session);
-            let kind = kind.unwrap_or(queue.kind);
-            let added = self.entries_of(titles, profile, name);
-            state.queues.put_by_kind(profile, holder, device, &access, now, kind, added, at)?
+            state.queues.changeable(session, changer, true)?;
+            self.put_titles(&mut state.queues, session, name, kind, titles, at)?
         };
         if !undo.0.is_empty() {
             self.queue_changed(session);
         }
         Ok(undo)
+    }
+
+    /// [`Playback::put_beside`]'s titles, added from the device `name`, with
+    /// the queues locked.
+    fn put_titles(
+        &self,
+        queues: &mut Queues,
+        session: Uuid,
+        name: &str,
+        kind: Option<QueueKind>,
+        titles: &[QueueTitle],
+        at: Option<At>,
+    ) -> Result<QueueUndo, QueueError> {
+        let queue = queues.held(session).ok_or(QueueError::NotFound)?;
+        let (profile, device, access, holder) = (queue.profile, queue.device, queue.access.clone(), queue.session);
+        let kind = kind.unwrap_or(queue.kind);
+        let added = self.entries_of(titles, profile, name);
+        queues.put_by_kind(profile, holder, device, &access, self.now_elapsed(), kind, added, at)
     }
 
     /// What a change put in (`undo`) was for a command that went
@@ -1552,7 +1515,7 @@ impl Playback {
     /// Takes the entry `entry` out of `session`'s queue: by its profile or
     /// an administrator. One already gone answers the queue as it is.
     pub async fn queue_remove(&self, session: Uuid, changer: &Changer, entry: Uuid) -> Result<QueueView, QueueError> {
-        self.queue_change_start(session, changer, false)?;
+        let access = self.queue_change_read(session, changer, false).await?;
         let removed = {
             let mut state = self.queues();
             let queue = state.queues.changeable(session, changer, false)?;
@@ -1567,7 +1530,7 @@ impl Playback {
         if removed {
             self.queue_changed(session);
         }
-        self.queue_held(session).await
+        self.queue_within(session, Some(access)).await
     }
 
     /// Moves the entry `entry` after the entry `after`, or first: by the
@@ -1580,7 +1543,7 @@ impl Playback {
         entry: Uuid,
         after: Option<Uuid>,
     ) -> Result<QueueView, QueueError> {
-        self.queue_change_start(session, changer, true)?;
+        let access = self.queue_change_read(session, changer, true).await?;
         let moved = {
             let mut state = self.queues();
             let queue = state.queues.changeable(session, changer, true)?;
@@ -1605,17 +1568,17 @@ impl Playback {
         match moved {
             Some(true) => {
                 self.queue_changed(session);
-                self.queue_held(session).await
+                self.queue_within(session, Some(access)).await
             }
-            Some(false) => self.queue_held(session).await,
-            None => Err(QueueError::Conflict(Box::new(self.queue_held(session).await?))),
+            Some(false) => self.queue_within(session, Some(access)).await,
+            None => Err(QueueError::Conflict(Box::new(self.queue_within(session, Some(access)).await?))),
         }
     }
 
     /// Empties Up next: the source stays. By the session's profile or an
     /// administrator.
     pub async fn queue_clear(&self, session: Uuid, changer: &Changer) -> Result<QueueView, QueueError> {
-        self.queue_change_start(session, changer, false)?;
+        let access = self.queue_change_read(session, changer, false).await?;
         let cleared = {
             let mut state = self.queues();
             let queue = state.queues.changeable(session, changer, false)?;
@@ -1629,13 +1592,13 @@ impl Playback {
         if cleared {
             self.queue_changed(session);
         }
-        self.queue_held(session).await
+        self.queue_within(session, Some(access)).await
     }
 
     /// Puts Up next in a random order, once: by the session's profile.
     /// Fewer than two entries is no change.
     pub async fn queue_shuffle(&self, session: Uuid, changer: &Changer) -> Result<QueueView, QueueError> {
-        self.queue_change_start(session, changer, true)?;
+        let access = self.queue_change_read(session, changer, true).await?;
         let shuffled = {
             let mut state = self.queues();
             let queue = state.queues.changeable(session, changer, true)?;
@@ -1653,7 +1616,7 @@ impl Playback {
         if shuffled {
             self.queue_changed(session);
         }
-        self.queue_held(session).await
+        self.queue_within(session, Some(access)).await
     }
 
     /// Play shuffled (Jellyfin's `PlayShuffle`): replaces `session`'s queue
@@ -1912,6 +1875,13 @@ impl Playback {
         };
         state.queues.count_change(counted, now)?;
         Ok(found)
+    }
+
+    /// [`Playback::queue_change_start`], with its profile's limits read, for
+    /// the answer: a change they can't be read for isn't made.
+    async fn queue_change_read(&self, session: Uuid, changer: &Changer, own: bool) -> Result<Access, QueueError> {
+        let (profile, access, _) = self.queue_change_start(session, changer, own)?;
+        self.queue_access(profile, access).await
     }
 }
 

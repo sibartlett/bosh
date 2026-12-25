@@ -1393,7 +1393,7 @@ plays):
 
 ```
 GET    /api/v1/playback/{session}/queue                  → Queue
-POST   /api/v1/playback/{session}/queue                  { works: Id[], at: "next" | "last" | "then", from_list?: number[], version?: number } → Queue   // from_list: the places in works, from 0, of those Undo puts back as a list's, taken out of the queue at `version`
+POST   /api/v1/playback/{session}/queue                  { works: Id[], at: "next" | "last" | "then", from_list?: number[], version?: number, place?: { after?: Id | null, before?: Id | null } } → Queue   // from_list: the places in works, from 0, of those Undo puts back as a list's, taken out of the queue at `version`; place: where Undo puts back a title removed, by the entries it was between (null: it was first, or last)
 POST   /api/v1/playback/{session}/queue/shuffle          → Queue
 POST   /api/v1/playback/{session}/queue/{entry}/move     { after: Id | null } → Queue   // null: first
 DELETE /api/v1/playback/{session}/queue/{entry}          → Queue
@@ -1427,6 +1427,13 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   list has been played since, as that one took their place. What was added
   by hand goes back all the same. With nothing to put back, it answers
   `conflict` with the queue as it is.
+- Undo of one title removed puts it back where it was in the same change
+  (`place`, with `at: "last"` only): after the entry it followed, else
+  before the one that followed it, else last, where neither is in Up next
+  any more. It's all done or none of it: refused for now, Undo stays.
+- While the profile's limits can't be read, no change is made: each
+  answers `unavailable`, as reading the queue and saving it as a playlist
+  do.
 - A play request takes `entry` with `replaces`: the entry leaves Up next
   and plays (`POST /api/v1/play`, [Asking to play](#asking-to-play)). It
   names its source with `from` (a session started from a collection's or

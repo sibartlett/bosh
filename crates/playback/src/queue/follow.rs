@@ -4,7 +4,7 @@
 use catalog::{Access, QueueTitle};
 use uuid::Uuid;
 
-use super::{At, Changer, HeldBy, QueueError, Queues, queueable, today};
+use super::{At, Changer, HeldBy, QueueError, QueueView, Queues, queueable, today};
 use crate::sessions::Playback;
 
 /// Titles read to follow one that's about to play.
@@ -39,7 +39,8 @@ impl Playback {
             state.queues.count_change(found.0, now)?;
             found
         };
-        let titles = self.titles_to_follow(profile, access, &group, works).await?;
+        let access = self.queue_access(profile, access).await?;
+        let titles = self.titles_to_follow(profile, &access, &group, works).await?;
         Ok(ToFollow { titles, device: device.to_owned() })
     }
 
@@ -101,27 +102,26 @@ impl Playback {
     /// before them, though none follow. What was added by hand stays, first.
     /// Only while `session` holds its queue, else [`QueueError::NotFound`]:
     /// another title may play where it is now.
-    pub async fn queue_then(&self, session: Uuid, changer: &Changer, works: &[Uuid]) -> Result<(), QueueError> {
+    pub async fn queue_then(&self, session: Uuid, changer: &Changer, works: &[Uuid]) -> Result<QueueView, QueueError> {
         let Changer::Own { device } = changer else { return Err(QueueError::NotAllowed) };
         let (profile, access, group) = self.queue_change_start(session, changer, true)?;
-        let titles = self.titles_to_follow(profile, access, &group, works).await?;
+        let access = self.queue_access(profile, access).await?;
+        let titles = self.titles_to_follow(profile, &access, &group, works).await?;
         self.put_then(&mut self.queues().queues, session, ToFollow { titles, device: device.clone() })?;
         self.queue_changed(session);
-        Ok(())
+        self.queue_within(session, Some(access)).await
     }
 
-    /// [`Playback::titles_then`]'s titles, each file once, within the limits
-    /// of `profile` now, else `access`.
+    /// [`Playback::titles_then`]'s titles, each file once.
     async fn titles_to_follow(
         &self,
         profile: Uuid,
-        access: Access,
+        access: &Access,
         group: &[Uuid],
         works: &[Uuid],
     ) -> Result<Vec<QueueTitle>, QueueError> {
-        let access = self.queue_access(profile, access).await?;
-        let titles = self.titles_then(profile, &access, group, works).await?;
-        self.each_file_once(&access, titles, true).await
+        let titles = self.titles_then(profile, access, group, works).await?;
+        self.each_file_once(access, titles, true).await
     }
 
     /// Puts `then` last in the queue `session` holds, but for what's in the

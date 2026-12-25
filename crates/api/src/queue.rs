@@ -11,7 +11,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use i18n::Text;
-use playback::{At, Changer, EntryKind, HeldBy, QueueError, QueueKind, QueueView, SourceKind, TakenOut};
+use playback::{At, Changer, EntryKind, HeldBy, Place, QueueError, QueueKind, QueueView, SourceKind, TakenOut};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -395,6 +395,24 @@ pub(crate) struct AddBody {
     /// With nothing else in `works`, that answers `conflict`.
     #[serde(default)]
     version: Option<u64>,
+    /// With `last`, where in Up next they were before they were taken out: an
+    /// undo puts them back there, in the same step, rather than at its end.
+    #[serde(default)]
+    place: Option<PlaceBody>,
+}
+
+/// Where in Up next a title was, by the entries it was between.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PlaceBody {
+    /// The entry it came after; null, it was first.
+    #[serde(default)]
+    after: Option<Uuid>,
+    /// The entry that came after it, which it goes before once the one it
+    /// followed is gone; null, it was last. With both gone, it goes at the
+    /// end.
+    #[serde(default)]
+    before: Option<Uuid>,
 }
 
 #[derive(Deserialize, ToSchema, Clone, Copy)]
@@ -420,7 +438,7 @@ pub(crate) enum AtName {
     request_body = AddBody,
     responses(
         (status = 200, description = "The queue, changed", body = QueueAnswer),
-        (status = 400, description = "The body isn't an add, or names more than 100 titles", body = ApiError),
+        (status = 400, description = "The body isn't an add, gives a `place` without `last`, or names more than 100 titles", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "`other_profile`; `forbidden`: an administrator, who only removes and clears, asked before confirming and whether or not there's such a session", body = ApiError),
         (status = 404, description = "No such session, one the caller doesn't see, or a title the session's profile doesn't see", body = ApiError),
@@ -449,13 +467,18 @@ pub(crate) async fn add(
     }
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
     let taken = TakenOut { from_list: body.from_list, version: body.version };
-    let result = match body.at {
-        AtName::Next => playback.queue_put_back(session, &changer, &body.works, At::Next, &taken).await,
-        AtName::Last => playback.queue_put_back(session, &changer, &body.works, At::Last, &taken).await,
-        AtName::Then => match playback.queue_then(session, &changer, &body.works).await {
-            Ok(()) => playback.queue_held(session).await,
-            Err(err) => Err(err),
-        },
+    let at = match (body.at, body.place) {
+        (AtName::Next, None) => Some(At::Next),
+        (AtName::Last, None) => Some(At::Last),
+        (AtName::Last, Some(place)) => Some(At::Back(Place { after: place.after, before: place.before })),
+        (AtName::Then, None) => None,
+        (AtName::Next | AtName::Then, Some(_)) => {
+            return ApiError::new(ErrorCode::BadRequest, "queue.notARequest").into_response();
+        }
+    };
+    let result = match at {
+        Some(at) => playback.queue_put_back(session, &changer, &body.works, at, &taken).await,
+        None => playback.queue_then(session, &changer, &body.works).await,
     };
     answer(&state, language, result).await
 }
