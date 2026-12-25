@@ -1976,12 +1976,21 @@ pub(crate) async fn folders(
 /// (accounts.md#confirming-for-administration): for Settings' routes.
 pub(crate) async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Response>> {
     let viewer = manager(state, headers).await?;
-    if !state.auth.confirmed(headers).await {
-        return Err(Box::new(
-            ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response(),
-        ));
-    }
+    confirmed(state, headers).await?;
     Ok(viewer)
+}
+
+/// Refuses a request whose administration isn't confirmed now, counting it
+/// as using it.
+pub(crate) async fn confirmed(state: &AppState, headers: &HeaderMap) -> Result<(), Box<Response>> {
+    if state.auth.confirmed(headers).await {
+        return Ok(());
+    }
+    Err(confirm_first())
+}
+
+fn confirm_first() -> Box<Response> {
+    Box::new(ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response())
 }
 
 /// As [`admin`], for a read a page asks again by itself while it's open:
@@ -1998,9 +2007,7 @@ pub(crate) async fn admin_watching(state: &AppState, headers: &HeaderMap) -> Res
 pub(crate) async fn confirmation_held(state: &AppState, headers: &HeaderMap) -> Result<(), Box<Response>> {
     match state.auth.confirmation_held(headers).await {
         Ok(true) => Ok(()),
-        Ok(false) => {
-            Err(Box::new(ApiError::new(ErrorCode::ConfirmationRequired, "auth.confirmationRequired").into_response()))
-        }
+        Ok(false) => Err(confirm_first()),
         Err(()) => Err(Box::new(ApiError::new(ErrorCode::Internal, "errors.internal").into_response())),
     }
 }

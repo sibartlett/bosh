@@ -23407,7 +23407,7 @@
             }
           },
           "403": {
-            "description": "Neither an administrator nor the account's main profile",
+            "description": "Neither an administrator nor the account's main profile, or administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -23427,7 +23427,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       },
       "put": {
         "tags": [
@@ -23489,7 +23489,7 @@
             }
           },
           "403": {
-            "description": "Neither an administrator nor the account's main profile",
+            "description": "Neither an administrator nor the account's main profile, or administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -23519,7 +23519,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/profiles/{id}/ownership": {
@@ -24088,7 +24088,7 @@
             }
           },
           "403": {
-            "description": "Neither an administrator nor the account's main profile",
+            "description": "Neither an administrator nor the account's main profile, or administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -24108,7 +24108,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/profiles/{id}/sees/check": {
@@ -24171,7 +24171,7 @@
             }
           },
           "403": {
-            "description": "Neither an administrator nor the account's main profile",
+            "description": "Neither an administrator nor the account's main profile, or administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -24191,7 +24191,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/quick-connect/approve": {

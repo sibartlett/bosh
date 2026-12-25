@@ -901,6 +901,10 @@ fn drift(route: &Route, nobody: &Answer, member: &[Answer; 2], admin: &[Answer; 
 /// confirmed doesn't open it.
 const OWN_ACCOUNT_ONLY: &str = "PUT /api/v1/profiles/{id}/pin";
 
+/// Whose own limits a member's main profile can't set, only its other
+/// profiles', as its description says.
+const NOT_THEMSELVES: &str = "PUT /api/v1/profiles/{id}/limits";
+
 /// Routes for the owner alone of the administrators, as their descriptions
 /// say.
 const OWNERS: [&str; 11] = [
@@ -949,7 +953,11 @@ fn drift_confirmed(route: &Route, admin: &Answer, another: &Answer, member: &[An
     }
     let [own, others] = member;
     if route.access == "own_or_admin_session" {
-        check(!stopped(own), "refuses a member their own", own);
+        if route.name == NOT_THEMSELVES {
+            check(own.code == "forbidden" && !own.confirm_first(), "lets a member set their own limits", own);
+        } else {
+            check(!stopped(own), "refuses a member their own", own);
+        }
         check(others.code == "not_found", "opens another's to a member", others);
     } else {
         for answer in member {
@@ -999,7 +1007,7 @@ async fn every_handler_enforces_the_access_its_route_declares() {
         wrong.extend(drift_confirmed(route, &admins[0], &admins[1], &member));
     }
     assert!(wrong.is_empty(), "{} answers differ from the document:\n{}", wrong.len(), wrong.join("\n"));
-    let named = REACHED.into_iter().chain(OWNERS).chain([OWN_ACCOUNT_ONLY]);
+    let named = REACHED.into_iter().chain(OWNERS).chain([OWN_ACCOUNT_ONLY, NOT_THEMSELVES]);
     let gone: Vec<_> = named.filter(|name| !routes.iter().any(|r| r.name == *name)).collect();
     assert!(gone.is_empty(), "no longer in the document: {gone:?}");
 }
