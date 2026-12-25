@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
+import { movedOnFrom } from "../../askedAs";
 import { meQuery } from "../../signin/session";
 import { useOverPlayer } from "../../player/over";
 import { announce, AskFirst, BareButton, Problem } from "../../ui";
@@ -140,6 +141,8 @@ function Record(props: {
         me={props.who}
         onClose={() => setRuling(null)}
         onDone={(words) => {
+          // Saved as another tab switched profile: what's here is the next one's.
+          if (movedOnFrom(props.who.profile)) return;
           setRuling(null);
           announce(words);
         }}
