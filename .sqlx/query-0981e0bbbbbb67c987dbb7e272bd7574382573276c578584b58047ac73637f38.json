@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.root_id AS \"from!: Uuid\", t.root_id AS \"to!: Uuid\", f.parent_id AS \"from_season?: Uuid\",\n                  t.parent_id AS \"to_season?: Uuid\"\n           FROM works f JOIN works t ON t.id = ?2 AND t.root_id <> f.root_id WHERE f.id = ?1 AND f.kind = 'episode'",
+  "describe": {
+    "columns": [
+      {
+        "name": "from!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      },
+      {
+        "name": "to!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      },
+      {
+        "name": "from_season?: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "parent_id"
+          }
+        }
+      },
+      {
+        "name": "to_season?: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "parent_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "0981e0bbbbbb67c987dbb7e272bd7574382573276c578584b58047ac73637f38"
+}

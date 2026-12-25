@@ -66,6 +66,24 @@ impl Name {
             Self::Episode(name) => episode_guess(name, nfo),
         }
     }
+
+    /// Whether `other` names the same title, whatever else it says: the
+    /// same title and year (a show's where both give one), and an episode's
+    /// place in its show, or its own title without one; and the same ids
+    /// where both give some.
+    pub(crate) fn same_title(&self, other: &Self) -> bool {
+        let (one, other) = (self.guess(None), other.guess(None));
+        let title = |guess: &Guess| {
+            let place = guess.episode.as_ref().map(|e| {
+                let own = e.title.clone().filter(|_| e.numbers.is_empty() && e.date.is_none());
+                (e.season, e.numbers.clone(), e.date.clone(), own)
+            });
+            (catalog::edition_key(Some(&guess.title)), place)
+        };
+        let show = one.episode.is_some() && (one.year.is_none() || other.year.is_none());
+        let ids = one.ids == other.ids || one.ids.is_empty() || other.ids.is_empty();
+        ids && (show || one.year == other.year) && title(&one) == title(&other)
+    }
 }
 
 /// The work and edition a movie's name says, and its NFO over it: the NFO's
@@ -162,6 +180,17 @@ pub(crate) fn is_show_nfo(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_of_the_same_title() {
+        let same = |kind: Kind, one: &str, other: &str| kind.parse(one, 2030).same_title(&kind.parse(other, 2030));
+        assert!(same(Kind::Movies, "Heat (1995).mkv", "Heat (1995)/Heat (1995) {tmdb-949} 4k.mkv"));
+        assert!(!same(Kind::Movies, "Heat (1995).mkv", "Heat (1986).mkv"));
+        assert!(!same(Kind::Movies, "Wish (2023) {tmdb-1}.mkv", "Wish (2023) {tmdb-2}.mkv"));
+        assert!(same(Kind::Shows, "Lost/Season 1/Lost S01E02.mkv", "Lost (2004)/Lost S01E02 1080p.mkv"));
+        assert!(!same(Kind::Shows, "Lost/Season 1/Lost S01E02.mkv", "Lost/Season 1/Lost S01E03.mkv"));
+        assert!(!same(Kind::Shows, "Lost/Season 1/Pilot.mkv", "Lost/Season 1/Exodus.mkv"));
+    }
 
     #[test]
     fn an_episode_guesses_its_show_from_its_folder_and_its_show_nfo() {

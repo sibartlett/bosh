@@ -12,6 +12,7 @@ use serde_json::Value;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use crate::labels::{Moves, labels_follow};
 use crate::matched::{CloseCall, MatchCandidate, owners_copies};
 use crate::scanned::availability;
 use crate::{Catalog, CatalogError, Metadata, Written};
@@ -306,7 +307,8 @@ pub(crate) async fn forget(tx: &mut Transaction<'static, Sqlite>, work: Uuid) ->
 /// Moves `copy` out of `work` into a work of its own, waiting for its
 /// match, named as its close call's search was (else as `work` is), for
 /// the owner's choice to be written to it alone. The new work's id and
-/// revision.
+/// revision. The caller has the labels follow ([`labels_follow`]) once it
+/// knows the work the copy ends up in.
 pub(crate) async fn apart(
     tx: &mut Transaction<'static, Sqlite>,
     context: &Context,
@@ -346,7 +348,8 @@ impl Catalog {
     /// [`Catalog::write_metadata`]'s match chosen by hand, of the copy
     /// alone. The only copy of its work, the work is matched; else the
     /// copy leaves it first for a work of its own, and the work's other
-    /// copies (and what people have of it) stay as they are.
+    /// copies (and what people have of it) stay as they are. A work of its
+    /// own keeps the labels too ([`labels_follow`]).
     pub async fn write_copy_metadata(
         &self,
         work: Uuid,
@@ -372,13 +375,15 @@ impl Catalog {
         let Some(others) = others else {
             return Ok(Written::Stale);
         };
-        let (target, revision) = if others == 0 {
-            (work, revision)
-        } else {
-            let seq = crate::next_seq(&mut tx).await?;
-            apart(&mut tx, &self.context, work, copy, seq, now).await?
-        };
+        let seq = crate::next_seq(&mut tx).await?;
+        let (target, revision) =
+            if others == 0 { (work, revision) } else { apart(&mut tx, &self.context, work, copy, seq, now).await? };
         let written = self.metadata_in(&mut tx, target, revision, provider, found, true).await?;
+        if target != work {
+            let on = if let Written::Merged { into } = written { into } else { target };
+            let mut moves = Moves::of(&mut tx, copy).await?;
+            labels_follow(&mut tx, work, on, &mut moves, seq).await?;
+        }
         // As a match chosen by hand that's kept apart, nothing's written.
         if written != Written::KeptApart {
             tx.commit().await?;

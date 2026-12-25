@@ -914,23 +914,27 @@ async fn record_attempt(
     Ok(())
 }
 
-/// Puts the labels of the work `from` on `into` too, after its own.
+/// Puts the labels of the work `from` on `into` too, after its own, all but
+/// `but`. Those it didn't have.
 pub(crate) async fn labels_too(
     tx: &mut Transaction<'static, Sqlite>,
     from: Uuid,
     into: Uuid,
-) -> Result<(), CatalogError> {
-    sqlx::query!(
+    but: &[&str],
+) -> Result<Vec<String>, CatalogError> {
+    let but = serde_json::to_string(but).unwrap_or_default();
+    Ok(sqlx::query_scalar!(
         "INSERT OR IGNORE INTO work_tags (work_id, kind, value, position)
          SELECT ?2, kind, value,
                 position + (SELECT IFNULL(MAX(position), -1) + 1 FROM work_tags WHERE work_id = ?2 AND kind = 'label')
-         FROM work_tags WHERE work_id = ?1 AND kind = 'label'",
+         FROM work_tags WHERE work_id = ?1 AND kind = 'label' AND value NOT IN (SELECT value FROM json_each(?3))
+         RETURNING value",
         from,
-        into
+        into,
+        but
     )
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
+    .fetch_all(&mut **tx)
+    .await?)
 }
 
 /// Moves what `from` has to `into`, the same work by an id they share
@@ -1044,7 +1048,7 @@ pub(crate) async fn merge(
     // The owner's labels go along: the same work, so a label hidden from a
     // profile keeps hiding it (accounts.md#limits). All of them, past 50 if
     // both had many: one dropped could show what it hid.
-    labels_too(tx, from, into).await?;
+    labels_too(tx, from, into, &[]).await?;
     crate::follows::merged(tx, from, into).await?;
     // A box set's poster chosen from it is the film it's merged into.
     sqlx::query!("UPDATE artwork SET film_id = ?2 WHERE film_id = ?1", from, into).execute(&mut **tx).await?;

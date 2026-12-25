@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"work!: Uuid\",\n                  COALESCE((SELECT min(lw.added, c.added) FROM library_works lw\n                            WHERE lw.work_id = w.id AND lw.library_id = ?2 AND lw.copies = 1), c.added) AS \"added!: i64\"\n           FROM copy_parts p JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id\n           LEFT JOIN works s ON s.id = w.parent_id\n           WHERE p.file_id = ?1 AND c.origin = 'scanned'\n           ORDER BY c.part_of IS NOT NULL, s.\"index\", w.\"index\", w.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "added!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "161015df44f69ab08551f608c2cd5dbca5d088e47f433237377361f027cddf96"
+}

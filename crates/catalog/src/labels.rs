@@ -6,9 +6,11 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use crate::access::{AGE_EXEMPT, WorkAccess};
+use crate::matched::labels_too;
 use crate::{Access, Catalog, CatalogError, Library, invalid, next_seq};
 
 /// A label, in characters: long enough that one from Plex keeps hiding
@@ -476,6 +478,112 @@ pub(crate) async fn rate_countryless(tx: &mut sqlx::Transaction<'static, sqlx::S
     }
     if changed > 0 {
         next_seq(tx).await?;
+    }
+    Ok(())
+}
+
+/// Files that go to other titles, or are new, and the labels that go with
+/// them ([`labels_follow`]). A scan has one for all its files, which it
+/// writes a few at a time ([`Catalog::regroup`]), so that what each title
+/// keeps doesn't go by their order.
+#[derive(Debug, Default)]
+pub struct Moves {
+    pub files: HashSet<Uuid>,
+    /// The titles one of them is still in: its own, though another isn't.
+    pub(crate) stay: HashSet<(Uuid, Uuid)>,
+    /// Labels a title has from one of them: not from when it held a file
+    /// that leaves it after.
+    came: HashSet<(Uuid, String)>,
+}
+
+impl Moves {
+    /// The files of `copy` alone.
+    pub(crate) async fn of(tx: &mut Transaction<'static, Sqlite>, copy: Uuid) -> Result<Self, CatalogError> {
+        let mut moves = Self::default();
+        moves.add(tx, copy).await?;
+        Ok(moves)
+    }
+
+    /// The files of `copy` too.
+    pub(crate) async fn add(&mut self, tx: &mut Transaction<'static, Sqlite>, copy: Uuid) -> Result<(), CatalogError> {
+        let files = sqlx::query_scalar!(r#"SELECT file_id AS "f!: Uuid" FROM copy_parts WHERE copy_id = ?1"#, copy)
+            .fetch_all(&mut **tx)
+            .await?;
+        self.files.extend(files);
+        Ok(())
+    }
+
+    /// The files of `copy`, which may move again: with every label of the
+    /// title they're in, which they may have brought there.
+    pub(crate) async fn again(
+        &mut self,
+        tx: &mut Transaction<'static, Sqlite>,
+        copy: Uuid,
+    ) -> Result<(), CatalogError> {
+        self.came.clear();
+        self.add(tx, copy).await
+    }
+
+    /// Whether `work` (a show or a season by its episodes) has no files but
+    /// these: it's new, or was kept without any.
+    pub(crate) async fn alone(&self, tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<bool, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT DISTINCT p.file_id AS "file!: Uuid", w.id AS "work!: Uuid"
+               FROM works w JOIN visible_copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id
+               WHERE w.id = ?1 OR w.parent_id = ?1 OR w.root_id = ?1"#,
+            work
+        )
+        .fetch_all(&mut **tx)
+        .await?;
+        Ok(rows.iter().all(|r| self.files.contains(&r.file) && !self.stay.contains(&(r.file, r.work))))
+    }
+}
+
+/// One of `moves` left the title `from` for `to`: a title with no files of
+/// its own (one split off, or one kept without any) keeps the labels `from`
+/// had (catalog.md#identity-and-ids). One with files of its own has its own
+/// labels, and `from` keeps its. An episode's go with it, and to another
+/// show, its season's and its show's too. In the transaction that moves the
+/// copy.
+pub(crate) async fn labels_follow(
+    tx: &mut Transaction<'static, Sqlite>,
+    from: Uuid,
+    to: Uuid,
+    moves: &mut Moves,
+    seq: i64,
+) -> Result<(), CatalogError> {
+    let labeled = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM works f JOIN work_tags t ON t.work_id IN (f.id, f.parent_id, f.root_id)
+                          WHERE f.id = ?1 AND t.kind = 'label') AS "labeled!: bool""#,
+        from
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if from == to || !labeled {
+        return Ok(());
+    }
+    let shows = sqlx::query!(
+        r#"SELECT f.root_id AS "from!: Uuid", t.root_id AS "to!: Uuid", f.parent_id AS "from_season?: Uuid",
+                  t.parent_id AS "to_season?: Uuid"
+           FROM works f JOIN works t ON t.id = ?2 AND t.root_id <> f.root_id WHERE f.id = ?1 AND f.kind = 'episode'"#,
+        from,
+        to
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    let mut places = vec![(from, to)];
+    if let Some(shows) = shows {
+        places.push((shows.from, shows.to));
+        places.extend(shows.from_season.zip(shows.to_season));
+    }
+    for (from, to) in places {
+        if !moves.alone(tx, to).await? {
+            continue;
+        }
+        let came: Vec<&str> = moves.came.iter().filter(|(work, _)| *work == from).map(|(_, l)| l.as_str()).collect();
+        let labels = labels_too(tx, from, to, &came).await?;
+        moves.came.extend(labels.into_iter().map(|label| (to, label)));
+        sqlx::query!("UPDATE works SET seq = max(seq, ?2) WHERE id = ?1", to, seq).execute(&mut **tx).await?;
     }
     Ok(())
 }

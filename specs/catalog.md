@@ -414,6 +414,25 @@ edits, and a declined request's work doesn't stay for good.
 - **Merging and splitting**: the owner can merge two works (a movie matched
   twice) and split a copy off into a work of its own. A split stays split
   through refreshes, kept by the copy's files.
+- **What a split keeps**: a copy leaves its work for another when the owner
+  chooses another match for it, when a scan finds its file renamed or its
+  NFO naming another title, or when a move brings Plex's match for it. In
+  the same write:
+  - A work with no other copy, new or kept without one, keeps the labels
+    the copy had where it was, after any of its own. Copies whose files are
+    gone, new in the same scan or renamed away in it don't count.
+  - A work with copies of its own keeps its labels as they are. So does the
+    work the copy left, always.
+  - An episode's labels go with it. In another show, a season or a show
+    with no other copy also takes its old season's or show's. Within one
+    show, only the episode's own go. An episode added to a file's name
+    takes the labels of those the file had.
+  - A work with no other copy keeps the date the copy's old work had, or the
+    copy's own where that had others.
+  - What people have of the work it left (what they watched, ratings, My
+    List, collections, playlists) and its edits stay there.
+  - A work still waiting for its match brings its labels and its date when
+    it's matched to one already there, as merging does.
 - **Across servers**: works match by external ids; `owners_own` works by
   their files' fingerprints ([federation.md](federation.md)).
 - **Aliases**: other titles a work is known by (from providers, in other

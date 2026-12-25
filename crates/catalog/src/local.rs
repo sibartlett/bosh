@@ -11,8 +11,9 @@ use uuid::Uuid;
 
 use context::Context;
 
+use crate::labels::{Moves, labels_follow};
 use crate::matched::{kept_apart, merge, rank};
-use crate::scanned::{Guess, availability, library_of_file, sort_title};
+use crate::scanned::{Guess, availability, library_of_file, sort_title, titles_of};
 use crate::shows::EpisodeGuess;
 use crate::{Catalog, CatalogError, next_seq};
 
@@ -392,13 +393,15 @@ impl Catalog {
     /// NFO gave to providers, but those another of the work's files' NFOs
     /// gives; a work no provider will write takes its files' names' title
     /// and year again ([`NameOf`]), and loses the rest. A file the catalog
-    /// doesn't have is skipped.
+    /// doesn't have is skipped. A copy that moves takes its title's labels
+    /// and date as [`Catalog::regroup`]'s do, `moves` the scan's.
     pub async fn set_nfo(
         &self,
         file: Uuid,
         nfo: Option<&NfoSidecar>,
         fields: Option<&LocalFields>,
         name_of: NameOf<'_>,
+        moves: &mut Moves,
     ) -> Result<(), CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
@@ -437,7 +440,7 @@ impl Catalog {
         // An episode's NFO ids are its show's (a `tvshow.nfo`'s): its show
         // takes them, or the episode goes to the show that has them.
         if let Some(nfo) = nfo.filter(|nfo| !nfo.ids.is_empty() && copy.kind == "episode" && !copy.by_owner) {
-            work = Some(self.take_show_ids(&mut tx, file, copy.id, copy.work, nfo, name_of, seq, now).await?);
+            work = Some(self.take_show_ids(&mut tx, file, copy.id, copy.work, nfo, name_of, moves, seq, now).await?);
         }
         if let Some(nfo) = nfo.filter(|nfo| !nfo.ids.is_empty() && copy.kind != "episode") {
             work = if copy.by_owner {
@@ -448,7 +451,7 @@ impl Catalog {
                 (!clash(&nfo.ids, &has) && elsewhere.is_none()).then_some(copy.work)
             } else {
                 let at = Moving { file, path: &row.path, copy: copy.id, work: copy.work, kind: &copy.kind };
-                self.take_ids(&mut tx, &at, nfo, name_of, seq, now).await?
+                self.take_ids(&mut tx, &at, nfo, name_of, moves, seq, now).await?
             };
         }
         let Some(work) = work else {
@@ -483,12 +486,14 @@ impl Catalog {
     /// has another id of the same provider. The work the copy is in after;
     /// `None` when the NFO names another work it can't go to: the owner
     /// keeps the two apart, or that work's ids disagree with the NFO's.
+    #[allow(clippy::too_many_arguments, reason = "one transaction's state, passed down")]
     async fn take_ids(
         &self,
         tx: &mut Transaction<'static, Sqlite>,
         at: &Moving<'_>,
         nfo: &NfoSidecar,
         name_of: NameOf<'_>,
+        moves: &mut Moves,
         seq: i64,
         now: i64,
     ) -> Result<Option<Uuid>, CatalogError> {
@@ -552,15 +557,20 @@ impl Catalog {
             merge(tx, work, into, seq, now).await?;
             local_artwork(tx, &self.context, into).await?;
         } else {
+            let library = library_of_file(tx, at.file).await?.id;
+            let had = titles_of(tx, at.file, library).await?;
             sqlx::query!("UPDATE copies SET work_id = ?2, seq = ?3 WHERE id = ?1", at.copy, into, seq)
                 .execute(&mut **tx)
                 .await?;
+            moves.again(tx, at.copy).await?;
+            labels_follow(tx, work, into, moves, seq).await?;
             for changed in [work, into] {
                 sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", changed, seq)
                     .execute(&mut **tx)
                     .await?;
                 availability(tx, changed, now).await?;
             }
+            self.date_follows(tx, library, &had, (work, into), moves).await?;
             // What the copy's NFO gave the work it left goes with it.
             let others = others_of(tx, work, at.file).await?;
             let keep = |field: &str| others.gives.iter().any(|f| f == field);
@@ -591,6 +601,7 @@ impl Catalog {
         episode: Uuid,
         nfo: &NfoSidecar,
         name_of: NameOf<'_>,
+        moves: &mut Moves,
         seq: i64,
         now: i64,
     ) -> Result<Uuid, CatalogError> {
@@ -671,18 +682,22 @@ impl Catalog {
                 .into_iter()
                 .map(|r| (r.id, r.work)),
         );
+        let had = titles_of(tx, file, library.id).await?;
+        moves.again(tx, copy).await?;
         let mut placed = episode;
         for (at, (copy, from)) in moving.into_iter().enumerate() {
             let to = crate::shows::episode_like(tx, &self.context, &library, into, from, &guess, seq, now).await?;
             sqlx::query!("UPDATE copies SET work_id = ?2, seq = ?3 WHERE id = ?1", copy, to, seq)
                 .execute(&mut **tx)
                 .await?;
+            labels_follow(tx, from, to, moves, seq).await?;
             for changed in [from, to] {
                 sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", changed, seq)
                     .execute(&mut **tx)
                     .await?;
                 availability(tx, changed, now).await?;
             }
+            self.date_follows(tx, library.id, &had, (from, to), moves).await?;
             if at == 0 {
                 placed = to;
                 // What the file's NFO gave the episode it left goes with it.

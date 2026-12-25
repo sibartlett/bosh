@@ -6,12 +6,13 @@
 //! Each call is one short transaction, and reads nothing from outside: the
 //! scanner reads files first and hands over what it found.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use sqlx::{Sqlite, Transaction};
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
+use crate::labels::{Moves, labels_follow};
 use crate::local::{ArtworkSidecar, NfoSidecar, SubtitleSidecar, artwork_of, local_artwork, nfo_of, subtitles_of};
 use crate::shows::EpisodeGuess;
 use crate::{Access, Catalog, CatalogError, next_seq};
@@ -568,12 +569,16 @@ impl Catalog {
     /// place up to a group's file, which takes the place of it. The content
     /// ratings the NFOs of the files at `rated` (by path) give are written
     /// in the same transaction ([`crate::local::nfo_ratings`]), so a title
-    /// placed is never left unrated.
+    /// placed is never left unrated. Files that leave for a title with none
+    /// of its own keep the labels they had, and the date they were added
+    /// (catalog.md#identity-and-ids): `moves` has those the scan finds
+    /// leave theirs, in this call or another, and those new in it.
     pub async fn regroup(
         &self,
         location: Uuid,
         groups: &[Group],
         rated: &[(&str, &crate::LocalFields)],
+        moves: &mut Moves,
     ) -> Result<Regrouped, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
@@ -582,6 +587,14 @@ impl Catalog {
         let mut done = Regrouped::default();
         let mut taken: HashSet<Uuid> = HashSet::new();
         let mut works: Vec<Uuid> = Vec::new();
+        // The titles each file is, before an earlier group takes its copy.
+        let mut before: HashMap<Uuid, Vec<(Uuid, i64)>> = HashMap::new();
+        for part in groups.iter().flat_map(|g| &g.parts) {
+            if let GroupFile::Known { id, .. } = &part.file {
+                before.insert(*id, titles_of(&mut tx, *id, library.id).await?);
+            }
+        }
+        let mut dates: Vec<(Uuid, i64)> = Vec::new();
         for group in groups {
             // The group's files, written: (id, place, renamed or new).
             let mut files: Vec<(Uuid, i64, bool)> = Vec::with_capacity(group.parts.len());
@@ -697,6 +710,8 @@ impl Catalog {
                                 sqlx::query!("UPDATE copies SET work_id = ?2 WHERE id = ?1", c.id, work)
                                     .execute(&mut *tx)
                                     .await?;
+                                // With any the group doesn't have.
+                                moves.add(&mut tx, c.id).await?;
                             }
                             (c.id, work, false)
                         }
@@ -828,6 +843,21 @@ impl Catalog {
             }
             // A double episode's other episodes have copies of their own.
             works.extend(self.follow_episodes(&mut tx, &library, copy, &group.guess, seq, now).await?);
+            let titles: Vec<Uuid> = titles_of(&mut tx, first, library.id).await?.into_iter().map(|t| t.0).collect();
+            let had = |id: &Uuid| before.get(id).map_or(&[][..], Vec::as_slice);
+            moves.files.extend(&ids);
+            for id in &ids {
+                let stays = had(id).iter().map(|(work, _)| *work).filter(|work| titles.contains(work));
+                moves.stay.extend(stays.map(|work| (*id, work)));
+            }
+            for (id, _, _) in &files {
+                for ((from, added), to) in went(had(id), &titles) {
+                    if moves.alone(&mut tx, to).await? {
+                        dates.push((to, added));
+                    }
+                    labels_follow(&mut tx, from, to, moves, seq).await?;
+                }
+            }
             // A work found or made for the name is in its library now, so
             // a later group of the same name finds it.
             if kept.is_none() {
@@ -847,9 +877,28 @@ impl Catalog {
             // Pictures beside files that came or went count for it.
             local_artwork(&mut tx, &self.context, work).await?;
         }
+        self.bring_dates_added(&mut tx, library.id, &dates).await?;
         crate::local::nfo_ratings(&mut tx, location, rated, seq).await?;
         tx.commit().await?;
         Ok(done)
+    }
+
+    /// One of `moves` left the title `from` for `to`: where `to` has no files
+    /// of its own, its date in `library` is the one `from` had, among those
+    /// [`titles_of`] read before (`had`).
+    pub(crate) async fn date_follows(
+        &self,
+        tx: &mut Transaction<'static, Sqlite>,
+        library: Uuid,
+        had: &[(Uuid, i64)],
+        (from, to): (Uuid, Uuid),
+        moves: &Moves,
+    ) -> Result<(), CatalogError> {
+        if moves.alone(tx, to).await? {
+            let dates: Vec<_> = had.iter().filter(|(work, _)| *work == from).map(|(_, added)| (to, *added)).collect();
+            self.bring_dates_added(tx, library, &dates).await?;
+        }
+        Ok(())
     }
 
     /// Files the source no longer has: their copies are hidden, as if they
@@ -1270,6 +1319,45 @@ impl Candidate {
         };
         Ok(Self { id: copy, work: row.work, by_owner: row.by_owner, named, ours: 0, kept: false, left: false })
     }
+}
+
+/// The titles the scanned file `file` is, a double episode's in order, each
+/// with the date it was added to `library`: its copy's, or earlier where the
+/// title has no other (moving in may have brought it).
+pub(crate) async fn titles_of(
+    tx: &mut Transaction<'static, Sqlite>,
+    file: Uuid,
+    library: Uuid,
+) -> Result<Vec<(Uuid, i64)>, CatalogError> {
+    let rows = sqlx::query!(
+        r#"SELECT w.id AS "work!: Uuid",
+                  COALESCE((SELECT min(lw.added, c.added) FROM library_works lw
+                            WHERE lw.work_id = w.id AND lw.library_id = ?2 AND lw.copies = 1), c.added) AS "added!: i64"
+           FROM copy_parts p JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id
+           LEFT JOIN works s ON s.id = w.parent_id
+           WHERE p.file_id = ?1 AND c.origin = 'scanned'
+           ORDER BY c.part_of IS NOT NULL, s."index", w."index", w.id"#,
+        file,
+        library
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.work, row.added)).collect())
+}
+
+/// Which title each of `titles` that a file wasn't before comes from, of
+/// those it was (`had`): as many as it left, each its own, in order; else
+/// any of those it left, or of all it still is.
+fn went(had: &[(Uuid, i64)], titles: &[Uuid]) -> Vec<((Uuid, i64), Uuid)> {
+    let new: Vec<Uuid> = titles.iter().copied().filter(|t| !had.iter().any(|(h, _)| h == t)).collect();
+    let mut left: Vec<(Uuid, i64)> = had.iter().copied().filter(|(h, _)| !titles.contains(h)).collect();
+    if left.len() == new.len() {
+        return left.into_iter().zip(new).collect();
+    }
+    if left.is_empty() {
+        left = had.to_vec();
+    }
+    new.iter().flat_map(|to| left.iter().map(|from| (*from, *to))).collect()
 }
 
 /// The files of `copy` that are there.

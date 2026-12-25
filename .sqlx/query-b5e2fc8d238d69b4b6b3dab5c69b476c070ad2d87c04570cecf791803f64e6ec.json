@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET seq = max(seq, ?2) WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b5e2fc8d238d69b4b6b3dab5c69b476c070ad2d87c04570cecf791803f64e6ec"
+}

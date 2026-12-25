@@ -98,7 +98,7 @@ pub use filtered::{GenreCount, WatchStatus, WorksFilter};
 pub use having::{Having, PictureSize};
 pub use home_rows::{BecauseYouWatched, ComingEpisode};
 pub use kept_pictures::PICTURES_WAIT_MS;
-pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, WorkChecked, clean_labels};
+pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, Moves, WorkChecked, clean_labels};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use library_order::{LibraryOrder, LibraryPlace, LibraryWindow};
 pub use listing::{EpisodeRow, EpisodesOf, ShowCounts};
