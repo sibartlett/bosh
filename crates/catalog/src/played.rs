@@ -444,10 +444,11 @@ impl Catalog {
 
     /// The end reached again in a viewing already counted as watched, which
     /// went back and kept a place at `back`: that place goes, and nothing is
-    /// counted twice. One another device kept since stays.
+    /// counted twice. One another device kept since stays. `back` is within
+    /// a second of it: a report sooner than that after another isn't kept.
     pub async fn finished_again(&self, played: &PlayedTo, back: i64) -> Result<Kept, CatalogError> {
         let kept = self.progress(played.profile, played.work, &played.edition_key).await?;
-        if kept.is_some_and(|place| place.position == back) {
+        if kept.is_some_and(|place| (place.position - back).abs() < 1_000) {
             // The place goes as it does when a play starts over.
             self.played_to(&PlayedTo { position: 0, ..played.clone() }).await?;
         }

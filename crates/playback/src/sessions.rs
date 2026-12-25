@@ -2730,11 +2730,12 @@ impl Playback {
                     // another track, played again from there) that is, or
                     // will be, marked watched: not watched twice.
                     if past_watched(session.position, session.duration, session.credits) {
-                        session.watched = state.sessions.values().any(|s| {
+                        let before = state.sessions.values().find(|s| {
                             (is_replaced(s, who, replaces) || Some(s.id) == request.carries)
                                 && s.work == session.work
                                 && (s.watched || past_watched(s.position, s.duration, s.credits))
                         });
+                        (session.watched, session.back) = (before.is_some(), before.and_then(|s| s.back));
                     }
                     let replaced: Vec<Uuid> = state
                         .sessions
@@ -4053,7 +4054,6 @@ impl Playback {
                 let Some(back) = session.back else { return };
                 Some(back)
             } else {
-                session.back = session.watched.then_some(session.position);
                 None
             };
             let played = PlayedTo {
@@ -4078,7 +4078,11 @@ impl Playback {
                     (session.watched, session.back) = (true, None);
                 }
             }
-            Ok(_) => {}
+            Ok(_) => {
+                if let Some(session) = self.state().sessions.get_mut(&id) {
+                    session.back = session.watched.then_some(played.position);
+                }
+            }
             Err(err) => {
                 tracing::warn!(session = %id, "a position can't be written: {err}");
                 // Tried again with the next write.
