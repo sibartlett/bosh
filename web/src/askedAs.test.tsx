@@ -25,6 +25,7 @@ import {
   isDroppedRead,
   noteDropped,
   onSwitchedElsewhere,
+  overtakeSaves,
   profileTakenUp,
   savedBeforeSwitching,
   sentAfter,
@@ -852,20 +853,53 @@ describe("a switch here partway through a change of several requests", () => {
     expect(done).toEqual([LIST, SWITCH, SWITCH].map((route) => `Sam: ${route}`));
   });
 
-  test("goes on to who was asked for though another tab switches as it waits", async () => {
-    const { client, first, press, session, done } = await partway({
-      [SWITCH]: () => ({ status: 200, body: (session.who = kid) }),
-    });
+  test("isn't made if another tab switches as it waits, which is said", async () => {
+    const { client, first, press, session, done } = await partway();
     await act(async () => {
       const pressed = press();
       session.who = alex;
       await askWho(client);
-      expect(isDropped()).toBe(false);
       first.settle();
+      expect(await pressed).toBe(DROPPED);
+    });
+    expect(profileTakenUp()).toBe("alex");
+    expect(isDropped()).toBe(true);
+    expect(isDroppedHere()).toBe(false);
+    expect(done).toEqual([`Sam: ${LIST}`]);
+  });
+
+  test("goes ahead of what was left by a switch in another tab before it, and says so once", async () => {
+    const { client, first, change, press, session } = await partway({
+      [SWITCH]: () => ({ status: 200, body: (session.who = kid) }),
+    });
+    session.who = alex;
+    await act(() => askWho(client));
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    await act(async () => {
+      const pressed = press();
+      await vi.advanceTimersByTimeAsync(10_000);
       expect(await pressed).toBe("switched");
     });
-    expect(profileTakenUp()).toBe("kid");
-    expect(done).toEqual([`Sam: ${LIST}`, `Alex: ${SWITCH}`]);
+    vi.useRealTimers();
+    expect(isDroppedHere()).toBe(true);
+    const said = whichDropped();
+    overtakeSaves();
+    first.settle();
+    await change;
+    expect(whichDropped()).toBe(said);
+  });
+
+  test("waits for one begun after another failed within a third, which went on", async () => {
+    const { change, done, first, press } = await partway({}, [
+      () => inTurn([() => list().then(() => Promise.reject(new Error("No."))), pins]).catch(() => undefined),
+      pins,
+    ]);
+    first.settle();
+    expect(await change).toBe("saved");
+    void inTurn([pins, pins]);
+    await act(async () => expect(await press()).toBe("switched"));
+    expect(done).toEqual([LIST, PINS, PINS, PINS, SWITCH].map((route) => `Sam: ${route}`));
   });
 
   test("is said on the page they're on, in its own words, until the next", async () => {

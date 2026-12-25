@@ -932,7 +932,7 @@ function Chooser(props: {
         );
         setSentTo(device);
       };
-      await inTurn([send, () => clearReplaced((props.failed ?? []).filter((d) => d.device === device))]);
+      await inTurn([send, ...clearReplaced((props.failed ?? []).filter((d) => d.device === device))]);
       await client.invalidateQueries({ queryKey: ["downloads"] });
       if (device === me) void checkIn();
       const whom = device === me ? t("forThis") : shortName(device, props.devices);
@@ -1625,8 +1625,13 @@ function SeasonStatus(props: {
   );
 }
 
-/** The profile's failed downloads, and those the browser cleared, that new ones were just asked for in place of: they're cleared. */
-const clearReplaced = (failed: Download[]) => Promise.all(failed.map((d) => cancelDownload(d).catch(() => undefined)));
+/**
+ * Clears the profile's failed downloads, and those the browser cleared, that
+ * new ones were just asked for in place of: what's left to do (`inTurn`),
+ * nothing where there are none, so nothing is said to be unsaved then.
+ */
+const clearReplaced = (failed: Download[]) =>
+  failed.length ? [() => Promise.all(failed.map((d) => cancelDownload(d).catch(() => undefined)))] : [];
 
 /**
  * One device's share of a season: how much is there, the rest offered
@@ -1688,7 +1693,7 @@ function SeasonEntry(props: {
             body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId() },
           }),
         ),
-      () => clearReplaced([...share.failed, ...share.cleared].filter((d) => rest.some((e) => e.id === d.work))),
+      ...clearReplaced([...share.failed, ...share.cleared].filter((d) => rest.some((e) => e.id === d.work))),
     ]);
     if (share.device === deviceId()) void checkIn();
   };

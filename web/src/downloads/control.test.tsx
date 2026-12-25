@@ -1,8 +1,10 @@
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import { forgetTakenUp, isDropped } from "../askedAs";
 import { forgetShellShown } from "../shell/Shell";
-import { me, serve, start, type Handler, type Route } from "../testing";
+import { nowWatching } from "../signin/session";
+import { kid, me, serve, settled, start, type Handler, type Route } from "../testing";
 import { askAgain, forgetCollecting, readHere, type Here } from "./collector";
 import { menuTitle } from "./Control";
 import { seen, type Download, type AccountDevice } from "./data";
@@ -73,7 +75,10 @@ const twins = [
   device(IPHONE, "iPhone · Bosh app"),
 ];
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  forgetTakenUp();
+});
 
 describe("the control's words", () => {
   it("name another device by its short name alone, its twins told apart only in the menu", () => {
@@ -663,6 +668,32 @@ describe("a film's Download menu", () => {
     await user.keyboard("{Escape}");
     answer();
     expect(await screen.findByText("There's no room.")).toBeTruthy();
+  });
+
+  test("sent, with none that failed to clear, a switch that went ahead without its answer says nothing", async () => {
+    let answer = (): void => undefined;
+    const asked = new Promise<void>((done) => (answer = done));
+    const reached = vi.fn();
+    signedIn([], {
+      "POST /api/v1/conversions": async () => {
+        reached();
+        await asked;
+        return { status: 200, body: { downloads: [] } };
+      },
+    });
+    const user = userEvent.setup();
+    const { client } = start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "Download Tenet" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    await user.selectOptions(within(choose).getByLabelText("For"), IPHONE);
+    const go = within(choose).getByRole<HTMLButtonElement>("button", { name: "Download" });
+    await vi.waitFor(() => expect(go.disabled).toBe(false));
+    await user.click(go);
+    await vi.waitFor(() => expect(reached).toHaveBeenCalled());
+    act(() => nowWatching(client, kid as Parameters<typeof nowWatching>[1]));
+    answer();
+    await settled(client);
+    expect(isDropped()).toBe(false);
   });
 
   test("opened with nothing asked for yet, the chooser has no Back, and Escape closes it", async () => {

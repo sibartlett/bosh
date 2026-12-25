@@ -203,7 +203,8 @@ async function saved() {
   try {
     await Promise.race([settleSaves(), late]);
   } catch (error) {
-    throw new Error((error as Error).message);
+    // Another tab switched meanwhile: the page has that profile by now.
+    throw new Error((error as { code?: unknown }).code === SWITCHED ? t("server.switched") : (error as Error).message);
   } finally {
     clearTimeout(timer);
   }
@@ -258,7 +259,7 @@ export function nowWatching(client: QueryClient, me: Me, inAnotherTab = false) {
   const last = profileTakenUp();
   takeUp(me.profile.id, inAnotherTab);
   if (forgetGone()) noteDropped();
-  if (!inAnotherTab && last !== me.profile.id) overtakeSaves(last);
+  if (!inAnotherTab && last !== me.profile.id) overtakeSaves();
   showNoOthers(me.profile.id);
   endAsking();
   forgetRefusal();

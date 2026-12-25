@@ -206,20 +206,82 @@ test("Add again once it's added, but couldn't be given the libraries, gives it t
   expect(done.filter((d) => d.endsWith(ADD))).toHaveLength(1);
 });
 
-test("added though the answer was lost, Add asks by the same name, for the server to refuse", async () => {
-  const names: string[] = [];
-  const { kept } = household({
+/** A server that adds it and loses the answer, the first time; `before`: one there already, of the same name and address. */
+function unheard(before = false) {
+  const adds: string[] = [];
+  const house = household({
     [ADD]: (body) => {
-      const { name } = body as { name: string };
-      names.push(name);
-      kept.set("c1", { id: "c1", name, config: {} });
+      const { name, settings } = body as { name: string; settings: object };
+      adds.push(name);
+      const id = `c${adds.length}`;
+      house.kept.set(id, { id, name, config: settings });
       return BROKE;
     },
   });
+  if (before) house.kept.set("c0", { id: "c0", name: "Radarr", config: { address: "http://radarr:7878" } });
+  return { ...house, adds };
+}
+
+test("added though the answer was lost, Add again goes on with it and adds no other", async () => {
+  const { adds, aimed, kept } = unheard();
   const client = await tested();
   await press("Add Radarr");
   expect(await screen.findByText("It broke.")).toBeTruthy();
   await settled(client);
   await press("Add Radarr");
-  await waitFor(() => expect(names).toEqual(["Radarr", "Radarr"]));
+  expect(await screen.findByText("Where requests go")).toBeTruthy();
+  expect(adds).toEqual(["Radarr"]);
+  expect([...kept.keys()]).toEqual(["c1"]);
+  expect(aimed()).toBe("c1");
+});
+
+test("added though the answer was lost, Cancel removes it, and none that was there before", async () => {
+  const { kept } = unheard(true);
+  const client = await tested();
+  await settled(client);
+  await userEvent.clear(screen.getByLabelText("Name"));
+  await userEvent.type(screen.getByLabelText("Name"), "Radarr");
+  await press("Add Radarr");
+  expect(await screen.findByText("It broke.")).toBeTruthy();
+  expect([...kept.keys()]).toEqual(["c0", "c1"]);
+  await press("Cancel");
+  expect(await screen.findByText("Where requests go")).toBeTruthy();
+  expect([...kept.keys()]).toEqual(["c0"]);
+});
+
+test("another one tested in its place, what was picked of the first is let go", async () => {
+  let other = false;
+  const { kept } = household({
+    [TEST]: () => ({
+      status: 200,
+      body: {
+        facts: [
+          { key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } },
+          { key: "fulfiller.root_folder", values: { path: other ? "/films" : "/movies" } },
+          { key: "fulfiller.quality_profile", values: { name: other ? "4K" : "HD" } },
+        ],
+        choices: other
+          ? { root_folders: [{ path: "/films", accessible: true }], quality_profiles: [{ id: 7, name: "4K" }] }
+          : {
+              root_folders: ["/movies", "/more"].map((path) => ({ path, accessible: true })),
+              quality_profiles: [
+                { id: 1, name: "Any" },
+                { id: 4, name: "HD" },
+              ],
+            },
+      },
+    }),
+  });
+  await tested();
+  await userEvent.selectOptions(screen.getByLabelText("Root folder"), "/more");
+  await userEvent.selectOptions(screen.getByLabelText("Quality"), "1");
+  other = true;
+  await userEvent.type(screen.getByLabelText("Address"), "9");
+  await press("Test");
+  expect((await screen.findByLabelText<HTMLSelectElement>("Root folder")).value).toBe("/films");
+  expect(screen.getByLabelText<HTMLSelectElement>("Quality").value).toBe("7");
+  await press("Add Radarr");
+  expect(await screen.findByText("Where requests go")).toBeTruthy();
+  expect(kept.get("c1")?.config).toMatchObject({ root_folder: "/films" });
+  expect(kept.get("c1")?.config).not.toHaveProperty("quality_profile");
 });

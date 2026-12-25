@@ -468,6 +468,8 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const [key, setKey] = useState("");
   // The connection this form edits, or added without giving it the libraries.
   const [id, setId] = useState(saved?.id ?? "");
+  // One asked to be added, whose answer was lost: by what it's told from those there before.
+  const unheard = useRef<{ name: string; address: string; before: string[] } | null>(null);
   // Its name: typed, or one no other connection has ("Radarr", then "Radarr 2").
   const free = freeName(
     name,
@@ -547,12 +549,28 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       if (changed()) return setFound(saved ? [] : null);
       const facts = factsOf(answer);
       setFound(facts);
-      // What it chose for itself, until another is picked.
-      const folder = facts.find((f) => f.key === "fulfiller.root_folder")?.values.path;
-      if (!root && folder) setRoot(folder);
+      // What it chose for itself, until another is picked; one picked before that this one hasn't is let go.
+      const folder = facts.find((f) => f.key === "fulfiller.root_folder")?.values.path ?? "";
+      const has = answer.choices;
+      if (!root || (has && !has.root_folders.some((f) => f.path === root))) setRoot(folder);
+      if (has && !has.quality_profiles.some((p) => String(p.id) === profile)) setProfile("");
     },
     onError: setRefused,
   });
+  // The new one's id: "" until it's added. After a lost answer, as the server has it.
+  const added = async () => {
+    const asked = unheard.current;
+    if (id !== "" || !asked) return id;
+    const { items } = await connectionsQuery.queryFn();
+    const made = fulfillers(items).find(
+      (c) =>
+        c.integration === service &&
+        c.name === asked.name &&
+        setting(c, "address") === asked.address &&
+        !asked.before.includes(c.id),
+    );
+    return made?.id ?? "";
+  };
   const save = useMutation({
     onMutate: asking,
     mutationFn: () => {
@@ -561,27 +579,34 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         ...(root ? { root_folder: root } : {}),
         ...(profile ? { quality_profile: Number(profile) } : {}),
       };
-      const change = () =>
+      const change = (id: string) =>
         call(
           api.PATCH("/api/v1/connections/{id}", { params: { path: { id } }, body: { name: named, settings: chosen } }),
         );
-      if (saved) return change();
-      // The name it's asked for by is its name now: added though the answer
-      // was lost, a second Add is refused by it, not made as another.
+      if (saved) return change(id);
+      // The name it's asked for by is its name now, though the answer is lost and one of that name is there.
       setTyped(named);
-      // Added before, only the libraries are left.
+      const before = unheard.current?.before ?? connections.data?.items.map((c) => c.id);
       const add = async () => {
-        const { connection } =
-          id === ""
-            ? await call(
-                api.POST("/api/v1/connections", { body: { integration: service, name: named, settings: chosen } }),
-              )
-            : await change();
+        try {
+          return await call(
+            api.POST("/api/v1/connections", { body: { integration: service, name: named, settings: chosen } }),
+          );
+        } catch (error) {
+          // It may have been added all the same: the next Add, or Cancel, looks.
+          if (before && error instanceof Failure && (error.status === 0 || error.status >= 500))
+            unheard.current = { name: named, address: address.trim(), before };
+          throw error;
+        }
+      };
+      // Added before, only the libraries are left.
+      const put = async (made: string) => {
+        const { connection } = await (made ? change(made) : add());
         setId(connection.id);
         return connection.id;
       };
       // It takes the requests of each library of its kind that has nowhere to send them.
-      return inTurn([add, (made) => adoptLibraries(client, made, service)]);
+      return inTurn([() => inTurn([added, put]), (made: string) => adoptLibraries(client, made, service)]);
     },
     onSuccess: () => {
       afterChange();
@@ -616,12 +641,13 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     void client.invalidateQueries({ queryKey: ["settings", "import-target"] });
   };
   const drop = useMutation({
-    mutationFn: () => call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id } } })),
+    mutationFn: (id: string) => call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id } } })),
     onSuccess: removed,
   });
   const cancel = async () => {
-    // Added, though it couldn't be given the libraries: gone again.
-    if (!saved && id !== "") await drop.mutateAsync().catch(() => undefined);
+    // Added, though it couldn't be given the libraries or the answer was lost: gone again.
+    if (!saved && (id !== "" || unheard.current))
+      await inTurn([added, async (made) => made && (await drop.mutateAsync(made))]).catch(() => undefined);
     // The page is another's by now, or was left for another.
     if (!left.current) navigate(back);
   };
@@ -767,7 +793,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           busy={drop.isPending && t("automation.removing")}
           error={drop.error}
           onConfirm={() =>
-            drop.mutate(undefined, {
+            drop.mutate(id, {
               onSuccess: () => navigate(back, { state: { flash: t("automation.removed", { name: saved.name }) } }),
             })
           }

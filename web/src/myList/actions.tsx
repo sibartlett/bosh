@@ -53,17 +53,22 @@ async function sendNewest<T>(
   q.busy = true;
   const all = async () => {
     let refused: Error | null = null;
-    for (let next: { to: T } | null = { to: first }; next && next.to !== held;) {
+    for (let next: { to: T } | null = { to: first }; next;) {
       const { to } = next;
+      if (to === held) {
+        // What was refused isn't wanted any more.
+        refused = null;
+        break;
+      }
       try {
         held = await begunFor(whose, () => send(to));
         refused = null;
       } catch (error) {
+        refused = error as Error;
         if (movedOnFrom(whose)) {
           if (q.waiting && q.waiting.to !== to) noteIfMovedOn(whose);
           break;
         }
-        refused = error as Error;
         onRefused(refused.message);
       }
       next = q.waiting;

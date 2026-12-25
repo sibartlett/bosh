@@ -218,14 +218,7 @@ export async function settleSaves(): Promise<void> {
   for (;;) {
     const waitedFor = [...saves].filter(([, { waited }]) => !waited);
     if (!waitedFor.length) return;
-    await Promise.all(
-      waitedFor.map(([save, { whose }]) =>
-        save.catch((error: unknown) => {
-          // Dropped by another tab's switch, it's said, and doesn't stop the one asked for here.
-          if (!movedOnFrom(whose)) throw error;
-        }),
-      ),
-    );
+    await Promise.all(waitedFor.map(([save]) => save));
     // One queued behind it starts a moment after it's answered.
     await new Promise((soon) => setTimeout(soon, 0));
   }
@@ -238,12 +231,16 @@ export function stopWaiting(): boolean {
   return waitedFor.every(({ left }) => left !== null);
 }
 
-/** The page went from `last` to another profile by a switch made here: what `last` was still changing is said not to be saved, now or once it's refused. */
-export function overtakeSaves(last: string | null) {
-  const theirs = [...saves.values()].filter(({ whose, left }) => left && whose === last);
+/** The page went to another profile by a switch made here: what those before were still changing is said not to be saved, now or once it's refused. */
+export function overtakeSaves() {
+  const theirs = [...saves].filter(([, { whose, left }]) => left && movedOnFrom(whose));
   if (!theirs.length) return;
   unsaid = "here";
-  if (theirs.some(({ left }) => left!())) noteDropped();
+  const cut = theirs.filter(([, { left }]) => left!());
+  if (!cut.length) return;
+  noteDropped();
+  // Said: the next switch says nothing of them.
+  for (const [save] of cut) saves.delete(save);
 }
 
 /** Whose the request being begun is, while `begunFor` begins it; null, the page's. */
@@ -372,17 +369,22 @@ let running: Run | null = null;
 async function sendInTurn(steps: readonly Step<unknown>[], run: Run): Promise<unknown> {
   const whose = profileNow();
   let last: unknown;
-  for (const [n, step] of steps.entries()) {
-    run.left = steps.length - 1 - n;
-    run.within = [];
+  // `running` only until the step first waits: what others begin meanwhile isn't within it.
+  const begin = (step: Step<unknown>) => {
     const outer = running;
     running = run;
     try {
-      const sent = begunFor(whose, () => step(last));
+      return begunFor(whose, () => step(last));
+    } finally {
       running = outer;
-      last = await sent;
+    }
+  };
+  for (const [n, step] of steps.entries()) {
+    run.left = steps.length - 1 - n;
+    run.within = [];
+    try {
+      last = await begin(step);
     } catch (error) {
-      running = outer;
       if (n < steps.length - 1) noteIfMovedOn(whose);
       throw error;
     }
