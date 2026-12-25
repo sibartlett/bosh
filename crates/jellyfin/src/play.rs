@@ -49,12 +49,13 @@ use crate::client::{Body, Q};
 use crate::ids::{hex, parse, same};
 use crate::items::{MediaSource, TICKS_PER_MS, media_source};
 use crate::profile::{self, device_profile};
+use crate::sessionless::{Last, Unknown, keep};
 use crate::sessions::{AppReport, AppReported};
 use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller, cues};
 
 /// Plays remembered at most; past that, the oldest are forgotten (their
 /// sessions have long ended).
-const PLAYS_AT_MOST: usize = 4096;
+pub(crate) const PLAYS_AT_MOST: usize = 4096;
 /// Media sources given out remembered at most, for players that open a
 /// stream with one alone.
 const SOURCES_AT_MOST: usize = 65_536;
@@ -151,9 +152,9 @@ pub(crate) struct Play {
     told_version: bool,
     /// The app reported it stopped: a play asked for after is a new one.
     stopped: bool,
-    /// Marked watched (or being marked) by a report written with no
-    /// session alive.
-    watched: bool,
+    /// Its viewing, shared with its session: what a report with no session
+    /// alive writes is counted with it.
+    viewing: catalog::Viewing,
 }
 
 /// A media source given out: the sign-in it stands for.
@@ -178,6 +179,8 @@ pub(crate) struct Plays {
     sources_given: u64,
     /// The number the next new play is given.
     next: u64,
+    /// The viewings of plays it doesn't know.
+    pub(crate) unknown: Unknown,
 }
 
 impl Plays {
@@ -310,17 +313,6 @@ impl Plays {
         self.latest(token, work, None, false).filter(|p| !p.stopped)
     }
 
-    /// Marks the play watched; whether it wasn't yet (or is forgotten).
-    fn claim_watched(&mut self, id: &str) -> bool {
-        self.plays.get_mut(id).is_none_or(|play| !std::mem::replace(&mut play.watched, true))
-    }
-
-    fn unclaim_watched(&mut self, id: &str) {
-        if let Some(play) = self.plays.get_mut(id) {
-            play.watched = false;
-        }
-    }
-
     /// Remembers that media source `id` was given to `token`, as the last
     /// given out, though it may have been before.
     pub(crate) fn source_given(&mut self, id: &str, token: Uuid, work: Uuid, copy: Uuid) {
@@ -432,6 +424,13 @@ async fn start(
     let played = jellyfin.inner.playback.play(who, request).await?;
     // One thing plays on a device: its channel ends.
     jellyfin.end_live_on(token.profile, device);
+    // Played on under its id from part way, it's the same viewing, however
+    // long ago its session ended. One stopped, or left at its end, is as any
+    // session after another.
+    if let Some(play) = continues.filter(|play| !play.stopped && !play.viewing.at_end()) {
+        jellyfin.inner.playback.goes_on_with(played.session, &play.viewing);
+    }
+    let viewing = jellyfin.inner.playback.viewing_of(played.session);
     let play = Play {
         id: continues.map_or_else(|| new_play_id(jellyfin), |p| p.id.clone()),
         // Given as it's remembered.
@@ -461,7 +460,7 @@ async fn start(
         unreported: continues.is_none(),
         told_version: continues.is_some_and(|c| c.told_version && c.copy == played.copy),
         stopped: false,
-        watched: continues.is_some_and(|p| p.watched),
+        viewing,
     };
     let mut play = play;
     play.number = jellyfin.plays().insert(play.clone());
@@ -1381,7 +1380,8 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         Some(play) => Some(play.copy),
         None => version_named(jellyfin, token, item, source).await?,
     };
-    match keep(jellyfin, &caller.limits.access, token.profile, work, copy, position, play.as_ref()).await {
+    let last = play.as_ref().map(|p| Last { viewing: &p.viewing, position: p.position_ms, named: order.is_some() });
+    match keep(jellyfin, caller, work, copy, position, last).await {
         // Written: the play is where it was written to.
         Ok(true) => {
             if let Some(play) = &play {
@@ -1415,70 +1415,6 @@ async fn version_named(
 /// How long after a version is asked for the app may still report on the one
 /// it leaves, the new one's start not come.
 const MOVING_ON_MS: i64 = 30_000;
-
-/// How long a work marked watched stays so for a report past 90 % with no
-/// play to say otherwise: the same viewing, not another.
-const WATCHED_AGAIN_AFTER_MS: i64 = 6 * 60 * 60 * 1000;
-
-/// Writes where a profile got to in `work` with no session alive, by the catalog's rules: not marked watched again
-/// for the same viewing, whose place it went back to goes. Whether the play is there now.
-async fn keep(
-    jellyfin: &Jellyfin,
-    access: &catalog::Access,
-    profile: Uuid,
-    work: Uuid,
-    copy: Option<Uuid>,
-    position: i64,
-    play: Option<&Play>,
-) -> Result<bool, catalog::CatalogError> {
-    let Some(found) = jellyfin.inner.catalog.work_to_play(access, work).await? else { return Ok(false) };
-    let copy = match copy {
-        Some(id) => found.copies.iter().find(|c| c.id == id),
-        None => found.copies.first(),
-    };
-    let Some(copy) = copy else { return Ok(false) };
-    // Past the credits marker counts as past 90 % does
-    // (playback.md#progress-and-markers).
-    let credits = jellyfin.inner.catalog.timeline_of(copy.id, None).await?.credits_from(copy.duration);
-    let past = catalog::past_watched(position, copy.duration, credits);
-    let played = catalog::PlayedTo {
-        profile,
-        work,
-        copy: copy.id,
-        edition_key: copy.edition_key.clone(),
-        position,
-        duration: copy.duration,
-        credits,
-    };
-    if past {
-        let seen = match play {
-            // Claimed before the write, so two stops at once count once.
-            Some(play) => {
-                catalog::past_watched(play.position_ms, copy.duration, credits)
-                    || !jellyfin.plays().claim_watched(&play.id)
-            }
-            None => {
-                let data = jellyfin.inner.catalog.people_data(profile, &[work]).await?;
-                let now = jellyfin.inner.context.now_ms();
-                data.get(&work)
-                    .is_some_and(|d| d.watched && d.last_watched.is_some_and(|at| now - at < WATCHED_AGAIN_AFTER_MS))
-            }
-        };
-        if seen {
-            let Some(play) = play else { return Ok(false) };
-            return jellyfin.inner.catalog.finished_again(&played, play.position_ms).await.map(|_| true);
-        }
-    }
-    let kept = jellyfin.inner.catalog.played_to(&played).await;
-    if past
-        && !matches!(kept, Ok(catalog::Kept::Watched))
-        && let Some(play) = play
-    {
-        // Not written watched: a stop sent again may.
-        jellyfin.plays().unclaim_watched(&play.id);
-    }
-    kept.map(|_| true)
-}
 
 async fn playing(State(jellyfin): State<Jellyfin>, caller: Caller, body: Body) -> JfResult<StatusCode> {
     report(&jellyfin, &caller, &body, Reported::Started).await
@@ -1890,7 +1826,7 @@ mod tests {
             unreported: true,
             told_version: false,
             stopped: false,
-            watched: false,
+            viewing: catalog::Viewing::default(),
         }
     }
 
@@ -1974,17 +1910,13 @@ mod tests {
     }
 
     #[test]
-    fn a_play_played_on_is_the_newest_and_marked_watched_once() {
+    fn a_play_played_on_is_the_newest() {
         let mut plays = Plays::default();
         plays.insert(play("a", 1, 2, true));
         plays.insert(play("b", 1, 2, true));
         plays.insert(play("a", 1, 2, true));
         assert_eq!(plays.latest(Uuid::from_u128(1), Uuid::from_u128(2), None, true).unwrap().id, "a");
         assert_eq!(plays.order, ["b", "a"]);
-        assert!(plays.claim_watched("a"));
-        assert!(!plays.claim_watched("a"), "claimed already");
-        plays.unclaim_watched("a");
-        assert!(plays.claim_watched("a"), "a failed write gives it back");
     }
 
     #[test]

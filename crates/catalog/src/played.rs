@@ -442,19 +442,6 @@ impl Catalog {
         Ok(self.keep_played(played, now, false).await?.unwrap_or(Kept::Gone))
     }
 
-    /// The end reached again in a viewing already counted as watched, which
-    /// went back and kept a place at `back`: that place goes, and nothing is
-    /// counted twice. One another device kept since stays. `back` is within
-    /// a second of it: a report sooner than that after another isn't kept.
-    pub async fn finished_again(&self, played: &PlayedTo, back: i64) -> Result<Kept, CatalogError> {
-        let kept = self.progress(played.profile, played.work, &played.edition_key).await?;
-        if kept.is_some_and(|place| (place.position - back).abs() < 1_000) {
-            // The place goes as it does when a play starts over.
-            self.played_to(&PlayedTo { position: 0, ..played.clone() }).await?;
-        }
-        Ok(Kept::Watched)
-    }
-
     /// Keeps where a profile got to while it played offline, at `at`
     /// (a downloaded copy, playback.md#converted-downloads), as
     /// [`Catalog::played_to`] does, when it's newer than what the profile
@@ -685,6 +672,12 @@ pub struct PeopleData {
 }
 
 impl PeopleData {
+    /// When it was last played: marked watched, or moved on where it's
+    /// resumed, part way through another viewing included.
+    pub fn last_played(&self) -> Option<i64> {
+        self.last_watched.max(self.resume.map(|r| r.updated))
+    }
+
     /// Whether a resume point last moved at `updated` is held: from before
     /// the work was marked watched (catalog.md#next-up). Matches
     /// [`Catalog::resumable`]'s query.

@@ -3,7 +3,8 @@
 // in Late Night"); Shuffle plays one at random and puts the rest in Up next
 // in a random order. A whole show plays on from the profile's next episode
 // (catalog.md#collections-and-playlists), one of its episodes in turn with
-// the list's other titles: one with none left is passed by.
+// the list's other titles: one with none left is passed by. Played first, a
+// show starts where its page's Play would.
 // Play goes where the casting and remote control menu says
 // (specs/web.md#casting-and-remote-control), carrying the list with it, so
 // the queue there follows it as it would here; or, in an order that isn't
@@ -46,16 +47,23 @@ function queueable(works: WorkInfo[]): string[] {
     .slice(0, THEN_AT_MOST);
 }
 
+/** What a title plays, and from where: its place, where `start_ms` is left out. */
+interface Step {
+  id: string;
+  title: string;
+  start_ms?: number;
+}
+
 /** Plays a list from a place in it, or shuffled; says false when there's nothing it can play. */
 export function usePlayList() {
   const navigate = useNavigate();
   const client = useQueryClient();
-  /** What plays for a title: itself, or a show's next episode. */
-  const step = async (work: WorkInfo): Promise<{ id: string; title: string } | null> => {
+  /** What plays for a title: itself, or a show's next episode, where the show's page would start it. */
+  const step = async (work: WorkInfo): Promise<Step | null> => {
     if (work.kind !== "show") return work.available ? { id: work.id, title: work.title } : null;
     try {
-      const show = await client.fetchQuery(showQuery(work.id));
-      return show.next ? { id: show.next.id, title: work.title } : null;
+      const { next } = await client.fetchQuery(showQuery(work.id));
+      return next ? { id: next.id, title: work.title, ...(next.resume ? {} : { start_ms: 0 }) } : null;
     } catch {
       return null;
     }
@@ -99,7 +107,7 @@ export function usePlayList() {
         const follows = ownOrder
           ? { from: { kind: source.kind, id: source.id, at: i } }
           : { then: queueable(works.slice(i + 1)) };
-        await start(plays.id, plays.title, follows);
+        await start(plays.id, plays.title, { start_ms: plays.start_ms, ...follows });
         return true;
       }
       return false;

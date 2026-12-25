@@ -156,6 +156,8 @@ pub(crate) struct Record {
     /// The session it came from ended before this one played and wrote
     /// the play's end itself: this one writes it only once it plays.
     pub(crate) waits: bool,
+    /// Its viewing's end was reached in it, whatever it went back to.
+    pub(crate) finished: bool,
 }
 
 impl Record {
@@ -170,6 +172,7 @@ impl Record {
             from: None,
             played_here: false,
             waits: false,
+            finished: false,
         }
     }
 
@@ -202,6 +205,7 @@ impl Record {
             from: Some(from),
             played_here: false,
             waits: self.waits,
+            finished: self.finished,
         }
     }
 }

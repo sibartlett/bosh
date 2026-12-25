@@ -804,7 +804,8 @@ them:
   (stopped from a remote, a limit, the profile's sign-in ended).
 - **Progress** comes from reports: the resume point and watched state are
   the catalog's ([catalog.md](catalog.md#peoples-data)), written at most
-  every 10 seconds and on stop.
+  every 10 seconds and on stop. Sessions of one viewing count it as watched
+  once between them, whichever reaches the end.
 - **Ends** on stop, when the device starts another, when it's stopped from
   a remote or by an administrator (with an optional message of 200
   characters at most, which the report's `stop` carries and the player
@@ -1129,7 +1130,8 @@ by the same decision, with these differences:
 
 - **Resume and watched**: the catalog's rules
   ([catalog.md](catalog.md#peoples-data)): watched at 90 % or past the
-  credits marker; a resume point after the first minute, until watched, and a rewatch's after that.
+  credits marker, once for each viewing; a resume point after the first
+  minute, until watched, and a rewatch's after that.
   For a copy of several parts, positions are in the whole copy: stopped
   ten minutes into its second part, it resumes there, on any player.
 - **Markers**: intro and credits, from chapters where they're named, from

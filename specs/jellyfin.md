@@ -698,7 +698,8 @@ finds none.
   collection, a box set or a playlist, in the list's own order.
   Shows and seasons sorted by `PlayCount`, `DatePlayed` or `IsPlayed` count
   only the episodes the profile sees, in a library, a box set or by
-  `Ids` alike; `DatePlayed` takes when progress was last saved too.
+  `Ids` alike; `DatePlayed` takes when progress was last saved too, and a
+  film's or an episode's `LastPlayedDate` is that same date.
   `ParentIndexNumber`, `IndexNumber` and `AiredEpisodeOrder` are one sort
   here, a season's number then an episode's, in the direction of the first
   asked. Specials come first, as Jellyfin has those without
@@ -1399,7 +1400,17 @@ an administrator everyone's.
 As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
 
 - Reports (`/Sessions/Playing`, `/Progress`, `/Stopped`, `/Ping`) keep the
-  place and the watched state, and show as sessions in the web client.
+  place and the watched state, and show as sessions in the web client. A
+  report whose session has ended still counts with its play, so the title is
+  watched once for it. One of a play the server doesn't know (it has started
+  again since) marks a title watched in the last 6 hours no second time; at
+  the end again, the place that app went back to since goes, unless another
+  was kept meanwhile. One that names no play is of the title's latest, but
+  once that counted over 6 hours ago, a place before its end begins another
+  viewing: the app plays a copy it keeps.
+- `LastPlayedDate` is when the title was last played: finished, or, being
+  watched again, when its place was last kept, as in Jellyfin. `PlayCount`
+  counts plays finished, so it goes up only at the end.
 - `POST /UserItems/{id}/UserData` sets `Played`, `IsFavorite` and the
   rating (`Rating`, 1 to 10, below a half star none, else `Likes`) where
   they differ (a show's `Played` by its episodes), with keys

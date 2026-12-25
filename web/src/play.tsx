@@ -45,18 +45,18 @@ export interface PlayChoice {
 /** The address and state that open the player on `work`: its stream, or the download kept here. */
 export function usePlay(work: string) {
   const navigate = useNavigate();
-  return (choice: PlayChoice, downloaded = false) => {
+  return (choice: PlayChoice, downloaded = false, plays = work) => {
     // One plays at a time: what streams stops first, rather than drawing small over the download.
     if (downloaded) closePlayer();
     return downloaded
-      ? navigate(downloadedPath(work), {
+      ? navigate(downloadedPath(plays), {
           state: {
             fromStart: choice.start_ms === 0,
             ...(choice.start_ms ? { fromMs: choice.start_ms } : {}),
             back: true,
           } satisfies DownloadedChoice,
         })
-      : navigate(`/play/${work}`, { state: choice });
+      : navigate(`/play/${plays}`, { state: choice });
   };
 }
 
@@ -124,9 +124,10 @@ export function usePlayWhere(props: {
   /**
    * Plays from `start_ms` (left out: the place) where Play goes, or `here`;
    * `way` plays the stream or the download kept here, whichever Play
-   * doesn't (the stream then here).
+   * doesn't (the stream then here); `work` is what plays, where that's
+   * known only once Play is pressed (a show's next episode).
    */
-  const start = (start_ms?: number, here = false, way: PlaysFrom = from) => {
+  const start = (start_ms?: number, here = false, way: PlaysFrom = from, work = props.work) => {
     if (way === "downloaded" && kept) {
       setSaid(null);
       const at = start_ms ?? downloads?.resumeMs;
@@ -170,7 +171,7 @@ export function usePlayWhere(props: {
       setSaid(sentence((t) => t("player:play.startingOn", { title, name: target.name })));
       sendCommand(target.id, {
         type: "play",
-        work: props.work,
+        work,
         title: props.title,
         ...(start_ms === undefined ? {} : { start_ms }),
         ...(choice.copy ? { copy: choice.copy } : {}),
@@ -184,7 +185,7 @@ export function usePlayWhere(props: {
             setPairing({
               id: target.id,
               name: target.name,
-              again: () => start(start_ms),
+              again: () => start(start_ms, here, way, work),
             });
             return;
           }
@@ -196,11 +197,8 @@ export function usePlayWhere(props: {
       return;
     }
     setSaid(null);
-    play({
-      title: props.title,
-      ...choice,
-      ...(start_ms === undefined ? { resume: true } : { start_ms }),
-    });
+    const place = start_ms === undefined ? { resume: true } : { start_ms };
+    play({ title: props.title, ...choice, ...place }, false, work);
   };
   const status = (
     <>
