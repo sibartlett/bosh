@@ -236,7 +236,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
             <Spinner />
             {t("passkeys.waitingBrowser")}
           </p>
-          <DialogFoot cancel={t("cancel")} />
+          <DialogFoot cancel={t("cancel")} waits />
         </>
       ) : stage.kind === "none" ? (
         <>

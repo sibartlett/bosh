@@ -402,7 +402,7 @@ impl Live {
             return Err(invalid("refresh_hours", "liveTv.invalid.refreshHours"));
         }
         let sort = change.sort_groups.map(i64::from);
-        // The reserve is held under the limit as both are now: each may be changed by someone else.
+        // The reserve is held under a limit set here, as both are now: each may be changed by someone else.
         let mut tx = self.0.db.write().await?;
         let done = sqlx::query!(
             "UPDATE live_providers SET
@@ -619,7 +619,7 @@ pub enum ConnectionHolder {
 pub struct ProviderChange {
     /// Connections at most, 1 to 1,000; 0 for the provider's own.
     pub connection_limit: Option<i64>,
-    /// Connections kept for this home, held under the limit.
+    /// Connections kept for this home, held under a limit that's set.
     pub reserve: Option<i64>,
     pub sort_groups: Option<bool>,
     /// Hours between refreshes, 1 to 168.

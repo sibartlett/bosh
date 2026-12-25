@@ -47030,7 +47030,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Connections kept for this home, held under the limit."
+            "description": "Connections kept for this home, held under a limit that's set."
           },
           "sort_groups": {
             "type": [
