@@ -1314,6 +1314,9 @@ fn report_scan(job: &JobCx, s: &Scanned) {
     job.skipped((s.settling + s.unreadable - newly) as u64);
     let plural = |n: usize| if n == 1 { "" } else { "s" };
     let mut notes: Vec<_> = (!said.is_empty()).then(|| format!("Files: {}", said.join(", "))).into_iter().collect();
+    if s.settling > 0 {
+        notes.push(format!("{} file{} still being written", s.settling, plural(s.settling)));
+    }
     if let Some((first, more)) = s.newly_unreadable.split_first() {
         // Said alone by a scan that found nothing else.
         let cant = if notes.is_empty() { "Can't" } else { "can't" };
@@ -1321,9 +1324,6 @@ fn report_scan(job: &JobCx, s: &Scanned) {
             0 => format!("{cant} read {first}"),
             n => format!("{cant} read {first} and {n} other folder{}", plural(n)),
         });
-    }
-    if s.settling > 0 {
-        notes.push(format!("{} file{} still being written", s.settling, plural(s.settling)));
     }
     if let n @ 1.. = s.unreadable - newly {
         notes.push(format!("{n} folder{} still unreadable", plural(n)));

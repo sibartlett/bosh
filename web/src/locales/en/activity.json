@@ -385,8 +385,6 @@
       "files_other": "{{shown}} files couldn't be done",
       "reading_one": "{{shown}} file couldn't be read",
       "reading_other": "{{shown}} files couldn't be read",
-      "artwork_one": "{{shown}} picture couldn't be fetched",
-      "artwork_other": "{{shown}} pictures couldn't be fetched",
       "folders_one": "{{shown}} folder can't be read",
       "folders_other": "{{shown}} folders can't be read",
       "previews_one": "{{shown}} video couldn't be made",

@@ -20,11 +20,12 @@ import { t as i18nT } from "../i18n";
 import type { MoveState } from "../movingIn/data";
 import { stepName } from "../movingIn/words";
 import { across, bindDirection, forward } from "../navigation/direction";
+import { usable } from "../navigation/rows";
 import { retryPreviews, useTriedAlone } from "../retryPreviews";
 import type { components } from "../schema";
 import { useSay } from "../settings/common";
 import { buttonClass, Button, Icon, Problem, Spinner, type IconName } from "../ui";
-import { focusable, shown } from "../ui/focusable";
+import { focusable } from "../ui/focusable";
 import { jobsQuery, subjectWords, type Jobs } from "./data";
 import { backgroundQuery, hourOf } from "./background";
 import {
@@ -647,7 +648,7 @@ export function TaskRow(props: {
     if (!el) return;
     return bindDirection(el, ({ key }) =>
       across(key) && forward(el, key)
-        ? [...(el.closest("li")?.querySelectorAll<HTMLElement>(focusable) ?? [])].find(shown)
+        ? [...(el.closest("li")?.querySelectorAll<HTMLElement>(focusable) ?? [])].find(usable)
         : undefined,
     );
   }, []);
