@@ -1313,6 +1313,28 @@ test("the tabs say how many providers and guides need attention, in words", asyn
   expect(await tabs.findByRole("link", { name: /^Guides ?2 need attention$/ })).toBeTruthy();
 });
 
+test("the page's own tab is brought back when what needs attention pushes it out of a phone's row", async () => {
+  const seen: string[] = [];
+  const proto = Element.prototype as { scrollIntoView?: unknown };
+  const before = proto.scrollIntoView;
+  proto.scrollIntoView = function (this: Element) {
+    seen.push(`${this.textContent} of ${this.closest("nav")?.textContent}`);
+  };
+  try {
+    signedIn({
+      "GET /api/v1/live/providers": () => ({
+        status: 200,
+        body: { items: [provider({ refresh_error: "live.refused" })] },
+      }),
+    });
+    start("/settings/live-tv/groups");
+    // Once the label is there, not only when the page opens.
+    await waitFor(() => expect(seen.some((s) => /^Groups.* of .*1 needs attention/.test(s))).toBe(true));
+  } finally {
+    proto.scrollIntoView = before;
+  }
+});
+
 test("a guide that won't open says why in its dialog", async () => {
   signedIn({
     "POST /api/v1/connections": () => ({

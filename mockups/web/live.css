@@ -1245,6 +1245,7 @@ dialog.lv-dialog p {
   line-height: 1.35;
 }
 .lv-swhat strong {
+  display: block;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3446,6 +3447,7 @@ html.tv .lv-jump {
   font-size: var(--text-sm);
 }
 .lv-swhat a {
+  min-width: 0;
   color: inherit;
   text-decoration: none;
 }
