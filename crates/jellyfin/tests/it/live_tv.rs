@@ -20,6 +20,7 @@ use crate::shapes;
 use crate::swiftfin::hiding;
 
 use std::fmt::Write as _;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -33,7 +34,7 @@ use context::{Context, ManualClock, SystemRandom};
 use futures_util::StreamExt;
 use http_body_util::BodyExt;
 use integrations::{Connections, Registry, Role, SecretKey};
-use live::tuning::{Plays, Timings, Tuning, Viewer, Watch};
+use live::tuning::{Allowed, Plays, Timings, Tuning, Viewer, Watch};
 use live::{AppChannels, Live, ProviderChange, Seeing, SettingsChange};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
@@ -145,6 +146,21 @@ struct Server {
     limits: limits::ProfileLimits,
 }
 
+/// What a profile sees of Live TV, by its limits, as the server reads it.
+struct LiveAllowed(limits::Seer);
+
+impl Allowed for LiveAllowed {
+    fn seeing<'a>(
+        &'a self,
+        profile: Uuid,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<Seeing>, String>> + Send + 'a>> {
+        Box::pin(async move {
+            let live = self.0.effective(profile, false).await.map_err(|err| err.to_string())?.live;
+            Ok(live.watch.then_some(Seeing { profile, groups: live.groups }))
+        })
+    }
+}
+
 async fn server() -> Server {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -202,13 +218,15 @@ async fn server() -> Server {
         playback::Transcoders::new(),
     );
     let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
+    let seer = limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone()));
+    tuning.set_allowed(Arc::new(LiveAllowed(seer.clone())));
     let jellyfin = jellyfin::Jellyfin::new(
         context,
         accounts.clone(),
         catalog,
         playback,
         Some(blobs),
-        limits::Seer::new(profile_limits.clone(), Arc::new(accounts)),
+        seer,
         &[5; 32],
         i18n::ServerLanguage::new(),
     )
@@ -935,9 +953,11 @@ async fn a_connection_taken_over_stops_the_app_and_says_who() {
 async fn an_app_whose_channel_ends_for_another_is_told_by_the_channels_its_profile_sees() {
     let s = server().await;
     let (bbc, sports) = (s.channel("BBC One").await, s.channel("Sky Sports").await);
-    // A member's profile, whose Live TV can't be read: no channel is named.
+    // A member's profile, which sees BBC One's group alone.
     s.sql("UPDATE profiles SET role = 3").await;
     let (token, user) = s.sign_in(SWIFTFIN).await;
+    let own = limits::Limits { live_groups: Some(vec![s.group("Entertainment").await]), ..limits::Limits::default() };
+    s.limits.set(Uuid::parse_str(&user).unwrap(), own).await.unwrap();
     s.capabilities(SWIFTFIN, &token).await;
     let mut socket = socket(&s, &token).await;
     let mut told = async || {
