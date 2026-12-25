@@ -444,6 +444,7 @@ mod tests {
             base_layer_only: false,
             dolby_vision_only: false,
             opencl_bt2390: false,
+            cpu_tonemap: crate::plan::CpuTonemap::Zimg,
             opencl_first: false,
             unknown_peak: false,
             placebo_fallback_peak: false,

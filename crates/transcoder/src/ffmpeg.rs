@@ -30,11 +30,11 @@ use crate::fingerprint::{is_key, time_base};
 use crate::util::{self, resolve_executable};
 
 /// Bump when detection logic changes so stale caches are ignored.
-const DETECTION_REVISION: u32 = 38;
+const DETECTION_REVISION: u32 = 39;
 
 /// Why Dolby Vision profile 5 plays with off colors: no tone mapper chosen
 /// applies its reshaping.
-pub const DOLBY_VISION_P5_OFF_COLORS: &str = "Dolby Vision P5 needs libplacebo";
+pub const DOLBY_VISION_P5_OFF_COLORS: &str = "Dolby Vision P5 needs libplacebo or Pley's FFmpeg";
 
 pub struct Ffmpeg {
     pub ffmpeg: PathBuf,
@@ -161,10 +161,25 @@ impl Ffmpeg {
         }
     }
 
+    /// Whether `mapper` applies Dolby Vision's reshaping, without which
+    /// profile 5 has no picture: libplacebo, OpenCL with BT.2390 (Pley's
+    /// FFmpeg), NVIDIA's and the Mac's own tone mappers, and the CPU's where
+    /// `tonemapx` does ([`reshapes_on_the_cpu`]).
+    pub fn reshapes_dolby_vision(&self, mapper: Tonemapper) -> bool {
+        match mapper {
+            Tonemapper::Libplacebo | Tonemapper::Cuda | Tonemapper::Videotoolbox => true,
+            Tonemapper::Opencl => self.caps.opencl_bt2390,
+            Tonemapper::Zscale | Tonemapper::Tonemapx => reshapes_on_the_cpu(&self.caps),
+            Tonemapper::QuickSync | Tonemapper::TonemapLut => false,
+        }
+    }
+
     /// Choose a tone mapper. `dolby_vision_p5` requests a mapper that applies
-    /// the Dolby Vision RPU (only libplacebo does). With `vaapi` (a VAAPI
-    /// encoder takes the frames) only those whose frames reach it are
-    /// chosen ([`Capabilities::vaapi_tonemappers`], and zimg on the CPU).
+    /// the Dolby Vision RPU ([`Ffmpeg::reshapes_dolby_vision`]): the first
+    /// that does, so libplacebo on a GPU, and on a CPU's Vulkan only where no
+    /// other does. With `vaapi` (a VAAPI encoder takes the frames) only those
+    /// whose frames reach it are chosen ([`Capabilities::vaapi_tonemappers`],
+    /// and the CPU's).
     pub fn pick_tonemapper(
         &self,
         mode: TonemapMode,
@@ -176,11 +191,8 @@ impl Ffmpeg {
         let available: &Vec<Tonemapper> = &self.caps.tonemappers.iter().copied().filter(reaches_encoder).collect();
         let mut warnings = Vec::new();
         let auto = || {
-            if dolby_vision_p5 && available.contains(&Tonemapper::Libplacebo) {
-                Some(Tonemapper::Libplacebo)
-            } else {
-                available.first().copied()
-            }
+            let reshaping = available.iter().copied().find(|t| self.reshapes_dolby_vision(*t));
+            reshaping.filter(|_| dolby_vision_p5).or_else(|| available.first().copied())
         };
         let choice = match mode {
             TonemapMode::None => {
@@ -209,10 +221,7 @@ impl Ffmpeg {
         if choice.is_none() && mode != TonemapMode::None {
             warnings.push("no tone mapper available".into());
         }
-        // OpenCL with BT.2390 (Pley's FFmpeg) applies Dolby Vision's reshaping too.
-        let reshapes =
-            |t: Tonemapper| t == Tonemapper::Libplacebo || (t == Tonemapper::Opencl && self.caps.opencl_bt2390);
-        if dolby_vision_p5 && choice.is_some_and(|t| !reshapes(t)) {
+        if dolby_vision_p5 && choice.is_some_and(|t| !self.reshapes_dolby_vision(t)) {
             warnings.push(DOLBY_VISION_P5_OFF_COLORS.into());
         }
         (choice, warnings)
@@ -379,13 +388,37 @@ fn unknown_chip_warning(cause: ChipHidden) -> String {
     )
 }
 
+/// Whether `tonemapx` reshapes Dolby Vision profile 5: Pley's FFmpeg's
+/// (version `…-pley`), which keeps one buffer for the metadata (its patch
+/// 1003). jellyfin-ffmpeg's takes a new one at every frame and keeps them
+/// all, some 240 MB an hour: it is told to leave the metadata unread, and
+/// profile 5 goes to another tone mapper that reshapes it, else plays with
+/// off colors, as with zimg's chain.
+pub fn reshapes_on_the_cpu(caps: &Capabilities) -> bool {
+    caps.tonemapx && caps.ffmpeg_version.as_deref().is_some_and(|v| v.ends_with("-pley"))
+}
+
+/// The tone mappers, best first, for the log: the CPU's by each filter it
+/// tone maps with ([`crate::plan::CpuTonemap`]).
 fn tonemapper_names(caps: &Capabilities) -> String {
     let own = [
         caps.qsv_tonemap.then_some(Tonemapper::QuickSync),
         caps.cuda_tonemap.then_some(Tonemapper::Cuda),
         caps.vt_tonemap.then_some(Tonemapper::Videotoolbox),
     ];
-    caps.tonemappers.iter().copied().chain(own.into_iter().flatten()).map(|t| t.as_str()).collect::<Vec<_>>().join(", ")
+    let cpu = [
+        (caps.tonemap_lut && caps.vt_tonemap).then_some(Tonemapper::TonemapLut),
+        caps.tonemapx.then_some(Tonemapper::Tonemapx),
+        Some(Tonemapper::Zscale),
+    ];
+    caps.tonemappers
+        .iter()
+        .flat_map(|t| if *t == Tonemapper::Zscale { cpu } else { [Some(*t), None, None] })
+        .chain(own)
+        .flatten()
+        .map(|t| t.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn cache_key(ffmpeg: &Path, ffprobe: &Path) -> String {
@@ -701,6 +734,26 @@ fn libplacebo_test_graph() -> String {
         crate::plan::PLACEBO_CURVE,
         crate::plan::PLACEBO_STATIC_PEAK
     )
+}
+
+/// Whether `tonemapx` (Pley's FFmpeg, jellyfin-ffmpeg) tone maps as
+/// transcodes run it, from planar frames and from P010: it picks its loops
+/// by what the CPU has (AVX2, SSE 4.2 or none, NEON on ARM), and a build
+/// whose own don't run here fails here rather than in a job.
+async fn test_tonemapx(ffmpeg: &Path) -> bool {
+    let planar = format!("{HDR_TAGS},format=yuv420p10le,{}", crate::plan::tonemapx(Some(4000), false, false));
+    let p010 = format!("{HDR_TAGS},format=p010le,{}", crate::plan::tonemapx(None, false, true));
+    let (planar, p010) = tokio::join!(test_filter(ffmpeg, &[], &planar), test_filter(ffmpeg, &[], &p010));
+    planar && p010
+}
+
+/// Whether Pley's FFmpeg's `tonemap_lut` tone maps as transcodes run it:
+/// from planar frames at their size, and from P010 into NV12, scaled.
+async fn test_tonemap_lut(ffmpeg: &Path) -> bool {
+    let planar = format!("{HDR_TAGS},format=yuv420p10le,{}", crate::plan::tonemap_lut(None, false));
+    let p010 = format!("{HDR_TAGS},format=p010le,{}", crate::plan::tonemap_lut(Some((80, 60)), true));
+    let (planar, p010) = tokio::join!(test_filter(ffmpeg, &[], &planar), test_filter(ffmpeg, &[], &p010));
+    planar && p010
 }
 
 fn opencl_test_graph() -> String {
@@ -1110,6 +1163,8 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
         let vf = format!("{HDR_TAGS},{}", crate::plan::ZSCALE_TONEMAP);
         test_filter(ffmpeg, &[], &vf).await
     };
+    let tonemapx_test = async { has("tonemapx") && test_tonemapx(ffmpeg).await };
+    let tonemap_lut_test = async { has("tonemap_lut") && test_tonemap_lut(ffmpeg).await };
     // Whether -readrate works, and -readrate_catchup with it (FFmpeg 8).
     let readrate_test = async {
         let reads = |catchup: &'static [&'static str]| {
@@ -1139,11 +1194,19 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
         }
     };
 
-    let (encoder_results, (libplacebo, libplacebo_on_gpu), opencl, zscale, (readrate, catchup), relative, amf_upload) = tokio::join!(
+    let (
+        encoder_results,
+        (libplacebo, libplacebo_on_gpu),
+        opencl,
+        (zscale, tonemapx, tonemap_lut),
+        (readrate, catchup),
+        relative,
+        amf_upload,
+    ) = tokio::join!(
         encoder_tests,
         libplacebo_test,
         opencl_test,
-        zscale_test,
+        async { tokio::join!(zscale_test, tonemapx_test, tonemap_lut_test) },
         readrate_test,
         test_segment_semantics(ffmpeg),
         amf_upload_test,
@@ -1169,8 +1232,8 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
     caps.hevc_metadata &= hevc_writes;
 
     // libplacebo on a CPU's Vulkan (Mesa's llvmpipe) tone maps several
-    // times slower than zscale: it comes last then, for Dolby Vision
-    // profile 5, which only it shows in its colors.
+    // times slower than the CPU's tone mappers: it comes last then, for
+    // Dolby Vision profile 5 where nothing else reshapes it.
     let mappers = if libplacebo_on_gpu {
         [(libplacebo, Tonemapper::Libplacebo), (opencl, Tonemapper::Opencl), (zscale, Tonemapper::Zscale)]
     } else {
@@ -1181,7 +1244,11 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
             caps.tonemappers.push(mapper);
         }
     }
-    caps.dolby_vision = libplacebo;
+    // In place of zimg's chain, which still makes what they don't
+    // (`CpuTonemap::of`).
+    caps.tonemapx = zscale && tonemapx;
+    caps.tonemap_lut = zscale && tonemap_lut;
+    caps.dolby_vision = libplacebo || reshapes_on_the_cpu(&caps);
     caps.placebo_software = libplacebo && !libplacebo_on_gpu;
     // FFmpeg 7.1 (Debian 13's) has no `shader_cache`, and a graph naming
     // it fails: the tests above leave it out, so they can't tell.
@@ -1216,7 +1283,11 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
                 Tonemapper::Libplacebo => placebo,
                 Tonemapper::Opencl => ocl,
                 Tonemapper::Zscale => true,
-                Tonemapper::QuickSync | Tonemapper::Cuda | Tonemapper::Videotoolbox => false,
+                Tonemapper::Tonemapx
+                | Tonemapper::TonemapLut
+                | Tonemapper::QuickSync
+                | Tonemapper::Cuda
+                | Tonemapper::Videotoolbox => false,
             })
             .collect();
     }
@@ -1701,12 +1772,12 @@ async fn detect_gpu_pipelines(
     );
     // Dolby Vision from Rockchip's decoder, which reads its metadata from
     // HEVC's RPUs: that RGA brings every frame to memory with it
-    // (`showinfo` names it), for OpenCL's tone mapper, which reads it from
-    // there: only where OpenCL tone maps, the one tone mapper here that
-    // reads it.
+    // (`showinfo` names it), for OpenCL's tone mapper and `tonemapx`, which
+    // read it from there: only where one of them tone maps.
     let rkmpp_dovi_test = async {
         let Some((_, clip)) = clips.iter().find(|(k, _)| *k == "hevc10") else { return false };
-        if !(rkmpp && filters.contains("showinfo") && caps.tonemappers.contains(&Tonemapper::Opencl)) {
+        let read = caps.tonemappers.contains(&Tonemapper::Opencl) || reshapes_on_the_cpu(caps);
+        if !(rkmpp && filters.contains("showinfo") && read) {
             return false;
         }
         let Some(clip) = rockchip_dolby_vision_clip(ffmpeg, clip, &dir).await else {
@@ -2631,5 +2702,211 @@ mod tests {
         let (choice, warnings) = ff.pick_tonemapper(TonemapMode::Auto, false, true);
         assert_eq!(choice, None);
         assert!(warnings.iter().any(|w| w.contains("no tone mapper")), "{warnings:?}");
+    }
+
+    /// Pley's FFmpeg's tonemapx reshapes profile 5 on the CPU, where
+    /// libplacebo on a CPU's Vulkan comes last. jellyfin-ffmpeg's keeps every
+    /// frame's metadata it reshapes by, and isn't given it.
+    #[test]
+    fn only_pleys_tonemapx_reshapes_profile_5() {
+        let mut ff = fake(vec![], vec![Tonemapper::Zscale, Tonemapper::Libplacebo]);
+        assert_eq!(ff.pick_tonemapper(TonemapMode::Auto, true, false).0, Some(Tonemapper::Libplacebo));
+        assert_eq!(tonemapper_names(&ff.caps), "zscale, libplacebo");
+        ff.caps.tonemapx = true;
+        ff.caps.ffmpeg_version = Some("7.1.3-Jellyfin".into());
+        assert!(!reshapes_on_the_cpu(&ff.caps));
+        assert_eq!(ff.pick_tonemapper(TonemapMode::Auto, true, false).0, Some(Tonemapper::Libplacebo));
+        let off = vec![DOLBY_VISION_P5_OFF_COLORS.to_owned()];
+        assert_eq!(ff.pick_tonemapper(TonemapMode::Zscale, true, false), (Some(Tonemapper::Zscale), off));
+        assert_eq!(tonemapper_names(&ff.caps), "tonemapx, zscale, libplacebo");
+        ff.caps.ffmpeg_version = Some("9.1-pley".into());
+        for mode in [TonemapMode::Auto, TonemapMode::Zscale] {
+            assert_eq!(ff.pick_tonemapper(mode, true, false), (Some(Tonemapper::Zscale), vec![]));
+            assert_eq!(ff.pick_tonemapper(mode, true, true), (Some(Tonemapper::Zscale), vec![]), "into VAAPI");
+        }
+        // libplacebo on a GPU comes first, and keeps it.
+        ff.caps.tonemappers = vec![Tonemapper::Libplacebo, Tonemapper::Zscale];
+        assert_eq!(ff.pick_tonemapper(TonemapMode::Auto, true, false).0, Some(Tonemapper::Libplacebo));
+        // The table is named where the Mac's GPU reads it.
+        ff.caps.tonemap_lut = true;
+        assert_eq!(tonemapper_names(&ff.caps), "libplacebo, tonemapx, zscale");
+        ff.caps.vt_tonemap = true;
+        assert_eq!(tonemapper_names(&ff.caps), "libplacebo, tonemap_lut, tonemapx, zscale, tonemap_videotoolbox");
+    }
+
+    /// The start-up tests of the CPU's tone mappers pass where FFmpeg has
+    /// them, on whatever loops this CPU has.
+    #[tokio::test]
+    async fn the_cpus_tone_mappers_pass_their_start_up_tests() {
+        if crate::testing::has_build_filter("tonemapx") {
+            assert!(test_tonemapx(Path::new("ffmpeg")).await);
+        }
+        if crate::testing::has_build_filter("tonemap_lut") {
+            assert!(test_tonemap_lut(Path::new("ffmpeg")).await);
+        }
+    }
+
+    /// The side of a test color's square.
+    const SQUARE: usize = 64;
+
+    /// Squares of `colors` (10-bit Y, U, V) side by side, as planar 4:2:0.
+    fn squares(colors: &[[u16; 3]]) -> Vec<u8> {
+        let plane = |i: usize, side: usize| {
+            let row = colors.iter().flat_map(move |c| std::iter::repeat_n(c[i], side)).collect::<Vec<_>>();
+            std::iter::repeat_n(row, side).flatten().flat_map(u16::to_le_bytes).collect::<Vec<_>>()
+        };
+        [plane(0, SQUARE), plane(1, SQUARE / 2), plane(2, SQUARE / 2)].concat()
+    }
+
+    /// The 8-bit Y, U, V in the middle of each of `count` squares after
+    /// `filters`, from `input`: FFmpeg's arguments for it, and what it reads.
+    fn colors_after(input: &[&str], stdin: Vec<u8>, count: usize, filters: &str) -> Vec<[i32; 3]> {
+        use std::io::Write;
+        let mut child = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error"])
+            .args(input)
+            .args(["-frames:v", "1", "-vf", filters, "-pix_fmt", "yuv420p", "-f", "rawvideo", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut pipe = child.stdin.take().unwrap();
+        let writer = std::thread::spawn(move || {
+            let _ = pipe.write_all(&stdin);
+        });
+        let out = child.wait_with_output().unwrap();
+        writer.join().unwrap();
+        assert!(out.status.success(), "{filters}: {}", String::from_utf8_lossy(&out.stderr));
+        let (luma, half) = (SQUARE * SQUARE * count, SQUARE / 2);
+        assert_eq!(out.stdout.len(), luma * 3 / 2, "{filters}");
+        let chroma = |start: usize, i: usize| out.stdout[start + half * count * (half / 2) + half * i + half / 2];
+        (0..count)
+            .map(|i| {
+                let y = out.stdout[SQUARE * count * half + SQUARE * i + half];
+                [y, chroma(luma, i), chroma(luma + luma / 4, i)].map(i32::from)
+            })
+            .collect()
+    }
+
+    /// [`squares`] of HDR10 `colors` after `filters`.
+    fn hdr10_after(colors: &[[u16; 3]], filters: &str) -> Vec<[i32; 3]> {
+        let size = format!("{}x{SQUARE}", SQUARE * colors.len());
+        let input = ["-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", &size, "-i", "-"];
+        colors_after(&input, squares(colors), colors.len(), &format!("{HDR_TAGS},{filters}"))
+    }
+
+    /// The most two sets of colors differ by, in any of their values.
+    fn furthest(a: &[[i32; 3]], b: &[[i32; 3]]) -> i32 {
+        a.iter().flatten().zip(b.iter().flatten()).map(|(a, b)| (a - b).abs()).max().unwrap()
+    }
+
+    /// Gray at 20, 100 and 600 cd/m², and BT.709's red, green and blue and a
+    /// skin tone at 100, in BT.2020 with PQ.
+    const HDR10_COLORS: [[u16; 3]; 7] = [
+        [377, 512, 512],
+        [509, 512, 512],
+        [674, 512, 512],
+        [341, 446, 601],
+        [468, 430, 476],
+        [238, 654, 536],
+        [468, 494, 529],
+    ];
+
+    /// The same colors in profile 5's own (IPT-PQ-C2, full range).
+    const P5_COLORS: [[u16; 3]; 7] = [
+        [365, 511, 512],
+        [520, 511, 512],
+        [712, 511, 512],
+        [341, 726, 715],
+        [451, 376, 684],
+        [332, 427, 257],
+        [467, 549, 558],
+    ];
+
+    /// What libplacebo makes of them, in 8-bit BT.709, from either (measured
+    /// on Mesa's llvmpipe with `plan::PLACEBO_CURVE`: within 1 of each other).
+    const LIBPLACEBO: [[i32; 3]; 7] = [
+        [94, 128, 128],
+        [167, 128, 128],
+        [231, 128, 128],
+        [73, 104, 188],
+        [144, 73, 86],
+        [48, 197, 127],
+        [144, 115, 148],
+    ];
+
+    /// The table makes libplacebo's picture; tonemapx its grays and skin
+    /// tone, with purer primaries. From P010 they make what they make from
+    /// planar frames. Whatever peak a title gives, tonemapx leaves nothing
+    /// brighter than 100 cd/m² darker than it, up to PQ's 10,000.
+    #[test]
+    fn the_cpus_tone_mappers_give_hdr10_its_colors() {
+        use crate::plan::{tonemap_lut, tonemapx};
+        if crate::testing::has_build_filter("tonemapx") {
+            let planar = hdr10_after(&HDR10_COLORS, &tonemapx(Some(1000), false, false));
+            assert!(furthest(&planar, &LIBPLACEBO) <= 24, "{planar:?}");
+            for i in [0, 1, 2, 6] {
+                assert!(furthest(&planar[i..=i], &LIBPLACEBO[i..=i]) <= 7, "{planar:?}");
+            }
+            let p010 = hdr10_after(&HDR10_COLORS, &format!("format=p010le,{}", tonemapx(Some(1000), false, true)));
+            assert!(furthest(&planar, &p010) <= 1, "{planar:?} {p010:?}");
+            // Gray from 100 to 10,000 cd/m².
+            let ramp = [509, 573, 636, 674, 723, 789, 855, 940].map(|y| [y, 512, 512]);
+            for peak in [None, Some(1), Some(100), Some(250), Some(600), Some(1000), Some(4000), Some(65_535)] {
+                let out = hdr10_after(&ramp, &tonemapx(peak, false, false));
+                assert!(out.iter().all(|gray| gray[0] >= out[0][0] - 3), "{peak:?}: {out:?}");
+            }
+        }
+        if crate::testing::has_build_filter("tonemap_lut") {
+            let planar = hdr10_after(&HDR10_COLORS, &tonemap_lut(None, false));
+            assert!(furthest(&planar, &LIBPLACEBO) <= 2, "{planar:?}");
+            let p010 = hdr10_after(&HDR10_COLORS, &format!("format=p010le,{}", tonemap_lut(None, true)));
+            assert!(furthest(&planar, &p010) <= 1, "{planar:?} {p010:?}");
+        }
+    }
+
+    /// Profile 5 reshaped by tonemapx comes out near libplacebo's colors,
+    /// its grays and skin tone nearest, from planar frames and from P010 (the
+    /// GPUs' decoders'); with its metadata unread, as by zimg's chain, far off.
+    #[tokio::test]
+    async fn tonemapx_gives_profile_5_its_colors() {
+        use crate::plan::{ZSCALE_TONEMAP, tonemapx};
+        if !crate::testing::has_build_filter("tonemapx") || !crate::testing::has_encoder("libx265") {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let (raw, clip) = (dir.path().join("p5.yuv"), dir.path().join("p5.mkv"));
+        std::fs::write(&raw, squares(&P5_COLORS).repeat(3)).unwrap();
+        let size = format!("{}x{SQUARE}", SQUARE * P5_COLORS.len());
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", &size])
+            .arg("-i")
+            .arg(&raw)
+            .args(["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:lossless=1"])
+            .arg(&clip)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let clip = dolby_vision_clip(Path::new("ffmpeg"), &clip, dir.path()).await.unwrap();
+        let p5 = |filters: &str| {
+            colors_after(
+                &["-i", &clip.to_string_lossy()],
+                Vec::new(),
+                P5_COLORS.len(),
+                &format!("{HDR_TAGS},{filters}"),
+            )
+        };
+        let planar = p5(&tonemapx(None, true, false));
+        assert!(furthest(&planar, &LIBPLACEBO) <= 36, "{planar:?}");
+        for i in [0, 1, 2, 6] {
+            assert!(furthest(&planar[i..=i], &LIBPLACEBO[i..=i]) <= 7, "{planar:?}");
+        }
+        let p010 = p5(&format!("format=p010le,{}", tonemapx(None, true, true)));
+        assert!(furthest(&p010, &planar) <= 1, "{p010:?} {planar:?}");
+        for unread in [tonemapx(None, false, false), ZSCALE_TONEMAP.to_owned()] {
+            let off = p5(&unread);
+            assert!(furthest(&off, &LIBPLACEBO) > 60, "{unread}: {off:?}");
+        }
     }
 }

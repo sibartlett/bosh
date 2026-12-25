@@ -50,12 +50,14 @@ const TIMED_PACKETS: &str = "%+#128";
 const MIN_TIMED_PACKETS: usize = 8;
 /// Packets of a suspect stream decoded to see the order its frames come out in.
 const ORDERED_PACKETS: &str = "%+#48";
-/// What ffprobe shows of the first frames' side data: each kind's type, and
+/// What ffprobe shows of the first frames' side data: each kind's type, the
+/// brightness HDR10's static metadata gives ([`hdr10_peak_in_frames`]), and
 /// of Dolby Vision's metadata what tells its profile
 /// ([`dolby_vision_profile_in_frames`]) and what profile 7's enhancement
 /// layer holds ([`dolby_vision_layer_in_frames`]), not its curves.
-const FRAME_ENTRIES: &str = "frame=key_frame:frame_side_data=side_data_type,vdr_rpu_profile,vdr_bit_depth,\
-    bl_video_full_range_flag,el_spatial_resampling_filter_flag,disable_residual_flag,coef_data_type,coef_log2_denom:\
+const FRAME_ENTRIES: &str = "frame=key_frame:frame_side_data=side_data_type,max_luminance,max_content,\
+    vdr_rpu_profile,vdr_bit_depth,bl_video_full_range_flag,el_spatial_resampling_filter_flag,disable_residual_flag,\
+    coef_data_type,coef_log2_denom:\
     frame_side_data_component=nlq_offset,vdr_in_max,linear_deadzone_slope,linear_deadzone_threshold";
 
 pub struct Prober {
@@ -860,17 +862,17 @@ impl Prober {
     /// frames, see [`MediaStream::dv_unnamed`]), whether a Dolby Vision or
     /// PQ stream carries HDR10+ (a PQ one is then HDR10+, not HDR10) and
     /// HDR10's static metadata, and what a profile 7 stream's enhancement
-    /// layer holds. Left unknown when that fails.
+    /// layer holds. Left unknown when that fails: whether any frame was read.
     ///
     /// Also for media info a caller had from before one of these was read
     /// (see [`crate::job::JobManager::create`]): what is known stays.
-    pub async fn read_first_frames(&self, path: &Path, info: &mut MediaInfo) {
+    pub async fn read_first_frames(&self, path: &Path, info: &mut MediaInfo) -> bool {
         let Some(video) = info.streams.iter_mut().find(|s| s.kind == StreamKind::Video) else {
-            return;
+            return false;
         };
         // An ffprobe before 7.1 says whether there are captions itself.
         if !hdr_wanted(video) && video.closed_captions.is_some() {
-            return;
+            return false;
         }
         let mut cmd = self.ff.probe_command();
         cmd.args(["-v", "error", "-select_streams"])
@@ -882,12 +884,12 @@ impl Prober {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let Ok(child) = cmd.spawn() else { return };
+        let Ok(child) = cmd.spawn() else { return false };
         let output = match tokio::time::timeout(Duration::from_secs(30), child.wait_with_output()).await {
             Ok(Ok(output)) if output.status.success() => output.stdout,
             _ => {
                 tracing::debug!("{}: the first frames were not read", path.display());
-                return;
+                return false;
             }
         };
         take_first_frames(video, &output);
@@ -898,6 +900,7 @@ impl Prober {
                 video.dv_profile.unwrap_or_default()
             );
         }
+        captions_in_frames(&output).is_some()
     }
 
     /// Whether the first frames of `stream`, decoded, come out with times
@@ -980,10 +983,12 @@ fn unnamed_dolby_vision_wanted(video: &MediaStream) -> bool {
 }
 
 /// Whether the first frames of `video` are read for its dynamic range:
-/// Dolby Vision its file doesn't name, HDR10+, HDR10's static metadata, or
-/// what profile 7's enhancement layer holds, not known yet.
+/// Dolby Vision its file doesn't name, HDR10+, HDR10's static metadata and
+/// the peak it gives, or what profile 7's enhancement layer holds, not known
+/// yet.
 fn hdr_wanted(video: &MediaStream) -> bool {
     unnamed_dolby_vision_wanted(video)
+        || hdr10_peak_unread(video)
         || match video.dynamic_range() {
             DynamicRange::DolbyVision => {
                 video.hdr10plus.is_none()
@@ -994,6 +999,12 @@ fn hdr_wanted(video: &MediaStream) -> bool {
             DynamicRange::Hdr10plus => video.hdr10_metadata.is_none(),
             _ => false,
         }
+}
+
+/// Whether HDR10's static metadata is known to be there but not the peak it
+/// gives ([`MediaStream::hdr10_peak`]): media info from before that was read.
+pub fn hdr10_peak_unread(video: &MediaStream) -> bool {
+    video.hdr10_metadata == Some(true) && video.hdr10_peak.is_none()
 }
 
 /// Takes into `video` what its first frames, as ffprobe shows them
@@ -1027,6 +1038,9 @@ fn take_first_frames(video: &mut MediaStream, frames: &[u8]) {
     if pq && video.hdr10_metadata.is_none() {
         video.hdr10_metadata = hdr10_metadata_in_frames(frames);
     }
+    if pq && video.hdr10_peak.is_none() {
+        video.hdr10_peak = hdr10_peak_in_frames(frames);
+    }
     if range == DynamicRange::DolbyVision && video.dv_profile == Some(7) && video.dv_el.is_none() {
         video.dv_el = dolby_vision_layer_in_frames(frames);
     }
@@ -1043,6 +1057,32 @@ pub fn hdr10plus_in_frames(json: &[u8]) -> Option<bool> {
 /// alone don't count: VAAPI's tone mapping takes the mastering display's.
 pub fn hdr10_metadata_in_frames(json: &[u8]) -> Option<bool> {
     side_data_in_frames(json, "Mastering display")
+}
+
+/// The brightness HDR10's static metadata in frames ffprobe showed gives,
+/// in cd/m², as FFmpeg's tone mappers take it (`ff_determine_signal_peak`):
+/// the content's brightest pixel (MaxCLL, "max_content") where it is said,
+/// else the mastering display's peak ("max_luminance", a fraction); PQ's
+/// 10,000 at most. `None` where neither is.
+pub fn hdr10_peak_in_frames(json: &[u8]) -> Option<u32> {
+    let value: serde_json::Value = serde_json::from_slice(json).ok()?;
+    let frames = value.get("frames")?.as_array()?;
+    let side_data = || frames.iter().filter_map(|f| f.get("side_data_list")?.as_array()).flatten();
+    let number = |value: &serde_json::Value| match value {
+        serde_json::Value::String(s) => match s.split_once('/') {
+            Some((num, den)) => Some(num.trim().parse::<f64>().ok()? / den.trim().parse::<f64>().ok()?),
+            None => s.trim().parse().ok(),
+        },
+        value => value.as_f64(),
+    };
+    let nits = |kind: &str, key: &str| {
+        side_data()
+            .filter(|sd| sd.get("side_data_type").and_then(|t| t.as_str()).is_some_and(|t| t.contains(kind)))
+            .find_map(|sd| number(sd.get(key)?))
+            .filter(|nits| nits.is_finite() && *nits >= 1.0)
+    };
+    let nits = nits("Content light level", "max_content").or_else(|| nits("Mastering display", "max_luminance"))?;
+    Some(nits.min(10_000.0).round() as u32)
 }
 
 /// Whether frames ffprobe showed carry closed captions ("ATSC A53 Part 4
@@ -2662,6 +2702,45 @@ mod tests {
         let mut avc = hevc("smpte2084");
         avc.codec = "h264".into();
         assert!(!found(avc, P81_FRAMES).dv_unnamed);
+    }
+
+    /// The peak HDR10's static metadata gives, which `tonemapx` is told: the
+    /// content's brightest pixel before the mastering display's peak, as
+    /// FFmpeg's own tone mappers take it.
+    #[test]
+    fn hdr10s_peak_is_read_from_the_frames() {
+        // As ffprobe shows it with FRAME_ENTRIES.
+        let frames = |mastering: &str, levels: &str| {
+            format!(
+                r#"{{"frames":[{{"key_frame":1,"side_data_list":[
+                {{"side_data_type":"Mastering display metadata"{mastering}}},
+                {{"side_data_type":"Content light level metadata"{levels}}}]}}]}}"#
+            )
+        };
+        let peak = |mastering: &str, levels: &str| hdr10_peak_in_frames(frames(mastering, levels).as_bytes());
+        let master = r#","max_luminance":"40000000/10000""#;
+        assert_eq!(peak(master, r#","max_content":1500"#), Some(1500));
+        assert_eq!(peak(master, r#","max_content":0"#), Some(4000), "0 says nothing");
+        assert_eq!(peak(master, ""), Some(4000));
+        assert_eq!(peak("", r#","max_content":65535"#), Some(10_000), "PQ's peak at most");
+        for nothing in ["0/1", "1/0", "0/0", "x"] {
+            assert_eq!(peak(&format!(r#","max_luminance":"{nothing}""#), ""), None, "{nothing}");
+        }
+        assert_eq!(hdr10_peak_in_frames(HDR10_FRAMES.as_bytes()), None, "the types alone");
+        assert_eq!(hdr10_peak_in_frames(br#"{"frames":[]}"#), None);
+
+        // Read with the metadata, and again for media info from before.
+        let read = |mut video: MediaStream| {
+            take_first_frames(&mut video, frames(master, "").as_bytes());
+            video
+        };
+        let hdr10 = read(hevc("smpte2084"));
+        assert_eq!((hdr10.hdr10_metadata, hdr10.hdr10_peak), (Some(true), Some(4000)));
+        assert!(!hdr10_peak_unread(&hdr10));
+        let before = MediaStream { hdr10_peak: None, ..hdr10.clone() };
+        assert!(hdr10_peak_unread(&before) && hdr_wanted(&before));
+        assert_eq!(read(before), hdr10);
+        assert_eq!(read(hevc("arib-std-b67")).hdr10_peak, None);
     }
 
     /// HDR10's static metadata is looked for in the first frames of PQ

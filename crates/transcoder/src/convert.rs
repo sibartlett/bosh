@@ -334,20 +334,17 @@ impl Conversions {
             plan = Plan::build(&req, &media, &self.ff, Some(&first)).map_err(|err| anyhow!(err))?;
         }
         // Media info from before probes looked for HDR10's static metadata,
-        // which NVIDIA's tone mapper goes by, has the first frames read for
+        // where the tone mapper goes by it, has the first frames read for
         // it, as a job's has, and only that taken (not kept for the file's
         // next conversion, as a job's is: conversions are few).
-        let unknown = |v: &MediaStream| v.has_hdr10_base() && v.hdr10_metadata.is_none();
-        let media = if plan.video.as_ref().is_some_and(|v| v.tonemap == Some(transcoder_api::Tonemapper::Cuda))
-            && media.video().is_some_and(unknown)
-        {
+        let media = if plan.wants_hdr10_metadata(&media) {
             let mut read = (*media).clone();
             self.prober.read_first_frames(&input, &mut read).await;
             let mut known = (*media).clone();
             if let (Some(video), Some(said)) =
                 (known.streams.iter_mut().find(|s| s.kind == StreamKind::Video), read.video())
             {
-                video.hdr10_metadata = said.hdr10_metadata;
+                (video.hdr10_metadata, video.hdr10_peak) = (said.hdr10_metadata, said.hdr10_peak);
             }
             plan = Plan::build(&req, &known, &self.ff, Some(&first)).map_err(|err| anyhow!(err))?;
             Arc::new(known)
