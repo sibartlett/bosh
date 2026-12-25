@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
 import { meQuery } from "../../signin/session";
 import { AskFirst, BareButton, Problem } from "../../ui";
+import { lost } from "../../focusNearby";
 import { asError } from "../../settings/common";
 import type { ChannelView, ProgramView } from "../watch";
 import { markWords, useRecords, type Recording } from "./data";
@@ -93,6 +94,10 @@ function Record(props: {
   useEffect(() => {
     if (props.open) panel.current?.querySelector<HTMLElement>("button")?.focus();
   }, [props.open, !!mark]);
+  // The one in the place of Record or Don't record may be off until all's read again.
+  useEffect(() => {
+    if (props.open && !busy && lost()) panel.current?.querySelector<HTMLElement>("button")?.focus();
+  }, [busy]);
   // Closed with Escape or R, focus goes back to Record, not the page.
   // So it does after a dialog or a question the panel opened.
   const wasShown = useRef(props.open);

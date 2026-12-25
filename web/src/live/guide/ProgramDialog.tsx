@@ -74,11 +74,12 @@ export function ProgramDialog(props: {
   }, [stopping, stillRecording, recording.unrecord]);
   const { mark, rule } = recording;
   const busy = recording.record.isPending || recording.unrecord.isPending;
-  // Record and Don't record go once they're done: what takes their place has the focus they had.
+  // Record and Don't record go once they're done: what takes their place has
+  // the focus they had, when it can be pressed.
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (lost()) first.current?.focus({ preventScroll: true });
-  }, [!!mark, !!stopping]);
+    if (!busy && lost()) first.current?.focus({ preventScroll: true });
+  }, [!!mark, !!stopping, busy]);
   const canRecord = props.records && !past && recording.librariesKnown && !!recording.library;
   const record = (kind: "program" | "series") => {
     if (kind === "series") {

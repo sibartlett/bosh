@@ -182,7 +182,11 @@ test("Record makes a rule of one for the program, then the detail says when it r
       made = true;
       return { status: 201, body: rule() };
     },
-    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: made ? [rule()] : [] } }),
+    // After the schedule: the program is marked while the rest is still read.
+    "GET /api/v1/live/rules": async () => {
+      await new Promise((done) => setTimeout(done, 30));
+      return { status: 200, body: { items: made ? [rule()] : [] } };
+    },
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: made ? [recording()] : [] } }),
     "DELETE /api/v1/live/rules/r1": () => {
       made = false;
