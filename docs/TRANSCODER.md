@@ -2397,6 +2397,7 @@ FFmpeg's passes:
   - After a restart, its Cues are tried once more.
   - A text track asked for without `partial` (a download's) is never said to be whole
     (`X-Bosh-Complete: 0`), and has the file read again half an hour after the last read.
+    If that read fails some other way, the next is as soon as after any that did.
 
 #### Subtitle files
 
@@ -2406,7 +2407,8 @@ FFmpeg's passes:
 - One whose read is cut short is served as far as it was read, and read again for the
   next request. The third time it is kept as far as it goes, for a week,
   [as a track is](#ffmpeg-fallback). Reads soon after one another count as one. The
-  first request after that week has what is kept, and the file is read again beside it.
+  first request after that week has what is kept, and the file is read again beside it,
+  or half an hour later where it can't be read at all.
 
 ## Audio fingerprints
 
