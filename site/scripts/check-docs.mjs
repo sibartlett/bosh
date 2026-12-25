@@ -269,11 +269,23 @@ try {
     phone.setDefaultTimeout(8000);
     await phone.route("**/*", serve);
     await phone.goto(origin + checklist);
-    await phone.locator(".checklist-index-narrow summary").tap();
+    // Pressing a link there moves focus to what the menu is in. WebKit on Linux focuses the link instead.
+    await phone
+      .locator("#features")
+      .evaluate((el) => el.addEventListener("mousedown", () => el.focus({ preventScroll: true })));
+    const summary = phone.locator(".checklist-index-narrow summary");
+    const closed = phone.locator(".checklist-index-narrow:not([open])");
+    await summary.tap();
     await phone.locator('.checklist-index-narrow a[href="#offline"]').tap();
     await phone.waitForURL("**#offline");
-    await phone.locator(".checklist-index-narrow:not([open])").waitFor();
+    await closed.waitFor();
     await atTopic("offline", phone);
+    // Pressing between the links moves focus there too. Escape still closes the menu.
+    await summary.tap();
+    await phone.locator(".checklist-index-narrow nav").click({ position: { x: 3, y: 3 } });
+    await phone.locator(".checklist-index-narrow[open]").waitFor();
+    await phone.keyboard.press("Escape");
+    await closed.waitFor();
   } finally {
     await safari.close();
   }
