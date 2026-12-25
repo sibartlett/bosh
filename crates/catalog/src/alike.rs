@@ -1,7 +1,8 @@
 //! Names as compared whatever their capitals
 //! ([catalog.md](../../../specs/catalog.md#names-alike)).
 
-use crate::fold;
+use crate::SortKey;
+use crate::search::{fold, tier};
 
 /// A name in small letters, Turkish's dotted and dotless i alike, so names
 /// that differ only in their capitals are the same: "DİĞER" is "diğer",
@@ -35,28 +36,23 @@ pub(crate) fn starts_words_of(words: &[String], name: &[String]) -> bool {
     !words.is_empty() && words.iter().all(|word| name.iter().any(|n| n.starts_with(word.as_str())))
 }
 
-/// How near `name` is to a search for `term`, the nearest first: 0 for the
-/// whole name, 1 for its start, 2 for a word of it onwards, and 3 for
-/// anything else [`found_by`] finds. Every word but the last is a whole one:
-/// as the catalog's queries rank titles, whose index has no way to match
-/// each cut short in turn ([`crate::WorksSort::Nearest`]).
-pub fn nearness(name: &str, term: &str) -> u8 {
-    let (term, name) = (fold(term), fold(name));
-    let Some((last, whole)) = term.split_last() else { return 3 };
-    let at = name.windows(term.len()).position(|words| {
-        words.split_last().is_some_and(|(end, before)| before == whole && end.starts_with(last.as_str()))
-    });
-    match at {
-        Some(0) if name == term => 0,
-        Some(0) => 1,
-        Some(_) => 2,
-        None => 3,
-    }
+/// Where a search for `term` lists something of `kind` called any of `names`
+/// ([`crate::WorksSort::Nearest`]), the nearest first: the whole of a name,
+/// its start, a word of it onwards, then anything else [`found_by`] finds;
+/// at each, movies, shows and lists before seasons and episodes
+/// (catalog.md#search). For what a query doesn't sort, as it would.
+pub fn nearest_key<'a>(kind: &str, names: impl IntoIterator<Item = &'a str>, term: &str) -> SortKey {
+    let term = fold(term);
+    // Every word but the last whole, as an FTS5 phrase matches them.
+    let tier = |name: &str| if term.is_empty() { 3 } else { tier(&term, &fold(name), true) };
+    let nearest = names.into_iter().map(tier).min().unwrap_or(3);
+    SortKey::Int(i64::from(nearest) * 2 + i64::from(matches!(kind, "season" | "episode")))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{alike, found_by, has_in_it, nearness};
+    use super::{alike, found_by, has_in_it, nearest_key};
+    use crate::SortKey;
 
     #[test]
     fn a_name_is_found_by_its_words_and_ranked_by_how_near_it_is() {
@@ -68,15 +64,24 @@ mod tests {
             assert!(!found_by(name, term), "{term}");
         }
         assert!(found_by("Straße", "strasse") && found_by("Spider-Man", "spider man") && found_by("北京", "北"));
-        for (name, near) in
-            [("Love", 0), ("LOVE!", 0), ("Love Story", 1), ("Lovely Bones", 1), ("Bad Love", 2), ("Glove", 3)]
-        {
-            assert_eq!(nearness(name, "love"), near, "{name}");
+        let near = |name: &str, term: &str| nearest_key("movie", [name], term);
+        for (name, term, tier) in [
+            ("Love", "love", 0),
+            ("LOVE!", "love", 0),
+            ("Love Story", "love", 1),
+            ("Lovely Bones", "love", 1),
+            ("Bad Love", "love", 2),
+            ("Glove", "love", 3),
+            ("The Love Story", "love st", 2),
+            // Its words apart, and one cut short before the last.
+            ("Story of Love", "love story", 3),
+            ("Lovely Story", "love story", 3),
+            ("Love", "", 3),
+            ("", "love", 3),
+        ] {
+            assert_eq!(near(name, term), SortKey::Int(tier * 2), "{name}, {term}");
         }
-        assert_eq!(nearness("The Love Story", "love st"), 2);
-        assert_eq!(nearness("Story of Love", "love story"), 3, "its words apart");
-        assert_eq!(nearness("Lovely Story", "love story"), 3, "a word cut short before the last");
-        assert_eq!((nearness("Love", ""), nearness("", "love")), (3, 3));
+        assert_eq!(nearest_key("episode", ["Glove", "Bad Love"], "love"), SortKey::Int(5), "by its nearest name");
     }
 
     #[test]

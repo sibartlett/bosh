@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use catalog::{Access, Catalog, Rule, SortKey, WorksQuery, WorksSort};
+use catalog::{Access, Catalog, Rule, WorksQuery, WorksSort};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -264,7 +264,7 @@ async fn search_finds_capitals_and_accents_beyond_ascii() {
 }
 
 /// The nearest names to a search first, by any name a title has, as
-/// [`catalog::nearness`] ranks one; a double file's episode by its second's
+/// [`catalog::nearest_key`] ranks one; a double file's episode by its second's
 /// where the profile may see that.
 #[tokio::test]
 async fn a_searchs_nearest_names_come_first() {
@@ -322,9 +322,8 @@ async fn a_searchs_nearest_names_come_first() {
         let query = WorksQuery { kinds: vec!["movie".into()], limit: 100, ..nearest(&catalog::alike(term)) };
         for work in f.catalog.query_works(&all, &query).await.unwrap().items {
             let other = if work.title == "Amour" { "Love" } else { &work.title };
-            let names = [&work.title, &work.sort_title, other];
-            let near = names.into_iter().map(|name| catalog::nearness(name, term)).min().unwrap();
-            assert_eq!(work.key, SortKey::Int(i64::from(near) * 2), "{term}: {}", work.title);
+            let names = [work.title.as_str(), &work.sort_title, other];
+            assert_eq!(work.key, catalog::nearest_key("movie", names, term), "{term}: {}", work.title);
         }
     }
     let labour = f.titles(&all, nearest("labour love")).await;

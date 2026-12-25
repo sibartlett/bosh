@@ -62,13 +62,13 @@ pub const BRAZILIAN: [&str; 2] = ["pob", "pb"];
 /// files' names may have it, in lower case, each with the region asked
 /// (`pt-BR` is `por-br` too); one that isn't known, as it is. A group's
 /// code asks for each of its languages too (`no` for Bokmål and Nynorsk);
-/// one of the group's asks for that one alone, also written after the
-/// group's code (`zh-yue` for `yue`), and is asked for so too. A query that
-/// looks a track's tag up among them finds the language however it's
-/// tagged; one that looks up the tag's language alone too finds one asked
-/// for without a region in every region ([`crate::WorksQuery`]), and one
-/// that looks up its first two parts, with the hyphen after them
-/// (`zh-yue-`), one of a group's in every region.
+/// one of the group's asks for that one alone, however it's written (`yue`
+/// or `zh-yue`).
+///
+/// A query looks up three forms of a track's tag among them
+/// ([`crate::WorksQuery`]): the whole tag; its language alone, so `pt` finds
+/// `pt-BR`; and its first two parts with the hyphen after them, so `yue`,
+/// which asks for `zh-yue-` too, finds `zh-yue` and `zh-yue-HK`.
 pub fn every_code(asked: &[String]) -> Vec<String> {
     asked.iter().flat_map(|code| codes_of(code)).collect()
 }
@@ -82,15 +82,17 @@ fn codes_of(code: &str) -> Vec<String> {
         "por-br".clone_into(&mut code);
     }
     // One of a group's after the group's code is that language.
-    let group = grouped(&code).map(|(_, group, own)| {
+    let group = grouped(&code).map(|(group, own)| {
         code = own;
         group
     });
     let (base, region) = code.split_at(code.find('-').unwrap_or(code.len()));
-    let codes = codes(base);
-    let known = if codes.is_empty() && group.is_some() { vec![base] } else { codes.clone() };
+    let mut known = codes(base);
+    if known.is_empty() {
+        known.push(base);
+    }
     let mut every: Vec<String> = known.iter().map(|c| format!("{c}{region}")).collect();
-    for (language, _) in GROUPED.iter().filter(|(_, group)| codes.contains(group)) {
+    for (language, _) in GROUPED.iter().filter(|(_, group)| known.contains(group)) {
         every.extend(codes_of(&format!("{language}{region}")));
     }
     if let Some(group) = group {
@@ -99,12 +101,10 @@ fn codes_of(code: &str) -> Vec<String> {
             // Without a region, whatever region follows: looked up by two
             // parts, which `zh-min-nan` has more than.
             let after = if region.is_empty() && !language.contains('-') { "-" } else { region };
-            every.extend(self::codes(group).iter().map(|group| format!("{group}-{language}{after}")));
+            every.extend(codes(group).iter().map(|group| format!("{group}-{language}{after}")));
         }
     }
-    if known.is_empty() {
-        every.push(code);
-    } else if codes.contains(&"por") && matches!(region, "" | "-br") {
+    if known.contains(&"por") && matches!(region, "" | "-br") {
         every.extend(BRAZILIAN.map(str::to_owned));
     }
     every
@@ -123,7 +123,7 @@ pub(crate) fn regionless(code: &str) -> String {
 /// in lower case, with any region or script after it: `yue-hk` for
 /// `zh-yue-HK`. `None` for any other, `zh-HK` and `yue` too.
 pub fn after_group(code: &str) -> Option<String> {
-    let (_, group, own) = grouped(code)?;
+    let (group, own) = grouped(code)?;
     codes(group).contains(&hyphened(code).split('-').next()?).then_some(own)
 }
 
@@ -306,14 +306,14 @@ fn tagged(code: &str) -> Option<(String, String)> {
     Some((code.to_owned(), format!("{}{}", member(code, first), &rest[first.len()..])))
 }
 
-/// The language of a group's that `code` is, however it's written, its
-/// group, and its own code with any region or script after it: `yue`,
-/// `zho` and `yue-hk` for `zh-yue-HK`.
-fn grouped(code: &str) -> Option<(&'static str, &'static str, String)> {
-    let (group, rest) = tagged(code)?;
-    let language = rest.split('-').next().unwrap_or_default();
-    let (language, group) = GROUPED.iter().find(|of| **of == (language, group.as_str()))?;
-    Some((language, group, rest))
+/// The group of the language `code` is, where it's one of a group's, and
+/// its own code with any region or script after it: `zho` and `yue-hk` for
+/// `zh-yue-HK`.
+fn grouped(code: &str) -> Option<(&'static str, String)> {
+    let (group, own) = tagged(code)?;
+    let language = own.split('-').next()?;
+    let (_, group) = GROUPED.iter().find(|of| **of == (language, group.as_str()))?;
+    Some((group, own))
 }
 
 /// Languages by their two-letter code, ISO 639-2 bibliographic code where
@@ -725,14 +725,14 @@ mod tests {
         "lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?R)) \
          OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1)) \
          IN (SELECT value FROM json_each(?R)) \
-         OR lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-') \
+         OR length(ft.language) > 3 AND lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-') \
          + instr(substr(replace(ft.language, '_', '-') || '-', instr(replace(ft.language, '_', '-') || '-', '-') + 1), '-'))) \
          IN (SELECT value FROM json_each(?R)))",
         "json_extract(b.value, '$.kind') = 'subtitle' \
          AND (lower(json_extract(b.value, '$.language')) IN (SELECT value FROM json_each(?R)) \
          OR lower(substr(json_extract(b.value, '$.language'), 1, \
          instr(json_extract(b.value, '$.language') || '-', '-') - 1)) IN (SELECT value FROM json_each(?R)) \
-         OR lower(substr(json_extract(b.value, '$.language') || '-', 1, instr(json_extract(b.value, '$.language') || '-', '-') \
+         OR length(json_extract(b.value, '$.language')) > 3 AND lower(substr(json_extract(b.value, '$.language') || '-', 1, instr(json_extract(b.value, '$.language') || '-', '-') \
          + instr(substr(json_extract(b.value, '$.language') || '-', \
          instr(json_extract(b.value, '$.language') || '-', '-') + 1), '-'))) IN (SELECT value FROM json_each(?R)))",
     ];

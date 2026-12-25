@@ -158,11 +158,11 @@ enum Capitals {
 /// capitalized (`pt-BR`, `zh-Hant`): a lower-case word after a hyphen is a
 /// title's (`lo-fi`, `co-op`), but for a language of the first's (`zh-yue`).
 fn is_written_as_code(token: &str, capitals: Capitals) -> bool {
-    let (language, mut parts) = parts_of(token);
+    let (language, parts) = parts_of(token);
     let lower = language.bytes().all(|b| b.is_ascii_lowercase());
     let in_capitals =
         capitals == Capitals::ThreeLetters && language.len() == 3 && language.bytes().all(|b| b.is_ascii_uppercase());
-    (lower || in_capitals) && parts.all(|p| p.len() == 4 || p.bytes().all(|b| !b.is_ascii_lowercase()))
+    (lower || in_capitals) && parts.iter().all(|p| p.len() == 4 || p.bytes().all(|b| !b.is_ascii_lowercase()))
 }
 
 /// Whether `token` is a language's code ([`crate::languages`]), with a
@@ -171,23 +171,25 @@ fn is_written_as_code(token: &str, capitals: Capitals) -> bool {
 /// (`zh-yue`): a word that only looks like one (`The`, `Cut`,
 /// `Non-English`) isn't.
 fn is_language(token: &str) -> bool {
-    let (language, mut parts) = parts_of(token);
+    let (language, parts) = parts_of(token);
     let subtag = |p: &str| match p.len() {
         2 | 4 => p.bytes().all(|b| b.is_ascii_alphabetic()),
         3 => p.bytes().all(|b| b.is_ascii_digit()),
         _ => false,
     };
-    crate::languages::is_code(language) && parts.all(subtag)
+    crate::languages::is_code(language) && parts.into_iter().all(subtag)
 }
 
-/// `token`'s first part, the language, and those after it, but for the
-/// language of the first's they may start with (`yue` in `zh-yue-HK`).
-fn parts_of(token: &str) -> (&str, impl Iterator<Item = &str>) {
-    let (language, after) = token.split_once('-').map_or((token, None), |(language, after)| (language, Some(after)));
-    let after: Vec<&str> = after.into_iter().flat_map(|after| after.split('-')).collect();
-    let regions = catalog::language::after_group(token).map(|own| own.split('-').count() - 1);
-    let named = regions.map_or(0, |regions| after.len().saturating_sub(regions));
-    (language, after.into_iter().skip(named))
+/// `token`'s language, and the regions and scripts after it. A group's
+/// language after the group's code (`yue` in `zh-yue-HK`) is left out.
+fn parts_of(token: &str) -> (&str, Vec<&str>) {
+    let mut parts: Vec<&str> = token.split('-').collect();
+    let language = parts.remove(0);
+    if let Some(own) = catalog::language::after_group(token) {
+        let regions = own.split('-').count() - 1;
+        parts.drain(..parts.len().saturating_sub(regions));
+    }
+    (language, parts)
 }
 
 #[cfg(test)]

@@ -813,8 +813,8 @@ impl Listed {
 
     /// What it's called, for a search: a double file's episode by its
     /// second's title too.
-    fn titles(&self) -> impl Iterator<Item = &String> {
-        std::iter::once(&self.title).chain(self.episode.iter().flat_map(|e| &e.others))
+    fn titles(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(&self.title).chain(self.episode.iter().flat_map(|e| &e.others)).map(String::as_str)
     }
 
     /// A season's or an episode's place in its show, specials first, as the
@@ -1380,7 +1380,7 @@ async fn gathered(
     }
     let traits = Traits::of(q);
     traits.keep(jellyfin, caller, &mut works).await?;
-    sort_gathered(jellyfin, caller, q, &sorts, &mut works).await?;
+    sort_gathered(jellyfin, caller, q, sorts, &mut works).await?;
     if !live.is_empty() {
         // With works, those named are all built, then paged: they're few.
         let built = build(jellyfin, caller, works, Fields::of(q)).await?;
@@ -1420,7 +1420,7 @@ async fn sort_gathered(
     jellyfin: &Jellyfin,
     caller: &Caller,
     q: &Q,
-    sorts: &[(WorksSort, bool)],
+    mut sorts: Vec<(WorksSort, bool)>,
     works: &mut [Listed],
 ) -> JfResult<()> {
     if !q.list("Ids").is_empty() && q.list("SortBy").is_empty() {
@@ -1431,27 +1431,19 @@ async fn sort_gathered(
     }
     works.sort_by(|a, b| a.sort_key.cmp(&b.sort_key).then(a.id.cmp(&b.id)));
     // None the catalog has: by name.
-    let by_name = [(WorksSort::Name, browse::first_descends(q))];
-    let sorts = if browse::none_asked(sorts) { [sorts, &by_name].concat() } else { sorts.to_vec() };
+    if browse::none_asked(&sorts) {
+        sorts.push((WorksSort::Name, browse::first_descends(q)));
+    }
     if matches!(sorts[..], [(WorksSort::Name, false)]) {
         return Ok(());
     }
     let mut keys = browse::Keys::with_capacity(sorts.len());
-    let term = search_term(q).unwrap_or_default();
     for sort in &sorts {
         if sort.0 == WorksSort::Random {
             // The last: what's alike by those before it stays as shuffled.
             browse::shuffle(works, browse::seed_for(jellyfin, caller, q), |w| w.id);
-        } else if sort.0 == WorksSort::Nearest {
-            // As the catalog has it, by the names known here.
-            let near = |w: &Listed| {
-                let names = w.titles().chain((!w.sort_title.is_empty()).then_some(&w.sort_title));
-                let tier = names.map(|name| catalog::nearness(name, &term)).min().unwrap_or(u8::MAX);
-                (i64::from(tier) * 2) + i64::from(matches!(w.kind.as_str(), "season" | "episode"))
-            };
-            keys.push(works.iter().map(|w| (w.id, SortKey::Int(near(w)))).collect());
         } else {
-            keys.push(keys_of(jellyfin, caller, works, *sort).await?);
+            keys.push(keys_of(jellyfin, caller, q, works, *sort).await?);
         }
     }
     works.sort_by(|a, b| browse::by_keys(&sorts, &keys, a.id, b.id));
@@ -1464,6 +1456,7 @@ async fn sort_gathered(
 async fn keys_of(
     jellyfin: &Jellyfin,
     caller: &Caller,
+    q: &Q,
     works: &[Listed],
     sort: (WorksSort, bool),
 ) -> JfResult<HashMap<Uuid, SortKey>> {
@@ -1472,6 +1465,10 @@ async fn keys_of(
     match sort.0 {
         WorksSort::Name => return Ok(each(&|w| SortKey::Text(w.sort_key.clone()))),
         WorksSort::Place => return Ok(each(&|w| number(w.place()))),
+        WorksSort::Nearest => {
+            let term = search_term(q).unwrap_or_default();
+            return Ok(each(&|w| catalog::nearest_key(&w.kind, w.titles().chain([w.sort_title.as_str()]), &term)));
+        }
         WorksSort::Year => return Ok(each(&|w| number(w.year))),
         WorksSort::Folders => return Ok(each(&|w| SortKey::Int(is_folder(&w.kind).into()))),
         _ => {}

@@ -31,7 +31,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use catalog::{
     Access, ArtChoice, BOX_SET_LISTED_FROM, BoxSetPart, BoxSetView, CatalogError, Collection, CollectionLook,
-    ComposedCover, Cover, NewCollection, Playlist, SortKey, WorksSort,
+    ComposedCover, Cover, NewCollection, Playlist, WorksSort,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -674,21 +674,19 @@ impl Listed {
         } else if !sorts.is_empty() {
             items.sort_by_cached_key(|(id, i)| (catalog::sort_title(i.name()), *id));
         }
-        let term = search_term(q).unwrap_or_default();
-        // By its sort name too, as a title is.
-        let near = |i: &Item| {
-            let names = [i.name().to_owned(), catalog::sort_title(i.name())];
-            SortKey::Int(names.iter().map(|name| catalog::nearness(name, &term)).min().unwrap_or(u8::MAX).into())
-        };
         // The last first: what's alike by one stays as those after it have it.
         for (sort, descending) in sorts.iter().rev() {
-            if *sort == WorksSort::Nearest {
-                items.sort_by_cached_key(|(_, i)| near(i));
-                continue;
-            }
             items.sort_by(|(_, a), (_, b)| {
                 let order = a.sort_key(*sort).sql_cmp(&b.sort_key(*sort));
                 if *descending { order.reverse() } else { order }
+            });
+        }
+        // The nearest to a search before all of them, by sort name too, as
+        // titles are.
+        if let Some(term) = search_term(q) {
+            items.sort_by_cached_key(|(_, i)| {
+                let sorted = catalog::sort_title(i.name());
+                catalog::nearest_key("list", [i.name(), &sorted], &term)
             });
         }
         Self { items, except }

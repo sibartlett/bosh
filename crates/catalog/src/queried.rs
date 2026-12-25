@@ -366,16 +366,16 @@ impl Catalog {
         let words = query.search.as_deref().map(crate::search::fold).unwrap_or_default();
         let quoted = |text: &str| format!("\"{}\"", text.replace('"', "\"\""));
         let none = quoted("");
-        let matching = words.iter().map(|w| format!("{}*", quoted(w))).collect::<Vec<_>>().join(" ");
-        let matching = if words.is_empty() { none.clone() } else { matching };
-        // They as one phrase, the last maybe cut short, when names are ranked
-        // by it: matched whole, at a name's start and anywhere in it.
+        let matching = if words.is_empty() {
+            none.clone()
+        } else {
+            words.iter().map(|w| format!("{}*", quoted(w))).collect::<Vec<_>>().join(" ")
+        };
+        // To rank names, the words as one phrase: the whole name, its start,
+        // or anywhere in it. The last word may be cut short but for the whole.
         let nearest = query.sort == WorksSort::Nearest || query.then.iter().any(|(s, _)| *s == WorksSort::Nearest);
-        let phrase = quoted(&words.join(" "));
-        let ranked = |phrase: String| if nearest && !words.is_empty() { phrase } else { none.clone() };
-        let whole = ranked(format!("^{phrase}"));
-        let begun = ranked(format!("^{phrase}*"));
-        let onwards = ranked(format!("{phrase}*"));
+        let phrase = if nearest { quoted(&words.join(" ")) } else { none };
+        let (whole, begun, onwards) = (format!("^{phrase}"), format!("^{phrase}*"), format!("{phrase}*"));
         // A name of as many words: how many it has, as FTS5 keeps it.
         let as_many = u8::try_from(words.len()).ok().filter(|n| *n < 128).map(|n| vec![n]);
         let random = query.sort == WorksSort::Random;
@@ -510,11 +510,10 @@ season_watch AS MATERIALIZED (
                      UNION ALL SELECT rowid, 2 FROM search_words WHERE search_words MATCH ?38) t
                  JOIN search_names sn ON sn.rowid = t.name
                  WHERE sn.kind = 'work' GROUP BY sn.id),
-                 near AS MATERIALIZED (
+                 by_second AS MATERIALIZED (
+                 -- A double file's episode by its second's names too.
                  SELECT id, MIN(tier) AS tier FROM (
-                     SELECT id, tier FROM named
-                     -- A double file's episode by its second's names too.
-                     UNION ALL SELECT a.work_id, x.tier FROM copies b
+                     SELECT a.work_id AS id, x.tier FROM copies b
                      CROSS JOIN named x ON x.id = b.work_id CROSS JOIN copies a ON a.id = b.part_of
                      WHERE b.part_of IS NOT NULL AND a.work_id <> x.id
                        -- One the profile may see.
@@ -578,10 +577,10 @@ season_watch AS MATERIALIZED (
                        WHEN 'place' THEN CASE WHEN w.kind = 'season' THEN w."index" * 1000000
                          ELSE (SELECT s."index" FROM works s WHERE s.id = w.parent_id) * 1000000
                               + IFNULL(w."index", 0) END
-                       WHEN 'nearest' THEN IFNULL(nr.tier, 3) * 2 + (w.kind IN ('season', 'episode'))
+                       WHEN 'nearest' THEN min(IFNULL(nm.tier, 3), IFNULL(bs.tier, 3)) * 2 + (w.kind IN ('season', 'episode'))
                        WHEN 'random' THEN NULL
                        -- By name, alone or of what's as near.
-                       ELSE CASE WHEN s.sort = 'nearest_name' THEN IFNULL(nr.tier, 3) * 2 + (w.kind IN ('season', 'episode')) ELSE '' END
+                       ELSE CASE WHEN s.sort = 'nearest_name' THEN min(IFNULL(nm.tier, 3), IFNULL(bs.tier, 3)) * 2 + (w.kind IN ('season', 'episode')) ELSE '' END
                          || CASE WHEN w.kind = 'episode' THEN (
                            -- An episode by its show, then its place in the show's run, specials after.
                            SELECT lower(r.sort_title) || char(0) || hex(r.id) || char(0)
@@ -595,7 +594,8 @@ season_watch AS MATERIALIZED (
                            FROM works r WHERE r.id = w.root_id)
                          ELSE lower(w.sort_title) END
                      END AS sort_key
-                   FROM works w CROSS JOIN sorts s LEFT JOIN near nr ON nr.id = w.id
+                   FROM works w CROSS JOIN sorts s LEFT JOIN named nm ON nm.id = w.id
+                        LEFT JOIN by_second bs ON bs.id = w.id
                    WHERE w.kind IN (SELECT value FROM json_each(?1)) AND w.kind IN ('movie', 'show', 'season', 'episode')
                      -- An episode with a copy of its own: a double file's second is its first's.
                      AND (?33 OR w.kind <> 'episode' OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
@@ -651,7 +651,7 @@ season_watch AS MATERIALIZED (
                                        AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?11))
                                             OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
                                                 IN (SELECT value FROM json_each(?11))
-                                            OR lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
+                                            OR length(ft.language) > 3 AND lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
                                                 + instr(substr(replace(ft.language, '_', '-') || '-', instr(replace(ft.language, '_', '-') || '-', '-') + 1), '-')))
                                                 IN (SELECT value FROM json_each(?11)))
                                        AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
@@ -665,7 +665,7 @@ season_watch AS MATERIALIZED (
                                        AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?11))
                                             OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
                                                 IN (SELECT value FROM json_each(?11))
-                                            OR lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
+                                            OR length(ft.language) > 3 AND lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
                                                 + instr(substr(replace(ft.language, '_', '-') || '-', instr(replace(ft.language, '_', '-') || '-', '-') + 1), '-')))
                                                 IN (SELECT value FROM json_each(?11)))
                                        AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
@@ -689,7 +689,7 @@ season_watch AS MATERIALIZED (
                                                     AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?12))
                                                          OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
                                                              IN (SELECT value FROM json_each(?12))
-                                                         OR lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
+                                                         OR length(ft.language) > 3 AND lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
                                                              + instr(substr(replace(ft.language, '_', '-') || '-', instr(replace(ft.language, '_', '-') || '-', '-') + 1), '-')))
                                                              IN (SELECT value FROM json_each(?12))))
                                             -- Or a file beside it, by the same.
@@ -701,7 +701,7 @@ season_watch AS MATERIALIZED (
                                                        OR lower(substr(json_extract(b.value, '$.language'), 1,
                                                               instr(json_extract(b.value, '$.language') || '-', '-') - 1))
                                                            IN (SELECT value FROM json_each(?12))
-                                                       OR lower(substr(json_extract(b.value, '$.language') || '-', 1, instr(json_extract(b.value, '$.language') || '-', '-')
+                                                       OR length(json_extract(b.value, '$.language')) > 3 AND lower(substr(json_extract(b.value, '$.language') || '-', 1, instr(json_extract(b.value, '$.language') || '-', '-')
                                                            + instr(substr(json_extract(b.value, '$.language') || '-',
                                                               instr(json_extract(b.value, '$.language') || '-', '-') + 1), '-')))
                                                            IN (SELECT value FROM json_each(?12)))))
@@ -717,7 +717,7 @@ season_watch AS MATERIALIZED (
                                                     AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?12))
                                                          OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
                                                              IN (SELECT value FROM json_each(?12))
-                                                         OR lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
+                                                         OR length(ft.language) > 3 AND lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
                                                              + instr(substr(replace(ft.language, '_', '-') || '-', instr(replace(ft.language, '_', '-') || '-', '-') + 1), '-')))
                                                              IN (SELECT value FROM json_each(?12))))
                                             -- Or a file beside it, by the same.
@@ -729,7 +729,7 @@ season_watch AS MATERIALIZED (
                                                        OR lower(substr(json_extract(b.value, '$.language'), 1,
                                                               instr(json_extract(b.value, '$.language') || '-', '-') - 1))
                                                            IN (SELECT value FROM json_each(?12))
-                                                       OR lower(substr(json_extract(b.value, '$.language') || '-', 1, instr(json_extract(b.value, '$.language') || '-', '-')
+                                                       OR length(json_extract(b.value, '$.language')) > 3 AND lower(substr(json_extract(b.value, '$.language') || '-', 1, instr(json_extract(b.value, '$.language') || '-', '-')
                                                            + instr(substr(json_extract(b.value, '$.language') || '-',
                                                               instr(json_extract(b.value, '$.language') || '-', '-') + 1), '-')))
                                                            IN (SELECT value FROM json_each(?12)))))

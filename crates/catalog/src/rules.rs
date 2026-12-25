@@ -1461,7 +1461,7 @@ impl<'a> Evaluation<'a> {
                                           AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?3))
                                                OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
                                                    IN (SELECT value FROM json_each(?3))
-                                               OR lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
+                                               OR length(ft.language) > 3 AND lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
                                                    + instr(substr(replace(ft.language, '_', '-') || '-', instr(replace(ft.language, '_', '-') || '-', '-') + 1), '-')))
                                                    IN (SELECT value FROM json_each(?3))))
                                   -- Or a subtitle file beside it, by the same.
@@ -1472,7 +1472,7 @@ impl<'a> Evaluation<'a> {
                                                  OR lower(substr(json_extract(b.value, '$.language'), 1,
                                                         instr(json_extract(b.value, '$.language') || '-', '-') - 1))
                                                      IN (SELECT value FROM json_each(?3))
-                                                 OR lower(substr(json_extract(b.value, '$.language') || '-', 1, instr(json_extract(b.value, '$.language') || '-', '-')
+                                                 OR length(json_extract(b.value, '$.language')) > 3 AND lower(substr(json_extract(b.value, '$.language') || '-', 1, instr(json_extract(b.value, '$.language') || '-', '-')
                                                      + instr(substr(json_extract(b.value, '$.language') || '-',
                                                         instr(json_extract(b.value, '$.language') || '-', '-') + 1), '-')))
                                                      IN (SELECT value FROM json_each(?3)))))))"#,

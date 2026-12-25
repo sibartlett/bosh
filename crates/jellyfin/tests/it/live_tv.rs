@@ -1821,12 +1821,11 @@ async fn a_search_finds_lists_by_the_words_that_find_a_title() {
     let (token, _) = s.sign_in(WEB).await;
     let film = Uuid::from_u128(9001).simple();
     // "Amélie & l’été", as each kind of list.
-    for (path, name) in [("Collections", "Am%C3%A9lie%20%26%20l%E2%80%99%C3%A9t%C3%A9"), ("Collections", "Heat")]
-        .into_iter()
-        .chain([("Playlists", "Am%C3%A9lie%20%26%20l%E2%80%99%C3%A9t%C3%A9"), ("Playlists", "Heat")])
-    {
-        let made = s.send(WEB, Some(&token), Method::POST, &format!("/{path}?name={name}&ids={film}"), None).await;
-        assert_eq!(made.status(), StatusCode::OK, "{path}, {name}");
+    for path in ["Collections", "Playlists"] {
+        for name in ["Am%C3%A9lie%20%26%20l%E2%80%99%C3%A9t%C3%A9", "Heat"] {
+            let made = s.send(WEB, Some(&token), Method::POST, &format!("/{path}?name={name}&ids={film}"), None).await;
+            assert_eq!(made.status(), StatusCode::OK, "{path}, {name}");
+        }
     }
     s.sql(
         "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
@@ -1834,7 +1833,7 @@ async fn a_search_finds_lists_by_the_words_that_find_a_title() {
          INSERT INTO work_box_sets (work_id, provider, value, title) SELECT id, 'tmdb', '10', 'A set' FROM works",
     )
     .await;
-    let name = "Amélie & l’été";
+    let named = ["Amélie & l’été"; 4];
     let term = |types: &str, term: &str| format!("/Items?recursive=true&searchTerm={term}&includeItemTypes={types}");
     // Without its accents, its punctuation or its apostrophe, its words in
     // any order and each only begun, and with what it's written with.
@@ -1852,14 +1851,12 @@ async fn a_search_finds_lists_by_the_words_that_find_a_title() {
         ("%21%3F", false),
         ("amelie%20heat", false),
     ] {
-        let one: &[&str] = if found { &[name] } else { &[] };
-        let two: &[&str] = if found { &[name, name] } else { &[] };
-        let all: &[&str] = if found { &[name; 4] } else { &[] };
+        let times = |n: usize| &named[..if found { n } else { 0 }];
         let table = [
-            (term("Movie", asked), one),
-            (term("Playlist", asked), one),
-            (term("BoxSet", asked), two),
-            (term("Movie,BoxSet,Playlist", asked), all),
+            (term("Movie", asked), times(1)),
+            (term("Playlist", asked), times(1)),
+            (term("BoxSet", asked), times(2)),
+            (term("Movie,BoxSet,Playlist", asked), times(4)),
         ];
         s.finds(WEB, &token, &table).await;
     }
