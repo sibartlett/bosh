@@ -8,11 +8,19 @@
 import {
   infiniteQueryOptions,
   MutationCache,
+  notifyManager,
+  QueryCache,
   QueryClient,
+  type InvalidateOptions,
+  type InvalidateQueryFilters,
   type Mutation,
   type MutationOptions,
   type MutationState,
+  type Query,
+  type QueryClientConfig,
   type QueryKey,
+  type RefetchOptions,
+  type RefetchQueryFilters,
 } from "@tanstack/react-query";
 import { retry } from "./api";
 import { begunFor, movedOnFrom, profileNow } from "./askedAs";
@@ -78,9 +86,121 @@ export class Changes extends MutationCache {
   }
 }
 
+/** What a query is owed, by count: each change of it, and each read of all of it begun, calls for its answer. */
+interface Owed {
+  called: number;
+  /** The calls the read on its way, or the last, is to answer. */
+  reading: number;
+  /** The calls what's shown has answered. */
+  answered: number;
+  /** Out of date as it's next shown, not before (`refetchType: "none"`). */
+  marked: boolean;
+  /** The read asked for as an answer came with a call left. */
+  again?: Promise<void>;
+}
+
+/**
+ * Asks again for what changed while its read was on its way. The answer may
+ * be from before the change, and the library takes it as current: told of a
+ * change, it starts a read afresh only where a page shows an earlier answer.
+ * Any other read (a page's first, or one of a page left meanwhile) goes on
+ * here too, so that a busy server's events can't keep a page from ever
+ * showing. Once answered it's out of date: asked for once more, however much
+ * changed meanwhile, or as it's next shown.
+ */
+class Reads extends QueryClient {
+  readonly #owed = new WeakMap<object, Owed>();
+
+  constructor(config: Omit<QueryClientConfig, "queryCache">) {
+    super({
+      ...config,
+      queryCache: new QueryCache({ onSettled: (_data, error, query) => this.#answered(query, error) }),
+    });
+    this.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated") return;
+      const { action, query } = event;
+      // Begun, or let go on once there's a network, when it's sent. Tried again, a list keeps the pages it has read.
+      const sent = action.type === "continue" && query.state.fetchFailureCount === 0;
+      if (action.type !== "fetch" && !sent) return;
+      const owed = this.#of(query);
+      if (query.state.fetchMeta?.fetchMore) {
+        // A list's next page takes the place of a read of all of it, which is owed still.
+        owed.reading = owed.answered;
+      } else {
+        owed.called += 1;
+        owed.reading = owed.called;
+        owed.marked = false;
+      }
+    });
+  }
+
+  #of(query: object): Owed {
+    const owed = this.#owed.get(query) ?? { called: 0, reading: 0, answered: 0, marked: false };
+    this.#owed.set(query, owed);
+    return owed;
+  }
+
+  /** Counts a change of what `filters` match. */
+  #changed(filters?: InvalidateQueryFilters): Owed[] {
+    return this.getQueryCache()
+      .findAll(filters)
+      .map((query) => {
+        const owed = this.#of(query);
+        // What's shown stays till it's next shown; a first answer still to come has nothing shown to keep.
+        if (filters?.refetchType === "none" && query.state.data !== undefined) owed.marked = true;
+        else owed.called += 1;
+        return owed;
+      });
+  }
+
+  #answered(query: Query<unknown, unknown>, error: unknown) {
+    const owed = this.#of(query);
+    const { fetchFailureCount, fetchMeta } = query.state;
+    if (!error) owed.answered = owed.reading;
+    // A next page is the person's to ask for again; a last try is taken to be from after the change.
+    else if (fetchMeta?.fetchMore || fetchFailureCount > 1) return;
+    const one = { queryKey: query.queryKey, exact: true };
+    if (owed.reading === owed.called) {
+      if (owed.marked) void super.invalidateQueries({ ...one, refetchType: "none" });
+      return;
+    }
+    owed.again = new Promise((done) => {
+      // As the library's `invalidateQueries`, but not counted as a change.
+      const ask = () =>
+        notifyManager.batch(() => {
+          void super.invalidateQueries({ ...one, refetchType: "none" });
+          done(super.refetchQueries({ ...one, type: "active" }));
+        });
+      // The page hears of the answer first: the player, say, starts once no read is on its way. A failure isn't shown.
+      if (error) ask();
+      else notifyManager.schedule(ask);
+    });
+  }
+
+  /** The library's; where it asks again, done once a read begun after the change is. */
+  override invalidateQueries(filters?: InvalidateQueryFilters, options?: InvalidateOptions): Promise<void> {
+    // Those asked for are waited for in `refetchQueries`, which this calls.
+    if (options?.cancelRefetch !== false) this.#changed(filters);
+    return super.invalidateQueries(filters, options);
+  }
+
+  /** As {@link invalidateQueries}; with `cancelRefetch: false`, a read on its way will do. */
+  override async refetchQueries(filters?: RefetchQueryFilters, options?: RefetchOptions): Promise<void> {
+    const changed = options?.cancelRefetch === false ? [] : this.#changed(filters);
+    const since = changed.map((owed) => ({ owed, call: owed.called }));
+    await super.refetchQueries(filters, options);
+    await Promise.all(
+      since.map(async ({ owed, call }) => {
+        let waited: Promise<void> | undefined;
+        while (owed.answered < call && owed.again !== waited) await (waited = owed.again);
+      }),
+    );
+  }
+}
+
 /** The client's one query client. */
 export function newQueryClient(): QueryClient {
-  const client = new QueryClient({
+  const client = new Reads({
     mutationCache: new Changes(),
     defaultOptions: {
       // A return to the window asks again only for what's older than a
@@ -127,9 +247,8 @@ export function onceAnswered(client: QueryClient, libraries: readonly string[] |
 }
 
 /**
- * Reads `queryKey` again, as what it holds just changed. Its first answer
- * may still be on its way, and from before that: invalidating leaves such a
- * read alone, so it's dropped, for one asked now.
+ * Reads `queryKey` again, dropping any read on its way: where an answer from
+ * before the change mustn't show, even until the next ({@link Reads}).
  */
 export async function readAgain(client: QueryClient, queryKey: QueryKey) {
   await client.cancelQueries({ queryKey });
