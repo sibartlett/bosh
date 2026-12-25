@@ -5,6 +5,9 @@
 
 import { useEffect, type RefObject } from "react";
 
+/** A dialog's card, and the page dimmed behind it. */
+export const dialogSurface = "border border-dialog-line bg-raised text-ink shadow-lg backdrop:bg-dialog-dim";
+
 const openedAt = new WeakMap<Element, number>();
 let openings = 0;
 

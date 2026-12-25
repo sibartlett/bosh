@@ -633,14 +633,14 @@ dialog.lv-dialog {
   max-height: min(92 * var(--dvh), 860px);
   padding: 0;
   overflow: auto;
-  border: 1px solid var(--color-line);
+  border: 1px solid var(--color-dialog-line);
   border-radius: var(--radius-lg);
   background: var(--color-paper);
   color: var(--color-ink);
   box-shadow: var(--shadow-lg);
 }
 dialog.lv-dialog::backdrop {
-  background: color-mix(in srgb, var(--color-night) 60%, transparent);
+  background: var(--color-dialog-dim);
 }
 dialog.lv-dialog p {
   margin: 0;

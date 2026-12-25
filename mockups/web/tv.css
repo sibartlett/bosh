@@ -128,14 +128,14 @@ html.tv .tv-select {
   overflow-y: auto;
   scroll-padding-block: 8px;
   padding: 8px;
-  border: 1px solid var(--color-line);
+  border: 1px solid var(--color-dialog-line);
   border-radius: var(--radius-lg);
   background: var(--color-raised);
   color: var(--color-ink);
   box-shadow: var(--shadow-lg);
 }
 .tv-select::backdrop {
-  background: color-mix(in srgb, var(--color-night) 60%, transparent);
+  background: var(--color-dialog-dim);
 }
 .tv-select :is(h2, button) {
   display: block;

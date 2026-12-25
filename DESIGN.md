@@ -2315,7 +2315,10 @@ that all 27 fit.
   editors: a `heading`, a line saying what will happen, the action named
   for what it does ("Remove the library"), and Cancel. A dialog that
   edits never saves on its own: nothing is written until its Save
-  ([Saving in a dialog](#saving-in-a-dialog)). None is taller than the
+  ([Saving in a dialog](#saving-in-a-dialog)). The card is `raised` with
+  `shadow-lg` and a `dialog-line` edge (`line`, or `line-strong` in dark,
+  where a shadow doesn't show), over the page dimmed with `dialog-dim`
+  (`night` at 68%), so its words don't compete with the dialog's. None is taller than the
   screen: what's in it scrolls. A TV's zoom enlarges `vh` and `dvh`, so a
   height set by the screen is said in `--dvh`, which leaves the zoom out: a
   page's too (`min-h-window`), so a short one doesn't scroll. On a TV its

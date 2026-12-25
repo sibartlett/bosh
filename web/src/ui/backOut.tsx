@@ -9,7 +9,7 @@
 import { createContext, use, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { noteIfMovedOn, profileNow } from "../askedAs";
-import { closeModal, isOwn, lastOpened, showModal } from "./modal";
+import { closeModal, dialogSurface, isOwn, lastOpened, showModal } from "./modal";
 
 /** A link being clicked again, once leaving by it has been asked about. */
 let passing: HTMLAnchorElement | null = null;
@@ -321,7 +321,7 @@ export function DiscardQuestion(props: { open: boolean; body?: string; onKeep: (
       onClose={(event) => {
         if (props.open && !event.currentTarget.open) props.onKeep();
       }}
-      className="m-auto w-[min(27.5rem,calc(100vw-24px))] rounded-lg border border-line bg-raised p-6 text-ink shadow-lg backdrop:bg-night/50"
+      className={`m-auto w-[min(27.5rem,calc(100vw-24px))] rounded-lg p-6 ${dialogSurface}`}
     >
       {props.open && (
         <div className="flex flex-col gap-4">

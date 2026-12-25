@@ -235,6 +235,9 @@
 :root,
 .dark-island,
 .dark-island :is([role="dialog"], dialog) {
+  /* A dialog's edge, a step stronger in dark, where its shadow doesn't show, and the page dimmed behind it */
+  --color-dialog-line: light-dark(var(--color-line), var(--color-line-strong));
+  --color-dialog-dim: color-mix(in srgb, var(--color-night) 68%, transparent);
   /* Profiles without a picture, beside tint, under primary-strong initials */
   --color-profile-sky: light-dark(#d8e4ef, #22364a);
   --color-profile-sand: light-dark(#ecdcc4, #45372a);
