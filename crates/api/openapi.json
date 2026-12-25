@@ -38831,12 +38831,17 @@
           "integration",
           "position",
           "channels",
-          "used_by"
+          "used_by",
+          "coming_up"
         ],
         "properties": {
           "channels": {
             "type": "integer",
             "format": "int64"
+          },
+          "coming_up": {
+            "type": "boolean",
+            "description": "A channel that's shown has a program to come from it, which is what\na recording rule brought from elsewhere is made from."
           },
           "id": {
             "type": "string",

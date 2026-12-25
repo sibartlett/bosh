@@ -21,7 +21,9 @@ import {
   type PersonProgress,
   type Progress as RunProgress,
   type RunInfo,
+  waitingForLive,
 } from "./data";
+import { MoveAgainButton, RulesReady } from "./MoveAgain";
 import { SignInButton, WrongAccount } from "./MovingInArea";
 import { Avatar, SumItem } from "./Plan";
 import {
@@ -49,24 +51,6 @@ export function span(started: number, ended: number | null | undefined): string 
   if (!ended) return `${day}, ${from}`;
   const to = timeOfDay(ended);
   return `${day}, ${from}–${to}`;
-}
-
-/** Moving in again: straight to its page when signed in, else signing in with Plex first. */
-export function MoveAgainButton({ move, kind = "primary" }: { move: MoveState; kind?: "primary" | "secondary" }) {
-  const { t } = useTranslation("movingIn");
-  if (move.signed_in) {
-    return (
-      <Link className={buttonClass(kind)} to={`${area}/again`}>
-        <Icon name="move" className="size-5" />
-        {t("again.button")}
-      </Link>
-    );
-  }
-  return (
-    <SignInButton after="again" kind={kind}>
-      {t("again.button")}
-    </SignInButton>
-  );
 }
 
 /** The steps done of all, and the index of the one it's on. */
@@ -472,7 +456,7 @@ function problemsOf(progress: RunProgress) {
   // A move that ended before matches came over says nothing of them.
   const matchesLost = (care.matches?.not_kept ?? []).reduce((sum, lost) => sum + lost.count, 0);
   const picturesUnread = care.artwork.unreadable;
-  const waitingLive = rules.filter((r) => r.why === "live_tv_not_set_up");
+  const waitingLive = waitingForLive(care);
   return {
     people,
     libraries,
@@ -497,13 +481,6 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
   const any = problems.care || problems.other || problems.people;
   const catchUp = run.kind === "catch_up";
   const people = run.progress.people.filter((p) => p.state !== "left_out");
-  const liveChannels = useQuery({
-    queryKey: ["live", "channels", "count"],
-    queryFn: () => call(api.GET("/api/v1/live/channels")),
-    enabled: problems.waitingLive.length > 0,
-    retry: false,
-  });
-  const liveReady = problems.waitingLive.length > 0 && (liveChannels.data?.total ?? 0) > 0;
   return (
     <div className="flex flex-col gap-section">
       <AreaHead area="moving-in" />
@@ -535,20 +512,7 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
           )}
         </div>
       </section>
-      {liveReady && (
-        <Notice
-          tone="good"
-          icon="record"
-          title={t("done.liveReadyTitle", {
-            count: problems.waitingLive.length,
-            n: count(problems.waitingLive.length),
-          })}
-          className="max-w-[52rem]"
-          action={<MoveAgainButton move={move} kind="secondary" />}
-        >
-          {t("done.liveReadyLine")}
-        </Notice>
-      )}
+      <RulesReady move={move} />
       {people.length > 0 && (
         <section aria-labelledby="mv-people" className="flex max-w-[52rem] flex-col gap-4 border-t border-line pt-6">
           <h2 id="mv-people" className="font-display text-subheading">

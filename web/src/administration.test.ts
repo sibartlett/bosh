@@ -35,7 +35,7 @@ const CHECKED: Record<string, string> = {
   "live/Groups.tsx": "Settings → Live TV",
   "live/Guides.tsx": "Settings → Live TV",
   "live/LiveSettings.tsx": "Settings → Live TV",
-  "live/Providers.tsx": "Settings → Live TV (NoProvider, which the guide shows, reads nothing)",
+  "live/Providers.tsx": "Settings → Live TV",
   "live/SchedulesDirect.tsx": "Settings → Live TV",
   "live/parts.tsx": "LiveTabs, Settings → Live TV's tabs",
   "live/data.ts": "Settings → Live TV's reads, kept beside the guide's",

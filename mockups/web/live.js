@@ -2407,9 +2407,9 @@
       return `<li class="lv-srow${x.state === "recorded" ? "" : " is-missed"}">
         <span class="lv-stime"><strong>${clock(x.at)}</strong><small>to ${clock(x.at + x.len)}</small></span>
         <span class="lv-sart">${logo(c, "is-plate")}</span>
-        <span class="lv-swhat">${x.state === "recorded" && x.href ? `<a href="${x.href}">${title}</a>` : title}<small>${[esc(x.line), esc(chLabel(c)), mock.admin && x.by !== mock.profile.id ? esc(possessive(nameOf(x.by), "’")) : ""].filter(Boolean).join(" · ")}</small></span>
+        <div class="lv-srest"><span class="lv-swhat">${x.state === "recorded" && x.href ? `<a href="${x.href}">${title}</a>` : title}<small>${[esc(x.line), esc(chLabel(c)), mock.admin && x.by !== mock.profile.id ? esc(possessive(nameOf(x.by), "’")) : ""].filter(Boolean).join(" · ")}</small></span>
         <span class="lv-sstate">${state}</span>
-        <span class="lv-srow-acts">${x.state === "recorded" && x.key ? (window.downloadControl?.(x.key, x.title) || "").replace("sheet-secondary", "lv-btn secondary") : ""}<button type="button" class="lv-btn quiet" data-lv-delete-rec="${x.id}">Delete<span class="sr-only">: ${esc(x.title)}</span></button></span></li>`;
+        <span class="lv-srow-acts">${x.state === "recorded" && x.key ? (window.downloadControl?.(x.key, x.title) || "").replace("sheet-secondary", "lv-btn secondary") : ""}<button type="button" class="lv-btn quiet" data-lv-delete-rec="${x.id}">Delete<span class="sr-only">: ${esc(x.title)}</span></button></span></div></li>`;
     };
     return `${days
       .map(
@@ -2561,7 +2561,8 @@
       LP.paused = false;
     }
     if (["no-connection", "taken-over", "offline", "switching", "taken-back"].includes(sample)) LP.state = sample;
-    if (sample === "no-connection-small") LP.state = "no-connection";
+    if (["no-connection-small", "no-connection-unseen"].includes(sample)) LP.state = "no-connection";
+    LP.unseenHolds = sample === "no-connection-unseen";
     LP.smallHolds = sample === "no-connection-small";
     if (sample === "failover") LP.failedOver = true;
     if (sample === "recording") S.recording[onNow(c)?.id] = "program";
@@ -3396,7 +3397,7 @@
           const p = onNow(x),
             n = p && nextOf(x, p);
           const pct = p ? Math.round(((NOW - p.at) / p.len) * 100) : 0;
-          return `<li><a class="lv-pg-row${x.id === c.id ? " is-here" : ""}" href="#live/watch/${x.id}${staySuffix()}"${x.id === c.id ? ' aria-current="true"' : ""}>${logo(x)}<span class="lv-pg-ch"><b>${esc(x.num)}</b>${esc(x.name)}${unseen(x.offline && "Offline")}</span>
+          return `<li><a class="lv-pg-row${x.id === c.id ? " is-here" : ""}" href="#live/watch/${x.id}${staySuffix()}"${x.id === c.id ? ' aria-current="true"' : ""}>${logo(x)}<span class="lv-pg-ch"><b>${esc(x.num)}</b><span class="lv-pg-name">${esc(x.name)}</span>${twinTag(x)}${unseen(x.offline && "Offline")}</span>
           <span class="lv-pg-now"><strong>${p ? esc(p.title) : "No guide"}</strong>${p ? `<span class="lv-pg-bar"><i style="width:${pct}%"></i></span>` : ""}</span>
           <span class="lv-pg-next">${n ? `<b>${clock(n.at)}</b> ${esc(n.title)}` : ""}</span>${x.id === c.id ? `<span class="lv-pg-here">${LP.cast !== null ? `On ${esc(devName(LP.cast))}` : "Watching"}</span>` : ""}</a></li>`;
         })
@@ -3425,6 +3426,8 @@
         : { ch: "world", who: "robin", device: "Bedroom TV", what: "watching", admin: false },
       { ch: "drama", who: "simon", what: "recording", title: "Silo" },
     ];
+    // Outside the profile's groups: the connection is listed without its channel.
+    const unseenCh = LP.unseenHolds && !admin;
     const rowsHtml = used
       .map((u) => {
         const x = chById(u.ch),
@@ -3438,6 +3441,8 @@
             : can
               ? ""
               : "Only they, or an administrator, can end it";
+        if (unseenCh && u.what !== "recording")
+          return `<li class="lv-conn"><span class="lv-logo lv-conn-unseen" aria-hidden="true">${icon("tv")}</span><span class="lv-conn-text"><strong>A channel you can’t see</strong><small>${esc(name)}</small><small class="lv-conn-why">${esc(why)}</small></span></li>`;
         return `<li class="lv-conn">${logo(x)}<span class="lv-conn-text"><strong>${esc(chLabel(x))}</strong><small>${u.what === "recording" ? `Recording ${esc(u.title)} until ${clock(pr.at + pr.len + 5)}` : `${esc(name)}${admin ? ` · ${esc(u.device)}` : ""}${u.small ? ", in a small player" : ""} · ${esc(pr.title)}`}</small>${why ? `<small class="lv-conn-why">${esc(why)}</small>` : ""}</span>
         ${can ? `<button class="p-quiet lv-take" data-lv-p="take" data-ch="${u.ch}">Take over</button>` : ""}</li>`;
       })
@@ -4245,6 +4250,7 @@
     <a href="#live/watch/seven/state-failover">Switched to another feed</a>
     <a href="#live/watch/classics">No connection free</a>
     <a href="#live/watch/classics/state-no-connection-small">No connection free: one is a small player’s</a>
+    <a href="#live/watch/classics/state-no-connection-unseen">No connection free: one is a channel the profile can’t see (as a member)</a>
     <a href="#live/watch/field1/state-taken-over">Taken over</a>
     <a href="#live/watch/racing">A channel offline</a>
     <a href="#live/watch/seven" data-lv-mock-mini="0">The small player, live</a>

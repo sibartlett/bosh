@@ -1056,7 +1056,7 @@ fn profile_picture(shade: u8) -> Vec<u8> {
 /// they're on, Alex's and Robin's playlists, Arrival's edits, labels,
 /// poster and markers, Severance's logo and its season's background, and
 /// two DVR rules, one on a channel this server doesn't have.
-fn care(fake: &FakePlex) {
+pub(crate) fn care(fake: &FakePlex) {
     fake.set_extra(
         "101",
         serde_json::json!({
@@ -1172,7 +1172,7 @@ fn care(fake: &FakePlex) {
 impl Server {
     /// A Live TV channel, 4.1, with Severance in its guide tomorrow and
     /// the day after.
-    async fn channel(&self) {
+    pub(crate) async fn channel(&self) {
         let guide = Uuid::from_u128(77);
         let now = 1_795_000_000_000_i64;
         let mut tx = self.db.write().await.unwrap();

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT g.connection_id AS \"id: Uuid\", g.position, g.refreshed, g.refresh_error,\n                      (SELECT COUNT(*) FROM live_guide_channels c WHERE c.guide = g.connection_id) AS \"channels!: i64\",\n                      (SELECT COUNT(*) FROM live_channels c WHERE c.guide = g.connection_id) AS \"used_by!: i64\"\n               FROM live_guides g ORDER BY g.position",
+  "query": "SELECT g.connection_id AS \"id: Uuid\", g.position, g.refreshed, g.refresh_error,\n                      (SELECT COUNT(*) FROM live_guide_channels c WHERE c.guide = g.connection_id) AS \"channels!: i64\",\n                      (SELECT COUNT(*) FROM live_channels c WHERE c.guide = g.connection_id) AS \"used_by!: i64\",\n                      EXISTS (SELECT 1 FROM live_channels c\n                              JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n                              WHERE c.guide = g.connection_id AND c.shown = 1 AND p.stop > ?1) AS \"coming_up!: bool\"\n               FROM live_guides g ORDER BY g.position",
   "describe": {
     "columns": [
       {
@@ -58,10 +58,16 @@
         "ordinal": 5,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "coming_up!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false,
@@ -69,8 +75,9 @@
       true,
       true,
       false,
+      false,
       false
     ]
   },
-  "hash": "5ac72239851a2d71937ed57f0129a409d9af1ca26fcdf2b52b7f72eb8adee821"
+  "hash": "d6f42a8d2b4c51c6f39b9ab44f698d4861b70ded2032e464b6d1b899eb75fba0"
 }

@@ -112,6 +112,11 @@ export const reportQuery = {
   queryFn: async () => (await call(api.GET("/api/v1/moving-in/plex/report"))) as unknown as Report,
 };
 
+/** The recording rules a move left waiting for Live TV: it had none. */
+export function waitingForLive(care: Pick<Care, "recording_rules"> | undefined) {
+  return (care?.recording_rules ?? []).filter((r) => !r.made && r.why === "live_tv_not_set_up");
+}
+
 /** Whether a move is under way: running, or waiting for Plex or a sign-in. */
 export function underWay(state: MoveState["state"] | undefined): boolean {
   return state === "running" || state === "waiting_for_plex" || state === "needs_sign_in";

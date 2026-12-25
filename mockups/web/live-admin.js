@@ -51,6 +51,7 @@
     hiddenGroups: new Set(["Shopping", "Pay-per-view", "Adult"]),
     groupOrder: null, // the administrators' own, once they drag
     sdLapsed: false,
+    rulesWait: false, // recording rules a move from Plex left waiting for Live TV
     flash: "",
     jellyfin: "all", // channels in Jellyfin apps: 'all' a profile may watch, or 'favorites' (its Favorites and pinned groups)
     add: { kind: "xtream", tested: "", found: false },
@@ -233,14 +234,13 @@
   /* ---------- The area ---------- */
 
   function tabs(cur) {
-    const noGuide = lineup().filter((c) => !c.guide && !hid(c)).length;
     const list = [
       ["providers", "Providers", T.health.m3u === "trouble" ? 1 : 0],
-      ["guides", "Guides", T.sdLapsed ? 1 : 2],
-      ["channels", "Channels", noGuide],
+      ["guides", "Guides", T.sdLapsed ? 1 : 0],
+      ["channels", "Channels"],
       ["groups", "Groups"],
     ];
-    return `<nav class="section-links lib-tabs lva-tabs" aria-label="Live TV sections">${list.map(([id, label, n]) => `<a href="#settings/live-tv/${id}"${id === cur ? ' aria-current="page"' : ""}>${label}${n ? `<span class="tab-count">${num(n)}</span>` : ""}</a>`).join("")}</nav>`;
+    return `<nav class="section-links lib-tabs lva-tabs" aria-label="Live TV sections">${list.map(([id, label, n]) => `<a href="#settings/live-tv/${id}"${id === cur ? ' aria-current="page"' : ""}>${label}${n ? `<span class="tab-count">${num(n)} ${n === 1 ? "needs" : "need"} attention</span>` : ""}</a>`).join("")}</nav>`;
   }
   const flash = () =>
     T.flash ? `<p class="notice done flash" role="status">${svg("check")}<span>${T.flash}</span></p>` : "";
@@ -300,6 +300,7 @@
   function providersPage() {
     return `${A.areaHead("live-tv", { extra: `<a class="btn primary" href="#settings/live-tv/providers/new">${svg("plus")}Add a provider</a>` })}
       ${tabs("providers")}${flash()}
+      ${T.rulesWait ? `<div class="notice done lva-rules">${svg("mvRec")}<div><p><strong>Live TV has channels now: 3 recording rules can come over</strong></p><p>Move in again to bring them. Nothing comes twice.</p><a class="btn secondary" href="#settings/moving-in/again">${svg("mvMove")}Move in again</a></div></div>` : ""}
       <p class="order-line" id="lva-order-help">When a channel comes from several providers, Bosh picks a feed in this order, after the ones with a connection free. Drag a provider by its handle, or use its arrows.</p>
       <ol class="lib-list" aria-describedby="lva-order-help">${T.providers.map(providerCard).join("")}</ol>
       <section class="pb-section lva-sec" aria-labelledby="lva-watch-h">
@@ -1502,8 +1503,13 @@
     <a href="#settings/live-tv/channels" data-lva-big>The lineup at 25,000</a>
     <a href="#settings/live-tv/groups" data-lva-big>Groups at 2,048</a>
     <a href="#settings/users/a/priya/priya/can-do" data-lva-big data-lva-priya>Priya’s limits: groups from a large lineup</a>
-    <label><input type="checkbox" id="mock-lva-lapsed"> Schedules Direct lapsed</label>`,
+    <label><input type="checkbox" id="mock-lva-lapsed"> Schedules Direct lapsed</label>
+    <label><input type="checkbox" id="mock-lva-rules"> Recording rules wait from Plex</label>`,
   );
+  lvaMock.querySelector("#mock-lva-rules").onchange = (e) => {
+    T.rulesWait = e.target.checked;
+    route();
+  };
   lvaMock.querySelector("#mock-lva-lapsed").onchange = (e) => {
     T.sdLapsed = e.target.checked;
     L.S.guideOut = e.target.checked;

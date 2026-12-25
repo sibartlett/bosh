@@ -367,12 +367,14 @@ html.tv dialog.lv-dialog:has(> .lv-rule) {
   line-height: 1.35;
 }
 .lv-swhat strong {
+  display: block;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .lv-swhat a {
+  min-width: 0;
   color: inherit;
   text-decoration: none;
 }
@@ -432,6 +434,24 @@ html.tv dialog.lv-dialog:has(> .lv-rule) {
    the buttons go on the next, under its name. */
 .lv-slist.is-recorded {
   container-type: inline-size;
+}
+.lv-srest {
+  display: contents;
+}
+/* In a wider one they do only where they'd leave the name less room than
+   Download does at the narrowest ("Converting for MacBook Pro"). */
+@container (width > 760px) {
+  .lv-srest {
+    grid-column: 3 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    min-width: 0;
+  }
+  .lv-srest > .lv-swhat {
+    flex: 1 1 112px;
+  }
 }
 @container (max-width: 760px) {
   .is-recorded > .lv-srow {

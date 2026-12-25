@@ -520,3 +520,7 @@
 .adm .lvc-glist .switch-row {
   margin-top: 0;
 }
+/* The recording rules a move left waiting, over the providers. */
+.lva-rules {
+  margin-bottom: 16px;
+}

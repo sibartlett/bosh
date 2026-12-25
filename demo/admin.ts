@@ -265,6 +265,7 @@ export function serverRead(
           name: "Animation Shorts Guide",
           channels: channels.length,
           used_by: channels.length,
+          coming_up: true,
           position: 0,
           refreshed: startedAt - hour,
         },

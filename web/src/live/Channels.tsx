@@ -52,7 +52,7 @@ import {
 } from "./data";
 import { ChannelLogo, Chevron, kindIcon, LiveTabs, Pill, Sent, useTyped } from "./parts";
 import { byRegion, RegionTag, regionName, regionedName, sameRegion, tagsWhereAlike, taggedName } from "./region";
-import { NoProvider } from "./Providers";
+import { NoProvider } from "./NoProvider";
 
 type State = Filter["state"];
 const STATES: State[] = ["", "shown", "hidden", "no_guide", "offline"];
