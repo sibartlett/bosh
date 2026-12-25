@@ -1939,7 +1939,10 @@ From Pley's search, which finds what people mean through slips.
   a search answers in under 100 ms.
 - **An episode found in a double file** is its row ([Copies](#copies)):
   once, as the first's, with every title in it, whichever of them the
-  query's words are in.
+  query's words are in. One of another season than the first's isn't
+  named there, so it's itself. "Check a title"
+  ([accounts.md](accounts.md)) answers for each by itself, as a limit may
+  hide one alone.
 - **Results** come grouped by kind (titles, then Live TV, then people,
   collections and box sets),
   each kind up to a limit (40 by default, 200 at most), with access and

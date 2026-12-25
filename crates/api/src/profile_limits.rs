@@ -855,9 +855,10 @@ pub(crate) async fn check(
         return ApiError::new(ErrorCode::BadRequest, "search.badQuery").into_response();
     }
     // The person asking finds only what they may see themselves, and is
-    // told only of the libraries they see.
+    // told only of the libraries they see. Of two episodes in one file, a
+    // limit may hide one: each is answered for by itself.
     let asker = take!(effective(&state, &viewer).await);
-    let found = match state.search.works(&query.q, viewer.profile, &asker.access, CHECKED_AT_MOST).await {
+    let found = match state.search.works_apart(&query.q, viewer.profile, &asker.access, CHECKED_AT_MOST).await {
         Ok(found) => found,
         Err(err) => return unreadable(err),
     };

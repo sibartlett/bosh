@@ -679,6 +679,29 @@ async fn labels_on_an_episode_a_season_or_the_show_limit_a_profile() {
     assert_eq!(mark.status(), StatusCode::NOT_FOUND);
 }
 
+/// "Check a title" answers for the episode asked about, though a search has
+/// it in the row of the other in its file, which a limit may hide alone.
+#[tokio::test]
+async fn a_title_checked_is_itself_in_a_double_file() {
+    let s = server().await;
+    let (s1e1, s1e2) = (s.episode(1, 1).await, s.episode(1, 2).await);
+    let mut tx = s.db.write().await.unwrap();
+    for (episode, age) in [(s1e1, 16), (s1e2, 8)] {
+        let rated = "UPDATE works SET content_rating = 'Rated', min_age = ?2 WHERE id = ?1";
+        sqlx::query(rated).bind(episode).bind(age).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let limits = json!({ "age": { "how": "age", "age": 12 } });
+    s.put("sam", &format!("/api/v1/profiles/{}/limits", KID.profile), limits).await;
+    let found = s.get("sam", "/api/v1/search?q=biscuits").await;
+    assert_eq!(ids(&found["titles"]), [s1e1]);
+    for (title, id, sees) in [("pilot", s1e1, false), ("biscuits", s1e2, true)] {
+        let checked = s.get("sam", &format!("/api/v1/profiles/{}/sees/check?q={title}", KID.profile)).await;
+        assert_eq!(ids(&checked["items"]), [id], "{title}: {checked}");
+        assert_eq!(checked["items"][0]["sees"], sees, "{title}: {checked}");
+    }
+}
+
 #[tokio::test]
 async fn a_shown_label_counts_only_on_the_show() {
     let s = server().await;

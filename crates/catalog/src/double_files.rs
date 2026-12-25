@@ -194,9 +194,9 @@ mod tests {
             );
         }
         // The watch states' text and its six queries, two lists of works,
-        // the filters, a season's watch state, a rule's library and a row's
-        // others; and an episode's three lists.
-        assert_eq!(found, [13, 3]);
+        // the filters, a season's watch state and a rule's library; and an
+        // episode's three lists.
+        assert_eq!(found, [12, 3]);
     }
 
     /// Wherever a query finds the first episode of a file (`{file}`) that a

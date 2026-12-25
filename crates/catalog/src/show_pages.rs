@@ -399,9 +399,9 @@ impl Catalog {
     }
 
     /// The episodes in the row of each of `episodes` after it, in order, as
-    /// `access` sees their file and them ("E1–2"): those a season's list puts
-    /// there, having no file of their own it sees ([`EpisodeListed::follows`]).
-    /// One of those has none itself.
+    /// `access` sees their file and them ("E1–2"): those of its season that
+    /// a list puts there ([`EpisodeListed::follows`]). One of those has none
+    /// itself.
     pub async fn also_in_row(
         &self,
         access: &Access,
@@ -412,69 +412,37 @@ impl Catalog {
             return Ok(found);
         }
         let wanted = crate::ids_json(episodes);
-        let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        for r in sqlx::query!(
-            r#"SELECT DISTINCT e.id AS "id!: Uuid", w."index" AS "number!: i64", w.title
-               FROM works e CROSS JOIN visible_copies a ON a.work_id = e.id
+        let after = sqlx::query!(
+            r#"SELECT DISTINCT e.id AS "first!: Uuid", w.id AS "id!: Uuid", w."index" AS "number!: i64", w.title
+               FROM works e CROSS JOIN copies a ON a.work_id = e.id
                CROSS JOIN copies b ON b.part_of = COALESCE(a.part_of, a.id)
                CROSS JOIN works w ON w.id = b.work_id AND w.parent_id = e.parent_id AND w."index" > e."index"
-                 AND NOT (SELECT MIN(c.part_of IS NULL) OR EXISTS (
-                      SELECT 1 FROM copies o WHERE o.work_id = w.id
-                        AND (o.part_of IS NULL OR (?3 IS NOT NULL AND o.work_id = (
-                            SELECT w.id FROM copies y CROSS JOIN works w ON w.id = y.work_id
-                            WHERE (y.id = o.part_of OR y.part_of = o.part_of)
-                              AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
-                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
-    AND ((json_extract(r.value, '$.only') = 0
-          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
-               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
-         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-                            ORDER BY y.part_of IS NOT NULL, (SELECT s."index" FROM works s WHERE s.id = w.parent_id), w."index", w.id
-                            LIMIT 1)))
-                        AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
-                             AND (?2 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
-                             WHERE p.copy_id = o.id))
-                    FROM copies c WHERE c.work_id = w.id)
                WHERE e.id IN (SELECT unhex(value) FROM json_each(?1)) AND e.kind = 'episode'
-                 -- The first in the file that's seen.
-                 AND CASE WHEN ?3 IS NULL THEN a.part_of IS NULL ELSE e.id = (
-                       SELECT w.id FROM copies y CROSS JOIN works w ON w.id = y.work_id
-                       WHERE (y.id = COALESCE(a.part_of, a.id) OR y.part_of = COALESCE(a.part_of, a.id))
-                         AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
-                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
-    AND ((json_extract(r.value, '$.only') = 0
-          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
-               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
-         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-                       ORDER BY y.part_of IS NOT NULL, (SELECT s."index" FROM works s WHERE s.id = w.parent_id), w."index", w.id
-                       LIMIT 1) END
-                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
-                      JOIN locations l ON l.id = f.location_id WHERE p.copy_id = a.id
-                      AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
-                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
-                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
-    AND ((json_extract(r.value, '$.only') = 0
-          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
-               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
-         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               ORDER BY 1, 2"#,
-            wanted,
-            libraries,
-            rules
+               ORDER BY 1, 3"#,
+            wanted
         )
         .fetch_all(self.db.read())
-        .await?
-        {
-            found.entry(r.id).or_default().push(AlsoInRow { number: r.number, title: r.title });
+        .await?;
+        let ids: Vec<Uuid> = after.iter().map(|r| r.id).collect();
+        let follows = self.follows(access, &ids).await?;
+        for r in after.into_iter().filter(|r| follows.get(&r.id) == Some(&r.first)) {
+            found.entry(r.first).or_default().push(AlsoInRow { id: r.id, number: r.number, title: r.title });
         }
         Ok(found)
+    }
+
+    /// The episode whose row each of `episodes` is in, for those `access`
+    /// sees in another's ([`EpisodeListed::follows`]).
+    pub(crate) async fn follows(
+        &self,
+        access: &Access,
+        episodes: &[Uuid],
+    ) -> Result<HashMap<Uuid, Uuid>, CatalogError> {
+        if episodes.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = self.episodes(access, crate::EpisodesOf::Ids(episodes), false, None, None).await?;
+        Ok(rows.into_iter().filter_map(|e| Some((e.id, e.follows?))).collect())
     }
 }
 
@@ -492,6 +460,7 @@ pub struct EpisodePlace {
 /// An episode in the row of another whose file it's in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlsoInRow {
+    pub id: Uuid,
     pub number: i64,
     pub title: String,
 }

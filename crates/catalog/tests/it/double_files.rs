@@ -375,6 +375,49 @@ async fn a_file_of_three_is_one_row_but_for_those_on_their_own() {
     f.lists_as(&limited, &[(FIRST, None), (THIRD, Some(FIRST))]).await;
 }
 
+/// A row names only those a list puts in it, so one in two double files is
+/// named in one row. One of another season isn't named in its first's, so a
+/// search has it by itself.
+#[tokio::test]
+async fn a_row_names_only_the_episodes_a_list_has_in_it() {
+    let f = fixture(APART).await;
+    three_in_one(&f).await;
+    let all = Access::everything();
+    let mut tx = f.db.write().await.unwrap();
+    // The second's own file holds the third too, and arrived first.
+    let sql = format!(
+        "INSERT INTO copies (id, work_id, origin, added, seq, part_of) VALUES (x'04', {third}, 'scanned', 300, 0, {file});
+         INSERT INTO copy_parts (copy_id, position, file_id) VALUES (x'04', 1, {file});
+         UPDATE copies SET added = 300 WHERE id = {file};",
+        third = blob(THIRD),
+        file = blob(SECOND_FILE)
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    f.lists_as(&all, &[(FIRST, None), (SECOND, None), (THIRD, Some(SECOND))]).await;
+
+    let f = fixture(DOUBLE).await;
+    f.catalog.files_missing(&[SECOND_FILE]).await.unwrap();
+    let mut tx = f.db.write().await.unwrap();
+    let next = Uuid::from_u128(202);
+    let sql = format!(
+        "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", origin, seq)
+         VALUES ({next}, 'season', {show}, {show}, 'en', 'Season 2', 'season 2', 2, 'provider', 0);
+         UPDATE works SET parent_id = {next} WHERE id = {second};
+         UPDATE library_works SET parent_id = {next} WHERE work_id = {second};",
+        next = blob(next),
+        show = blob(SHOW),
+        second = blob(SECOND)
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(f.catalog.also_in_row(&all, &[FIRST]).await.unwrap(), HashMap::new());
+    let search = Search::new(f.catalog.clone(), jobs::CpuPool::new(1));
+    search.build().await.unwrap();
+    let found = search.works("second", PROFILE, &all, 10).await.unwrap();
+    assert_eq!(found.iter().map(|w| w.id).collect::<Vec<_>>(), [SECOND]);
+}
+
 /// The counts have the second where the first is hidden, kept or worked out.
 #[tokio::test]
 async fn watch_counts_have_a_double_files_second_where_its_first_is_hidden() {

@@ -237,7 +237,8 @@ impl Search {
     }
 
     /// The works whose names `query` finds that `access` sees, best
-    /// first, with whether `profile` watched each, `limit` at most (catalog.md#search).
+    /// first, with whether `profile` watched each, `limit` at most
+    /// (catalog.md#search): a double file's episodes as the row they're in.
     pub async fn works(
         &self,
         query: &str,
@@ -245,8 +246,23 @@ impl Search {
         access: &Access,
         limit: u32,
     ) -> Result<Vec<Found>, CatalogError> {
+        self.looked_up(query, Asking { profile, access, limit: at_most(limit), by_row: true }).await
+    }
+
+    /// [`Self::works`], with a double file's episodes each by itself: for
+    /// what's asked of one of them alone.
+    pub async fn works_apart(
+        &self,
+        query: &str,
+        profile: Uuid,
+        access: &Access,
+        limit: u32,
+    ) -> Result<Vec<Found>, CatalogError> {
+        self.looked_up(query, Asking { profile, access, limit: at_most(limit), by_row: false }).await
+    }
+
+    async fn looked_up(&self, query: &str, asking: Asking<'_>) -> Result<Vec<Found>, CatalogError> {
         self.refresh();
-        let limit = usize::try_from(limit.clamp(1, RESULTS_AT_MOST)).unwrap_or(usize::MAX);
         let words = fold(query);
         // Names kept in fullwidth letters are matched in them too.
         let fullwidth = has_fullwidth(query);
@@ -260,34 +276,28 @@ impl Search {
             && let Some(year) = year(last)
         {
             for (words, year) in [(rest, Some(year)), (words.as_slice(), None)] {
-                let found = self.find(words, year, profile, access, limit, fullwidth).await?;
+                let found = self.find(words, year, asking, fullwidth).await?;
                 if !found.is_empty() {
                     return Ok(found);
                 }
             }
-            let found = self.alike(rest, Some(year), profile, access, limit).await?;
+            let found = self.alike(rest, Some(year), asking).await?;
             if !found.is_empty() {
                 return Ok(found);
             }
-            return self.alike(&words, None, profile, access, limit).await;
+            return self.alike(&words, None, asking).await;
         }
-        let found = self.find(&words, None, profile, access, limit, fullwidth).await?;
+        let found = self.find(&words, None, asking, fullwidth).await?;
         if !found.is_empty() {
             return Ok(found);
         }
-        self.alike(&words, None, profile, access, limit).await
+        self.alike(&words, None, asking).await
     }
 
     /// The works with a name alike enough to `words`' letters, of `year` or
     /// one either side if given, the most alike first.
-    async fn alike(
-        &self,
-        words: &[String],
-        year: Option<i64>,
-        profile: Uuid,
-        access: &Access,
-        limit: usize,
-    ) -> Result<Vec<Found>, CatalogError> {
+    async fn alike(&self, words: &[String], year: Option<i64>, asking: Asking<'_>) -> Result<Vec<Found>, CatalogError> {
+        let Asking { profile, access, .. } = asking;
         let Some(index) = self.words().filter(|_| !words.is_empty() && !words.iter().any(|w| has_cjk(w))) else {
             return Ok(Vec::new());
         };
@@ -312,7 +322,7 @@ impl Search {
         let mut rows: Vec<(usize, NameRow)> = best.into_values().collect();
         rows.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.sort_title.cmp(&y.sort_title)).then(x.work.cmp(&y.work)));
         let found = rows.into_iter().map(|(_, row)| row.found()).collect();
-        self.inner.catalog.by_row(found, profile, access, limit).await
+        self.inner.catalog.by_row(found, asking).await
     }
 
     /// What `words` find, as typed and through slips, of `year` or one
@@ -321,17 +331,16 @@ impl Search {
         &self,
         words: &[String],
         year: Option<i64>,
-        profile: Uuid,
-        access: &Access,
-        limit: usize,
+        asking: Asking<'_>,
         fullwidth: bool,
     ) -> Result<Vec<Found>, CatalogError> {
         if words.is_empty() {
             return Ok(Vec::new());
         }
+        let Asking { profile, access, limit, .. } = asking;
         let catalog = &self.inner.catalog;
         let names = catalog.names_as_typed(words, year, profile, access, fullwidth).await?;
-        let mut found = catalog.by_row(rank_as_typed(words, names), profile, access, limit).await?;
+        let mut found = catalog.by_row(rank_as_typed(words, names), asking).await?;
         let index = self.words();
         let Some(index) = index.filter(|_| found.len() < limit && !words.iter().any(|w| has_cjk(w))) else {
             return Ok(found);
@@ -354,7 +363,7 @@ impl Search {
         if let Some(slips) = slips {
             let mut seen: HashSet<Uuid> = found.iter().map(|f| f.id).collect();
             let names = catalog.names_matching(&slips, year, profile, access).await?;
-            let slipped = catalog.by_row(rank_slipped(words, names), profile, access, limit).await?;
+            let slipped = catalog.by_row(rank_slipped(words, names), asking).await?;
             found.extend(slipped.into_iter().filter(|f| seen.insert(f.id)));
         }
         found.truncate(limit);
@@ -645,34 +654,34 @@ impl Catalog {
         Ok(rows)
     }
 
-    /// `found` as lists have them: a double file's episode as the one whose
-    /// row it's in, once, where the first of them was found.
-    async fn by_row(
-        &self,
-        found: Vec<Found>,
-        profile: Uuid,
-        access: &Access,
-        limit: usize,
-    ) -> Result<Vec<Found>, CatalogError> {
+    /// The most asked for of `found`, as lists have them: a double file's
+    /// episode as the one whose row it's in, once, where the first of them
+    /// was found. One that row doesn't name (it's of another season) stays
+    /// itself.
+    async fn by_row(&self, mut found: Vec<Found>, asking: Asking<'_>) -> Result<Vec<Found>, CatalogError> {
+        let Asking { profile, access, limit, by_row } = asking;
+        if !by_row {
+            found.truncate(limit);
+            return Ok(found);
+        }
         let mut listed = HashSet::new();
         let mut rows = Vec::new();
         // As many at a time as are asked for: a word or two may find a
         // thousand.
         for some in found.chunks(limit.max(1)) {
             let episodes: Vec<Uuid> = some.iter().filter(|f| f.kind == "episode").map(|f| f.id).collect();
-            let episodes = match episodes.as_slice() {
-                [] => Vec::new(),
-                ids => self.episodes(access, crate::EpisodesOf::Ids(ids), false, None, None).await?,
-            };
-            let first_of: HashMap<Uuid, Uuid> = episodes.into_iter().filter_map(|e| Some((e.id, e.follows?))).collect();
-            let mut firsts: HashMap<Uuid, Found> = HashMap::new();
-            if !first_of.is_empty() {
-                let ids: Vec<Uuid> = first_of.values().copied().collect();
-                let names = self.names_of(&ids, None, profile, access).await?;
-                firsts.extend(names.into_iter().map(|row| (row.work, row.found())));
+            let follows = self.follows(access, &episodes).await?;
+            let mut row_of: HashMap<Uuid, Found> = HashMap::new();
+            if !follows.is_empty() {
+                let firsts: Vec<Uuid> = follows.values().copied().collect();
+                let also = self.also_in_row(access, &firsts).await?;
+                for row in self.names_of(&firsts, None, profile, access).await? {
+                    let first = row.found();
+                    let named = also.get(&first.id).into_iter().flatten();
+                    row_of.extend(named.map(|also| (also.id, first.clone())));
+                }
             }
-            let row_of = |f: &Found| first_of.get(&f.id).and_then(|first| firsts.get(first)).unwrap_or(f).clone();
-            rows.extend(some.iter().map(row_of).filter(|f| listed.insert(f.id)));
+            rows.extend(some.iter().map(|f| row_of.get(&f.id).unwrap_or(f)).filter(|f| listed.insert(f.id)).cloned());
             if rows.len() >= limit {
                 rows.truncate(limit);
                 break;
@@ -722,6 +731,22 @@ impl Catalog {
         .await?;
         Ok(rows)
     }
+}
+
+/// Who a search is for, and how its results are listed.
+#[derive(Clone, Copy)]
+struct Asking<'a> {
+    profile: Uuid,
+    access: &'a Access,
+    /// How many are asked for.
+    limit: usize,
+    /// A double file's episodes as the row they're in, or each by itself.
+    by_row: bool,
+}
+
+/// How many results are given of `limit` asked for.
+fn at_most(limit: u32) -> usize {
+    usize::try_from(limit.clamp(1, RESULTS_AT_MOST)).unwrap_or(usize::MAX)
 }
 
 /// How well a name has the query's words, best first: the whole name, the
