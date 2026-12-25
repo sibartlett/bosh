@@ -362,8 +362,10 @@ struct Session {
     state: PlayState,
     /// A position not yet written.
     dirty: bool,
-    /// Marked watched in this session: nothing more is written.
+    /// Marked watched in this session.
     watched: bool,
+    /// Where it was written to be since then, having gone back.
+    back: Option<i64>,
     last_report: Duration,
     ended: Option<Duration>,
     /// The quality chosen.
@@ -2499,6 +2501,7 @@ impl Playback {
             state: PlayState::Buffering,
             dirty: false,
             watched: false,
+            back: None,
             last_report: now,
             ended: None,
             chosen: Quality::Original,
@@ -4040,13 +4043,19 @@ impl Playback {
     async fn write_now(&self, id: Uuid) {
         let _one_at_a_time = self.inner.writing.lock().await;
         self.write_play_of(id).await;
-        let (again, played) = {
+        let (back, played) = {
             let mut state = self.state();
             let Some(session) = state.sessions.get_mut(&id).filter(|s| s.dirty) else { return };
             session.dirty = false;
-            // Marked watched already: back before 90 % (a seek) its position
-            // is written, and past it again that place goes.
-            let again = session.watched && past_watched(session.position, session.duration, session.credits);
+            // Marked watched, back before 90 % (a seek) its position is
+            // written; past it again that place goes, and nothing is written.
+            let back = if session.watched && past_watched(session.position, session.duration, session.credits) {
+                let Some(back) = session.back else { return };
+                Some(back)
+            } else {
+                session.back = session.watched.then_some(session.position);
+                None
+            };
             let played = PlayedTo {
                 profile: session.profile,
                 work: session.work,
@@ -4056,13 +4065,17 @@ impl Playback {
                 duration: session.duration,
                 credits: session.credits,
             };
-            (again, played)
+            (back, played)
         };
         let catalog = &self.inner.catalog;
-        match if again { catalog.finished_again(&played).await } else { catalog.played_to(&played).await } {
+        let kept = match back {
+            Some(back) => catalog.finished_again(&played, back).await,
+            None => catalog.played_to(&played).await,
+        };
+        match kept {
             Ok(Kept::Watched) => {
                 if let Some(session) = self.state().sessions.get_mut(&id) {
-                    session.watched = true;
+                    (session.watched, session.back) = (true, None);
                 }
             }
             Ok(_) => {}

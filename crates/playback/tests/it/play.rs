@@ -4,6 +4,8 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod rewatch;
+
 use crate::common;
 
 use std::sync::Arc;
@@ -736,21 +738,6 @@ async fn another_devices_session_past_ninety_percent_doesnt_stop_this_one_counti
     s.later(2);
     s.report(sam_on(PHONE), &phone, HOUR * 93 / 100, PlayState::Stopped).await.unwrap();
     assert_eq!(s.times_watched().await, 1, "the phone's viewing counts");
-}
-
-#[tokio::test]
-async fn a_session_marked_watched_still_keeps_a_position_before_ninety_percent() {
-    let s = setup(None).await;
-    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
-    s.later(2);
-    s.report(sam_on(TV), &played, HOUR * 95 / 100, PlayState::Playing).await.unwrap();
-    assert_eq!(s.times_watched().await, 1);
-    s.later(2);
-    s.report(sam_on(TV), &played, 1_800_000, PlayState::Paused).await.unwrap();
-    assert_eq!(s.resume_point(SAM).await, Some(1_800_000), "seeked back, the position is kept");
-    s.later(2);
-    s.report(sam_on(TV), &played, HOUR * 97 / 100, PlayState::Stopped).await.unwrap();
-    assert_eq!((s.times_watched().await, s.resume_point(SAM).await), (1, None), "not watched twice, nor part way");
 }
 
 /// A browser that plays one size at a time: its HEVC is converted, at the

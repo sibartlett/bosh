@@ -1420,9 +1420,8 @@ const MOVING_ON_MS: i64 = 30_000;
 /// play to say otherwise: the same viewing, not another.
 const WATCHED_AGAIN_AFTER_MS: i64 = 6 * 60 * 60 * 1000;
 
-/// Writes where a profile got to in `work` with no session alive, by the
-/// catalog's rules: not marked watched again for the same viewing. Whether
-/// it was written.
+/// Writes where a profile got to in `work` with no session alive, by the catalog's rules: not marked watched again
+/// for the same viewing, whose place it went back to goes. Whether the play is there now.
 async fn keep(
     jellyfin: &Jellyfin,
     access: &catalog::Access,
@@ -1466,7 +1465,8 @@ async fn keep(
             }
         };
         if seen {
-            return jellyfin.inner.catalog.finished_again(&played).await.map(|_| false);
+            let Some(play) = play else { return Ok(false) };
+            return jellyfin.inner.catalog.finished_again(&played, play.position_ms).await.map(|_| true);
         }
     }
     let kept = jellyfin.inner.catalog.played_to(&played).await;

@@ -139,7 +139,7 @@
       pick: () =>
         films
           .map((f) => f[0])
-          .filter((id) => audience(id) >= 7 && watchState(id) !== "Watched")
+          .filter((id) => audience(id) >= 7 && !filmWatched(id))
           .sort((a, b) => audience(b) - audience(a)),
       pickAll: () => films.map((f) => f[0]).filter((id) => audience(id) >= 7),
     },
@@ -163,9 +163,7 @@
       pick: () =>
         films
           .filter(
-            (f) =>
-              (["Thriller", "Horror"].includes(f[3]) || creditsOf(f[0]).rating === "R") &&
-              watchState(f[0]) !== "Watched",
+            (f) => (["Thriller", "Horror"].includes(f[3]) || creditsOf(f[0]).rating === "R") && !filmWatched(f[0]),
           )
           .map((f) => f[0])
           .slice(0, 20),
@@ -441,7 +439,7 @@
           sort: "released",
           limit: 0,
         },
-        pick: () => films.filter((f) => f[3] === "Thriller" && watchState(f[0]) !== "Watched").map((f) => f[0]),
+        pick: () => films.filter((f) => f[3] === "Thriller" && !filmWatched(f[0])).map((f) => f[0]),
       },
     ],
     kids: [

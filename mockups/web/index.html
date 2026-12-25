@@ -6928,7 +6928,7 @@
         ["HDR10", "SDR", "Dolby Vision"][index % 3],
       ];
     });
-    const filmWatched = (id) => formats[id][0] === "Watched" || seenAgain.has(id);
+    const filmWatched = (id) => formats[id]?.[0] === "Watched" || seenAgain.has(id);
     const facets = [
       ["status", "Watch status", (f) => (filmWatched(f[0]) ? "Watched" : formats[f[0]][0])],
       ["genre", "Genre", (f) => f[3]],
@@ -9045,7 +9045,9 @@
           : watched
             ? [
                 "Mark as unwatched",
-                heldPlace[id] ? `Back to Resume, ${resumePoint.remaining}` : "It shows as not seen again",
+                heldPlace[id] || seenAgain.has(id)
+                  ? `Back to Resume, ${resumePoint.remaining}`
+                  : "It shows as not seen again",
               ]
             : ["Mark as watched", "Takes it off Continue Watching"];
       const label = escapeText(name);
