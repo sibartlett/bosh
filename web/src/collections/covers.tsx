@@ -55,6 +55,11 @@ export function CollectionCover({
   );
 }
 
+/** The years a collection or a box set spans: one, when it's all from one year. */
+export function yearSpan(from: number, to: number): string {
+  return from === to ? `${from}` : `${from}–${to}`;
+}
+
 /** The kind of works a collection holds, by its library's kind, for its count ("12 films"). */
 export function worksWord(libraryKind: string | undefined, n: number): string {
   return kindWord(libraryKind === "shows" ? "show" : libraryKind === "movies" ? "movie" : "title", n);

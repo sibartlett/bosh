@@ -43,7 +43,7 @@
   margin-top: 10px;
 }
 /* Bones in a cover's, the hero's or a banner's shape keep the shimmer. */
-[data-skeleton]:is(.cover, .hero, .film-banner) {
+[data-skeleton]:is(.cover, .pl-cover, .hero, .film-banner) {
   background: linear-gradient(90deg, var(--color-well), var(--color-sunken), var(--color-well)) 0 0 / 200% 100%;
   box-shadow: none;
 }
@@ -629,19 +629,6 @@ progress::-moz-progress-bar {
   overflow: hidden;
   border-radius: var(--radius-lg);
   background: var(--color-forest);
-}
-.film-banner.poster-only {
-  aspect-ratio: auto;
-  overflow: visible;
-  border-radius: 0;
-  background: transparent;
-  margin-bottom: 16px;
-}
-.film-banner.poster-only:empty {
-  margin-bottom: 0;
-}
-.poster-only .back {
-  margin: 0;
 }
 .film-banner > img,
 .lead-frame > img {
