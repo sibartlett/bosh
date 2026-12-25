@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
@@ -479,7 +479,7 @@ describe("a film's Download menu", () => {
     ]);
     start("/works/w1");
     await userEvent.click(await screen.findByRole("button", { name: "Download failed: Tenet" }));
-    const damaged = await screen.findByText("The file arrived damaged, so it wasn’t kept.");
+    const damaged = await screen.findByText("The file arrived damaged.");
     expect(damaged.querySelector("svg")).toBeTruthy();
     expect(screen.getByText("The device no longer has the file.").querySelector("svg")).toBeTruthy();
   });
@@ -572,6 +572,36 @@ describe("a film's Download menu", () => {
     await user.click(within(choose).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "On Mac: Tenet" }));
+  });
+
+  test("Escape held a little too long is one step back", async () => {
+    await choosing();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape", repeat: true });
+    await vi.waitFor(() => expect(document.activeElement).toBe(another()));
+  });
+
+  test("Escape while a choice is being sent waits, so a refusal is said", async () => {
+    let answer = (): void => undefined;
+    const asked = new Promise<void>((done) => (answer = done));
+    signedIn([download("x1", MAC, "on_device")], {
+      "POST /api/v1/conversions": async () => {
+        await asked;
+        return { status: 409, body: { code: "full", message: "There's no room." } };
+      },
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    await user.selectOptions(within(choose).getByLabelText("For"), IPHONE);
+    const go = within(choose).getByRole<HTMLButtonElement>("button", { name: "Download" });
+    await vi.waitFor(() => expect(go.disabled).toBe(false));
+    await user.click(go);
+    await user.keyboard("{Escape}");
+    answer();
+    expect(await screen.findByText("There's no room.")).toBeTruthy();
   });
 
   test("opened with nothing asked for yet, the chooser has no Back, and Escape closes it", async () => {

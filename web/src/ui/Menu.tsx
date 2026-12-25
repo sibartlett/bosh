@@ -47,7 +47,8 @@ export function useDismiss(open: boolean, inside: RefObject<HTMLElement | null>[
     const key = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || last() !== refs.current[0]?.current) return;
       event.preventDefault();
-      latest.current(true);
+      // Held too long, it's still one press: a step back, not the menu closed after it.
+      if (!event.repeat) latest.current(true);
     };
     const press = (event: PointerEvent) => {
       const target = event.target as Node | null;

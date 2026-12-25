@@ -781,6 +781,9 @@ const trackName = (language: string | null | undefined, title: string | null | u
 /** The usual subtitles, in the menu, where they have no language of the copy's to be picked by. */
 const USUAL = "usual";
 
+/** What Escape does while a choice is being sent. */
+const wait = () => {};
+
 /** Choosing a download: the size, who it's for, audio and subtitles, then Download. */
 function Chooser(props: {
   subject: Subject;
@@ -1002,8 +1005,8 @@ function Chooser(props: {
     }
   };
 
-  // Not once it's sent: what comes of it is said here.
-  useStepBack(fromList && !busy && asking === null ? props.onBack : null);
+  // While it's sent, Escape waits as Back does: what comes of it is said here.
+  useStepBack(busy ? wait : fromList && asking === null ? props.onBack : null);
 
   if (asking)
     return (
