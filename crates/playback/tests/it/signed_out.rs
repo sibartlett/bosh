@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use playback::StreamError;
+use playback::{Settings, StreamError};
 use uuid::Uuid;
 
 use crate::common::Fake;
@@ -19,6 +19,9 @@ const ANOTHER: Uuid = Uuid::from_u128(72);
 async fn a_converted_stream_ends_with_the_sign_in_that_plays_it() {
     let fake = Fake::new(TOKEN);
     let s = setup(Some(fake.clone())).await;
+    // Two at once, however few this computer would be given.
+    let limits = Settings { video_conversions: Some(2), streams: Some(4), ..Settings::default() };
+    s.playback.set_settings(limits).await.unwrap();
     let play = async |device: u128, sign_in| {
         let mut request = s.request(browser());
         request.client.sign_in = sign_in;
