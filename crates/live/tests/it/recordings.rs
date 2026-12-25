@@ -1344,6 +1344,66 @@ async fn a_stop_before_the_end_stops_and_again_changes_nothing() {
 }
 
 #[tokio::test]
+async fn a_one_offs_rule_goes_with_its_stop_or_not_at_all() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk"), ("Two", "two.uk")], 2).await;
+    s.guide(&[
+        P("one.uk", 10, 30, "Doctor Who", EPISODE),
+        P("two.uk", 10, 90, "News", ""),
+        P("one.uk", 100, 90, "Film Night", "<category>Movie</category>"),
+    ])
+    .await;
+    let (one, two) = (s.channel("One").await, s.channel("Two").await);
+    let who = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, one, 10, s.shows)).await.unwrap().id;
+    let news = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, two, 10, s.shows)).await.unwrap().id;
+    let film = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, one, 100, s.movies)).await.unwrap().id;
+    let schedule = s.schedule(&sam()).await;
+    let of = |rule: Uuid| schedule.iter().find(|r| r.rule == Some(rule)).unwrap().id;
+    let (who_airs, news_airs, film_airs) = (of(who), of(news), of(film));
+    let kept = async |rule: Uuid| s.recordings.rule(&sam(), rule).await.is_ok();
+
+    // Its rule can't go: nor does the recording, to come or under way.
+    s.at(10).await;
+    s.until_written(who_airs, 0).await;
+    s.until_written(news_airs, 0).await;
+    s.execute("CREATE TRIGGER kept BEFORE DELETE ON live_rules BEGIN SELECT RAISE(ABORT, 'kept'); END").await;
+    assert!(s.recordings.stop_recording(&sam(), news_airs).await.is_err());
+    assert!(s.recordings.stop_recording(&sam(), film_airs).await.is_err());
+    assert_eq!(s.state_of(news_airs).await, RecordingState::Recording);
+    assert_eq!(s.state_of(film_airs).await, RecordingState::Scheduled);
+    s.execute("DROP TRIGGER kept").await;
+
+    // Under way, both go at once, and what else is recorded stays. Sent
+    // again, it changes nothing.
+    for _ in 0..2 {
+        s.recordings.stop_recording(&sam(), news_airs).await.unwrap();
+        assert_eq!(s.state_of(news_airs).await, RecordingState::Canceled);
+        assert!(!kept(news).await);
+    }
+    assert!(kept(who).await && kept(film).await);
+
+    // A movie's still to come, the same; and made again, it's scheduled.
+    for _ in 0..2 {
+        s.recordings.stop_recording(&sam(), film_airs).await.unwrap();
+        assert!(!kept(film).await);
+        assert!(!s.schedule(&sam()).await.iter().any(|r| r.title == "Film Night"));
+    }
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, one, 100, s.movies)).await.unwrap();
+    assert!(s.schedule(&sam()).await.iter().any(|r| r.title == "Film Night" && r.state == RecordingState::Scheduled));
+
+    // One that ends as its stop comes is kept whole, with its rule.
+    let library = s.dir.path().join("recordings").join(s.shows.to_string());
+    let held = s.recordings.hold_final_writes().await;
+    s.at(41).await;
+    until_moved(&library).await;
+    assert!(ended(&s.recordings.stop_recording(&sam(), who_airs).await));
+    drop(held);
+    s.until_state(who_airs, RecordingState::Recorded).await;
+    assert!(kept(who).await);
+    assert_eq!(s.recordings.recording(&sam(), who_airs).await.unwrap().rule, Some(who));
+}
+
+#[tokio::test]
 async fn a_shared_recording_deleted_while_it_is_imported_is_kept_for_those_sharing_it() {
     let s = setup().await;
     s.provider("a", &[("One", "one.uk")], 2).await;

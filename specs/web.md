@@ -1465,8 +1465,8 @@ another device plays there
 meanwhile, it says so and has only Close, as it does when the server answers
 that it has ended (`recording_ended`). Recordings asks the same question,
 which stays as its row leaves Coming up. Stop recording reads the schedule
-first, so a one-off's rule isn't dropped for one that ended a while ago,
-unheard of here.
+first, so one that ended a while ago, unheard of here, isn't asked about. A
+one-off's rule goes with its recording in that one request.
 
 Any dialog, editing or not, gives focus back to what opened it as it
 closes, unless the page has put focus somewhere itself

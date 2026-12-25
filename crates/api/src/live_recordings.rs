@@ -334,8 +334,9 @@ pub(crate) struct Removal {
 
 /// Stops, skips or deletes a recording the profile sees: one scheduled
 /// comes off the schedule, and one under way stops and what it wrote goes.
-/// One that has ended is deleted only with `ended`. Its rule doesn't record
-/// the program again.
+/// Its rule doesn't record the program again: one for one program or movie
+/// goes too, all in one change. One that has ended is deleted only with
+/// `ended`, which leaves its rule.
 #[utoipa::path(
     delete, path = "/live/recordings/{id}", operation_id = "remove_recording", tag = "live",
     params(("id" = Uuid, Path, description = "The recording's id"), Removal),

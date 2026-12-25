@@ -1381,8 +1381,8 @@ an administrator everyone's.
   (`400`), as the server's rules have no way to change it.
 - **Canceling.** `DELETE /LiveTv/Timers/{id}` takes its recording off the
   schedule, or stops it if it records now (what it wrote goes, unlike
-  Jellyfin, which keeps the part recorded), and a one-program rule goes
-  with it; a series' episode isn't recorded again. One that has just ended
+  Jellyfin, which keeps the part recorded), and a one-program or movie
+  rule goes with it; a series' episode isn't recorded again. One that has just ended
   stays whole, with its rule. `DELETE
   /LiveTv/SeriesTimers/{id}` removes the rule and what it scheduled. What
   either recorded stays.

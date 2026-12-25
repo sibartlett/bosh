@@ -576,6 +576,8 @@ async fn a_timer_canceled_as_its_recording_ends_leaves_it_whole() {
     drop(held);
     s.until_recorded(&mut changes, &timer).await;
     assert_eq!(s.list(WEB, &token, &format!("/LiveTv/Recordings?UserId={user}"), "BaseItemDto").await.len(), 1);
+    let owner = Asker { profile: Uuid::parse_str(&user).unwrap(), admin: true };
+    assert_eq!(s.recordings.rules(&owner).await.unwrap().len(), 1, "with its rule");
 }
 
 #[tokio::test]

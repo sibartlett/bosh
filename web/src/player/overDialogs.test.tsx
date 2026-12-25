@@ -412,7 +412,6 @@ async function stopOverLive(more: Record<string, Route> = {}) {
 
 test("Stop recording? stays as the program ends with none after it, and stops the recording it asked about", async () => {
   const { server, sent, ask, again } = await stopOverLive({
-    "DELETE /api/v1/live/rules/r3": () => ({ status: 204 }),
     "DELETE /api/v1/live/recordings/rec1": () => {
       server.schedule = [];
       return { status: 204 };
@@ -426,7 +425,6 @@ test("Stop recording? stays as the program ends with none after it, and stops th
   await userEvent.click(within(question).getByRole("button", { name: "Stop recording" }));
   await waitFor(() => expect(question.isConnected).toBe(false));
   expect(sent.map((s) => s.route).filter((r) => r.startsWith("DELETE"))).toEqual([
-    "DELETE /api/v1/live/rules/r3",
     "DELETE /api/v1/live/recordings/rec1",
   ]);
   await waitFor(() => expect(document.activeElement?.classList.contains("p-play")).toBe(true));

@@ -217,6 +217,14 @@ export function demoRecordings(
     } while (settled < now);
     return plan();
   }
+  /** Drops a rule, with what it scheduled. One under way records on: stopping it is the recording's own. */
+  function dropRule(id: string) {
+    picks.delete(id);
+    rules.delete(id);
+    scheduled = scheduled.filter((item) => item.rule !== id || item.state === "recording");
+    for (const [key, item] of skipped) if (item.rule === id) skipped.delete(key);
+    for (const item of [...scheduled, ...recorded]) if (item.rule === id) item.rule = null;
+  }
   function detail(id: string, current: Recording[]) {
     const found = current.find((item) => item.id === id);
     if (!found) return recorded.find((item) => item.id === id);
@@ -339,13 +347,8 @@ export function demoRecordings(
       return json(ruleView(r));
     }
     if (method === "DELETE" && kind === "rules") {
-      picks.delete(id);
-      if (!rules.delete(id)) return missing();
-      // One under way is left recording: stopping it is the recording's own (the client's `unrecord`).
-      scheduled = scheduled.filter((item) => item.rule !== id || item.state === "recording");
-      for (const item of scheduled) if (item.rule === id) item.rule = null;
-      for (const [key, item] of skipped) if (item.rule === id) skipped.delete(key);
-      for (const item of recorded) if (item.rule === id) item.rule = null;
+      if (!rules.has(id)) return missing();
+      dropRule(id);
       settle();
       return empty();
     }
@@ -354,7 +357,11 @@ export function demoRecordings(
       const upcoming = scheduled.findIndex((r) => r.id === id);
       if (upcoming >= 0) {
         const item = scheduled.splice(upcoming, 1)[0]!;
-        if (item.rule) skipped.set(id, item);
+        const rule = item.rule ? rules.get(item.rule) : undefined;
+        // A rule for one program or movie goes with its recording.
+        if (rule && (rule.kind === "program" || rule.kind === "movie") && url.searchParams.get("ended") !== "true")
+          dropRule(rule.id);
+        else if (item.rule) skipped.set(id, item);
         settle();
         return empty();
       }
