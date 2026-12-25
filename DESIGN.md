@@ -6787,8 +6787,9 @@ What the mockup uses, and the rules for the client:
   control most in line; Up after Down returns where Down began), Left
   and Right along the row and no further, so every control can be
   reached. Into tabs or a set of choices, focus lands on the current
-  one. OK ticks a checkbox and chooses a radio; radios one above
-  another are left with Left and Right, as any control is.
+  one. OK ticks a checkbox and chooses a radio. Along choices side by
+  side, Left and Right choose as they go and never go round: past the last,
+  and from radios one above another, they leave as from any control.
   A sideways move never lands on a part of the page out of sight.
   A button or a radio that goes off (while its change saves, or as its row
   reaches the end of a list) keeps focus. One that goes gives it to its neighbor; Logs'
@@ -6801,8 +6802,8 @@ What the mockup uses, and the rules for the client:
   A text
   field keeps Left and Right until its caret reaches the end; a date
   or a time gives up its arrows until OK starts editing its parts, and
-  OK again, or leaving, ends it; a number gives up Left and Right; radios and
-  tabs keep Left and Right. OK on a dropdown opens the choices with the
+  OK again, or leaving, ends it; a number gives up Left and Right; tabs keep
+  them. OK on a dropdown opens the choices with the
   current one checked and focused. Up and Down move through available
   choices. OK applies the choice and Back cancels. Both return to the field.
   Back closes a menu or dialog (one with changes asks "Discard changes?"

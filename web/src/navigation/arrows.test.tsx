@@ -1,6 +1,6 @@
 // The arrows a remote has, over whole pages: each part's own way through it
 // (the modules beside this one), as shell/tv.ts asks them.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -674,4 +674,139 @@ test("the player's help and details are read to their end with Up and Down", () 
     press("ArrowUp");
     expect(area.scrollTop).toBeLessThan(300);
   }
+});
+
+/** A set of choices side by side, 100 apart from `x`, as `Segmented` draws them. */
+const choices = (x: number, step = 100, props: object = {}) => (
+  <fieldset {...props}>
+    {["Day", "Week", "Month"].map((name, i) => (
+      <input
+        key={name}
+        type="radio"
+        name="period"
+        aria-label={name}
+        defaultChecked={name === "Week"}
+        data-at={`${x + i * step} 100 80 40`}
+      />
+    ))}
+  </fieldset>
+);
+const chosen = () => document.querySelector<HTMLInputElement>("input:checked")?.ariaLabel;
+
+test.each([
+  ["on a page", {}],
+  ["that leads to the sidebar", { "data-nav-segments": "" }],
+])("a remote chooses along a row of choices %s, and doesn't go round from its ends", (_, props) => {
+  render(
+    <>
+      {rail("0 0 80 40")}
+      <main>
+        {choices(100, 100, props)}
+        <button data-at="500 100 80 40">Refresh</button>
+        <a href="/history" data-at="600 20 80 40">
+          History
+        </a>
+      </main>
+    </>,
+  );
+  screen.getByLabelText("Week").focus();
+  expect(press("ArrowRight")).toEqual(["Month"]);
+  expect(chosen()).toBe("Month");
+  // Past the last, what's level with it, as along any row. The choice stays.
+  expect(press("ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft")).toEqual(["Refresh", "Month", "Week", "Day"]);
+  expect(chosen()).toBe("Day");
+  expect(press("ArrowLeft")).toEqual(["Home"]);
+  expect(chosen()).toBe("Day");
+});
+
+test("with nothing past them, the last of a row of choices keeps focus and stays chosen", () => {
+  render(
+    <main>
+      {choices(100)}
+      {/* Nearer than nothing, but on another row. */}
+      <a href="/history" data-at="420 20 80 40">
+        History
+      </a>
+    </main>,
+  );
+  screen.getByLabelText("Month").focus();
+  fireEvent.click(document.activeElement!);
+  // Not the browser's, which would go round to the first.
+  expect(fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" })).toBe(false);
+  expect([focused(), chosen()]).toEqual(["Month", "Month"]);
+});
+
+test("a desktop's own arrow keys along a row of choices stay the browser's, round from its end", () => {
+  setTvMode(false);
+  render(
+    <>
+      {rail("0 0 80 40")}
+      <main data-browse="">{choices(100, 100, { "data-nav-segments": "" })}</main>
+    </>,
+  );
+  named("Home").focus();
+  expect(press("ArrowRight")).toEqual(["Week"]);
+  screen.getByLabelText("Month").focus();
+  expect(fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" })).toBe(true);
+});
+
+test("right to left, a remote goes along a row of choices as it's drawn", () => {
+  document.documentElement.dir = "rtl";
+  render(<main>{choices(500, -100)}</main>);
+  screen.getByLabelText("Week").focus();
+  expect(press("ArrowLeft", "ArrowLeft", "ArrowRight", "ArrowRight", "ArrowRight")).toEqual([
+    "Month",
+    "Month",
+    "Week",
+    "Day",
+    "Day",
+  ]);
+  expect(chosen()).toBe("Day");
+});
+
+test("a controller goes along a row of choices without choosing", () => {
+  render(<main>{choices(100)}</main>);
+  screen.getByLabelText("Week").focus();
+  act(() => void padPress("ArrowRight"));
+  expect([focused(), chosen()]).toEqual(["Month", "Week"]);
+  act(() => void padPress("ArrowRight"));
+  expect([focused(), chosen()]).toEqual(["Month", "Week"]);
+});
+
+test("choices one above another are left with Left and Right where a page keeps its own columns", () => {
+  // A profile's Sees: its libraries, beside what it can see.
+  render(
+    <main data-nav-rows="">
+      <div data-nav-rows="off">
+        <fieldset>
+          <input type="radio" name="all" aria-label="Every library" defaultChecked data-at="100 100 20 20" />
+          <input type="radio" name="all" aria-label="Chosen ones" data-at="100 140 20 20" />
+        </fieldset>
+        <a href="/kids" data-at="500 100 80 20">
+          What Kids sees
+        </a>
+      </div>
+    </main>,
+  );
+  screen.getByLabelText("Every library").focus();
+  expect(press("ArrowRight", "ArrowLeft")).toEqual(["What Kids sees", "Every library"]);
+  expect(chosen()).toBe("Every library");
+  // OK still chooses.
+  expect(press("ArrowDown", "Enter")).toEqual(["Chosen ones", "Chosen ones"]);
+  expect(chosen()).toBe("Chosen ones");
+});
+
+test("in the player, a remote leaves a list of choices sideways", () => {
+  render(
+    <section className="player">
+      <div className="p-panel" role="dialog">
+        <input type="radio" name="audio" aria-label="English" defaultChecked data-at="100 100 20 20" />
+        <input type="radio" name="audio" aria-label="French" data-at="100 140 20 20" />
+        <input type="radio" name="subtitles" aria-label="Off" defaultChecked data-at="400 100 20 20" />
+      </div>
+    </section>,
+  );
+  screen.getByLabelText("English").focus();
+  expect(press("ArrowRight", "ArrowRight", "ArrowLeft")).toEqual(["Off", "Off", "English"]);
+  expect(screen.getByLabelText<HTMLInputElement>("English").checked).toBe(true);
 });

@@ -1995,17 +1995,17 @@ test("a segmented control exits at the first enabled choice without changing sel
       </aside>
       <main>
         <fieldset data-nav-segments="">
-          <input name="period" type="radio" disabled data-n="1" />
-          <input name="period" type="radio" defaultChecked data-n="2" />
-          <input name="period" type="radio" data-n="3" />
+          <input name="period" type="radio" disabled data-n="3" />
+          <input name="period" type="radio" defaultChecked data-n="4" />
+          <input name="period" type="radio" data-n="5" />
         </fieldset>
       </main>
     </>,
   );
   const [, first, last] = screen.getAllByRole("radio") as HTMLInputElement[];
   last!.focus();
-  expect(fireEvent.keyDown(last!, { key: "ArrowLeft" })).toBe(true);
-  first!.focus();
+  fireEvent.keyDown(last!, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(first);
   fireEvent.keyDown(first!, { key: "ArrowLeft" });
   expect(focused()).toBe("0");
   expect(first!.checked).toBe(true);

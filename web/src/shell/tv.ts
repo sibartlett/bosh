@@ -5,7 +5,7 @@
 // apply to the tab. Styles are tv.css, under html.tv.
 import { openPlayer, playerQueue, playerDirection } from "../navigation/player";
 import { guidePanel } from "../navigation/guide";
-import { controlDirection } from "../navigation/controls";
+import { controlDirection, sameSet } from "../navigation/controls";
 import {
   editParts,
   fieldExit,
@@ -338,6 +338,15 @@ function move(el: HTMLElement, key: string) {
   });
 }
 
+/**
+ * Moves from `here` to `to`. A remote chooses along a row of choices as it
+ * goes, as the browser's own keys do. A controller's A chooses.
+ */
+function moveOn(here: Element, to: HTMLElement, key: string, pad: boolean) {
+  move(to, key);
+  if (!pad && across(key) && sameSet(here, to) && document.activeElement === to) to.click();
+}
+
 /** Nowhere in particular: the page, or a title focus went to as the page changed. */
 function nowhere(el: Element | null): boolean {
   return !el || el === document.body || el.matches("main, h1");
@@ -634,8 +643,8 @@ function onKey(e: KeyboardEvent) {
     }
     e.preventDefault();
     if (readBack(here, e.key)) return;
-    const next = nearest(here, e.key);
-    if (next) move(next, e.key);
+    const next = control === "exit" ? nearest(here, e.key) : control;
+    if (next) moveOn(here, next, e.key, pad);
     else scrollStep(here, e.key);
     return;
   }
@@ -676,24 +685,26 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
       pad,
       nearest: (within: HTMLElement[]) => closest(here, e.key, within),
       rail: currentRail,
+      keyboard: !pad && !onTv(),
     };
     const result = navigate(input, overlay);
     if (result === "native") return native();
     if (result !== "exit") {
       e.preventDefault();
       if (result === "handled") e.stopImmediatePropagation();
-      else move(result, e.key);
+      else moveOn(here, result, e.key, pad);
       return;
     }
   }
   if (here) {
     const control = controlDirection(here, e.key, pad);
     if (control === "native") return native();
-    if (control === "handled") {
+    if (control !== "exit") {
       e.preventDefault();
       e.stopImmediatePropagation();
       return;
     }
+      if (control !== "handled") moveOn(here, control, e.key, pad);
   }
   if (!here || nowhere(here)) {
     e.preventDefault();

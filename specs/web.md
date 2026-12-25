@@ -3058,7 +3058,9 @@ confirmed web-client session:
   row above or below, Left and Right along it and no further, so no
   control depends on distances to be reached. Left and Right never land
   in the top bar, nor on a part of the page out of sight. A question over
-  a dialog (Discard changes?) moves among its own buttons. Past a
+  a dialog (Discard changes?) moves among its own buttons. Left and Right
+  along choices side by side choose as they go, and at the ends leave or
+  stay as from any control, in a form or not. Past a
   dialog's first or last row, Up and Down scroll it while there's more
   of it to read. From the page's heading (where focus goes when what it
   was on is gone), Left and Right find where the page starts. With a

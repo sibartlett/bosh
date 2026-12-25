@@ -3,11 +3,10 @@
 // and Right along the row, so every control can be reached and none is
 // passed over, whatever the distances between them.
 import { focusable, shown } from "../ui/focusable";
-import { controlDirection } from "./controls";
+import { controlDirection, isRadio } from "./controls";
 import { across, outward, type Handler } from "./direction";
 import { enter } from "./enter";
 import { scrollStep } from "./scroll";
-import { segmentInput } from "./segments";
 
 /** One that can take focus and be used now. */
 export const usable = (el: HTMLElement) => !el.matches(":disabled, [aria-disabled=true]") && shown(el);
@@ -86,8 +85,6 @@ function rowsOf(area: Element, from: Element): Box[][] {
 const cameFrom = new WeakMap<Element, { key: string; el: HTMLElement }>();
 const opposite: Record<string, string> = { ArrowUp: "ArrowDown", ArrowDown: "ArrowUp" };
 
-const radio = (el: Element): el is HTMLInputElement => el instanceof HTMLInputElement && el.type === "radio";
-
 /** The part of the page `el` moves by rows in. "off" leaves one with columns of its own (a profile's limits) to distances. */
 export function rowsArea(el: Element) {
   const area = el.closest("[data-nav-rows]");
@@ -97,8 +94,6 @@ export function rowsArea(el: Element) {
 export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
   const area = rowsArea(from);
   if (!area || !(from instanceof HTMLElement)) return;
-  // A segmented control's own handler takes Left and Right.
-  if (across(key) && from.matches(segmentInput)) return;
   const overlay = area.closest("dialog, [role=dialog]");
   // A question over a dialog (Discard changes?) isn't one of its rows: it moves by distance, among its own.
   const open = from.closest("dialog, [role=dialog]");
@@ -131,10 +126,8 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
   const row = all[at]!;
   const i = row.findIndex((box) => box.el === from);
   const next = across(key) ? row[i + (key === "ArrowRight" ? 1 : -1)]?.el : undefined;
-  // Radios side by side keep Left and Right. One above another are left
-  // with them, as any other control is: OK chooses.
-  const beside = radio(from) && next && radio(next) && next.name === from.name;
-  if (!radio(from) || beside) {
+  // Radios are met one by one, side by side or one above another.
+  if (!isRadio(from)) {
     const own = controlDirection(from, key, pad);
     if (own !== "exit") return own;
   }
