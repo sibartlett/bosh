@@ -49,7 +49,7 @@ use crate::client::{Body, Q};
 use crate::ids::{hex, parse, same};
 use crate::items::{MediaSource, TICKS_PER_MS, media_source};
 use crate::profile::{self, device_profile};
-use crate::sessionless::{WentBack, keep};
+use crate::sessionless::{Unknown, keep};
 use crate::sessions::{AppReport, AppReported};
 use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller, cues};
 
@@ -179,8 +179,8 @@ pub(crate) struct Plays {
     sources_given: u64,
     /// The number the next new play is given.
     next: u64,
-    /// Where those it doesn't know went back to.
-    pub(crate) unknown: WentBack,
+    /// The viewings of plays it doesn't know.
+    pub(crate) unknown: Unknown,
 }
 
 impl Plays {
@@ -426,13 +426,10 @@ async fn start(
     jellyfin.end_live_on(token.profile, device);
     // Played on under its id, it's the same viewing, however long ago its
     // session ended.
-    let viewing = match continues {
-        Some(play) => play.viewing.clone(),
-        None => jellyfin.inner.playback.viewing_of(played.session),
-    };
-    if continues.is_some() {
-        jellyfin.inner.playback.goes_on_with(played.session, &viewing);
+    if let Some(play) = continues {
+        jellyfin.inner.playback.goes_on_with(played.session, &play.viewing);
     }
+    let viewing = jellyfin.inner.playback.viewing_of(played.session);
     let play = Play {
         id: continues.map_or_else(|| new_play_id(jellyfin), |p| p.id.clone()),
         // Given as it's remembered.

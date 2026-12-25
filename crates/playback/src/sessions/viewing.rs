@@ -3,9 +3,9 @@
 
 use uuid::Uuid;
 
-use catalog::{Kept, PlayedTo, Viewing};
+use catalog::{Kept, PlayedTo, Viewing, past_watched};
 
-use super::{Ended, Playback, Session, State, Who, end_jobs, past_watched};
+use super::{Ended, Playback, Session, State, Who, end_jobs, is_replaced};
 use crate::history::PlayRow;
 use crate::live::LiveChange;
 
@@ -17,17 +17,18 @@ pub(super) fn gone_on_with(state: &State, who: Who, session: &Session, named: [O
     let same = |s: &&Session| s.profile == who.profile && s.work == session.work;
     let taken_over = named.into_iter().flatten().filter_map(|id| state.sessions.get(&id)).find(same);
     let before = taken_over.or_else(|| {
-        let here = state.sessions.values().filter(same).filter(|s| s.device == who.device);
+        let here = state.sessions.values().filter(same).filter(|s| is_replaced(s, who, None));
         here.max_by_key(|s| (s.ended.is_none(), s.last_report))
     })?;
     let past = |s: &Session| past_watched(s.position, s.duration, s.credits);
     let going_on = taken_over.is_some() || before.ended.is_none();
-    let part_way = match session.position >= catalog::RESUME_AFTER_MS {
-        true => going_on || !past(before),
+    let part_way = session.position >= catalog::RESUME_AFTER_MS;
+    let same_viewing = match going_on {
         // Another track in the first minute, which the one before was in.
-        false => going_on && before.position < catalog::RESUME_AFTER_MS,
+        true => part_way || before.position < catalog::RESUME_AFTER_MS,
+        false => part_way && !past(before),
     };
-    (past(session) || part_way).then(|| before.viewing.clone())
+    (past(session) || same_viewing).then(|| before.viewing.clone())
 }
 
 impl Playback {

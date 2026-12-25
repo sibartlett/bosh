@@ -40,14 +40,6 @@ export function goingOn(show: ShowDetail): boolean {
   return show.next?.why === "resume" || show.next?.why === "next";
 }
 
-/**
- * Where a show's Play goes on from in its Next up: that episode's place, else null, for its beginning. Only an
- * episode the show resumes has one: caught up, or on to the next, an old place in it isn't gone back to.
- */
-export function showPlace(next: ShowDetail["next"]) {
-  return next?.why === "resume" ? (next.resume ?? null) : null;
-}
-
 /** The season the next episode to air is in, when one is coming. */
 export function comingSeason(show: ShowDetail): number | null {
   return show.seasons.find((s) => s.number !== SPECIALS && s.aired < s.episodes)?.number ?? null;

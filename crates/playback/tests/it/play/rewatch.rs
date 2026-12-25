@@ -323,14 +323,8 @@ async fn another_devices_viewing_after_going_back_counts_apart() {
 async fn another_version_after_going_back_leaves_no_place_in_either_at_the_end() {
     let s = setup_files(None, &["Heat (1995).mkv", "Heat (1995) - Final Cut.mkv"], &[]).await;
     let copies: Vec<Uuid> =
-        sqlx::query_scalar("SELECT id FROM copies ORDER BY id").fetch_all(s.db.read()).await.unwrap();
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE copies SET edition = 'Final Cut', edition_key = 'final cut' WHERE id = ?1")
-        .bind(copies[1])
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
+        sqlx::query_scalar("SELECT id FROM copies ORDER BY edition_key").fetch_all(s.db.read()).await.unwrap();
+    let final_cut = catalog::edition_key(Some("Final Cut"));
     let request = PlayRequest { copy: Some(copies[0]), start_ms: Some(0), ..s.request(plays_it_all()) };
     let first = s.playback.play(sam_on(TV), request).await.unwrap();
     for at in [LATE, BACK] {
@@ -343,7 +337,7 @@ async fn another_version_after_going_back_leaves_no_place_in_either_at_the_end()
     })
     .await;
     assert_eq!(s.watched().await, (1, None));
-    assert!(s.catalog.progress(SAM, s.work, "final cut").await.unwrap().is_none());
+    assert!(s.catalog.progress(SAM, s.work, &final_cut).await.unwrap().is_none());
 }
 
 #[tokio::test]

@@ -14,23 +14,27 @@ use crate::{Caller, Jellyfin};
 /// play to say otherwise: the same viewing, not another.
 const WATCHED_AGAIN_AFTER_MS: i64 = 6 * 60 * 60 * 1000;
 
-/// Where plays the server doesn't know were last written to be, having gone
-/// back after they counted as watched: each with its token, the latest last.
+/// The viewings already counted of plays the server doesn't know, by their
+/// token and work, the last reported last: the place each went back to goes
+/// at its end.
 #[derive(Default)]
-pub(crate) struct WentBack(VecDeque<(Uuid, PlayedTo)>);
+pub(crate) struct Unknown(VecDeque<(Uuid, Uuid, Viewing)>);
 
-impl WentBack {
-    fn of(&self, token: Uuid, work: Uuid) -> Option<PlayedTo> {
-        self.0.iter().find(|(whose, to)| *whose == token && to.work == work).map(|(_, to)| to.clone())
-    }
-
-    /// Remembers the place, or that there's none now.
-    fn set(&mut self, token: Uuid, work: Uuid, to: Option<PlayedTo>) {
-        self.0.retain(|(whose, to)| *whose != token || to.work != work);
-        self.0.extend(to.map(|to| (token, to)));
+impl Unknown {
+    /// The token's viewing of `work` that has counted, begun here if it isn't
+    /// known.
+    fn counted(&mut self, token: Uuid, work: Uuid) -> Viewing {
+        let viewing = self.forget(token, work).unwrap_or_else(Viewing::counted);
+        self.0.push_back((token, work, viewing.clone()));
         if self.0.len() > PLAYS_AT_MOST {
             self.0.pop_front();
         }
+        viewing
+    }
+
+    fn forget(&mut self, token: Uuid, work: Uuid) -> Option<Viewing> {
+        let at = self.0.iter().position(|(whose, what, _)| (*whose, *what) == (token, work))?;
+        self.0.remove(at).map(|(_, _, viewing)| viewing)
     }
 }
 
@@ -73,47 +77,35 @@ pub(crate) async fn keep(
     let counted = data
         .get(&work)
         .is_some_and(|d| d.watched && d.last_watched.is_some_and(|at| now - at < WATCHED_AGAIN_AFTER_MS));
-    let viewing = match counted {
-        true => Viewing::counted(jellyfin.plays().unknown.of(token, work)),
-        false => Viewing::default(),
+    let viewing = {
+        let mut plays = jellyfin.plays();
+        match counted {
+            true => plays.unknown.counted(token, work),
+            false => {
+                plays.unknown.forget(token, work);
+                Viewing::default()
+            }
+        }
     };
     catalog.played_in(&viewing, &played).await?;
-    let back = viewing.back().await;
-    jellyfin.plays().unknown.set(token, work, back);
     Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
-
     use super::*;
 
-    fn at(work: usize, position: i64) -> PlayedTo {
-        PlayedTo {
-            profile: Uuid::from_u128(1),
-            work: Uuid::from_u128(work as u128),
-            copy: Uuid::from_u128(2),
-            edition_key: String::new(),
-            position,
-            duration: None,
-            credits: None,
-        }
-    }
-
     #[test]
-    fn a_place_gone_back_to_is_its_tokens_the_last_one_and_bounded() {
-        let (mine, theirs) = (Uuid::from_u128(7), Uuid::from_u128(8));
-        let mut back = WentBack::default();
-        let place = |back: &WentBack, token, work| back.of(token, Uuid::from_u128(work)).map(|to| to.position);
-        back.set(mine, Uuid::from_u128(5), Some(at(5, 100)));
-        back.set(mine, Uuid::from_u128(5), Some(at(5, 200)));
-        assert_eq!((place(&back, mine, 5), place(&back, theirs, 5)), (Some(200), None));
-        back.set(mine, Uuid::from_u128(5), None);
-        assert_eq!(place(&back, mine, 5), None);
+    fn viewings_of_unknown_plays_are_bounded() {
+        let token = Uuid::from_u128(7);
+        let mut unknown = Unknown::default();
         for work in 0..PLAYS_AT_MOST + 10 {
-            back.set(mine, Uuid::from_u128(work as u128), Some(at(work, 100)));
+            unknown.counted(token, Uuid::from_u128(work as u128));
+            // One still reported on is as new as any.
+            unknown.counted(token, Uuid::from_u128(0));
         }
-        assert_eq!((back.0.len(), place(&back, mine, 9)), (PLAYS_AT_MOST, None), "the oldest went");
+        assert_eq!(unknown.0.len(), PLAYS_AT_MOST);
+        assert!(unknown.forget(token, Uuid::from_u128(9)).is_none(), "the oldest went");
+        assert!(unknown.forget(token, Uuid::from_u128(0)).is_some());
     }
 }

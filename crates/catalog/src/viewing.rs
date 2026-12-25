@@ -21,20 +21,15 @@ pub struct Viewing(Arc<Mutex<Counted>>);
 struct Counted {
     /// It has counted as watched.
     counted: bool,
-    /// The places it went back to since, one an edition.
-    back: Vec<PlayedTo>,
+    /// Where it was last written to be since, having gone back: an
+    /// edition's key and the place in it, one an edition.
+    back: Vec<(String, i64)>,
 }
 
 impl Viewing {
-    /// One known only by what was kept of it: that it counted, and where it
-    /// was last written to be since.
-    pub fn counted(back: Option<PlayedTo>) -> Self {
-        Self(Arc::new(Mutex::new(Counted { counted: true, back: back.into_iter().collect() })))
-    }
-
-    /// Where it was last written to be, having gone back after it counted.
-    pub async fn back(&self) -> Option<PlayedTo> {
-        self.0.lock().await.back.last().cloned()
+    /// One that has counted already, whatever wrote it.
+    pub fn counted() -> Self {
+        Self(Arc::new(Mutex::new(Counted { counted: true, back: Vec::new() })))
     }
 }
 
@@ -47,11 +42,11 @@ impl Catalog {
         // One write at a time, so two at the end count once.
         let mut viewing = viewing.0.lock().await;
         if viewing.counted && crate::past_watched(played.position, played.duration, played.credits) {
-            while let Some(back) = viewing.back.last() {
-                let kept = self.progress(back.profile, back.work, &back.edition_key).await?;
-                if kept.is_some_and(|place| (place.position - back.position).abs() < SAME_PLACE_MS) {
+            while let Some((edition_key, position)) = viewing.back.last().cloned() {
+                let kept = self.progress(played.profile, played.work, &edition_key).await?;
+                if kept.is_some_and(|place| (place.position - position).abs() < SAME_PLACE_MS) {
                     // The place goes as it does when a play starts over.
-                    self.played_to(&PlayedTo { position: 0, ..back.clone() }).await?;
+                    self.played_to(&PlayedTo { position: 0, edition_key, ..played.clone() }).await?;
                 }
                 viewing.back.pop();
             }
@@ -60,10 +55,9 @@ impl Catalog {
         let kept = self.played_to(played).await?;
         if kept == Kept::Watched {
             viewing.counted = true;
-            viewing.back.clear();
         } else if viewing.counted {
-            viewing.back.retain(|back| back.edition_key != played.edition_key);
-            viewing.back.push(played.clone());
+            viewing.back.retain(|(edition_key, _)| *edition_key != played.edition_key);
+            viewing.back.push((played.edition_key.clone(), played.position));
         }
         Ok(kept)
     }

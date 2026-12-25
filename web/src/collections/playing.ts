@@ -2,9 +2,9 @@
 // Play plays its titles in the page's order, and the queue names it ("Next
 // in Late Night"); Shuffle plays one at random and puts the rest in Up next
 // in a random order. A whole show plays on from the profile's next episode
-// (catalog.md#collections-and-playlists), from where its page's Play would
-// (shows/progress.ts), one of its episodes in turn with
-// the list's other titles: one with none left is passed by.
+// (catalog.md#collections-and-playlists), one of its episodes in turn with
+// the list's other titles: one with none left is passed by. Played first, or
+// by its card's menu, a show starts where its page's Play would.
 // Play goes where the casting and remote control menu says
 // (specs/web.md#casting-and-remote-control), carrying the list with it, so
 // the queue there follows it as it would here; or, in an order that isn't
@@ -15,7 +15,7 @@ import type { WorkInfo } from "../api";
 import { t } from "../i18n";
 import type { Opened } from "../player/store";
 import { away, currentRemote, playsOn, sendCommand, stoppedFirst } from "../remote/socket";
-import { showPlace, showQuery } from "../shows/progress";
+import { showQuery } from "../shows/progress";
 
 export interface Source {
   kind: "collection" | "playlist" | "box_set";
@@ -51,10 +51,10 @@ function queueable(works: WorkInfo[]): string[] {
 interface Step {
   id: string;
   title: string;
-  from: Pick<Opened, "start_ms">;
+  start_ms?: number;
 }
 
-/** Plays a list from a place in it, or shuffled; says false when there's nothing it can play. */
+/** Plays a show, or a list from a place in it or shuffled; says false when there's nothing it can play. */
 export function usePlayList() {
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -62,11 +62,11 @@ export function usePlayList() {
   const nextOf = async (show: Pick<WorkInfo, "id" | "title">): Promise<Step | null> => {
     const { next } = await client.fetchQuery(showQuery(show.id));
     if (!next) return null;
-    return { id: next.id, title: show.title, from: showPlace(next) ? {} : { start_ms: 0 } };
+    return { id: next.id, title: show.title, ...(next.resume ? {} : { start_ms: 0 }) };
   };
   /** What plays for a title: itself, or a show's next episode. */
   const step = async (work: WorkInfo): Promise<Step | null> => {
-    if (work.kind !== "show") return work.available ? { id: work.id, title: work.title, from: {} } : null;
+    if (work.kind !== "show") return work.available ? { id: work.id, title: work.title } : null;
     try {
       return await nextOf(work);
     } catch {
@@ -100,7 +100,7 @@ export function usePlayList() {
     /** Plays a show as its page's Play does; false when it has nothing to play. Throws why it can't. */
     async show(show: Pick<WorkInfo, "id" | "title">): Promise<boolean> {
       const plays = await nextOf(show);
-      if (plays) await start(plays.id, plays.title, plays.from);
+      if (plays) await start(plays.id, plays.title, { start_ms: plays.start_ms });
       return !!plays;
     },
     /**
@@ -118,7 +118,7 @@ export function usePlayList() {
         const follows = ownOrder
           ? { from: { kind: source.kind, id: source.id, at: i } }
           : { then: queueable(works.slice(i + 1)) };
-        await start(plays.id, plays.title, { ...plays.from, ...follows });
+        await start(plays.id, plays.title, { start_ms: plays.start_ms, ...follows });
         return true;
       }
       return false;

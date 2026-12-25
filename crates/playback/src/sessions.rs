@@ -3968,11 +3968,6 @@ pub(crate) fn next_from(duration: Option<i64>, credits: Option<i64>) -> Option<i
     Some(credits.map_or(before_end, |c| c.min(before_end)))
 }
 
-/// Whether `position` is past where a work counts as watched.
-fn past_watched(position: i64, duration: Option<i64>, credits: Option<i64>) -> bool {
-    catalog::past_watched(position, duration, credits)
-}
-
 /// Keeps why no stream started: a limit reached, which names the sessions
 /// to stop, rather than a later copy's failure.
 fn keep_first_limit(kept: &mut Option<PlayError>, err: PlayError) {
