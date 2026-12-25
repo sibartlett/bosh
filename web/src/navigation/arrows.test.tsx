@@ -691,12 +691,16 @@ const choices = (x: number, step = 100, props: object = {}) => (
     ))}
   </fieldset>
 );
-const chosen = () => document.querySelector<HTMLInputElement>("input:checked")?.ariaLabel;
+/** The choice, once the page has heard the arrow. */
+const chosen = async () => {
+  await act(() => new Promise<void>((done) => setTimeout(done)));
+  return document.querySelector<HTMLInputElement>("input:checked")?.ariaLabel;
+};
 
 test.each([
   ["on a page", {}],
   ["that leads to the sidebar", { "data-nav-segments": "" }],
-])("a remote chooses along a row of choices %s, and doesn't go round from its ends", (_, props) => {
+])("a remote chooses along a row of choices %s, and doesn't go round from its ends", async (_, props) => {
   render(
     <>
       {rail("0 0 80 40")}
@@ -711,15 +715,15 @@ test.each([
   );
   screen.getByLabelText("Week").focus();
   expect(press("ArrowRight")).toEqual(["Month"]);
-  expect(chosen()).toBe("Month");
+  expect(await chosen()).toBe("Month");
   // Past the last, what's level with it, as along any row. The choice stays.
   expect(press("ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft")).toEqual(["Refresh", "Month", "Week", "Day"]);
-  expect(chosen()).toBe("Day");
+  expect(await chosen()).toBe("Day");
   expect(press("ArrowLeft")).toEqual(["Home"]);
-  expect(chosen()).toBe("Day");
+  expect(await chosen()).toBe("Day");
 });
 
-test("with nothing past them, the last of a row of choices keeps focus and stays chosen", () => {
+test("with nothing past them, the last of a row of choices keeps focus and stays chosen", async () => {
   render(
     <main>
       {choices(100)}
@@ -733,7 +737,7 @@ test("with nothing past them, the last of a row of choices keeps focus and stays
   fireEvent.click(document.activeElement!);
   // Not the browser's, which would go round to the first.
   expect(fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" })).toBe(false);
-  expect([focused(), chosen()]).toEqual(["Month", "Month"]);
+  expect([focused(), await chosen()]).toEqual(["Month", "Month"]);
 });
 
 test("a desktop's own arrow keys along a row of choices stay the browser's, round from its end", () => {
@@ -750,7 +754,7 @@ test("a desktop's own arrow keys along a row of choices stay the browser's, roun
   expect(fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" })).toBe(true);
 });
 
-test("right to left, a remote goes along a row of choices as it's drawn", () => {
+test("right to left, a remote goes along a row of choices as it's drawn", async () => {
   document.documentElement.dir = "rtl";
   render(<main>{choices(500, -100)}</main>);
   screen.getByLabelText("Week").focus();
@@ -761,19 +765,19 @@ test("right to left, a remote goes along a row of choices as it's drawn", () => 
     "Day",
     "Day",
   ]);
-  expect(chosen()).toBe("Day");
+  expect(await chosen()).toBe("Day");
 });
 
-test("a controller goes along a row of choices without choosing", () => {
+test("a controller goes along a row of choices without choosing", async () => {
   render(<main>{choices(100)}</main>);
   screen.getByLabelText("Week").focus();
   act(() => void padPress("ArrowRight"));
-  expect([focused(), chosen()]).toEqual(["Month", "Week"]);
+  expect([focused(), await chosen()]).toEqual(["Month", "Week"]);
   act(() => void padPress("ArrowRight"));
-  expect([focused(), chosen()]).toEqual(["Month", "Week"]);
+  expect([focused(), await chosen()]).toEqual(["Month", "Week"]);
 });
 
-test("choices one above another are left with Left and Right where a page keeps its own columns", () => {
+test("choices one above another are left with Left and Right where a page keeps its own columns", async () => {
   // A profile's Sees: its libraries, beside what it can see.
   render(
     <main data-nav-rows="">
@@ -790,10 +794,10 @@ test("choices one above another are left with Left and Right where a page keeps 
   );
   screen.getByLabelText("Every library").focus();
   expect(press("ArrowRight", "ArrowLeft")).toEqual(["What Kids sees", "Every library"]);
-  expect(chosen()).toBe("Every library");
+  expect(await chosen()).toBe("Every library");
   // OK still chooses.
   expect(press("ArrowDown", "Enter")).toEqual(["Chosen ones", "Chosen ones"]);
-  expect(chosen()).toBe("Chosen ones");
+  expect(await chosen()).toBe("Chosen ones");
 });
 
 test("in the player, a remote leaves a list of choices sideways", () => {
@@ -809,4 +813,60 @@ test("in the player, a remote leaves a list of choices sideways", () => {
   screen.getByLabelText("English").focus();
   expect(press("ArrowRight", "ArrowRight", "ArrowLeft")).toEqual(["Off", "Off", "English"]);
   expect(screen.getByLabelText<HTMLInputElement>("English").checked).toBe(true);
+});
+
+test("an arrow's choice is made once the page has heard the arrow", async () => {
+  // As Appearance knows it by, to save only the theme settled on.
+  const heard: string[] = [];
+  render(
+    <main onKeyDown={() => heard.push("arrow")} onChange={() => heard.push("choice")}>
+      {choices(100)}
+    </main>,
+  );
+  screen.getByLabelText("Week").focus();
+  press("ArrowRight");
+  expect(await chosen()).toBe("Month");
+  expect(heard).toEqual(["arrow", "choice"]);
+});
+
+test("past a row of choices, a page with its own columns is left by distance", () => {
+  render(
+    <main data-nav-rows="">
+      <div data-nav-rows="off">
+        {choices(100)}
+        <a href="/kids" data-at="600 300 80 40">
+          What Kids sees
+        </a>
+      </div>
+    </main>,
+  );
+  screen.getByLabelText("Month").focus();
+  expect(press("ArrowRight")).toEqual(["What Kids sees"]);
+});
+
+test("a long dialog's title and foot are its first row and its last, wherever it has scrolled", () => {
+  // Scrolled: the first poster is above what stays at the top, the last below what stays at the foot.
+  render(
+    <dialog data-nav-rows="" aria-label="Choose artwork">
+      <div className="dialog-head">
+        <button data-at="700 20 40 40">Close</button>
+      </div>
+      <button data-at="100 -10 80 40">First</button>
+      <button data-at="100 300 80 40">Second</button>
+      <button data-at="100 620 80 40">Third</button>
+      <div className="dialog-save">
+        <button data-at="600 580 80 40">Save</button>
+      </div>
+    </dialog>,
+  );
+  showModal(document.querySelector("dialog")!);
+  named("Second").focus();
+  expect(press("ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp")).toEqual([
+    "Third",
+    "Save",
+    "Third",
+    "Second",
+    "First",
+    "Close",
+  ]);
 });

@@ -1977,7 +1977,8 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
           noValidate
           onSubmit={(event) => event.preventDefault()}
           onKeyDown={(event) => {
-            // Enter in a one-line field is Save.
+            // Enter in a one-line field is Save, but not the OK that a TV starts or ends a date with.
+            if (event.defaultPrevented) return;
             const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
             if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement) || composing) return;
             event.preventDefault();

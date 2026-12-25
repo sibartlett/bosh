@@ -3121,7 +3121,8 @@ confirmed web-client session:
   editing it. Then all four are for its parts, until OK again or until
   focus leaves. A controller's A and directions do the same; the client steps
   the parts itself, as browsers ignore made-up keys, and marks the one it's on
-  (`web/src/navigation/dateParts.ts`). Firefox draws no mark. A text box of several lines keeps Up and Down between its
+  (`web/src/navigation/dateParts.ts`). In Firefox they go in the order the
+  language writes them, and the mark stays on its first part. A text box of several lines keeps Up and Down between its
   lines and gives them up on its first and last. An arrow that selects
   text, with Shift, never leaves the field.
 - **The dialog or menu opened last** has the arrows and Back, wherever it

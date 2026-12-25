@@ -2,6 +2,7 @@
 // keyboard's keys and a remote's, but does nothing with the keys a
 // controller's presses are made into, and never says where its parts are.
 import { announce } from "../ui/backOut";
+import { locale } from "../i18n";
 import { namer } from "../names";
 import { commit } from "./menus";
 import { across } from "./direction";
@@ -70,11 +71,23 @@ function now(field: HTMLInputElement) {
   return (field.type === "time" ? minutes % 1440 : minutes) * 60e3;
 }
 
-/** Marks the part the directions are on (dateParts.css), and says its name. */
-function mark(field: HTMLInputElement, kind: Kind) {
-  field.dataset.part = kind;
+/** What a part reads: "June", "15", "PM". Nothing while the field is empty. */
+function read(field: HTMLInputElement, kind: Kind, halves: boolean) {
+  if (Number.isNaN(field.valueAsNumber)) return "";
+  const all = { year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" } as const;
+  return new Intl.DateTimeFormat(locale(), { ...all, hour12: halves, timeZone: "UTC" })
+    .formatToParts(field.valueAsNumber)
+    .find(({ type }) => type === kind)?.value;
+}
+
+/** Says it, as a browser does a keyboard's: the page behind a dialog isn't heard. */
+function say(field: HTMLInputElement, ...words: (string | undefined)[]) {
+  announce(words.filter(Boolean).join(" "), field.closest("dialog") ?? undefined);
+}
+
+function nameOf(kind: Kind) {
   try {
-    announce(namer("dateTimeField").of(kind) ?? "");
+    return namer("dateTimeField").of(kind);
   } catch {
     // An older browser has no names for them.
   }
@@ -87,19 +100,27 @@ function mark(field: HTMLInputElement, kind: Kind) {
  */
 export function stepParts(field: HTMLInputElement) {
   const parts = drawnParts(field);
+  const halves = parts.includes("dayPeriod");
   let on = 0;
-  mark(field, parts[0]!);
+  // Marks the part the directions are on (dateParts.css), and says its name.
+  const go = (to: number) => {
+    on = to;
+    field.dataset.part = parts[on];
+    say(field, nameOf(parts[on]!), read(field, parts[on]!, halves));
+  };
+  go(0);
   return (key: string) => {
     if (across(key)) {
       const to = Math.min(parts.length - 1, Math.max(0, on + (key === "ArrowRight" ? 1 : -1)));
-      if (to !== on) mark(field, parts[(on = to)]!);
+      if (to !== on) go(to);
       return;
     }
     const value = field.valueAsNumber;
     // Through valueAsNumber: React takes a value set as `value` for its own.
     field.valueAsNumber = Number.isNaN(value)
       ? now(field)
-      : stepped(value, parts[on]!, key === "ArrowUp" ? 1 : -1, parts.includes("dayPeriod"));
+      : stepped(value, parts[on]!, key === "ArrowUp" ? 1 : -1, halves);
     commit(field);
+    say(field, read(field, parts[on]!, halves));
   };
 }

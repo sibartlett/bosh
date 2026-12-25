@@ -10,6 +10,8 @@ input[data-part]::-webkit-datetime-edit-ampm-field,
 input[data-part]::-webkit-datetime-edit-meridiem-field {
   background: transparent;
   color: inherit;
+  outline: none;
+  box-shadow: none;
 }
 input[data-part="year"]::-webkit-datetime-edit-year-field,
 input[data-part="month"]::-webkit-datetime-edit-month-field,
@@ -35,5 +37,7 @@ input[data-measure="hour"]::-webkit-datetime-edit-hour-field,
 input[data-measure="minute"]::-webkit-datetime-edit-minute-field,
 input[data-measure="dayPeriod"]::-webkit-datetime-edit-ampm-field,
 input[data-measure="dayPeriod"]::-webkit-datetime-edit-meridiem-field {
+  /* Only a box of its own can be moved. */
+  display: inline-block;
   transform: translateX(2000px);
 }

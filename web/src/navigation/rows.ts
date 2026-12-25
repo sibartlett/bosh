@@ -52,7 +52,10 @@ export function scrolledAway(from: Element, el: Element, boxes = new Map<Element
   return false;
 }
 
-type Box = { el: HTMLElement; r: DOMRect; drawn: Element | null };
+type Box = { el: HTMLElement; r: DOMRect; drawn: Element | null; stays: number };
+
+/** A dialog's title and its foot stay in view, over what scrolls: its first row and its last, wherever it has scrolled. */
+const stays = (el: Element) => (el.closest(".dialog-head") ? -1 : el.closest(".dialog-save, .lv-rule-foot") ? 1 : 0);
 
 function rowsOf(area: Element, from: Element): Box[][] {
   const clipping = new Map<Element, DOMRect | null>();
@@ -63,13 +66,14 @@ function rowsOf(area: Element, from: Element): Box[][] {
     )
     // A scrolling box that can take focus isn't a stop of its own: what's in it is.
     .filter((el, _, all) => el === from || !all.some((other) => other !== el && el.contains(other)))
-    .map((el) => ({ el, r: el.getBoundingClientRect(), drawn: el.closest("[data-nav-row]") }))
-    .sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left);
+    .map((el) => ({ el, r: el.getBoundingClientRect(), drawn: el.closest("[data-nav-row]"), stays: stays(el) }))
+    .sort((a, b) => a.stays - b.stays || a.r.top - b.r.top || a.r.left - b.r.left);
   const rows: Box[][] = [];
   for (const box of boxes) {
     // In the row it's marked as part of (a card whose controls sit at
     // different heights), else the one whose first control it mostly sits level with.
     const row = rows.find(([first]) => {
+      if (box.stays !== first!.stays) return false;
       if (box.drawn || first!.drawn) return box.drawn === first!.drawn;
       return level(first!.r, box.r);
     });
@@ -77,7 +81,7 @@ function rowsOf(area: Element, from: Element): Box[][] {
     else rows.push([box]);
   }
   for (const row of rows) row.sort((a, b) => a.r.left - b.r.left || a.r.right - b.r.right);
-  return rows.sort((a, b) => a[0]!.r.top - b[0]!.r.top);
+  return rows.sort((a, b) => a[0]!.stays - b[0]!.stays || a[0]!.r.top - b[0]!.r.top);
 }
 
 // Up after Down returns to where Down began, and the other way round.

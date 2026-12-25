@@ -83,6 +83,18 @@ export function editParts(el: Element | null, repeat: boolean, pad: boolean) {
   return true;
 }
 
+/**
+ * A date or a time has parts and no caret: its arrows are for them once OK
+ * has started editing. The browser steps them, until a controller has: the
+ * browser's own part isn't the one marked then, so a remote's go here too.
+ */
+export function editingTakes(el: Element, key: string, pad: boolean) {
+  if (el !== editing?.el) return;
+  if (!pad && !editing.step) return "native";
+  (editing.step ??= stepParts(editing.el))(key);
+  return "handled";
+}
+
 /** Selecting text with Shift: the arrow is the field's, even where the selection can go no further. */
 export const selecting = (el: Element | null, e: KeyboardEvent) =>
   e.shiftKey && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.selectionStart !== null;
@@ -113,11 +125,6 @@ export function leaveWhenStuck(el: Element | null, key: string, leave: () => voi
 export function fieldOwns(el: Element, key: string, pad: boolean) {
   if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return false;
   if (el.matches("input:is([type=radio],[type=checkbox],[type=range],[type=button],[type=submit])")) return false;
-  // A date or a time has parts and no caret: its arrows are for them once OK has started editing.
-  if (editing && el === editing.el) {
-    if (pad) (editing.step ??= stepParts(editing.el))(key);
-    return true;
-  }
   if (!pad && el instanceof HTMLTextAreaElement && !across(key))
     return (
       el !== stuck &&

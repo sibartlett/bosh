@@ -1,5 +1,5 @@
 import { focusable, level, shown } from "../ui/focusable";
-import { fieldOwns } from "./fields";
+import { editingTakes, fieldOwns } from "./fields";
 import { commit } from "./menus";
 import { across, forward, outward, type Direction } from "./direction";
 
@@ -32,6 +32,8 @@ export function choiceBeside(from: Element, key: string) {
 // Browser controls need an explicit value change for synthetic keys.
 // A custom widget receives the original key once, through its own handler.
 export function controlDirection(el: Element, key: string, pad: boolean): Direction {
+  const edit = editingTakes(el, key, pad);
+  if (edit) return edit;
   if (fieldOwns(el, key, pad)) return pad ? "handled" : "native";
   if (el.closest("[data-tv-arrows]") && !outward(key)) return "native";
   if (!across(key)) return "exit";

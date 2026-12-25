@@ -2524,10 +2524,10 @@ test("Up from a library's first shelf reaches the shelf's own link before the ta
 test("on a TV the arrows leave a date until OK starts editing it, and leave a number", () => {
   startTv();
   setTvMode(true);
-  // What Edit details saves with.
+  // Edit details saves on an Enter nothing else has taken.
   const enter = vi.fn();
   render(
-    <main onKeyDown={(event) => event.key === "Enter" && enter()}>
+    <main onKeyDown={(event) => event.key === "Enter" && !event.defaultPrevented && enter()}>
       <button data-n="3">Before</button>
       <input type="date" aria-label="Since" defaultValue="2026-12-01" data-n="4" />
       <button data-n="5">More</button>
@@ -2623,7 +2623,7 @@ test("with a controller, A starts editing a date and a time, the directions step
     const [time, setTime] = useState("23:05");
     return (
       <main>
-        <form onSubmit={sent} onKeyDown={(event) => event.key === "Enter" && sent(event)}>
+        <form onSubmit={sent} onKeyDown={(event) => event.key === "Enter" && !event.defaultPrevented && sent(event)}>
           <input type="date" aria-label="Day" value={day} onChange={(e) => setDay(e.target.value)} data-n="0" />
           <input type="time" aria-label="Time" value={time} onChange={(e) => setTime(e.target.value)} data-n="1" />
           <button data-n="2">Show</button>
@@ -2655,6 +2655,9 @@ test("with a controller, A starts editing a date and a time, the directions step
   press(pad, "right");
   press(pad, "down");
   expect([day.value, day.dataset.part, focused()]).toEqual(["2025-02-01", "year", "0"]);
+  // A remote's go on from the part that's marked, not the browser's own.
+  expect(fireEvent.keyDown(day, { key: "ArrowUp" })).toBe(false);
+  expect([day.value, day.dataset.part]).toEqual(["2026-02-01", "year"]);
   press(pad, "a");
   expect(day.dataset.part).toBeUndefined();
   press(pad, "right");

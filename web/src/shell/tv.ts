@@ -340,11 +340,15 @@ function move(el: HTMLElement, key: string) {
 
 /**
  * Moves from `here` to `to`. A remote chooses along a row of choices as it
- * goes, as the browser's own keys do. A controller's A chooses.
+ * goes, as the browser's own keys do: once the page has heard the key, as
+ * Appearance waits for the theme an arrow settles on. A controller's A chooses.
  */
 function moveOn(here: Element, to: HTMLElement, key: string, pad: boolean) {
   move(to, key);
-  if (!pad && across(key) && sameSet(here, to) && document.activeElement === to) to.click();
+  if (pad || !across(key) || !sameSet(here, to)) return;
+  setTimeout(() => {
+    if (document.activeElement === to) to.click();
+  });
 }
 
 /** Nowhere in particular: the page, or a title focus went to as the page changed. */
@@ -661,8 +665,6 @@ function onKey(e: KeyboardEvent) {
   }
   if (e.key === "Enter" && editParts(here, e.repeat, pad)) {
     e.preventDefault();
-    // Nor is it the Enter that a form of its own saves with (Edit details).
-    e.stopPropagation();
     return;
   }
   if (!arrows.has(e.key) || (!pad && selecting(here, e))) return;
