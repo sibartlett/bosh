@@ -694,7 +694,7 @@ function Editor(props: {
                     const kind = event.target.value;
                     // By their episodes' dates becomes by their own.
                     const keeps = sortsFor(kind === "show").includes(rule.sort as Sort);
-                    setRule({ ...rule, kind, sort: keeps ? rule.sort : "released" });
+                    setRule({ ...rule, kind, ...(keeps ? {} : { sort: "released", descending: true }) });
                   }}
                 >
                   {[...new Set([...kinds, rule.kind])].map((kind) => (

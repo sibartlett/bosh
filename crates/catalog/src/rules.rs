@@ -781,8 +781,9 @@ pub enum RuleScope {
 
 impl RuleScope {
     /// The libraries `rule` looks in: a playlist's that says its titles are
-    /// in some looks nowhere else, so a title's copies, dates and episodes
-    /// elsewhere aren't what it's judged or sorted by.
+    /// in some looks nowhere else, so a title's copies, date added and
+    /// episodes' dates elsewhere don't count. Watch state and duration's
+    /// sort go by all the profile sees.
     fn libraries(self, rule: &SmartRule) -> Option<Vec<Uuid>> {
         match self {
             Self::Library(id) => Some(vec![id]),
@@ -812,6 +813,7 @@ impl Catalog {
             ))));
         }
         let mut tags: HashMap<&'static str, Vec<String>> = HashMap::new();
+        let mut libraries = None;
         for (at, condition) in rule.conditions() {
             let Some(spec) = spec(&condition.field) else { continue };
             match spec.values {
@@ -896,7 +898,10 @@ impl Catalog {
                         ))));
                     }
                     // One the profile can't see is answered as one that isn't there.
-                    let seen = self.libraries_seen(access).await?;
+                    let seen = match &libraries {
+                        Some(seen) => seen,
+                        None => libraries.insert(self.libraries_seen(access).await?),
+                    };
                     for id in condition.libraries() {
                         let why = match seen.iter().find(|l| l.id == id) {
                             None => "catalog.rules.noSuchLibrary",

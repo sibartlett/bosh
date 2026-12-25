@@ -816,7 +816,7 @@ test("an episode's release date is offered for rules finding shows only", async 
   for (const name of ["Any episode’s release date", "Latest episode’s release date"])
     expect(fields().getByRole("option", { name })).toBeTruthy();
   // The order goes with the kind: only shows have a latest episode.
-  await user.selectOptions(screen.getByLabelText("In order of"), "Newest episode first");
+  await user.selectOptions(screen.getByLabelText("In order of"), "Longest without a new episode first");
   await user.selectOptions(screen.getByLabelText("It lists"), "movie");
   expect(sorts().queryByRole("option", { name: "Newest episode first" })).toBeNull();
   expect(sorts().getByRole<HTMLOptionElement>("option", { name: "Newest released first" }).selected).toBe(true);
