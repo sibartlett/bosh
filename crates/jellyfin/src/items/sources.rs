@@ -346,18 +346,25 @@ pub(crate) fn range_type(s: &MediaStream) -> &'static str {
     }
 }
 
+/// A picture's size as Bosh names it everywhere, by the lines its qualities
+/// go by ([`playback::quality::lines`]), its width counted too: a 1920×800
+/// film is "1080p". Smaller than 720p, by the lines it has, a wide one's as
+/// a 16:9 picture's; with one side unknown, by none.
+fn size_name(width: Option<i64>, height: Option<i64>) -> Option<String> {
+    let size = playback::quality::CopySize { width, height, bitrate: None };
+    let (long, short) = (width.max(height)?, width.min(height)?);
+    Some(match size.lines()? {
+        2160 => "4K".into(),
+        lines @ (1080 | 720) => format!("{lines}p"),
+        _ => format!("{}p", short.max((long * 9 + 8) / 16)),
+    })
+}
+
 pub(crate) fn stream_title(s: &MediaStream) -> String {
     let mut parts: Vec<String> = Vec::new();
     match s.kind {
         StreamKind::Video => {
-            if let Some(height) = s.height {
-                parts.push(match height {
-                    h if h >= 2000 => "4K".into(),
-                    h if h >= 1000 => "1080p".into(),
-                    h if h >= 700 => "720p".into(),
-                    h => format!("{h}p"),
-                });
-            }
+            parts.extend(size_name(s.width, s.height));
             parts.push(codec_name(&s.codec).to_uppercase());
             if s.dynamic_range.is_some_and(DynamicRange::is_hdr) {
                 parts.push(range_type(s).to_owned());
@@ -487,6 +494,41 @@ mod tests {
         assert!(stream(&sdh).is_hearing_impaired, "as the file marks it");
         let titled = MediaStream { title: Some("English SDH".into()), hearing_impaired: false, ..sdh };
         assert!(stream(&titled).is_hearing_impaired, "as its title says");
+    }
+
+    #[test]
+    fn a_picture_is_named_by_its_width_too() {
+        for (width, height, name) in [
+            (3840, 2160, "4K - H264"),
+            (3840, 1600, "4K - H264"),
+            (2560, 1440, "1080p - H264"),
+            (1920, 1080, "1080p - H264"),
+            (1920, 800, "1080p - H264"),
+            (1280, 720, "720p - H264"),
+            (1280, 534, "720p - H264"),
+            // 4:3, and portrait, whose lines are its width.
+            (1440, 1080, "1080p - H264"),
+            (960, 720, "720p - H264"),
+            (640, 480, "480p - H264"),
+            (720, 576, "576p - H264"),
+            (1080, 1920, "1080p - H264"),
+            (720, 1280, "720p - H264"),
+            (608, 1080, "608p - H264"),
+            // A wide one below 720p, as a 16:9 picture as wide.
+            (854, 480, "480p - H264"),
+            (854, 356, "480p - H264"),
+        ] {
+            let video = MediaStream {
+                kind: StreamKind::Video,
+                codec: "h264".into(),
+                width: Some(width),
+                height: Some(height),
+                ..Default::default()
+            };
+            assert_eq!(stream_title(&video), name, "{width}x{height}");
+        }
+        let unsized_one = MediaStream { kind: StreamKind::Video, codec: "h264".into(), ..Default::default() };
+        assert_eq!(stream_title(&unsized_one), "H264");
     }
 
     #[test]
