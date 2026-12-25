@@ -11,8 +11,9 @@ use std::collections::HashSet;
 
 use uuid::Uuid;
 
-use crate::collections::{FOUND_AGAIN_AT_MOST, Tx, names_lists};
-use crate::rules::{RulePlace, RuleScope, SmartRule};
+use crate::collections::{FOUND_AGAIN_AT_MOST, Tx};
+use crate::naming::names_lists;
+use crate::rules::{RulePlace, RuleProblem, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, MoveTo, invalid};
 
 /// A playlist's title, in characters.
@@ -221,6 +222,22 @@ impl Catalog {
         title: Option<&str>,
         rule: Option<Option<&SmartRule>>,
     ) -> Result<Option<Playlist>, CatalogError> {
+        self.save_playlist(access, profile, id, title, rule, None).await
+    }
+
+    /// [`Self::change_playlist`], with why the rule can't be saved
+    /// ([`Self::check_rule`]): `refused` unless it's the one the playlist
+    /// has, which stays, and the title is saved.
+    #[expect(clippy::too_many_arguments, reason = "whose playlist it is, and what changes")]
+    pub async fn save_playlist(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        id: Uuid,
+        title: Option<&str>,
+        rule: Option<Option<&SmartRule>>,
+        refused: Option<RuleProblem>,
+    ) -> Result<Option<Playlist>, CatalogError> {
         let title = title.map(clean_title).transpose()?;
         let made_a_list = matches!(rule, Some(None));
         let Some(mut before) = self.playlist(profile, id).await? else { return Ok(None) };
@@ -258,6 +275,11 @@ impl Catalog {
         // It's that list already.
         if made_a_list && before.rule.is_none() && title.as_ref().is_none_or(|t| *t == before.title) {
             return Ok(Some(before));
+        }
+        // The rule it has stays as it is, whatever it names that's gone.
+        let rule = rule.filter(|rule| rule.is_none() || *rule != before.rule.as_ref());
+        if let (Some(Some(_)), Some(refused)) = (rule, refused) {
+            return Err(CatalogError::Rule(Box::new(refused)));
         }
         let now = self.context.now_ms();
         if let Some(title) = &title {

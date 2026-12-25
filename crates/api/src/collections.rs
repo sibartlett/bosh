@@ -19,7 +19,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::{
     Access, CatalogError, Collection, CollectionChange, CollectionOrder, CollectionPlace, CollectionsAfter, MoveTo,
-    NewCollection, RowPlace, RulePlace, SmartRule, SortKey, WorksAfter,
+    NewCollection, RowPlace, RulePlace, RuleProblem, SmartRule, SortKey, WorksAfter,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -603,7 +603,8 @@ pub(crate) async fn add(
     }
     let rule = match request.rule.as_ref().map(|rule| checked_rule(&state, rule, library)) {
         Some(checked) => match checked.await {
-            Ok(rule) => Some(rule),
+            Ok((rule, None)) => Some(rule),
+            Ok((_, Some(problem))) => return ApiError::rule(&problem).into_response(),
             Err(response) => return *response,
         },
         None => None,
@@ -631,16 +632,27 @@ pub(crate) async fn add(
     answer_one(&state, language, &viewer, made.id, StatusCode::CREATED).await
 }
 
-/// Checks `rule` as an administrator saves it for a collection in
-/// `library`.
-async fn checked_rule(state: &AppState, rule: &serde_json::Value, library: Uuid) -> Result<SmartRule, Box<Response>> {
+/// Reads `rule` as an administrator saves it for a collection in
+/// `library`, with why it can't be, if a name in it isn't here.
+async fn checked_rule(
+    state: &AppState,
+    rule: &serde_json::Value,
+    library: Uuid,
+) -> Result<(SmartRule, Option<RuleProblem>), Box<Response>> {
     let rule = SmartRule::parse(rule).map_err(|problem| Box::new(ApiError::rule(&problem).into_response()))?;
-    state
-        .catalog
-        .check_rule(&Access::everything(), &rule, catalog::RuleScope::Library(library), true)
-        .await
-        .map_err(|err| Box::new(failed(&err)))?;
-    Ok(rule)
+    let scope = catalog::RuleScope::Library(library);
+    let refused = refusal(state.catalog.check_rule(&Access::everything(), &rule, scope, true).await)?;
+    Ok((rule, refused))
+}
+
+/// Why `checked`'s rule can't be saved, for a change to weigh: the rule a
+/// list has already stays, whatever it names.
+pub(crate) fn refusal(checked: Result<(), CatalogError>) -> Result<Option<RuleProblem>, Box<Response>> {
+    match checked {
+        Ok(()) => Ok(None),
+        Err(CatalogError::Rule(problem)) => Ok(Some(*problem)),
+        Err(err) => Err(Box::new(failed(&err))),
+    }
 }
 
 /// A catalog refusal as its answer: a field or a rule that can't be
@@ -737,18 +749,19 @@ pub(crate) async fn change(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
-    let rule = match request.rule {
+    let (rule, refused) = match request.rule {
         Some(Some(rule)) => match checked_rule(&state, &rule, before.library).await {
-            Ok(rule) => Some(Some(rule)),
+            Ok((rule, refused)) => (Some(Some(rule)), refused),
             Err(response) => return *response,
         },
-        Some(None) => Some(None),
-        None => None,
+        Some(None) => (Some(None), None),
+        None => (None, None),
     };
     let change = CollectionChange {
         title: request.title,
         summary: request.summary,
         rule,
+        refused,
         sort: request.sort,
         kept_by: None,
         by: Some((viewer.profile, take!(crate::profile_limits::effective(&state, &viewer).await).access)),
@@ -801,6 +814,55 @@ pub(crate) async fn remove(
         }
         Ok(false) => ApiError::not_found().into_response(),
         Err(err) => failed(&err),
+    }
+}
+
+/// What uses a collection in its rule: it finds nothing by one that's
+/// deleted.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CollectionUses {
+    /// The smart collections, by title.
+    collections: Vec<String>,
+    /// The profile's own smart playlists, by title.
+    playlists: Vec<String>,
+    /// How many of other people's smart playlists.
+    others: usize,
+}
+
+/// The smart collections and playlists whose rules name a collection, for
+/// the question before deleting it.
+#[utoipa::path(
+    get,
+    path = "/collections/{id}/uses",
+    operation_id = "collection_uses",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The collection's id")),
+    responses(
+        (status = 200, description = "What uses it", body = CollectionUses),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such collection", body = ApiError),
+    ),
+    extensions(("x-access" = json!("manager_session"))),
+)]
+pub(crate) async fn uses(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let viewer = take!(manager(&state, &headers).await);
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let access = take!(crate::profile_limits::effective(&state, &viewer).await).access;
+    match state.catalog.collection(id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    match state.catalog.collection_uses(&access, viewer.profile, id).await {
+        Ok(catalog::CollectionUses { collections, playlists, others }) => {
+            Json(CollectionUses { collections, playlists, others }).into_response()
+        }
+        Err(err) => internal(&err),
     }
 }
 

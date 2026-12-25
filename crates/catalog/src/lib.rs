@@ -36,6 +36,7 @@ mod matched;
 mod moved_in;
 mod moved_matches;
 mod my_list;
+mod naming;
 mod next_up;
 mod not_here;
 mod people;
@@ -113,6 +114,7 @@ pub use matched::{
 pub use moved_in::{CollectionCare, CollectionWritten, MARKER_KINDS, MarkersBrought, PlaylistWritten, in_order};
 pub use moved_matches::{MatchNow, MatchPut};
 pub use my_list::{ListChanged, MyListPage, RATING_LEAST, RATING_MOST};
+pub use naming::CollectionUses;
 pub use next_up::{
     Continuing, NextWhy, ShowEpisode, ShowNext, ShowPlace, first_episode, following, next_from, next_up, show_next,
     show_place, specials_are_the_run, started,

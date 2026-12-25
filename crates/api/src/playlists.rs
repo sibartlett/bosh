@@ -9,13 +9,13 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::{Access, CatalogError, Playlist, PlaylistPlace, SmartRule};
+use catalog::{Access, CatalogError, Playlist, PlaylistPlace, RuleProblem, SmartRule};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::artwork::PictureInfo;
-use crate::collections::{ListPlace, MoveRequest, failed, in_order, rule_order};
+use crate::collections::{ListPlace, MoveRequest, failed, in_order, refusal, rule_order};
 use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
 use crate::libraries::WorkInfo;
@@ -155,21 +155,19 @@ pub(crate) struct NewPlaylistRequest {
     works: Vec<Uuid>,
 }
 
-/// Checks `rule` as `viewer` saves it for a playlist.
+/// Reads `rule` as `viewer` saves it for a playlist, with why it can't be,
+/// if a name in it isn't here.
 async fn checked_rule(
     state: &AppState,
     viewer: &Viewer,
     access: &Access,
     rule: &serde_json::Value,
-) -> Result<SmartRule, Box<Response>> {
+) -> Result<(SmartRule, Option<RuleProblem>), Box<Response>> {
     let rule = SmartRule::parse(rule).map_err(|problem| Box::new(ApiError::rule(&problem).into_response()))?;
     let labels = crate::profile_limits::sees_labels(state, viewer).await?;
-    state
-        .catalog
-        .check_rule(access, &rule, catalog::RuleScope::Everywhere, labels)
-        .await
-        .map_err(|err| Box::new(failed(&err)))?;
-    Ok(rule)
+    let scope = catalog::RuleScope::Everywhere;
+    let refused = refusal(state.catalog.check_rule(access, &rule, scope, labels).await)?;
+    Ok((rule, refused))
 }
 
 /// Makes a playlist for the signed-in profile: works in the order given,
@@ -199,7 +197,8 @@ pub(crate) async fn add(
     };
     let rule = match &request.rule {
         Some(rule) => match checked_rule(&state, &viewer, &access, rule).await {
-            Ok(rule) => Some(rule),
+            Ok((rule, None)) => Some(rule),
+            Ok((_, Some(problem))) => return ApiError::rule(&problem).into_response(),
             Err(response) => return *response,
         },
         None => None,
@@ -299,17 +298,18 @@ pub(crate) async fn change(
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.playlists.notAChange").into_response();
     };
-    let rule = match &request.rule {
+    let (rule, refused) = match &request.rule {
         Some(Some(rule)) => match checked_rule(&state, &viewer, &access, rule).await {
-            Ok(rule) => Some(Some(rule)),
+            Ok((rule, refused)) => (Some(Some(rule)), refused),
             Err(response) => return *response,
         },
-        Some(None) => Some(None),
-        None => None,
+        Some(None) => (Some(None), None),
+        None => (None, None),
     };
+    let title = request.title.as_deref();
     let changed = state
         .catalog
-        .change_playlist(&access, viewer.profile, id, request.title.as_deref(), rule.as_ref().map(Option::as_ref))
+        .save_playlist(&access, viewer.profile, id, title, rule.as_ref().map(Option::as_ref), refused)
         .await;
     match changed {
         Ok(Some(playlist)) => match info(&state, &access, playlist).await {

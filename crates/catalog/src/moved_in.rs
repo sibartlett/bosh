@@ -10,7 +10,8 @@ use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
-use crate::collections::{Added, Tx, add_works, delete_collection, is_named, place_row, row_of, set_rule};
+use crate::collections::{Added, Tx, add_works, delete_collection, place_row, row_of, set_rule};
+use crate::naming::is_named;
 use crate::playlists::{append, read_playlist, set_playlist_rule, still_there, touch};
 use crate::{
     Access, Catalog, CatalogError, ENTRIES_AT_MOST, NewCollection, Picture, Playlist, RowPlace, SmartRule,
