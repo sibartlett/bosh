@@ -26,8 +26,8 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::{Semaphore, watch};
 use tokio::time::Instant;
 use transcoder_api::{
-    AudioPlan, ConversionState, ConversionStatus, EncoderInfo, FileContainer, JobRequest, MediaInfo, MediaStream,
-    StreamKind, VideoMode, VideoPlan,
+    AudioPlan, ConversionState, ConversionStatus, EncoderInfo, FileContainer, JobRequest, MediaInfo, StreamKind,
+    VideoMode, VideoPlan,
 };
 
 use crate::adaptive::AUTO;
@@ -656,7 +656,7 @@ fn progress_of(out_time_us: f64, duration_ms: i64) -> f64 {
 mod tests {
     use super::*;
     use crate::background::Background;
-    use transcoder_api::{AudioRequest, VideoRequest};
+    use transcoder_api::{AudioRequest, MediaStream, VideoRequest};
 
     fn request(max_height: u32) -> JobRequest {
         JobRequest {

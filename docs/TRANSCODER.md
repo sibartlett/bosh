@@ -225,7 +225,7 @@ a flag:
 | `hwaccels` | decoding hwaccels `ffmpeg -hwaccels` reports |
 | `tonemappers` | working tone mappers, best first: `libplacebo`, `opencl`, `zscale` (the CPU's, whichever filter runs it) |
 | `tonemapx`, `tonemap_lut` | the CPU also tone maps with `tonemapx` (pley-ffmpeg, jellyfin-ffmpeg) or `tonemap_lut` (pley-ffmpeg), in place of `zscale` ([On the CPU](#on-the-cpu)); `tonemap_lut` only on a Mac whose GPU tone maps |
-| `dolby_vision` | Dolby Vision profile 5 renders with correct colors: by libplacebo, or pley-ffmpeg's `tonemapx` |
+| `dolby_vision` | Dolby Vision profile 5 renders with correct colors: by libplacebo, `tonemap_opencl` with BT.2390's curve or pley-ffmpeg's `tonemapx` |
 | `vulkan_decode` | codecs the GPU decodes straight into Vulkan memory, for libplacebo |
 | `vulkan_encode` | `h264_vulkan` encodes libplacebo's output on the GPU |
 | `gpu_pipelines` | GPU-only decode → scale → encode pipelines, with the codecs each passed for, and `main10`: those Quick Sync's keeps in 10 bits into its HEVC Main 10 encoder (HDR kept); `p010` and `to_memory`: those Rockchip's scaler brings to memory in 10 bits and in 8 ([Rockchip](#rockchip)) |
@@ -255,7 +255,7 @@ a flag:
 | `hdr_transcode` | a 10-bit HEVC encoder works: transcodes can keep HDR |
 | `trickplay_version` | the version of the seek previews it makes (`TrickplayInfo.version`) |
 | `trickplay_runs` | how many seek-preview sets it makes at once |
-| `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file that servers use (1: the first; not for `sample_aspect_ratio`, which only Rockchip's jobs read, again where it's missing: [Rockchip](#rockchip)), and a server probes again what an older version probed |
+| `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file that servers use (1: the first; not for `sample_aspect_ratio`, which only Rockchip's jobs read, again where it's missing: [Rockchip](#rockchip); nor for `hdr10_metadata` and `hdr10_peak`, which the jobs whose tone mapper is told them read, once a file until a restart), and a server probes again what an older version probed |
 
 ### Media
 
@@ -1589,7 +1589,7 @@ available tone mapper:
 
 The CPU tone maps with one of three filters, each tried at start-up on
 frames like a transcode's, planar and P010. The job's status and log name the
-one it runs (`tonemap: tonemapx`, `tonemap_lut` or `zscale`), and the
+one it runs (`tonemapx`, `tonemap_lut` or `zscale`), and the
 `detected` line each that is used. `tonemappers` and the `tonemap` option
 say `zscale` for all three.
 
@@ -2296,8 +2296,9 @@ media info from before `hdr10_metadata` was read has its first frames read
 when it is made, where Quick Sync's tone mapping or OpenCL's HDR10 route
 passed its start-up test, or where its plan tone maps with OpenCL or on
 NVIDIA's GPU (which take 1000 cd/m² for HDR10 that says nothing of its
-brightness) or with `tonemapx`, which needs `hdr10_peak` too; a conversion
-that tone maps there has them read too.
+brightness), or where `tonemapx` is told `hdr10_peak`, on the CPU from the
+start or taking over from the GPU; a conversion that tone maps there has
+them read too.
 
 The probe of every video reads the same first frames' side data for closed
 captions (CEA-608/708, "ATSC A53 Part 4 Closed Captions") and records

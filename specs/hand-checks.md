@@ -265,7 +265,7 @@ A Debian VM on Proxmox, the server run by the systemd unit in
 - Do: read the transcoder's `detected` line. Play each in a browser that
   shows no HDR, at 720p, and read each job's log line.
 - Pass: the `detected` line's tone mappers include `tonemapx`. The HDR10
-  and profile 5 jobs say `tonemap: tonemapx`, the HLG one `tonemap:
+  and profile 5 jobs say `tonemap tonemapx`, the HLG one `tonemap
   zscale`. The HDR10 picture is neither washed out nor too dark, with
   detail in its highlights; profile 5 has its own colors, not purple and
   green. Note the processor and the frame rates the log gives.

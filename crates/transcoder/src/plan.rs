@@ -141,19 +141,20 @@ impl CpuTonemap {
     /// - tonemapx for the rest of PQ;
     /// - zimg's chain for HLG, which tonemapx makes far too dark, and for
     ///   frames tagged neither (profile 8.2, over an SDR base layer), which
-    ///   the table refuses and tonemapx brightens.
+    ///   the table refuses and tonemapx brightens, or unknown (no `video`,
+    ///   its probe failed).
     pub fn of(video: Option<&MediaStream>, caps: &Capabilities) -> Self {
         let reshape = video.is_some_and(|v| v.is_dolby_vision_only() && !has_full_enhancement_layer(v));
         if reshape && crate::ffmpeg::reshapes_on_the_cpu(caps) {
             return Self::Tonemapx { peak: None, reshape: true };
         }
-        if video.is_some_and(|v| !hdr_transfer(v)) {
-            Self::Zimg
-        } else if caps.tonemap_lut {
+        let Some(video) = video.filter(|v| hdr_transfer(v)) else { return Self::Zimg };
+        // By the frames' own tag too, whatever Dolby Vision's record says.
+        let hlg = hlg_source(video) || video.color_transfer.as_deref() == Some("arib-std-b67");
+        if caps.tonemap_lut {
             Self::Lut
-        } else if caps.tonemapx && !video.is_some_and(hlg_source) {
-            let peak = video.filter(|v| v.has_hdr10_base()).and_then(|v| v.hdr10_peak);
-            Self::Tonemapx { peak, reshape: false }
+        } else if caps.tonemapx && !hlg {
+            Self::Tonemapx { peak: video.hdr10_peak.filter(|_| video.has_hdr10_base()), reshape: false }
         } else {
             Self::Zimg
         }
@@ -2060,13 +2061,17 @@ impl Plan {
         let Some(src) = media.video().filter(|s| s.index == v.stream_index && s.has_hdr10_base()) else {
             return false;
         };
-        match (v.tonemap, v.cpu_tonemap) {
-            (Some(Tonemapper::Opencl | Tonemapper::Cuda), _) => src.hdr10_metadata.is_none(),
-            (Some(Tonemapper::Zscale), CpuTonemap::Tonemapx { reshape: false, .. }) => {
-                src.hdr10_metadata.is_none() || crate::probe::hdr10_peak_unread(src)
-            }
-            _ => false,
-        }
+        let range = src.dynamic_range();
+        let unknown = src.hdr10_metadata.is_none()
+            && match v.tonemap {
+                Some(Tonemapper::Opencl) => matches!(range, DynamicRange::Hdr10 | DynamicRange::Hdr10plus),
+                Some(Tonemapper::Cuda) => true,
+                _ => false,
+            };
+        // On the CPU from the start, or where it takes over.
+        let told = matches!(v.cpu_tonemap, CpuTonemap::Tonemapx { reshape: false, .. })
+            && matches!(v.tonemap, Some(Tonemapper::Zscale | Tonemapper::Cuda | Tonemapper::Videotoolbox));
+        unknown || (told && crate::probe::hdr10_peak_unread(src))
     }
 
     /// Whether NVIDIA's GPU or the Mac's lays this plan's subtitles on with
@@ -8195,7 +8200,10 @@ mod tests {
         (p84.streams[0].dv_bl_compat, p84.streams[0].color_transfer) = (Some(4), Some("arib-std-b67".into()));
         let mut p82 = mastered(media(DynamicRange::DolbyVision, Some(8)), None);
         (p82.streams[0].dv_bl_compat, p82.streams[0].color_transfer) = (Some(2), Some("bt709".into()));
-        for source in [&hlg, &p84, &p82] {
+        // Tagged HLG by its frames, whatever Dolby Vision's record says.
+        let mut misnamed = p84.clone();
+        misnamed.streams[0].dv_bl_compat = None;
+        for source in [&hlg, &p84, &misnamed, &p82] {
             let plan = Plan::build(&request(), source, &ff, None).unwrap();
             let args = args_string(&plan, 0, 2);
             assert!(args.contains(&format!("[0:0]{},format=yuv420p[vout]", zscale_tonemap(1920, 1080))), "{args}");
@@ -8270,12 +8278,21 @@ mod tests {
             (None, None, true, true),
             (Some(true), None, true, false),
             (Some(true), Some(1000), false, false),
-            (Some(false), None, false, false),
+            (Some(false), None, true, false),
+            (Some(false), Some(1500), false, false),
         ] {
             (m.streams[0].hdr10_metadata, m.streams[0].hdr10_peak) = (metadata, peak);
             assert_eq!((wants(&cpu, &m), wants(&opencl, &m)), (on_cpu, on_opencl), "{metadata:?} {peak:?}");
             assert!(!wants(&zimg, &m) && !wants(&placebo, &m), "{metadata:?} {peak:?}");
         }
+        // NVIDIA's reads the peak itself; the CPU taking over is told it.
+        let mut cuda = nvidia();
+        cuda.caps.cuda_tonemap = true;
+        (m.streams[0].hdr10_metadata, m.streams[0].hdr10_peak) = (Some(true), None);
+        assert_eq!(Plan::build(&request(), &m, &cuda, None).unwrap().video.unwrap().tonemap, Some(Tonemapper::Cuda));
+        assert!(!wants(&cuda, &m) && wants(&with_tonemapx(cuda), &m));
+        // Dolby Vision on OpenCL goes by its own metadata.
+        assert!(!wants(&opencl, &ten_bit(media(DynamicRange::DolbyVision, Some(8)))));
         // Nor for what isn't HDR10, or isn't the first video, whose frames
         // are the ones read.
         assert!(!wants(&cpu, &ten_bit(media(DynamicRange::DolbyVision, Some(5)))));

@@ -37,7 +37,10 @@ use crate::util::{file_key, file_key_of, input_arg, input_options};
 /// is mirrored, which only RGA's turning needs: a job or conversion that
 /// encodes on it reads them again where they're missing
 /// ([`Prober::with_rockchip_details`]), and a job says what it read for
-/// the server to keep, rather than every library re-read.
+/// the server to keep, rather than every library re-read. Nor for HDR10's
+/// static metadata and its peak, which few tone mappers are told: a job
+/// one of them makes reads the first frames, once a file until a restart
+/// ([`crate::plan::Plan::wants_hdr10_metadata`]).
 /// 2: audio description, commentary, hearing impaired and original
 /// language, from the streams' dispositions.
 pub const VERSION: u32 = 2;
@@ -1002,10 +1005,11 @@ fn hdr_wanted(video: &MediaStream) -> bool {
         }
 }
 
-/// Whether HDR10's static metadata is known to be there but not the peak it
-/// gives ([`MediaStream::hdr10_peak`]): media info from before that was read.
+/// Whether the peak HDR10's static metadata gives isn't known
+/// ([`MediaStream::hdr10_peak`]): media info from before it was read, or
+/// frames that say none, which only reading them again tells apart.
 pub fn hdr10_peak_unread(video: &MediaStream) -> bool {
-    video.hdr10_metadata == Some(true) && video.hdr10_peak.is_none()
+    video.has_hdr10_base() && video.hdr10_peak.is_none()
 }
 
 /// Takes into `video` what its first frames, as ffprobe shows them

@@ -1253,7 +1253,6 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
     // (`CpuTonemap::of`).
     caps.tonemapx = zscale && tonemapx;
     caps.tonemap_lut = zscale && tonemap_lut;
-    caps.dolby_vision = libplacebo || reshapes_on_the_cpu(&caps);
     caps.placebo_software = libplacebo && !libplacebo_on_gpu;
     // FFmpeg 7.1 (Debian 13's) has no `shader_cache`, and a graph naming
     // it fails: the tests above leave it out, so they can't tell.
@@ -1265,6 +1264,7 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
     // jellyfin-ffmpeg's tonemap_opencl (Pley's FFmpeg carries it) lists
     // BT.2390 among its curves; FFmpeg's own doesn't.
     caps.opencl_bt2390 = opencl_help.is_some_and(|o| lists_option(&o.text, "bt2390"));
+    caps.dolby_vision = libplacebo || (opencl && caps.opencl_bt2390) || reshapes_on_the_cpu(&caps);
     caps.subtitle_burn_image = has("overlay");
     caps.subtitle_burn_text = has("subtitles");
     caps.readrate = readrate;

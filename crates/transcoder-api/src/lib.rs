@@ -873,8 +873,8 @@ pub struct Capabilities {
     pub hwaccels: Vec<String>,
     /// Working tone mappers, best first.
     pub tonemappers: Vec<Tonemapper>,
-    /// Dolby Vision profile 5 can be rendered correctly: by libplacebo, or
-    /// by Pley's FFmpeg's `tonemapx` on the CPU.
+    /// Dolby Vision profile 5 can be rendered correctly: by libplacebo,
+    /// OpenCL with BT.2390's curve, or Pley's FFmpeg's `tonemapx` on the CPU.
     pub dolby_vision: bool,
     /// Codecs the GPU decodes straight into Vulkan memory, enabling a
     /// zero-copy decode → libplacebo tone mapping pipeline.
