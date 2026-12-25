@@ -357,6 +357,24 @@ test("a new server is set up: the code, the account, and on to Your server", asy
   expect(screen.getByRole("link", { name: "Finish setup later" })).toBeTruthy();
 });
 
+test("a refused field of the account takes focus with its reason, whenever a frame comes", async () => {
+  newServer();
+  const user = userEvent.setup();
+  start(`/setup?code=${code}`);
+  const name = await screen.findByLabelText("Sign-in name");
+  const password = screen.getByLabelText("Password");
+  await user.type(password, "password1");
+  // A frame can come before the reason is on the page: focus doesn't count on one.
+  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => (frame(0), 0));
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  expect(screen.getByText("Choose a sign-in name.")).toBeTruthy();
+  expect(document.activeElement).toBe(name);
+  await user.type(name, "Sam");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  expect(await screen.findByText(/one of the most common/)).toBeTruthy();
+  expect(document.activeElement).toBe(password);
+});
+
 test("the link in the server's log opens at the account, its code done", async () => {
   newServer();
   start(`/setup?code=${code}`);

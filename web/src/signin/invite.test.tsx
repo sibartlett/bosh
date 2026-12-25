@@ -127,6 +127,28 @@ test("a password the server turns down is said beside its field, and crossed in 
   expect(at.current).toBe(`/invite/${CODE}`);
 });
 
+test("a refused field takes focus with its reason, whenever a frame comes", async () => {
+  const taken = "Someone here already has that name.";
+  invitations(waiting, () => ({
+    status: 422,
+    body: { code: "invalid", message: taken, details: { fields: { name: taken } } },
+  }));
+  const user = userEvent.setup();
+  start(`/invite/${CODE}`);
+  const name = await screen.findByLabelText("Sign-in name");
+  const password = screen.getByLabelText("Password");
+  await user.type(name, "robin");
+  // A frame can come before the reason is on the page: focus doesn't count on one.
+  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => (frame(0), 0));
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  expect(screen.getByText("Choose a password.")).toBeTruthy();
+  expect(document.activeElement).toBe(password);
+  await user.type(password, "correct horse battery");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  expect(await screen.findByText(taken)).toBeTruthy();
+  expect(document.activeElement).toBe(name);
+});
+
 test("an incompatible invitation asks for a replacement without calling it expired", async () => {
   invitations(() => ({
     status: 409,

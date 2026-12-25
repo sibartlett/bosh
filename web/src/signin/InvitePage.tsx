@@ -17,7 +17,7 @@ import { date } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
 import { Rules } from "../setup/FirstAccount";
-import { Button, Field, focusFirst, Notice, Problem, Spinner, useUntil, WindowTitle } from "../ui";
+import { Button, Field, Notice, Problem, Spinner, useErrorFocus, useUntil, WindowTitle } from "../ui";
 import { goThrough, oidcWay, trimSlash, useArrival, useShownAgain, waysQuery, type Way } from "../sso/data";
 import { wayClass } from "../sso/parts";
 import { signInAnswer } from "../sso/SignInWays";
@@ -363,7 +363,6 @@ function Accept(props: {
   const [problems, setProblems] = useState<{ name?: string; password?: string }>({});
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const rulesId = useId();
-  const form = useRef<HTMLFormElement>(null);
   // A device whose Tailscale user isn't linked to anyone here can join as them.
   const device = useQuery(tailscaleDeviceQuery).data;
   const login = device?.state === "unlinked" ? device.login : undefined;
@@ -382,6 +381,9 @@ function Accept(props: {
     },
   );
   const failure = accept.error instanceof Failure ? accept.error : null;
+  /** Refused with a field to go to, drawn in error with this. */
+  const [refused, setRefused] = useState<Failure | null>(null);
+  const [form, toError] = useErrorFocus({ error: refused, isPending: accept.isPending });
   const [waitUntil, setWaitUntil] = useState<number | null>(null);
   useUntil(waitUntil, () => {
     setWaitUntil(null);
@@ -397,7 +399,7 @@ function Accept(props: {
     // The rules the page checks passed: what the server refused is a common password.
     if (fields.password && [...password].length >= 8 && password.trim().toLowerCase() !== name.trim().toLowerCase())
       setTurnedDown(password);
-    requestAnimationFrame(() => focusFirst(form.current));
+    setRefused(failure);
     // Once for each answer.
   }, [failure]);
   // Used up or withdrawn while the form was open: said as the link would.
@@ -423,7 +425,7 @@ function Accept(props: {
                 : undefined,
     };
     setProblems(now);
-    if (now.name || now.password) return requestAnimationFrame(() => focusFirst(form.current));
+    if (now.name || now.password) return toError();
     accept.mutate(joining ? { name: n, password, tailscale: true } : { name: n, password });
   };
   const until = date(new Date(preview.expires), { month: "long", day: "numeric" });

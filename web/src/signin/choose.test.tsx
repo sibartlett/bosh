@@ -75,6 +75,24 @@ test("a password an administrator set asks for the person's own before anything 
   });
 });
 
+test("a refused field takes focus with its reason, whenever a frame comes", async () => {
+  server(true);
+  const user = userEvent.setup();
+  start("/");
+  const given = await screen.findByLabelText("The password you were given");
+  const next = screen.getByLabelText("New password");
+  await user.type(given, "wrong one");
+  // A frame can come before the reason is on the page: focus doesn't count on one.
+  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => (frame(0), 0));
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  expect(screen.getByText("Choose a password.")).toBeTruthy();
+  expect(document.activeElement).toBe(next);
+  await user.type(next, "only mine now");
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  expect(await screen.findByText("That isn't your current password.")).toBeTruthy();
+  expect(document.activeElement).toBe(given);
+});
+
 test("a server that doesn't say leaves sign-in as it was", async () => {
   server(undefined);
   start("/");

@@ -3,12 +3,12 @@
 // anything else; the server refuses everything else until they do. With
 // the one they were given, through the account's own password change.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { Rules } from "../setup/FirstAccount";
-import { Button, Field, focusFirst, Notice, WindowTitle } from "../ui";
+import { Button, Field, Notice, useErrorFocus, WindowTitle } from "../ui";
 import { Door, Lede, Panel, Title } from "./Door";
 import { landing } from "../account/quickConnectLink";
 import { meQuery, picksQuery } from "./session";
@@ -23,8 +23,9 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
   const [next, setNext] = useState("");
   const [problems, setProblems] = useState<Problems>({});
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
+  /** Refused with a field to go to, drawn in error with this. */
+  const [refused, setRefused] = useState<Failure | null>(null);
   const rulesId = useId();
-  const form = useRef<HTMLFormElement>(null);
   const name = me.account.name;
   const change = useMutation({
     mutationFn: (body: { current: string; new: string }) =>
@@ -38,14 +39,15 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
     onError: (error, body) => {
       if (!(error instanceof Failure) || error.status !== 422) return;
       // The new one refused says so for its field; else the given one was wrong.
-      const refused = error.fields.password ?? error.fields.new;
-      if (refused) {
+      const why = error.fields.password ?? error.fields.new;
+      if (why) {
         setTurnedDown(body.new);
-        setProblems({ new: refused });
+        setProblems({ new: why });
       } else setProblems({ current: error.message });
-      requestAnimationFrame(() => focusFirst(form.current));
+      setRefused(error);
     },
   });
+  const [form, toError] = useErrorFocus({ error: refused, isPending: change.isPending });
   const failure = change.error instanceof Failure ? change.error : null;
   const said =
     change.error && !(failure?.status === 422)
@@ -74,7 +76,7 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
                   : undefined,
     };
     setProblems(now);
-    if (now.current || now.new) return requestAnimationFrame(() => focusFirst(form.current));
+    if (now.current || now.new) return toError();
     change.mutate({ current, new: next });
   };
   return (
