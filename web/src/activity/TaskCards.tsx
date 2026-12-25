@@ -525,7 +525,8 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
               shown: count(failed + retrying.length),
             })
           : tr("tasks.state.upToDate"),
-      line: tr("tasks.previews.all", { count: b.files, shown: count(b.files) }),
+      // Not with some that couldn't be made: the state says how many.
+      line: b.done >= b.files ? tr("tasks.previews.all", { count: b.files, shown: count(b.files) }) : undefined,
       // Made longer ago than runs are kept, say.
       last: run ? last : undefined,
       fails,
@@ -626,7 +627,8 @@ export function useRetriesSaid(background: Background | null | undefined) {
 
 /**
  * A row: the kind with its state's icon | what it's doing now, with a thin bar when there's a
- * count | its last run | its actions. Its failures sit under it, across the last three.
+ * count | its last run | its actions, or under the rest with more than two. Its failures sit
+ * under it, across the last three.
  */
 export function TaskRow(props: {
   card: CardModel;

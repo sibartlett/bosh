@@ -481,23 +481,34 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
   if (row.type === "night") {
     const { done, fails } = nightCounts(row.runs);
     const gave = row.runs.filter((r) => r.stopped_for === "playback").sort((a, b) => a.ended.localeCompare(b.ended));
-    const made =
+    const made = t(done ? "tasks.history.nightMade" : "tasks.history.nightNone");
+    const ran =
       gave.length === 0
-        ? t("tasks.history.nightMade")
+        ? made
         : gave.length === 1
-          ? t("tasks.history.nightGaveOnce", { time: timeOfDay(new Date(gave[0]!.ended), zone) })
-          : t("tasks.history.nightGave", { count: gave.length });
+          ? t("tasks.history.nightGaveOnce", { made, time: timeOfDay(new Date(gave[0]!.ended), zone) })
+          : t("tasks.history.nightGave", { made, count: gave.length });
+    const failing = { count: fails, shown: count(fails) };
+    // One that made none says only what failed.
+    const outcome = !fails
+      ? ran
+      : done
+        ? t("tasks.history.nightFails", { made: ran, ...failing })
+        : t("tasks.fails.previews", failing);
     const listId = `tk-${row.key.replace(/\W/g, "-")}`;
     return (
       <li className="tk-row" data-row={row.key} tabIndex={-1}>
         <time dateTime={row.started.toISOString()}>{timeWords(row, zone)}</time>
         <span className="tk-what">
           <strong>{workName("previews")}</strong>
-          <span>{t("tasks.history.videos", { count: done, shown: count(done) })}</span>
+          {done > 0 && <span>{t("tasks.history.videos", { count: done, shown: count(done) })}</span>}
         </span>
         <span className={outClass(done > 0)}>
-          <Icon name={fails ? "alert" : "check"} className={fails ? "tk-caution" : undefined} />
-          <span>{fails ? t("tasks.history.nightFails", { made, count: fails, shown: count(fails) }) : made}</span>
+          <Icon
+            name={fails ? "alert" : done ? "check" : "minus"}
+            className={fails ? "tk-caution" : done ? undefined : "tk-nothing"}
+          />
+          <span>{outcome}</span>
         </span>
         {done > 0 && (
           <span className="tk-act">
