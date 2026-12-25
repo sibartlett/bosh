@@ -190,6 +190,8 @@ pub struct FilePreviews {
     pub video_library: bool,
     /// Its library has them on.
     pub on: bool,
+    /// The file is there, or was when its location was last read.
+    pub there: bool,
     /// Its location is reachable and the file is there.
     pub reachable: bool,
     /// It's been read as a video, with a length and a fingerprint.
@@ -531,6 +533,7 @@ impl Catalog {
                       l.root, f.strm_address IS NOT NULL AS "strm!: bool", lib.id AS "library!: Uuid",
                       lib.name AS "library_name!", lib.kind IN ('movies', 'shows', 'videos') AS "video_library!: bool",
                       coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0 AS "on!: bool",
+                      f.missing_since IS NULL AS "there!: bool",
                       (l.reachable = 1 AND f.missing_since IS NULL) AS "reachable!: bool",
                       (f.fingerprint IS NOT NULL AND f.video_codec IS NOT NULL AND f.duration > 0) AS "video!: bool",
                       p.version AS "version?: i64", p.sheets AS "sheets?: i64", coalesce(p.bytes, 0) AS "bytes!: i64",
@@ -565,6 +568,7 @@ impl Catalog {
                     library_name: r.library_name,
                     video_library: r.video_library,
                     on: r.on,
+                    there: r.there,
                     reachable: r.reachable,
                     video: r.video,
                     version: r.version.and_then(|v| u32::try_from(v).ok()),

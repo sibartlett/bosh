@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.reachable AS \"reachable!: bool\" FROM files f JOIN locations l ON l.id = f.location_id\n               WHERE f.id = ?1 AND f.probe_error_code IS NOT NULL AND f.missing_since IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "reachable!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "reachable"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4e68b37c9f3b02b712f313703f853c3e339166c6e060b07f9b2369d2353eec9b"
+}

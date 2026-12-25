@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use context::{Context, ManualClock, SeededRandom};
 use jobs::{
-    ATTEMPTS, BoxFuture, Class, CpuPool, Done, Handler, JobCx, JobError, Jobs, KindState, Outcome, RunFilter, Schedule,
-    StopWhy,
+    ATTEMPTS, BoxFuture, Class, CpuPool, Done, Handler, JobCx, JobError, Jobs, KindState, Outcome, Retried, RunFilter,
+    Schedule, StopWhy,
 };
 
 /// A backlog of `items`, done one at a time while it's quiet, going on
@@ -494,6 +494,44 @@ async fn kinds_are_summed_up_with_their_last_run_and_next_time() {
     running.stop().await;
 }
 
+/// Does more films than a run keeps, one of them twice.
+struct Thousands;
+
+impl Handler for Thousands {
+    fn kind(&self) -> &'static str {
+        "test.thousands"
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            let films = u128::try_from(jobs::DONE_KEPT).unwrap() + 5;
+            for item in 1..=films {
+                job.item_done(uuid::Uuid::from_u128(item));
+            }
+            job.item_failed(uuid::Uuid::from_u128(2), "it can't be read");
+            Ok(Done::Finished)
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_run_keeps_thousands_of_the_items_it_did() {
+    let s = setup().await;
+    let jobs = Jobs::builder(s.context.clone(), s.db.clone()).handler(Arc::new(Thousands)).cpu(CpuPool::new(1)).build();
+    let running = Running::start(&jobs);
+    jobs.queue("test.thousands", "", Class::Upkeep, false).await.unwrap();
+    until("the run is kept", async || !all_runs(&jobs).await.is_empty()).await;
+    let run = all_runs(&jobs).await.remove(0).id;
+    let (_, items) = jobs.run_items(run).await.unwrap().unwrap();
+    assert_eq!(items.len(), jobs::DONE_KEPT);
+    // In the order it named them, one named twice as it was the last time.
+    let ids: Vec<u128> = items.iter().take(3).map(|i| i.id.as_u128()).collect();
+    assert_eq!(ids, [1, 2, 3]);
+    assert_eq!(items[1].error.as_deref(), Some("it can't be read"));
+    assert!(items.iter().filter(|i| i.error.is_some()).count() == 1);
+    running.stop().await;
+}
+
 /// Fails at films 1 and 2, of which only 1 still waits on its failure.
 struct Unreadable;
 
@@ -506,8 +544,9 @@ impl Handler for Unreadable {
         true
     }
 
-    fn retry_item<'a>(&'a self, _: &'a Jobs, item: uuid::Uuid) -> BoxFuture<'a, Result<bool, String>> {
-        Box::pin(std::future::ready(Ok(item == uuid::Uuid::from_u128(1))))
+    fn retry_item<'a>(&'a self, _: &'a Jobs, item: uuid::Uuid) -> BoxFuture<'a, Result<Retried, String>> {
+        let waits = item == uuid::Uuid::from_u128(1);
+        Box::pin(std::future::ready(Ok(if waits { Retried::Queued } else { Retried::Settled })))
     }
 
     fn still_failed<'a>(&'a self, items: &'a [uuid::Uuid]) -> BoxFuture<'a, Result<HashSet<uuid::Uuid>, String>> {
@@ -542,9 +581,10 @@ async fn a_failed_item_is_marked_tried_again_only_if_it_was() {
     let (one, two) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
     assert_eq!(jobs.still_failed("test.unreadable", &[one, two]).await.unwrap(), HashSet::from([one]));
     assert!(jobs.still_failed("test.other", &[one]).await.unwrap().is_empty(), "a kind that can't try them again");
-    assert_eq!(jobs.retry_items(run, Some(two)).await.unwrap(), Some(0));
+    assert_eq!(jobs.retry_items(run, Some(two)).await.unwrap(), Some([(Retried::Settled, 1)].into()));
     assert_eq!(marked().await, [false, false], "done or gone since: not tried");
-    assert_eq!(jobs.retry_items(run, None).await.unwrap(), Some(1));
+    let came_of = [(Retried::Queued, 1), (Retried::Settled, 1)].into();
+    assert_eq!(jobs.retry_items(run, None).await.unwrap(), Some(came_of));
     assert_eq!(marked().await, [true, false]);
     running.stop().await;
 }

@@ -7,7 +7,7 @@
 //! day, so checks every few minutes don't crowd out what did something.
 //!
 //! A run keeps the items it says it did or couldn't do, by id (the files
-//! it made seek previews for, those it couldn't), [`ITEMS_KEPT`] of each
+//! it made seek previews for, those it couldn't), [`DONE_KEPT`] and [`FAILED_KEPT`]
 //! at most: what Tasks lists under a run, and what it tries again.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -24,8 +24,10 @@ pub const RUNS_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const SUMMARY_AT_MOST: usize = 200;
 /// The longest error kept, in characters.
 const ERROR_AT_MOST: usize = 1000;
-/// The most items a run keeps of those done, and of those that failed.
-pub const ITEMS_KEPT: usize = 500;
+/// The most items a run keeps of those done: a first night can do thousands.
+pub const DONE_KEPT: usize = 10_000;
+/// The most it keeps of those that failed.
+pub const FAILED_KEPT: usize = 500;
 /// The longest name kept for what a waiting run waits for, in characters.
 const REASON_AT_MOST: usize = 40;
 /// The longest reason kept for an item that failed, in characters.
@@ -154,10 +156,12 @@ pub(crate) struct Report {
     /// What it waits for, if it ends [`Done::Held`](crate::Done::Held) or
     /// [`Done::HeldInClass`](crate::Done::HeldInClass).
     pub waiting_for: Option<String>,
-    /// The items it named, in the order it named them: [`ITEMS_KEPT`] of
-    /// those done and of those that failed, at most.
+    /// The items it named, in the order it named them: [`DONE_KEPT`] of
+    /// those done and [`FAILED_KEPT`] of those that failed, at most.
     pub items: Vec<Item>,
-    pub items_done: usize,
+    /// Where each is in `items`.
+    pub places: HashMap<Uuid, usize>,
+    /// How many of them failed.
     pub items_failed: usize,
     /// It only tried an item again ([`JobCx::tried_again`](crate::JobCx::tried_again)).
     pub tried_again: bool,
@@ -167,23 +171,24 @@ impl Report {
     /// Keeps `item`, unless as many of its sort are kept already. An item
     /// named twice is kept as it was named last.
     pub fn keep(&mut self, item: Item) {
-        if let Some(kept) = self.items.iter_mut().find(|i| i.id == item.id) {
+        if let Some(kept) = self.places.get(&item.id).and_then(|&at| self.items.get_mut(at)) {
             let (was, is) = (kept.error.is_some(), item.error.is_some());
             if was != is {
                 if was {
                     self.items_failed -= 1;
-                    self.items_done += 1;
                 } else {
-                    self.items_done -= 1;
                     self.items_failed += 1;
                 }
             }
             *kept = item;
             return;
         }
-        let count = if item.error.is_some() { &mut self.items_failed } else { &mut self.items_done };
-        if *count < ITEMS_KEPT {
-            *count += 1;
+        let failed = item.error.is_some();
+        let fits =
+            if failed { self.items_failed < FAILED_KEPT } else { self.items.len() - self.items_failed < DONE_KEPT };
+        if fits {
+            self.items_failed += usize::from(failed);
+            self.places.insert(item.id, self.items.len());
             self.items.push(item);
         }
     }
@@ -279,6 +284,12 @@ fn count(n: i64) -> u64 {
     u64::try_from(n).unwrap_or(0)
 }
 
+/// Ids for a query's `json_each`, unhexed there.
+fn ids_json<'a>(ids: impl IntoIterator<Item = &'a Uuid>) -> String {
+    let ids: Vec<String> = ids.into_iter().map(|id| id.simple().to_string()).collect();
+    serde_json::to_string(&ids).unwrap_or_default()
+}
+
 fn signed(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
@@ -315,16 +326,18 @@ pub(crate) async fn insert(db: &Db, run: &Run, items: &[Item]) -> Result<(), DbE
     )
     .execute(&mut *tx)
     .await?;
-    for (n, item) in items.iter().enumerate() {
-        let n = i64::try_from(n).unwrap_or(i64::MAX);
-        let error = item.error.as_deref().map(|e| bounded(e, ITEM_ERROR_AT_MOST));
+    // All at once, as there can be thousands and nothing else writes meanwhile.
+    let named: Vec<(String, Option<String>)> = items
+        .iter()
+        .map(|i| (i.id.simple().to_string(), i.error.as_deref().map(|e| bounded(e, ITEM_ERROR_AT_MOST))))
+        .collect();
+    if !named.is_empty() {
+        let named = serde_json::to_string(&named).unwrap_or_default();
         sqlx::query!(
-            "INSERT INTO job_run_items (run_id, item, n, error) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (run_id, item) DO UPDATE SET error = excluded.error",
+            "INSERT INTO job_run_items (run_id, item, n, error)
+             SELECT ?1, unhex(value ->> 0), key, value ->> 1 FROM json_each(?2)",
             run.id,
-            item.id,
-            n,
-            error,
+            named,
         )
         .execute(&mut *tx)
         .await?;
@@ -398,12 +411,19 @@ pub(crate) async fn items(db: &Db, run: Uuid) -> Result<Option<(Run, Vec<Item>)>
 
 /// Marks a run's failed `items` as asked to be tried again.
 pub(crate) async fn retried(db: &Db, run: Uuid, items: &[Uuid]) -> Result<(), DbError> {
-    let mut tx = db.write().await?;
-    for item in items {
-        sqlx::query!("UPDATE job_run_items SET retried = 1 WHERE run_id = ?1 AND item = ?2", run, item)
-            .execute(&mut *tx)
-            .await?;
+    if items.is_empty() {
+        return Ok(());
     }
+    let items = ids_json(items);
+    let mut tx = db.write().await?;
+    sqlx::query!(
+        "UPDATE job_run_items SET retried = 1
+         WHERE run_id = ?1 AND item IN (SELECT unhex(value) FROM json_each(?2))",
+        run,
+        items
+    )
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
 }
@@ -579,7 +599,7 @@ impl Again {
 /// failed, and those that only tried an item again, are left out of it both
 /// ways, as Tasks has rows of their own for them: what they named isn't
 /// taken from earlier runs, nor from them. Only the items kept
-/// ([`ITEMS_KEPT`]) are known.
+/// ([`DONE_KEPT`], [`FAILED_KEPT`]) are known.
 pub(crate) async fn again<'a>(
     db: &Db,
     zone: &context::Zone,
@@ -613,15 +633,17 @@ pub(crate) async fn again<'a>(
         }
     }
     by_night.retain(|_, runs| runs.len() > 1);
-    let wanted: Vec<String> = by_night.values().flatten().map(|id| id.simple().to_string()).collect();
-    if wanted.is_empty() {
+    if by_night.is_empty() {
         return Ok(HashMap::new());
     }
-    let wanted = serde_json::to_string(&wanted).unwrap_or_default();
+    let wanted = ids_json(by_night.values().flatten());
+    // Only what more than one of them named: a night can have thousands.
     let mut items: HashMap<Uuid, Vec<(Uuid, bool)>> = HashMap::new();
     for row in sqlx::query!(
         r#"SELECT run_id AS "run: Uuid", item AS "item: Uuid", error IS NOT NULL AS "failed!: bool" FROM job_run_items
-           WHERE run_id IN (SELECT unhex(value) FROM json_each(?1))"#,
+           WHERE run_id IN (SELECT unhex(value) FROM json_each(?1))
+             AND item IN (SELECT item FROM job_run_items WHERE run_id IN (SELECT unhex(value) FROM json_each(?1))
+                          GROUP BY item HAVING COUNT(*) > 1)"#,
         wanted
     )
     .fetch_all(db.read())

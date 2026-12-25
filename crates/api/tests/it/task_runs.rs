@@ -146,7 +146,10 @@ async fn send(s: &Server, method: Method, uri: &str, cookie: Option<&str>, body:
 }
 
 async fn call(s: &Server, uri: &str, cookie: Option<&str>) -> (StatusCode, Value) {
-    let response = send(s, Method::GET, uri, cookie, None).await;
+    read(send(s, Method::GET, uri, cookie, None).await).await
+}
+
+async fn read(response: Response) -> (StatusCode, Value) {
     let status = response.status();
     let body = response.into_body().collect().await.unwrap().to_bytes();
     (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
@@ -482,6 +485,87 @@ async fn a_runs_items_say_which_a_later_run_of_the_night_named_again() {
     };
     assert_eq!(items(1).await, [(1, false), (2, true), (3, false), (4, true)]);
     assert_eq!(items(2).await, [(2, false), (4, false)]);
+}
+
+/// A run's items a page at a time: those done that no later run of the
+/// night named again, or those that failed, each once, to the end.
+#[tokio::test]
+async fn a_runs_items_are_read_a_page_at_a_time() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    films_location(&s, BACKLOG, 0, "/films").await;
+    for n in 1..=4 {
+        previewed_file(&s, BACKLOG, 100 + n, &format!("{n}.mkv"), Some("unreadable")).await;
+    }
+    // 1 to 7 made, of which 3 again later; 101 to 105 not, of which 105 is gone.
+    let made = (1..=7).map(|n| (n, false));
+    let items: Vec<_> = made.chain((101..=105).map(|n| (n, true))).collect();
+    backlog_run(&s, 1, s.now() - 3 * 3_600_000, &items).await;
+    backlog_run(&s, 2, s.now() - 3_600_000, &[(3, false)]).await;
+
+    let read = async |query: &str| -> (Vec<Vec<u128>>, Vec<Value>) {
+        let (mut pages, mut to_try, mut after) = (Vec::new(), Vec::new(), String::new());
+        loop {
+            let uri = format!("/api/v1/jobs/runs/{}/items?{query}{after}", Uuid::from_u128(1));
+            let (status, page) = call(&s, &uri, Some(&sam)).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            let id = |i: &Value| i["item"].as_str().unwrap().parse::<Uuid>().unwrap().as_u128();
+            pages.push(page["items"].as_array().unwrap().iter().map(id).collect());
+            to_try.push(page["to_try"].clone());
+            let Some(next) = page["next"].as_str() else { return (pages, to_try) };
+            after = format!("&after={next}");
+        }
+    };
+    let (made, to_try) = read("failed=false&limit=2").await;
+    assert_eq!(made, [vec![1, 2], vec![4, 5], vec![6, 7]]);
+    assert_eq!(to_try, [json!(4), json!(4), json!(4)], "of the whole run, but the one gone");
+    assert_eq!(read("failed=true&limit=4").await.0, [vec![101, 102, 103, 104], vec![105]]);
+    assert_eq!(read("limit=200").await.0[0].len(), 12, "all of them, unless asked");
+
+    let bad = async |query: &str| {
+        call(&s, &format!("/api/v1/jobs/runs/{}/items?{query}", Uuid::from_u128(1)), Some(&sam)).await.0
+    };
+    for query in ["limit=0", "limit=201", "after=zz", "failed=perhaps"] {
+        assert_eq!(bad(query).await, StatusCode::BAD_REQUEST, "{query}");
+    }
+}
+
+/// Trying a run's failures again says how many it couldn't try, and why:
+/// this server has no transcoder.
+#[tokio::test]
+async fn trying_a_runs_failures_again_counts_those_it_couldnt_try() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    films_location(&s, BACKLOG, 0, "/films").await;
+    previewed_file(&s, BACKLOG, 1, "1.mkv", Some("unreadable")).await;
+    previewed_file(&s, BACKLOG, 2, "2.mkv", None).await;
+    let off = Uuid::from_u128(20);
+    films_location(&s, off, 1, "/more").await;
+    previewed_file(&s, off, 3, "3.mkv", Some("unreadable")).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE libraries SET settings = json_set(settings, '$.background.previews', json('false')) WHERE id = ?1",
+    )
+    .bind(off)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE files SET video_codec = 'h264', duration = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    // 2 was made since, and 4 is gone.
+    backlog_run(&s, 101, s.now(), &[(1, true), (2, true), (3, true), (4, true)]).await;
+
+    let uri = format!("/api/v1/jobs/runs/{}/retry", Uuid::from_u128(101));
+    let (status, came_of) = read(send(&s, Method::POST, &uri, Some(&sam), None).await).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{came_of}");
+    let not_tried = json!([
+        { "reason": "settled", "files": 2 },
+        { "reason": "no_transcoder", "files": 1 },
+        { "reason": "off", "files": 1 },
+    ]);
+    assert_eq!(came_of, json!({ "retried": 0, "not_tried": not_tried }));
+    let (_, run) = call(&s, &format!("/api/v1/jobs/runs/{}/items", Uuid::from_u128(101)), Some(&sam)).await;
+    assert_eq!(run["to_try"], 2, "they can still be tried: {run}");
 }
 
 /// Failures only leaves out a run whose failures were all made since, and

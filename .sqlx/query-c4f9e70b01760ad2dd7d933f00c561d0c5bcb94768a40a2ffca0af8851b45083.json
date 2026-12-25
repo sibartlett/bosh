@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT run_id AS \"run: Uuid\", item AS \"item: Uuid\", error IS NOT NULL AS \"failed!: bool\" FROM job_run_items\n           WHERE run_id IN (SELECT unhex(value) FROM json_each(?1))",
+  "query": "SELECT run_id AS \"run: Uuid\", item AS \"item: Uuid\", error IS NOT NULL AS \"failed!: bool\" FROM job_run_items\n           WHERE run_id IN (SELECT unhex(value) FROM json_each(?1))\n             AND item IN (SELECT item FROM job_run_items WHERE run_id IN (SELECT unhex(value) FROM json_each(?1))\n                          GROUP BY item HAVING COUNT(*) > 1)",
   "describe": {
     "columns": [
       {
@@ -41,5 +41,5 @@
       false
     ]
   },
-  "hash": "64d1d6f7ed2ff7dc000ad1546fceb626138a9be564967d21da20021e84f31aa4"
+  "hash": "c4f9e70b01760ad2dd7d933f00c561d0c5bcb94768a40a2ffca0af8851b45083"
 }

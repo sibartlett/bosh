@@ -421,6 +421,18 @@ impl Catalog {
         Ok(true)
     }
 
+    /// Whether the folder of `file`, which couldn't be probed, can be read
+    /// now; `None` when it isn't a file that failed (probed since, or gone).
+    pub async fn unprobed_reachable(&self, file: Uuid) -> Result<Option<bool>, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT l.reachable AS "reachable!: bool" FROM files f JOIN locations l ON l.id = f.location_id
+               WHERE f.id = ?1 AND f.probe_error_code IS NOT NULL AND f.missing_since IS NULL"#,
+            file
+        )
+        .fetch_optional(self.db.read())
+        .await?)
+    }
+
     /// Forgets that `file` couldn't be probed, so the next pass of its
     /// location probes it again: Tasks' Try again. Its location; `None`
     /// when it isn't a file that failed (probed since, or gone).

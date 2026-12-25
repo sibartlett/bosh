@@ -220,6 +220,65 @@ async fn failures_are_listed_and_unknown_files_cant_be_tried_again() {
     assert_eq!(s.send(Method::POST, &uri, None).await.status(), StatusCode::NOT_FOUND);
 }
 
+/// Try again says why a file can't be tried, and leaves its failure as it
+/// was: nothing queued isn't a success.
+#[tokio::test]
+async fn try_again_says_why_a_file_cant_be_tried() {
+    let s = server(Some(OWNER), true).await;
+    let movies = s.movies(&["Heat (1995).mkv"]).await;
+    let file: Uuid = sqlx::query_scalar("SELECT id FROM files").fetch_one(s.db.read()).await.unwrap();
+    let change = async |sql: &'static str| {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    change(
+        "INSERT INTO previews (fingerprint, size, version, made, error_code, error)
+         SELECT fingerprint, size, 1, 5, 'unreadable', 'no' FROM files",
+    )
+    .await;
+    let uri = format!("/api/v1/libraries/background/previews/failed/{file}/retry");
+    let refused = async || {
+        let answer = s.send(Method::POST, &uri, None).await;
+        let status = answer.status();
+        let body = json(answer).await;
+        (status, body["details"]["reason"].clone(), body["message"].as_str().unwrap().to_owned())
+    };
+    let left = async || {
+        let list = json(s.send(Method::GET, "/api/v1/libraries/background/previews/failed", None).await).await;
+        (list["total"].clone(), list["items"][0].get("retry").cloned())
+    };
+
+    let (status, reason, said) = refused().await;
+    assert_eq!((status, &reason), (StatusCode::CONFLICT, &json!("no_transcoder")), "{said}");
+    assert_eq!(said, "It can't be tried again without the transcoder.");
+    assert_eq!(left().await, (json!(1), None), "the failure stays as it was");
+
+    change("UPDATE locations SET reachable = 0").await;
+    let (status, reason, said) = refused().await;
+    assert_eq!((status, &reason), (StatusCode::CONFLICT, &json!("offline")), "{said}");
+    assert_eq!(said, "It can't be tried now: the folder it's in is offline.");
+    assert_eq!(left().await, (json!(1), None));
+
+    // One in line already can't be tried without the transcoder either.
+    change("UPDATE locations SET reachable = 1").await;
+    assert!(s.catalog.forget_preview_failure(file).await.unwrap());
+    let (status, reason, said) = refused().await;
+    assert_eq!((status, &reason), (StatusCode::CONFLICT, &json!("no_transcoder")), "{said}");
+
+    let off = json!({ "background": { "previews": false } });
+    assert!(s.send(Method::PATCH, &format!("/api/v1/libraries/{movies}"), Some(off)).await.status().is_success());
+    let (status, reason, said) = refused().await;
+    assert_eq!((status, &reason), (StatusCode::CONFLICT, &json!("off")), "{said}");
+    assert_eq!(said, "It can't be tried: seek previews are off for its library.");
+
+    // Gone, it isn't among them.
+    change("UPDATE files SET missing_since = 1").await;
+    let (status, _, said) = refused().await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(said, "That file is gone, or its seek previews were made since.");
+}
+
 #[tokio::test]
 async fn a_librarys_switches_change_and_what_was_made_is_removed_once_off() {
     let s = server(Some(OWNER), true).await;
