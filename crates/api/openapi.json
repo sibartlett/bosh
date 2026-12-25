@@ -33868,6 +33868,15 @@
               "parts": 0
             }
           },
+          "matches": {
+            "$ref": "#/components/schemas/MatchCounts",
+            "description": "Plex's matches, with matches and edits.",
+            "default": {
+              "changed": 0,
+              "kept_here": 0,
+              "matched": 0
+            }
+          },
           "playlists": {
             "type": "array",
             "items": {
@@ -41469,6 +41478,41 @@
           "credits"
         ]
       },
+      "MatchCounts": {
+        "type": "object",
+        "description": "What became of the matches Plex had (moving-in.md#matches): its movies\nand shows found here by their files, each counted once.",
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, what this move changed the match of here.",
+            "default": 0,
+            "minimum": 0
+          },
+          "kept_here": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Matched otherwise by someone here, who's kept to.",
+            "default": 0,
+            "minimum": 0
+          },
+          "matched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Matched here as on Plex, or to be once a provider's added.",
+            "default": 0,
+            "minimum": 0
+          },
+          "not_kept": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MatchesNotKept"
+            },
+            "description": "Those whose match here isn't Plex's, by why.",
+            "default": []
+          }
+        }
+      },
       "MatchRequest": {
         "type": "object",
         "description": "Which work a work is, by a provider's id.",
@@ -41513,6 +41557,34 @@
             "type": "string",
             "format": "uuid",
             "description": "The work it is now: the same one, or the work it was merged into,\nwhich already was the one chosen."
+          }
+        }
+      },
+      "MatchesNotKept": {
+        "type": "object",
+        "description": "Matches of Plex's that weren't kept, for one reason.",
+        "required": [
+          "why",
+          "count",
+          "titles"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many there are.",
+            "minimum": 0
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Their titles, by title, the first of them when there are many."
+          },
+          "why": {
+            "type": "string",
+            "description": "As a code: `unknown` (TMDB doesn't know it), `apart` (kept apart\nhere from the title that has it), `together` (Plex has several shows\nthat are one here) or `not_asked` (TMDB couldn't be asked)."
           }
         }
       },
@@ -46368,6 +46440,11 @@
                 "copies": 0,
                 "had_own": 0,
                 "parts": 0
+              },
+              "matches": {
+                "changed": 0,
+                "kept_here": 0,
+                "matched": 0
               },
               "playlists": [],
               "recording_rules": []

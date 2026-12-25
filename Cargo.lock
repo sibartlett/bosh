@@ -3614,6 +3614,8 @@ dependencies = [
  "limits",
  "live",
  "metadata",
+ "metadata-api",
+ "metadata-tmdb",
  "moving-in",
  "playback",
  "quick-xml",

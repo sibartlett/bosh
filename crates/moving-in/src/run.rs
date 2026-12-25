@@ -23,6 +23,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::folders;
+use crate::matches::Matching;
 use crate::plex::{self, Item, PlexError, PlexServer, Resource, legacy_episode};
 use crate::store::{self, Run, State, Title};
 use crate::types::{
@@ -42,11 +43,13 @@ const FILES_AT_MOST_MS: i64 = 12 * 60 * 60 * 1000;
 const BATCH: i64 = 500;
 /// Titles not found listed in the report at most.
 const NOT_FOUND_LISTED: i64 = 5000;
+/// How long finding waits for TMDB to have Plex's matches, at most, before
+/// the move goes on: works that took one are fetched by it all the same.
+const MATCHES_AT_MOST_MS: i64 = 30 * 60 * 1000;
 /// The jobs that mean a library's files are still being read, and
-/// identified (metadata's match, by its kind's name: the move doesn't
-/// depend on metadata).
+/// identified.
 const SCAN_LOCATION: &str = scan::SCAN_LOCATION;
-const MATCH: &str = "metadata.match";
+pub(crate) const MATCH: &str = metadata::MATCH;
 /// What a profile picture brought is kept as, for moving in again.
 const PICTURE: &str = "profile_picture";
 
@@ -1252,6 +1255,7 @@ impl MovingIn {
         // one ran is followed by another.
         let settled_before = !waits || !self.settling(run).await?;
         let locations = self.locations().await?;
+        let matching = run.choices.bring.matches_and_edits;
         let mut after = String::new();
         loop {
             let pending = self.inner.store.pending(run.id, &after, BATCH).await.map_err(failed)?;
@@ -1263,10 +1267,18 @@ impl MovingIn {
                     self.write(run, found).await?.map_err(failed)?;
                 }
             }
-            self.bring_found(run).await?;
+            // With Plex's matches coming, once those are on their works: a
+            // copy may leave for another.
+            if !matching {
+                self.bring_found(run).await?;
+            }
             if job.should_stop() || self.stopped(run).await? {
                 return Ok(Step::Wait(Duration::ZERO, None));
             }
+        }
+        let matches = if matching { self.matches(run, job, &locations).await? } else { Matching::Done };
+        if matches == Matching::Stopped {
+            return Ok(Step::Wait(Duration::ZERO, None));
         }
         self.bring_found(run).await?;
         #[cfg(feature = "test-util")]
@@ -1297,6 +1309,9 @@ impl MovingIn {
                 return Ok(Step::Wait(Duration::ZERO, waiting));
             }
         }
+        if matches == Matching::Waits && now - *run.progress.matching_since.get_or_insert(now) < MATCHES_AT_MOST_MS {
+            return Ok(Step::Wait(LOOK_AGAIN, None));
+        }
         self.write(run, self.inner.store.not_found_rest(run.id)).await?.map_err(failed)?;
         run.progress.titles.not_found = pending;
         brought(run, "found", found);
@@ -1307,7 +1322,7 @@ impl MovingIn {
     /// Whether the move's libraries' files are still being read or
     /// identified: a scan of one of their locations, or a match of one of
     /// them, queued, running or waiting out a failure.
-    async fn settling(&self, run: &Run) -> Result<bool, JobError> {
+    pub(crate) async fn settling(&self, run: &Run) -> Result<bool, JobError> {
         let Some(jobs) = self.inner.jobs.get() else { return Ok(false) };
         let libraries: Vec<Uuid> = run.progress.libraries.iter().filter_map(|l| l.library).collect();
         let mut locations = Vec::new();
@@ -1348,24 +1363,7 @@ impl MovingIn {
     ) -> Result<Option<(catalog::FoundWork, &'static str)>, JobError> {
         let catalog = &self.inner.catalog;
         for (file, size) in &title.files {
-            let file = PathBuf::from(file);
-            let Some((location, root)) = locations.iter().find(|(_, root)| folders::within(&file, root)) else {
-                continue;
-            };
-            let names: Vec<String> = file
-                .components()
-                .skip(root.components().count())
-                .filter_map(|c| c.as_os_str().to_str())
-                .map(str::to_owned)
-                .collect();
-            let path = names.join("/");
-            if let Some(found) = catalog.work_of_file(*location, &path, *size).await.map_err(failed)? {
-                return Ok(Some((found, "file")));
-            }
-            // Plex's spelling, where the disk's differs in case or form.
-            let folded = folders::fold(&path);
-            let same = catalog.works_of_size(*location, *size).await.map_err(failed)?;
-            if let Some((_, found)) = same.into_iter().find(|(here, _)| folders::fold(here) == folded) {
+            if let Some(found) = self.find_file(file, *size, locations).await? {
                 return Ok(Some((found, "file")));
             }
         }
@@ -1391,6 +1389,34 @@ impl MovingIn {
             }
         }
         Ok(None)
+    }
+
+    /// The work and copy the file at `file` is, of `size` bytes.
+    pub(crate) async fn find_file(
+        &self,
+        file: &str,
+        size: i64,
+        locations: &[(Uuid, PathBuf)],
+    ) -> Result<Option<catalog::FoundWork>, JobError> {
+        let catalog = &self.inner.catalog;
+        let file = PathBuf::from(file);
+        let Some((location, root)) = locations.iter().find(|(_, root)| folders::within(&file, root)) else {
+            return Ok(None);
+        };
+        let names: Vec<String> = file
+            .components()
+            .skip(root.components().count())
+            .filter_map(|c| c.as_os_str().to_str())
+            .map(str::to_owned)
+            .collect();
+        let path = names.join("/");
+        if let Some(found) = catalog.work_of_file(*location, &path, size).await.map_err(failed)? {
+            return Ok(Some(found));
+        }
+        // Plex's spelling, where the disk's differs in case or form.
+        let folded = folders::fold(&path);
+        let same = catalog.works_of_size(*location, size).await.map_err(failed)?;
+        Ok(same.into_iter().find(|(here, _)| folders::fold(here) == folded).map(|(_, found)| found))
     }
 
     /// Brings what's read of each person to the titles found so far.

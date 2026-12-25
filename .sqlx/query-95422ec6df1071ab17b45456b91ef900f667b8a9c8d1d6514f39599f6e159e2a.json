@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE copies SET work_by_owner = 0 WHERE work_id = ?1 AND origin = 'scanned'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "95422ec6df1071ab17b45456b91ef900f667b8a9c8d1d6514f39599f6e159e2a"
+}

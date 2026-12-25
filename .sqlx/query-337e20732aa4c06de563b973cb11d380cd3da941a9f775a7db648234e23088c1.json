@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE moving_in_titles AS t SET work_id = c.work_id FROM copies c\n             WHERE t.run_id = ?1 AND t.found = 'found' AND c.id = t.copy_id AND c.work_id IS NOT t.work_id\n               AND EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "337e20732aa4c06de563b973cb11d380cd3da941a9f775a7db648234e23088c1"
+}

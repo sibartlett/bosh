@@ -764,7 +764,7 @@ struct Moving<'a> {
 }
 
 /// Gives `work` the ids no other work has.
-async fn add_ids(
+pub(crate) async fn add_ids(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
     kind: &str,
