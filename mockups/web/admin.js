@@ -1745,7 +1745,7 @@
     const [key, , , source] = f;
     const from = esc(source.split(",")[0]);
     if (st.override)
-      return `${svg("pencil")}<span>Your edit${st.on ? `, ${dayFmt.format(new Date(st.on + "T12:00"))}` : ""}. It replaced ${esc(possessive(source))}: “${esc(st.was)}”</span><button type="button" class="btn quiet" data-revert="${key}">Use ${possessive(from)}</button>`;
+      return `${svg("pencil")}<span>Your edit${st.on ? `, ${dayFmt.format(new Date(st.on + "T12:00"))}` : ""}${esc(country)}. It replaced the value from ${from}: “${esc(st.was)}”</span><button type="button" class="btn quiet" data-revert="${key}">Use ${possessive(from)}</button>`;
     if (saved.override)
       return `<span>${possessive(from)}: “${esc(st.was)}”. It goes back on Save.</span><button type="button" class="btn quiet" data-keep-mine="${key}">Keep mine</button>`;
     return `<span>From ${esc(source)}</span>`;

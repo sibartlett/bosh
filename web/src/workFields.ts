@@ -1,5 +1,6 @@
 // The fields of Edit details in words (specs/web.md, DESIGN.md#saving-in-a-dialog):
 // what each is called, and its value as its control shows and gives it.
+import { providerName } from "./aboutWork";
 import { i18n, locale, t } from "./i18n";
 
 /** A field's name: "Sort title", a show's date "First aired"; one the client doesn't know, as the server names it. */
@@ -34,4 +35,11 @@ export function valueOf(field: string, text: string): string[] | string | null {
       .filter(Boolean);
   }
   return text.trim() === "" ? null : text.trim();
+}
+
+/** Where a value or a picture came from, in words. */
+export function sourceName(source: string, provider?: string | null): string {
+  if (source === "provider") return providerName(provider);
+  const key = `work:sources.${source}`;
+  return i18n.exists(key) ? t(key as `work:sources.${"local" | "embedded" | "generated" | "owner"}`) : source;
 }

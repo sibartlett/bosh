@@ -20,4 +20,4 @@
 2544 web/src/Player.tsx
 2375 web/src/live/guide/guide.css
 3751 web/src/player/player.test.tsx
-2420 web/src/work.tsx
+2147 web/src/work.tsx

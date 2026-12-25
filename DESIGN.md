@@ -6610,7 +6610,9 @@ a provider, a recording rule) changes nothing until its Save
   field's own **Use TMDB's** (Edit details' way back to the value a field
   replaced) only change the form: Use TMDB's fills the field and its line
   reads "TMDB's: “Action, Thriller, Science Fiction”. It goes back on Save.",
-  with **Keep mine** to undo it. A field changed since the dialog opened
+  with **Keep mine** to undo it. A rating's line says its country too:
+  "From TMDB, for the United States", nothing where it isn't known, and
+  the replaced rating's only where it's another. A field changed since the dialog opened
   says nothing extra; its value is the change.
 - **Save is disabled until something changes** (`aria-disabled`, still
   focusable, so the foot doesn't shift under a remote's focus), and again

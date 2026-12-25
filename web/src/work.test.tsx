@@ -803,6 +803,56 @@ test("Edit details writes nothing until Save, then every change in one request",
   );
 });
 
+test("Edit details says which country a rating is for, where that's known", async () => {
+  let rating: Record<string, unknown> = {};
+  signedIn({
+    "GET /api/v1/works/w1/fields": () => ({
+      status: 200,
+      body: { provider: "tmdb", fields: [{ field: "content_rating", value: "PG-13", source: "provider", ...rating }] },
+    }),
+  });
+  const on = Date.UTC(2026, 10, 24, 12);
+  const replaced = { value: "PG-13", source: "provider", on };
+  for (const [given, said] of [
+    [{ country: "US" }, "From TMDB, for the United States"],
+    [{ country: "DE" }, "From TMDB, for Germany"],
+    // Unknown, or one the browser has no name for: nothing said of it.
+    [{}, "From TMDB"],
+    [{ country: "ZZ" }, "From TMDB"],
+    [{ country: "XQ" }, "From TMDB"],
+    [{ value: null, source: "generated" }, "Not set"],
+    // The country of the one replaced is said only where it's another.
+    [
+      { value: "15", source: "owner", country: "GB", replaced: { ...replaced, country: "US" } },
+      "Your edit, Nov 24, 2026, for the United Kingdom. It replaced the value from TMDB, for the United States: “PG-13”.",
+    ],
+    [
+      { value: "R", source: "owner", country: "US", replaced: { ...replaced, country: "US" } },
+      "Your edit, Nov 24, 2026, for the United States. It replaced the value from TMDB: “PG-13”.",
+    ],
+  ] as const) {
+    rating = given;
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("button", { name: /Edit details/ }));
+    const field = await screen.findByRole("textbox", { name: "Rating" });
+    const line = document.getElementById(field.getAttribute("aria-describedby")!)!;
+    expect(line.querySelector("span")?.textContent).toBe(said);
+    if (given === undefined) continue;
+    const back = within(line).queryByRole("button", { name: "Use TMDB's" });
+    if (back) {
+      await user.click(back);
+      expect(line.querySelector("span")?.textContent).toBe(
+        given && "country" in given && given.country === "GB"
+          ? "TMDB's, for the United States: “PG-13”. It goes back on Save."
+          : "TMDB's: “PG-13”. It goes back on Save.",
+      );
+    }
+    cleanup();
+  }
+});
+
 test("Use TMDB's only changes the form, Keep mine undoes it, and Save takes the field back", async () => {
   const edited = fields({
     value: "Tenet (IMAX)",

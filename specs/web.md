@@ -1429,7 +1429,11 @@ What it shows and in what order comes with the work from the server:
 /works/{id}/fields`, or `PATCH /works/{id}/artwork` for both kinds of
   picture), written all or none, and then the dialog closes, focus goes
   back to More and the change is said quietly ("Saved: Tenet's title and
-  genres."). A show's date is called First aired, as on its page. An empty
+  genres."). A show's date is called First aired, as on its page. Under a
+  rating is the country it's for ("From TMDB, for the United States"), in
+  the browser's own name for it, where it's known: one typed here is for
+  the server's country, and the rating it replaced says its own where
+  that's another. An empty
   title, or a value the server refuses, is said by its field and nothing
   is saved. Enter in a one-line field is Save (not
   while composing text); while it saves, the fields are read-only. A

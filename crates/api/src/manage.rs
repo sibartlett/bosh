@@ -651,6 +651,10 @@ pub(crate) struct FieldInfo {
     /// `owner` for an edit, else where the value came from: `local`,
     /// `embedded`, `provider` or `generated`.
     source: String,
+    /// The country a `content_rating` is for (ISO 3166-1), where it's known:
+    /// for an edit, the server's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    country: Option<String>,
     /// For an edit, the value it replaced.
     #[serde(skip_serializing_if = "Option::is_none")]
     replaced: Option<ReplacedInfo>,
@@ -662,6 +666,9 @@ pub(crate) struct ReplacedInfo {
     #[schema(value_type = Object)]
     value: serde_json::Value,
     source: String,
+    /// The country a `content_rating` was for, where it's known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    country: Option<String>,
     /// When the edit was made, in milliseconds since 1970.
     #[serde(skip_serializing_if = "Option::is_none")]
     on: Option<i64>,
@@ -676,7 +683,13 @@ fn work_fields(fields: Vec<FieldValue>, provider: Option<String>) -> WorkFields 
                 field: f.field.to_owned(),
                 value: f.value,
                 source: f.source,
-                replaced: f.replaced.map(|r| ReplacedInfo { value: r.value, source: r.source, on: r.on }),
+                country: f.country,
+                replaced: f.replaced.map(|r| ReplacedInfo {
+                    value: r.value,
+                    source: r.source,
+                    country: r.country,
+                    on: r.on,
+                }),
             })
             .collect(),
     }

@@ -1,6 +1,7 @@
 import type { components } from "../web/src/schema";
 import type { catalog } from "./catalog";
 import { cleanLabels, type LibraryState } from "./library";
+import { SERVER_COUNTRY } from "./household";
 import { badRequest, isObject, invalid, json, noContent, notFound } from "./respond";
 
 type Schema = components["schemas"];
@@ -114,7 +115,14 @@ export function manage(
     fields: fields.map((field) => {
       const original = { value: work[field] ?? null, source: field === "content_rating" ? "generated" : "local" };
       return field in values
-        ? { field, source: "owner", value: values[field], replaced: original }
+        ? {
+            field,
+            source: "owner",
+            value: values[field],
+            // A rating Alex types is for the server's country.
+            ...(field === "content_rating" && values[field] != null ? { country: SERVER_COUNTRY } : {}),
+            replaced: original,
+          }
         : { field, ...original };
     }),
   });

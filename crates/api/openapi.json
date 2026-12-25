@@ -38081,6 +38081,13 @@
           "source"
         ],
         "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The country a `content_rating` is for (ISO 3166-1), where it's known:\nfor an edit, the server's."
+          },
           "field": {
             "type": "string",
             "description": "`title`, `sort_title`, `original_title`, `date`, `content_rating`,\n`genres`, `tagline` or `summary`."
@@ -48989,6 +48996,13 @@
             ],
             "format": "int64",
             "description": "When the edit was made, in milliseconds since 1970."
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The country a `content_rating` was for, where it's known."
           },
           "source": {
             "type": "string"

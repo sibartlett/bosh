@@ -162,6 +162,13 @@ const ending = (name: string, { mark = "'" }: Mark) => (/s$/i.test(name) ? mark 
 i18next.services.formatter?.add("possessive", (name: string, _, options: Mark) => name + ending(name, options));
 i18next.services.formatter?.add("possessiveEnding", (name: string, _, options: Mark) => ending(name, options));
 
+// A country in a sentence (`for {{country, withThe}}`): English says "the"
+// before some ("the United States", "the Netherlands"), told by the name's
+// own words. Another language words it its own way.
+const TAKES_THE =
+  /^(United|Isle of) |(^| )(Republic|Islands|Territory|Territories|Netherlands|Philippines|Bahamas|Maldives|Comoros|Gambia)$/;
+i18next.services.formatter?.add("withThe", (name: string) => (TAKES_THE.test(name) ? `the ${name}` : name));
+
 /** The later areas asked for so far: a new language fetches them too, before it shows. */
 const wanted = new Set<LaterArea>();
 /** Each language's later area fetched, or being fetched: "en/settings". */
