@@ -601,8 +601,11 @@ test("works changed refresh what each profile sees, by library (#345)", async ()
   await screen.findByRole("navigation", { name: "Main navigation" });
   client.setQueryData(["limits", "p2", "sees"], { libraries: [] });
   client.setQueryData(["limits", "p2"], { limits: {} });
+  client.setQueryData(["requests", "list", false], { requests: [] });
   stream.send("works_changed", { libraries: ["l1"] });
   expect(client.getQueryState(["limits", "p2", "sees"])?.isInvalidated).toBe(true);
+  // How its requests are going, by the episodes it sees.
+  expect(client.getQueryState(["requests", "list", false])?.isInvalidated).toBe(true);
   // The limits themselves didn't change.
   expect(client.getQueryState(["limits", "p2"])?.isInvalidated).toBe(false);
 });

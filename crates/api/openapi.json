@@ -49410,7 +49410,7 @@
       },
       "RequestView": {
         "type": "object",
-        "description": "A request, with how it's going.",
+        "description": "A request, with how it's going. In the profile's own list, every count\nand state is of the episodes the profile sees now.",
         "required": [
           "id",
           "work",
@@ -49536,7 +49536,7 @@
           },
           "seasons_waiting": {
             "type": "boolean",
-            "description": "Whether it still waits for an episode of `seasons` that's out: with\n`coming`, for a copy too, not only for what's still to air."
+            "description": "Whether it still waits for a copy of an episode of `seasons` that's\nout, not only for what's still to air."
           },
           "state": {
             "type": "string",

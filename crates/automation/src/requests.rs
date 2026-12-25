@@ -112,7 +112,7 @@ impl Automation {
         let own = self.inner.catalog.request_of(asker.profile, target.work.id, library).await?;
         let failed: HashSet<Uuid> = match &own {
             Some(own) => {
-                let theirs = self.inner.catalog.requests_wants(&[own.id]).await?;
+                let theirs = self.inner.catalog.requests_wants(&[own.id], &catalog::Access::everything()).await?;
                 theirs.into_values().flatten().filter(|w| w.state == "failed").map(|w| w.work).collect()
             }
             None => HashSet::new(),

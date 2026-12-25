@@ -83,10 +83,14 @@ test("a request's state reads in the design's words", () => {
   expect(stateWords({ ...base, state: "requested" }, { admin: false, now, date: "2027-03-01" }).sub).toBe(
     "Out March 1, 2027",
   );
-  // Coming episodes, and a season asked for beside them: until what's out of it is here.
-  const coming = { ...base, episodes: "coming", state: "requested" };
-  expect(stateWords({ ...coming, seasons_waiting: false }, { admin: false, now }).sub).toBe("As each one airs");
-  expect(stateWords({ ...coming, seasons_waiting: true }, { admin: false, now }).sub).toBe("Waiting for a copy");
+  // Coming episodes, and seasons asked for beside them or alone: until what's out of them is here.
+  for (const episodes of ["coming", "seasons"]) {
+    const asked = { ...base, episodes, state: "requested" };
+    expect(stateWords({ ...asked, seasons_waiting: false }, { admin: false, now }).sub).toBe("As each one airs");
+    expect(stateWords({ ...asked, seasons_waiting: true }, { admin: false, now }).sub).toBe("Waiting for a copy");
+  }
+  const none = { ...base, episodes: "seasons", state: "requested", seasons_waiting: false, wanted: 0 };
+  expect(stateWords(none, { admin: false, now }).sub).toBe("Waiting for a copy");
   const going = stateWords(
     { ...base, state: "downloading", progress: 0.42, done_at: now + 25 * 60_000 },
     { admin: false, now },

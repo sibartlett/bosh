@@ -45,7 +45,7 @@ import { noteCastStopped, type CastStopped } from "../live/cast";
 import { known } from "./look";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { savingRows } from "../collections/data";
-import { optionsQuery, refreshRequests } from "../requests/data";
+import { optionsQuery, refreshRequests, REQUESTS } from "../requests/data";
 import { onceAnswered } from "../queries";
 
 /** How long after the stream drops it's opened again, at first. */
@@ -165,6 +165,9 @@ const SHOWS_TITLES: readonly QueryKey[] = [
   ...titleLists,
   // Their covers, and how many titles each has.
   ["collections"],
+  // The profile's requests: how each is going is of the episodes it sees, by their labels and ages.
+  [REQUESTS, "list"],
+  optionsQuery.queryKey,
   // What's left waiting for a match, or to be checked.
   needsMatchKey,
   ["settings", "close-calls"],
