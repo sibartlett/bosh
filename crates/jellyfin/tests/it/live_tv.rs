@@ -1835,6 +1835,10 @@ async fn a_search_finds_lists_by_the_words_that_find_a_title() {
     .await;
     let named = ["Amélie & l’été"; 4];
     let term = |types: &str, term: &str| format!("/Items?recursive=true&searchTerm={term}&includeItemTypes={types}");
+    // Those as near by name, the way asked with no sort of the app's own.
+    let playlists = term("Playlist", "e");
+    let descending = format!("{playlists}&sortOrder=Descending");
+    s.finds(WEB, &token, &[(playlists, &["Amélie & l’été", "Heat"]), (descending, &["Heat", "Amélie & l’été"])]).await;
     // Without its accents, its punctuation or its apostrophe, its words in
     // any order and each only begun, and with what it's written with.
     for (asked, found) in [

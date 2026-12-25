@@ -99,7 +99,8 @@ fn codes_of(code: &str) -> Vec<String> {
         let older = OLDER.iter().filter(|(_, language)| *language == base).map(|(older, _)| *older);
         for language in known.iter().copied().chain(older) {
             // Without a region, whatever region follows: by two parts, so by
-            // `zh-min-` for `zh-min-nan`, the only tag that begins with it.
+            // `zh-min-` for `zh-min-nan`, which finds a `zh-min` too: Min,
+            // spoken by most as Min Nan.
             let own = match language.split('-').next() {
                 Some(first) if region.is_empty() => format!("{first}-"),
                 _ => format!("{language}{region}"),

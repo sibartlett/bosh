@@ -659,9 +659,11 @@ impl Listed {
         let mut items: Vec<(Uuid, Item)> = items.into_iter().filter_map(|i| Some((parse(i.hex_id())?, i))).collect();
         let mut sorts = browse::sorts_of(q);
         let random = sorts.pop_if(|(sort, _)| *sort == WorksSort::Random).is_some();
-        // By name for a sort the catalog doesn't have, as titles are.
-        if browse::none_asked(&sorts) && !random && q.list("SortBy").iter().any(|s| !s.eq_ignore_ascii_case("Default"))
-        {
+        // By name in a search, or for a sort the catalog doesn't have, as
+        // titles are.
+        let term = search_term(q);
+        let by_name = term.is_some() || q.list("SortBy").iter().any(|s| !s.eq_ignore_ascii_case("Default"));
+        if browse::none_asked(&sorts) && !random && by_name {
             sorts.push((WorksSort::Name, browse::first_descends(q)));
         }
         let mut except: HashSet<Uuid> = ids_of(q, "ExcludeItemIds").into_iter().collect();
@@ -683,7 +685,7 @@ impl Listed {
         }
         // The nearest to a search before all of them, by sort name too, as
         // titles are.
-        if let Some(term) = search_term(q) {
+        if let Some(term) = term {
             items.sort_by_cached_key(|(_, i)| {
                 let sorted = catalog::sort_title(i.name());
                 catalog::nearest_key("list", [i.name(), &sorted], &term)

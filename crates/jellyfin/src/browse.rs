@@ -819,7 +819,10 @@ pub(crate) async fn held(
         // How near a season is to a search isn't in the catalog's index.
         let term = items::search_term(q).filter(|_| query.sort == WorksSort::Nearest);
         let first = page.items.iter().map(|w| match &term {
-            Some(term) if w.kind == "season" => (w.id, catalog::nearest_key(&w.kind, [w.title.as_str()], term)),
+            Some(term) if w.kind == "season" => {
+                let sorted = catalog::sort_title(&w.title);
+                (w.id, catalog::nearest_key(&w.kind, [w.title.as_str(), &sorted], term))
+            }
             _ => (w.id, w.key.clone()),
         });
         let first = first.collect();
