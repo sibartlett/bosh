@@ -56,6 +56,19 @@ export function useDroppedOnSwitch(unsaved: boolean) {
   useEffect(() => () => noteIfMovedOn(whose.current), []);
 }
 
+/** The dialogs open with changes not saved, or being saved. */
+const unsaved = new Set<RefObject<HTMLDialogElement | null>>();
+
+/** What's drawn over a player and stays as that goes (player/over.tsx). */
+export const OUTLIVES = "data-outlives-player";
+
+/**
+ * Whether a dialog open over the page has changes not saved, or being
+ * saved, that would go with the page: whoever isn't there to be asked
+ * leaves the page as it is (player/unpressed.ts).
+ */
+export const dialogUnsaved = () => [...unsaved].some((dialog) => !dialog.current?.closest(`[${OUTLIVES}]`));
+
 /**
  * The back-out rules for `dialog` while it's `open`: what Cancel and the
  * close button call (`backOut`), the handlers its `<dialog>` takes, and
@@ -69,6 +82,12 @@ export function useBackOut(dialog: RefObject<HTMLDialogElement | null>, open: bo
   const now = useRef(options);
   now.current = options;
   useDroppedOnSwitch(open && options.dirty && !options.saving);
+  const holds = open && (options.dirty || !!options.saving);
+  useEffect(() => {
+    if (!holds) return;
+    unsaved.add(dialog);
+    return () => void unsaved.delete(dialog);
+  }, [holds, dialog]);
   const askingNow = useRef(asking);
   askingNow.current = asking;
 

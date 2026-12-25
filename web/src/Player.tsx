@@ -973,8 +973,7 @@ export function PlayerPage(props: {
       ...(autoplayed ? { autoplayed: true } : {}),
     };
     const whole = () => void navigate(`/play/${entry.work}`, { replace: true, state: next });
-    if (autoplayed) playUnpressed(entry.work, next, whole);
-    else whole();
+    playUnpressed(entry.work, next, whole, !autoplayed);
   };
   const upCount = queue.data?.next.length ?? (mine?.session === session ? mine.count : 0);
   // This browser, as the server names a device that added to a queue (the name given it, else
@@ -1270,6 +1269,7 @@ export function PlayerPage(props: {
   onKey.current = (event) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest("dialog")) return;
     if (event.key === "Escape") {
       if (help) setHelp(false);
       else if (panel && panel.view !== "main") setPanel({ ...panel, view: "main" });

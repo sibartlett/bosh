@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { guardBack } from "../shell/dialogHistory";
 import { AskFirst } from "../ui";
-import { followLink, linkLeaving, useDroppedOnSwitch } from "../ui/backOut";
+import { dialogUnsaved, followLink, linkLeaving, useDroppedOnSwitch } from "../ui/backOut";
 
 /** How long a Back that was agreed to may take to leave. */
 const LEAVING_MS = 3000;
@@ -32,10 +32,12 @@ export const asksFirst = () => asking !== null;
 /**
  * Does `leave`, a way out of the page that isn't a link (the search field, the
  * bell, the small player, another profile, Sign out), once the page with
- * changes not saved has asked; else `stay`.
+ * changes not saved has asked; else `stay`. Under a dialog with changes of its
+ * own, only the system's Next gets here, which leaves the page as it is
+ * (player/unpressed.ts).
  */
 export function leaveThen(leave: () => void, stay?: () => void) {
-  if (asking) asking(leave, stay);
+  if (asking && !dialogUnsaved()) asking(leave, stay);
   else leave();
 }
 

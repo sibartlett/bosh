@@ -1,15 +1,18 @@
 import { asksFirst } from "../collections/leaving";
 import { lost } from "../focusNearby";
+import { dialogUnsaved } from "../ui/backOut";
 import { openPlayer, type Opened } from "./store";
 
 /**
  * Plays `work`, which nobody here pressed anything for: Autoplay's next
  * title, or Play from another device. It opens over the window as `whole`
- * does; over a page with changes not saved, which there's nobody to ask
- * about, it plays in the small player, and the page stays as it is.
+ * does; over a page, or a dialog, with changes not saved, which there's
+ * nobody to ask about, it plays in the small player, and the page stays as
+ * it is. `pressed`: the system's Next, which a page has asked about by now;
+ * a dialog, over which nothing else asks, hasn't.
  */
-export function playUnpressed(work: string, opened: Opened, whole: () => void) {
-  if (!asksFirst()) return whole();
+export function playUnpressed(work: string, opened: Opened, whole: () => void, pressed = false) {
+  if (!dialogUnsaved() && (pressed || !asksFirst())) return whole();
   const inside = document.activeElement?.closest(".player.mini");
   openPlayer(work, opened);
   if (inside) giveFocus(inside);
