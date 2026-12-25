@@ -178,7 +178,7 @@ function Kinds() {
         <Icon name="key" className="mt-px size-5" />
         <span>
           <strong className="text-ink">{t("kinds.account")}</strong> {t("kinds.accountLine")}{" "}
-          <Link to="/settings/users/invitations/new" className="font-semibold text-primary-strong">
+          <Link to="/settings/users/invitations/new" className="tap-line font-semibold text-primary-strong">
             {t("kinds.inviteThem")}
           </Link>{" "}
           {t("kinds.toMake")}

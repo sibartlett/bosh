@@ -10,7 +10,7 @@ import { useOpenRequest } from "./requests/data";
 import { CardBar, RequestLine } from "./requests/Request";
 import { CardWithMenu, WorkCardMenu, type CardHandlers } from "./collections/CardMenu";
 import { cardSizes, cardWidths, srcSet } from "./pictures";
-import { cx, Icon, kindIcon, Skeleton, Unseen, VirtualList, type IconName } from "./ui";
+import { BareButton, cx, Icon, type IconName, kindIcon, Skeleton, Unseen, VirtualList } from "./ui";
 
 /** How often a page asks again while a library it shows is scanned. */
 export const fillEvery = 5000;
@@ -260,24 +260,22 @@ export function Shelf(props: {
         {props.more && <Link to={props.more.to}>{props.more.label}</Link>}
         {(can.back || can.on) && (
           <span className="shelf-controls" data-nav-skip="">
-            <button
-              type="button"
+            <BareButton
               aria-label={t("shelf.backIn", { title: props.title })}
               title={t("shelf.back")}
               disabled={!can.back}
               onClick={() => move(-1)}
             >
               <Icon name="left" />
-            </button>
-            <button
-              type="button"
+            </BareButton>
+            <BareButton
               aria-label={t("shelf.onIn", { title: props.title })}
               title={t("shelf.on")}
               disabled={!can.on}
               onClick={() => move(1)}
             >
               <Icon name="right" />
-            </button>
+            </BareButton>
           </span>
         )}
       </div>

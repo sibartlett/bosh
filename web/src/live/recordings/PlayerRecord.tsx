@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
 import { meQuery } from "../../signin/session";
-import { AskFirst, Problem } from "../../ui";
+import { AskFirst, BareButton, Problem } from "../../ui";
 import { asError } from "../../settings/common";
 import type { ChannelView, ProgramView } from "../watch";
 import { markWords, useRecords, type Recording } from "./data";
@@ -145,8 +145,7 @@ function Record(props: {
                   <span>{recording.series ? t("program.changeRule") : t("program.options")}</span>
                 </button>
               )}
-              <button
-                type="button"
+              <BareButton
                 className="lv-recrow"
                 disabled={busy}
                 onClick={() => {
@@ -169,14 +168,13 @@ function Record(props: {
                       ? t("program.skip")
                       : t("program.dontRecord")}
                 </span>
-              </button>
+              </BareButton>
             </>
           ) : recording.librariesKnown && !recording.library ? (
             <p>{recording.movie ? t("rule.noMovies") : t("rule.noShows")}</p>
           ) : (
             <>
-              <button
-                type="button"
+              <BareButton
                 className="lv-recrow"
                 disabled={busy || !recording.library}
                 onClick={() =>
@@ -196,10 +194,9 @@ function Record(props: {
                         : t("recPanel.whenOn")}
                   </small>
                 </span>
-              </button>
+              </BareButton>
               {!recording.movie && (
-                <button
-                  type="button"
+                <BareButton
                   className="lv-recrow"
                   disabled={busy || !recording.library}
                   onClick={() =>
@@ -213,10 +210,9 @@ function Record(props: {
                     {t("recPanel.theSeries")}
                     <small>{t("recPanel.theSeriesLine")}</small>
                   </span>
-                </button>
+                </BareButton>
               )}
-              <button
-                type="button"
+              <BareButton
                 className="lv-recrow"
                 disabled={busy || !recording.library}
                 onClick={() => {
@@ -229,7 +225,7 @@ function Record(props: {
                   {t("recPanel.options")}
                   <small>{t("recPanel.optionsLine")}</small>
                 </span>
-              </button>
+              </BareButton>
             </>
           )}
           {recording.record.error != null && <Problem error={asError(recording.record.error)} />}

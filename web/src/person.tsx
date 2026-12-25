@@ -97,7 +97,7 @@ function Person({ id, role }: { id: string; role?: string }) {
   };
   const back = (
     <SearchBack>
-      <Link className="back" to={from.href}>
+      <Link className="back tap-room" to={from.href}>
         <Icon name="left" />
         {from.label}
       </Link>

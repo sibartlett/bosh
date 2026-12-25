@@ -14,7 +14,18 @@ import { libraryKindOf, MissingArt, Picture } from "../browse";
 import { longDate } from "../format";
 import { NothingHere } from "../nothingHere";
 import { SearchBack } from "../SearchBack";
-import { announce, Icon, kindIcon, PHONE, Problem, Skeleton, Unseen, useMediaQuery, usePageTitle } from "../ui";
+import {
+  announce,
+  BareButton,
+  Icon,
+  kindIcon,
+  PHONE,
+  Problem,
+  Skeleton,
+  Unseen,
+  useMediaQuery,
+  usePageTitle,
+} from "../ui";
 import { Sheet, WorkHero } from "../work";
 import {
   notHerePath,
@@ -161,8 +172,7 @@ function Loaded({ page }: { page: Page }) {
         show={page.kind === "show" ? { seasons: page.seasons ?? [] } : undefined}
         onRequested={setMade}
       />
-      <button
-        type="button"
+      <BareButton
         className="sheet-secondary"
         aria-pressed={listed}
         disabled={list.isPending}
@@ -170,7 +180,7 @@ function Loaded({ page }: { page: Page }) {
       >
         <Icon name={listed ? "check" : "plus"} />
         {listed ? t("list.inMyList") : t("list.myList")}
-      </button>
+      </BareButton>
     </div>
   );
   const poster = page.poster
@@ -214,7 +224,7 @@ function Loaded({ page }: { page: Page }) {
 function BackLink() {
   const { t } = useTranslation("requests");
   return (
-    <button type="button" className="back on-art" onClick={() => history.back()}>
+    <button type="button" className="back on-art tap-room" onClick={() => history.back()}>
       <Icon name="left" />
       {t("page.back")}
     </button>

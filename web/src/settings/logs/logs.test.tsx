@@ -269,6 +269,28 @@ test("on a TV, Logs opens on its link in the list, following, and stops once som
   }
 });
 
+test("Load earlier lines leaves focus on the nearest line it brought", async () => {
+  const more = [
+    { lines: [line(-3), line(-2)], earlier: "0000000000000001-50" },
+    { lines: [], earlier: null },
+  ];
+  signedIn({
+    "GET /api/v1/server/logs": (_, url) => ({
+      status: 200,
+      body: url.searchParams.has("before") ? page(more.shift()) : page({ earlier: "0000000000000001-100" }),
+    }),
+  });
+  start("/settings/logs");
+  const load = await screen.findByRole("button", { name: "Load earlier lines" });
+  await userEvent.click(load);
+  const nearest = await screen.findByRole("button", { name: /Line -2/ });
+  expect(document.activeElement).toBe(nearest);
+  // It brings none, and goes: the first line there is.
+  await userEvent.click(screen.getByRole("button", { name: "Load earlier lines" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Load earlier lines" })).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /Line -3/ }));
+});
+
 test("on a small TV the newest line stays above the screen's foot until the lines are read", async () => {
   // Under the filters, 442 down a screen 540 tall: 74 of the lines' 240 are above its foot, less the page's own 24.
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {

@@ -153,6 +153,43 @@ test("a film that isn't here is requested from its page, and the request removed
   expect(sent.some((s) => s.route === "DELETE /api/v1/requests/r1")).toBe(true);
 });
 
+test("Request keeps focus while it's asked, and the page keeps the keyboard's place as it goes", async () => {
+  let requests: unknown[] = [];
+  let answer = () => {};
+  let waits = new Promise<void>((resolve) => (answer = resolve));
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests } }),
+    "GET /api/v1/wanted": () => ({ status: 200, body: { wants: [], more: false } }),
+    "POST /api/v1/requests": async () => {
+      await waits;
+      requests = [asked("requested")];
+      return { status: 201, body: requests[0] };
+    },
+    "DELETE /api/v1/requests/r1": async () => {
+      await waits;
+      requests = [];
+      return { status: 204 };
+    },
+  });
+  start("/works/w1");
+  const request = await screen.findByRole<HTMLButtonElement>("button", { name: "Request" });
+  await userEvent.click(request);
+  await waitFor(() => expect(request.getAttribute("aria-busy")).toBe("true"));
+  expect(request.disabled).toBe(false);
+  expect(document.activeElement).toBe(request);
+  answer();
+  const remove = await screen.findByRole("button", { name: "Remove request" });
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "My List" })));
+  waits = new Promise<void>((resolve) => (answer = resolve));
+  await userEvent.click(remove);
+  await waitFor(() => expect(remove.getAttribute("aria-busy")).toBe("true"));
+  expect(document.activeElement).toBe(remove);
+  answer();
+  await screen.findByRole("button", { name: "Request" });
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Rate/ })));
+});
+
 test("a profile that may not request sees no Request, and no Requests page", async () => {
   signedIn(
     {

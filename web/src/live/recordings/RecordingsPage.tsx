@@ -19,6 +19,7 @@ import { usePlay } from "../../play";
 import { asError } from "../../settings/common";
 import {
   AskFirst,
+  BareButton,
   buttonClass,
   EmptyState,
   Icon,
@@ -323,10 +324,10 @@ function Done({ done }: { done: DoneNote }) {
       <Icon name={missed ? "alert" : "check"} className="lv-icon" />
       <span className="lv-grow">{undo.data?.words ?? done.words}</span>
       {done.undo && !undo.isSuccess && (
-        <button type="button" className="lv-btn quiet" disabled={undo.isPending} onClick={() => undo.mutate()}>
+        <BareButton className="lv-btn quiet" disabled={undo.isPending} onClick={() => undo.mutate()}>
           {undo.isPending && <Spinner />}
           {t("rec.undo")}
-        </button>
+        </BareButton>
       )}
       {undo.error != null && (
         <span className="lv-done-problem">
@@ -411,8 +412,7 @@ function ScheduledRow({
       </span>
       <span className="lv-sstate">{state}</span>
       <span className="lv-srow-acts">
-        <button
-          type="button"
+        <BareButton
           className="lv-btn quiet"
           disabled={drop.isPending}
           onClick={() => (now ? setAsking(true) : drop.mutate())}
@@ -420,7 +420,7 @@ function ScheduledRow({
           {drop.isPending && !now && <Spinner />}
           {now ? t("rec.stop") : rule && !oneOff ? t("program.skip") : t("program.dontRecord")}
           <span className="sr-only">: {r.title}</span>
-        </button>
+        </BareButton>
       </span>
       {drop.error != null && !asking && (
         <span className="col-span-full">
@@ -605,8 +605,7 @@ function ClashCard(props: {
           <div className="lv-clash-fixes">
             <p className="lv-clash-label">{t("rec.fixes")}</p>
             {higher && (
-              <button
-                type="button"
+              <BareButton
                 className="lv-fix"
                 ref={trigger}
                 disabled={raise.isPending}
@@ -617,7 +616,7 @@ function ClashCard(props: {
               >
                 <strong>{t("rec.raise", { title: rule.title })}</strong>
                 <small>{t("rec.raiseLine", { priority: priorityWords(higher).toLowerCase() })}</small>
-              </button>
+              </BareButton>
             )}
             <button type="button" className="lv-fix" onClick={() => context.onRule(rule)}>
               <strong>{t("rec.changeRule")}</strong>

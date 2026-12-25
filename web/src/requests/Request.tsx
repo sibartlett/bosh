@@ -12,7 +12,8 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isAdmin, type Me } from "../api";
-import { announce, Button, cx, Icon, Menu } from "../ui";
+import { useFocusNearby } from "../focusNearby";
+import { announce, BareButton, Button, cx, Icon, Menu } from "../ui";
 import {
   placesFor,
   removeRequest,
@@ -112,6 +113,8 @@ export function RequestButton(props: {
       announce(error.message);
     },
   });
+  // Asked for, it gives way to the request's state.
+  useFocusNearby(ask.isPending, trigger);
   if (!can) {
     // Where nothing takes the kind, an administrator is shown where to add it.
     const admin = isAdmin(me);
@@ -174,8 +177,7 @@ export function RequestButton(props: {
           </Menu>
         </>
       ) : (
-        <button
-          type="button"
+        <BareButton
           className={look}
           data-page-start={props.pageStart ? "" : undefined}
           aria-label={named}
@@ -185,7 +187,7 @@ export function RequestButton(props: {
         >
           {icon}
           {label}
-        </button>
+        </BareButton>
       )}
       {problem && (
         <p className="rq-problem" role="alert">
@@ -427,9 +429,9 @@ export function AgainButton({
     },
     onError: (error: Error) => announce(error.message),
   });
+  useFocusNearby(again.isPending);
   return (
-    <button
-      type="button"
+    <BareButton
       className={className}
       data-page-start={pageStart ? "" : undefined}
       aria-label={label ? t("row.againLabel", { title }) : undefined}
@@ -439,7 +441,7 @@ export function AgainButton({
     >
       <Icon name="again" />
       {label ?? t("requestAgain")}
-    </button>
+    </BareButton>
   );
 }
 
@@ -505,10 +507,10 @@ export function RemoveRequest({
     },
     onError: (error: Error) => announce(error.message),
   });
+  useFocusNearby(remove.isPending);
   if (!mayRemove) return null;
   return (
-    <button
-      type="button"
+    <BareButton
       className={className}
       aria-label={label ? t("row.removeLabel", { title }) : undefined}
       aria-busy={remove.isPending || undefined}
@@ -517,6 +519,6 @@ export function RemoveRequest({
     >
       <Icon name="close" />
       {label ?? t("remove")}
-    </button>
+    </BareButton>
   );
 }

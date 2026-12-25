@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { BareButton } from "./Button";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
 
@@ -38,8 +39,7 @@ export function Switch(props: {
           </span>
         )}
       </span>
-      <button
-        type="button"
+      <BareButton
         role="switch"
         aria-checked={props.checked}
         aria-labelledby={props.name ? undefined : `${id}-label`}
@@ -48,7 +48,7 @@ export function Switch(props: {
         disabled={props.disabled || props.held}
         onClick={() => props.onChange(!props.checked)}
         className={cx(
-          "relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 disabled:cursor-default disabled:opacity-60",
+          "relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 disabled:cursor-default disabled:opacity-60 aria-disabled:cursor-default aria-disabled:opacity-60",
           props.checked ? "border-primary bg-primary" : "border-line-control bg-well",
         )}
       >
@@ -59,7 +59,7 @@ export function Switch(props: {
             props.checked ? "translate-x-6 bg-on-night" : "translate-x-1 bg-line-control",
           )}
         />
-      </button>
+      </BareButton>
     </div>
   );
 }

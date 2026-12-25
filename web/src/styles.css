@@ -360,6 +360,8 @@ select hr {
 @utility tap-line {
   @media (pointer: coarse) {
     :where(html:not(.tv)) &:where(a) {
+      /* Over the words of the line after it, too. */
+      position: relative;
       padding-block: calc((44px - 1em) / 2);
     }
     :where(html:not(.tv)) &:where(button) {

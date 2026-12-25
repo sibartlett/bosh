@@ -24,6 +24,7 @@ import { locale } from "../../i18n";
 import { across, outward } from "../../navigation/direction";
 import { useTvMode } from "../../shell/tv";
 import {
+  BareButton,
   Button,
   buttonClass,
   cx,
@@ -148,7 +149,7 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   const paneRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
   const ignoreScroll = useRef(false);
-  const anchor = useRef<{ height: number; top: number } | null>(null);
+  const anchor = useRef<{ height: number; top: number; from?: number } | null>(null);
   // A page just read opens on its newest line, following or not.
   const opening = useRef(true);
   const key = JSON.stringify([log, filters]);
@@ -379,14 +380,19 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
     const el = scroller();
     if (!el) return;
     if (anchor.current) {
-      const { height, top } = anchor.current;
+      const { height, top, from } = anchor.current;
       anchor.current = null;
       scrollQuietly(el, el.scrollHeight - height + top);
+      // Load earlier lines goes, or goes out of sight above them: focus goes on up to the nearest it brought.
+      if (from !== undefined) {
+        const rows = scrollRef.current?.querySelectorAll<HTMLElement>(".lg-row");
+        rows?.[Math.max(from - 1, 0)]?.focus();
+      }
     } else if (followingRef.current || (opening.current && lineCount > 0)) {
       opening.current = false;
       toBottom();
     }
-  }, [lineCount, scroller, toBottom, scrollQuietly]);
+  }, [lineCount, page?.earlier, scroller, toBottom, scrollQuietly]);
 
   const loadEarlier = useCallback(() => {
     if (!page?.earlier || loadingEarlier) return;
@@ -397,7 +403,9 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
         // Asked for a page since replaced (another log, other filters).
         if (asked !== current.current) return;
         const el = scroller();
-        if (el) anchor.current = { height: el.scrollHeight, top: el.scrollTop };
+        const held = document.activeElement?.matches(".lg-top-load") && (more.lines.length > 0 || !more.earlier);
+        if (el)
+          anchor.current = { height: el.scrollHeight, top: el.scrollTop, from: held ? more.lines.length : undefined };
         setPage((was) => was && { ...was, lines: [...more.lines, ...was.lines], earlier: more.earlier });
       })
       .catch((failed: unknown) => asked === current.current && setError(asError(failed)))
@@ -883,13 +891,13 @@ function Bar(props: {
       {counts && (counts.errors > 0 || counts.warnings > 0) && (
         <span className="lg-sums">
           {counts.errors > 0 && (
-            <button type="button" className="lg-sum lv-error" onClick={() => props.onLevel("error")}>
+            <button type="button" className="lg-sum lv-error tap-room" onClick={() => props.onLevel("error")}>
               <Icon name="alert" className="size-3.5" />
               {t("logs.errors", { count: counts.errors })}
             </button>
           )}
           {counts.warnings > 0 && (
-            <button type="button" className="lg-sum lv-warn" onClick={() => props.onLevel("warn")}>
+            <button type="button" className="lg-sum lv-warn tap-room" onClick={() => props.onLevel("warn")}>
               {t("logs.warnings", { count: counts.warnings })}
             </button>
           )}
@@ -933,9 +941,9 @@ function Top(props: { page: Loaded; filters: Filters; loading: boolean; onLoad: 
     return (
       <p className="lg-top is-more">
         {props.loading ? <Spinner className="size-4" /> : null}
-        <button type="button" className="lg-top-load" onClick={props.onLoad} disabled={props.loading}>
+        <BareButton className="lg-top-load tap-room" onClick={props.onLoad} disabled={props.loading}>
           {props.loading ? t("logs.loadingEarlier") : t("logs.loadEarlier")}
-        </button>
+        </BareButton>
       </p>
     );
   }

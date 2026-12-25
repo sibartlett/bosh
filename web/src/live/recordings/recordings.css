@@ -70,7 +70,7 @@
 .lv-dlg-body [role="alert"] {
   margin-top: 12px;
 }
-.lv-btn:disabled {
+.lv-btn:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.6;
   cursor: default;
 }
@@ -584,7 +584,7 @@
   background: var(--color-raised);
   border-color: var(--color-ink-soft);
 }
-.lv-fix:disabled {
+.lv-fix:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.6;
   cursor: default;
 }
@@ -788,7 +788,7 @@
   outline: 3px solid var(--color-focus);
   outline-offset: -3px;
 }
-.lv-recrow:disabled {
+.lv-recrow:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.6;
   cursor: default;
 }

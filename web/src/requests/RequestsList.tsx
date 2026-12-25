@@ -95,7 +95,7 @@ export function RequestsList({ me, kind, options }: { me: Me; kind: string; opti
   }
   return (
     <div className="library rq-requests">
-      <Link className="back" to="/requests">
+      <Link className="back tap-room" to="/requests">
         <Icon name="left" />
         {t("pageTitle")}
       </Link>

@@ -73,6 +73,7 @@ import { Picture } from "./browse";
 import { wideWidths } from "./pictures";
 import {
   announce,
+  BareButton,
   Button,
   controlClass,
   Dialog,
@@ -554,7 +555,7 @@ export function RowBreak() {
 
 function BackLink({ library }: { library: NonNullable<WorkDetail["library"]> }) {
   return (
-    <Link className="back on-art" to={libraryHome(library)}>
+    <Link className="back on-art tap-room" to={libraryHome(library)}>
       <Icon name="left" />
       {library.name}
     </Link>
@@ -1418,8 +1419,7 @@ export function MoreMenu(props: {
             trigger.current?.focus();
           })
         ) : (
-          <button
-            type="button"
+          <BareButton
             disabled={mark.isPending}
             onClick={() => {
               setOpen(false);
@@ -1432,7 +1432,7 @@ export function MoreMenu(props: {
               {work.watched ? t("more.markUnwatched") : t("more.markWatched")}
               <small>{markNote(work)}</small>
             </span>
-          </button>
+          </BareButton>
         )}
         {work.kind === "show" && work.following != null && (
           <Follow
@@ -1557,13 +1557,13 @@ export function WorkManageItems({
           </button>
         </>
       )}
-      <button type="button" disabled={scanning} onClick={onScan}>
+      <BareButton disabled={scanning} onClick={onScan}>
         <Icon name="scan" />
         <span>
           {t("more.scan")}
           <small>{t("more.scanHint")}</small>
         </span>
-      </button>
+      </BareButton>
     </>
   );
 }

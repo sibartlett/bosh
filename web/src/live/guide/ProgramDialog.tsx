@@ -13,7 +13,7 @@ import { locale } from "../../i18n";
 import { asError } from "../../settings/common";
 import { useRemote } from "../../remote/socket";
 import { playingLine } from "../../shell/DeviceMenu";
-import { AskFirst, Icon, Menu, Problem, Spinner, useModal } from "../../ui";
+import { AskFirst, BareButton, Icon, Menu, Problem, Spinner, useModal } from "../../ui";
 import { castOf, channelDevices, kindName, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../logo";
 import { ProgramPicture } from "../picture";
@@ -182,39 +182,36 @@ export function ProgramDialog(props: {
           )}
           {canRecord && !mark && (
             <>
-              <button
-                type="button"
+              <BareButton
                 className={on ? "lv-btn secondary" : "lv-btn primary"}
                 disabled={busy}
                 onClick={() => record("program")}
               >
                 {recording.record.isPending ? <Spinner /> : <Icon name="record" className="lv-icon" />}
                 {recording.movie ? t("program.recordMovie") : t("program.record")}
-              </button>
+              </BareButton>
               {!recording.movie && (
-                <button type="button" className="lv-btn secondary" disabled={busy} onClick={() => record("series")}>
+                <BareButton className="lv-btn secondary" disabled={busy} onClick={() => record("series")}>
                   <Icon name="series" className="lv-icon" />
                   {t("program.recordSeries")}
-                </button>
+                </BareButton>
               )}
             </>
           )}
           {props.records && !past && mark && (
             <>
               {rule && (
-                <button
-                  type="button"
+                <BareButton
                   className="lv-btn secondary"
                   disabled={busy}
                   onClick={() => props.onRule(rule, rule.kind === "movie" ? "movie" : "program")}
                 >
                   <Icon name="pencil" className="lv-icon" />
                   {recording.series ? t("program.changeRule") : t("program.options")}
-                </button>
+                </BareButton>
               )}
               {mark.state === "recording" ? (
-                <button
-                  type="button"
+                <BareButton
                   className="lv-btn quiet"
                   disabled={busy}
                   onClick={() => {
@@ -223,10 +220,9 @@ export function ProgramDialog(props: {
                   }}
                 >
                   {t("rec.stop")}
-                </button>
+                </BareButton>
               ) : (
-                <button
-                  type="button"
+                <BareButton
                   className="lv-btn quiet"
                   disabled={busy}
                   onClick={() =>
@@ -237,7 +233,7 @@ export function ProgramDialog(props: {
                 >
                   {recording.unrecord.isPending && <Spinner />}
                   {recording.series ? t("program.skip") : t("program.dontRecord")}
-                </button>
+                </BareButton>
               )}
             </>
           )}

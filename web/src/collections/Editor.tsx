@@ -551,7 +551,7 @@ function Editor(props: {
     <div className={building ? "cl-editor has-preview" : "cl-editor"}>
       {leaving}
       <form id={formId} className="cl-ed-main" onSubmit={(event) => void save(event)} noValidate>
-        <Link className="cl-back" to={back} data-discards>
+        <Link className="cl-back tap-room" to={back} data-discards>
           <Icon name="left" />
           {t("editor.cancel")}
         </Link>

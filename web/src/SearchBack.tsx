@@ -19,7 +19,7 @@ export function SearchBack({
   if (!href?.startsWith("/search?")) return children;
   return (
     <Link
-      className={art ? "back on-art" : plainClass}
+      className={`tap-room ${art ? "back on-art" : plainClass}`}
       to={href}
       onClick={(e) => {
         if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

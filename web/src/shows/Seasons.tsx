@@ -18,7 +18,7 @@ import { timeLeft } from "../format";
 import { forward } from "../navigation/direction";
 import { EpisodeDownload, SeasonDownload, useEpisodeDownloadWords } from "../downloads/Control";
 import { usePlayWhere } from "../play";
-import { cx, Icon, Problem, Spinner, UndoNote, type Note } from "../ui";
+import { BareButton, cx, Icon, Problem, Spinner, UndoNote, type Note } from "../ui";
 import { BrokenPath } from "../work";
 import { SeasonRequest, useSeasonBox, useSeasonMarks } from "../requests/WorkRequest";
 import {
@@ -253,13 +253,7 @@ function Season({
       <div className="season-bar">
         <p className="season-summary">{summary.join(" · ")}</p>
         {marks.length > 0 && (
-          <button
-            ref={markButton}
-            type="button"
-            className="sheet-secondary"
-            disabled={busy}
-            onClick={() => void markSeason()}
-          >
+          <BareButton ref={markButton} className="sheet-secondary" disabled={busy} onClick={() => void markSeason()}>
             <Icon name={all ? "minus" : "check"} />
             {all
               ? specials
@@ -268,7 +262,7 @@ function Season({
               : specials
                 ? t("season.markSpecialsWatched")
                 : t("season.markWatched", { number })}
-          </button>
+          </BareButton>
         )}
         <SeasonDownload show={show.title} showId={show.id} season={number} episodes={rows} />
         <UndoNote className="work-note" note={said} />
@@ -424,8 +418,7 @@ function EpisodeRow(props: {
       <div className="ep-media">
         {media}
         {kind !== "upcoming" && (
-          <button
-            type="button"
+          <BareButton
             className="ep-seen"
             aria-pressed={episode.watched}
             aria-label={t("row.watchedToggle", { code, title })}
@@ -433,7 +426,7 @@ function EpisodeRow(props: {
             onClick={() => void mark()}
           >
             <Icon name="check" />
-          </button>
+          </BareButton>
         )}
         <span className="sr-only" role="status">
           {announced}
