@@ -45,6 +45,9 @@ pub(crate) const SETTLE_EVERY: Duration = Duration::from_millis(250);
 /// A device that drops what it plays this soon after refusing another cast
 /// dropped it for that one.
 const DROPPED_WITHIN: Duration = Duration::from_secs(10);
+/// How long after that a device that still plays what it did has kept it: a
+/// status sooner may be from before it let go.
+const KEPT_AFTER: Duration = Duration::from_secs(2);
 /// Commands waiting for a cast's follower at most.
 const COMMANDS_AT_MOST: usize = 16;
 /// The kinds of work a device plays: one video each. Shows and seasons
@@ -450,8 +453,10 @@ impl Casting {
 
     /// The device plays the cast `cast_id` on after a newer one failed there:
     /// what ends it later isn't that one's doing.
-    pub(crate) fn outlived(state: &mut State, key: &str, cast_id: u64) {
-        if state.undone.get(key).is_some_and(|undone| undone.cast_id > cast_id) {
+    pub(crate) fn outlived(&self, state: &mut State, key: &str, cast_id: u64) {
+        let now = self.now();
+        let outlived = |u: &Undone| u.cast_id > cast_id && now.saturating_sub(u.at) >= KEPT_AFTER;
+        if state.undone.get(key).is_some_and(outlived) {
             state.undone.remove(key);
         }
     }

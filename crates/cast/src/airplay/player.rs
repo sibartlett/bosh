@@ -392,7 +392,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         // refused meanwhile leaves no player open.
         tokio::spawn(async move {
             for command in [insert, date_range, at_end, rate(1.0)] {
-                if self.command(command).await.is_err() {
+                if started.is_closed() || self.command(command).await.is_err() {
                     self.end().await;
                     let _ = started.send(Err(Failure::Lost));
                     return;
@@ -913,6 +913,9 @@ mod tests {
                 seen.iter().any(|first| first.starts_with("TEARDOWN")),
                 "refused: {refused}, queued: {queued}, {seen:?}"
             );
+            if !queued {
+                assert_eq!(seen.len(), 2, "nothing more is queued: {seen:?}");
+            }
         }
     }
 

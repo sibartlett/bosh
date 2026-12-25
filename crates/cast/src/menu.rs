@@ -303,6 +303,7 @@ impl Casting {
         match self.step_channel(who, key, forward, None, None).await {
             Ok(_) => Ok(()),
             Err(crate::ChannelError::Cast(err)) => Err(target_error(err)),
+            Err(crate::ChannelError::DidntPlay { why, .. }) => Err(target_error(CastError::Failed(why))),
             Err(crate::ChannelError::NoConnectionFree { channel, .. }) => Err(TargetError::Said(
                 Refusal::NotNow,
                 Text::new("casting.said.noConnectionFor").with("channel", channel.name),

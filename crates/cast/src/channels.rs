@@ -147,6 +147,10 @@ pub enum ChannelError {
     /// had to let its connection go for it, and has ended.
     #[error("{} is off air", .channel.name)]
     OffAir { channel: OnChannel, stopped: bool },
+    /// The device didn't play the channel, or may not be sent it: why, for
+    /// the server's log.
+    #[error("{} didn't play on the device", .channel.name)]
+    DidntPlay { channel: OnChannel, why: &'static str },
     #[error(transparent)]
     Tune(TuneError),
 }
@@ -487,7 +491,8 @@ impl Casting {
             Ok(watching) => watching,
             Err(TuneError::NoConnectionFree(busy)) => return Err(ChannelError::NoConnectionFree { channel, busy }),
             Err(TuneError::Offline) => {
-                let stopped = changing.marked.is_some_and(|(old, _)| !tuning.session_ids().contains(&old));
+                let stopped =
+                    changing.marked.is_some_and(|(old, _)| tuning.ended_why(old) == Some(EndReason::Replaced));
                 return Err(ChannelError::OffAir { channel, stopped });
             }
             // Something else started since the count above.
@@ -499,7 +504,7 @@ impl Casting {
         // Converting a channel is converting.
         if !limit.conversion && !watching.h264_aac {
             let _ = tuning.leave(caster.profile, session, true);
-            return Err(CastError::Failed("casting.failed.noConversion").into());
+            return Err(ChannelError::DidntPlay { channel, why: "casting.failed.noConversion" });
         }
         let shown_to = Arc::new(HashSet::from([caster.profile]));
         // Cancelled by a newer cast there, or as it's given up.
@@ -652,6 +657,9 @@ impl Casting {
                 let launched = launched.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 self.close_left_open(&device, launched, cast_id, given_up);
                 return Err(match err {
+                    Some(CastError::Failed(why @ "casting.failed.didntPlay")) => {
+                        ChannelError::DidntPlay { channel, why }
+                    }
                     Some(err) => err.into(),
                     None => CastError::Superseded.into(),
                 });
@@ -971,7 +979,7 @@ impl ChannelFollowing {
                                 live.state = playing;
                             }
                             if playing == Playing::Playing {
-                                Casting::outlived(&mut state, &following.key, cast_id);
+                                casting.outlived(&mut state, &following.key, cast_id);
                             }
                             menu::changed(&state, &device.key());
                         }

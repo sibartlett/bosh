@@ -333,7 +333,9 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   off air, whether the device plays another, or nothing. A channel off air
   answers 503 `unavailable` with `details.reason` `offline`,
   `details.channel`, the channel it tried, and `details.stopped`, whether
-  the device's own had to let its connection go for it.
+  the device's own had to let its connection go for it. One the device
+  doesn't play answers `cast_failed` with its `details.channel`, so the
+  next press goes on from it.
 - After a refusal the server asks a Google Cast device what its player
   holds, and closes it when that's nothing, or still loading what was
   refused. A session of AirPlay's that never played is ended on the device

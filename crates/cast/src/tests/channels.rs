@@ -1378,20 +1378,25 @@ async fn a_device_that_keeps_its_channel_as_it_refuses_another_plays_it_on() {
 
 #[tokio::test]
 async fn a_channel_that_played_on_past_a_refusal_was_lost_when_it_later_stops() {
-    let s = setup().await;
-    s.provider("Antenna", &["Alpha", "Bravo"], 2).await;
-    let alpha = s.channel("Alpha").await;
-    let (tv, mut sent, say, knobs) = s.device_and_knobs().await;
-    let mut told = s.casting.channels_stopped();
-    s.cast(&sam(), &tv, alpha).await.unwrap();
-    next(&mut sent, "LOAD").await;
-    knobs.refuse.store(1, Ordering::SeqCst);
-    assert!(s.casting.step_channel(sam(), &tv.key(), true, None, None).await.is_err());
-    left_open(&mut sent).await;
-    // Turned off, some seconds on.
-    say.send(status(&json!(0), "PLAYING", 0.0)).unwrap();
-    say.send(status(&json!(0), "IDLE", 0.0)).unwrap();
-    assert_eq!(stopped(&mut told).await.reason, StopReason::Lost);
+    // One heard at once may be from before the device let its channel go.
+    let dropped = StopReason::ChangeFailed { to: Some("Bravo".into()) };
+    for (later, reason) in [(5, StopReason::Lost), (0, dropped)] {
+        let s = setup().await;
+        s.provider("Antenna", &["Alpha", "Bravo"], 2).await;
+        let alpha = s.channel("Alpha").await;
+        let (tv, mut sent, say, knobs) = s.device_and_knobs().await;
+        let mut told = s.casting.channels_stopped();
+        s.cast(&sam(), &tv, alpha).await.unwrap();
+        next(&mut sent, "LOAD").await;
+        knobs.refuse.store(1, Ordering::SeqCst);
+        let got = s.casting.step_channel(sam(), &tv.key(), true, None, None).await;
+        assert!(matches!(&got, Err(ChannelError::DidntPlay { channel, .. }) if channel.name == "Bravo"), "{got:?}");
+        left_open(&mut sent).await;
+        s.clock.advance(Duration::from_secs(later));
+        say.send(status(&json!(0), "PLAYING", 0.0)).unwrap();
+        say.send(status(&json!(0), "IDLE", 0.0)).unwrap();
+        assert_eq!(stopped(&mut told).await.reason, reason, "{later} seconds on");
+    }
 }
 
 #[tokio::test]
