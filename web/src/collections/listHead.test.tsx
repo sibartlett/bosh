@@ -1,0 +1,180 @@
+// The one top a collection's, a playlist's and a box set's page share
+// (ListHead.tsx), tried on each of the three.
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { me, serve, settled, start, type Answer, type Route } from "../testing";
+
+vi.mock("hls.js", () => ({ default: class {} }));
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(async () => {
+  (await import("../shell/tv")).stopTv();
+  cleanup();
+  sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const movies = { id: "l1", name: "Movies", kind: "movies" };
+const film = (id: string, title: string, year: number) => ({
+  id,
+  kind: "movie",
+  title,
+  year,
+  copies: 1,
+  available: true,
+  origin: "provider",
+  ids: [],
+  watched: false,
+  in_my_list: false,
+  listable: true,
+});
+const films = [film("w1", "Lantern Bay", 2021), film("w2", "Small Hours", 2021)];
+const backdrop = { address: "/api/v1/backdrop.jpg", width: 1280, height: 720 };
+const rule = {
+  version: 1,
+  kind: "movie",
+  match: { all: [{ field: "genre", op: "is", values: ["Drama"] }] },
+  sort: { by: "added", descending: true },
+  limit: 20,
+};
+
+type Kind = "collection" | "playlist" | "box set";
+const kinds: Kind[] = ["collection", "playlist", "box set"];
+const page = { collection: "/collections/c1", playlist: "/playlists/p1", "box set": "/box-sets/b1" };
+const name = "Evenings by the Water";
+
+/** The three of them, each holding `works`; `over` answers in place of one. */
+function serving(works = films, over: Record<string, Route> = {}, more: object = {}) {
+  const ok = (body: unknown) => (): Answer => ({ status: 200, body });
+  return serve({
+    "GET /api/v1/auth/setup": ok({ needed: false }),
+    "GET /api/v1/me": ok(me),
+    "GET /api/v1/libraries": ok({ items: [movies] }),
+    "GET /api/v1/libraries/l1": ok(movies),
+    "GET /api/v1/collections/c1": ok({
+      id: "c1",
+      title: name,
+      library: "l1",
+      count: works.length,
+      for_whoever_is_looking: false,
+      sort: "custom",
+      made: { kind: "manual" },
+      backdrop,
+      ...more,
+    }),
+    "GET /api/v1/collections/c1/works": ok({ items: works, total: works.length }),
+    "GET /api/v1/playlists/p1": ok({ id: "p1", title: name, count: works.length, covers: [], smart: false, ...more }),
+    "GET /api/v1/playlists/p1/entries": ok({ items: works.map((work) => ({ id: `e-${work.id}`, work })) }),
+    "GET /api/v1/box-sets/b1": ok({
+      id: "b1",
+      name,
+      have: works.length,
+      of: 3,
+      library: movies,
+      backdrop,
+      parts: works.length ? works.map((work) => ({ work })) : [{ missing: { title: "Undertow", year: 2015 } }],
+      ...more,
+    }),
+    ...over,
+  });
+}
+
+const heading = () => screen.findByRole("heading", { level: 1, name });
+const play = () => screen.getByRole("button", { name: "Play" });
+
+async function onTv() {
+  window.history.replaceState(null, "", "/?tv");
+  (await import("../shell/tv")).startTv();
+  // Everything laid out with a size, as a screen draws it.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 100, 40));
+}
+
+test.each(kinds)("on a TV, a %s starts on Play", async (kind) => {
+  await onTv();
+  serving();
+  start(page[kind]);
+  await heading();
+  await waitFor(() => expect(document.activeElement).toBe(play()));
+});
+
+test.each(kinds)("on a TV, a %s with nothing to play starts on the way back, not on Play", async (kind) => {
+  await onTv();
+  serving([]);
+  start(page[kind]);
+  await heading();
+  const back = document.querySelector<HTMLElement>("main a.back, main a.cl-back")!;
+  await waitFor(() => expect(document.activeElement).toBe(back));
+  expect(play().getAttribute("aria-disabled")).toBe("true");
+});
+
+test.each([
+  ["collection", "GET /api/v1/collections/c1/works", { items: films, total: 2 }],
+  ["playlist", "GET /api/v1/playlists/p1/entries", { items: films.map((work) => ({ id: `e-${work.id}`, work })) }],
+] as const)("on a TV, a %s waits for what it holds, and lets someone who moved be", async (kind, route, body) => {
+  await onTv();
+  let answer: (now: Answer) => void = () => {};
+  serving(films, { [route]: () => new Promise<Answer>((done) => (answer = done)) });
+  start(page[kind]);
+  await heading();
+  // Not on the way back meanwhile, only for Play to take focus from it.
+  const back = document.querySelector<HTMLElement>("main a.back, main a.cl-back")!;
+  await act(async () => {});
+  expect(document.activeElement).not.toBe(back);
+  back.focus();
+  answer({ status: 200, body });
+  await waitFor(() => expect(play().getAttribute("aria-disabled")).toBeNull());
+  await act(async () => {});
+  expect(document.activeElement).toBe(back);
+});
+
+test.each(kinds)("a %s that couldn't be brought up to date says so above it all", async (kind) => {
+  serving();
+  const { client } = start(page[kind]);
+  await heading();
+  await settled(client);
+  serving(films, {
+    [`GET /api/v1${page[kind]}`]: () => ({ status: 503, body: { code: "busy", message: "Busy." } }),
+  });
+  void client.refetchQueries();
+  const said = (await screen.findByText("Busy.")).closest("[role=status]")!;
+  const first = document.querySelector("main .cl-banner, main .cl-back")!;
+  expect(said.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test.each(["collection", "box set"] as const)("a %s whose backdrop fails gets the plain way back", async (kind) => {
+  serving();
+  start(page[kind]);
+  await heading();
+  const banner = document.querySelector(".cl-banner")!;
+  expect(banner.querySelector("a.on-art")).toBeTruthy();
+  fireEvent.error(banner.querySelector("img")!);
+  expect(document.querySelector(".cl-banner")).toBeNull();
+  expect(document.querySelector("main a.cl-back")?.textContent).toMatch(/in Movies$/);
+});
+
+test.each([
+  ["collection", { made: { kind: "smart", rule } }, "2 movies · 2021"],
+  ["playlist", { smart: true, rule }, "Your playlist · 2 titles"],
+] as const)("a smart %s says it updates itself in the box with its rule", async (kind, more, facts) => {
+  serving(films, {}, more);
+  start(page[kind]);
+  await heading();
+  const box = document.querySelector(".cl-source")!;
+  expect(box.querySelector(".cl-source-name")?.textContent).toBe("Updates itself");
+  expect(box.textContent).toContain("genre is “Drama”");
+  await waitFor(() => expect(document.querySelector(".cl-facts")?.textContent).toBe(facts));
+});
+
+test.each(kinds)("Play on a %s with nothing to play says so", async (kind) => {
+  serving([]);
+  start(page[kind]);
+  await heading();
+  await waitFor(() => expect(document.querySelector("[data-start-wait]")).toBeNull());
+  fireEvent.click(play());
+  expect(await screen.findByText(/can be played right now\.$/)).toBeTruthy();
+});

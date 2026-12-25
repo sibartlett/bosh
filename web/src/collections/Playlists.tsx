@@ -7,16 +7,13 @@
 // list, films, episodes and shows mixed. A smart playlist's entries are
 // numbered rows without Move or Remove, its rule in words above them.
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { Failure, type Me } from "../api";
-import { SearchBack } from "../SearchBack";
-import { PlayMark } from "../browse";
 import { NothingHere } from "../nothingHere";
 import {
   AskFirst,
-  Button,
   buttonClass,
   EmptyState,
   Icon,
@@ -26,9 +23,7 @@ import {
   Problem,
   Skeleton,
   Stale,
-  UndoNote,
   usePageTitle,
-  NamesIn,
 } from "../ui";
 import { PlaylistCover, titlesCount } from "./covers";
 import {
@@ -42,6 +37,7 @@ import {
   type Playlist,
 } from "./data";
 import { CardWithMenu } from "./CardMenu";
+import { ListHead, ListHeadSkeleton, RuleBox } from "./ListHead";
 import { PlaylistCardMenu } from "./listMenus";
 import { OrderedList } from "./OrderedList";
 import { librariesQuery } from "../shell";
@@ -167,12 +163,6 @@ function Playlist_({ id }: { id: string; me: Me }) {
   usePageTitle(info.data?.title ?? t("playlists.title"));
   const entries = useInfiniteQuery(entriesPages(id));
   const player = usePlayList();
-  // On a TV, Play has focus first, and the playlist isn't changed there (DESIGN.md#states).
-  const playRef = useRef<HTMLButtonElement>(null);
-  const shown = !!info.data && !!entries.data;
-  useEffect(() => {
-    if (shown && onTv()) playRef.current?.focus();
-  }, [shown]);
   const { say, live } = useSay();
   const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
   // What a rule names by its id.
@@ -183,13 +173,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
   if (!playlist)
     return (
       <div className="cl-page" aria-busy="true">
-        <div className="cl-head pl-head">
-          <Skeleton className="pl-cover big" />
-          <div className="cl-head-text">
-            <Skeleton className="title-bone" />
-            <Skeleton className="line-bone" />
-          </div>
-        </div>
+        <ListHeadSkeleton square />
         <RowsSkeleton />
       </div>
     );
@@ -219,78 +203,34 @@ function Playlist_({ id }: { id: string; me: Me }) {
   };
   const line = titlesCount(playlist.count);
   return (
-    <div className="cl-page pl-page-one">
+    <div className="cl-page">
       {live}
-      <SearchBack plainClass="cl-back">
-        <Link className="cl-back" to="/playlists">
-          <Icon name="left" />
-          {t("playlist.back")}
-        </Link>
-      </SearchBack>
-      <Stale
-        className="cl-stale"
-        error={info.isRefetchError ? info.error : entries.isRefetchError ? entries.error : null}
-        retry={() => void refresh()}
+      <ListHead
+        back={{ to: "/playlists", label: t("playlist.back") }}
+        stale={{
+          error: info.isRefetchError ? info.error : entries.isRefetchError ? entries.error : null,
+          retry: () => void refresh(),
+        }}
+        cover={<PlaylistCover playlist={playlist} />}
+        name={name}
+        // With no rule to put in words, its line says it's smart, as its row's does.
+        facts={playlist.smart && !words ? t("playlist.yoursSmart", { line }) : t("playlist.yours", { line })}
+        about={words && <RuleBox words={words} />}
+        play={{ ready: works.length > 0, loading: entries.isPending, start: () => void playAt(0) }}
+        shuffle={{ ready: works.length > 1 || entries.hasNextPage, start: () => void shuffle() }}
+        // On a TV the playlist isn't changed (DESIGN.md#states).
+        actions={
+          !onTv() && (
+            <PlaylistMore
+              playlist={playlist}
+              onDeleted={() =>
+                void navigate("/playlists", { replace: true, state: { flash: t("playlist.deleted", { name }) } })
+              }
+            />
+          )
+        }
+        note={note}
       />
-      <div className="cl-head pl-head">
-        <div className="cl-head-art">
-          <PlaylistCover playlist={playlist} className="big" />
-        </div>
-        <div className="cl-head-text">
-          <h1>
-            <bdi>{name}</bdi>
-          </h1>
-          <p className="cl-facts">
-            {playlist.smart ? t("playlist.yoursSmart", { line }) : t("playlist.yours", { line })}
-          </p>
-          {words && (
-            <div className="cl-source">
-              <Icon name="rule" />
-              <div className="cl-words">
-                <span className="cl-rule-lead">{words.lead}</span>
-                {words.lines.length > 0 && (
-                  <ul className="cl-rule-list">
-                    {words.lines.map((text, i) => (
-                      <li key={i}>
-                        <NamesIn text={text} names={words.named} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-          )}
-          <div className="cl-actions">
-            <button
-              ref={playRef}
-              type="button"
-              className="cl-play"
-              aria-disabled={works.length === 0 || undefined}
-              onClick={() => works.length > 0 && void playAt(0)}
-            >
-              <PlayMark />
-              {t("page.play")}
-            </button>
-            <Button
-              kind="quiet"
-              icon="shuffle"
-              disabled={works.length < 2 && !entries.hasNextPage}
-              onClick={() => void shuffle()}
-            >
-              {t("page.shuffle")}
-            </Button>
-            {!onTv() && (
-              <PlaylistMore
-                playlist={playlist}
-                onDeleted={() =>
-                  void navigate("/playlists", { replace: true, state: { flash: t("playlist.deleted", { name }) } })
-                }
-              />
-            )}
-          </div>
-          <UndoNote className="cl-note" note={note} />
-        </div>
-      </div>
       {entries.error && !entries.data && <Problem error={entries.error} retry={() => void entries.refetch()} />}
       {!entries.data && !entries.error && <RowsSkeleton />}
       <UnreadableRuleArea

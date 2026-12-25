@@ -1,0 +1,211 @@
+/* The top of a collection's, a playlist's and a box set's page
+   (ListHead.tsx; DESIGN.md#the-top-of-a-lists-page). Tokens only. */
+
+/* ---- The backdrop, with the way back on it: a banner (browse.css) ---- */
+/* Its width set, so a short window crops the picture and doesn't narrow it. */
+.cl-banner {
+  width: 100%;
+  max-height: 44vh;
+}
+/* The head sits inset under it, the cover over its foot. */
+.cl-banner + .cl-head {
+  padding-inline: clamp(12px, 2vw, 30px);
+}
+.cl-banner + .cl-head .cl-head-art {
+  margin-top: -40px;
+}
+.cl-banner + .cl-head .cl-head-art .cover {
+  outline: 3px solid var(--color-paper);
+}
+.cl-banner + .cl-head .cl-head-text {
+  padding-top: 24px;
+}
+
+/* ---- A page shown stale: the notice above it all ---- */
+.cl-stale {
+  margin-bottom: 20px;
+}
+.cl-stale p {
+  margin: 0;
+}
+
+/* ---- The cover beside the name ---- */
+.cl-head {
+  display: grid;
+  grid-template-columns: clamp(112px, 15vw, 200px) minmax(0, 1fr);
+  gap: clamp(16px, 3vw, 40px);
+  align-items: start;
+  margin-bottom: clamp(24px, 3vw, 40px);
+}
+.cl-head-art {
+  width: 100%;
+}
+.cl-head :is(.collection-cover, .pl-cover) {
+  box-shadow: var(--shadow-md);
+}
+.cl-head h1 {
+  margin: 0;
+  font: var(--font-display-weight) var(--text-title)/var(--text-title--line-height) var(--font-display);
+  letter-spacing: calc(-0.035em * var(--font-display-tracking));
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.cl-facts {
+  margin: 8px 0 0;
+  font-size: var(--text-base);
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.cl-summary {
+  max-width: 60ch;
+  margin: 12px 0 0;
+  font-size: var(--text-lg);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.cl-for-you {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+.cl-source {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  max-width: 68ch;
+  margin: 16px 0 0;
+  padding: 10px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-sunken);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--color-ink-soft);
+}
+.cl-source > .icon,
+.cl-for-you > .icon {
+  color: var(--color-primary-soft);
+}
+.cl-source-body {
+  min-width: 0;
+  text-wrap: pretty;
+}
+.cl-source-name {
+  display: block;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.cl-source a {
+  color: var(--color-primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  font-weight: 500;
+}
+.cl-viewer {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-tint-soft);
+  color: var(--color-primary-strong);
+  font: 500 var(--text-xs)/1.7 var(--font-sans);
+  white-space: nowrap;
+}
+.cl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 20px;
+}
+.cl-actions .sheet-secondary {
+  min-height: 42px;
+  padding-inline: 12px;
+  font: 500 var(--text-base) var(--font-sans);
+}
+.cl-note {
+  min-height: 0;
+  margin: 8px 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+.cl-actions .cl-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  color: var(--color-on-night);
+  font: 600 var(--text-base) var(--font-sans);
+  cursor: pointer;
+}
+.cl-actions .cl-play:hover {
+  background: var(--color-primary-hover);
+}
+.cl-actions .cl-play[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+.cl-actions .cl-play .play-mark {
+  margin-right: 2px;
+}
+.cl-actions .more-group {
+  position: relative;
+}
+
+/* ---- While it loads: a bone where the way back goes ---- */
+.cl-back-bone {
+  width: 140px;
+  height: 14px;
+  margin: 3px 0 23px;
+}
+
+/* ---- TV ---- */
+.tv .cl-head {
+  grid-template-columns: clamp(150px, 13vw, 200px) minmax(0, 1fr);
+}
+
+/* ---- Phones: the cover beside the name and facts, as on a work's page; the rest across the width ---- */
+@media (max-width: 680px) {
+  .cl-head {
+    grid-template-columns: 96px minmax(0, 1fr);
+    column-gap: 16px;
+    row-gap: 0;
+  }
+  .cl-head-text {
+    display: contents;
+  }
+  .cl-head > .cl-head-art {
+    grid-row: 1 / span 2;
+  }
+  .cl-head h1 {
+    grid-column: 2;
+    align-self: end;
+    font-size: var(--text-heading);
+    line-height: var(--text-heading--line-height);
+  }
+  .cl-head .cl-facts {
+    grid-column: 2;
+    align-self: start;
+  }
+  .cl-head .cl-head-text > :not(h1):not(.cl-facts) {
+    grid-column: 1/-1;
+  }
+  .cl-banner + .cl-head {
+    padding-inline: 4px;
+  }
+  .cl-banner + .cl-head .cl-head-art {
+    margin-top: -28px;
+  }
+  .cl-banner + .cl-head h1 {
+    padding-top: 12px;
+  }
+}

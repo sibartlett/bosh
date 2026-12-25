@@ -244,13 +244,17 @@
     // Its backdrop behind the head, as a title page's; with none, the plain back link.
     const back = `<a class="back" href="#${lib.id}/box-sets">← ${esc(possessive(lib.name, "’"))} box sets</a>`;
     const backdrop = backdropOf(b);
-    return `<div class="film-banner bs-banner${backdrop ? "" : " poster-only"}">${backdrop ? `<img src="${backdrop}" alt="">` : ""}${back}</div>
-  <div class="cl-head">${cover(b, "cl-head-art")}<div class="cl-head-text">
-    <h1>${esc(b.name)}</h1>
-    <p class="cl-facts">${countLine(b)} <span aria-hidden="true">·</span> <span class="media-meta">${span}</span>${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ""}</p>
-    ${b.summary ? `<p class="cl-summary">${esc(b.summary)}</p>` : ""}${hiddenLine}
-    <div class="cl-actions"><a class="action cl-play" href="#play/${next[0]}/start">${ic("play")}${esc(label)}</a>${mock.admin && !isTV() ? `<a class="sheet-secondary" href="#box-set/${b.id}/edit">${ic("edit")}Edit</a>` : ""}</div>
-  </div></div>
+    const head = window.boshListHead({
+      back,
+      backdrop,
+      cover: cover(b, "cl-head-art"),
+      name: b.name,
+      facts: [countLine(b), window.boshMeta(span), mins && window.boshMeta(runtime(mins))],
+      summary: b.summary,
+      about: hiddenLine,
+      actions: `<div class="cl-actions"><a class="action cl-play" href="#play/${next[0]}/start">${ic("play")}${esc(label)}</a>${mock.admin && !isTV() ? `<a class="sheet-secondary" href="#box-set/${b.id}/edit">${ic("edit")}Edit</a>` : ""}</div>`,
+    });
+    return `${head}
   <ol class="grid bs-grid" aria-label="${esc(b.name)}, in release order">${shown.map((p) => part(p)).join("")}</ol>`;
   }
 
@@ -345,10 +349,10 @@
     },
     render(parts) {
       const b = byId(parts[1]);
-      view.className = "library cl-page bs-page";
+      view.className = "library cl-page";
       if (!b || (parts[2] === "edit" && (!mock.admin || isTV()))) return nothingHere();
       if (bsState === "loading") {
-        view.innerHTML = `<div class="cl-head" aria-hidden="true"><span class="cl-skel poster cl-head-art"></span><div class="cl-head-text"><span class="cl-skel line w60 tall"></span><span class="cl-skel line w30"></span><span class="cl-skel line w80"></span></div></div><div class="cl-skel-grid" aria-hidden="true">${'<span class="cl-skel poster"></span>'.repeat(6)}</div><p class="sr-only" role="status">Loading…</p>`;
+        view.innerHTML = window.boshListSkeleton();
         return;
       }
       view.innerHTML = parts[2] === "edit" ? editorView(b) : boxSetView(b);

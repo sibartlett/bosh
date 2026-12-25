@@ -5,14 +5,12 @@
 // box set is drawn as a collection is: its cover the server's picture. The server has
 // applied the profile's limits: a limited profile reads only the films it
 // may watch, without the ones that aren't here or how many there are.
-import { SearchBack } from "../SearchBack";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { Failure, isAdmin, type Library, type Me, type WorkInfo } from "../api";
-import { GridSkeleton, MissingArt, Picture, PlayMark, POSTER_ROW } from "../browse";
-import { wideWidths } from "../pictures";
+import { GridSkeleton, MissingArt, Picture, POSTER_ROW } from "../browse";
 import { count, duration } from "../format";
 import { NothingHere } from "../nothingHere";
 import { MissingFilmRequest } from "../requests/NotHere";
@@ -23,12 +21,12 @@ import {
   LoadMore,
   pagesItems,
   Problem,
-  Skeleton,
   Stale,
   Switch,
   Unseen,
   VirtualList,
   buttonClass,
+  type Note,
   usePageTitle,
 } from "../ui";
 import { usePlayList } from "../collections/playing";
@@ -43,7 +41,8 @@ import {
 } from "../collections/CardMenu";
 import { useSay } from "../collections/say";
 import { ArtTiles, savedPick, samePick, type Added, type ArtworkKind, type ArtworkPick } from "../collections/artwork";
-import { CoverArt } from "../collections/covers";
+import { CoverArt, yearSpan } from "../collections/covers";
+import { ListHead, ListHeadSkeleton, QuietBox } from "../collections/ListHead";
 import {
   boxSetArtworkQuery,
   boxSetQuery,
@@ -295,126 +294,73 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
   useSetCurrentLibrary(library?.id ?? null);
   const filmsLine = useFilmsLine();
   const player = usePlayList();
-  const [note, setNote] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string>();
+  const [note, setNote] = useState<Note | null>(null);
   if (info.error instanceof Failure && info.error.status === 404) return <NothingHere />;
   if (info.error && !set) return <Problem error={info.error} retry={() => void info.refetch()} />;
   if (!set)
     return (
-      <div className="cl-page bs-page" aria-busy="true">
-        <div className="cl-head">
-          <Skeleton className="cover cl-head-art" />
-          <div>
-            <Skeleton className="title-bone" />
-            <Skeleton className="line-bone" />
-            <Skeleton className="line-bone" />
-          </div>
-        </div>
+      <div className="cl-page" aria-busy="true">
+        <ListHeadSkeleton />
         <GridSkeleton count={6} />
       </div>
     );
   const films = filmsOf(set.parts);
   const next = nextUp(films);
   const nextFilm = next ? films[next.at] : undefined;
-  const years = set.years
-    ? set.years.from === set.years.to
-      ? `${set.years.from}`
-      : `${set.years.from}–${set.years.to}`
-    : null;
+  const years = set.years && yearSpan(set.years.from, set.years.to);
   const facts = [filmsLine(set), years, set.runtime_minutes ? duration(set.runtime_minutes * 60_000) : null].filter(
     Boolean,
   );
-  const backdrop = set.backdrop && set.backdrop.address !== failed ? set.backdrop : null;
   const play = async () => {
-    if (!next) return setNote(t("boxSets.nothingToPlay"));
+    if (!next) return setNote({ text: t("boxSets.nothingToPlay") });
     setNote(null);
     // A hidden one isn't a source the queue follows (only administrators
     // see it): its films go in Up next as shown.
     try {
       if (!(await player.play({ kind: "box_set", id }, films, next.at, !set.hidden)))
-        setNote(t("boxSets.nothingToPlay"));
+        setNote({ text: t("boxSets.nothingToPlay") });
     } catch (error) {
-      setNote((error as Error).message);
+      setNote({ text: (error as Error).message });
     }
   };
-  const back = (
-    <SearchBack art={!!backdrop}>
-      {library && (
-        <Link className={backdrop ? "back on-art" : "back"} to={`/libraries/${library.id}/box-sets`}>
-          <Icon name="left" />
-          {t("boxSets.back", { name: library.name })}
-        </Link>
-      )}
-    </SearchBack>
-  );
   return (
-    <div className="cl-page bs-page">
-      <div className={backdrop ? "film-banner cl-banner" : "film-banner cl-banner poster-only"}>
-        {backdrop && (
-          <Picture
-            key={backdrop.address}
-            src={backdrop.address}
-            width={backdrop.width}
-            height={backdrop.height}
-            widths={wideWidths}
-            sizes="100vw"
-            eager
-            onError={() => setFailed(backdrop.address)}
-          />
-        )}
-        {back}
-      </div>
-      <Stale className="cl-stale" error={info.isRefetchError ? info.error : null} retry={() => void info.refetch()} />
-      <div className="cl-head">
-        <div className="cl-head-art">
-          <BoxSetCover set={set} />
-        </div>
-        <div className="cl-head-text">
-          <h1>
-            <bdi>{set.name}</bdi>
-          </h1>
-          <p className="cl-facts">{facts.join(" · ")}</p>
-          {set.summary && (
-            <p className="cl-summary" dir="auto">
-              {set.summary}
-            </p>
-          )}
-          {admin && set.hidden && (
-            <div className="cl-source">
-              <Icon name="eye" />
-              <p>
-                <span className="cl-source-name">{t("boxSets.hiddenName")}</span>
-                {t("boxSets.hiddenBody")} {!onTv() && <Link to={`/box-sets/${id}/edit`}>{t("boxSets.showAgain")}</Link>}
-              </p>
-            </div>
-          )}
-          <div className="cl-actions">
-            <button
-              data-page-start=""
-              type="button"
-              className="cl-play"
-              aria-disabled={!next || undefined}
-              onClick={() => void play()}
-            >
-              <PlayMark />
-              {next?.started && nextFilm
-                ? t("boxSets.playNext", {
-                    title: ownTitle(set.name, nextFilm.title),
-                  })
-                : t("boxSets.play")}
-            </button>
-            {admin && !onTv() && (
-              <Link className="sheet-secondary" to={`/box-sets/${id}/edit`}>
-                <Icon name="pencil" />
-                {t("boxSets.edit")}
-              </Link>
-            )}
-          </div>
-          <p className="status-line cl-note" role="status">
-            {note}
-          </p>
-        </div>
-      </div>
+    <div className="cl-page">
+      <ListHead
+        back={library && { to: `/libraries/${library.id}/box-sets`, label: t("boxSets.back", { name: library.name }) }}
+        backdrop={set.backdrop}
+        stale={{ error: info.isRefetchError ? info.error : null, retry: () => void info.refetch() }}
+        cover={<BoxSetCover set={set} />}
+        name={set.name}
+        facts={facts.join(" · ")}
+        summary={set.summary}
+        about={
+          admin &&
+          set.hidden && (
+            <QuietBox icon="eye" name={t("boxSets.hiddenName")}>
+              {t("boxSets.hiddenBody")} {!onTv() && <Link to={`/box-sets/${id}/edit`}>{t("boxSets.showAgain")}</Link>}
+            </QuietBox>
+          )
+        }
+        play={{
+          label:
+            next?.started && nextFilm
+              ? t("boxSets.playNext", { title: ownTitle(set.name, nextFilm.title) })
+              : undefined,
+          ready: !!next,
+          start: () => void play(),
+        }}
+        // A series has one order: no Shuffle.
+        actions={
+          admin &&
+          !onTv() && (
+            <Link className="sheet-secondary" to={`/box-sets/${id}/edit`}>
+              <Icon name="pencil" />
+              {t("boxSets.edit")}
+            </Link>
+          )
+        }
+        note={note}
+      />
       <ol className="poster-grid bs-grid" aria-label={t("boxSets.inOrder", { name: set.name })}>
         {set.parts.map((part, i) => (
           <Part key={part.work?.id ?? `missing-${i}`} part={part} />
@@ -541,7 +487,7 @@ function Editor({ id }: { id: string }) {
     </section>
   );
   return (
-    <div className="cl-page bs-page">
+    <div className="cl-page">
       {live}
       <Link className="cl-back" to={`/box-sets/${id}`}>
         <Icon name="left" />
