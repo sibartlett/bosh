@@ -99,6 +99,27 @@ test("the line says when seek previews are paused, and when all are made", async
   expect(await screen.findByText(/^Seek previews: all 6,378 made\./)).toBeTruthy();
 });
 
+test("the line says one video as one, and those that couldn't be made as not made", async () => {
+  const done = { state: "done", to_go: 0, nights_left: null } as const;
+  let answer = kind({ ...done, files: 1, done: 1 });
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+  });
+  const says = async (words: RegExp) => {
+    start("/settings/libraries");
+    expect((await screen.findByText(/^Seek previews: /)).textContent).toMatch(words);
+    cleanup();
+  };
+  await says(/^Seek previews: the one video has them\./);
+  answer = kind({ ...done, files: 1, done: 0, failed: 1 });
+  await says(/^Seek previews: 0 of 1 made\. 1 video couldn't be made\./);
+  answer = kind({ ...done, files: 5, done: 3, failed: 2 });
+  await says(/^Seek previews: 3 of 5 made\. 2 videos couldn't be made\./);
+  // A newer transcoder makes them all again.
+  answer = kind({ state: "waiting", files: 5, done: 5, to_go: 5, nights_left: 2 });
+  await says(/^Seek previews: 5 of 5 made, about 2 nights to go\./);
+});
+
 test("quiet hours are in Settings → Server: learned or these hours, each saving on its own", async () => {
   let set = hours;
   const sent = signedIn({
