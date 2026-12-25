@@ -265,10 +265,7 @@ impl Catalog {
         }
         match rule {
             Some(Some(rule)) => {
-                names_lists(&mut tx, rule, None).await?;
-                let rule = rule.to_json().to_string();
-                sqlx::query!("UPDATE playlists SET rule = ?2 WHERE id = ?1", id, rule).execute(&mut *tx).await?;
-                sqlx::query!("DELETE FROM playlist_entries WHERE playlist_id = ?1", id).execute(&mut *tx).await?;
+                set_playlist_rule(&mut tx, id, rule).await?;
             }
             Some(None) if before.rule.is_some() => {
                 sqlx::query!("UPDATE playlists SET rule = NULL WHERE id = ?1", id).execute(&mut *tx).await?;
@@ -726,6 +723,15 @@ pub(crate) async fn append(
         made.push(PlaylistEntry { id: entry, work: *work });
     }
     Ok(made)
+}
+
+/// Gives playlist `id` a rule, in place of its own or of its titles.
+pub(crate) async fn set_playlist_rule(tx: &mut Tx, id: Uuid, rule: &SmartRule) -> Result<(), CatalogError> {
+    names_lists(tx, rule, None).await?;
+    let rule = rule.to_json().to_string();
+    sqlx::query!("UPDATE playlists SET rule = ?2 WHERE id = ?1", id, rule).execute(&mut **tx).await?;
+    sqlx::query!("DELETE FROM playlist_entries WHERE playlist_id = ?1", id).execute(&mut **tx).await?;
+    Ok(())
 }
 
 async fn entries_in_order(tx: &mut Tx, id: Uuid) -> Result<Vec<Uuid>, CatalogError> {

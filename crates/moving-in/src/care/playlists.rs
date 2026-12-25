@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use catalog::{CatalogError, PlaylistWritten, SmartRule};
+use catalog::{CatalogError, Playlist, PlaylistWritten, SmartRule};
 use integrations::Secret;
 use jobs::{JobCx, JobError};
 use uuid::Uuid;
@@ -19,7 +19,8 @@ use crate::store::{self, Run};
 use crate::types::{BroughtAs, MoveStateName, PlaylistBrought};
 
 /// Keeps what Plex's playlist `key` became, `profile`'s playlist `id`, in
-/// the transaction that wrote it.
+/// the transaction that wrote it; and when it last changed, for one still
+/// `as_listed`, as Plex listed it and unchanged but by moves.
 async fn record_playlist(
     tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
     run: &Run,
@@ -27,8 +28,11 @@ async fn record_playlist(
     profile: Uuid,
     id: Uuid,
     outcome: &PlaylistBrought,
+    as_listed: Option<i64>,
 ) -> Result<(), db::DbError> {
-    let value = record(run, profile, outcome).to_string();
+    let mut value = record(run, profile, outcome);
+    value["unedited"] = as_listed.into();
+    let value = value.to_string();
     store::Store::set_brought_in(tx, &run.server_id, "playlist", key, Some(id), Some(&value)).await
 }
 
@@ -156,6 +160,7 @@ impl MovingIn {
             works: 0,
             not_found: 0,
             not_kept: Vec::new(),
+            made_smart: false,
             problem: None,
         };
         if title.is_empty() {
@@ -174,12 +179,7 @@ impl MovingIn {
             }
             return Ok(made);
         }
-        let items = plex_ok(server.playlist_items(theirs, &item.rating_key).await, false)?;
-        let unread = items.is_none();
-        let (works, not_found) = self.works_of(found, &items.unwrap_or_default(), None, false).await?;
-        outcome.works = works.len() as u64;
-        outcome.not_found = not_found;
-        let mut earlier = None;
+        let (mut earlier, mut unedited) = (None, false);
         if let Some(thing) = self.inner.store.brought_thing(&run.server_id, "playlist", &key).await?
             && let Some(id) = thing.target
         {
@@ -198,21 +198,47 @@ impl MovingIn {
             let lower = catalog::alike(&title);
             earlier = catalog.playlists(profile).await?.into_iter().find(|p| catalog::alike(&p.title) == lower);
         }
-        // Found again: it gets the titles it lacks, a smart one none.
+        // One here already gets each title once, so repeats on Plex count
+        // once.
+        let items = plex_ok(server.playlist_items(theirs, &item.rating_key).await, false)?;
+        let unread = items.is_none();
+        let (works, not_found) = self.works_of(found, &items.unwrap_or_default(), None, earlier.is_some()).await?;
+        outcome.works = works.len() as u64;
+        outcome.not_found = not_found;
         if let Some(earlier) = earlier {
             outcome.playlist = Some(earlier.id);
+            // Brought as Plex listed it by an earlier move, unchanged here
+            // since, and its filter translates now: made smart in place,
+            // keeping its id.
+            if item.smart
+                && !earlier.smart()
+                && self.as_a_move_listed(run, "playlist", &key, earlier.id, earlier.created, earlier.updated, 0).await?
+            {
+                unedited = true;
+                let smart = self.make_smart(run, server, token, item, &key, &earlier, outcome.clone(), tags).await?;
+                if let Some(outcome) = smart {
+                    return Ok(outcome);
+                }
+            }
+            // Found again: it gets the titles it lacks, a smart one none.
             outcome.how = BroughtAs::FoundAgain;
             outcome.problem = (unread && !earlier.smart()).then(|| "plex_unreadable".to_owned());
             let filled = async {
                 let mut tx = self.inner.store.db().write().await?;
+                let mut as_listed = None;
                 match catalog.fill_moved_playlist(&mut tx, profile, earlier.id, &works).await? {
-                    Some(written) => playlist_left_out(&mut outcome, &written),
+                    Some(written) => {
+                        playlist_left_out(&mut outcome, &written);
+                        // Still as Plex listed it, and unchanged but for what
+                        // moves added: a later move may make it smart.
+                        as_listed = (unedited && written.was == earlier.updated).then_some(written.updated);
+                    }
                     // Deleted here meanwhile: it stays so.
                     None => {
                         (outcome.playlist, outcome.how, outcome.problem) = (None, BroughtAs::RemovedHere, None);
                     }
                 }
-                record_playlist(&mut tx, run, &key, profile, earlier.id, &outcome).await?;
+                record_playlist(&mut tx, run, &key, profile, earlier.id, &outcome, as_listed).await?;
                 tx.commit().await?;
                 Ok::<_, CatalogError>(())
             };
@@ -221,13 +247,7 @@ impl MovingIn {
         }
         let mut rule = None;
         if item.smart {
-            match item.content.as_deref() {
-                Some(content) => {
-                    let filter = filters::read(content);
-                    rule = self.playlist_rule(run, server, token, &filter, &mut outcome, tags).await?;
-                }
-                None => outcome.not_kept.push(not_kept("content", "value", "Plex didn't give the playlist's filter")),
-            }
+            rule = self.playlist_rule(run, server, token, item, &mut outcome, tags).await?;
             outcome.how = if rule.is_some() { BroughtAs::Smart } else { BroughtAs::AsListed };
         }
         // Plex refusing its titles leaves it unmade, not made empty, unless
@@ -245,7 +265,9 @@ impl MovingIn {
                 let mut outcome = outcome.clone();
                 outcome.playlist = Some(written.id);
                 playlist_left_out(&mut outcome, &written);
-                record_playlist(&mut tx, run, &key, profile, written.id, &outcome).await?;
+                // One made as Plex lists it can be made smart by a later move.
+                let as_listed = (outcome.how == BroughtAs::AsListed).then_some(written.updated);
+                record_playlist(&mut tx, run, &key, profile, written.id, &outcome, as_listed).await?;
                 tx.commit().await?;
                 Ok::<_, CatalogError>(outcome)
             };
@@ -277,6 +299,47 @@ impl MovingIn {
         }
     }
 
+    /// Makes `earlier`, a list an earlier move brought, smart in place, where
+    /// its filter on Plex translates. `None` when it can't be, or was
+    /// changed or deleted while Plex was asked: it's found again as it is.
+    #[expect(clippy::too_many_arguments, reason = "what bringing a playlist reads")]
+    async fn make_smart(
+        &self,
+        run: &Run,
+        server: &PlexServer,
+        token: &Secret,
+        item: &Item,
+        key: &str,
+        earlier: &Playlist,
+        mut outcome: PlaylistBrought,
+        tags: &mut HashMap<(String, String), HashMap<String, String>>,
+    ) -> Result<Option<PlaylistBrought>, Halt> {
+        let Some(rule) = self.playlist_rule(run, server, token, item, &mut outcome, tags).await? else {
+            return Ok(None);
+        };
+        (outcome.how, outcome.made_smart) = (BroughtAs::Smart, true);
+        let made = async {
+            let mut tx = self.inner.store.db().write().await?;
+            let written = self
+                .inner
+                .catalog
+                .make_moved_playlist_smart(&mut tx, earlier.profile, earlier.id, earlier.updated, &rule)
+                .await?;
+            if written.is_none() {
+                return Ok(None);
+            }
+            record_playlist(&mut tx, run, key, earlier.profile, earlier.id, &outcome, None).await?;
+            tx.commit().await?;
+            Ok::<_, CatalogError>(Some(outcome))
+        };
+        match self.write(run, made).await? {
+            Ok(made) => Ok(made),
+            // A collection its rule names was made smart meanwhile.
+            Err(CatalogError::Rule(_)) => Ok(None),
+            Err(err) => Err(err.into()),
+        }
+    }
+
     /// A smart playlist's rule, where its filter translates: a playlist's
     /// rule here looks in every library, so it names the one Plex's looks
     /// in, whether or not another holds the same kind yet.
@@ -285,10 +348,15 @@ impl MovingIn {
         run: &Run,
         server: &PlexServer,
         token: &Secret,
-        filter: &filters::Filter,
+        item: &Item,
         outcome: &mut PlaylistBrought,
         tags: &mut HashMap<(String, String), HashMap<String, String>>,
     ) -> Result<Option<SmartRule>, Halt> {
+        let Some(content) = item.content.as_deref() else {
+            outcome.not_kept.push(not_kept("content", "value", "Plex didn't give the playlist's filter"));
+            return Ok(None);
+        };
+        let filter = &filters::read(content);
         let brought = filter
             .section
             .as_ref()

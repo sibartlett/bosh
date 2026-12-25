@@ -277,7 +277,7 @@ impl Server {
 
     /// Waits for the move to ask Plex for the path held
     /// ([`FakePlex::hold_path`]).
-    async fn asked_held(&self, fake: &FakePlex) {
+    pub(crate) async fn asked_held(&self, fake: &FakePlex) {
         for _ in 0..800 {
             if fake.path_waiting() > 0 {
                 return;
@@ -1230,7 +1230,7 @@ impl Server {
         all
     }
 
-    async fn playlist(&self, profile: Uuid, title: &str) -> (catalog::Playlist, Vec<Uuid>) {
+    pub(crate) async fn playlist(&self, profile: Uuid, title: &str) -> (catalog::Playlist, Vec<Uuid>) {
         let playlists = self.catalog.playlists(profile).await.unwrap();
         let playlist = playlists.into_iter().find(|p| p.title == title).unwrap_or_else(|| panic!("no {title}"));
         let entries = self.catalog.playlist_entries(&catalog::Access::everything(), &playlist).await.unwrap();
@@ -1928,7 +1928,7 @@ async fn a_list_given_a_rule_that_cant_be_read_while_the_move_was_halted_is_left
 /// collection Favorites holds Up, Arrival, Alien and Heat, in that order,
 /// with a poster chosen there. Alien's place in the library is kept in
 /// `was`, to put back.
-async fn four_films(fake: &FakePlex) -> (Server, [Uuid; 4]) {
+pub(crate) async fn four_films(fake: &FakePlex) -> (Server, [Uuid; 4]) {
     plex(fake);
     let s = server(fake).await;
     for (key, name) in [("111", "Heat"), ("112", "Up"), ("113", "Alien")] {
@@ -1983,14 +1983,14 @@ impl Server {
     }
 
     /// A move as `request` asks, begun with a sign-in of its own.
-    async fn begin(&self, fake: &FakePlex, request: StartRequest) {
+    pub(crate) async fn begin(&self, fake: &FakePlex, request: StartRequest) {
         self.signed_in(fake).await;
         let _ = self.plan().await;
         self.moving_in.start(self.account, self.profile, request).await.unwrap();
     }
 
     /// What became of the library's care, once the move ends.
-    async fn care(&self) -> moving_in::Care {
+    pub(crate) async fn care(&self) -> moving_in::Care {
         self.until(MoveStateName::Finished).await.run.unwrap().progress.care
     }
 

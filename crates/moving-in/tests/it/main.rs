@@ -3,5 +3,6 @@
 
 mod matches;
 mod other_account;
+mod playlists;
 mod plex;
 mod setup;

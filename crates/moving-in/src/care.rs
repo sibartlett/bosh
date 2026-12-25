@@ -416,8 +416,9 @@ impl MovingIn {
         Ok(Found::of(titles))
     }
 
-    /// The works `items` are here, in their order, each once, those in
-    /// `library` only (`None` for any library); and how many weren't found.
+    /// The works `items` are here, in their order, each `once` or as often
+    /// as Plex lists it, those in `library` only (`None` for any library);
+    /// and how many weren't found, counted alike.
     async fn works_of(
         &self,
         found: &Found,
@@ -429,7 +430,8 @@ impl MovingIn {
         let mut not_found = 0;
         // A collection here holds no seasons: those are counted apart.
         let items = items.iter().filter(|i| library.is_none() || i.kind != "season");
-        for item in items {
+        let mut listed = HashSet::new();
+        for item in items.filter(|i| !once || listed.insert(&i.rating_key)) {
             match found.work(&item.rating_key) {
                 Some(work) => works.push(work),
                 None => not_found += 1,
@@ -1019,10 +1021,31 @@ impl MovingIn {
         if collection.kind != CollectionKind::Manual || collection.kept_by.is_some_and(|t| !t.is_nil()) {
             return Ok(false);
         }
-        let Some(earlier) = self.inner.store.brought_thing(&run.server_id, "collection", key).await? else {
+        let Collection { id, created, updated, .. } = *collection;
+        self.as_a_move_listed(run, "collection", key, id, created, updated, MADE_WITHIN_MS).await
+    }
+
+    /// Whether `id`, the ordinary collection or playlist (`kind`) made at
+    /// `created` and last changed at `updated`, is what an earlier move made
+    /// from Plex's `key` as Plex listed it, unchanged here since. One
+    /// brought before moves kept that is, if it last changed `made_within`
+    /// milliseconds of being made: a move runs on for hours after, and a
+    /// change made meanwhile is the owner's.
+    #[expect(clippy::too_many_arguments, reason = "a collection or a playlist, as both keep it")]
+    async fn as_a_move_listed(
+        &self,
+        run: &Run,
+        kind: &str,
+        key: &str,
+        id: Uuid,
+        created: i64,
+        updated: i64,
+        made_within: i64,
+    ) -> Result<bool, Halt> {
+        let Some(earlier) = self.inner.store.brought_thing(&run.server_id, kind, key).await? else {
             return Ok(false);
         };
-        if earlier.target != Some(collection.id) {
+        if earlier.target != Some(id) {
             return Ok(false);
         }
         let Some(value) = earlier.value.and_then(|v| serde_json::from_str::<Value>(&v).ok()) else {
@@ -1031,22 +1054,18 @@ impl MovingIn {
         // Kept since moves have said: when it last changed by a move, for
         // one still as Plex listed it.
         if let Some(unedited) = value.get("unedited") {
-            return Ok(unedited.as_i64().is_some_and(|at| collection.updated <= at));
+            return Ok(unedited.as_i64().is_some_and(|at| updated <= at));
         }
         // Kept before: made as Plex listed it by that move, and changed
-        // last as that move made it, within minutes of making it (a move
-        // runs on for hours after its collections, and a change made
-        // meanwhile is the owner's).
+        // last as that move made it.
         if value["outcome"]["how"].as_str() != Some("as_listed") {
             return Ok(false);
         }
         let Some(made_by) = value["run"].as_str().and_then(|r| r.parse::<Uuid>().ok()) else { return Ok(false) };
         let Some(that) = self.inner.store.run(made_by).await? else { return Ok(false) };
-        Ok(that.ended.is_some_and(|ended| {
-            collection.created >= that.started
-                && collection.updated <= ended
-                && collection.updated - collection.created <= MADE_WITHIN_MS
-        }))
+        Ok(that
+            .ended
+            .is_some_and(|ended| created >= that.started && updated <= ended && updated - created <= made_within))
     }
 
     /// The collections made from a library's, on the rows Plex promoted
