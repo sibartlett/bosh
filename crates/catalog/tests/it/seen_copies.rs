@@ -586,10 +586,21 @@ async fn two_episodes_in_one_file_run_once_and_say_both_numbers() {
     assert_eq!(named(&limited()).await, (None, None));
     assert_eq!(f.catalog.activity_works(&[EPISODE]).await.unwrap()[&EPISODE].last_index, Some(2));
 
+    // In two files as long as each other, both count by the same one.
+    f.sql(
+        "INSERT INTO copies (id, work_id, origin, added, seq, duration, part_of) VALUES
+         (x'000000000000000000000000000001fe', x'000000000000000000000000000000ca', 'scanned', 1, 1, 6600000, NULL),
+         (x'000000000000000000000000000001f0', x'000000000000000000000000000000ca', 'scanned', 1, 1, 6600000, NULL),
+         (x'000000000000000000000000000001f1', x'000000000000000000000000000000cb', 'scanned', 1, 1, 6600000, x'000000000000000000000000000001f0'),
+         (x'000000000000000000000000000001fd', x'000000000000000000000000000000cb', 'scanned', 1, 1, 6600000, x'000000000000000000000000000001fe')",
+    )
+    .await;
+    assert_eq!(f.catalog.run_time(&all, None, &[EPISODE, second]).await.unwrap(), Some(110));
+
     // With a file of its own too, the second is listed apart.
     f.sql(
         "INSERT INTO copies (id, work_id, origin, added, seq)
-         VALUES (x'000000000000000000000000000001ff', x'000000000000000000000000000000cb', 'scanned', 1, 1)",
+         VALUES (x'000000000000000000000000000002ff', x'000000000000000000000000000000cb', 'scanned', 1, 1)",
     )
     .await;
     assert_eq!(f.catalog.last_numbers(&all, &[EPISODE]).await.unwrap(), HashMap::new());

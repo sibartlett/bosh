@@ -1312,6 +1312,7 @@ test("a collection's Sort keeps the keyboard while the new order loads", async (
   expect(sort.isConnected).toBe(true);
   expect(document.querySelector(".poster-grid")?.getAttribute("aria-busy")).toBe("true");
   expect(titles()[0]).toContain("Heat");
+  expect(screen.getByRole("button", { name: "Play" }).getAttribute("aria-disabled")).toBe("true");
   answer({ status: 200, body: { items: alphabetical, total: 2 } });
   await waitFor(() => expect(titles()[0]).toContain("Alien"));
   expect(document.querySelector(".poster-grid")?.getAttribute("aria-busy")).toBeNull();

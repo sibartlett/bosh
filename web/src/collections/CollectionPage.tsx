@@ -184,7 +184,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
           )
         }
         play={{
-          ready: more || anyPlays(items),
+          ready: !waiting && (more || anyPlays(items)),
           loading: works.isPending || waiting,
           start: works.data && !waiting ? () => void playAt(0) : undefined,
         }}

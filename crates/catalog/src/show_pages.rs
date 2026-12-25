@@ -382,7 +382,8 @@ impl Catalog {
     /// The last number of those of `episodes` whose file holds more after
     /// them in their season ("E1–2"), as `access` sees the file and them:
     /// those a season's list puts in one row with them, having no file of
-    /// their own ([`EpisodeListed::follows`]).
+    /// their own ([`EpisodeListed::follows`]). One of those has no last
+    /// number itself.
     pub async fn last_numbers(&self, access: &Access, episodes: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
         if episodes.is_empty() {
             return Ok(HashMap::new());
@@ -392,7 +393,7 @@ impl Catalog {
         Ok(sqlx::query!(
             r#"SELECT e.id AS "id!: Uuid", MAX(w."index") AS "last!: i64"
                FROM works e CROSS JOIN visible_copies a ON a.work_id = e.id
-               CROSS JOIN copies b ON b.part_of = COALESCE(a.part_of, a.id)
+               CROSS JOIN copies b ON b.part_of = a.id
                CROSS JOIN works w ON w.id = b.work_id AND w.parent_id = e.parent_id AND w."index" > e."index"
                  AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
                WHERE e.id IN (SELECT unhex(value) FROM json_each(?1)) AND e.kind = 'episode'

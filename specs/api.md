@@ -1293,9 +1293,9 @@ none answers `404`, as a work it can't see does
   order `sort` asks: `title` (A to Z by
   sort title, the default), `added` (newest first) or `updated` (last
   changed first: its name, summary, rule, order or works). `q` keeps
-  those whose name has it in it or, in any order, a word starting with
-  each of its words, accents and case aside, a built-in one's by the name
-  in the request's language; up to 200 characters. An order there isn't,
+  those whose name has it in it, case aside, or a word starting with each
+  of its words, in any order and accents aside too, a built-in one's by
+  the name in the request's language; up to 200 characters. An order there isn't,
   or a longer `q`, is `422`.
 - **How long one runs**: a collection answered by itself, read, made or
   changed, has `runtime_minutes`

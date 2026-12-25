@@ -166,8 +166,9 @@ pub(crate) struct CollectionsQuery {
     /// `title` (A to Z, the default), `added` (newest first) or `updated`
     /// (last changed first).
     sort: Option<String>,
-    /// Only those whose name has this in it, or each of its words starting
-    /// one of the name's, in any order; accents and case don't count.
+    /// Only those whose name has this in it, whatever its case, or has a word
+    /// starting with each of its words, in any order and whatever their
+    /// accents.
     q: Option<String>,
     /// 1 to 200; 50 unless asked.
     limit: Option<i64>,

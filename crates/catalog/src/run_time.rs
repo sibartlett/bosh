@@ -31,15 +31,17 @@ impl Catalog {
         let ms = sqlx::query_scalar!(
             r#"WITH asked AS MATERIALIZED (
                  SELECT unhex(value) AS id, COUNT(*) AS times FROM json_each(?1) GROUP BY value),
-               -- Each one's longest copy (SQLite reads the other columns from the row MAX is of) and its file's first copy.
-               held AS MATERIALIZED (
-                 SELECT a.id, a.times, MAX(c.duration) AS length, COALESCE(c.part_of, c.id) AS file
+               -- Each one's longest copy, and the first copy of its file, which two episodes in it share; of
+               -- several as long, the same file for both.
+               held AS MATERIALIZED (SELECT id, times, length, file FROM (
+                 SELECT a.id, a.times, c.duration AS length, COALESCE(c.part_of, c.id) AS file,
+                        ROW_NUMBER() OVER (PARTITION BY a.id ORDER BY c.duration DESC, COALESCE(c.part_of, c.id)) AS nth
                  FROM asked a CROSS JOIN visible_copies c ON c.work_id = a.id
                  WHERE c.duration > 0
                    AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
                         JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
                         AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
-                 GROUP BY a.id)
+                 ) WHERE nth = 1)
                SELECT CAST(TOTAL(ms) AS INTEGER) AS "ms!: i64" FROM (
                  SELECT MAX(length) * MAX(times) AS ms FROM held GROUP BY file
                  UNION ALL
