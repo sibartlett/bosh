@@ -321,6 +321,37 @@ test("Home's Because you watched is the library's posters, and Coming soon its e
   expect(still.querySelector("img")!.getAttribute("src")).toContain("/art/cold-harbor");
 });
 
+test("each library row's link on Home says which library, after the words it shows", async () => {
+  const library = (id: string, name: string, kind: string) => ({ id, name, kind, works: 1 });
+  const items = [
+    library("l1", "Movies", "movies"),
+    library("l2", "Kids’ films", "movies"),
+    library("l3", "Series", "shows"),
+    library("l4", "Home videos", "videos"),
+  ];
+  const rows = items.map(({ id, name }) => ({
+    kind: "recently_added",
+    title: `Recently Added in ${name}`,
+    library: id,
+    items: [{ ...heat, id: `w-${id}` }],
+  }));
+  signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { featured: [], rows } }),
+  });
+  start("/");
+  for (const [id, words, name] of [
+    ["l1", "All movies", "All movies in Movies"],
+    ["l2", "All movies", "All movies in Kids’ films"],
+    ["l3", "All shows", "All shows in Series"],
+    ["l4", "See all", "See all in Home videos"],
+  ]) {
+    const link = await screen.findByRole("link", { name });
+    expect(link.textContent).toBe(words);
+    expect(link.getAttribute("href")).toBe(`/libraries/${id}`);
+  }
+});
+
 test("Home features recent arrivals and keeps every Continue Watching item", async () => {
   signedIn({
     "GET /api/v1/home": () => ({
@@ -387,7 +418,9 @@ test("Home features recent arrivals and keeps every Continue Watching item", asy
   expect(sneakers.querySelector(".resume-still")).toBeTruthy();
   expect(sneakers.querySelector("img")).toBeNull();
   expect(within(shelves[1]!).getByRole("link", { name: "Tenet 2020 Watched" }).getAttribute("href")).toBe("/works/w3");
-  expect(within(shelves[1]!).getByRole("link", { name: "All movies" }).getAttribute("href")).toBe("/libraries/l1");
+  expect(within(shelves[1]!).getByRole("link", { name: "All movies in Movies" }).getAttribute("href")).toBe(
+    "/libraries/l1",
+  );
   expect(screen.queryByText("News")).toBeNull();
   const footer = screen.getByRole("link", { name: /Arrange Home.s rows/ });
   expect(footer.getAttribute("href")).toBe("/rows/home");

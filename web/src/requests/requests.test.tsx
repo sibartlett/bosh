@@ -371,12 +371,11 @@ test("Requests' rows hold titles to request, and one requested keeps its card", 
       .getAllByRole("heading", { level: 2 })
       .map((h) => h.textContent),
   ).toEqual(["Trending this week", "Coming to cinemas"]);
-  // See all only where the list holds more than the row.
-  expect(
-    within(region)
-      .getAllByRole("link", { name: "See all" })
-      .map((a) => a.getAttribute("href")),
-  ).toEqual(["/requests/list/trending"]);
+  // See all only where the list holds more than the row, its name saying whose.
+  const all = within(region).getAllByRole("link", { name: /See all/ });
+  expect(all.map((a) => a.getAttribute("href"))).toEqual(["/requests/list/trending"]);
+  expect(all[0]!.textContent).toBe("See all");
+  within(region).getByRole("link", { name: "See all Trending this week" });
   // No "Not here", which every card there would say; Coming to cinemas says when it's out.
   expect(within(region).getByRole("link", { name: "Arrival 2026" })).toBeTruthy();
   expect(within(region).getByText("2026 · Out December 4")).toBeTruthy();
@@ -431,7 +430,7 @@ test("each row's See all opens its whole list as a grid, and one requested there
   });
   const { client } = start("/requests");
   const region = await screen.findByRole("region", { name: "To request" });
-  await userEvent.click(within(region).getByRole("link", { name: "See all" }));
+  await userEvent.click(within(region).getByRole("link", { name: /^See all / }));
   await waitFor(() => expect(at.current).toBe("/requests/list/cinemas"));
   expect(await screen.findByRole("heading", { level: 1, name: "Coming to cinemas" })).toBeTruthy();
   const grid = screen.getByRole("list");

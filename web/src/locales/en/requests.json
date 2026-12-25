@@ -150,6 +150,7 @@
   },
   "seeAll": {
     "link": "See all",
+    "linkNamed": "See all {{name}}",
     "emptyTitle": "Nothing to request",
     "emptyLine": "Nothing on this list can be requested now.",
     "noTmdbTitle": "Nothing to list",

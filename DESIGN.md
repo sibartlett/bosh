@@ -562,7 +562,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   and a row that scrolls sideways with no visible scrollbar; arrow buttons
   appear on wider screens when it overflows and are hidden on phones.
   "View collection" is on several shelves at once, so its name says whose
-  it is ("View collection Late Night").
+  it is ("View collection Late Night"). So do a library row's link on Home
+  ("All movies in Kids Movies") and Requests' See all ("See all Popular").
 - A row is inset 8px on both sides, with the same negative margin, so its
   first card lines up with the heading and focus rings aren't clipped.
   On TV and with a controller, 20px on each side leaves room for the
@@ -6596,12 +6597,13 @@ What the mockup uses, and the rules for the client:
   action on the page. An empty page with no action returns focus to its
   sidebar link, or to the top bar when the sidebar is hidden. Left can
   reach the sidebar while the page loads. A dialog keeps focus inside it.
-- **Clear of a phone's bars**: what focus goes to stops clear of whatever
-  is drawn over the page, with its ring: the top bar and the server's
-  under it, the bottom bar, the small player and what a page holds in
-  place itself, such as Save for a collection or Logs' filters. So it is
-  whether Tab takes focus there or a closed dialog gives it back. A dialog
-  closed by touch moves nothing, as no ring shows.
+- **Clear of the bars**: at every width, what focus goes to stops clear of
+  whatever is drawn over the page, with its ring: the top bar and the
+  server's under it, a phone's bottom bar, the small player and what a page
+  holds in place itself, such as Save for a collection or Logs' filters. So
+  it is whether Tab takes focus there or a closed dialog gives it back, to a
+  keyboard or a controller. A click or a touch never moves the page. A TV
+  keeps focus in sight its own way.
   [clearOfBars.ts](web/src/shell/clearOfBars.ts) finds the bars as they're
   drawn, so a new one needs nothing more.
 - **Inside**: tabs and segmented choices move with the arrows; menus close

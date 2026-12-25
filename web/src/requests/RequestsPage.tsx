@@ -272,8 +272,13 @@ function useAnchoredRows(yours: string) {
 
 function TitlesRow({ row }: { row: RequestsRow }) {
   const { t } = useTranslation("requests");
+  const more = {
+    to: listPath(row.kind),
+    label: t("seeAll.link"),
+    name: t("seeAll.linkNamed", { name: row.title }),
+  };
   return (
-    <Shelf title={row.title} more={row.more ? { to: listPath(row.kind), label: t("seeAll.link") } : undefined}>
+    <Shelf title={row.title} more={row.more ? more : undefined}>
       {row.titles.map((title) => (
         <NotHereCardView
           key={`${title.kind}:${title.tmdb}`}

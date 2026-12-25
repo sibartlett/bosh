@@ -498,7 +498,7 @@
       const ready = fraction("identified", libraryId);
       return `<section class="scan-status${done ? " is-done" : ""}" aria-labelledby="scan-title" data-scan="${libraryId}">
       <div class="scan-head"><span class="scan-chip">${draw(done ? "M5 12.5l4.5 4.5L19 7.5" : paths.scan)}</span>
-        <div class="scan-text"><h2 id="scan-title">${done ? "First scan finished" : `First scan of ${visible(libraryId).name}`}</h2>
+        <div class="scan-text"><h2 id="scan-title">${done ? "First scan finished" : `First scan of ${escapeText(visible(libraryId).name)}`}</h2>
         <p class="scan-meta"><span data-scan-left>${done ? `${number(all)} files ready` : timeLeft(libraryId)}</span>${done ? "" : '<span class="scan-sep" aria-hidden="true">·</span><span>What\'s found so far can be played.</span>'}</p></div>
         ${done ? '<button type="button" class="scan-dismiss" data-scan-dismiss>Dismiss</button>' : mock.admin ? '<a class="scan-link" href="#settings/libraries">Details</a>' : ""}</div>
       ${done ? "" : `<p class="scan-overall"><span class="stage-bar" aria-hidden="true"><span style="inline-size:${ready * 100}%"></span></span><span class="stage-count"><span data-count>${number(ready * all)}</span> of ${number(all)} files ready</span></p>`}
@@ -518,7 +518,7 @@
       const ready = fraction("identified", library.id);
       const left = shortLeft(forMove);
       const more = forMove && otherRunning() ? 1 : 0;
-      return `<span class="home-strip-scan" data-strip-scan title="What's found so far can be played.">${forMove ? `<span class="home-strip-lib">${library.name}</span>` : ""}<span class="home-strip-count"><span data-count>${number(ready * all)}</span> / ${number(all)}</span><span class="home-strip-bar${ready > 0 ? " is-started" : ""}" role="progressbar" aria-label="${possessive(library.name)} first scan, files ready" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ready * 100)}"><span style="inline-size:${ready * 100}%"></span></span><span class="home-strip-left" data-strip-left${left ? "" : " hidden"}>${left}</span><span class="sr-only" data-strip-said>${timeLeft(library.id)}. What's found so far can be played.</span></span>${more ? `<span class="home-strip-more">+${more} more</span>` : ""}`;
+      return `<span class="home-strip-scan" data-strip-scan title="What's found so far can be played.">${forMove ? `<span class="home-strip-lib">${escapeText(library.name)}</span>` : ""}<span class="home-strip-count"><span data-count>${number(ready * all)}</span> / ${number(all)}</span><span class="home-strip-bar${ready > 0 ? " is-started" : ""}" role="progressbar" aria-label="${possessive(escapeText(library.name))} first scan, files ready" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ready * 100)}"><span style="inline-size:${ready * 100}%"></span></span><span class="home-strip-left" data-strip-left${left ? "" : " hidden"}>${left}</span><span class="sr-only" data-strip-said>${timeLeft(library.id)}. What's found so far can be played.</span></span>${more ? `<span class="home-strip-more">+${more} more</span>` : ""}`;
     }
     function otherScan() {
       if (!other()) return "";
@@ -533,13 +533,13 @@
         ? "First scan finished"
         : waiting
           ? "Getting ready"
-          : `<span class="scan-verb">Scanning </span>${library.name}`;
+          : `<span class="scan-verb">Scanning </span>${escapeText(library.name)}`;
       return `<section class="home-strip getting-ready${done ? " is-done" : waiting ? " is-waiting" : ""}" aria-labelledby="home-strip-h">
         <h2 id="home-strip-h">${heading}</h2>
         ${done ? '<button class="home-strip-go" data-scan-dismiss>Dismiss</button>' : mock.admin ? '<a class="home-strip-go" href="#settings/libraries">See the scan</a>' : ""}
-        <div class="ready-progress">${waiting || done ? `<strong>${library.name}</strong>` : ""}
+        <div class="ready-progress">${waiting || done ? `<strong>${escapeText(library.name)}</strong>` : ""}
         ${done ? ` · ${number(files(library.id))} files ready` : stripScan(false)}</div>
-        ${beside ? `<span class="ready-other">${beside}</span>` : ""}
+        ${beside ? `<span class="ready-other">${escapeText(beside)}</span>` : ""}
       </section>`;
     }
     function tick(step = 1) {
@@ -700,7 +700,7 @@
           `Recently Added in ${movieLibrary.name}`,
           films,
           entry,
-          `<a href="#${movieLibrary.id}">All movies</a>`,
+          `<a href="#${movieLibrary.id}">All movies${unseen(`in ${escapeText(movieLibrary.name)}`)}</a>`,
         ),
       showsLibrary &&
         arrivalsShelf(
@@ -708,7 +708,7 @@
           `Recently Added in ${showsLibrary.name}`,
           shows,
           showEntry,
-          '<a href="#shows">All shows</a>',
+          `<a href="#shows">All shows${unseen(`in ${escapeText(showsLibrary.name)}`)}</a>`,
         ),
     ];
     return (
