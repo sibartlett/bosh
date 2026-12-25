@@ -465,7 +465,7 @@ impl Catalog {
         // Of the episodes that others' files hold, the seen copies: whose file
         // each is in (none for a file of its own), and the library it's in
         // (none for a copy without files).
-        let mut held: HashMap<Uuid, Vec<(Option<Uuid>, Option<Uuid>)>> = HashMap::new();
+        let mut held: HashMap<Uuid, Vec<_>> = HashMap::new();
         for r in sqlx::query!(
             r#"SELECT f.work_id AS "work!: Uuid", m.work_id AS "first?: Uuid", l.library_id AS "library?: Uuid"
                FROM works w JOIN visible_copies f ON f.work_id = w.id LEFT JOIN copies m ON m.id = f.part_of
