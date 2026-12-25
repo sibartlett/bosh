@@ -1546,8 +1546,9 @@ test("Stop as the connection is lost with a channel's move stays, as the first d
   await waitFor(() => expect(stopped(again)).toEqual(["t-kitchen"]));
   stopRefused(again);
   await waitFor(() => expect(screen.getAllByText(BUSY)).toHaveLength(2));
+  // The move goes on: it's asked for as the reason shows, and heard a moment later.
+  await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(true));
   expect(at.current).toBe("/live/watch/ch101?on=t-den");
-  expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(true);
 });
 
 test("a page loaded again after a move that didn't come to be moves the channel still", async () => {
