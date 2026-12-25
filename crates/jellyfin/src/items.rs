@@ -817,6 +817,15 @@ impl Listed {
         std::iter::once(&self.title).chain(self.episode.iter().flat_map(|e| &e.others)).map(String::as_str)
     }
 
+    /// Its name as names are sorted: "The Matrix" is under M, and a movie or
+    /// show its owner filed under another letter is under that.
+    fn sort_name(&self) -> String {
+        match self.kind.as_str() {
+            "movie" | "show" => catalog::alike(&self.sort_title),
+            _ => catalog::sort_title(&self.title),
+        }
+    }
+
     /// A season's or an episode's place in its show, specials first, as the
     /// catalog has it; none for a movie or a show.
     fn place(&self) -> Option<i64> {
@@ -1364,15 +1373,10 @@ async fn gathered(
     if let Some(term) = search_term(q) {
         works.retain(|w| w.titles().any(|title| catalog::found_by(title, &term)));
     }
-    // By the sort name, as Jellyfin does: "The Matrix" is under M, and a
-    // movie or show its owner filed under another letter is under that.
-    let name = |w: &Listed| match w.kind.as_str() {
-        "movie" | "show" => catalog::alike(&w.sort_title),
-        _ => catalog::sort_title(&w.title),
-    };
+    // By the sort name, as Jellyfin does.
     let bounds = name_bounds(q);
     if bounds != NameBounds::default() {
-        works.retain(|w| bounds.keep(&name(w)));
+        works.retain(|w| bounds.keep(&w.sort_name()));
     }
     match browse::having_of(q) {
         Some(having) => browse::keep_having(jellyfin, caller, &having, &mut works).await?,
@@ -1467,7 +1471,10 @@ async fn keys_of(
         WorksSort::Place => return Ok(each(&|w| number(w.place()))),
         WorksSort::Nearest => {
             let term = search_term(q).unwrap_or_default();
-            return Ok(each(&|w| catalog::nearest_key(&w.kind, w.titles().chain([w.sort_title.as_str()]), &term)));
+            return Ok(each(&|w| {
+                let sorted: Vec<String> = w.titles().map(catalog::sort_title).chain([w.sort_name()]).collect();
+                catalog::nearest_key(&w.kind, w.titles().chain(sorted.iter().map(String::as_str)), &term)
+            }));
         }
         WorksSort::Year => return Ok(each(&|w| number(w.year))),
         WorksSort::Folders => return Ok(each(&|w| SortKey::Int(is_folder(&w.kind).into()))),

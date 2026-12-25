@@ -1642,8 +1642,8 @@ As Pley does it:
   The [sorts and filters](#browsing) of a library apply to all of that, before
   it's paged and counted, as Jellyfin 12 sorts and filters what a folder
   holds: each of `SortBy`'s sorts in turn, what's alike in the list's own
-  order, and with no `SortBy` (or `Default`) the list's own order alone. A
-  shuffle gives every entry a place, also two of one title.
+  order, and with no `SortBy` (or `Default`) the list's own order alone; a
+  search's nearest come [before all of those](#browsing). A shuffle gives every entry a place, also two of one title.
   `/Playlists/{id}/Items` takes no types, sorts or filters, as in Jellyfin.
   A list of collections or playlists themselves is narrowed by `SearchTerm`,
   the `NameStartsWith` filters, `ImageTypes` and `ExcludeItemIds`; a filter
@@ -1651,7 +1651,8 @@ As Pley does it:
   limit) finds none of them. With no `SortBy` (or `Default`) they come
   collections first, then box sets, then playlists, each by name. Sorted,
   the three are one list: by `SortName` or `DateCreated`, or shuffled; by
-  another sort they're all alike, so by name. An episode whose file is gone keeps its place in
+  another sort they're all alike, so by name; and a search puts the nearest
+  first, then those as near by name. An episode whose file is gone keeps its place in
   a list, whatever `IsMissing=false` says. A box set's or playlist's `Primary` picture is the one the web
   client shows: its chosen poster, else the cover the server composes
   ([catalog.md](catalog.md#a-collections-cover)); an empty one has no

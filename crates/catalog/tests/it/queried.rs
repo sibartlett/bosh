@@ -351,8 +351,13 @@ async fn a_searchs_nearest_names_come_first() {
     let hidden = Access::new(None, vec![Rule { hidden: vec!["Gore".into()], ..Rule::default() }]);
     assert_eq!(place(&ids(&hidden, &by_name(&[name])).await), Some(8), "after those with a word it begins");
 
+    // Whole in letters with marks of their own, which the index splits at.
+    f.movie(film("दंगल की रात", 2010), LIBRARY).await;
+    f.movie(film("दंगल", 2011), LIBRARY).await;
+    assert_eq!(f.titles(&all, nearest("दंगल")).await, ["दंगल", "दंगल की रात"]);
+
     // With nothing searched for, or nothing in it but punctuation, all are alike.
     let blank = WorksQuery { search: None, ..nearest("") };
-    assert_eq!(f.titles(&all, blank).await.len(), titles.len());
+    assert_eq!(f.titles(&all, blank).await.len(), titles.len() + 2);
     assert_eq!(f.titles(&all, nearest("&")).await, Vec::<String>::new());
 }

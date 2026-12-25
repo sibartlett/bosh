@@ -98,10 +98,13 @@ fn codes_of(code: &str) -> Vec<String> {
     if let Some(group) = group {
         let older = OLDER.iter().filter(|(_, language)| *language == base).map(|(older, _)| *older);
         for language in known.iter().copied().chain(older) {
-            // Without a region, whatever region follows: looked up by two
-            // parts, which `zh-min-nan` has more than.
-            let after = if region.is_empty() && !language.contains('-') { "-" } else { region };
-            every.extend(codes(group).iter().map(|group| format!("{group}-{language}{after}")));
+            // Without a region, whatever region follows: by two parts, so by
+            // `zh-min-` for `zh-min-nan`, the only tag that begins with it.
+            let own = match language.split('-').next() {
+                Some(first) if region.is_empty() => format!("{first}-"),
+                _ => format!("{language}{region}"),
+            };
+            every.extend(codes(group).iter().map(|group| format!("{group}-{own}")));
         }
     }
     if known.contains(&"por") && matches!(region, "" | "-br") {
@@ -769,7 +772,7 @@ mod tests {
         ] {
             // But for those after a group's code, looked at below.
             let (after, alone): (Vec<String>, Vec<String>) =
-                every_code(&[asked.to_owned()]).into_iter().partition(|c| after_group(c).is_some());
+                every_code(&[asked.to_owned()]).into_iter().partition(|c| after_group(c).is_some() || c.ends_with('-'));
             assert_eq!(alone, all, "{asked}");
             assert_eq!(after.is_empty(), ["fr", "pt"].contains(&asked), "{asked}: {after:?}");
         }
@@ -777,7 +780,8 @@ mod tests {
             ("yue", &["yue", "zh-yue-", "chi-yue-", "zho-yue-"][..]),
             ("chi-yue-HK", &["yue-hk", "zh-yue-hk", "chi-yue-hk", "zho-yue-hk"]),
             ("nn", &["nn", "nno", "no-nn-", "nor-nn-", "no-nno-", "nor-nno-"]),
-            ("zh-min-nan", &["nan", "zh-nan-", "chi-nan-", "zho-nan-", "zh-min-nan", "chi-min-nan", "zho-min-nan"]),
+            ("zh-min-nan", &["nan", "zh-nan-", "chi-nan-", "zho-nan-", "zh-min-", "chi-min-", "zho-min-"]),
+            ("nan-TW", &["nan-tw", "zh-nan-tw", "chi-nan-tw", "zho-nan-tw", "zh-min-nan-tw"]),
             ("zh-gan", &["zh-gan", "chi-gan", "zho-gan"]),
         ] {
             let every = every_code(&[asked.to_owned()]);

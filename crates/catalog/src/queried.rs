@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::{Sqlite, SqliteTypeInfo, SqliteValueRef};
 use sqlx::{Decode, TypeInfo, ValueRef};
+use unicode_normalization::char::is_combining_mark;
 use uuid::Uuid;
 
 use crate::ids_json;
@@ -72,7 +73,9 @@ pub enum WorksSort {
     /// name, its start, a word of it onwards (every word but the last
     /// whole), then the rest; and at each, movies and shows before seasons
     /// and episodes (catalog.md#search). A double file's episode by its
-    /// second's names too. All alike without a search.
+    /// second's names too. All alike without a search; a season, whose names
+    /// aren't in the index, comes last, for the caller to place
+    /// ([`crate::nearest_key`]).
     Nearest,
     /// In no order: by id, for the caller to shuffle, never paged.
     Random,
@@ -376,8 +379,10 @@ impl Catalog {
         let nearest = query.sort == WorksSort::Nearest || query.then.iter().any(|(s, _)| *s == WorksSort::Nearest);
         let phrase = if nearest { quoted(&words.join(" ")) } else { none };
         let (whole, begun, onwards) = (format!("^{phrase}"), format!("^{phrase}*"), format!("{phrase}*"));
-        // A name of as many words: how many it has, as FTS5 keeps it.
-        let as_many = u8::try_from(words.len()).ok().filter(|n| *n < 128).map(|n| vec![n]);
+        // A name of as many words: how many it has, as FTS5 keeps it, which
+        // splits one at its marks (the vowel signs of Hindi or Thai).
+        let parts = words.iter().flat_map(|w| w.split(is_combining_mark)).filter(|part| !part.is_empty()).count();
+        let as_many = u8::try_from(parts).ok().filter(|n| *n < 128).map(|n| vec![n]);
         let random = query.sort == WorksSort::Random;
         let mut sort = query.sort.code();
         let descending = query.descending;

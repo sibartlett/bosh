@@ -216,6 +216,19 @@ async fn seasons_are_sorted_by_the_watching_of_their_episodes() {
     sorted("SortBy=PlayCount&SortOrder=Descending", &["Bluey 1", "Severance 0", "Severance 1"]).await;
     sorted("SortBy=IsPlayed,PlayCount", &["Severance 1", "Severance 0", "Bluey 1"]).await;
 
+    // The nearest to a search first, though Bluey is before Severance, and
+    // an episode by its sort name, listed with seasons or not.
+    run(&s.db, "UPDATE works SET title = 'Season 12' WHERE id = ?1", seasons[1]).await;
+    sorted("SearchTerm=season%201", &["Severance 1", "Bluey 1"]).await;
+    run(&s.db, "UPDATE works SET title = 'The Pilot', sort_title = 'pilot' WHERE id = ?1", half).await;
+    run(&s.db, "UPDATE works SET title = 'Pilot Two', sort_title = 'pilot two' WHERE id = ?1", xylophone).await;
+    for types in ["Episode", "Episode,Season"] {
+        for from in [String::new(), format!("&ParentId={collection}")] {
+            let uri = format!("/Items?Recursive=true&IncludeItemTypes={types}&SearchTerm=pilot{from}");
+            finds(&s, &token, &[(uri, &["The Pilot", "Pilot Two"])]).await;
+        }
+    }
+
     // Not by an episode the profile doesn't see.
     run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", half).await;
     limit(&s, &user, hiding("Gore")).await;
@@ -415,7 +428,7 @@ async fn tracks_are_found_by_any_code_of_their_language() {
             ("zh-yue", "yue", [("yue", true), ("zh", true), ("chi-yue", true), ("cmn", false), ("yue-HK", false)]),
             ("zho_yue_HK", "yue", [("yue", true), ("chi", true), ("yue-HK", true), ("zh-yue", true), ("nan", false)]),
             ("no-nob", "nob", [("nb", true), ("nor", true), ("no-nb", true), ("nno", false), ("nb-NO", false)]),
-            ("zh-min-nan", "nan", [("nan", true), ("zh", true), ("zh-nan", true), ("hak", false), ("yue", false)]),
+            ("zh-min-nan-TW", "nan", [("nan", true), ("zh", true), ("zh-nan", true), ("hak", false), ("yue", false)]),
         ] {
             tag_track(&s, first, kind, tag).await;
             for (code, is) in asked {
