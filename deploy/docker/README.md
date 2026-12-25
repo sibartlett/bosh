@@ -128,9 +128,13 @@ server's password](#the-mail-server) does.
 
 Another issuer is another provider. Accounts linked to the one Settings
 had, or to an issuer set here before, keep those links, but can't use
-them until that provider is back. Someone with no password can't sign in
-meanwhile, so give them one first. To go back to the provider Settings
-had, take the variables out and run `docker compose up -d`.
+them until that provider is back. Meanwhile, someone with no password can
+still sign in with a passkey that works at the address they use. A linked
+Tailscale account works too, while Tailscale sign-in is on and they open
+Bosh straight over Tailscale, not through a proxy. Before you change the
+issuer, give a password to anyone who has neither. To go back to the
+provider Settings had, take the variables out and run
+`docker compose up -d`.
 
 ## The mail server
 

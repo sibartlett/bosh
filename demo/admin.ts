@@ -491,6 +491,8 @@ export function serverRead(
           walk_every_hours: 24,
           missing: 0,
           holding: false,
+          drive_away: 0,
+          holding_many: false,
           watched: false,
           last_scanned: timeFrom(-hour),
         },

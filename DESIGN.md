@@ -1106,7 +1106,9 @@ person's work in this house, the posters leading:
 - **In your libraries** (`subheading`, the count beside it): every work
   of theirs this profile may see, newest first, as the library's poster
   grid. Under each title, the year and their part ("as Neil",
-  "Director, Producer, Writer"); a show's card keeps its badges.
+  "Director, Producer, Writer"); a show's card keeps its badges. An
+  episode they guest in has its show and number between the two ("Harbor
+  Lights · S1 E3"), as a playlist's row does. A long name wraps.
 - Their jobs as a segmented choice with counts (All 3, Producing 1; in
   the address, `#person/robert-pattinson/producing`): only the jobs that
   narrow the grid, so one they did in every title isn't offered, and
@@ -2507,13 +2509,14 @@ Notification settings icon beside the heading. It opens Account → Notification
   action. Keep the current surface open. Focus the first story or the
   selected filter if there are none. Read state never clears a task.
 
-- **Together**. One poster, one count and the episode range for a season
-  arriving together. The server waits for ten minutes without another
+- **Together**. One poster for a season arriving together, the count and
+  the show as its title ("4 new episodes of Severance") and the episodes
+  under it ("Season 3, episodes 1 to 4"). The server waits for ten minutes without another
   episode. Other events about the same subject group as
   [notifications.md](specs/notifications.md#grouping) describes. A
   failed delivery says which channel failed under the story.
-- **Security**. A new sign-in names the browser, place and time and
-  opens Sessions. Only the main profile sees account notices. They go
+- **Security**. A new sign-in names the browser or app, place and time.
+  A browser's opens Sessions, an app's Apps and devices. Only the main profile sees account notices. They go
   immediately to Bosh and subscribed web push, and to verified email
   only where email notifications are available to the main profile.
   There are no switches for security notices.
@@ -4363,7 +4366,8 @@ fails, and someone starting to play.
   only what's worth knowing, in plain words: when quiet hours start and
   what runs then ("3:00 AM Quiet hours start: seek previews carry on,
   6,221 to go"; "…Seek previews stay paused" while paused), the nightly backup,
-  the next Live TV guide update, and in quiet hours when they end. Checks
+  the next Live TV guide update, the daily "Clearing unused pictures", and
+  in quiet hours when they end. Checks
   that repeat every few minutes or hourly (reading files, connections,
   artwork, identifying, folder walks, is the backup due) never show:
   they're how Bosh works, not what it will do.
@@ -4639,10 +4643,10 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   has Pause. Without the transcoder, Converting downloads says it can't
   run, as Seek previews does. Kinds built later (intro
   and credits markers, chapter pictures, subtitles) join as rows.
-  Ordering background work and Counting what's been watched have no row:
-  they decide nothing the owner does, so their runs show only in Past
-  runs (counting, under All kinds alone: it isn't one of Kind's
-  choices).
+  Ordering background work, Counting what's been watched and Clearing
+  unused pictures have no row: they decide nothing the owner does, so
+  their runs show only in Past runs (the last two under All kinds alone:
+  they aren't among Kind's choices).
 - **The list**: one `raised` box, a `line` edge, `radius-lg`. Rows sit
   under small group headings (`muted`, semibold `text-sm`), in this
   order: **Working** (working, giving way, waiting its turn), **Needs
@@ -6843,7 +6847,11 @@ What the mockup uses, and the rules for the client:
   library…"). A folder whose missing files
   Bosh is keeping, as so many went at once, says "120 files missing." on
   its row in Settings → Libraries, with Forget files…, asking "Forget the
-  120 missing files in Movies?".
+  120 missing files in Movies?". When their drive is away it says that
+  instead ("They're on a drive Bosh can't find. Bosh is keeping them until
+  the drive is back."), and how many where only some are on it ("40 of
+  them are on a drive Bosh can't find…"). It never says the drive is
+  disconnected: one that was emptied or replaced counts as away too.
 - **Account pages a profile can't open** answer Nothing here, with Go to
   your Profile.
 - **The limits editor in three tabs** (Sees, Can do, Profile), each line

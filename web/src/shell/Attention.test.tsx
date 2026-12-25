@@ -56,6 +56,38 @@ test("the bell previews unread first, returns focus and marks through the cutoff
   expect(sent.find((r) => r.route.endsWith("/read"))?.body).toEqual({ through: 30, read: true });
 });
 
+test("new episodes are counted in their title alone, other titles beside the story", async () => {
+  const story = (id: number, kind: string, title: string, body: string) => ({
+    id,
+    kind,
+    title,
+    body,
+    count: 4,
+    read: false,
+    created_at: new Date().toISOString(),
+    link: "/works/s1",
+    subject: { type: "work", id: "s1" },
+  });
+  signedIn({
+    "GET /api/v1/notifications": () => ({
+      status: 200,
+      body: {
+        items: [
+          story(1, "new_episodes", "4 new episodes of Harbor Lights", "Season 3, episodes 1 to 4"),
+          story(2, "requests", "Your request is ready to watch", "Harbor Lights"),
+        ],
+        cutoff: 2,
+        unread: 2,
+      },
+    }),
+  });
+  start("/notifications");
+  const episodes = await screen.findByText("4 new episodes of Harbor Lights");
+  expect(episodes.nextElementSibling?.textContent).toBe("Season 3, episodes 1 to 4");
+  const request = screen.getByText("Your request is ready to watch");
+  expect(request.nextElementSibling?.textContent).toBe("Harbor Lights · 4 updates");
+});
+
 test("Unread keeps the next action focused and opening a story follows its link", async () => {
   const sent = signedIn();
   start("/notifications/unread");

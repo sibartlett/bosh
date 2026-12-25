@@ -497,6 +497,11 @@
     "held": {
       "title": "{{files}} missing.",
       "body": "So many went at once that Bosh is keeping them, in case they come back.",
+      "drive_one": "It's on a drive Bosh can't find. Bosh is keeping it until the drive is back.",
+      "drive_other": "They're on a drive Bosh can't find. Bosh is keeping them until the drive is back.",
+      "someDrive_one": "{{shown}} of them is on a drive Bosh can't find. Bosh is keeping it until the drive is back.",
+      "someDrive_other": "{{shown}} of them are on a drive Bosh can't find. Bosh is keeping those until the drive is back.",
+      "others": "So many of the others went at once that Bosh is keeping them too, in case they come back.",
       "forgetTitle_one": "Forget the missing file in {{name}}?",
       "forgetTitle_other": "Forget the {{shown}} missing files in {{name}}?",
       "more": "The files missing from <root/> leave <name/>, with the copies they are. Works with no copy left go from the library. The files there now stay.",

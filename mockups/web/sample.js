@@ -138,6 +138,17 @@ const serverSample = {
           // So many went missing at once that the scan holds them (Settings → Libraries).
           missing: 120,
         },
+        {
+          id: "loc-tv-archive",
+          path: "/volume1/media/TV archive",
+          finds: "watching",
+          online: true,
+          lastScan: "2026-11-24T06:14",
+          files: 312,
+          // Held for a drive mounted inside it Bosh can't find.
+          missing: 48,
+          driveAway: 48,
+        },
       ],
     },
   ],

@@ -16,7 +16,6 @@
     "stopped": "Stopped following this show.",
     "following": "Following",
     "group": "{{count, number}} updates",
-    "episodes": "{{count, number}} episodes",
     "folder": "Library folder offline",
     "connection": "Connection offline",
     "failing": "{{name}} is having trouble",

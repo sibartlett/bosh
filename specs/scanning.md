@@ -1338,8 +1338,9 @@ its first episode.
   copies left with no file, and their works with no copy left. The files
   on disk are never touched, and an online location's files, or one being
   scanned, can't be forgotten. A location holding its missing files, or
-  those of a drive mounted inside it, says how many are missing, with
-  Forget for those alone (`/forget-missing`), online or
+  those of a drive mounted inside it, says how many are missing and which
+  of the two it is, or how many of them are the drive's (`drive_away` and
+  `holding_many`), with Forget for those alone (`/forget-missing`), online or
   not: only files a scan found gone go, the rest stay, and a stack's
   missing disc stays while another of its parts plays.
 - A title's files that can't play (missing, or in an offline location;

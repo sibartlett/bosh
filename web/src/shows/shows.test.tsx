@@ -613,7 +613,7 @@ test("a show's own date after its last episode's is a year alone, never a range 
   expect(screen.queryByText("2023–2022")).toBeNull();
 });
 
-test("Edit details calls a show's date First aired, and so does what it saved", async () => {
+test("Edit details calls a show's date First aired, and says its first air date was saved", async () => {
   const fields = (date: string, source: string) => ({
     provider: "tmdb",
     fields: [
@@ -639,7 +639,7 @@ test("Edit details calls a show's date First aired, and so does what it saved", 
   fireEvent.change(aired, { target: { value: "2022-03-31" } });
   await user.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() =>
-    expect(document.getElementById("announce")?.textContent).toBe("Saved: Slow Horses' first aired."),
+    expect(document.getElementById("announce")?.textContent).toBe("Saved: Slow Horses' first air date."),
   );
   expect(sent.find((s) => s.route === "PATCH /api/v1/works/s1/fields")?.body).toEqual({
     set: { date: "2022-03-31" },

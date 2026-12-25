@@ -689,6 +689,18 @@
     </div>`;
   }
 
+  // Why a folder's missing files are kept: their drive can't be found, so many went at once, or some of each.
+  function whyHeld({ missing, driveAway: away = 0, holdingMany }) {
+    if (!away) return "So many went at once that Bosh is keeping them, in case they come back.";
+    const one = away === 1;
+    const until = `Bosh is keeping ${one ? "it" : away < missing ? "those" : "them"} until the drive is back.`;
+    if (away >= missing) return `${one ? "It's" : "They're"} on a drive Bosh can't find. ${until}`;
+    const some = `${num(away)} of them ${one ? "is" : "are"} on a drive Bosh can't find. ${until}`;
+    return holdingMany
+      ? `${some} So many of the others went at once that Bosh is keeping them too, in case they come back.`
+      : some;
+  }
+
   function locationRow(loc, lib) {
     const gone = S.goneConfirmed[loc.id];
     const finds =
@@ -706,7 +718,7 @@
         <p class="loc-why">Check that the NAS is on and the share is mounted. If the files are gone for good, forget them and Bosh tidies up.</p>
         <div class="row-actions"><button type="button" class="btn secondary" data-check-loc="${loc.id}">${svg("scan")}Check again</button><button type="button" class="btn quiet danger" data-gone="${loc.id}">Forget files…</button></div></div></div>`
           : loc.online && loc.missing && !S.missingForgotten[loc.id]
-            ? `<div class="notice trouble loc-notice">${svg("offline")}<div><p><strong>${num(loc.missing)} files missing.</strong> So many went at once that Bosh is keeping them, in case they come back.</p>
+            ? `<div class="notice trouble loc-notice">${svg("offline")}<div><p><strong>${num(loc.missing)} files missing.</strong> ${whyHeld(loc)}</p>
         <div class="row-actions"><button type="button" class="btn quiet danger" data-gone-missing="${loc.id}">Forget files…</button></div></div></div>`
             : ""
       }
@@ -1862,7 +1874,7 @@
           card.querySelector(".card-more")?.setAttribute("aria-label", `More for ${now}`);
         }
       }
-      const words = changed.map((f) => f[1].toLowerCase());
+      const words = changed.map((f) => (f[1] === "First aired" ? "first air date" : f[1].toLowerCase()));
       const list = words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0];
       const title = S.meta[draft.film[0]].title?.value || name;
       draft = null;

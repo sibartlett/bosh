@@ -154,6 +154,18 @@ fn segment(s: &str) -> bool {
 fn decimal(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit())
 }
+/// A message whose names Discord shows as written, not as its Markdown:
+/// "M*A*S*H" would lose its stars.
+fn plain(message: &str) -> String {
+    let mut plain = String::with_capacity(message.len());
+    for c in message.chars() {
+        if matches!(c, '\\' | '*' | '_' | '~' | '`' | '|' | '[' | ']' | '<' | '>' | '#') {
+            plain.push('\\');
+        }
+        plain.push(c);
+    }
+    plain
+}
 impl Target {
     pub fn valid(&self, service: &str) -> bool {
         let s = &self.destination;
@@ -218,8 +230,9 @@ impl Target {
             let Ok(url) = Url::parse(&self.destination) else { return Outcome::Failed };
             let mut call = Call::new(Method::POST, url);
             call.headers.insert("content-type", integrations::HeaderValue::from_static("application/json"));
-            call.body =
-                Some(serde_json::json!({"content":message,"allowed_mentions":{"parse":[]}}).to_string().into_bytes());
+            call.body = Some(
+                serde_json::json!({"content":plain(message),"allowed_mentions":{"parse":[]}}).to_string().into_bytes(),
+            );
             call
         };
         call.follow_redirects = false;
@@ -361,6 +374,15 @@ mod tests {
         task.await.unwrap();
         connections.check_health().await;
         assert!(matches!(connections.health().get(id), Some(Health::Offline { .. })));
+    }
+
+    #[test]
+    fn discord_shows_a_name_as_written() {
+        assert_eq!(
+            plain("1 new episode of M*A*S*H\nSpecial 1"),
+            r"1 new episode of M\*A\*S\*H".to_owned() + "\nSpecial 1"
+        );
+        assert_eq!(plain(r"a_b [c](d) \"), r"a\_b \[c\](d) \\");
     }
 
     #[test]

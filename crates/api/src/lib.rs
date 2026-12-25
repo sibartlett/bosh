@@ -68,6 +68,7 @@ mod libraries;
 mod live_recordings;
 mod live_tv;
 mod live_watch;
+mod location_info;
 mod manage;
 pub mod moving_in;
 mod my_list;

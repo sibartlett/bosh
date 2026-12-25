@@ -20,6 +20,7 @@ import {
   hourName,
   inQuiet,
   jobsOf,
+  runKindName,
   knownZone,
   kindsQuery,
   statsQuery,
@@ -166,10 +167,13 @@ function useKeptFocus() {
   };
 }
 
+/** The daily look for pictures nothing uses. */
+const PICTURES = "metadata.pictures_clear_up";
+
 /**
  * Coming up: only what's worth knowing. When quiet hours start and what
- * runs then, the nightly backup, the next guide update; in quiet hours,
- * when they end. Checks that repeat every few minutes never show.
+ * runs then, the nightly backup, the next guide update, the daily look
+ * for pictures nothing uses; in quiet hours, when they end. Checks that repeat every few minutes never show.
  */
 function Coming({
   kinds,
@@ -186,8 +190,7 @@ function Coming({
   const rows: { at: Date | null; when: number; time: string; what: string }[] = [];
   const hours = background?.quiet_hours;
   const previews = background?.kinds.find((k) => k.kind === "previews");
-  const nextOf = (id: WorkId) => {
-    const jobs = jobsOf(id);
+  const nextOf = (jobs: readonly string[]) => {
     const times = kinds
       .filter((k) => jobs.includes(k.kind))
       .map((k) => k.next)
@@ -213,14 +216,18 @@ function Coming({
         what: t("tasks.coming.quietEnd", { from: hourOf(hours.from) }),
       });
     } else if (what && !hours.now) {
-      const at = nextOf("previews");
+      const at = nextOf(jobsOf("previews"));
       rows.push({ at, when: at?.getTime() ?? 0, time: hourOf(hours.from), what });
     }
   }
-  const backup = nextOf("backups");
-  if (backup) rows.push({ at: backup, when: backup.getTime(), time: "", what: t("tasks.coming.backup") });
-  const guide = nextOf("guide");
-  if (guide) rows.push({ at: guide, when: guide.getTime(), time: "", what: t("tasks.coming.guide") });
+  const add = (jobs: readonly string[], what: string) => {
+    const at = nextOf(jobs);
+    if (at) rows.push({ at, when: at.getTime(), time: "", what });
+  };
+  add(jobsOf("backups"), t("tasks.coming.backup"));
+  add(jobsOf("guide"), t("tasks.coming.guide"));
+  // No row of its own above: only its time here.
+  add([PICTURES], runKindName(PICTURES));
   rows.sort((a, b) => a.when - b.when);
   return (
     <section className="tasks-sec" aria-labelledby="t-coming">

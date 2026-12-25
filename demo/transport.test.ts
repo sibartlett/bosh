@@ -959,10 +959,10 @@ test("notification history filters unread entries and marks one or through a cut
   expect(initial.unread).toBe(2);
   for (const item of initial.items) expect((await fetch(url(item.link))).status).toBe(200);
   // As the server words them: the headline, then what it's about.
-  const words = locale.notifications.story;
+  const { story: words, episodesOf_one, episode } = locale.notifications;
   expect(initial.items.map(({ title, body }) => [title, body])).toEqual([
     [words.list_available, "Wing It!"],
-    [words.new_episodes, "Caminandes · S1 E3"],
+    [episodesOf_one.replace("{{show}}", "Caminandes"), episode.replace("{{season}}", "1").replace("{{number}}", "3")],
     [words.list_available, "Charge"],
     [words.list_available, "Spring"],
   ]);
@@ -1589,7 +1589,9 @@ test("marking an episode watched follows the show and brings its next episode on
       await change("/works/llama-drama/watched", "PUT", { watched: true });
       expect(await episodes()).toHaveLength(0);
       setSystemTime(new Date(start + 13000));
-      expect(await episodes()).toMatchObject([{ body: "Caminandes · S1 E3", read: false }]);
+      expect(await episodes()).toMatchObject([
+        { title: "1 new episode of Caminandes", body: "Season 1, episode 3", read: false },
+      ]);
       await change("/works/gran-dillama/watched", "PUT", { watched: true });
       setSystemTime(new Date(start + 30000));
       expect(await episodes()).toHaveLength(1);
@@ -1974,7 +1976,8 @@ test("following each show independently updates My List, Coming soon and episode
     expect(await coming()).toEqual(["short-takes"]);
     later(13000);
     expect((await get("/notifications")).items[0]).toMatchObject({
-      body: "Short Takes · S2 E2",
+      title: "1 new episode of Short Takes",
+      body: "Season 2, episode 2",
       link: "/works/short-takes",
     });
     await change("/works/short-takes/follow", "PUT", { following: false });

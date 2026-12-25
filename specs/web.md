@@ -1497,8 +1497,8 @@ Escape would, and the page stays (`web/src/shell/dialogHistory.ts`).
 - **In your libraries**: their works the profile can see, newest first,
   as posters with the year and their part ("as Neil", "Director,
   Writer"). An episode they were a guest star in is there too ("as Ines",
-  or Guest when their character isn't known), and opens its row on its
-  show's page. A choice of the jobs that narrow the list (Acting, Directing,
+  or Guest when their character isn't known), names its show, season and
+  number ("Harbor Lights · S1 E3"), and opens its row on its show's page. A choice of the jobs that narrow the list (Acting, Directing,
   Writing, Producing, Music) with how many titles each, kept in the
   address (`/people/{id}/acting`); a job in every title names the first
   choice instead of All.
@@ -2592,7 +2592,8 @@ as an unknown one does.
     says its step ("Finding titles here: step 5 of 13") with a bar, and
     Open. Narrow, a row stacks in the same order.
   - **Coming up**: quiet hours' start and what runs then, the nightly
-    backup and the next guide update; in quiet hours, when they end. The
+    backup, the next guide update and the daily clearing of unused
+    pictures; in quiet hours, when they end. The
     frequent checks for work never show
     ([overview.md](overview.md#work-and-the-scheduler)).
   - **The last 24 hours**: by hour, the minutes background work ran

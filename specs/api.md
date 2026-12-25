@@ -872,7 +872,8 @@ What the server pushes to a browser's subscription
 ([notifications.md](notifications.md#downloads-by-web-push)): JSON,
 encrypted for that browser alone, read by the web client's service worker
 in its `push` event. Stories carry `kind`, `title`, `body`, `link` (a client
-path), `profile` and `tag`. Held stories sent together open history.
+path), `profile` and `tag`. New episodes name their show and how many
+there are, as the bell does. Held stories sent together open history.
 Download reminders also say what the device has waiting:
 
 ```json
@@ -911,8 +912,8 @@ Download reminders also say what the device has waiting:
   files' sizes together; not used by the web client yet, which starts
   Background Fetch from its check-in, not from the push
   ([notifications.md](notifications.md#downloads-by-web-push)).
-- **Never** a title, a key, a keyed address or anything else that opens
-  a file: the page checks in for those, with the browser's session.
+- **Never**, in a reminder, a title, a key, a keyed address or anything
+  else that opens a file: the page checks in for those, with the browser's session.
 
 ## Remote control
 

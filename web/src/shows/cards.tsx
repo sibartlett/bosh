@@ -32,6 +32,12 @@ export function episodeLine(work: WorkInfo, show: Episode): string {
   return code ? `${code} · ${work.title}` : work.title;
 }
 
+/** "Harbor Lights · S1 E3", or the show alone where the season isn't known. */
+export function placeLine(show: Episode): string {
+  const code = show.season != null ? episodeCode(show.season, show.number, show.last_number) : null;
+  return code ? `${show.show_title} · ${code}` : show.show_title;
+}
+
 // Saved position determines playback. Only the bar and time left need a duration.
 function playback(resume: WorkInfo["resume"]) {
   if (!resume || resume.position_ms <= 0) return { resumes: false, place: null, left: null };

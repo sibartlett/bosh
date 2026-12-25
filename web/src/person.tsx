@@ -17,6 +17,7 @@ import { CardWithMenu, WorkCardMenu } from "./collections/CardMenu";
 import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, Unseen, useClamped, usePageTitle } from "./ui";
 import { Portrait, roleWord } from "./aboutWork";
 import { NotHereCardView } from "./requests/NotHere";
+import { episodeOf, placeLine } from "./shows/cards";
 import "./work.css";
 
 type PersonDetail = components["schemas"]["PersonDetail"];
@@ -270,6 +271,8 @@ function WorkCard({ work: credit }: { work: PersonWork }) {
   const { t } = useTranslation(["common", "person"]);
   const { work } = credit;
   const part = partIn(credit);
+  // The server names the show only to a profile that sees it.
+  const show = episodeOf(work);
   return (
     <CardWithMenu label={work.title} menu={(props) => <WorkCardMenu work={work} {...props} />}>
       {(handlers) => (
@@ -284,6 +287,13 @@ function WorkCard({ work: credit }: { work: PersonWork }) {
           <strong>
             <bdi>{work.title}</bdi>
           </strong>{" "}
+          {show && (
+            <>
+              <small className="wrap-anywhere">
+                <bdi>{placeLine(show)}</bdi>
+              </small>{" "}
+            </>
+          )}
           <small>
             {work.year != null && <span>{work.year}</span>}
             {work.year != null && part && " · "}

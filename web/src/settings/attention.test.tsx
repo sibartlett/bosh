@@ -26,6 +26,8 @@ const folder = {
   walk_every_hours: 24,
   missing: 0,
   holding: false,
+  drive_away: 0,
+  holding_many: false,
   last_scanned: "2026-11-24T09:31:00Z",
 };
 const detail = (more: Record<string, unknown> = {}) => ({
@@ -996,6 +998,37 @@ test("an offline folder says what that means, is checked again, and its files ca
   expect(sentTo(sent, "POST /api/v1/libraries/l1/locations/f1/forget")).toHaveLength(1);
   await waitFor(() => expect(screen.queryByText(/Offline since/)).toBeNull());
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test.each([
+  [
+    "a drive's alone",
+    { missing: 120, drive_away: 120, holding_many: false },
+    "They're on a drive Bosh can't find. Bosh is keeping them until the drive is back.",
+  ],
+  [
+    "one file",
+    { missing: 1, drive_away: 1, holding_many: false },
+    "It's on a drive Bosh can't find. Bosh is keeping it until the drive is back.",
+  ],
+  [
+    "a drive's, and others going as usual",
+    { missing: 121, drive_away: 120, holding_many: false },
+    "120 of them are on a drive Bosh can't find. Bosh is keeping those until the drive is back.",
+  ],
+  [
+    "a drive's, and many others",
+    { missing: 1200, drive_away: 1, holding_many: true },
+    "1 of them is on a drive Bosh can't find. Bosh is keeping it until the drive is back. So many of the others went at once that Bosh is keeping them too, in case they come back.",
+  ],
+])("a folder's row says why its missing files are kept: %s", async (_, held, words) => {
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail({ files: 6655, holding: true, ...held }) }),
+  });
+  start("/settings/libraries");
+  await screen.findByText(/ missing\.$/);
+  const row = screen.getByText("/media/Movies").closest("li") as HTMLElement;
+  expect(within(row).getByText(words)).toBeTruthy();
 });
 
 test("a folder holding its missing files says how many, and forgets only those while it's online", async () => {

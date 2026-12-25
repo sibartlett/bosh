@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT l.id AS \"id!: Uuid\", l.scanned_at, l.offline_since,\n                      l.holding = 1 OR COUNT(CASE WHEN f.missing_since IS NOT NULL THEN f.drive_id END) > 0\n                        AS \"holding!: bool\",\n                      COUNT(f.id) - COUNT(f.missing_since) AS \"files!: i64\", COUNT(f.missing_since) AS \"missing!: i64\"\n               FROM locations l LEFT JOIN files f ON f.location_id = l.id\n               WHERE l.library_id = ?1 GROUP BY l.id ORDER BY l.position",
+  "query": "SELECT l.id AS \"id!: Uuid\", l.scanned_at, l.offline_since,\n                      l.holding = 1 OR COUNT(CASE WHEN d.present = 1 THEN 1 END) > 0\n                        AS \"holding_many!: bool\",\n                      COUNT(CASE WHEN d.present = 0 THEN 1 END) AS \"drive_away!: i64\",\n                      COUNT(f.id) - COUNT(f.missing_since) AS \"files!: i64\", COUNT(f.missing_since) AS \"missing!: i64\"\n               FROM locations l LEFT JOIN files f ON f.location_id = l.id\n                    LEFT JOIN location_drives d ON d.id = CASE WHEN f.missing_since IS NOT NULL THEN f.drive_id END\n               WHERE l.library_id = ?1 GROUP BY l.id ORDER BY l.position",
   "describe": {
     "columns": [
       {
@@ -37,20 +37,26 @@
         }
       },
       {
-        "name": "holding!: bool",
+        "name": "holding_many!: bool",
         "ordinal": 3,
         "type_info": "Integer",
         "origin": "Expression"
       },
       {
-        "name": "files!: i64",
+        "name": "drive_away!: i64",
         "ordinal": 4,
         "type_info": "Integer",
         "origin": "Expression"
       },
       {
-        "name": "missing!: i64",
+        "name": "files!: i64",
         "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "missing!: i64",
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -64,8 +70,9 @@
       true,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "8b884f23c9b0da826240f91f6e5f6cd42b4ce9d084e343612f72e628289731ce"
+  "hash": "f76170a462aa7fa23ba9243abc0a21021ee6f8eeb68e64aec898cbaa54d82366"
 }

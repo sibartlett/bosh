@@ -1305,7 +1305,7 @@ test("a person's page has who they are, and their works here with their part, na
   expect(within(choice).getByRole("link", { name: "Acting1" }).getAttribute("aria-current")).toBe("page");
 });
 
-test("a guest star's episode says whom they played, and opens the episode", async () => {
+test("a guest star's episode names its show and whom they played, and opens the episode", async () => {
   const episode = {
     id: "e1",
     kind: "episode",
@@ -1318,13 +1318,16 @@ test("a guest star's episode says whom they played, and opens the episode", asyn
   const works = [
     { work: episode, roles: [{ role: "guest", character: "Ines Calloway" }] },
     { work: { ...episode, id: "e2", title: "Salvage", year: 2022 }, roles: [{ role: "guest" }] },
+    // Without its show, where the server doesn't say it.
+    { work: { ...episode, id: "e3", title: "Undertow", episode: undefined }, roles: [{ role: "guest" }] },
   ];
   signedIn({ "GET /api/v1/people/p8": () => ({ status: 200, body: { id: "p8", name: "Maren Oyelaran", works } }) });
   start("/people/p8");
-  const guest = await screen.findByRole("link", { name: "Fog Signal 2021 · as Ines Calloway" });
+  const guest = await screen.findByRole("link", { name: "Fog Signal Harbor Lights · S1 E3 2021 · as Ines Calloway" });
   expect(guest.getAttribute("href")).toBe("/works/e1");
   // One whose character isn't known is a guest.
-  expect(screen.getByRole("link", { name: "Salvage 2022 · Guest" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Salvage Harbor Lights · S1 E3 2022 · Guest" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Undertow 2021 · Guest" })).toBeTruthy();
 });
 
 test("a person without a photo shows their initials, and one not here says so", async () => {

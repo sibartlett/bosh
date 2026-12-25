@@ -6006,6 +6006,8 @@
           ["Ashley Nicole Black", "Executive Producer", "shows/shrinking/cast-61g4foaegt.jpg"],
           ["Annie Mebane", "Executive Producer", "shows/shrinking/cast-5glev811rl.jpg"],
         ],
+        // Guest stars: who, their part, their picture, then the season and the episode.
+        guests: [["Brett Goldstein", "Louis", "shows/shrinking/cast-2ebqcz5wj7.jpg", 2, 1]],
         extras: [
           ["Michael J. Fox in Season 3", 146, "shows/shrinking/extra-0.jpg"],
           ["Brett Goldstein on Forgiveness", 132, "shows/shrinking/extra-1.jpg"],
@@ -9568,6 +9570,14 @@
           add(name, role, image, { id: show.id, kind: "show", show, when: String(show.year) }),
         ),
       );
+      // An episode they guest in is a card of its own.
+      shows.forEach((show) =>
+        (show.guests || []).forEach(([name, role, image, season, number]) => {
+          const ep = show.seasons.find((s) => s.number === season).episodes.find((e) => e[0] === number);
+          const id = `${show.id}/season-${season}/episode-${number}`;
+          add(name, role, image, { id, kind: "episode", show, season, ep, when: ep[3] });
+        }),
+      );
       return (peopleIndex = index);
     }
     // What they did in it: "as Neil", "Director, Writer", or both.
@@ -9619,6 +9629,12 @@
           /<small>.*<\/small>/s,
           `<small><span class="media-meta">${credit.show.year}</span> · <span class="credit-part">${part}</span></small>`,
         );
+      if (credit.kind === "episode") {
+        const { id, show, season, ep, when } = credit;
+        return `<a class="entry" href="#show/${id}">
+   <span class="cover"><img alt="" src="${ep[5]}" loading="lazy"></span>
+   <strong>${escapeText(ep[1])}</strong> <small class="credit-place">${escapeText(show.title)} · S${season} E${ep[0]}</small> <small><span class="media-meta">${when.slice(0, 4)}</span> · <span class="credit-part">${part}</span></small></a>`;
+      }
       const [id, title, year] = credit.film,
         name = escapeText(bareTitle(title, year));
       return `<a class="entry" href="#title/${id}">

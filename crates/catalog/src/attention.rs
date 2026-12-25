@@ -125,10 +125,20 @@ pub struct LocationFacts {
     pub offline_since: Option<i64>,
     /// Its files a scan found gone and that are still known.
     pub missing: i64,
-    /// Whether it holds files its last scan found missing, because so many
-    /// were or because the drive they're on is away: they're kept, as
-    /// missing, until they're back or forgotten.
-    pub holding: bool,
+    /// How many of those missing are held for their drive: the last scan
+    /// found it away.
+    pub drive_away: i64,
+    /// Whether others are held because so many were gone at once, from the
+    /// location or from a drive that's there.
+    pub holding_many: bool,
+}
+
+impl LocationFacts {
+    /// Whether it holds files its last scan found missing, for either
+    /// reason: they're kept, as missing, until they're back or forgotten.
+    pub fn holding(&self) -> bool {
+        self.holding_many || self.drive_away > 0
+    }
 }
 
 /// A title's files that can't play now ([`Catalog::unplayable_files`]):
@@ -389,10 +399,12 @@ impl Catalog {
     pub async fn location_facts(&self, library: Uuid) -> Result<Vec<LocationFacts>, CatalogError> {
         Ok(sqlx::query!(
             r#"SELECT l.id AS "id!: Uuid", l.scanned_at, l.offline_since,
-                      l.holding = 1 OR COUNT(CASE WHEN f.missing_since IS NOT NULL THEN f.drive_id END) > 0
-                        AS "holding!: bool",
+                      l.holding = 1 OR COUNT(CASE WHEN d.present = 1 THEN 1 END) > 0
+                        AS "holding_many!: bool",
+                      COUNT(CASE WHEN d.present = 0 THEN 1 END) AS "drive_away!: i64",
                       COUNT(f.id) - COUNT(f.missing_since) AS "files!: i64", COUNT(f.missing_since) AS "missing!: i64"
                FROM locations l LEFT JOIN files f ON f.location_id = l.id
+                    LEFT JOIN location_drives d ON d.id = CASE WHEN f.missing_since IS NOT NULL THEN f.drive_id END
                WHERE l.library_id = ?1 GROUP BY l.id ORDER BY l.position"#,
             library
         )
@@ -405,7 +417,8 @@ impl Catalog {
             scanned_at: row.scanned_at,
             offline_since: row.offline_since,
             missing: row.missing,
-            holding: row.holding,
+            drive_away: row.drive_away,
+            holding_many: row.holding_many,
         })
         .collect())
     }

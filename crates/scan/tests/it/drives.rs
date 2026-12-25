@@ -161,7 +161,14 @@ impl Fixture {
 
     async fn holding(&self) -> (bool, i64) {
         let facts = &self.s.catalog.location_facts(self.s.library).await.unwrap()[0];
-        (facts.holding, facts.missing)
+        (facts.holding(), facts.missing)
+    }
+
+    /// How many are held for a drive that's away, and whether others are as
+    /// so many went.
+    async fn held_for(&self) -> (i64, bool) {
+        let facts = &self.s.catalog.location_facts(self.s.library).await.unwrap()[0];
+        (facts.drive_away, facts.holding_many)
     }
 }
 
@@ -192,6 +199,7 @@ async fn a_drive_away_has_its_files_held_until_its_back() {
         let scanned = f.s.scan().await;
         assert_eq!((scanned.missing, scanned.held, scanned.holding), (2, 2, false), "{what}: {scanned:?}");
         assert_eq!(f.holding().await, (true, 2), "{what}: Settings shows them, with Forget");
+        assert_eq!(f.held_for().await, (2, false), "{what}");
         f.s.clock.advance(A_DAY * 30);
         let scanned = f.s.scan().await;
         assert_eq!((scanned.removed, scanned.held), (0, 2), "{what}: {scanned:?}");
@@ -417,6 +425,7 @@ async fn a_drive_away_doesnt_hold_whats_deleted_beside_it() {
     f.delete("Kept", "Tenet (2020)");
     let scanned = f.s.scan().await;
     assert_eq!((scanned.missing, scanned.held, scanned.holding), (31, 30, false), "{scanned:?}");
+    assert_eq!((f.holding().await, f.held_for().await), ((true, 31), (30, false)));
     assert!(!f.s.works().await.iter().any(|w| w.starts_with("Tenet")), "hidden at once");
     f.s.clock.advance(A_DAY);
     let scanned = f.s.scan().await;
@@ -438,9 +447,27 @@ async fn a_drive_there_without_most_of_its_files_has_them_held() {
         f.delete("Disk", &format!("Film {n} (2001)"));
     }
     assert_eq!(f.s.scan().await.held, 29, "few of the location's, but most of the drive's");
+    assert_eq!((f.holding().await, f.held_for().await), ((true, 29), (0, true)), "the drive is there");
     f.s.clock.advance(A_DAY);
     let scanned = f.s.scan().await;
     assert_eq!((scanned.removed, scanned.held), (0, 29), "{scanned:?}");
+}
+
+#[tokio::test]
+async fn files_gone_with_a_drive_and_many_beside_it_are_told_apart() {
+    let f = fixture().await;
+    for n in 0..30 {
+        f.film("Kept", &format!("Kept {n} (2001)"));
+    }
+    f.film("Disk", "Heat (1995)");
+    f.mount("Disk", Some("a"));
+    f.s.scan().await;
+    f.unplug("Disk", "a");
+    for n in 1..30 {
+        f.delete("Kept", &format!("Kept {n} (2001)"));
+    }
+    f.s.scan().await;
+    assert_eq!((f.holding().await, f.held_for().await), ((true, 30), (1, true)));
 }
 
 #[tokio::test]
