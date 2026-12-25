@@ -50,16 +50,21 @@ async fn a_rewatch_stopped_part_way_carries_its_place_to_apps() {
     s.play(&token, &user, first, 400_000).await;
     assert_eq!(found("/UserItems/Resume").await, ["Good News About Hell"]);
 
-    // At its end soon after, by an app that names no play: the same viewing,
-    // not counted again, and its place goes.
-    let ended = json!({ "ItemId": hex(first), "PositionTicks": 100_000_000 * TICKS_PER_MS });
-    s.send(Method::POST, "/Sessions/Playing/Stopped", Some(ended), Some(&token)).await;
-    assert_eq!(place(&opened(first).await), (true, 1, 0));
+    // Finished, back in the same viewing, and at the end again: counted
+    // once, and the place it went back to goes.
+    let mut after = Vec::new();
+    for at in [100_000_000, 400_000, 100_000_000] {
+        let stopped = json!({ "ItemId": hex(first), "PositionTicks": at * TICKS_PER_MS });
+        s.send(Method::POST, "/Sessions/Playing/Stopped", Some(stopped), Some(&token)).await;
+        after.push(place(&opened(first).await));
+        s.clock.advance(Duration::from_secs(10));
+    }
+    assert_eq!(after, [(true, 2, 0), (true, 2, 400_000), (true, 2, 0)]);
     assert!(found("/UserItems/Resume").await.is_empty());
     s.play(&token, &user, first, 400_000).await;
 
     // Marked played again: held, as any place is.
     s.send(Method::POST, &format!("/UserPlayedItems/{}", hex(first)), None, Some(&token)).await;
-    assert_eq!(place(&opened(first).await), (true, 1, 0));
+    assert_eq!(place(&opened(first).await), (true, 2, 0));
     assert!(found("/UserItems/Resume").await.is_empty());
 }
