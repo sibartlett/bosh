@@ -2700,7 +2700,7 @@ as an unknown one does.
     the video it's on has got ("Working on … · 38 %", quietly), a
     backlog's progress with the nights left at the last week's pace, what
     its last run did and how many it couldn't, in the words Past runs has
-    for it, its failures with Try them again (seek previews'
+    for it (which gathers a night's seek previews into one row), its failures with Try them again (seek previews'
     files, or the jobs waiting to try again) and See which (while seek
     previews' failures are tried again, the box says how many, which it's
     on and how far, with See which only, and a polite line says what came

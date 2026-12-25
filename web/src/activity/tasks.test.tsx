@@ -183,7 +183,7 @@ test.each<[string, Partial<Run>, string]>([
   ["playback.previews", { failed: 2 }, "2 videos couldn't be made"],
   ["playback.previews", { failed: 2, outcome: "stopped", stopped_for: "playback" }, "2 videos couldn't be made"],
   ["playback.probe", { failed: 1 }, "1 file couldn't be read"],
-  ["metadata.artwork", { failed: 1234 }, "1,234 files couldn't be done"],
+  ["metadata.artwork", { failed: 1234 }, "1,234 pictures couldn't be fetched"],
   ["scan.location", { failed: 2 }, "2 folders can't be read"],
   // Some of each.
   ["playback.previews", { done: 3, failed: 1 }, "made 3, but 1 failed"],
@@ -198,7 +198,7 @@ test.each<[string, Partial<Run>, string]>([
   [
     "metadata.artwork",
     { failed: 2, outcome: "waiting", waiting_for: "sources" },
-    "2 files couldn't be done · waiting for artwork sites to answer",
+    "2 pictures couldn't be fetched · waiting for artwork sites to answer",
   ],
   // None failed.
   ["playback.previews", {}, "nothing new"],

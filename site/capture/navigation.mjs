@@ -774,6 +774,11 @@ for (const engine of [chromium, webkit]) {
       await key("ArrowUp", row("scans"));
       await key("ArrowUp", row("moving"));
       await key("ArrowUp", tab);
+      // A button that goes leaves focus on its row's name: the row's others are along from it.
+      await page.locator("#wl-scans").focus();
+      await key("ArrowRight", row("scans"));
+      await page.locator("#wl-scans").focus();
+      await key("ArrowDown", row("reading"));
     });
     await journey(browser, "settings rows", "settings/playback", true, async ({ page, focus, key, until }) => {
       await focus('[data-tv=list] a[href$="/settings/playback"]');

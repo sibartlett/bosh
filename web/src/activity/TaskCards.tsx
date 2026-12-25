@@ -10,7 +10,7 @@ import {
   type MutationKey,
   type UseMutationOptions,
 } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
@@ -19,10 +19,12 @@ import { andList, count, percent, when } from "../format";
 import { t as i18nT } from "../i18n";
 import type { MoveState } from "../movingIn/data";
 import { stepName } from "../movingIn/words";
+import { across, bindDirection, forward } from "../navigation/direction";
 import { retryPreviews, useTriedAlone } from "../retryPreviews";
 import type { components } from "../schema";
 import { useSay } from "../settings/common";
 import { buttonClass, Button, Icon, Problem, Spinner, type IconName } from "../ui";
+import { focusable, shown } from "../ui/focusable";
 import { jobsQuery, subjectWords, type Jobs } from "./data";
 import { backgroundQuery, hourOf } from "./background";
 import {
@@ -638,6 +640,17 @@ export function TaskRow(props: {
   const name = workName(card.id);
   const nameId = `wl-${card.id}`;
   const progress = card.progress;
+  // With a remote, the name can have focus: the button that had it went. The row's others are along from it.
+  const nameRef = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = nameRef.current;
+    if (!el) return;
+    return bindDirection(el, ({ key }) =>
+      across(key) && forward(el, key)
+        ? [...(el.closest("li")?.querySelectorAll<HTMLElement>(focusable) ?? [])].find(shown)
+        : undefined,
+    );
+  }, []);
   // The failures it was about are being tried again, or gone.
   useForgotten(visit, card.id, "retry", "error", !!card.trying || !card.fails);
   // Which couldn't be tried is still so of those left.
@@ -646,7 +659,7 @@ export function TaskRow(props: {
     <li className={`wl-row is-${card.tone}`} aria-labelledby={nameId}>
       <p className="wl-who">
         {card.icon === "spinner" ? <Spinner className="wl-icon" /> : <Icon name={card.icon} className="wl-icon" />}
-        <span id={nameId} tabIndex={-1}>
+        <span id={nameId} ref={nameRef} tabIndex={-1}>
           {name}
         </span>
       </p>

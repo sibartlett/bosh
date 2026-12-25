@@ -4782,7 +4782,7 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   ("Last ran 8:31 PM: matched 2 episodes of The X-Files"; with some that
   failed, "read 40 files, but 2 failed"; with none done, only what
   failed: "2 videos couldn't be made", never "nothing new", in the same
-  words as Past runs) | its
+  words as Past runs, but for a night of seek previews, one row there) | its
   **actions**, at the right. More than two actions (seek previews waiting
   for quiet hours have four) go on a line of their own under the rest,
   across the last three columns and still at the right, as failures do

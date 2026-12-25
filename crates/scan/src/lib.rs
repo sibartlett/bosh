@@ -1323,7 +1323,7 @@ fn report_scan(job: &JobCx, s: &Scanned) {
         });
     }
     if s.settling > 0 {
-        notes.push(format!("{} still being written", s.settling));
+        notes.push(format!("{} file{} still being written", s.settling, plural(s.settling)));
     }
     if let n @ 1.. = s.unreadable - newly {
         notes.push(format!("{n} folder{} still unreadable", plural(n)));

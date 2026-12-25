@@ -279,6 +279,7 @@ export function failsWords(work: WorkId | null, failed: number): string {
   const values = { count: failed, shown: count(failed) };
   if (work === "previews") return t("activity:tasks.fails.previews", values);
   if (work === "reading") return t("activity:tasks.fails.reading", values);
+  if (work === "artwork") return t("activity:tasks.fails.artwork", values);
   // A scan's failures are folders that just became unreadable.
   if (work === "scans") return t("activity:tasks.fails.folders", values);
   return t("activity:tasks.fails.files", values);

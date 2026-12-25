@@ -1588,8 +1588,8 @@ async fn a_copy_whose_nfo_names_another_movie_leaves_for_it() {
     assert_eq!(works, ["Heat (1986): 1/1", "Heat (1995): 1/1"]);
 }
 
-/// Unix only: Windows has no permission bits that stop a folder being read.
-/// A folder that can't be read until this goes, however the test ends.
+/// A folder that can't be read until this goes, however the test ends. Unix
+/// only: Windows has no permission bits that stop a folder being read.
 #[cfg(unix)]
 struct Unreadable(std::path::PathBuf);
 
