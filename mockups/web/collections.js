@@ -1170,19 +1170,22 @@
               ? `<img src="${filmBackdrop(b)}" alt="">`
               : `<span class="add-tile cc-no-backdrop">${ic("art")}None yet</span>`;
           })();
+    // While a picture is on its way (?art=adding), everything on both sides waits for it.
+    const off = art.adding ? " disabled" : "";
+    const waits = art.adding && art.adding !== kind;
     const tile = (value, pic, from, what) =>
-      `<label class="art-opt"><input type="radio" name="cl-art-${kind}" value="${esc(value)}"${value === on ? " checked" : ""}>${pic}<span><strong>${esc(from)}</strong><small>${what}</small></span></label>`;
+      `<label class="art-opt"><input type="radio" name="cl-art-${kind}" value="${esc(value)}"${value === on ? " checked" : ""}${off}>${pic}<span><strong>${esc(from)}</strong><small>${what}</small></span></label>`;
     return `<fieldset class="art-grid art-${kind} cl-art-grid"><legend class="adm-sr">${kind === "poster" ? "Poster" : "Backdrop"}</legend>
       ${tile("", auto, "Automatic", kind === "poster" ? "Its first films’ posters, kept up to date" : "Its first film’s, kept up to date")}
       ${kind === "backdrop" ? tile("none", `<span class="add-tile cc-no-backdrop">${ic("close")}No backdrop</span>`, "None", "The plain head") : ""}
       ${artOptions(c, kind, ids)
         .map(([v, pic, from, what]) => tile(v, pic, from, what))
         .join("")}
-      <label class="art-opt add"><input type="file" accept="image/*" class="adm-sr" data-cl-art-file="${kind}"><span class="add-tile">${ic("plus")}Add a picture</span><span><strong>From this computer</strong><small>JPEG, PNG or WebP</small></span></label>
-      <div class="art-opt add"><button type="button" class="add-tile cl-art-link-tile" data-cl-art-link="${kind}" aria-expanded="${art.linkOpen === kind}" aria-controls="cl-art-link-${kind}">${ic("link")}From a link</button><span><strong>From a link</strong><small>A picture on the web</small></span></div>
+      <label class="art-opt add"><input type="file" accept="image/*" class="adm-sr" data-cl-art-file="${kind}"${off}><span class="add-tile">${ic("plus")}Add a picture</span><span><strong>From this computer</strong><small>${waits ? `Waiting for the ${art.adding} you’re adding` : "JPEG, PNG or WebP"}</small></span></label>
+      <div class="art-opt add"><button type="button"${off} class="add-tile cl-art-link-tile" data-cl-art-link="${kind}" aria-expanded="${art.linkOpen === kind}" aria-controls="cl-art-link-${kind}">${ic("link")}From a link</button><span><strong>From a link</strong><small>A picture on the web</small></span></div>
     </fieldset>
     <form class="cl-art-link" id="cl-art-link-${kind}" data-cl-art-link-form="${kind}"${art.linkOpen === kind ? "" : " hidden"} novalidate>
-      <div class="field"><label for="cl-art-url-${kind}">A link to the picture</label><span class="cl-art-link-row"><input id="cl-art-url-${kind}" type="url" inputmode="url" placeholder="https://" autocomplete="off" value="${esc(art.url?.[kind] || "")}"${art.linkError === kind ? ` aria-invalid="true" aria-describedby="cl-art-url-err-${kind}"` : ""}><button type="submit" class="btn secondary">Fetch it</button></span>
+      <div class="field"><label for="cl-art-url-${kind}">A link to the picture</label><span class="cl-art-link-row"><input id="cl-art-url-${kind}" type="url" inputmode="url" placeholder="https://" autocomplete="off" value="${esc(art.url?.[kind] || "")}"${art.linkError === kind ? ` aria-invalid="true" aria-describedby="cl-art-url-err-${kind}"` : ""}><button type="submit" class="btn secondary"${off}>${art.adding === kind ? "Fetching…" : "Fetch it"}</button></span>
       ${art.linkError === kind ? `<p class="field-error" id="cl-art-url-err-${kind}">${A.svg("alert")}That link isn’t a picture Bosh can read. Use a link that ends in the picture itself: JPEG, PNG or WebP.</p>` : `<p class="hint">Bosh keeps its own copy, so the picture stays if the link goes.</p>`}</div>
     </form>`;
   }
@@ -1191,7 +1194,7 @@
   function drawArt(redraw = false) {
     const c = art.c;
     const tab = art.tab || "poster";
-    const dirty = artDirty();
+    const dirty = artDirty() && !art.adding;
     (redraw ? A.redrawDialog : A.openDialog)(`${A.closeX()}<h2 id="adm-dialog-title">Choose artwork</h2>
       <p class="dialog-lede">Without a choice, Bosh makes them from ${poss(c.name)} first films.</p>
       <div class="art-tabs" role="tablist" aria-label="Kind of picture"><button type="button" role="tab" id="tab-poster" aria-selected="${tab === "poster"}" aria-controls="panel-poster"${tab === "poster" ? "" : ' tabindex="-1"'}>Poster</button><button type="button" role="tab" id="tab-backdrop" aria-selected="${tab === "backdrop"}" aria-controls="panel-backdrop"${tab === "backdrop" ? "" : ' tabindex="-1"'}>Backdrop</button></div>
@@ -1215,7 +1218,7 @@
       from,
     };
     A.setOtherDraft({
-      dirty: artDirty,
+      dirty: () => artDirty() || Boolean(art?.adding),
       what: `${poss(art.c.name)} artwork`,
       closed: () => {
         art = null;
@@ -1239,7 +1242,8 @@
     if (!c) return;
     artSampled = true;
     openArt(c, { tab: st.startsWith("backdrop") ? "backdrop" : "poster" });
-    if (st === "link" || st === "linkerror") {
+    if (st === "link" || st === "linkerror" || st === "adding") {
+      if (st === "adding") art.adding = "poster";
       art.linkOpen = "poster";
       art.url.poster = st === "linkerror" ? "https://example.com/oscar-nights" : "https://example.com/oscar-nights.jpg";
       if (st === "linkerror") art.linkError = "poster";
@@ -1271,9 +1275,10 @@
     if (f && f.files.length) {
       const kind = f.dataset.clArtFile;
       art.uploaded[kind] = kind === "poster" ? "tide.jpg" : "north.jpg";
+      if (art.linkError === kind) art.linkError = null;
       art.now[kind] = art.uploaded[kind];
       redrawArt(`input[name='cl-art-${kind}'][value='${art.now[kind]}']`);
-      A.say("Added. It’s chosen; Save to use it.");
+      A.say(`Added. It’s chosen; ${art.inEditor ? "press Use these" : "Save"} to use it.`);
     }
   });
   document.addEventListener("click", (e) => {
@@ -1344,7 +1349,7 @@
     art.linked[kind] = linkPicture[kind];
     art.now[kind] = linkPicture[kind];
     redrawArt(`[data-cl-art-link='${kind}']`);
-    A.say("Fetched. It’s chosen; Save to use it.");
+    A.say(`Fetched. It’s chosen; ${art.inEditor ? "press Use these" : "Save"} to use it.`);
   });
 
   /* ---------- The top of a collection's, a playlist's and a box set's page ---------- */
@@ -3549,6 +3554,7 @@
   <a href="${go("art=backdrop", "#collection/oscar-nights")}">Choose artwork: Backdrop</a>
   <a href="${go("art=link", "#collection/oscar-nights")}">Choose artwork: from a link</a>
   <a href="${go("art=linkerror", "#collection/oscar-nights")}">Choose artwork: a link that isn’t a picture</a>
+  <a href="${go("art=adding", "#collection/oscar-nights")}">Choose artwork: a picture on its way</a>
   <a href="${go("art=poster", "#collection/holiday-favorites")}">Choose artwork: its poster from Plex</a>
   <p class="mock-note">As Kids: Kids Movies’ collections only, no administrators’ controls, its own playlists.</p>
   <button type="button" data-as="kids">See it as Kids</button>

@@ -1423,7 +1423,8 @@ outside it, a TV remote's Back, the browser's Back) closes it at once when
 nothing changed, and otherwise asks **Discard changes?** in a small dialog
 over it, with Keep editing focused and Discard changes in danger text; Keep
 editing (or Escape or Back on the question) returns with focus where it
-was. A link in it asks the same way, and Discard then follows it. Edit
+was. In a collection's Choose artwork, a picture on its way counts as a
+change. A link in it asks the same way, and Discard then follows it. Edit
 labels is the exception: backing out drops what was ticked, unasked.
 Escape is caught on keydown, so a second Escape can't close it without
 asking; a held Escape, or one that ends composing text, is ignored. While
