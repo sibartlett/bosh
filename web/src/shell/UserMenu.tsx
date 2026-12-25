@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { isAdmin, type Me } from "../api";
-import { cx, Icon, Menu, menuItemClass, Problem } from "../ui";
+import { BareButton, cx, Icon, Menu, menuItemClass, Problem } from "../ui";
 import type { en } from "../locales/en";
 import { Face } from "../signin/Face";
 import { PinPad, pinRefusal, refusedWords, restingFor, typeFocus, usePinSwitch } from "../signin/pin";
@@ -126,14 +126,13 @@ export function UserMenu({ me }: { me: Me }) {
           <Icon name="tv" className="ml-auto size-5 shrink-0 text-muted" />
         </button>
         <hr className="my-1 border-line" />
-        <button
-          type="button"
+        <BareButton
           className={menuItemClass}
           onClick={() => leaveThen(() => signOut.mutate())}
           disabled={signOut.isPending}
         >
           {signOut.isPending ? t("signingOut") : t("signOut")}
-        </button>
+        </BareButton>
         {signOut.error && <Problem error={signOut.error} />}
       </Menu>
     </div>
@@ -260,7 +259,7 @@ function AskPin(props: { pick: Pick; main?: Pick; onSwitched: (me: Me) => void; 
       aria-busy={pin.pending || undefined}
       onSubmit={pin.submit}
     >
-      <button ref={back} type="button" className="sw-back" onClick={props.onBack}>
+      <button ref={back} type="button" className="sw-back tap-room" onClick={props.onBack}>
         <Icon name="left" className="size-4" />
         {t("switcher.back")}
       </button>

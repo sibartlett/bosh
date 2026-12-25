@@ -407,7 +407,7 @@ impl Automation {
                     fulfiller.search(title, &part).await?;
                 }
                 // Still not listed: next time.
-                Err(FulfillerError::Unavailable(_)) => {}
+                Err(err) if err.may_pass() => {}
                 // Taken out meanwhile.
                 Err(FulfillerError::NotFound) => {
                     crate::titles::set_pending(&self.inner.db, connection, title, &[]).await?;

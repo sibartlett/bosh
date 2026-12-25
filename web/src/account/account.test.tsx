@@ -418,8 +418,9 @@ test("the libraries move and hide for this profile, and the sidebar follows", as
       hidden: [],
     }),
   );
-  // Focus stays with Movies, on the button that can still move it.
-  await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Move Movies up"));
+  // Focus stays on the button pressed, in Movies' new row, though it can't go further down.
+  await waitFor(() => expect(down.getAttribute("aria-disabled")).toBe("true"));
+  expect(document.activeElement).toBe(down);
 
   await userEvent.click(screen.getByRole("switch", { name: "Show Shows" }));
   await waitFor(() =>

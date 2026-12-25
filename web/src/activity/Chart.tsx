@@ -341,7 +341,7 @@ export function ChartCard(props: ChartProps) {
         </span>
       </div>
       <details>
-        <summary>{t("dashboard.showTable")}</summary>
+        <summary className="tap-room">{t("dashboard.showTable")}</summary>
         <div className="tbl-wrap">
           <table>
             <thead>

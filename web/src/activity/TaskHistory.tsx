@@ -3,7 +3,7 @@
 // Everything or Failed filter it; with one kind chosen, its last week's
 // numbers sit above the rows, and for seek previews the last 7 nights.
 // A night's seek previews are one row; failures never fold.
-import { skipToken, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
@@ -570,10 +570,6 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
   );
 }
 
-/** The runs' files asked to be tried again, kept while the page is open. */
-const askedKey = ["tasks-asked"];
-const none: ReadonlySet<string> = new Set();
-
 /** How many of a night's videos Which shows; the rest are counted. */
 const VIDEOS_SHOWN = 10;
 
@@ -617,40 +613,28 @@ function ItemsList({
             .at(-1),
       })),
   });
-  // Once asked for, a file isn't offered again, the list closed and opened included: one done
-  // since stays as it failed, never marked as tried. One that's gone (no path) isn't offered at all.
-  const { data: asked = none } = useQuery<ReadonlySet<string>>({
-    queryKey: askedKey,
-    queryFn: skipToken,
-    gcTime: Infinity,
-  });
-  const toTry = answers.flatMap(({ data }) => {
-    if (!data?.retries) return [];
-    const items = data.items
-      .filter((i) => i.error && !i.retried && i.path !== null)
-      .map((i) => `${data.run.id} ${i.item}`)
-      .filter((i) => !asked.has(i));
-    return items.length > 0 ? [{ run: data.run.id, items }] : [];
-  });
+  // One done since stays as it failed, never marked as tried: neither it nor one that's gone is offered.
+  const toTry = answers.flatMap(({ data }) =>
+    data?.items.some((i) => i.still_failed && !i.retried) ? [data.run.id] : [],
+  );
   const retry = useMutation({
     mutationFn: async (runs: typeof toTry) => {
       const counts = await Promise.all(
-        runs.map(({ run }) =>
+        runs.map((run) =>
           call(api.POST("/api/v1/jobs/runs/{id}/retry", { params: { path: { id: run } } })).then((r) => r.retried),
         ),
       );
       return counts.reduce((n, c) => n + c, 0);
     },
-    onSuccess: (n, runs) => {
-      client.setQueryData<ReadonlySet<string>>(
-        askedKey,
-        (was = none) => new Set([...was, ...runs.flatMap((r) => r.items)]),
-      );
+    onSuccess: (n) => {
       // Done since, or gone: nothing was left to try.
       say(n ? t("tasks.history.tryingItemsSaid", { count: n, shown: count(n) }) : t("tasks.history.nothingToTry"));
       // The button goes.
       if (document.activeElement === again.current) onTried?.();
-      void client.invalidateQueries({ queryKey: ["activity"] });
+      // Busy until the files say so, so it isn't offered once more meanwhile.
+      const named = ["activity", "run-items"];
+      void client.invalidateQueries({ queryKey: ["activity"], predicate: (q) => q.queryKey[1] !== named[1] });
+      return client.invalidateQueries({ queryKey: named });
     },
     onError: (error) => say(error.message),
   });
@@ -1081,7 +1065,7 @@ function Nights() {
         <span className="nt-made-h">{t("tasks.nights.made")}</span>
       </div>
       <details>
-        <summary>{t("tasks.table.show")}</summary>
+        <summary className="tap-room">{t("tasks.table.show")}</summary>
         <div className="tbl-wrap">
           <table>
             <thead>

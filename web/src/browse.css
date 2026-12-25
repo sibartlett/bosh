@@ -340,7 +340,7 @@
   border-radius: var(--radius-full);
   background: var(--color-paper);
 }
-.shelf-controls button:disabled {
+.shelf-controls button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.35;
 }
 .poster-row {
@@ -599,6 +599,12 @@ progress::-moz-progress-bar {
 }
 .on-art [role="dialog"] {
   color: var(--color-ink);
+}
+
+/* The way back above a page's heading, a collection's (collections.css) too: 44px to a finger. */
+.back,
+.cl-back {
+  @apply tap-room;
 }
 
 /* ---- A work's page ---- */

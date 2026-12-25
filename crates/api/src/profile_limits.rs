@@ -7,7 +7,9 @@
 //! profile, for its account's other profiles, within its own limits (and
 //! it reads its own, the ceiling it sets them under). Nobody else reads a
 //! profile's limits, labels or birthday, and their refusals say none of
-//! them.
+//! them. For a profile of another account, an administrator's
+//! administration has to be confirmed
+//! (accounts.md#confirming-for-administration).
 
 use accounts::{HouseholdProfile, Role};
 use axum::Json;
@@ -157,11 +159,28 @@ impl Asking {
     }
 }
 
+/// What's asked of a profile's limits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Doing {
+    /// Reading them. The client reads what a profile sees again by itself
+    /// as the libraries change, so it doesn't count as using administration.
+    Reading,
+    /// Changing them.
+    Changing,
+}
+
 /// Whether `viewer` may read `profile`'s limits: an administrator, or its
 /// account's main profile. A profile it can't know of answers `not_found`.
 /// Another profile of the viewer's own account is its main profile's,
-/// whatever the viewer's role (accounts.md#roles).
-async fn asking(state: &AppState, viewer: &Viewer, profile: Uuid) -> Result<Asking, Box<Response>> {
+/// whatever the viewer's role (accounts.md#roles); another account's is
+/// administration, which has to be confirmed.
+async fn asking(
+    state: &AppState,
+    headers: &HeaderMap,
+    viewer: &Viewer,
+    profile: Uuid,
+    doing: Doing,
+) -> Result<Asking, Box<Response>> {
     let target = state.accounts.household_profile(profile).await.map_err(|err| Box::new(unreadable(err)))?;
     let household = target.as_ref().is_some_and(|t| t.account == viewer.account && t.id != viewer.profile);
     let main = target.as_ref().and_then(|t| t.main_profile.as_ref()).is_some_and(|(id, _, _)| *id == viewer.profile);
@@ -169,9 +188,16 @@ async fn asking(state: &AppState, viewer: &Viewer, profile: Uuid) -> Result<Aski
         return Err(Box::new(may_not()));
     }
     if viewer.admin {
-        return target
-            .map(|target| Asking { target, admin: true })
-            .ok_or_else(|| Box::new(ApiError::not_found().into_response()));
+        let Some(target) = target else {
+            return Err(Box::new(ApiError::not_found().into_response()));
+        };
+        if target.account != viewer.account {
+            match doing {
+                Doing::Reading => crate::libraries::confirmation_held(state, headers).await?,
+                Doing::Changing => crate::libraries::confirmed(state, headers).await?,
+            }
+        }
+        return Ok(Asking { target, admin: true });
     }
     let Some(target) = target.filter(|t| t.account == viewer.account) else {
         return Err(Box::new(ApiError::not_found().into_response()));
@@ -317,10 +343,10 @@ fn rating_unknown(limits: &Limits) -> bool {
     responses(
         (status = 200, description = "Its limits", body = ProfileLimitsInfo),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Neither an administrator nor the account's main profile", body = ApiError),
+        (status = 403, description = "Neither an administrator nor the account's main profile, or administration needs confirming", body = ApiError),
         (status = 404, description = "There's no such profile", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn get_limits(
     State(state): State<AppState>,
@@ -333,7 +359,7 @@ pub(crate) async fn get_limits(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let asking = take!(asking(&state, &viewer, id).await);
+    let asking = take!(asking(&state, &headers, &viewer, id, Doing::Reading).await);
     match limits_info(&state, &viewer, &asking).await {
         Ok(info) => Json(info).into_response(),
         Err(response) => *response,
@@ -356,11 +382,11 @@ pub(crate) async fn get_limits(
         (status = 200, description = "Set", body = ProfileLimitsInfo),
         (status = 400, description = "The body isn't limits", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Neither an administrator nor the account's main profile", body = ApiError),
+        (status = 403, description = "Neither an administrator nor the account's main profile, or administration needs confirming", body = ApiError),
         (status = 404, description = "There's no such profile", body = ApiError),
         (status = 422, description = "A limit can't be used, or is past the main profile's; `details.fields` says which", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn set_limits(
     State(state): State<AppState>,
@@ -374,7 +400,7 @@ pub(crate) async fn set_limits(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let asking = take!(asking(&state, &viewer, id).await);
+    let asking = take!(asking(&state, &headers, &viewer, id, Doing::Changing).await);
     // A main profile sets its other profiles' limits, never its own.
     if !asking.admin && asking.target.id == viewer.profile {
         return may_not();
@@ -662,10 +688,10 @@ fn lines(lines: Vec<limits::Line>, language: Lang) -> Vec<SeesLine> {
     responses(
         (status = 200, description = "What it sees", body = Sees),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Neither an administrator nor the account's main profile", body = ApiError),
+        (status = 403, description = "Neither an administrator nor the account's main profile, or administration needs confirming", body = ApiError),
         (status = 404, description = "There's no such profile", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn sees(
     State(state): State<AppState>,
@@ -679,7 +705,7 @@ pub(crate) async fn sees(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let asking = take!(asking(&state, &viewer, id).await);
+    let asking = take!(asking(&state, &headers, &viewer, id, Doing::Reading).await);
     let target_admin = asking.target.role.is_admin();
     let effective = match state.seer.effective(asking.target.id, target_admin).await {
         Ok(effective) => effective,
@@ -791,10 +817,10 @@ const CHECKED_AT_MOST: u32 = 8;
         (status = 200, description = "The works found, each with whether the profile sees it", body = Checked),
         (status = 400, description = "`q` is missing or too long", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Neither an administrator nor the account's main profile", body = ApiError),
+        (status = 403, description = "Neither an administrator nor the account's main profile, or administration needs confirming", body = ApiError),
         (status = 404, description = "There's no such profile", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("own_or_admin_session"))),
 )]
 pub(crate) async fn check(
     State(state): State<AppState>,
@@ -809,7 +835,7 @@ pub(crate) async fn check(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let asking = take!(asking(&state, &viewer, id).await);
+    let asking = take!(asking(&state, &headers, &viewer, id, Doing::Reading).await);
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "search.badQuery").into_response();
     };

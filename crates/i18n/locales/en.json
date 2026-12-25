@@ -293,6 +293,7 @@
       "whereMissing": "Say the country and the postal code."
     },
     "fulfiller": {
+      "failing": "It answered, but it's having trouble. Try again in a moment.",
       "keyRefused": "It refused the API key. Check the key in its settings.",
       "notOpen": "This connection isn't open. Its health says why.",
       "unavailable": "It can't be reached just now. Try again in a moment."

@@ -133,10 +133,26 @@ const LANGUAGES: &[Language] = &[
     ("Zulu", "zu", "zul", "zul"),
 ];
 
+/// The English names ISO 639-3 has for those of a group's languages files
+/// name that have no ISO 639-1 code: to filter by, never to choose.
+const OF_A_GROUP: &[(&str, &str)] = &[
+    ("arz", "Egyptian Arabic"),
+    ("ckb", "Central Kurdish"),
+    ("cmn", "Mandarin Chinese"),
+    ("hak", "Hakka Chinese"),
+    ("kmr", "Northern Kurdish"),
+    ("nan", "Min Nan Chinese"),
+    ("pes", "Iranian Persian"),
+    ("prs", "Dari"),
+    ("wuu", "Wu Chinese"),
+    ("yue", "Yue Chinese"),
+];
+
 /// The English name of a language, by any of its codes, in any case;
-/// `None` for one not in the list.
+/// `None` for one in neither list.
 pub(crate) fn name_of(code: &str) -> Option<&'static str> {
-    listed(code).map(|(name, ..)| *name)
+    let of_a_group = || OF_A_GROUP.iter().find(|(own, _)| own.eq_ignore_ascii_case(code)).map(|(_, name)| *name);
+    listed(code).map(|(name, ..)| *name).or_else(of_a_group)
 }
 
 fn listed(code: &str) -> Option<&'static Language> {
@@ -214,6 +230,7 @@ mod tests {
         }
         assert_eq!((name_of("iw"), code_of("iw")), (Some("Hebrew"), "heb".to_owned()), "a withdrawn code");
         assert_eq!((name_of("ab"), code_of("ab")), (None, "abk".to_owned()), "one the list doesn't have");
+        assert_eq!((name_of("yue"), code_of("yue")), (Some("Yue Chinese"), "yue".to_owned()), "one of a group's");
         assert_eq!(code_of("tlh"), "tlh", "one not known");
         assert_eq!(code_of("POB"), "por", "Brazil's, as downloaders have it");
         for (tag, told) in

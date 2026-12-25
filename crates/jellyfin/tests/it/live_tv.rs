@@ -1633,8 +1633,9 @@ async fn a_search_for_titles_and_channels_finds_both() {
     let profile = Uuid::parse_str(&user).unwrap();
 
     let roku = |term: &str| rokus_search(&user, term);
-    let films = &["Anchorman", "Network", "Newsies"][..];
-    let all = &["Anchorman", "Network", "Newsies", "BBC One", "News 24"][..];
+    // The nearest first: those that begin with it, though A is before N.
+    let films = &["Network", "Newsies", "Anchorman"][..];
+    let all = &["Network", "Newsies", "Anchorman", "BBC One", "News 24"][..];
     let table = [
         (roku("n"), all),
         (webs_search("n"), all),
@@ -1646,7 +1647,7 @@ async fn a_search_for_titles_and_channels_finds_both() {
         (format!("{}&isMovie=true", roku("n")), films),
         (format!("{}&parentId={}", roku("n"), movies.simple()), films),
         // Nothing searched for, and searches that don't ask for channels.
-        ("/Items?recursive=true&includeItemTypes=Movie,TvChannel".to_owned(), films),
+        ("/Items?recursive=true&includeItemTypes=Movie,TvChannel".to_owned(), &["Anchorman", "Network", "Newsies"]),
         ("/Items?recursive=true&includeItemTypes=Movie,Series&searchTerm=n".to_owned(), films),
         ("/Items?recursive=true&searchTerm=n&excludeItemTypes=Episode,TvChannel".to_owned(), films),
     ];
@@ -1665,14 +1666,15 @@ async fn a_search_for_titles_and_channels_finds_both() {
         }
     }
 
-    // Shuffled, both by one shuffle, which the next pages go on with.
+    // Shuffled, both by one shuffle of what's as near, which the next pages
+    // go on with.
     for _ in 0..8 {
         let mut shuffled = Vec::new();
         for start in 0..5 {
             shuffled.extend(s.items(WEB, &token, &format!("{both}&sortBy=Random&startIndex={start}&limit=1")).await);
         }
         let mut shuffled = names(&shuffled);
-        shuffled[..3].sort_unstable();
+        shuffled[..2].sort_unstable();
         shuffled[3..].sort_unstable();
         assert_eq!(shuffled, all);
     }
@@ -1685,14 +1687,14 @@ async fn a_search_for_titles_and_channels_finds_both() {
     s.finds(WEB, &token, &[(format!("{both}&isFavorite=true"), &["BBC One"])]).await;
     let news = limits::Limits { live_groups: Some(vec![s.group("News").await]), ..limits::Limits::default() };
     s.limits.set(profile, news).await.unwrap();
-    s.finds(WEB, &token, &[(both.to_owned(), &["Anchorman", "Network", "Newsies", "News 24"])]).await;
+    s.finds(WEB, &token, &[(both.to_owned(), &["Network", "Newsies", "Anchorman", "News 24"])]).await;
     let none = limits::Limits { live_tv: limits::LiveTv { watch: false, record: false }, ..limits::Limits::default() };
     s.limits.set(profile, none).await.unwrap();
     s.finds(WEB, &token, &[(both.to_owned(), films)]).await;
     s.limits.set(profile, limits::Limits::default()).await.unwrap();
     let chosen = SettingsChange { jellyfin_channels: Some(AppChannels::FavoritesAndPins), ..SettingsChange::default() };
     s.live.set_settings(chosen).await.unwrap();
-    s.finds(WEB, &token, &[(both.to_owned(), &["Anchorman", "Network", "Newsies", "BBC One"])]).await;
+    s.finds(WEB, &token, &[(both.to_owned(), &["Network", "Newsies", "Anchorman", "BBC One"])]).await;
 
     // Live TV that can't be read doesn't lose the titles.
     let mut tx = s.db.write().await.unwrap();
@@ -1732,15 +1734,15 @@ async fn a_search_for_titles_finds_the_collections_box_sets_and_playlists_asked_
     )
     .await;
 
-    let titles = &["Anchorman", "Network", "Newsies"][..];
-    let all = &["Anchorman", "Network", "Newsies", "Newsroom", "The Anchors", "Nightly", "BBC One", "News 24"][..];
+    let titles = &["Network", "Newsies", "Anchorman"][..];
+    let all = &["Network", "Newsies", "Anchorman", "Newsroom", "The Anchors", "Nightly", "BBC One", "News 24"][..];
     let of = |types: &str, asked: &str| format!("/Items?recursive=true&searchTerm=n&includeItemTypes={types}{asked}");
     let mixed = of("Movie,BoxSet,Playlist,TvChannel", "");
     let table = [
         (rokus_search(&user, "n"), all),
         (webs_search("n"), all),
         // The types asked for alone, whichever they are.
-        (of("Movie,Playlist", ""), &["Anchorman", "Network", "Newsies", "Nightly"]),
+        (of("Movie,Playlist", ""), &["Network", "Newsies", "Anchorman", "Nightly"]),
         (of("Series,BoxSet", ""), &["Newsroom", "The Anchors"]),
         (of("BoxSet,TvChannel", ""), &["Newsroom", "The Anchors", "BBC One", "News 24"]),
         (of("Movie,Series", ""), titles),
@@ -1800,7 +1802,7 @@ async fn a_search_for_titles_finds_the_collections_box_sets_and_playlists_asked_
     s.sql("INSERT INTO work_tags (work_id, kind, value) SELECT id, 'label', 'Gore' FROM works WHERE title = 'Newsies'")
         .await;
     s.limits.set(profile, hiding("Gore")).await.unwrap();
-    let left = &["Anchorman", "Network", "The Anchors", "Nightly", "BBC One", "News 24"][..];
+    let left = &["Network", "Anchorman", "The Anchors", "Nightly", "BBC One", "News 24"][..];
     s.finds(WEB, &token, &[(mixed.clone(), left)]).await;
     s.sql("INSERT INTO work_tags (work_id, kind, value) SELECT id, 'label', 'Gore' FROM works WHERE title = 'Network'")
         .await;
@@ -1808,6 +1810,135 @@ async fn a_search_for_titles_finds_the_collections_box_sets_and_playlists_asked_
     let nowhere = limits::Limits { libraries: Some(Vec::new()), ..limits::Limits::default() };
     s.limits.set(profile, nowhere).await.unwrap();
     s.finds(WEB, &token, &[(mixed, &["Nightly", "BBC One", "News 24"])]).await;
+}
+
+/// The name of a collection, a box set or a playlist is read as a title is:
+/// its accents, apostrophes and punctuation aside, by the words it has.
+#[tokio::test]
+async fn a_search_finds_lists_by_the_words_that_find_a_title() {
+    let s = server().await;
+    films(&s, &[(9001, "Amélie & l’été"), (9002, "Heat")]).await;
+    let (token, _) = s.sign_in(WEB).await;
+    let film = Uuid::from_u128(9001).simple();
+    // "Amélie & l’été", as each kind of list.
+    for path in ["Collections", "Playlists"] {
+        for name in ["Am%C3%A9lie%20%26%20l%E2%80%99%C3%A9t%C3%A9", "Heat"] {
+            let made = s.send(WEB, Some(&token), Method::POST, &format!("/{path}?name={name}&ids={film}"), None).await;
+            assert_eq!(made.status(), StatusCode::OK, "{path}, {name}");
+        }
+    }
+    s.sql(
+        "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
+             VALUES (x'0000000000000000000000000000004d', 'tmdb', '10', 'Amélie & l’été', 'amélie & l’été', 0, 0);
+         INSERT INTO work_box_sets (work_id, provider, value, title) SELECT id, 'tmdb', '10', 'A set' FROM works",
+    )
+    .await;
+    let named = ["Amélie & l’été"; 4];
+    let term = |types: &str, term: &str| format!("/Items?recursive=true&searchTerm={term}&includeItemTypes={types}");
+    // Those as near by name, the way asked with no sort of the app's own.
+    let playlists = term("Playlist", "e");
+    let descending = format!("{playlists}&sortOrder=Descending");
+    s.finds(WEB, &token, &[(playlists, &["Amélie & l’été", "Heat"]), (descending, &["Heat", "Amélie & l’été"])]).await;
+    // Without its accents, its punctuation or its apostrophe, its words in
+    // any order and each only begun, and with what it's written with.
+    for (asked, found) in [
+        ("amelie", true),
+        ("am%C3%A9lie", true),
+        ("AMELIE%20lete", true),
+        ("ete%20amelie", false),
+        ("lete%20ame", true),
+        ("am%C3%A9lie%20%26%20l%E2%80%99", true),
+        ("%C3%A9lie", true),
+        ("elie", false),
+        // No word at all.
+        ("%26", true),
+        ("%21%3F", false),
+        ("amelie%20heat", false),
+    ] {
+        let times = |n: usize| &named[..if found { n } else { 0 }];
+        let table = [
+            (term("Movie", asked), times(1)),
+            (term("Playlist", asked), times(1)),
+            (term("BoxSet", asked), times(2)),
+            (term("Movie,BoxSet,Playlist", asked), times(4)),
+        ];
+        s.finds(WEB, &token, &table).await;
+    }
+}
+
+/// A search lists the nearest names first, as Jellyfin does: the whole of
+/// what's typed, what begins with it, what has a word that does, then the
+/// rest. A show's many episodes don't crowd out the movies and shows as near.
+#[tokio::test]
+async fn a_search_lists_the_nearest_first_and_episodes_after_movies_and_shows() {
+    let s = server().await;
+    let names_of = ["Bad Love", "Glove Story", "Love", "Love Story", "Lovely Bones", "Zoë’s Love"];
+    let numbered: Vec<(u128, &str)> = (9001..).zip(names_of).collect();
+    let library = films(&s, &numbered).await;
+    // A show named by it, whose 120 episodes are too: one as near as can be,
+    // the others as near as the show.
+    s.sql(&format!(
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (unhex(printf('%032x', 9100)), 'show', unhex(printf('%032x', 9100)), 'en', 'Isle of Love',
+                     'Isle of Love', 'provider', 0);
+         INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", origin, seq)
+             VALUES (unhex(printf('%032x', 9101)), 'season', unhex(printf('%032x', 9100)),
+                     unhex(printf('%032x', 9100)), 'en', 'Season 1', 'Season 1', 1, 'provider', 0);
+         WITH RECURSIVE n (n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM n WHERE n < 120)
+         INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", origin, seq)
+             SELECT unhex(printf('%032x', 9200 + n)), 'episode', unhex(printf('%032x', 9101)),
+                    unhex(printf('%032x', 9100)), 'en', iif(n = 120, 'Love', printf('My Love %03d', n)), 'x', n,
+                    'provider', 0 FROM n;
+         INSERT INTO copies (id, work_id, origin, added, seq)
+             SELECT id, id, 'scanned', 0, 0 FROM works WHERE kind = 'episode';
+         INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
+             SELECT x'{}', id, parent_id, root_id, kind, 1, 1, 0 FROM works WHERE root_id <> id OR kind = 'show'",
+        library.simple()
+    ))
+    .await;
+    let (token, user) = s.sign_in(WEB).await;
+    let of =
+        |types: &str, asked: &str| format!("/Items?recursive=true&searchTerm=love&includeItemTypes={types}{asked}");
+    let films = ["Love", "Love Story", "Lovely Bones", "Bad Love", "Zoë’s Love", "Glove Story"];
+    // Jellyfin's order for it, whatever sort an app names: that sorts what's
+    // as near.
+    let descending = ["Love", "Lovely Bones", "Love Story", "Zoë’s Love", "Bad Love", "Glove Story"];
+    let table = [
+        (of("Movie", ""), &films[..]),
+        (of("Movie", "&sortBy=SortName"), &films),
+        (of("Movie", "&sortBy=SortName&sortOrder=Descending"), &descending),
+        (of("Series", ""), &["Isle of Love"]),
+        (format!("/Items?searchTerm=love&parentId={}&includeItemTypes=Movie", library.simple()), &films),
+        // Gathered from their shows, with the seasons asked for too.
+        (of("Movie,Season", ""), &films),
+        // What's typed is read as names are.
+        ("/Items?recursive=true&searchTerm=zoes%20love&includeItemTypes=Movie".to_owned(), &["Zoë’s Love"]),
+    ];
+    s.finds(WEB, &token, &table).await;
+
+    let episodes = s.items(WEB, &token, &of("Episode", "")).await;
+    assert_eq!(names(&episodes)[..3], ["Love", "My Love 001", "My Love 002"]);
+    // Roku's app reads a page of a hundred, for each of its rows.
+    let page = s.items(WEB, &token, &rokus_search(&user, "love")).await;
+    assert_eq!(page.len(), 100);
+    let of_kind = |kind: &str| -> Vec<&str> {
+        page.iter().filter(|i| i["Type"] == kind).map(|i| i["Name"].as_str().unwrap()).collect()
+    };
+    assert_eq!(of_kind("Series"), ["Isle of Love"]);
+    let near = of_kind("Movie");
+    assert_eq!(near, films[..5], "all but the least near, with {} episodes", of_kind("Episode").len());
+    // Pages of any length are the one order.
+    let web = "Movie,Series,Episode,BoxSet,Playlist,TvChannel";
+    let whole = s.items(WEB, &token, &of(web, "&limit=800")).await;
+    assert_eq!(whole.len(), 127);
+    for limit in [1, 7, 60, 100] {
+        let mut paged = Vec::new();
+        for start in (0..127).step_by(limit) {
+            let page = format!("&limit={limit}&startIndex={start}");
+            paged.extend(s.items(WEB, &token, &of(web, &page)).await);
+        }
+        assert_eq!(names(&paged), names(&whole), "{limit}");
+    }
 }
 
 /// Roku's app asks for a page of 100 and no more, whatever is found.

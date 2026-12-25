@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { closeLive } from "../player/store";
 import { forgetShellShown } from "../shell/Shell";
-import { at, DROPPED, events, me, serve, settled, start, twoTabs, type Handler } from "../testing";
+import { at, DROPPED, events, me, serve, settled, start, twoTabs, type Route } from "../testing";
 
 const member = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "member" } };
 const HOUR = 3_600_000;
@@ -122,7 +122,7 @@ const recording = (more: Record<string, unknown> = {}) => ({
 });
 
 /** Signed in to a lineup of two channels, recording, with what's given winning. */
-function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+function signedIn(routes: Record<string, Route> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -182,7 +182,11 @@ test("Record makes a rule of one for the program, then the detail says when it r
       made = true;
       return { status: 201, body: rule() };
     },
-    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: made ? [rule()] : [] } }),
+    // After the schedule: the program is marked while the rest is still read.
+    "GET /api/v1/live/rules": async () => {
+      await new Promise((done) => setTimeout(done, 30));
+      return { status: 200, body: { items: made ? [rule()] : [] } };
+    },
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: made ? [recording()] : [] } }),
     "DELETE /api/v1/live/rules/r1": () => {
       made = false;
@@ -190,6 +194,8 @@ test("Record makes a rule of one for the program, then the detail says when it r
     },
   });
   const dialog = await openSilo();
+  const focused = (name: string) =>
+    waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("button", { name })));
   // What the library has: the episode isn't in it.
   expect(
     await within(dialog).findByText("This episode isn’t in your library yet. A recording would be its copy."),
@@ -205,11 +211,13 @@ test("Record makes a rule of one for the program, then the detail says when it r
     }),
   );
   expect(await within(dialog).findByText(new RegExp(`^Records .* at ${tonightTime}`))).toBeTruthy();
-  expect(within(dialog).getByRole("button", { name: "Recording options" })).toBeTruthy();
+  expect(await within(dialog).findByRole("button", { name: "Recording options" })).toBeTruthy();
   expect(within(dialog).queryByRole("button", { name: "Record" })).toBeNull();
+  await focused("Recording options");
   await userEvent.click(within(dialog).getByRole("button", { name: "Don’t record" }));
   await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(true));
   expect(await within(dialog).findByRole("button", { name: "Record" })).toBeTruthy();
+  await focused("Record");
 });
 
 test("Record series opens the rule dialog on the series, and New episodes only makes a new-only rule", async () => {
@@ -541,7 +549,9 @@ test("a rule is changed from the rules list, and stopped after asking in place",
   editor = await screen.findByRole("dialog", { name: "Recording rule" });
   await userEvent.click(within(editor).getByRole("button", { name: "Stop recording this series…" }));
   expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(false);
-  await userEvent.click(within(editor).getByRole("button", { name: "Yes, stop it: what it recorded stays" }));
+  const yes = within(editor).getByRole("button", { name: "Yes, stop it: what it recorded stays" });
+  expect(document.activeElement).toBe(yes);
+  await userEvent.click(yes);
   await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(true));
 });
 
@@ -715,11 +725,14 @@ test("Don't record on a one-off says so at the top of Coming up, and Undo makes 
       body: { items: gone ? [] : [rule({ padding_after: 120, keep: "latest", keep_latest: 3, priority: "high" })] },
     }),
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: gone ? [] : [recording()] } }),
-    "DELETE /api/v1/live/rules/r1": () => {
+    "DELETE /api/v1/live/rules/r1": async () => {
+      // Long enough to be drawn as it works, as a server's answers are.
+      await new Promise((done) => setTimeout(done, 20));
       gone = true;
       return { status: 204 };
     },
-    "POST /api/v1/live/rules": () => {
+    "POST /api/v1/live/rules": async () => {
+      await new Promise((done) => setTimeout(done, 20));
       gone = false;
       return { status: 201, body: rule() };
     },
@@ -727,6 +740,9 @@ test("Don't record on a one-off says so at the top of Coming up, and Undo makes 
   start("/live/recordings");
   await userEvent.click(await screen.findByRole("button", { name: "Don’t record: Silo" }));
   expect(await screen.findByText("Won’t record Silo.", { selector: ".lv-notice span" })).toBeTruthy();
+  // The row went, and the button with it: focus goes to what's near, as it does once Undo goes.
+  const near = () => expect(document.querySelector("main")?.contains(document.activeElement)).toBe(true);
+  await waitFor(near);
   await userEvent.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() =>
     expect(sent.find((s) => s.route === "POST /api/v1/live/rules")?.body).toEqual({
@@ -743,6 +759,8 @@ test("Don't record on a one-off says so at the top of Coming up, and Undo makes 
     }),
   );
   expect(await screen.findByText("Silo records again.", { selector: ".lv-notice span" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  await waitFor(near);
 });
 
 test("Skip this one on a series says so, and Undo puts the airing back on its rule", async () => {

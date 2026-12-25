@@ -153,6 +153,43 @@ test("a film that isn't here is requested from its page, and the request removed
   expect(sent.some((s) => s.route === "DELETE /api/v1/requests/r1")).toBe(true);
 });
 
+test("Request keeps focus while it's asked, and the page keeps the keyboard's place as it goes", async () => {
+  let requests: unknown[] = [];
+  let answer = () => {};
+  let waits = new Promise<void>((resolve) => (answer = resolve));
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "GET /api/v1/requests": () => ({ status: 200, body: { requests } }),
+    "GET /api/v1/wanted": () => ({ status: 200, body: { wants: [], more: false } }),
+    "POST /api/v1/requests": async () => {
+      await waits;
+      requests = [asked("requested")];
+      return { status: 201, body: requests[0] };
+    },
+    "DELETE /api/v1/requests/r1": async () => {
+      await waits;
+      requests = [];
+      return { status: 204 };
+    },
+  });
+  start("/works/w1");
+  const request = await screen.findByRole<HTMLButtonElement>("button", { name: "Request" });
+  await userEvent.click(request);
+  await waitFor(() => expect(request.getAttribute("aria-busy")).toBe("true"));
+  expect(request.disabled).toBe(false);
+  expect(document.activeElement).toBe(request);
+  answer();
+  const remove = await screen.findByRole("button", { name: "Remove request" });
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "My List" })));
+  waits = new Promise<void>((resolve) => (answer = resolve));
+  await userEvent.click(remove);
+  await waitFor(() => expect(remove.getAttribute("aria-busy")).toBe("true"));
+  expect(document.activeElement).toBe(remove);
+  answer();
+  await screen.findByRole("button", { name: "Request" });
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Rate/ })));
+});
+
 test("a profile that may not request sees no Request, and no Requests page", async () => {
   signedIn(
     {
@@ -788,6 +825,32 @@ test("a connection Test kept goes when its page is left without Add, and a new o
   expect(screen.queryByText("Can’t reach it")).toBeNull();
 });
 
+const radarr = (id: string, name: string) => ({
+  id,
+  integration: "radarr",
+  name,
+  roles: ["fulfiller"],
+  config: { address: "http://radarr.example.invalid", root_folder: "/movies" },
+  secrets_set: ["api_key"],
+  secret_endings: {},
+  health: { state: "online" },
+});
+
+test.each([
+  [
+    "fulfiller.failing",
+    "Needs a look",
+    "Radarr answered, but it’s having trouble. Requests for films wait until it’s working.",
+  ],
+  ["cant_connect", "Can’t reach it", /Nothing answered at that address.* Requests for films wait until it answers\.$/],
+])("a Radarr that's %s says so in its row", async (reason, pill, why) => {
+  const down = { ...radarr("c0", "Radarr"), health: { state: "offline", reason } };
+  signedIn({ "GET /api/v1/connections": () => ({ status: 200, body: { items: [down] } }) });
+  start("/settings/automation");
+  expect(await screen.findByText(why)).toBeTruthy();
+  expect(screen.getByText(pill)).toBeTruthy();
+});
+
 test("a Test still asking when its page is left takes back what it kept once it answers", async () => {
   let answer: () => void = () => undefined;
   const asked = new Promise<void>((resolve) => (answer = resolve));
@@ -868,17 +931,6 @@ test("a connection's page gives its webhook's address to copy, and makes a new o
   expect(sent.some((s) => s.route === "POST /api/v1/connections/c1/webhook")).toBe(true);
   await userEvent.click(screen.getByRole("button", { name: "Copy" }));
   expect(writeText).toHaveBeenLastCalledWith("http://192.168.1.5:2674/api/v1/automation/hooks/c1/new");
-});
-
-const radarr = (id: string, name: string) => ({
-  id,
-  integration: "radarr",
-  name,
-  roles: ["fulfiller"],
-  config: { address: "http://radarr.example.invalid", root_folder: "/movies" },
-  secrets_set: ["api_key"],
-  secret_endings: {},
-  health: { state: "online" },
 });
 
 test("choosing where a library's requests go sets the folder too, so another connection's own folder can be saved", async () => {

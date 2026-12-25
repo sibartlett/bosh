@@ -20,6 +20,7 @@ import {
   type Answer,
 } from "./testing";
 import { choicesFor } from "../movingIn/data";
+import { connectionsQuery } from "../settings/tmdb";
 import { minutes, move, run } from "../movingIn/testing";
 import { at, settled, start, type Route } from "../testing";
 
@@ -459,3 +460,36 @@ test("the server chosen to move in is known of, and the choices are its own, tho
   expect(screen.getByRole("link", { name: "Carry on choosing" })).toBeTruthy();
   expect(JSON.parse(sessionStorage.getItem("bosh-moving-in")!)).toMatchObject({ server: "m1" });
 });
+
+test.each([false, true])(
+  "the mail server disconnected after its page was left brings nobody back, listed as gone early or not: %s",
+  async (early) => {
+    const it = held();
+    let items: unknown[] = [smtp];
+    signedIn({
+      "DELETE /api/v1/connections/mail": it.route,
+      "GET /api/v1/connections": () => ({ status: 200, body: { items } }),
+    });
+    const { client } = start("/settings/users");
+    await screen.findByRole("heading", { level: 1, name: "Users" });
+    act(() => at.navigate("/settings/connections/smtp"));
+    await press("Disconnect…");
+    await press("Disconnect");
+    await it.sent();
+    items = [];
+    if (early) {
+      await act(() => client.invalidateQueries({ queryKey: connectionsQuery.queryKey }));
+      expect(await screen.findByLabelText("SMTP server")).toBeTruthy();
+    }
+    act(() => at.go(-1));
+    await screen.findByRole("heading", { level: 1, name: "Users" });
+    const visited = at.visited.length;
+    await it.answer({ status: 204 });
+    await settled(client);
+    expect(at.current).toBe("/settings/users");
+    expect(at.visited).toHaveLength(visited);
+    // It's gone when they come back.
+    act(() => at.navigate("/settings/connections/smtp"));
+    expect(await screen.findByLabelText("SMTP server")).toBeTruthy();
+  },
+);

@@ -10,7 +10,7 @@ import { SWITCHED } from "../askedAs";
 import { at, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
 import { forgetCollecting, seeHere } from "../downloads/collector";
 import { forgetStored, keptDownload, storeKept } from "../downloads/testing";
-import { forgetSession, noteSession } from "../player/store";
+import { closePlayer, forgetSession, noteSession } from "../player/store";
 import { forgetPageVersion, noteLost } from "../shell/serverReach";
 import { queueQuery, type Entry, type Queue } from "./data";
 import { QueueView } from "./QueueView";
@@ -484,6 +484,95 @@ test("a player opened at its address knows what's kept here: autoplay plays it w
   // In the browser's storage, and read by no page yet.
   storeKept(keptDownload({ work: "w2" }));
   expect(await playedOn({})).toBe("/play/w2/downloaded");
+});
+
+/** Heat small over a page, with The Thing next: what was asked of the server. */
+async function smallOver(path: string) {
+  const server = queueServer([thing]);
+  const next = { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false };
+  const sent = signedIn({
+    ...server.routes,
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: { next } }),
+  });
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  video().dispatchEvent(new Event("playing"));
+  await screen.findByRole("region", { name: "The Thing" });
+  act(() => at.navigate(path));
+  return sent;
+}
+
+test("Autoplay's next plays small over an editor with unsaved changes, which stay; opened whole, it asks", async () => {
+  const sent = await smallOver("/playlists/new");
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  // Asked before Heat ended, and answered after: what plays then is what opens.
+  await user.click(screen.getByRole("button", { name: "Open the player" }));
+  const question = await screen.findByRole("dialog", { name: "Leave without saving?" });
+  video().dispatchEvent(new Event("ended"));
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  expect(plays(sent)[1]).toMatchObject({ work: "w2", entry: "e1", replaces: "s1", autoplayed: true });
+  expect(at.current).toBe("/playlists/new");
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Picks");
+  await user.click(within(question).getByRole("button", { name: "Leave without saving" }));
+  await vi.waitFor(() => expect(at.current).toBe("/play/w2"));
+  expect(at.visited.filter((path) => path.startsWith("/play/"))).toEqual(["/play/w1", "/play/w2"]);
+});
+
+test("the system's Next, asked over an editor as Autoplay moves on by itself, opens what plays then", async () => {
+  const handlers = new Map<string, (() => void) | null>();
+  const session = { setActionHandler: (name: string, act: (() => void) | null) => handlers.set(name, act) };
+  vi.stubGlobal("navigator", { ...navigator, mediaSession: session });
+  const sent = await smallOver("/playlists/new");
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  act(() => handlers.get("nexttrack")?.());
+  await screen.findByRole("dialog", { name: "Leave without saving?" });
+  video().dispatchEvent(new Event("ended"));
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  await user.click(screen.getByRole("button", { name: "Leave without saving" }));
+  await vi.waitFor(() => expect(at.current).toBe("/play/w2"));
+  // The Thing plays on: it isn't started again.
+  await act(async () => {});
+  expect(plays(sent)).toHaveLength(2);
+});
+
+test("the system's Next, asked over an editor as the player is closed, opens what was next", async () => {
+  const handlers = new Map<string, (() => void) | null>();
+  const session = { setActionHandler: (name: string, act: (() => void) | null) => handlers.set(name, act) };
+  vi.stubGlobal("navigator", { ...navigator, mediaSession: session });
+  await smallOver("/playlists/new");
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  act(() => handlers.get("nexttrack")?.());
+  await screen.findByRole("dialog", { name: "Leave without saving?" });
+  act(() => closePlayer());
+  await user.click(screen.getByRole("button", { name: "Leave without saving" }));
+  await vi.waitFor(() => expect(at.current).toBe("/play/w2"));
+});
+
+test("Autoplay's next, small over an editor, keeps the focus the small player had, and asks nothing", async () => {
+  const sent = await smallOver("/playlists/new");
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  const open = screen.getByRole("button", { name: "Open the player" });
+  act(() => open.focus());
+  video().dispatchEvent(new Event("ended"));
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  await vi.waitFor(() => expect(open.isConnected).toBe(false));
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Open the player:\s*The Thing/ })),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(at.current).toBe("/playlists/new");
+});
+
+test("Autoplay's next, small over an editor with nothing to save, opens as ever", async () => {
+  await smallOver("/playlists/new");
+  await screen.findByLabelText("Name");
+  video().dispatchEvent(new Event("ended"));
+  await vi.waitFor(() => expect(at.current).toBe("/play/w2"));
 });
 
 test("Up next counts at the end and plays on by itself; Autoplay off waits; Still watching? asks", async () => {

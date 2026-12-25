@@ -433,7 +433,24 @@ async fn a_try_again_that_comes_to_nothing_puts_the_failure_back() {
     let first = s.catalog.failed_previews(10).await.unwrap().0[0].clone();
     s.job_ended(file).await;
     // Tried again, it's still a failure, not the backlog's.
+    assert_eq!(s.catalog.still_without_previews(&[file]).await.unwrap(), [file].into());
+    // Not while the file's gone: there's nothing to make them from.
+    let missing = async |since: Option<i64>| {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query("UPDATE files SET missing_since = ?2 WHERE id = ?1")
+            .bind(file)
+            .bind(since)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    missing(Some(1)).await;
+    assert!(s.catalog.still_without_previews(&[file]).await.unwrap().is_empty());
+    assert!(!s.catalog.forget_preview_failure(file).await.unwrap());
+    missing(None).await;
     assert!(s.catalog.forget_preview_failure(file).await.unwrap());
+    assert!(s.catalog.still_without_previews(&[file]).await.unwrap().is_empty());
     let version = s.previews.version().unwrap();
     let counts = s.catalog.preview_counts(version, &[]).await.unwrap();
     assert_eq!((counts.failed, counts.to_go), (0, 0));
@@ -444,6 +461,7 @@ async fn a_try_again_that_comes_to_nothing_puts_the_failure_back() {
     let (rows, total) = s.catalog.failed_previews(10).await.unwrap();
     assert_eq!(total, 1);
     assert_eq!((rows[0].failed, rows[0].retry), (first.failed, None));
+    assert_eq!(s.catalog.still_without_previews(&[file]).await.unwrap(), [file].into());
     assert!(s.previews.retrying().await.unwrap().is_empty());
     assert!(!s.catalog.abandon_preview_retry(file, version, i64::MAX).await.unwrap(), "nothing's being tried");
 }

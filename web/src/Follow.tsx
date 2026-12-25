@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, call } from "./api";
 import { useEpisodeAlerts } from "./notices";
-import { Icon, type Note } from "./ui";
+import { BareButton, Icon, type Note } from "./ui";
 
 export function Follow({
   id,
@@ -40,7 +40,7 @@ export function Follow({
     onError: (error) => notify({ text: error.message }),
   });
   return (
-    <button type="button" disabled={toggle.isPending} onClick={() => toggle.mutate({ following: !following })}>
+    <BareButton disabled={toggle.isPending} onClick={() => toggle.mutate({ following: !following })}>
       <Icon name="bell" />
       <span>
         {t(following ? "nt.stop" : "nt.follow")}
@@ -49,6 +49,6 @@ export function Follow({
         </small>
         {toggle.error && <small role="alert">{toggle.error.message}</small>}
       </span>
-    </button>
+    </BareButton>
   );
 }

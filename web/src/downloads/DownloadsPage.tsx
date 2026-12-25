@@ -35,7 +35,7 @@ import {
 } from "../ui";
 import { carryOut, useGone } from "./gone";
 import { useAccess, useMainName, type Access } from "./access";
-import { EndButton, RemoveAsk, useDownloads, whyIcon } from "./Control";
+import { EndButton, RemoveAsk, useDownloads, Went, whyIcon } from "./Control";
 import { RenameDevice } from "./rename";
 import { OpenAt } from "../address/Addresses";
 import { askAgain, readHere, removeHere, useHere, type Here } from "./collector";
@@ -762,7 +762,7 @@ function ComingRow(props: {
       pctLabel={w.label}
       me={props.me}
       owner={s.owner}
-      line={<span className={`dl-row-state is-${s.shown}`}>{line}</span>}
+      line={<StateLine shown={s.shown}>{line}</StateLine>}
       end={
         <EndButton
           icon="close"
@@ -773,6 +773,11 @@ function ComingRow(props: {
       }
     />
   );
+}
+
+/** A row's state in its line: a failed one's in `danger`, behind the alert icon. */
+function StateLine({ shown, children }: { shown: Seen["shown"]; children: ReactNode }) {
+  return <span className={`dl-row-state is-${shown}`}>{shown === "failed" ? <Went>{children}</Went> : children}</span>;
 }
 
 /** Coming here, kept in part (offline: where it stopped). */
@@ -850,7 +855,7 @@ function FailedRow(props: {
       withShow
       me={props.me}
       owner={s.owner}
-      line={<span className="dl-row-state is-failed">{refused ?? w.line}</span>}
+      line={<StateLine shown="failed">{refused ?? w.line}</StateLine>}
       end={
         <>
           {props.askable && (
@@ -1455,10 +1460,10 @@ function ElsewhereRow(props: {
       shown={s.shown}
       withShow
       pct={s.shown === "converting" || s.shown === "collecting" ? s.pct : null}
-      pctLabel={elsewhereWords(s)}
+      pctLabel={s.shown === "converting" ? t("convertedSoFar") : t("downloadedSoFar")}
       me={props.me}
       owner={s.owner}
-      line={<span className={`dl-row-state is-${s.shown}`}>{refused ?? elsewhereWords(s)}</span>}
+      line={<StateLine shown={s.shown}>{refused ?? elsewhereWords(s)}</StateLine>}
       end={
         s.shown === "failed" ? (
           <>

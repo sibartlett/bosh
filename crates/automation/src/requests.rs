@@ -377,7 +377,7 @@ impl Automation {
     /// A fulfiller's refusal as a request's.
     async fn refused(&self, connection: Uuid, err: FulfillerError) -> RequestError {
         match err {
-            FulfillerError::Refused | FulfillerError::Unavailable(_) => {
+            FulfillerError::Refused | FulfillerError::Unavailable(_) | FulfillerError::Failing(_) => {
                 tracing::info!(%connection, "a request can't reach its fulfiller: {err}");
                 self.down(connection).await
             }
@@ -676,7 +676,10 @@ impl Automation {
     ) -> Result<(), RequestError> {
         match fulfiller.monitor(title, part, true).await {
             Ok(()) => Ok(()),
-            Err(FulfillerError::Unavailable(_)) if let Part::Episodes(episodes) = part => {
+            Err(err)
+                if err.may_pass()
+                    && let Part::Episodes(episodes) = part =>
+            {
                 crate::titles::pend(&self.inner.db, connection, title, episodes).await?;
                 Ok(())
             }
@@ -859,9 +862,7 @@ impl Automation {
     async fn listed(&self, connection: Uuid, fulfiller: &dyn Fulfiller) -> Result<Option<Vec<Title>>, RequestError> {
         match fulfiller.titles().await {
             Ok(listed) => Ok(Some(listed)),
-            Err(err @ (FulfillerError::Refused | FulfillerError::Unavailable(_))) => {
-                Err(self.refused(connection, err).await)
-            }
+            Err(err) if err == FulfillerError::Refused || err.may_pass() => Err(self.refused(connection, err).await),
             Err(err) => {
                 tracing::warn!(%connection, "its titles can't be listed to undo requests gone: {err}");
                 Ok(None)

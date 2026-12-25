@@ -349,7 +349,7 @@ function Card(props: {
       </a>
       <button
         type="button"
-        className="lv-star on-art"
+        className="lv-star on-art tap-room"
         aria-pressed={props.star}
         aria-label={props.star ? t("guide.unstar", { name: spoken }) : t("guide.star", { name: spoken })}
         title={props.star ? t("guide.unstarShort") : t("guide.starShort")}

@@ -66,10 +66,13 @@ export function AddProvider() {
       .map((c) => String((c.config as Record<string, unknown>).device_id ?? "")),
   );
   const tuners = found.data?.items ?? [];
-  // The first one not yet added is picked to start with.
+  const free = tuners.filter((x) => !added.has(x.device_id));
+  // The first one not yet added is picked to start with, and stays it, though a later search lists them in another order.
+  const first = useRef<string | null>(null);
   const chosenTuner =
-    tuners.find((x) => x.device_id === tuner && !added.has(x.device_id)) ??
-    (tuner === null ? (tuners.find((x) => !added.has(x.device_id)) ?? null) : null);
+    free.find((x) => x.device_id === tuner) ??
+    (tuner === null ? (free.find((x) => x.device_id === first.current) ?? free[0] ?? null) : null);
+  if (tuner === null && chosenTuner) first.current = chosenTuner.device_id;
   const picked = kind === "hdhomerun" && part !== "opened" ? chosenTuner : null;
   // Added or tested with no tuner to choose: its address is asked for, unless one is found since.
   const asked = missing.includes("address");

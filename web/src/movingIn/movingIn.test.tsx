@@ -1666,3 +1666,76 @@ test("a plan's step gone back to while the move starts goes to the move, not to 
   await act(() => client.invalidateQueries({ queryKey: ["moving-in", "plan"] }));
   await waitFor(() => expect(at.current).toBe("/settings/moving-in"));
 });
+
+describe("what's typed after it was sent isn't what was refused", () => {
+  const form = async () => {
+    const it = held();
+    signedIn({ "POST /api/v1/moving-in/plex/sign-in": it.route });
+    const { client } = start("/settings/moving-in/connect/token");
+    await type("Plex server address", "192.168.1.20:32400");
+    await type("Plex token", "token");
+    await press("Connect");
+    await it.sent();
+    return { ...it, client };
+  };
+  const noToken = { status: 422, body: { code: "plex_refused", message: "Plex refused the token." } };
+  const marked = (label: string) => screen.getByLabelText(label).getAttribute("aria-invalid") === "true";
+
+  test("a token put right while it asked isn't marked, and why is said", async () => {
+    const { answer, client } = await form();
+    await type("Plex token", "2");
+    await answer(noToken);
+    await settled(client);
+    expect(screen.getAllByText(/Plex didn't accept that token/)).toHaveLength(1);
+    expect(marked("Plex token")).toBe(false);
+    // Sent as it is now, it is.
+    await press("Connect");
+    await answer(noToken);
+    await settled(client);
+    expect(marked("Plex token")).toBe(true);
+    expect(screen.getAllByText(/Plex didn't accept that token/)).toHaveLength(1);
+    await type("Plex token", "3");
+    expect(marked("Plex token")).toBe(false);
+    expect(screen.queryByText(/Plex didn't accept that token/)).toBeNull();
+  });
+
+  test("nor an address", async () => {
+    const { answer, client } = await form();
+    await type("Plex server address", "0");
+    await answer(refused({ address: "That address can't be used." }));
+    await settled(client);
+    expect(marked("Plex server address")).toBe(false);
+    expect(screen.getByText("That address can't be used.")).toBeTruthy();
+  });
+
+  test("one that doesn't answer is named as it was sent", async () => {
+    const { answer, client } = await form();
+    await type("Plex server address", "0");
+    await answer({ status: 503, body: { code: "plex_unreachable", message: "Plex can't be reached." } });
+    await settled(client);
+    expect(screen.getByText("Plex isn't answering at 192.168.1.20:32400")).toBeTruthy();
+  });
+
+  test("nor the address of a server Plex can't find", async () => {
+    const it = held();
+    signedIn({
+      "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true } }),
+      "GET /api/v1/moving-in/plex/servers": () => ({ status: 200, body: [{ ...server, reachable: false }] }),
+      "POST /api/v1/moving-in/plex/server": it.route,
+    });
+    const { client } = start("/settings/moving-in/server");
+    await type("DS920's address", "192.168.1.20:32400");
+    await press("Continue with DS920");
+    await it.sent();
+    await type("DS920's address", "0");
+    await it.answer(refused({ address: "Nothing answers there." }));
+    await settled(client);
+    expect(marked("DS920's address")).toBe(false);
+    expect(screen.getByText("Nothing answers there.")).toBeTruthy();
+    await press("Continue with DS920");
+    await it.answer(refused({ address: "Nothing answers there." }));
+    await settled(client);
+    expect(marked("DS920's address")).toBe(true);
+    expect(screen.getAllByText("Nothing answers there.")).toHaveLength(1);
+  });
+});

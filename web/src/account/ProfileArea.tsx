@@ -409,8 +409,6 @@ function LibrariesPart({ profile }: { profile: Profile }) {
   const say = useSay();
   const libraries = useQuery(librariesQuery);
   const [saved, setSaved] = useState(false);
-  // Focus follows a library as it moves, onto the button that can move it on.
-  const list = useRef<HTMLOListElement>(null);
   const save = useMutation({
     scope: { id: `profile-libraries-${profile.id}` },
     mutationKey: ["profile-libraries", profile.id],
@@ -449,12 +447,6 @@ function LibrariesPart({ profile }: { profile: Profile }) {
       items: next,
       said: t("profile.movedSaid", { name: moving.name, place: index + by + 1, count: next.length }),
     });
-    requestAnimationFrame(() => {
-      const row = list.current?.querySelector<HTMLElement>(`[data-library="${moving.id}"]`);
-      const buttons = row?.querySelectorAll<HTMLButtonElement>("button[data-move]");
-      const same = row?.querySelector<HTMLButtonElement>(`button[data-move="${by}"]:not(:disabled)`);
-      (same ?? buttons?.[by === -1 ? 1 : 0])?.focus();
-    });
   };
   const toggle = (library: Library, shown: boolean) => {
     const next = items.map((l) => (l.id === library.id ? { ...l, hidden: !shown } : l));
@@ -470,13 +462,9 @@ function LibrariesPart({ profile }: { profile: Profile }) {
       {libraries.error && !libraries.data && <Problem error={libraries.error} retry={() => void libraries.refetch()} />}
       {libraries.data && items.length === 0 && <p className="text-base text-muted">{t("profile.noLibraries")}</p>}
       {items.length > 0 && (
-        <ol ref={list} className="flex max-w-[40rem] flex-col border-t border-line">
+        <ol className="flex max-w-[40rem] flex-col border-t border-line">
           {items.map((library, index) => (
-            <li
-              key={library.id}
-              data-library={library.id}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2"
-            >
+            <li key={library.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2">
               <span className={libraryName(library)}>
                 <Icon name={kindIcon(library.kind)} className="size-5 shrink-0 text-ink-soft" />
                 <span className="truncate">{library.name}</span>
@@ -484,14 +472,12 @@ function LibrariesPart({ profile }: { profile: Profile }) {
               <span className="flex">
                 <IconButton
                   icon="up"
-                  data-move={-1}
                   label={t("profile.moveUp", { name: library.name })}
                   disabled={index === 0}
                   onClick={() => move(index, -1)}
                 />
                 <IconButton
                   icon="down"
-                  data-move={1}
                   label={t("profile.moveDown", { name: library.name })}
                   disabled={index === items.length - 1}
                   onClick={() => move(index, 1)}

@@ -280,9 +280,12 @@ on:
   and `/profiles/{id}/sees/check?q=`, `GET /labels`,
   `PUT /works/{id}/labels`, and `GET /limits/ratings` (each country's
   ratings, with the age each is for and what it means, "Suitable for
-  all", in the request's language, for the editor). A profile of another account answers
-  `not_found`; one of the same account the asker may not manage,
-  `forbidden`.
+  all", in the request's language, for the editor). To a member, a profile
+  of another account answers `not_found`; one of the same account the asker
+  may not manage, `forbidden`. An administrator reading or changing the
+  limits of a profile on another account
+  [confirms first](#confirming-for-administration); on their own account
+  they don't.
 - The limits decide what the server shows, not what's on the disks: anyone
   who can read the media folders sees everything.
 
@@ -947,10 +950,11 @@ Every way in besides a password feeds one layer, written once:
   (from while the setting was off, or whose token doesn't open) signs
   out there without a hint.
 - **Changing the issuer** is another provider: it unlinks every account
-  linked to the old one. The form says how many, names the accounts with
-  no password, and asks first, once everything else about the form has
-  been checked, so only when the change can be saved; the client secret
-  is typed again for it. A new client id or secret keeps the links.
+  linked to the old one. The form says how many, names those it shuts out
+  (the same ones as turning it off does, below), and asks first, once
+  everything else about the form has been checked, so only when the change
+  can be saved; the client secret is typed again for it. A new client id
+  or secret keeps the links.
 - **Turning it off** keeps the settings and the links: the button goes,
   and nobody signs in through it until it's on again. **Removing** the
   provider unlinks everyone. Either way, accounts with a password sign in
@@ -1573,7 +1577,8 @@ Administration (server settings, libraries, accounts and invitations,
 connections, Live TV's setup, backups, everyone's activity: every route
 with `admin` or `admin_session` access, [api.md](api.md#scopes), and an
 administrator reaching another profile's playback queue,
-[playback.md](playback.md#the-queue)) needs
+[playback.md](playback.md#the-queue), or another account's: its profiles,
+their [limits](#limits) and what they see, its passkeys) needs
 the account's identity confirmed recently, not only its profile:
 
 - **Confirming**: the account's password, and a code where two-step sign-in
@@ -1591,7 +1596,8 @@ the account's identity confirmed recently, not only its profile:
   (not for an administrator by a provider's group, who confirms through
   the provider). A use within a minute of the last is confirmed without
   writing it. What a page left open, or the top bar, asks again by
-  itself (Activity, the accounts, a log being followed, a move or a
+  itself (Activity, the accounts, a profile's limits and what it sees, a
+  log being followed, a move or a
   backup under way, a proxy to trust) needs
   administration confirmed but isn't using it, so an open page doesn't
   keep it confirmed. The same reads don't count when the page first makes

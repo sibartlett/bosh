@@ -7,6 +7,7 @@ import { padPress, stopTv, turnOnTv } from "../shell/tv";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import {
   Badge,
+  BareButton,
   Button,
   Dialog,
   DialogCancel,
@@ -28,6 +29,8 @@ import {
 } from ".";
 
 afterEach(cleanup);
+
+type OffProps = { onClick: () => void; disabled: boolean };
 
 test("a busy button says what it's doing, and can't be pressed again", async () => {
   const press = vi.fn();
@@ -59,6 +62,42 @@ test("an icon button is named, and titled the same", () => {
   const button = screen.getByRole("button", { name: "Remove from Continue Watching" });
   expect(button.getAttribute("title")).toBe("Remove from Continue Watching");
   expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+});
+
+test.each([
+  ["drawn by its page", (props: OffProps) => <BareButton {...props}>Go</BareButton>],
+  ["holding an icon", (props: OffProps) => <IconButton icon="up" label="Go" {...props} />],
+  [
+    "a switch",
+    ({ onClick, ...props }: OffProps) => <Switch label="Go" checked={false} onChange={onClick} {...props} />,
+  ],
+])("a button that goes off keeps the focus it has until it moves on: %s", async (_, Off) => {
+  const press = vi.fn();
+  const drawn = (disabled: boolean) => (
+    <>
+      <Off onClick={press} disabled={disabled} />
+      <button>After</button>
+    </>
+  );
+  const { rerender } = render(drawn(false));
+  const button = (screen.queryByRole("switch") ?? screen.getByRole("button", { name: "Go" })) as HTMLButtonElement;
+  await userEvent.click(button);
+  expect(press).toHaveBeenCalledTimes(1);
+
+  // A browser takes focus from a real `disabled`.
+  rerender(drawn(true));
+  expect(button.disabled).toBe(false);
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(document.activeElement).toBe(button);
+  await userEvent.keyboard("{Enter}");
+  await userEvent.click(button);
+  expect(press).toHaveBeenCalledTimes(1);
+
+  // Left, it's passed over.
+  await userEvent.tab();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "After" }));
+  expect(button.disabled).toBe(true);
+  expect(button.hasAttribute("aria-disabled")).toBe(false);
 });
 
 test("a field is labelled, and described by its hint and its error", () => {
@@ -137,7 +176,7 @@ test("a number steps within its limits, and what's typed is kept within them", a
   await user.click(screen.getByRole("button", { name: "More: Video conversions" }));
   await user.click(screen.getByRole("button", { name: "More: Video conversions" }));
   expect(field.value).toBe("3");
-  expect((screen.getByRole("button", { name: "More: Video conversions" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole("button", { name: "More: Video conversions" }).getAttribute("aria-disabled")).toBe("true");
   await user.clear(field);
   await user.type(field, "-4");
   await user.tab();

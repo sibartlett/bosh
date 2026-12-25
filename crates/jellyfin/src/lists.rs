@@ -90,10 +90,10 @@ async fn box_sets(
     Ok(found)
 }
 
-/// Whether a collection, a box set or a playlist called `name` is found by
-/// `term` ([`search_term`]): each is, without one.
+/// Whether a collection or a playlist called `name` is found by `term`
+/// ([`search_term`]), as a title is: each is, without one.
 fn names(name: &str, term: Option<&str>) -> bool {
-    term.is_none_or(|term| catalog::has_in_it(name, term))
+    term.is_none_or(|term| catalog::found_by(name, term))
 }
 
 /// Those of `collections`, all in libraries the caller sees, that it's
@@ -646,9 +646,9 @@ impl Listed {
     /// `items`, found by name already, of those `MediaTypes` keeps (a
     /// playlist is `Video`, a collection or a box set `Unknown`) and those
     /// whose name starts as asked, with a picture asked for (`ImageTypes`)
-    /// or not left out by id. By each of `SortBy`'s sorts in turn, whichever
-    /// of the three each is, and those alike by name; in their order without
-    /// one.
+    /// or not left out by id. The nearest to a search first, then by each of
+    /// `SortBy`'s sorts in turn, whichever of the three each is, and those
+    /// alike by name; in their order without either.
     pub(crate) fn of(jellyfin: &Jellyfin, caller: &Caller, mut items: Vec<Item>, q: &Q) -> Self {
         items.retain(|i| wants_media(q, i.media_type()));
         let pictures = browse::having_of(q).map(|having| having.pictures).unwrap_or_default();
@@ -659,8 +659,11 @@ impl Listed {
         let mut items: Vec<(Uuid, Item)> = items.into_iter().filter_map(|i| Some((parse(i.hex_id())?, i))).collect();
         let mut sorts = browse::sorts_of(q);
         let random = sorts.pop_if(|(sort, _)| *sort == WorksSort::Random).is_some();
-        // By name for a sort the catalog doesn't have, as titles are.
-        if sorts.is_empty() && !random && q.list("SortBy").iter().any(|s| !s.eq_ignore_ascii_case("Default")) {
+        // By name in a search, or for a sort the catalog doesn't have, as
+        // titles are.
+        let term = search_term(q);
+        let by_name = term.is_some() || q.list("SortBy").iter().any(|s| !s.eq_ignore_ascii_case("Default"));
+        if browse::none_asked(&sorts) && !random && by_name {
             sorts.push((WorksSort::Name, browse::first_descends(q)));
         }
         let mut except: HashSet<Uuid> = ids_of(q, "ExcludeItemIds").into_iter().collect();
@@ -678,6 +681,14 @@ impl Listed {
             items.sort_by(|(_, a), (_, b)| {
                 let order = a.sort_key(*sort).sql_cmp(&b.sort_key(*sort));
                 if *descending { order.reverse() } else { order }
+            });
+        }
+        // The nearest to a search before all of them, by sort name too, as
+        // titles are.
+        if let Some(term) = term {
+            items.sort_by_cached_key(|(_, i)| {
+                let sorted = catalog::sort_title(i.name());
+                catalog::nearest_key("list", [i.name(), &sorted], &term)
             });
         }
         Self { items, except }

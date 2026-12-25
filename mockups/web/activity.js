@@ -698,7 +698,8 @@
   const fresh = () => ACT.state === "empty";
 
   // Seek previews' backlog: 7,162 videos in Movies and TV Shows on /volume1.
-  const PREV = { total: 7162, done: 941, tonight: 38, perNight: 134 };
+  const VIDEOS = 7162;
+  const PREV = { total: VIDEOS, done: 941, tonight: 38, perNight: 134 };
   // How far the video it's on has got, from the transcoder's progress: the figure
   // updates as it goes (quietly, never announced), and starts again for the next.
   const PREV_ON = { quiet: 38, asked: 71 };
@@ -769,6 +770,8 @@
     // Nor has counting what's been watched, nor a place in Past runs' choice: it keeps browsing
     // by it quick and decides nothing either, so its runs show only under All kinds.
     { id: "watch", name: "Counting what’s been watched", noCard: true, noChoice: true },
+    // Nor has tuning the database.
+    { id: "tune", name: "Tuning the database", noCard: true, noChoice: true },
     { id: "previews", name: "Seek previews" },
   ];
   const kindName = (id) => KINDS.find((k) => k.id === id).name;
@@ -817,8 +820,8 @@
           icon: "check",
           tone: "done",
           state: "Up to date",
-          line: `All ${num(PREV.total)} videos have them.`,
-          last: `Last ran Nov 22, ${quiet().from}–5:12\u00a0AM: made the last 214`,
+          line: PREV.total === 1 ? "The one video has them." : `All ${num(PREV.total)} videos have them.`,
+          last: `Last ran Nov 22, ${quiet().from}–${PREV.total === 1 ? "3:02" : "5:12"}\u00a0AM: made ${PREV.total === 1 ? "1" : "the last 214"}`,
         };
       if (paused)
         return {
@@ -1317,6 +1320,7 @@
         "The X-Files S06E11 · “Two Fathers”",
       ],
     },
+    { id: "h8b", kind: "tune", at: "2026-11-24T04:10", subject: "", sum: "Updated the statistics of 46 tables" },
     {
       id: "h9",
       kind: "backup",
@@ -1427,7 +1431,7 @@
             .map(([t, v]) => `<div><dt>${t}</dt><dd><span class="num">${esc(v)}</span></dd></div>`)
             .join("")}</dl>${TK.kind === "previews" ? nightsChart() : ""}`
         : "";
-    const shown = TK.more ? list : list.slice(0, 12);
+    const shown = TK.more ? list : list.slice(0, 13);
     const days = [...new Set(shown.map((r) => r.at.slice(0, 10)))];
     const t = (iso) => clock.format(new Date(iso));
     const row = (r) => {
@@ -2652,7 +2656,7 @@
     <a href="#activity/dashboard">Dashboard</a>
     <a href="#activity/history">History</a>
     <label>State <select id="mock-act-state"><option value="live">Live</option><option value="empty">A new server: nothing playing, nothing waiting</option><option value="stale">Live updates lost</option></select></label>
-    <label>Tasks <select id="mock-tk-scene"><option value="evening">Evening: previews wait for quiet hours</option><option value="quiet">Quiet hours: working through the backlog</option><option value="yield">Quiet hours: giving way to playback</option><option value="paused">Seek previews paused</option><option value="failed">Some failed</option><option value="idle">Nothing running or waiting</option><option value="notranscoder">No transcoder</option><option value="dlroom">A download waits for room</option></select></label>
+    <label>Tasks <select id="mock-tk-scene"><option value="evening">Evening: previews wait for quiet hours</option><option value="quiet">Quiet hours: working through the backlog</option><option value="yield">Quiet hours: giving way to playback</option><option value="paused">Seek previews paused</option><option value="failed">Some failed</option><option value="idle">Nothing running or waiting</option><option value="one">Nothing running or waiting, one video</option><option value="notranscoder">No transcoder</option><option value="dlroom">A download waits for room</option></select></label>
     <label><input type="checkbox" id="mock-act-jordan"> Signed in as Jordan, an administrator, not the owner</label>
     <label><input type="checkbox" id="mock-act-stopfail"> Stopping a session fails</label>
     <button type="button" id="mock-act-new">Someone starts playing</button>`,
@@ -2666,7 +2670,9 @@
     rerender();
   };
   function setScene(v) {
-    TK.scene = v;
+    // "one": nothing left to do either, on a server with a single video.
+    TK.scene = v === "one" ? "idle" : v;
+    PREV.total = v === "one" ? 1 : VIDEOS;
     TK.asked = false;
     TK.paused = {};
     TK.retried = {};

@@ -22,11 +22,15 @@ const kinds: Record<ButtonKind, string> = {
     "rounded-md bg-danger px-4 text-paper hover:bg-[color-mix(in_srgb,var(--color-danger)_86%,var(--color-ink))]",
 };
 
+/** How a button looks while it's off, whether it has focus (`aria-disabled`) or not (`disabled`). */
+export const offLook =
+  "disabled:cursor-default disabled:opacity-60 aria-disabled:cursor-default aria-disabled:opacity-60";
+
 /** A button's look, for a link that acts as one. */
 export function buttonClass(kind: ButtonKind = "secondary", className?: string): string {
   return cx(
     "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 text-sm font-semibold no-underline transition-colors duration-150",
-    "disabled:cursor-default disabled:opacity-60 aria-disabled:cursor-default aria-disabled:opacity-60",
+    offLook,
     kinds[kind],
     className,
   );
@@ -44,24 +48,20 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
   children: ReactNode;
 };
 
+type BareButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  /** Off while it works: focus can reach it, wherever it was. */
+  busy?: boolean;
+  ref?: Ref<HTMLButtonElement>;
+};
+
 /**
- * A button; `type="button"` unless it says it submits. Off, whether busy or
- * `disabled`, it's a real `disabled` only while it isn't what has focus: a
- * browser drops focus from one that is, and a keyboard loses its place.
+ * A button without a look, for one drawn by its own class: use it for any
+ * that can go off while it has focus (`type="button"` unless it says it
+ * submits). Off, whether `busy` or `disabled`, it's a real `disabled` only
+ * while it isn't what has focus: a browser drops focus from one that is, and
+ * a keyboard loses its place.
  */
-export function Button({
-  kind = "secondary",
-  icon,
-  busy,
-  className,
-  children,
-  disabled,
-  type = "button",
-  onClick,
-  onFocus,
-  onBlur,
-  ...rest
-}: ButtonProps) {
+export function BareButton({ busy, disabled, type = "button", onClick, onFocus, onBlur, ...rest }: BareButtonProps) {
   const [focused, setFocused] = useState(false);
   const off = !!busy || !!disabled;
   const focusable = !!busy || focused;
@@ -69,7 +69,6 @@ export function Button({
     <button
       {...rest}
       type={type}
-      className={buttonClass(kind, className)}
       disabled={off && !focusable}
       aria-disabled={(off && focusable) || rest["aria-disabled"]}
       aria-busy={busy ? true : rest["aria-busy"]}
@@ -88,10 +87,17 @@ export function Button({
         event.preventDefault();
         event.stopPropagation();
       }}
-    >
+    />
+  );
+}
+
+/** A button with a look, and what it says while it works. */
+export function Button({ kind = "secondary", icon, busy, className, children, ...rest }: ButtonProps) {
+  return (
+    <BareButton {...rest} busy={!!busy} className={buttonClass(kind, className)}>
       {busy ? <Spinner /> : icon && <Icon name={icon} className="size-5" />}
       {busy || children}
-    </button>
+    </BareButton>
   );
 }
 
@@ -108,29 +114,21 @@ type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" 
 const sizes = { sm: "size-8", md: "size-10", lg: "size-11" };
 
 /** A round button holding only a drawn icon (32–44px; 44px to a finger), named and titled. */
-export function IconButton({
-  icon,
-  label,
-  size = "md",
-  onNight,
-  className,
-  type = "button",
-  ...rest
-}: IconButtonProps) {
+export function IconButton({ icon, label, size = "md", onNight, className, ...rest }: IconButtonProps) {
   return (
-    <button
+    <BareButton
       {...rest}
-      type={type}
       aria-label={label}
       title={label}
       className={cx(
-        "tap-room inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 disabled:cursor-default disabled:opacity-60",
+        "tap-room inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors duration-150",
+        offLook,
         onNight ? "text-on-night hover:bg-night-raised" : "text-ink-soft hover:bg-well hover:text-ink",
         sizes[size],
         className,
       )}
     >
       <Icon name={icon} className={size === "sm" ? "size-5" : "size-6"} />
-    </button>
+    </BareButton>
   );
 }

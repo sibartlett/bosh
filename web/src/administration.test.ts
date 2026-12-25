@@ -62,6 +62,10 @@ const CHECKED: Record<string, string> = {
   "account/ProfileArea.tsx": "Account's own profiles",
   "account/ProfilesArea.tsx": "Account's own profiles",
   "account/data.ts": "Account's own profiles",
+  // A profile's limits: another account's in Settings → Users, their own account's in Account.
+  "limits/LimitsEditor.tsx": "Settings → Users, and Account's own profiles",
+  "limits/SeesPanel.tsx": "Settings → Users, and Account's own profiles",
+  "limits/data.ts": "the limits editor's reads",
 };
 
 /** `path` relative to `src`, with `/` between its parts. */

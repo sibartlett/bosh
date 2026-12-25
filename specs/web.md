@@ -525,10 +525,22 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   whose copy has the subtitles, with the usual audio; else the size
   suggested, with the usual of each. Text subtitles aren't burned in, and
   leave Original as it is.
+- **How long a conversion has left** (`left_ms`) follows its percentage
+  on the lines that say it, once the server knows: on Downloads, in a
+  title's menu and in Activity's queue.
+- **Why it failed**: the server's reason. A device reports only that it
+  failed (`device`): where it had collected it (`collected`), the file is
+  gone from its browser's storage; where it hadn't, a part never matched
+  its hash. The line says which.
+- **Download to another device**, in the menu of a title or a season with
+  downloads, opens the chooser in the list's place, with Back to the
+  list; what's picked is kept until the menu closes.
 - **A season's menu** lists every device with some of it, one where every
   download failed too ("2 failed"): Try again asks for each again, one by
   one, as the Downloads page's does, and × clears them. One the server
-  refuses stays as it was, with why, and the others go on.
+  refuses stays as it was, with why, and the others go on. Where every
+  one asked for failed, on every device, its control says "Download
+  failed", as a title's does (decided in #492).
 - **Where this device can't keep downloads**: a TV's browser, which
   keeps nothing; Safari on an iPhone or iPad outside the Home Screen app,
   which clears a site's storage; a browser without the private storage,
@@ -641,7 +653,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   `{ "remove_watched" }`). On, a download played here past where it
   counts as watched is removed from this device and reported removed.
 - **Removing**: one row's ×, a season or all, from the page or a
-  control's menu. Online it goes from here, is canceled on the server
+  control's menu. A season, all, and another device's copy from a title's
+  menu ask first (decided in #492). Online it goes from here, is canceled on the server
   and reported removed; offline its files go at once, after asking, and
   the server is told at the next check-in. Where the server can't be
   reached or fails as it's told, the removal is kept on the device and told
@@ -1036,8 +1049,10 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   Show playable arrivals immediately. The featured title leads once
   available and its Details takes initial TV focus on a fresh Home.
 - **Nothing on it**, with titles in its libraries: "You've watched everything
-  here" once each library Home shows says every title in it is watched
-  (`watch=watched`'s `total` is its `works`) and none is being scanned.
+  here" once none is being scanned and each library Home shows says every
+  title in it is watched (`watch=watched`'s `total` is its `works`), or every
+  one that plays now (`available=true`'s `total` is the same with
+  `watch=watched`). At least one must be watched.
   Otherwise, as in empty libraries, it says titles appear as Bosh scans.
 
 ## Title logos
@@ -1405,6 +1420,10 @@ they ask **Leave without saving?** before they're left
   bell, opening the small player, the system's Next for a small film, a small
   channel sent to a device from the cast menu, switching profile and Sign out.
   Cancel and the way back don't. Closing or reloading the tab asks as the browser does.
+- What nobody here pressed doesn't ask: Autoplay's next title, and Play from
+  another device, start in the small player and the editor stays as it is
+  (`web/src/player/unpressed.ts`). Opening that player asks. If it was asked
+  before Autoplay moved on, Leave opens what plays now.
 - Leave does what was asked for; Back goes where it would have, however
   many pages back that is. In a tab that began at the editor it takes the
   editor's own way back. Staying keeps the changes and gives focus back.
@@ -2272,14 +2291,16 @@ This server, and Notifications Upkeep, with their phases.
 The forms that add a library or a Live TV source, make an invitation, set
 up an address, trust a reverse proxy, connect Radarr or Sonarr, or sign in
 to Schedules Direct or Plex take focus to the first field in error once
-the error is drawn. So do TMDB's key, a cast device's address, the backup,
+the error is drawn. So do TMDB's key when TMDB refuses it, a cast device's address, the backup,
 places and recordings files and folders, a passkey's name, and the PINs
 typed when moving in. When the server refuses one, focus stays with someone
 who has gone on to something else meanwhile, and a failure of no field
-moves nothing.
+moves nothing: TMDB that can't be reached or found is said below its form,
+since the key may be fine.
 
-An answer is about what was sent. In Radarr's and Sonarr's forms, and a
-passkey's name, what is typed while Bosh asks stays as it is: the answer
+An answer is about what was sent. In Radarr's and Sonarr's forms, a
+passkey's name, and a Plex server's address and token, what is typed while
+Bosh asks stays as it is: the answer
 doesn't clear it or mark it, though why it was refused is still said, and
 Radarr or Sonarr is still to be tested. A Plex server picked while another
 is connected stays picked, and **Continue** connects it; an address typed
@@ -2289,12 +2310,15 @@ When Radarr or Sonarr doesn't open, the reason the server gives says which
 field to mark: the API key it refused, or an address where nothing, or
 something else, answered. The words stay under Test and describe the
 field, until the address or key changes. A reason that could be either, or
-neither, marks none.
+neither, marks none: "Radarr answered, but it's having trouble. Try again
+in a moment." when it answers that it's busy or failing.
 
 Add or Test pressed while Bosh still looks for tuners opens **Not listed?
 Enter its address** and asks for it. A tuner found after that is chosen,
 even by a later search, unless a tuner was picked, that part was opened or
-folded by hand, or an address has been typed. When the address typed there
+folded by hand, or an address has been typed. With several found and none
+picked, the first listed stays the one chosen, whatever order a later
+search lists them in. When the address typed there
 is what doesn't open, by Add or by Test, the part opens, the address is
 marked and it takes focus, unless a tuner was chosen instead meanwhile.
 
@@ -2575,7 +2599,8 @@ as an unknown one does.
     with Failed chosen) hands it to the next row. Checks that found nothing, and runs that only waited,
     fold into a line at the foot of each day shown ("And 118 checks that
     found nothing new."), a day with nothing else too, but not with
-    Failed. Try them again keeps focus in its row: on See which (Which, in
+    Failed. Try them again shows while a file still waits on its failure
+    (`still_failed`), and keeps focus in its row: on See which (Which, in
     Past runs) once any are tried, else on itself. A run listed as waiting
     says
     what for, with a clock: "waiting for Plex to answer", "waiting for
@@ -2695,8 +2720,9 @@ confirmed web-client session:
 - `GET /api/v1/jobs/runs/{id}/items`: the files a run named, in its
   order, the first 500 done and 500 failed: each one's `item`, `title`,
   `library` and `path` (null for a file gone since), `error` (a reason
-  code, null for one done), whether it was `retried`, and whether a later
-  run of the night named it `again`; with `retries`,
+  code, null for one done), whether it was `retried`, whether a later
+  run of the night named it `again`, and whether it's `still_failed`: not
+  done since, nor gone, so that trying again would try it; with `retries`,
   whether its kind tries them again. `POST /api/v1/jobs/runs/{id}/retry`
   (`?item=` for one) tries its failed files not yet tried again, in
   Waiting: `202` with how many, `404` for a run gone, `409` for a kind

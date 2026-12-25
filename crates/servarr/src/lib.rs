@@ -239,17 +239,7 @@ pub async fn open(app: App, cx: &ConnectionContext, config: &Config, secrets: &S
     let mut key = HeaderValue::from_str(&key).map_err(|_| reason("fulfiller.key_refused"))?;
     key.set_sensitive(true);
     let client = Arc::new(Client { app, http: cx.http.clone(), base, key });
-    let failed = |err: FulfillerError| match err {
-        FulfillerError::Refused => reason("fulfiller.key_refused"),
-        // Something answered, but not as the service would.
-        FulfillerError::Malformed(_) | FulfillerError::NotFound | FulfillerError::Rejected(_) => {
-            reason("fulfiller.not_as_the_service")
-        }
-        err => {
-            cx.log.info(&format!("{} can't be reached: {err}", app.name()));
-            reason("cant_connect")
-        }
-    };
+    let failed = |err: FulfillerError| open_failed(app, cx, &err);
     let status = client.status().await.map_err(failed)?;
     match status.app_name.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
         Some(name) if name.eq_ignore_ascii_case(app.name()) => {}
@@ -320,20 +310,38 @@ pub async fn open(app: App, cx: &ConnectionContext, config: &Config, secrets: &S
     Ok(Opening { client, chosen, status, summary })
 }
 
+/// Why the service doesn't open, from what a call to it came back with.
+pub fn open_failed(app: App, cx: &ConnectionContext, err: &FulfillerError) -> OpenError {
+    cx.log.info(&format!("{} can't be opened: {err}", app.name()));
+    OpenError::new(Reason::new(why_not(err)))
+}
+
+/// Why the service can't be used: it refuses the key, it answers that it's
+/// busy or failing, something else answers, or nothing does.
+fn why_not(err: &FulfillerError) -> &'static str {
+    match err {
+        FulfillerError::Refused => "fulfiller.key_refused",
+        FulfillerError::Failing(_) => "fulfiller.failing",
+        // Something answered, but not as the service would.
+        FulfillerError::Malformed(_) | FulfillerError::NotFound | FulfillerError::Rejected(_) => {
+            "fulfiller.not_as_the_service"
+        }
+        FulfillerError::Unavailable(_) | FulfillerError::Exists(_) => "cant_connect",
+    }
+}
+
 /// A health check's answer, from the service's own: offline while it can't
-/// be reached or refuses the key; degraded while the root folder or
+/// be reached, fails or refuses the key; degraded while the root folder or
 /// quality profile chosen has gone, or the service reports errors of its
 /// own (a download client or indexer it can't reach).
 pub async fn health(client: &Client, chosen: &Chosen) -> Health {
-    let offline = |err: FulfillerError| match err {
-        FulfillerError::Refused => Health::offline(Reason::new("fulfiller.key_refused")),
-        _ => Health::offline(Reason::new("cant_connect")),
-    };
     let (folders, profiles, issues) =
         futures_util::future::join3(client.root_folders(), client.quality_profiles(), client.issues()).await;
     let (folders, profiles, errors) = match (folders, profiles, issues) {
         (Ok(folders), Ok(profiles), Ok(errors)) => (folders, profiles, errors),
-        (Err(err), _, _) | (_, Err(err), _) | (_, _, Err(err)) => return offline(err),
+        (Err(err), _, _) | (_, Err(err), _) | (_, _, Err(err)) => {
+            return Health::offline(Reason::new(why_not(&err)));
+        }
     };
     if !folders.iter().any(|f| f.path == chosen.root_folder && f.accessible) {
         Health::Degraded { reason: Reason::new("fulfiller.root_folder_gone") }
@@ -641,7 +649,7 @@ impl Client {
             status if status.is_success() => Ok(answer.body),
             StatusCode::NOT_FOUND => Err(FulfillerError::NotFound),
             StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS => {
-                Err(FulfillerError::Unavailable(format!("{name} answered {}", answer.status.as_u16())))
+                Err(FulfillerError::Failing(format!("{name} answered {}", answer.status.as_u16())))
             }
             // Its validation (a folder or profile gone, a title it won't
             // take) and conflicts: of this request, not the connection.
@@ -649,7 +657,11 @@ impl Client {
                 let said = String::from_utf8_lossy(&answer.body[..answer.body.len().min(500)]).into_owned();
                 Err(FulfillerError::Rejected(format!("{name} answered {}: {said}", status.as_u16())))
             }
-            status => Err(FulfillerError::Unavailable(format!("{name} answered {}", status.as_u16()))),
+            // A proxy's, for a service behind it that doesn't answer.
+            StatusCode::BAD_GATEWAY | StatusCode::GATEWAY_TIMEOUT => {
+                Err(FulfillerError::Unavailable(format!("a proxy answered {}", answer.status.as_u16())))
+            }
+            status => Err(FulfillerError::Failing(format!("{name} answered {}", status.as_u16()))),
         }
     }
 

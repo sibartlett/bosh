@@ -1051,8 +1051,8 @@ pub(crate) struct ProviderSave {
 /// Check and save: sets the provider up, or changes its settings, saving
 /// only when its issuer answers as itself; then it's on. A new issuer
 /// unlinks every account linked to the old one: refused with
-/// `issuer_change` (`details.linked`, `details.without_password`) until
-/// `unlink` agrees. The owner's alone.
+/// `issuer_change` (`details.linked`, and `details.only_way_in_for`, by name
+/// who can't sign in without the old one) until `unlink` agrees. The owner's alone.
 #[utoipa::path(
     put,
     path = "/sign-in/providers/{kind}",
@@ -1090,11 +1090,18 @@ pub(crate) async fn save_provider(
     };
     match state.accounts.save_sign_in_provider(&viewer, form).await {
         Err(accounts::AccountsError::Conflict(Clash::IssuerChange)) => {
-            let now = state.accounts.sign_in_provider(&viewer, OIDC).await.ok().flatten();
-            let (linked, without) = now.map(|p| (p.linked, p.without_password)).unwrap_or_default();
+            let linked = match state.accounts.sign_in_provider(&viewer, OIDC).await {
+                Ok(now) => now.map(|p| p.linked).unwrap_or_default(),
+                Err(err) => return error(err),
+            };
+            // As turning it off and removing it name them.
+            let only = match only_way_in_for(&state, OIDC).await {
+                Ok(only) => only.used,
+                Err(err) => return error(err),
+            };
             ApiError::new(ErrorCode::Conflict, Text::new("signIn.issuerChange").with("linked", linked))
                 .with_details(serde_json::json!({
-                    "reason": "issuer_change", "linked": linked, "without_password": without
+                    "reason": "issuer_change", "linked": linked, "only_way_in_for": only
                 }))
                 .into_response()
         }

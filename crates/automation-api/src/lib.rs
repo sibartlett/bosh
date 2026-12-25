@@ -40,9 +40,14 @@ pub enum FulfillerError {
     /// The service refused the connection's key.
     #[error("the service refused the key")]
     Refused,
-    /// The service couldn't be reached, or failed: worth trying later.
+    /// The service couldn't be reached, or doesn't have what's asked for
+    /// ready yet: worth trying later.
     #[error("the service can't be reached: {0}")]
     Unavailable(String),
+    /// The service was reached, and answered that it's busy or failing:
+    /// worth trying later.
+    #[error("the service is busy or failing: {0}")]
+    Failing(String),
     /// The service answered with something that isn't what it should be:
     /// asking again won't help.
     #[error("the service's answer can't be read: {0}")]
@@ -60,6 +65,13 @@ pub enum FulfillerError {
     /// only, never shown as it is.
     #[error("the service refused the request: {0}")]
     Rejected(String),
+}
+
+impl FulfillerError {
+    /// Whether it may pass by itself: worth trying the same again later.
+    pub fn may_pass(&self) -> bool {
+        matches!(self, Self::Unavailable(_) | Self::Failing(_))
+    }
 }
 
 pub type Result<T, E = FulfillerError> = std::result::Result<T, E>;

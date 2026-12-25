@@ -1,7 +1,7 @@
 // The client's shared components (DESIGN.md#mapping-to-the-stack): one of
 // each, for every page to use.
 export { Badge } from "./Badge";
-export { Button, buttonClass, IconButton } from "./Button";
+export { BareButton, Button, buttonClass, IconButton } from "./Button";
 export { CheckRow, mono } from "./CheckRow";
 export { cx } from "./cx";
 export { announce, useBackOut, DiscardQuestion } from "./backOut";
@@ -21,7 +21,7 @@ export { matches, PHONE, prefersStill, useMediaQuery } from "./media";
 export { useClamped } from "./useClamped";
 export { allPages, LoadMore, pagesItems, type Paged } from "./LoadMore";
 export { BrandIcon, Logo } from "./Logo";
-export { Menu, MenuButton, menuItemClass, swallowClick } from "./Menu";
+export { Menu, MenuButton, menuItemClass, swallowClick, useStepBack } from "./Menu";
 export { asError, Notice, Problem, Stale, type NoticeTone } from "./Notice";
 export { NumberStepper } from "./NumberStepper";
 export { QrCode } from "./QrCode";

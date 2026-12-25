@@ -811,6 +811,28 @@ impl Listed {
         }
     }
 
+    /// What it's called, for a search: a double file's episode by its
+    /// second's title too.
+    fn titles(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(&self.title).chain(self.episode.iter().flat_map(|e| &e.others)).map(String::as_str)
+    }
+
+    /// Its name as names are sorted: "The Matrix" is under M, and a movie or
+    /// show its owner filed under another letter is under that.
+    fn sort_name(&self) -> String {
+        match self.kind.as_str() {
+            "movie" | "show" => catalog::alike(&self.sort_title),
+            _ => catalog::sort_title(&self.title),
+        }
+    }
+
+    /// How near its titles are to `term`, for what the catalog has no names
+    /// of ([`browse::nearest`]).
+    fn nearest(&self, term: &str) -> SortKey {
+        let sorted: Vec<String> = self.titles().map(catalog::sort_title).collect();
+        catalog::nearest_key(&self.kind, self.titles().chain(sorted.iter().map(String::as_str)), term)
+    }
+
     /// A season's or an episode's place in its show, specials first, as the
     /// catalog has it; none for a movie or a show.
     fn place(&self) -> Option<i64> {
@@ -1253,9 +1275,11 @@ pub(crate) fn of_works_only(q: &Q) -> bool {
         || !wants_media(q, "Video")
 }
 
-/// `SearchTerm` as names are compared: `None` when it's blank.
+/// `SearchTerm` as names are compared, as much of it as Bosh's own search
+/// takes: `None` when it's blank.
 pub(crate) fn search_term(q: &Q) -> Option<String> {
-    q.get("SearchTerm").map(|t| catalog::alike(t.trim())).filter(|t| !t.is_empty())
+    let term: String = q.get("SearchTerm")?.trim().chars().take(catalog::QUERY_AT_MOST).collect();
+    Some(catalog::alike(&term)).filter(|t| !t.is_empty())
 }
 
 /// Where a sort name starts (`NameStartsWith`) and the names it's before
@@ -1355,20 +1379,15 @@ async fn gathered(
         let missing = q.flag("IsMissing") == Some(true);
         works.retain(|w| shows::is_virtual(w) == missing);
     }
+    let mut near = HashMap::new();
     if let Some(term) = search_term(q) {
-        // A double file's episode by its second's title too.
-        let others = |w: &Listed| w.episode.iter().flat_map(|e| &e.others).any(|t| catalog::alike(t).contains(&term));
-        works.retain(|w| catalog::alike(&w.title).contains(&term) || others(w));
+        near = browse::nearest(jellyfin, caller, works.iter().map(|w| w.id).collect(), &term).await?;
+        works.retain(|w| near.contains_key(&w.id) || w.titles().any(|title| catalog::found_by(title, &term)));
     }
-    // By the sort name, as Jellyfin does: "The Matrix" is under M, and a
-    // movie or show its owner filed under another letter is under that.
-    let name = |w: &Listed| match w.kind.as_str() {
-        "movie" | "show" => catalog::alike(&w.sort_title),
-        _ => catalog::sort_title(&w.title),
-    };
+    // By the sort name, as Jellyfin does.
     let bounds = name_bounds(q);
     if bounds != NameBounds::default() {
-        works.retain(|w| bounds.keep(&name(w)));
+        works.retain(|w| bounds.keep(&w.sort_name()));
     }
     match browse::having_of(q) {
         Some(having) => browse::keep_having(jellyfin, caller, &having, &mut works).await?,
@@ -1376,7 +1395,7 @@ async fn gathered(
     }
     let traits = Traits::of(q);
     traits.keep(jellyfin, caller, &mut works).await?;
-    sort_gathered(jellyfin, caller, q, &sorts, &mut works).await?;
+    sort_gathered(jellyfin, caller, q, sorts, near, &mut works).await?;
     if !live.is_empty() {
         // With works, those named are all built, then paged: they're few.
         let built = build(jellyfin, caller, works, Fields::of(q)).await?;
@@ -1416,7 +1435,8 @@ async fn sort_gathered(
     jellyfin: &Jellyfin,
     caller: &Caller,
     q: &Q,
-    sorts: &[(WorksSort, bool)],
+    mut sorts: Vec<(WorksSort, bool)>,
+    mut near: HashMap<Uuid, SortKey>,
     works: &mut [Listed],
 ) -> JfResult<()> {
     if !q.list("Ids").is_empty() && q.list("SortBy").is_empty() {
@@ -1427,21 +1447,28 @@ async fn sort_gathered(
     }
     works.sort_by(|a, b| a.sort_key.cmp(&b.sort_key).then(a.id.cmp(&b.id)));
     // None the catalog has: by name.
-    let by_name = [(WorksSort::Name, browse::first_descends(q))];
-    let sorts = if sorts.is_empty() { &by_name[..] } else { sorts };
-    if matches!(sorts, [(WorksSort::Name, false)]) {
+    if browse::none_asked(&sorts) {
+        sorts.push((WorksSort::Name, browse::first_descends(q)));
+    }
+    if matches!(sorts[..], [(WorksSort::Name, false)]) {
         return Ok(());
     }
     let mut keys = browse::Keys::with_capacity(sorts.len());
-    for sort in sorts {
+    for sort in &sorts {
         if sort.0 == WorksSort::Random {
             // The last: what's alike by those before it stays as shuffled.
             browse::shuffle(works, browse::seed_for(jellyfin, caller, q), |w| w.id);
+        } else if sort.0 == WorksSort::Nearest {
+            let term = search_term(q).unwrap_or_default();
+            for w in works.iter() {
+                near.entry(w.id).or_insert_with(|| w.nearest(&term));
+            }
+            keys.push(std::mem::take(&mut near));
         } else {
             keys.push(keys_of(jellyfin, caller, works, *sort).await?);
         }
     }
-    works.sort_by(|a, b| browse::by_keys(sorts, &keys, a.id, b.id));
+    works.sort_by(|a, b| browse::by_keys(&sorts, &keys, a.id, b.id));
     Ok(())
 }
 

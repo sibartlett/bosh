@@ -278,7 +278,7 @@ Omitting the list replaces all steps. Finished progress stays fixed.
   the provider, who can't sign in as theirs isn't used now). Refusals'
   `details.reason`: `sso_wrong_address` (with `address`), `sso_off`,
   `already_linked`, `not_linked`, `linked_elsewhere`, `issuer_change`
-  (with `linked` and `without_password`), `set_by_environment`,
+  (with `linked` and `only_way_in_for`), `set_by_environment`,
   `anyone_unconfirmed`,
   `only_way_in`, `no_password` (409), `confirm_through_provider` (403),
   and, for the provider's settings, `unreachable`, `wrong_issuer` and

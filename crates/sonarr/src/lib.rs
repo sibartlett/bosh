@@ -67,10 +67,8 @@ impl Integration for Sonarr {
             // none.
             let language_profile = match opening.status.major() {
                 Some(3) => {
-                    let profiles = opening.client.language_profiles().await.map_err(|err| {
-                        cx.log.info(&format!("Sonarr's language profiles can't be read: {err}"));
-                        OpenError::new(Reason::new("cant_connect"))
-                    })?;
+                    let profiles = opening.client.language_profiles().await;
+                    let profiles = profiles.map_err(|err| servarr::open_failed(App::Sonarr, &cx, &err))?;
                     let first = profiles.first().map(|p| p.id);
                     Some(first.ok_or_else(|| OpenError::new(Reason::new("fulfiller.no_language_profiles")))?)
                 }

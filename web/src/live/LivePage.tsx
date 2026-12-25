@@ -469,7 +469,7 @@ function GuidePage({
     <button
       key={key}
       type="button"
-      className="lv-pill"
+      className="lv-pill tap-room"
       aria-pressed={sameView(view, next) && !find}
       onClick={() => choose(next)}
     >
@@ -491,7 +491,12 @@ function GuidePage({
     const chosen = view.kind === "group" && !quick.includes(view.id) ? view.id : null;
     pills = (
       <div className="lv-groups lv-groups-many" role="group" aria-label={t("guide.show")}>
-        <button type="button" className="lv-pill lv-pill-groups" aria-haspopup="dialog" onClick={() => setPicker(true)}>
+        <button
+          type="button"
+          className="lv-pill lv-pill-groups tap-room"
+          aria-haspopup="dialog"
+          onClick={() => setPicker(true)}
+        >
           <Icon name="guide" className="lv-icon" />
           {t("guide.groups")}
           <small>{count(groups.items.length)}</small>

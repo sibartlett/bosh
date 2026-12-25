@@ -41,6 +41,10 @@
     "hoursMinutes": "{{hours, number}} hr {{minutes, number}} min",
     "left": "{{duration}} left"
   },
+  "aboutLeft": {
+    "minutes": "about {{n, number}} min",
+    "hours": "about {{n, number}} hr"
+  },
   "audio": {
     "mono": "Mono",
     "stereo": "Stereo",
