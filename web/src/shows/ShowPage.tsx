@@ -36,7 +36,7 @@ import {
 import { bylines, CastRow, Details, FactsLine, facts, MoreLikeThis, pictureAndSound, sharedFacts } from "../aboutWork";
 import { airs, episodeCode, lastOf, numberFrom, rowTitle, seasonName, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";
-import { comingIn, comingSeason, goingOn, markEpisodes, openingSeason, seasonQuery, showQuery } from "./progress";
+import { comingIn, comingSeason, goingOn, markEpisodes, openingSeason, seasonQuery, showPlace, showQuery } from "./progress";
 import { ListButton, RatingButton } from "../myList/actions";
 import { ShowRequest } from "../requests/WorkRequest";
 import "./shows.css";
@@ -160,7 +160,7 @@ function Loaded({
 
   // Play: the next episode, else the first from the start.
   const code = plays ? episodeCode(plays.season, plays.number ?? null) : undefined;
-  const resume = plays?.why === "resume" ? (plays.resume ?? null) : null;
+  const resume = showPlace(plays);
   const title = plays?.title ?? "";
   const playNote = going ? (
     <>

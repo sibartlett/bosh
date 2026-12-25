@@ -36,13 +36,14 @@ import { followedByList, patchWork, refreshList, setListed, starShort, starWords
 import { RatingStars, useRatingWriter } from "../myList/actions";
 import { usePlayWhere } from "../play";
 import { QueueMenuItems, useQueueTarget } from "../queue/QueueMenuItems";
-import { markEpisodes, showQuery } from "../shows/progress";
+import { markEpisodes } from "../shows/progress";
 import { announce, Icon, Menu, swallowClick, UndoNote, type IconName, type Note } from "../ui";
 import { onTv } from "../shell/tv";
 import { markWatched } from "../watchState";
 import { noteMark, WorkManageDialog, WorkManageItems, type WorkDialog } from "../work";
 import { mayBeLimited } from "./data";
 import { placeMenu, type Side } from "./placeMenu";
+import { usePlayList } from "./playing";
 import { useWorkListItems } from "./WorkItems";
 import "./collections.css";
 
@@ -440,7 +441,7 @@ export function CardFoot({ note }: { note: CardNote | null }) {
 export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: WorkSummary }) {
   const { t } = useTranslation(["collections", "work", "myList", "player", "shows"]);
   const client = useQueryClient();
-  const navigate = useNavigate();
+  const player = usePlayList();
   const me = client.getQueryData<Me>(["me"]);
   const admin = isAdmin(me);
   const unidentified = work.origin === "unidentified";
@@ -479,12 +480,9 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
       start(work.resume ? undefined : 0);
       return;
     }
-    // A show plays on from the profile's next episode.
     try {
-      const next = (await client.fetchQuery(showQuery(work.id))).next;
-      if (!next) return said(t("collections:card.nothingNext"));
+      if (!(await player.show(work))) return said(t("collections:card.nothingNext"));
       onDone();
-      void navigate(`/play/${next.id}`, { state: { title: work.title, resume: true } });
     } catch (error) {
       said((error as Error).message);
     }

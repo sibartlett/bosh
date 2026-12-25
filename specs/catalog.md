@@ -1548,7 +1548,10 @@ From Pley's rules:
   Its row's runtime is the two added up.
 - **A show's Play** plays its card's episode; never started, its first
   episode (its first special if it has only specials); caught up, its
-  first again, and the page says when the next arrives.
+  first again, and the page says when the next arrives. It resumes only an
+  episode stopped part way, and begins any other from its start, though a
+  place from an old rewatch is kept there. Play in the show's menu on a card,
+  and a list whose first title is a show, do the same.
 - **Marking a season or a show** marks its aired episodes with a copy
   the person may play at once: a season's (Specials' its specials), or
   the show's own, specials apart. Missing episodes are marked only by

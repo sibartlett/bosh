@@ -1,10 +1,11 @@
 // Every card's ⋯ (DESIGN.md#adding-to-a-playlist › From a card): what its
 // page's More holds, the administrators' items behind Manage, Rate as a
 // second level, and the same for collections, box sets and playlists.
-import { cleanup, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, itemNames, me, serve, start, type Route } from "../testing";
+import { chooseTarget } from "../remote/socket";
+import { at, itemNames, me, remoteSockets, serve, start, type Route } from "../testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -485,4 +486,68 @@ test("a card's My List pressed twice while the first is on its way sends one cha
   expect(await within(menu).findByText("Added Tenet to My List.")).toBeTruthy();
   expect(await within(menu).findByRole("button", { name: "In My List" })).toBeTruthy();
   expect(sent.filter((s) => s.route === "PUT /api/v1/works/w1/my-list")).toHaveLength(1);
+});
+
+/** A show whose Play plays `next`, as `GET /shows/{id}` says it. */
+const showPlaying = (next: Record<string, unknown>) => ({
+  ...home([card("s1", "Slow Horses", { kind: "show", watched: true })]),
+  "GET /api/v1/works/s1": () => ({ status: 200, body: detail("s1", "Slow Horses", { kind: "show" }) }),
+  "GET /api/v1/shows/s1": () => ({
+    status: 200,
+    body: { ...detail("s1", "Slow Horses"), seasons: [], next: { id: "e1", season: 1, number: 1, ...next } },
+  }),
+});
+const place = { position_ms: 600_000, duration_ms: 2_400_000 };
+
+/** Presses Play in the show's card's menu. */
+async function playFromCard() {
+  fireEvent.keyDown(await screen.findByRole("link", { name: /Slow Horses/ }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "Slow Horses" });
+  await userEvent.click(within(menu).getByRole("button", { name: "Play" }));
+}
+
+test.each([
+  ["caught_up", null, { title: "Slow Horses", start_ms: 0 }],
+  ["next", null, { title: "Slow Horses", start_ms: 0 }],
+  ["resume", place, { title: "Slow Horses", resume: true }],
+])("a show card's Play starts where its page's does: %s", async (why, resume, state) => {
+  signedIn(showPlaying({ why, resume }));
+  start("/");
+  await playFromCard();
+  await waitFor(() => expect(at.current).toBe("/play/e1"));
+  expect(at.state).toEqual(state);
+});
+
+test("a show card's Play goes to the player chosen in the cast menu, as its page's does", async () => {
+  const sockets = remoteSockets();
+  signedIn(showPlaying({ why: "caught_up", resume: null }));
+  start("/");
+  const tv = { id: "t-tv", name: "Kitchen TV", kind: "google_cast", can: ["play"], reachable: true, state: {} };
+  await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+  const socket = sockets.at(-1)!;
+  socket.accept();
+  socket.say({ type: "targets", targets: [tv] });
+  act(() => chooseTarget(tv as unknown as Parameters<typeof chooseTarget>[0]));
+  await playFromCard();
+  await waitFor(() => expect(socket.sent.filter((m) => m.type === "command")).toHaveLength(1));
+  expect(socket.sent.find((m) => m.type === "command")!.command).toMatchObject({
+    type: "play",
+    work: "e1",
+    start_ms: 0,
+  });
+  expect(at.current).toBe("/");
+});
+
+test("a list whose first title is a show starts it where its page's Play does", async () => {
+  const works = [card("s1", "Slow Horses", { kind: "show" }), card("w1", "Tenet")];
+  signedIn({
+    ...showPlaying({ why: "caught_up", resume: null }),
+    "GET /api/v1/collections/c1": () => ({ status: 200, body: { ...collection("c1", "Late Night"), kind: "manual" } }),
+    "GET /api/v1/collections/c1/works": () => ({ status: 200, body: { items: works, total: 2 } }),
+  });
+  start("/collections/c1");
+  await screen.findByRole("link", { name: /Slow Horses/ });
+  await userEvent.click(screen.getByRole("button", { name: "Play" }));
+  await waitFor(() => expect(at.current).toBe("/play/e1"));
+  expect(at.state).toMatchObject({ start_ms: 0, from: { kind: "collection", id: "c1", at: 0 } });
 });
