@@ -248,8 +248,8 @@ impl Setup {
         self.catalog.progress(SAM.profile, self.work, "").await.unwrap().map(|p| p.position)
     }
 
-    /// Leaves a resume point at `position_ms`, from a session in a browser.
-    async fn watched_to(&self, position_ms: i64) {
+    /// Plays the film in a browser of the owner's profile: its session.
+    async fn in_a_browser(&self) -> playback::Played {
         let request = playback::PlayRequest {
             no_copy: playback::NoCopy::default(),
             work: self.work,
@@ -272,7 +272,12 @@ impl Setup {
             queued: Default::default(),
         };
         let who = Who { profile: SAM.profile, device: Uuid::from_u128(77) };
-        let played = self.playback.play(who, request).await.unwrap();
+        self.playback.play(who, request).await.unwrap()
+    }
+
+    /// Leaves a resume point at `position_ms`, from a session in a browser.
+    async fn watched_to(&self, position_ms: i64) {
+        let played = self.in_a_browser().await;
         for state in [playback::PlayState::Playing, playback::PlayState::Stopped] {
             let report = playback::Report { position_ms, state, measures: Default::default(), touched: false };
             self.playback.report(SAM.profile, played.session, report).await.unwrap();
@@ -1979,4 +1984,58 @@ async fn a_cast_that_made_room_and_then_doesnt_play_leaves_nothing_playing() {
     assert!(matches!(refused, Err(CastError::Failed("casting.failed.didntPlay"))), "{refused:?}");
     closed(&mut sent).await;
     nothing_left(&s).await;
+}
+
+/// What plays in a browser and moves to a device plays on there until the
+/// device plays it.
+#[tokio::test]
+async fn what_moves_to_a_device_plays_on_until_it_plays_there() {
+    let s = setup().await;
+    s.conversions_at_most(4, 2).await;
+    let (address, mut sent, _say, knobs) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    let here = s.in_a_browser().await.session;
+    let moving = || Cast { start_ms: Some(60_000), queue_from: Some(here), ..s.cast(&tv) };
+    knobs.refuse.store(1, Ordering::SeqCst);
+    assert!(s.casting.cast(SAM, moving()).await.is_err());
+    assert!(s.playback.live().iter().any(|p| p.id == here), "refused there, it plays on here");
+    s.casting.cast(SAM, moving()).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    assert!(s.playback.live().iter().any(|p| p.id == here), "its browser ends it, once told");
+}
+
+/// With no room for both, what moves gives way to the cast, its place and
+/// its queue kept.
+#[tokio::test]
+async fn what_moves_to_a_device_gives_way_where_a_limit_has_no_room_for_both() {
+    for profiles_limit in [true, false] {
+        let s = setup().await;
+        if profiles_limit {
+            s.streams_at_most(1).await
+        } else {
+            s.conversions_at_most(2, 1).await
+        }
+        let (address, mut sent, _say, _) = fake_device().await;
+        let tv = cast_device(address, "Chromecast");
+        s.sees(vec![tv.clone()]);
+        let here = s.in_a_browser().await.session;
+        let sam = playback::Changer::Own { device: "Laptop".into() };
+        s.playback.queue_add(here, &sam, &[s.work], playback::At::Last).await.unwrap();
+        // Not named as what moves, it keeps its place.
+        let refused = s.casting.cast(SAM, Cast { start_ms: Some(60_000), ..s.cast(&tv) }).await;
+        assert!(matches!(refused, Err(CastError::Failed("casting.failed.streamsInUse"))), "{refused:?}");
+        // Nor for another profile's cast that names it.
+        if !profiles_limit {
+            let theirs = Cast { start_ms: Some(0), queue_from: Some(here), ..s.cast(&tv) };
+            let refused = s.casting.cast(FRIEND, theirs).await;
+            assert!(matches!(refused, Err(CastError::Failed("casting.failed.streamsInUse"))), "{refused:?}");
+        }
+        let moving = Cast { start_ms: Some(60_000), queue_from: Some(here), ..s.cast(&tv) };
+        let there = s.casting.cast(SAM, moving).await.unwrap().session;
+        let (_, load) = next(&mut sent, "LOAD").await;
+        assert_eq!(load["currentTime"], 60.0);
+        assert_eq!(s.playback.live().iter().map(|p| p.id).collect::<Vec<_>>(), [there]);
+        assert_eq!(s.playback.queue(there).await.unwrap().next.len(), 1);
+    }
 }
