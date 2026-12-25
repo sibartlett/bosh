@@ -372,3 +372,46 @@ async fn a_sign_in_plex_refuses_is_asked_for_again() {
     assert!(others.sign_in_with_token(s.account, "tv-2", None).await.unwrap().wrong_account);
     assert_eq!(said(&s, &tabs).await, asks(true));
 }
+
+/// A sign-in Plex refused gives way to a new one though the server has gone
+/// away since, and plex.tv doesn't say whose the new one is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_sign_in_gives_way_though_the_server_went_away() {
+    let fake = FakePlex::start().await;
+    let s = waiting_for_a_sign_in(&fake).await;
+    let [first, again] = [1, 2].map(|n| s.moving_in.for_tab(s.account, Uuid::from_u128(n)));
+    fake.set_down(false);
+    s.jobs.pause(moving_in::MOVE, None).await.unwrap();
+    first.sign_in_with_token(s.account, FakePlex::OWNER_TOKEN, None).await.unwrap();
+    fake.set_tokens_refused(true);
+    s.jobs.resume(moving_in::MOVE).await.unwrap();
+    s.until(MoveStateName::NeedsSignIn).await;
+    s.clock.advance(Duration::from_secs(1));
+    again.start_sign_in().await.unwrap();
+    fake.set_tokens_refused(false);
+    fake.set_down(true);
+    s.until(MoveStateName::WaitingForPlex).await;
+    fake.set_lists_down(true);
+    fake.allow();
+    assert!(again.sign_in_state().await.unwrap().signed_in);
+    assert!(!first.sign_in_state().await.unwrap().signed_in, "the move has the new one");
+}
+
+/// plex.tv not saying whose either is, a newer sign-in is taken: the one
+/// before may not be the owner's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nobody_knowing_whose_the_server_is_the_newer_sign_in_is_taken() {
+    let fake = FakePlex::start().await;
+    let s = waiting_for_a_sign_in(&fake).await;
+    s.jobs.pause(moving_in::MOVE, None).await.unwrap();
+    fake.set_lists_down(true);
+    let [others, owners] = [1, 2].map(|n| s.moving_in.for_tab(s.account, Uuid::from_u128(n)));
+    others.sign_in_with_token(s.account, "tv-2", None).await.unwrap();
+    s.clock.advance(Duration::from_secs(1));
+    owners.sign_in_with_token(s.account, FakePlex::OWNER_TOKEN, None).await.unwrap();
+    assert!(!others.sign_in_state().await.unwrap().signed_in, "the move has the newer one");
+    fake.set_lists_down(false);
+    fake.set_down(false);
+    s.jobs.resume(moving_in::MOVE).await.unwrap();
+    assert!(!s.until(MoveStateName::Finished).await.wrong_account);
+}

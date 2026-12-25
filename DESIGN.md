@@ -4974,7 +4974,7 @@ every state below.
   that doesn't own the server, the notice is "This Plex account doesn't own
   DS920", with **Sign in with another Plex account**, and nothing says the
   move carries on. When the owner signed in from another tab meanwhile, the
-  notice says instead that the move carries on with theirs, with no action;
+  notice says instead that the move carries on with the sign-in it has, with no action;
   **Stopped** says what
   stayed and offers **Move in again** and the report.
 - **Elsewhere while it runs**: Home's status strip (see

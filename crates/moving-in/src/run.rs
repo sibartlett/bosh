@@ -266,6 +266,7 @@ impl MovingIn {
                 }
                 Step::Next => {
                     run.progress.waiting = None;
+                    self.job_session().refused = 0;
                     ended(&mut run, self.now());
                     run.step = STEPS[(index + 1).min(STEPS.len() - 1)].to_owned();
                     self.save(&run).await?;

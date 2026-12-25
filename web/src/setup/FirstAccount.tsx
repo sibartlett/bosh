@@ -565,7 +565,10 @@ function AccountStep(props: {
           placeholder={name.trim()}
           readOnly={make.isPending}
           error={problems.profile_name}
-          onChange={(event) => setProfile(event.target.value)}
+          onChange={(event) => {
+            setProfile(event.target.value);
+            setProblems((was) => ({ ...was, profile_name: undefined }));
+          }}
         />
         <div className="mt-3">
           <Button

@@ -662,7 +662,7 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   asked; signing in with that server's address and a token, the form refuses
   the account instead. Such an account never takes the place of a sign-in the
   move can go on with: the tab that signed in to it says why, and that the
-  move carries on with the owner's. If Plex can't be reached it waits, saying so and asking
+  move carries on with the one it has. If Plex can't be reached it waits, saying so and asking
   every minute, until Plex answers or the administrator stops it; **Move
   in again** picks up a stopped move. Its stopped job may still be
   waiting for Plex then: once the move is picked up, that job brings,
@@ -747,7 +747,7 @@ job. A move waiting for sign-in takes a fresh one only if it was already
 waiting when the administrator began signing in, even if Plex has gone
 away since, unless another tab gave it one it can go on with since. One that
 has such a sign-in, its step not over yet, gives it up only for one known to
-be the owner's. The tab that resumed it reads
+be the owner's or, while plex.tv won't say whose either is, for a newer one. The tab that resumed it reads
 as signed in while the move has its sign-in; the one that started it
 doesn't.
 

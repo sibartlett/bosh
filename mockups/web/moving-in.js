@@ -771,7 +771,7 @@
         : other
           ? otherNotice("Sign in with that one and the move picks up where it was.", " data-mv-resume")
           : sc === "declined"
-            ? `<div class="notice trouble" role="status">${svg("mvKey")}<div><p><strong>This Plex account doesn't own ${esc(PLEX.name)}.</strong> Only the account that owns a server can move it in. The move carries on with that one.</p></div></div>`
+            ? `<div class="notice trouble" role="status">${svg("mvKey")}<div><p><strong>This Plex account doesn't own ${esc(PLEX.name)}.</strong> Only the account that owns a server can move it in. The move carries on with the sign-in it already has.</p></div></div>`
             : signin
               ? `<div class="notice trouble" role="status">${svg("mvKey")}<div><p><strong>Your Plex sign-in ended at 3:40 PM.</strong> The move is kept: sign in with Plex again and it goes on from where it was, bringing nothing twice. Reading Kids TV's files goes on meanwhile.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-signin data-mv-resume>Sign in with Plex</button></div></div></div>`
               : "";

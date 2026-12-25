@@ -3,6 +3,7 @@ import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-libr
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { refused } from "../forms/testing";
 import { alex, at, DROPPED, framesAtOnce, me, serve, settled, start, twoTabs, type Route } from "../testing";
 import { held, press, type } from "../forms/testing";
 import { formatCode } from "./FirstAccount";
@@ -372,6 +373,21 @@ test("a refused field of the account takes focus with its reason, whenever a fra
   await user.click(screen.getByRole("button", { name: "Create account" }));
   expect(await screen.findByText(/one of the most common/)).toBeTruthy();
   expect(document.activeElement).toBe(password);
+});
+
+test("a refused profile name stops being refused as it's changed", async () => {
+  newServer({ "POST /api/v1/auth/setup": () => refused({ profile_name: "Use a shorter name." }) });
+  const user = userEvent.setup();
+  start(`/setup?code=${code}`);
+  await user.type(await screen.findByLabelText("Sign-in name"), "Sam");
+  await user.type(screen.getByLabelText("Password"), "correct horse battery");
+  const profile = screen.getByLabelText(/^Profile name/);
+  await user.type(profile, "Samuel");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  expect(await screen.findByText("Use a shorter name.")).toBeTruthy();
+  expect(document.activeElement).toBe(profile);
+  await user.type(profile, "{Backspace}");
+  expect(profile.getAttribute("aria-invalid")).toBeNull();
 });
 
 test("the link in the server's log opens at the account, its code done", async () => {

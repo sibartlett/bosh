@@ -93,7 +93,7 @@
     "title": "This Plex account doesn't own {{name}}",
     "resumeLine": "Only the account that owns a server can move it in. Sign in with that one and the move picks up where it was.",
     "againLine": "Only the account that owns a server can move it in. Sign in with that one first.",
-    "declinedLine": "Only the account that owns a server can move it in. The move carries on with that one."
+    "declinedLine": "Only the account that owns a server can move it in. The move carries on with the sign-in it already has."
   },
   "forgot": {
     "title": "Your Plex sign-in ended",

@@ -717,7 +717,9 @@ describe("signed in to a Plex account that doesn't own the move's server", () =>
     expect(at.current).toBe("/settings/moving-in");
     expect(screen.getByText(NOT_THEIRS)).toBeTruthy();
     expect(
-      screen.getByText("Only the account that owns a server can move it in. The move carries on with that one."),
+      screen.getByText(
+        /^Only the account that owns a server can .* The move carries on with the sign-in it already has\.$/,
+      ),
     ).toBeTruthy();
     expect(screen.queryByText(RESUMED)).toBeNull();
     expect(screen.queryByRole("button", ANOTHER)).toBeNull();
