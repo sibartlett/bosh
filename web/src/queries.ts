@@ -86,6 +86,9 @@ export class Changes extends MutationCache {
   }
 }
 
+/** What was put right in a query while a read of it was on its way, in order, for its answer too ({@link putRight}). */
+const meanwhile = new WeakMap<object, ((data: unknown) => unknown)[]>();
+
 /** What a query is owed, by count: each change of it, and each read of all of it begun, calls for its answer. */
 interface Owed {
   called: number;
@@ -119,6 +122,7 @@ class Reads extends QueryClient {
     this.getQueryCache().subscribe((event) => {
       if (event.type !== "updated") return;
       const { action, query } = event;
+      if (action.type === "fetch") meanwhile.delete(query);
       // Begun, or let go on once there's a network, when it's sent. Tried again, a list keeps the pages it has read.
       const sent = action.type === "continue" && query.state.fetchFailureCount === 0;
       if (action.type !== "fetch" && !sent) return;
@@ -156,7 +160,11 @@ class Reads extends QueryClient {
   #answered(query: Query<unknown, unknown>, error: unknown) {
     const owed = this.#of(query);
     const { fetchFailureCount, fetchMeta } = query.state;
-    if (!error) owed.answered = owed.reading;
+    if (!error) {
+      owed.answered = owed.reading;
+      for (const change of meanwhile.get(query) ?? []) putIn(this, query, change);
+      meanwhile.delete(query);
+    }
     // A next page is the person's to ask for again; a last try is taken to be from after the change.
     else if (fetchMeta?.fetchMore || fetchFailureCount > 1) return;
     const one = { queryKey: query.queryKey, exact: true };
@@ -244,6 +252,27 @@ export function onceAnswered(client: QueryClient, libraries: readonly string[] |
     stop();
     then();
   });
+}
+
+/** Puts `change` in what `query` shows, as old as it was, though a mark that it's out of date goes. */
+function putIn(client: QueryClient, query: Query | Query<unknown, unknown>, change: (data: unknown) => unknown) {
+  const { data, dataUpdatedAt } = query.state;
+  const now = change(data);
+  if (now !== data) client.setQueryData(query.queryKey, now, { updatedAt: dataUpdatedAt });
+}
+
+/**
+ * Puts `change`, which answers what it's given where it has nothing to
+ * change, in what's shown of each query of `queryKey`, rather than asking
+ * for it again. A read of one on its way, all of it or a list's next page,
+ * may answer from before the change: it's put in that answer too, as it
+ * comes. The caller marks them to be asked for when next shown.
+ */
+export function putRight(client: QueryClient, queryKey: QueryKey, change: (data: unknown) => unknown) {
+  for (const query of client.getQueryCache().findAll({ queryKey })) {
+    if (query.state.fetchStatus !== "idle") meanwhile.set(query, [...(meanwhile.get(query) ?? []), change]);
+    putIn(client, query, change);
+  }
 }
 
 /**

@@ -43,7 +43,8 @@ pub(crate) struct PlayBody {
     device: Uuid,
     /// What the device plays.
     profile: ProfileBody,
-    /// Where to start, in milliseconds; left out, the resume point.
+    /// Where to start, in milliseconds; left out, the resume point. A
+    /// queue's `entry` whose place is an old rewatch's starts from 0.
     start_ms: Option<i64>,
     /// The audio track, by its stream index; left out, the server chooses.
     audio: Option<i64>,
