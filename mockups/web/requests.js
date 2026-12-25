@@ -1669,7 +1669,7 @@
       ...RQ.connections.filter(isDown).map((c) => ({
         kind: "problem",
         icon: "offline",
-        text: c.health === "failing" ? `${c.name} is having trouble` : `${c.name} can’t be reached`,
+        text: c.health === "failing" ? `${esc(c.name)} is having trouble` : `${esc(c.name)} can’t be reached`,
         sub: `Requests for ${forWhat(c.kind)} wait until ${c.health === "failing" ? "it’s working" : "it answers"}`,
         href: `#settings/automation/${c.id}`,
       })),
@@ -1849,7 +1849,7 @@
     } else if (t.dataset.rqDrop) {
       const c = conn(t.dataset.rqDrop);
       A().askFirst?.({
-        title: `Remove ${c.name}?`,
+        title: `Remove ${esc(c.name)}?`,
         body: `Requests for ${forWhat(c.kind)} sent to it stay there; new ones can’t be made until another takes its place.`,
         confirm: "Remove",
         onConfirm: () => {
