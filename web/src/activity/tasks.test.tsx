@@ -244,7 +244,7 @@ test("groups show in order, empty ones hidden; a scan names its library, its fol
   start("/activity/tasks");
   const scans = await card("Scans");
   expect(groupOf(scans)).toBe("Working");
-  const state = within(scans).getByText("Working on TV Shows");
+  const state = await within(scans).findByText("Working on TV Shows");
   expect(state.getAttribute("title")).toBe("/volume1/data/media/tv");
   expect(within(scans).queryByText(/volume1/)).toBeNull();
   expect(within(scans).getByRole("button", { name: "Pause Scans" })).toBeTruthy();

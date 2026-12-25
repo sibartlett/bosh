@@ -631,8 +631,10 @@ test("a download only further on is asked for again, with no check-in", async ()
 
 test("a change of language asks the server again, for the words it sends (#345)", async () => {
   const sent = signedIn();
-  start("/");
+  const { client } = start("/");
   await screen.findByRole("navigation", { name: "Main navigation" });
+  // Answered already: a first answer still on its way isn't asked for again.
+  await settled(client);
   const asked = () => sent.filter((s) => s.route === "GET /api/v1/libraries").length;
   const before = asked();
   await act(async () => {
