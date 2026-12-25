@@ -5,7 +5,7 @@
 // what's done with picture subtitles a player can't draw, the space
 // converted downloads may take, and when a disk counts as low. Each saves when it changes; none needs a restart.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
@@ -342,16 +342,22 @@ function LowDisk({ view, part }: { view: View; part: ReturnType<typeof usePart> 
   const changed = view.low_disk_gb !== LOW_DISK_GB || view.low_disk_percent !== LOW_DISK_PERCENT;
   // Back to the defaults, what was typed and refused goes too.
   const [round, setRound] = useState(0);
+  // The button that did it goes once they're saved: focus goes to the first field.
+  const fields = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (round) fields.current?.querySelector("input")?.focus();
+  }, [round]);
   return (
     <>
       <p className="text-base text-ink-soft">{t("playback.lowDiskLine")}</p>
-      <div key={round} className="flex flex-wrap gap-x-6 gap-y-4">
+      <div key={round} ref={fields} className="flex flex-wrap gap-x-6 gap-y-4">
         <WholeNumber
           label={t("playback.lowDiskSpace")}
           value={view.low_disk_gb}
           most={view.low_disk_at_most_gb}
           wrong={t("playback.lowDiskSpaceRange", { most: view.low_disk_at_most_gb })}
           error={fieldError(part.error, "low_disk_gb")}
+          failures={part.failures.low_disk_gb}
           onChange={(n) => part.change({ low_disk_gb: n })}
         />
         <WholeNumber
@@ -360,6 +366,7 @@ function LowDisk({ view, part }: { view: View; part: ReturnType<typeof usePart> 
           most={view.low_disk_at_most_percent}
           wrong={t("playback.lowDiskShareRange", { most: view.low_disk_at_most_percent })}
           error={fieldError(part.error, "low_disk_percent")}
+          failures={part.failures.low_disk_percent}
           onChange={(n) => part.change({ low_disk_percent: n })}
         />
       </div>
@@ -387,15 +394,24 @@ function WholeNumber(props: {
   most: number;
   wrong: string;
   error?: string;
+  /** How often saving it has failed. */
+  failures?: number;
   onChange: (n: number) => void;
 }) {
-  const [text, setText] = useEdited(writtenNumber(props.value));
+  // The number on its way, until it's saved or refused: gone back on meanwhile, the first is saved again.
+  const [sending, setSending] = useState<number | null>(null);
+  const { value, failures } = props;
+  useEffect(() => setSending(null), [value, failures]);
+  const latest = sending ?? value;
+  const [text, setText] = useEdited(writtenNumber(value), writtenNumber(latest));
   const [wrong, setWrong] = useState(false);
   const commit = () => {
     const next = typedNumber(text);
     const fits = Number.isInteger(next) && next >= 1 && next <= props.most;
     setWrong(!fits);
-    if (fits && next !== props.value) props.onChange(next);
+    if (!fits || next === latest) return;
+    setSending(next);
+    props.onChange(next);
   };
   return (
     <Field

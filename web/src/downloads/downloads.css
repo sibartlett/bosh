@@ -480,6 +480,7 @@
   .dl-where-main .dl-small-button {
     grid-area: 2 / 1;
     justify-self: start;
+    margin-block-end: 8px;
   }
   .dl-where-main:has(.dl-small-button) .dl-x {
     margin-inline-end: -4px;

@@ -633,8 +633,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   with the playback device id it already has, and which HEVC it plays
   (`decodes`): asked of a file as a download is, an MP4 tagged `hvc1`, not
   of streaming. `decodingInfo` with type `file` must say it's supported and
-  smooth at 4K and 60 frames a second; without it, `canPlayType` must
-  answer "probably". No answer in 3 seconds is taken as neither. It goes on
+  smooth at 4K and 60 frames a second; without it, or with no answer in 3
+  seconds, `canPlayType` must answer "probably". It goes on
   checking in where the profile may no longer download but still has
   downloads here, so the check-in removes them.
 - **Checking in** (`GET /api/v1/devices/{id}/downloads`): as the app

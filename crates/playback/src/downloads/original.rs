@@ -10,7 +10,8 @@ use db::DbError;
 use transcoder_api::{MediaInfo, MediaStream};
 use uuid::Uuid;
 
-use super::{Downloads, Size};
+use super::files::find_or_make_file;
+use super::{Downloads, FilePlan, Size, State};
 use crate::profile::{DeviceProfile, VideoDecoder};
 
 /// The video a device plays from a file it keeps, beyond the H.264 every
@@ -39,10 +40,8 @@ impl Decodes {
         serde_json::to_string(&names).unwrap_or_else(|_| "[]".into())
     }
 
-    /// What both play.
-    fn and(self, other: Self) -> Self {
-        Self { hevc: self.hevc && other.hevc, hevc10: self.hevc10 && other.hevc10 }
-    }
+    /// Every kind there is.
+    const ALL: Self = Self { hevc: true, hevc10: true };
 
     /// Whether it plays a file whose video is `named` (`download_files.video`,
     /// `None` for H.264).
@@ -66,16 +65,16 @@ fn h264() -> &'static DeviceProfile {
     })
 }
 
-/// The HEVC a device that plays it does: up to level 5.1 and 4K at 60
-/// frames a second, what the web client asks its browser about
+/// The HEVC a device that plays it does: up to level 5.1 and 3840 × 2160 at
+/// 60 frames a second, what the web client asks its browser about
 /// (web/src/downloads/decodes.ts).
 fn hevc() -> &'static DeviceProfile {
     static PLAYS: OnceLock<DeviceProfile> = OnceLock::new();
     PLAYS.get_or_init(|| DeviceProfile {
         video: vec![VideoDecoder {
             codec: "hevc".into(),
-            max_width: Some(4096),
-            max_height: Some(2304),
+            max_width: Some(3840),
+            max_height: Some(2160),
             max_fps: Some(60.0),
             max_level: Some(153),
             ..VideoDecoder::default()
@@ -158,33 +157,69 @@ impl Downloads {
         Ok(row.map(|r| (r.keeps, Decodes::kept(r.decodes.as_deref()))))
     }
 
-    /// The video's bitrate of `file`, an original about to be made of
-    /// `media` ([`original_kbps`]), where every device it's for plays it:
-    /// each may have stopped saying so since it was asked for, or the
-    /// copy's file been replaced. HEVC is recorded, so no device that
-    /// doesn't play it joins the file from then on ([`super::files::find_or_make_file`]).
-    pub(super) async fn original_for_all(
+    /// The video's bitrate of `file`, an original about to be made as
+    /// `plan` has it of `media` ([`original_kbps`]), where a device it's for
+    /// plays it: each may have stopped saying so since it was asked for, or
+    /// the copy's file been replaced. The downloads whose device doesn't,
+    /// where another's does, take a file of the plan's `instead`. HEVC is
+    /// recorded, so no device that doesn't play it joins the file from then
+    /// on ([`find_or_make_file`]).
+    pub(super) async fn original_for(
         &self,
         file: Uuid,
+        mut plan: FilePlan,
         media: &MediaInfo,
         bytes: u64,
     ) -> Result<Option<u32>, DbError> {
+        let kbps = original_kbps(media, bytes, Decodes::ALL);
+        let video = kbps.and_then(|_| needs(media.video()?, media)?);
+        let now = self.now();
         let mut tx = self.db().write().await?;
-        let devices = sqlx::query_scalar!(
-            "SELECT v.decodes FROM downloads d
-             LEFT JOIN account_devices v ON v.account_id = d.account_id AND v.id = d.device_id
-             WHERE d.file_id = ?1 AND d.state IN ('queued', 'converting')",
+        let asked = sqlx::query!(
+            r#"SELECT d.id AS "id!: Uuid", d.profile_id AS "profile!: Uuid", v.decodes AS "decodes?: String"
+               FROM downloads d
+               LEFT JOIN account_devices v ON v.account_id = d.account_id AND v.id = d.device_id
+               WHERE d.file_id = ?1 AND d.state IN ('queued', 'converting')"#,
             file
         )
         .fetch_all(&mut *tx)
         .await?;
-        let all = devices.iter().map(|kept| Decodes::kept(kept.as_deref())).reduce(Decodes::and).unwrap_or_default();
-        let kbps = original_kbps(media, bytes, all);
-        let video = kbps.and_then(|_| needs(media.video()?, media)?);
+        let (play, dont): (Vec<_>, Vec<_>) =
+            asked.into_iter().partition(|d| Decodes::kept(d.decodes.as_deref()).plays(video));
+        // For none of them, the file itself is made at the size instead.
+        let kbps = kbps.filter(|_| !play.is_empty());
+        let video = kbps.and(video);
         sqlx::query!("UPDATE download_files SET video = ?2 WHERE id = ?1 AND video IS NOT ?2", file, video)
             .execute(&mut *tx)
             .await?;
+        let mut stale = Vec::new();
+        if kbps.is_some() && !dont.is_empty() {
+            plan.size = plan.instead;
+            let context = self.inner.playback.context();
+            let (other, state) =
+                find_or_make_file(&mut tx, context, &mut plan, Decodes::default(), now, &mut stale).await?;
+            let ready = (state == State::Ready).then_some(now);
+            let (state, size) = (state.as_str(), plan.size.as_str());
+            for d in &dont {
+                sqlx::query!(
+                    "UPDATE downloads SET file_id = ?2, state = ?3, ready = ?4, size = ?5 WHERE id = ?1",
+                    d.id,
+                    other,
+                    state,
+                    ready,
+                    size
+                )
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
         tx.commit().await?;
+        self.remove_stale(stale).await;
+        if kbps.is_some() && !dont.is_empty() {
+            let whose = dont.iter().map(|d| d.profile).collect();
+            self.tell(dont.into_iter().map(|d| (d.profile, d.id)));
+            self.queue_next_of(whose).await?;
+        }
         Ok(kbps)
     }
 

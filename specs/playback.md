@@ -1765,7 +1765,7 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   what it plays with what it is (`decodes` in `PUT /api/v1/devices/{id}`:
   `hevc` for 8 bits, `hevc10` for 10, two names at most and no others),
   each time it does; one that has said nothing plays none. Bosh copies
-  Main and Main 10 in 4:2:0, SDR, up to level 5.1, 4096 × 2304 and 60
+  Main and Main 10 in 4:2:0, SDR, up to level 5.1, 3840 × 2160 and 60
   frames a second, tagged `hvc1`, which Apple's players need.
   - **Offered**: a work's `downloads` is what any device plays, so it never
     has one. `GET /conversions/sizes` (`work`, `device`, `from`) gives the
@@ -1773,9 +1773,10 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
     `GET /conversions/usual` takes `device` and `from` for the same reason.
   - **Enforced**: as the download is asked for or tried again, by what its device
     last said, and once more as its turn to convert comes. Where the
-    device no longer plays it, it's made at a size of the ladder. Files are shared, so each
-    records what its video needs (`download_files.video`), and a device is
-    never given one it can't play.
+    device no longer plays it, its download is made at a size of the
+    ladder, and another device's waiting for the same file keeps the
+    original. Files are shared, so each records what its video needs
+    (`download_files.video`), and a device is never given one it can't play.
   - **Kept**: a device that stops saying so keeps the downloads it has.
   - **Private**: what a device plays is in no answer, not even its own
     account's; only the sizes offered follow from it.

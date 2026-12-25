@@ -368,8 +368,15 @@ test("removing a device leaves focus on the page's heading, its ⋯ gone with it
 });
 
 /** Other devices with two iPhones, one last opened `old` days ago, the other `lately`. */
-const twoPhones = (who: typeof alexMe, old: number, lately: number, more: object = {}) =>
+const twoPhones = (
+  who: typeof alexMe,
+  old: number,
+  lately: number,
+  more: object = {},
+  routes: Record<string, Route> = {},
+) =>
   signedIn(who, {
+    ...routes,
     "GET /api/v1/devices": () => ({
       status: 200,
       body: {
@@ -402,6 +409,18 @@ test("an iPhone unopened for a month beside another in use is suggested for remo
   expect(removed()).toBe(false);
   await userEvent.click(within(dialog).getByRole("button", { name: "Remove device" }));
   await waitFor(() => expect(removed()).toBe(true));
+});
+
+test("it's suggested with nothing downloaded on any of them", async () => {
+  twoPhones(
+    alexMe,
+    35,
+    2,
+    {},
+    { "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: [], others: [] } }) },
+  );
+  start("/downloads");
+  expect(await screen.findByText(/^Another iPhone opened Bosh/)).toBeTruthy();
 });
 
 test.each([

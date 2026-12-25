@@ -1225,7 +1225,7 @@
           ${field("pb-low-gb", "Free space, in GB", pb.lowGb, 1000)}
           ${field("pb-low-percent", "Share of the disk, in %", pb.lowPercent, 50)}
         </div>
-        <p class="hint">Downloads under way stop at 1 GB free, or at 5% of a disk smaller than 20 GB. That can't be changed, and a disk counts as low by then at the latest.</p>
+        <p class="hint">On a large disk, the free space is usually the smaller. Downloads under way always stop at 1 GB free, or at 5% of a disk smaller than 20 GB, and a disk is always low by then.</p>
         ${pb.lowGb !== 5 || pb.lowPercent !== 5 ? '<button type="button" class="btn quiet" data-low-defaults>Use the defaults, 5 GB and 5%</button>' : ""}
       </section>`;
   }

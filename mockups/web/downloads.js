@@ -1061,7 +1061,7 @@
             ? `<button type="button" class="dl-x" data-dl-remove-season="${esc(key)}" aria-label="Remove season ${s.season} from this device" title="Remove">${ic("trash")}</button>`
             : "";
         return whereRow(x.device, x.mine, {
-          line: `${x.done} of ${plural(total, "episode")} downloaded${size ? ` · ${gb(size)}` : ""}${x.coming ? ` · ${x.coming} more coming` : ""}`,
+          line: `${x.done} of ${plural(total, "episode")} downloaded${size ? ` · ${gb(size)}` : ""}${x.coming ? ` · <span class="dl-nowrap">${x.coming} more coming</span>` : ""}`,
           // While some are still to come: a share all there says so in its line.
           bar:
             x.done >= total

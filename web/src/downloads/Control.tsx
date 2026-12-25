@@ -25,6 +25,7 @@ import { languageCode, languageName } from "../names";
 import { useHeadingFocus } from "../settings/common";
 import { usePreferences } from "../notices";
 import { deviceId } from "../profile";
+import type { components } from "../schema";
 import type { EpisodeInfo } from "../shows/episodes";
 import { announce, AskFirst, cx, Icon, Menu, Problem, Skeleton, useStepBack } from "../ui";
 import { useAccess, useMainName } from "./access";
@@ -773,7 +774,7 @@ function Chooser(props: {
   const offers = (perDevice && its.data) || detail.data;
   // Once the copy's sizes are known, so the size focused isn't one that then goes.
   // The title has it until then, as the list's does, not Back, which a second press would act on.
-  const loaded = !detail.isPending && !its.isLoading;
+  const loaded = !detail.isPending && !its.isFetching;
   const top = useRef<HTMLHeadingElement>(null);
   const some = targets.length > 0;
   useEffect(() => {
@@ -1715,6 +1716,20 @@ function SeasonEntry(props: {
   // They go on with the menu shut: opened again, its buttons wait for them.
   const { each, underWay } = useEach(share.device, subject.works[0]!);
   const busy = acting || underWay;
+  // One that reaches its device meanwhile stays: removing it is another button's, which asks first.
+  const client = useQueryClient();
+  const canceled = useRef(0);
+  const cancelComing = () => {
+    canceled.current = 0;
+    return each(onWay, async (d) => {
+      const now = client
+        .getQueryData<components["schemas"]["DownloadListView"]>(downloadsQuery.queryKey)
+        ?.downloads.find((x) => x.id === d.id);
+      if (now?.state === "on_device") return;
+      await endDownload(d);
+      canceled.current += 1;
+    });
+  };
   const named = {
     title: subject.title,
     device: share.mine ? t("menu.thisDevice") : longName(share.device, props.devices),
@@ -1788,10 +1803,9 @@ function SeasonEntry(props: {
                   ending={switching}
                   onClick={() =>
                     !switching &&
-                    void act(
-                      () => each(onWay, endDownload),
+                    void act(cancelComing, () =>
                       t("said.canceledCount", {
-                        count: onWay.length,
+                        count: canceled.current,
                         device: shortName(share.device, props.devices),
                       }),
                     )

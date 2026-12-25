@@ -453,7 +453,7 @@
     "lowDiskSpaceRange": "Enter from 1 to {{most, number}} GB.",
     "lowDiskShare": "Share of the disk, in %",
     "lowDiskShareRange": "Enter from 1 to {{most, number}}%.",
-    "lowDiskHint": "Downloads under way stop at 1 GB free, or at 5% of a disk smaller than 20 GB. That can't be changed, and a disk counts as low by then at the latest.",
+    "lowDiskHint": "On a large disk, the free space is usually the smaller. Downloads under way always stop at 1 GB free, or at 5% of a disk smaller than 20 GB, and a disk is always low by then.",
     "lowDiskDefaults": "Use the defaults, 5 GB and 5%",
     "lowDiskDefaultsSaid": "Saved: the defaults, 5 GB and 5%."
   },

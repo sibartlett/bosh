@@ -20,14 +20,15 @@ const never = {
 };
 
 /** Settings → Playback's Low disk space, as `view` has it, `refuse` answering a change when it says why. */
-async function section(refuse?: (body: object) => object | null) {
+async function section(refuse?: (body: object) => object | null, held?: Promise<void>) {
   let view = never;
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/playback/settings": () => ({ status: 200, body: view }),
-    [PATCH]: (body) => {
+    [PATCH]: async (body) => {
+      await held;
       const no = refuse?.(body as object);
       if (no) return { status: 422, body: no };
       const change = body as { low_disk_gb?: number | null; low_disk_percent?: number | null };
@@ -71,6 +72,23 @@ test("each is saved as it's left, and both go back to the defaults", async () =>
   await waitFor(() => expect(changes()).toHaveLength(3));
   expect(changes()[2]).toEqual({ low_disk_gb: null, low_disk_percent: null });
   await waitFor(() => expect((of.getByLabelText("Free space, in GB") as HTMLInputElement).value).toBe("5"));
+  // The button's gone: what it changed has focus.
+  await waitFor(() => expect(of.queryByRole("button")).toBeNull());
+  expect(document.activeElement).toBe(of.getByLabelText("Free space, in GB"));
+});
+
+test("a number changed back while the first is being saved is saved again", async () => {
+  let answer = () => {};
+  const { of, changes } = await section(undefined, new Promise<void>((done) => (answer = done)));
+  const user = userEvent.setup();
+  const space = of.getByLabelText("Free space, in GB") as HTMLInputElement;
+  for (const text of ["20", "5"]) {
+    await user.clear(space);
+    await user.type(space, `${text}{Enter}`);
+  }
+  answer();
+  await waitFor(() => expect(changes()).toEqual([{ low_disk_gb: 20 }, { low_disk_gb: 5 }]));
+  await waitFor(() => expect(space.value).toBe("5"));
 });
 
 test("anything out of bounds is refused where it's typed, and never sent; the defaults clear it", async () => {

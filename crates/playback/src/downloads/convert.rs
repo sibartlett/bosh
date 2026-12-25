@@ -156,7 +156,15 @@ impl Downloads {
         let asked = row.size;
         let original = match row.size {
             Size::Original if row.burned < 0 => {
-                self.original_for_all(file, &media, source_bytes).await.map_err(retry)?
+                let plan = super::FilePlan {
+                    copy: row.copy,
+                    size: row.size,
+                    audio: row.audio,
+                    burned: row.burned,
+                    subtitles: Vec::new(),
+                    instead: super::original::instead(&media),
+                };
+                self.original_for(file, plan, &media, source_bytes).await.map_err(retry)?
             }
             _ => None,
         };

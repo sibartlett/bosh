@@ -48,6 +48,11 @@ async fn offered(s: &Server, who: &str, device: Uuid) -> (StatusCode, Vec<String
 const LADDER: [&str; 4] = ["1080p", "720p", "540p", "360p"];
 const WITH_ORIGINAL: [&str; 5] = ["original", "1080p", "720p", "540p", "360p"];
 
+fn size_of(list: &Value, id: &str) -> String {
+    let downloads = list["downloads"].as_array().unwrap();
+    downloads.iter().find(|d| d["id"] == id).unwrap()["size"].as_str().unwrap().to_owned()
+}
+
 /// The last conversion asked of the transcoder: whether it copies the video.
 fn copied_last(s: &Server) -> bool {
     let asked = s.fake.conversions.lock().unwrap();
@@ -138,6 +143,36 @@ async fn an_original_waiting_its_turn_is_made_at_a_size_once_its_device_stops_sa
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn one_device_that_stops_saying_it_plays_hevc_leaves_the_original_to_another_waiting_for_it() {
+    let s = server().await;
+    film_becomes_hevc(&s).await;
+    says(&s, SAMS_PHONE, &PLAYS_HEVC).await;
+    // Asked for when it said so, and no more.
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    let (_, phones) = original_cut_short(&s).await;
+    let laptops = Uuid::from_u128(0xd2);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO downloads (id, account_id, profile_id, device_id, work_id, copy_id, size, audio, burned,
+             file_id, state, asked)
+         SELECT ?1, account_id, profile_id, ?2, work_id, copy_id, size, audio, burned, file_id, state, 2
+         FROM downloads WHERE id = ?3",
+    )
+    .bind(laptops)
+    .bind(SAMS_LAPTOP)
+    .bind(phones)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    s.downloads.resume().await.unwrap();
+    let (phones, laptops) = (phones.to_string(), laptops.to_string());
+    s.until(&phones, "ready").await;
+    let list = s.until(&laptops, "ready").await;
+    assert_eq!((size_of(&list, &laptops), size_of(&list, &phones)), ("1080p".into(), "original".into()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_device_never_takes_the_hevc_made_for_another_whatever_the_copy_is_now() {
     let s = server().await;
     film_becomes_hevc(&s).await;
@@ -169,11 +204,7 @@ async fn an_original_made_again_for_a_device_thats_back_is_one_it_plays() {
     s.until(&phones, "ready").await;
     s.check_in("sam", SAMS_LAPTOP).await;
     let list = s.until(&laptops, "ready").await;
-    let size = |id: &str| {
-        let downloads = list["downloads"].as_array().unwrap();
-        downloads.iter().find(|d| d["id"] == id).unwrap()["size"].as_str().unwrap().to_owned()
-    };
-    assert_eq!((size(&laptops), size(&phones)), ("1080p".into(), "original".into()));
+    assert_eq!((size_of(&list, &laptops), size_of(&list, &phones)), ("1080p".into(), "original".into()));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1750,12 +1750,8 @@ describe("a season's Download menu", () => {
   });
 
   /** The season on the iPad: its first episode there, its second on its way, and what each DELETE does to it. */
-  const onIpad = (more: Record<string, Route> = {}, others: Download[] = []) => {
-    let there = [
-      download("x1", IPAD, "on_device", { work: "e1" }),
-      download("x2", IPAD, "converting", { work: "e2" }),
-      ...others,
-    ];
+  const onIpad = (more: Record<string, Route> = {}) => {
+    let there = [download("x1", IPAD, "on_device", { work: "e1" }), download("x2", IPAD, "converting", { work: "e2" })];
     return signedIn([], {
       ...seasonRoutes,
       "GET /api/v1/conversions": () => ({
@@ -1785,6 +1781,30 @@ describe("a season's Download menu", () => {
     start("/works/s1/season-1");
     await user.click(await screen.findByRole("button", { name: /^1 of 2 on iPad/ }));
     await user.click(screen.getByRole("button", { name: "Cancel the 1 episode coming to iPad · Bosh app" }));
+    await vi.waitFor(() =>
+      expect(document.getElementById("announce")!.textContent).toBe("Canceled 1 episode for iPad."),
+    );
+    expect(ended(sent)).toEqual(["DELETE /api/v1/conversions/x2"]);
+  });
+
+  test("another device's × leaves one that reaches it meanwhile", async () => {
+    let arrives = () => {};
+    const other = download("x3", IPAD, "collecting", { work: "e1" });
+    const coming = [download("x2", IPAD, "converting", { work: "e2" }), other];
+    const sent = onIpad({
+      "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: coming, others: [] } }),
+      "DELETE /api/v1/conversions/x2": () => {
+        arrives();
+        return { status: 204 };
+      },
+    });
+    const user = userEvent.setup();
+    const { client } = start("/works/s1/season-1");
+    // As the list read again meanwhile has it.
+    const on = { downloads: [{ ...other, state: "on_device" }], others: [] };
+    arrives = () => client.setQueryData(["downloads", "list"], on);
+    await user.click(await screen.findByRole("button", { name: /^0 of 2 on iPad/ }));
+    await user.click(screen.getByRole("button", { name: "Cancel the 2 episodes coming to iPad · Bosh app" }));
     await vi.waitFor(() =>
       expect(document.getElementById("announce")!.textContent).toBe("Canceled 1 episode for iPad."),
     );

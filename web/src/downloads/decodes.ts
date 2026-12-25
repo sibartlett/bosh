@@ -16,20 +16,20 @@ const TYPES: [Decoded, string][] = [
   ["hevc10", HEVC_10],
 ];
 
-/** How long the browser has to answer: past it, it's taken as playing neither, and is asked again as Bosh next opens. */
+/** How long the browser has to answer: past it, it's as one that can't say. */
 const ANSWERS_WITHIN = 3000;
 
 /** Whether files of a type play smoothly at 4K, 60 frames a second: the largest picture the server copies. */
 async function plays(contentType: string): Promise<boolean> {
-  const said = await smooth({ contentType, width: 3840, height: 2160, bitrate: 25_000_000, framerate: 60 });
+  const video = { contentType, width: 3840, height: 2160, bitrate: 25_000_000, framerate: 60 };
+  const said = await within(smooth(video), ANSWERS_WITHIN);
   // It can't say how well: only one that's sure it plays it at all.
   return said ?? document.createElement("video").canPlayType(contentType) === "probably";
 }
 
-/** What's played, with no more waiting than `ANSWERS_WITHIN`. */
 async function ask(): Promise<Decoded[]> {
-  const said = await within(Promise.all(TYPES.map(([, type]) => plays(type))), ANSWERS_WITHIN);
-  return TYPES.flatMap(([name], i) => (said?.[i] ? [name] : []));
+  const said = await Promise.all(TYPES.map(([, type]) => plays(type)));
+  return TYPES.flatMap(([name], i) => (said[i] ? [name] : []));
 }
 
 let asked: Promise<Decoded[]> | null = null;

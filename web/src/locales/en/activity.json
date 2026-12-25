@@ -108,14 +108,14 @@
       "transcoding": "transcoding",
       "backups": "backups",
       "none": "Bosh couldn't read its disks.",
-      "low": "Under 5 GB or 5% free.",
+      "low": "Under the limit set in Settings → Playback.",
       "lowData": "Background work pauses until there's room.",
       "lowTranscoding": "The transcoder clears old segments first.",
       "lowBackups": "Backups older than the newest three are removed.",
       "lowLibrary": "New files may not fit: make room, or move the library to a bigger disk.",
       "lowTitle_one": "Space is low on the disk with {{names}}.",
       "lowTitle_other": "Space is low on the disks with {{names}}.",
-      "lowLine": "Under 5 GB or 5% free. Each disk's row in Free space says what Bosh does about it."
+      "lowLine": "Free space is under the limit set in Settings → Playback. Each disk's row in Free space says what Bosh does about it."
     }
   },
   "history": {

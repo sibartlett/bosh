@@ -44,15 +44,18 @@ test("without Media Capabilities, only what the browser is sure of", async () =>
   expect(await decodesHere()).toEqual(["hevc"]);
 });
 
-test("a browser that never answers plays neither, and the device is still said what it is", async () => {
+test("a browser that never answers is as one that can't say, and the device is still said what it is", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockImplementation((type) =>
+    type.includes(HEVC10) ? "probably" : "maybe",
+  );
   browser(() => new Promise(() => {}));
   const route = `PUT /api/v1/devices/${deviceId()}`;
   const sent = serve({ [route]: () => ({ status: 200, body: {} }) });
   const said = sayWhatItIs();
   await vi.advanceTimersByTimeAsync(3000);
   await said;
-  expect(sent.map((s) => [s.route, (s.body as { decodes: string[] }).decodes])).toEqual([[route, []]]);
+  expect(sent.map((s) => [s.route, (s.body as { decodes: string[] }).decodes])).toEqual([[route, ["hevc10"]]]);
 });
 
 test("is said for the profile it was begun for: never as the one that has the page once the browser answers", async () => {

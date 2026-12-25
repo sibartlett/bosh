@@ -3341,10 +3341,10 @@ space**, after Downloads, saving on its own. The line "When a disk has
 less free than the smaller of these, administrators are told and new
 downloads wait.", then two fields side by side (stacked on phones), 16rem
 each: **Free space, in GB** and **Share of the disk, in %**, 5 and 5
-until changed. The hint: "Downloads under way stop at 1 GB free, or at 5%
-of a disk smaller than 20 GB. That can't be changed, and a disk counts as
-low by then at the latest." Each saves as it's left. Out of range, its
-error: "Enter from 1 to 1,000 GB.", "Enter from 1 to 50%." Changed, **Use
+until changed. The hint: "On a large disk, the free space is usually the
+smaller. Downloads under way always stop at 1 GB free, or at 5% of a disk
+smaller than 20 GB, and a disk is always low by then." Each saves as it's
+left. Out of range, its error: "Enter from 1 to 1,000 GB.", "Enter from 1 to 50%." Changed, **Use
 the defaults, 5 GB and 5%** (quiet) follows.
 
 **Nudges** (web push): a browser can't download in the background
