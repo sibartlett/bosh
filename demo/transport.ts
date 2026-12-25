@@ -790,7 +790,8 @@ export function createTransport(
       const session = newUuid();
       const { queue, kept } = playbackQueue(session, body);
       const last = deviceSessions.get(body.device);
-      const start = Math.min(film.duration, Math.max(0, body.start_ms ?? data.resume(film.id)?.position_ms ?? 0));
+      const place = body.entry && data.beginsInTurn(film.id) ? 0 : data.resume(film.id)?.position_ms;
+      const start = Math.min(film.duration, Math.max(0, body.start_ms ?? place ?? 0));
       sessions.set(session, queue);
       deviceSessions.set(body.device, session);
       if (film.id === sampleEpisode) {

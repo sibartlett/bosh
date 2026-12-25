@@ -296,6 +296,17 @@ export function catalog(
       ? { position_ms: watch.position, duration_ms: film.duration }
       : null;
   };
+  /**
+   * Whether a queue that comes to a title, as its show's Play, begins it though it has a place: seen
+   * before, and another of its show's finished since (specs/catalog.md#next-up).
+   */
+  const beginsInTurn = (id: string) => {
+    const show = filmById(id)?.episode?.id;
+    if (!show || !seen(id) || !resume(id)) return false;
+    return inShow(show).some(
+      (film) => seen(film.id) && (state.watch[film.id]?.at ?? 0) > (state.watch[id]?.played ?? 0),
+    );
+  };
   const top = [...movieIds, ...visibleShows];
   /** Titles as they were added, the latest first: a requested one leads once it's here. */
   const recent = () => {
@@ -327,6 +338,7 @@ export function catalog(
       labels: owner ? lib.labels[id] : undefined,
       watched: seen(id),
       resume: resume(id),
+      begins_in_turn: beginsInTurn(id),
       rating: state.ratings?.[id] ?? null,
     };
     if (visibleShows.includes(id)) {
@@ -481,8 +493,8 @@ export function catalog(
     const episodes = inShow(id);
     const here = nextEpisode(episodes);
     const next = here ?? episodes[0]!;
-    // Caught up, it plays from the start, whatever place an old rewatch left.
-    const place = here ? resume(here.id) : null;
+    // It plays from the start, whatever place an old rewatch left.
+    const place = beginsInTurn(next.id) ? null : resume(next.id);
     const watched = watchedEpisodes(id);
     const work = detail(id)!;
     return {
@@ -811,6 +823,7 @@ export function catalog(
     season,
     home,
     resume,
+    beginsInTurn,
     top,
     myList,
     person,
