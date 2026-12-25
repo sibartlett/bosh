@@ -249,6 +249,56 @@ test("added though the answer was lost, Cancel removes it, and none that was the
   expect([...kept.keys()]).toEqual(["c0"]);
 });
 
+test("Cancel that can't remove what was added stays, and says why", async () => {
+  let broken = true;
+  const { kept } = household({
+    [TARGET]: () => BROKE,
+    [REMOVE]: () => {
+      if (broken) return { status: 500, body: { code: "internal", message: "It's still there." } };
+      kept.delete("c1");
+      return { status: 204 };
+    },
+  });
+  await tested();
+  await press("Add Radarr");
+  expect(await screen.findByText("It broke.")).toBeTruthy();
+  await press("Cancel");
+  expect(await screen.findByText("It's still there.")).toBeTruthy();
+  broken = false;
+  await press("Cancel");
+  expect(await screen.findByText("Where requests go")).toBeTruthy();
+  expect(kept.size).toBe(0);
+});
+
+test("another one tested in its place once it's added, what was picked of the first isn't kept", async () => {
+  let other = false;
+  let settings: unknown;
+  household({
+    [TARGET]: () => BROKE,
+    [TEST]: () => ({
+      status: 200,
+      body: {
+        facts: [{ key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } }],
+        choices: { root_folders: [], quality_profiles: [other ? { id: 7, name: "4K" } : { id: 1, name: "Any" }] },
+      },
+    }),
+    [CHANGE]: (body) => {
+      settings = (body as { settings: unknown }).settings;
+      return BROKE;
+    },
+  });
+  await tested();
+  await userEvent.selectOptions(screen.getByLabelText("Quality"), "1");
+  await press("Add Radarr");
+  expect(await screen.findByText("It broke.")).toBeTruthy();
+  other = true;
+  await userEvent.type(screen.getByLabelText("Address"), "9");
+  await press("Test");
+  await screen.findByText("Radarr 5.14 answered.");
+  await press("Add Radarr");
+  await waitFor(() => expect(settings).toMatchObject({ quality_profile: null, root_folder: null }));
+});
+
 test("another one tested in its place, what was picked of the first is let go", async () => {
   let other = false;
   const { kept } = household({

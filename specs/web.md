@@ -3339,8 +3339,9 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
     saved.", as for one another tab dropped: at once while some of it is
     still to be sent, else once the last is refused. A switch that's
     refused (a wrong PIN) leaves nothing behind.
-  - A switch another tab makes meanwhile stops this one, whose page is that
-    profile's by then, and what that dropped is said.
+  - A switch another tab makes meanwhile stops this one: the page is that
+    profile's by then, and what was dropped is said. What an earlier one
+    dropped doesn't.
   - Each request keeps the profile that made the change, a child's too on
     the way to a grown-up's profile, and the page names nobody. A switch
     made in another tab doesn't wait: the page only hears of it afterward.

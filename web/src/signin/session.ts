@@ -5,6 +5,7 @@ import { api, call, Failure, type Me } from "../api";
 import {
   goingHere,
   goneHere,
+  movedOnFrom,
   noteDropped,
   overtakeSaves,
   PROFILE,
@@ -166,7 +167,10 @@ export function useSwitchProfile(done?: (me: Me) => void) {
   return useMutation({
     onMutate: takingUp,
     mutationFn: async ({ profile, pin }: { profile: string; pin?: string }) => {
+      const by = profileTakenUp();
       await Promise.all([settleWatching(), saved()]);
+      // Another tab switched to someone else as it waited: whoever asked for this one has left the page.
+      if (movedOnFrom(by) && movedOnFrom(profile)) throw new Error(t("server.switched"));
       unanswered = null;
       goingHere(profile);
       return switchTo(profile, pin);
@@ -203,8 +207,7 @@ async function saved() {
   try {
     await Promise.race([settleSaves(), late]);
   } catch (error) {
-    // Another tab switched meanwhile: the page has that profile by now.
-    throw new Error((error as { code?: unknown }).code === SWITCHED ? t("server.switched") : (error as Error).message);
+    throw new Error((error as Error).message);
   } finally {
     clearTimeout(timer);
   }

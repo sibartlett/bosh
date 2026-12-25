@@ -868,6 +868,35 @@ describe("a switch here partway through a change of several requests", () => {
     expect(done).toEqual([`Sam: ${LIST}`]);
   });
 
+  test("isn't made after another tab's while it waits, though what it waits for never ends", async () => {
+    const { client, press, session, done } = await partway();
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    await act(async () => {
+      const pressed = press();
+      session.who = alex;
+      await askWho(client);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await pressed).toBe(DROPPED);
+    });
+    expect(profileTakenUp()).toBe("alex");
+    expect(done).toEqual([`Sam: ${LIST}`]);
+  });
+
+  test("is made after one in another tab before it, though what that dropped fails meanwhile", async () => {
+    const { client, first, press, session } = await partway({
+      [SWITCH]: () => ({ status: 200, body: (session.who = kid) }),
+    });
+    session.who = alex;
+    await act(async () => {
+      await askWho(client);
+      const pressed = press();
+      first.settle();
+      expect(await pressed).toBe("switched");
+    });
+    expect(profileTakenUp()).toBe("kid");
+  });
+
   test("goes ahead of what was left by a switch in another tab before it, and says so once", async () => {
     const { client, first, change, press, session } = await partway({
       [SWITCH]: () => ({ status: 200, body: (session.who = kid) }),

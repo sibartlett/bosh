@@ -297,21 +297,24 @@ test.each([
   expect(done.filter((change) => change.endsWith(route))).toEqual([`Sam: ${route}`]);
 });
 
-/** Tenet's page, each change to My List refused, or its answer lost, once `answer` is called. */
+/** Tenet's page, the first change to My List refused, or its answer lost, once `answer` is called; `sent`, how many were. */
 async function refusing(lost = false) {
   let answer!: () => void;
   const asked = new Promise<void>((done) => (answer = done));
+  const sent: unknown[] = [];
   signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: tenet }),
-    "PUT /api/v1/works/w1/my-list": async () => {
+    "PUT /api/v1/works/w1/my-list": async (body) => {
+      sent.push(body);
+      if (sent.length > 1) return { status: 200, body: { listed: (body as { listed: boolean }).listed } };
       await asked;
       if (lost) throw new TypeError("Failed to fetch");
-      return { status: 500, body: { code: "internal", message: "It broke." } };
+      return { status: 422, body: { code: "invalid", message: "No." } };
     },
   });
   const { client } = start("/works/w1");
   fireEvent.click(await screen.findByRole("button", { name: "My List" }));
-  return { answer, client };
+  return { answer, client, sent };
 }
 
 test("lost once a switch made here went ahead without it, it's said not to be saved", async () => {
@@ -323,9 +326,17 @@ test("lost once a switch made here went ahead without it, it's said not to be sa
 });
 
 test("refused, but taken back meanwhile, it stops no switch", async () => {
-  const { answer } = await refusing();
+  const { answer, sent } = await refusing();
   fireEvent.click(await screen.findByRole("button", { name: "In My List" }));
   const settling = settleSaves();
   answer();
   await expect(settling).resolves.toBeUndefined();
+  expect(sent).toHaveLength(1);
+});
+
+test("its answer lost, what's chosen meanwhile is sent, as the server may hold either", async () => {
+  const { answer, sent } = await refusing(true);
+  fireEvent.click(await screen.findByRole("button", { name: "In My List" }));
+  answer();
+  await waitFor(() => expect(sent).toEqual([{ listed: true }, { listed: false }]));
 });

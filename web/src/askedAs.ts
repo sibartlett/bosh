@@ -218,7 +218,14 @@ export async function settleSaves(): Promise<void> {
   for (;;) {
     const waitedFor = [...saves].filter(([, { waited }]) => !waited);
     if (!waitedFor.length) return;
-    await Promise.all(waitedFor.map(([save]) => save));
+    await Promise.all(
+      waitedFor.map(([save, { whose }]) =>
+        save.catch((error: unknown) => {
+          // Dropped by another tab's switch, which says so: not why this one can't be made.
+          if (!movedOnFrom(whose)) throw error;
+        }),
+      ),
+    );
     // One queued behind it starts a moment after it's answered.
     await new Promise((soon) => setTimeout(soon, 0));
   }

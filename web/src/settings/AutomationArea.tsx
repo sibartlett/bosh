@@ -8,7 +8,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
-import { api, call, Failure, type Library } from "../api";
+import { api, call, Failure, mayBeDone, type Library } from "../api";
 import { inTurn } from "../askedAs";
 import { size } from "../format";
 import { t } from "../i18n";
@@ -468,8 +468,10 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const [key, setKey] = useState("");
   // The connection this form edits, or added without giving it the libraries.
   const [id, setId] = useState(saved?.id ?? "");
-  // One asked to be added, whose answer was lost: by what it's told from those there before.
-  const unheard = useRef<{ name: string; address: string; before: string[] } | null>(null);
+  // The connections there before the first Add.
+  const before = useRef<string[] | null>(null);
+  // One asked to be added, whose answer was lost: what it's told from those by.
+  const unheard = useRef<{ name: string; address: string } | null>(null);
   // Its name: typed, or one no other connection has ("Radarr", then "Radarr 2").
   const free = freeName(
     name,
@@ -559,15 +561,16 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   });
   // The new one's id: "" until it's added. After a lost answer, as the server has it.
   const added = async () => {
+    if (id !== "") return id;
     const asked = unheard.current;
-    if (id !== "" || !asked) return id;
-    const { items } = await connectionsQuery.queryFn();
+    const items = (!asked && connections.data?.items) || (await connectionsQuery.queryFn()).items;
+    const there = (before.current ??= items.map((c) => c.id));
     const made = fulfillers(items).find(
       (c) =>
         c.integration === service &&
-        c.name === asked.name &&
+        c.name === asked?.name &&
         setting(c, "address") === asked.address &&
-        !asked.before.includes(c.id),
+        !there.includes(c.id),
     );
     return made?.id ?? "";
   };
@@ -581,12 +584,15 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       };
       const change = (id: string) =>
         call(
-          api.PATCH("/api/v1/connections/{id}", { params: { path: { id } }, body: { name: named, settings: chosen } }),
+          api.PATCH("/api/v1/connections/{id}", {
+            params: { path: { id } },
+            // None picked is none kept: one added with a pick another server hadn't lets go of it.
+            body: { name: named, settings: { root_folder: null, quality_profile: null, ...chosen } },
+          }),
         );
       if (saved) return change(id);
       // The name it's asked for by is its name now, though the answer is lost and one of that name is there.
       setTyped(named);
-      const before = unheard.current?.before ?? connections.data?.items.map((c) => c.id);
       const add = async () => {
         try {
           return await call(
@@ -594,8 +600,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           );
         } catch (error) {
           // It may have been added all the same: the next Add, or Cancel, looks.
-          if (before && error instanceof Failure && (error.status === 0 || error.status >= 500))
-            unheard.current = { name: named, address: address.trim(), before };
+          if (mayBeDone(error)) unheard.current = { name: named, address: address.trim() };
           throw error;
         }
       };
@@ -644,17 +649,24 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     mutationFn: (id: string) => call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id } } })),
     onSuccess: removed,
   });
-  const cancel = async () => {
-    // Added, though it couldn't be given the libraries or the answer was lost: gone again.
-    if (!saved && (id !== "" || unheard.current))
-      await inTurn([added, async (made) => made && (await drop.mutateAsync(made))]).catch(() => undefined);
-    // The page is another's by now, or was left for another.
-    if (!left.current) navigate(back);
+  // Added, though it couldn't be given the libraries or the answer was lost: gone again. Else it says why it isn't.
+  const undo = useMutation({
+    onMutate: () => setRefused(null),
+    mutationFn: () => inTurn([added, async (made) => made && (await drop.mutateAsync(made))]),
+    onSuccess: () => {
+      // The page is another's by now, or was left for another.
+      if (!left.current) navigate(back);
+    },
+    onError: setRefused,
+  });
+  const cancel = () => {
+    if (!saved && (id !== "" || unheard.current)) undo.mutate();
+    else navigate(back);
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     // One at a time: a second Add would add a second connection.
-    if (test.isPending || save.isPending) return;
+    if (test.isPending || save.isPending || undo.isPending) return;
     if (!tested) test.mutate();
     else save.mutate();
   };
@@ -714,7 +726,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           <Button
             kind="secondary"
             busy={test.isPending && t("automation.testing")}
-            disabled={address.trim() === "" || (!saved && key.trim() === "") || save.isPending}
+            disabled={address.trim() === "" || (!saved && key.trim() === "") || save.isPending || undo.isPending}
             onClick={() => test.mutate()}
           >
             {t("automation.test")}
@@ -770,12 +782,17 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           <Button
             type="submit"
             kind="primary"
-            disabled={!tested || test.isPending}
+            disabled={!tested || test.isPending || undo.isPending}
             busy={save.isPending && t("automation.saving")}
           >
             {saved ? t("automation.save") : t("automation.add", { name })}
           </Button>
-          <Button kind="quiet" onClick={() => void cancel()} disabled={drop.isPending || save.isPending}>
+          <Button
+            kind="quiet"
+            onClick={cancel}
+            disabled={drop.isPending || save.isPending}
+            busy={undo.isPending && t("automation.removing")}
+          >
             {t("automation.cancel")}
           </Button>
           {saved && (

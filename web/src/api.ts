@@ -275,6 +275,9 @@ export class Failure extends Error {
   }
 }
 
+/** Whether what failed as `error` may have been done all the same: its answer was lost, or the server broke. */
+export const mayBeDone = (error: unknown) => error instanceof Failure && (error.status === 0 || error.status >= 500);
+
 /** No answer from the server. */
 function unreachable(): Failure {
   return new Failure(0, t("server.unreachable"));

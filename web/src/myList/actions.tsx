@@ -14,7 +14,7 @@ import {
   type PointerEvent,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { WorkDetail } from "../api";
+import { mayBeDone, type WorkDetail } from "../api";
 import { begunFor, forNow, movedOnFrom, noteIfMovedOn, profileNow, savedBeforeSwitching } from "../askedAs";
 import { Icon, MenuButton, Unseen } from "../ui";
 import {
@@ -53,9 +53,11 @@ async function sendNewest<T>(
   q.busy = true;
   const all = async () => {
     let refused: Error | null = null;
+    // Not after a lost answer: what it holds then may be what was sent.
+    let sure = true;
     for (let next: { to: T } | null = { to: first }; next;) {
       const { to } = next;
-      if (to === held) {
+      if (sure && to === held) {
         // What was refused isn't wanted any more.
         refused = null;
         break;
@@ -63,8 +65,10 @@ async function sendNewest<T>(
       try {
         held = await begunFor(whose, () => send(to));
         refused = null;
+        sure = true;
       } catch (error) {
         refused = error as Error;
+        sure &&= !mayBeDone(error);
         if (movedOnFrom(whose)) {
           if (q.waiting && q.waiting.to !== to) noteIfMovedOn(whose);
           break;
