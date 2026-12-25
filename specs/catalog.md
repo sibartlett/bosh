@@ -789,7 +789,9 @@ Kept per profile, on works, never on copies or files:
   durations differ by less than 2 %, the same position; otherwise the same
   share of the duration, taken back by up to 10 seconds.
 - **Watched** is set at 90 % of the duration, or past the credits marker
-  where there is one.
+  where there is one, once for each viewing. Gone back to before that in the same
+  viewing and stopped there, it keeps the place to resume; at the end again,
+  that place goes.
 - **Marking by hand** isn't a play, so history is untouched. Marking
   watched counts one more time watched, now; a work already watched
   counts no more, but a rewatch in progress is held. Marking unwatched makes it not seen: never watched,
