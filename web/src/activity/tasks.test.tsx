@@ -824,8 +824,24 @@ test("History: checks that found nothing at a day's foot; a run's failed files o
         run: run("playback.probe", { id: "r" }),
         retries: true,
         items: [
-          { item: "a", title: "Heat (1995)", library: "Movies", path: "/m/Heat.mkv", error: "ffprobe", retried: false },
-          { item: "b", title: null, library: "Movies", path: "/m/b.mkv", error: "probe_too_long", retried: false },
+          {
+            item: "a",
+            title: "Heat (1995)",
+            library: "Movies",
+            path: "/m/Heat.mkv",
+            error: "ffprobe",
+            retried: false,
+            still_failed: true,
+          },
+          {
+            item: "b",
+            title: null,
+            library: "Movies",
+            path: "/m/b.mkv",
+            error: "probe_too_long",
+            retried: false,
+            still_failed: true,
+          },
           { item: "c", title: "Ronin (1998)", library: "Movies", path: "/m/Ronin.mkv", error: null, retried: false },
         ],
       },
@@ -1624,24 +1640,25 @@ test("Past runs: Try them again keeps its place in the row, whether it goes or s
   let retried = false;
   const busy = held();
   const read = run("playback.probe", { id: "r", done: 40, failed: 2 });
-  const item = (id: string, retried = false) => ({
+  const item = (id: string, retried = false, still_failed = !retried) => ({
     item: id,
     title: id,
     path: `/m/${id}.mkv`,
     error: "ffprobe",
     retried,
+    still_failed,
     again: false,
   });
   signedIn({
     "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [read] } }),
     "GET /api/v1/jobs/runs/r/items": () => ({
       status: 200,
-      body: { run: read, retries: true, items: [item("Heat", retried), item("Ronin")] },
+      body: { run: read, retries: true, items: [item("Heat", retried), item("Ronin", false, !retried)] },
     }),
     "POST /api/v1/jobs/runs/r/retry": async () => {
       await busy.pressed();
       if (refuse) return { status: 503, body: { code: "unavailable", message: "Try again soon." } };
-      // One was done since: only the other is tried, and neither is offered again.
+      // One was done since the list was read: only the other is tried, and neither is offered again.
       retried = true;
       return { status: 202, body: { retried: 1 } };
     },
@@ -1666,16 +1683,20 @@ test("Past runs: Try them again keeps its place in the row, whether it goes or s
   expect(screen.queryByRole("button", { name })).toBeNull();
 });
 
-test("Past runs: a file gone since isn't offered to be tried again", async () => {
-  const read = run("playback.probe", { id: "gone", done: 40, failed: 1 });
-  const gone = { item: "f", title: null, path: null, error: "ffprobe", retried: false, again: false };
+test("Past runs: a file put right or gone since isn't offered to be tried again", async () => {
+  const read = run("playback.probe", { id: "gone", done: 40, failed: 2 });
+  const since = { error: "ffprobe", retried: false, still_failed: false, again: false };
+  const items = [
+    { ...since, item: "f", title: null, path: null },
+    { ...since, item: "h", title: "Heat (1995)", path: "/m/Heat.mkv" },
+  ];
   signedIn({
     "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [read] } }),
-    "GET /api/v1/jobs/runs/gone/items": () => ({ status: 200, body: { run: read, retries: true, items: [gone] } }),
+    "GET /api/v1/jobs/runs/gone/items": () => ({ status: 200, body: { run: read, retries: true, items } }),
   });
   start("/activity/tasks");
   await userEvent.click(await screen.findByRole("button", { name: "Which" }));
-  expect(await screen.findByText(/the file couldn't be read/)).toBeTruthy();
+  expect(await screen.findByText(/^Heat \(1995\): the file couldn't be read/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Try the files that failed again/ })).toBeNull();
 });
 
