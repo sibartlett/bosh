@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { Link, NavLink, useSearchParams } from "react-router";
 import { isAdmin, type Library, type Me } from "../api";
 import {
+  collectionLink,
   GridSkeleton,
   PosterCard,
   POSTER_ROW,
@@ -75,7 +76,7 @@ export function RecommendedTab({ library, me }: { library: Library; me: Me }) {
             <Shelf
               key={`${row.kind}-${row.collection ?? ""}`}
               title={row.title}
-              more={row.collection ? { to: `/collections/${row.collection}`, label: t("viewCollection") } : undefined}
+              more={row.collection ? collectionLink(row.collection, row.title) : undefined}
               rowClassName={continuing ? "resume-row" : undefined}
             >
               {row.items.map((work) => {

@@ -561,6 +561,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 - A shelf is a `subheading`, an optional "View collection" or "All …" link,
   and a row that scrolls sideways with no visible scrollbar; arrow buttons
   appear on wider screens when it overflows and are hidden on phones.
+  "View collection" is on several shelves at once, so its name says whose
+  it is ("View collection Late Night").
 - A row is inset 8px on both sides, with the same negative margin, so its
   first card lines up with the heading and focus rings aren't clipped.
   On TV and with a controller, 20px on each side leaves room for the
@@ -4965,7 +4967,9 @@ See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
   both sides set, not sized by max-width and max-height, which a grid or
   flex box can leave unresolved, cropping it. Without a picture, the
   channel's initials on a `tint` or profile tone, in the same box.
-  Grayscale at 60% when the channel is offline. Sizes, by the plate's
+  Grayscale at 60% when the channel is offline; where nothing else says
+  so (the player's guide band, Watched most, recording a program), the
+  channel's name is followed by "Offline" for a screen reader. Sizes, by the plate's
   width: 48px in lists, the player's guide band, Casting, Watched most
   and the phone guide; 56px in the player's top bar; 64px in the guide;
   80px on a TV; 112px as the channel card's stand-in picture and 176px in
@@ -5074,7 +5078,9 @@ and on a phone on its side four rows show (it was one).
     field stays open.
 - **The panel fills the window** down to the bottom bar, edge to edge, so
   the page itself doesn't scroll: the controls above stay put and the
-  guide scrolls both ways inside. The time row is 30px, a section's
+  guide scrolls both ways inside. In a very short window (a page zoomed
+  in, say) the panel stops at 200px and the page does scroll, until the
+  panel's foot is clear of the bottom bar. The time row is 30px, a section's
   heading 30px. The line on how many channels and how far the guide
   reaches moves inside, after the last row.
 - **A row** is 62px; the channel cell 88px, centered: the logo's plate
@@ -5362,7 +5368,8 @@ the device plays from live with no pause or seek. The mock's **Live TV
 - **Watch goes where Play goes.** While Play goes to a device,
   every Watch says so and casts there: the program dialog's ("Watch on
   Kitchen TV" with the cast icon), the guide's channel cells and the
-  channel grid's cards (their names: "Watch 7.1 Seven on Kitchen TV"),
+  channel grid's cards (their names: "Watch 7.1 Seven on Kitchen TV",
+  and ", offline" after it for a channel that is),
   and the player's guide band. The dialog's Watch is split as a work's
   Play is: its ▾ holds **Just this time**, Watch here ("This browser,
   with pause and rewind") and Watch on each device (its kind and what
@@ -6541,6 +6548,14 @@ What the mockup uses, and the rules for the client:
   action on the page. An empty page with no action returns focus to its
   sidebar link, or to the top bar when the sidebar is hidden. Left can
   reach the sidebar while the page loads. A dialog keeps focus inside it.
+- **Clear of a phone's bars**: what focus goes to stops clear of whatever
+  is drawn over the page, with its ring: the top bar and the server's
+  under it, the bottom bar, the small player and what a page holds in
+  place itself, such as Save for a collection or Logs' filters. So it is
+  whether Tab takes focus there or a closed dialog gives it back. A dialog
+  closed by touch moves nothing, as no ring shows.
+  [clearOfBars.ts](web/src/shell/clearOfBars.ts) finds the bars as they're
+  drawn, so a new one needs nothing more.
 - **Inside**: tabs and segmented choices move with the arrows; menus close
   with Escape and give focus back to their trigger; dialogs trap focus and
   return it; reordering a list has up and down buttons beside its drag

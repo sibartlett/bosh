@@ -62,6 +62,13 @@ function rows(url: URL, first: number, total: number) {
   return { rows: out, total, next: from + limit < total ? String(from + limit) : null };
 }
 
+/** Channels from 101, with Nine offline. */
+const oneOffline: Handler = (_, url) => {
+  const body = rows(url, 101, 3);
+  for (const { channel } of body.rows) channel.offline = channel.name === "Nine";
+  return { status: 200, body };
+};
+
 const sessionState = (more: Record<string, unknown> = {}) => ({
   session: "s1",
   channel: { id: "ch101", name: "Seven", number: "101" },
@@ -501,6 +508,22 @@ test("a first look lists what the home watched most this week beside it", async 
   expect(within(panel).getByText(/Know its number\? Type it\.$/)).toBeTruthy();
 });
 
+test("what the home watched most says which channels are offline, by name", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 3));
+  signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: ["g0"], pinned: false },
+    }),
+    "GET /api/v1/live/guide": oneOffline,
+  });
+  start("/live");
+  const panel = await screen.findByRole("region", { name: /Here's a start/ });
+  await within(panel).findByRole("link", { name: "102 Nine Offline Show 102" });
+  within(panel).getByRole("link", { name: "101 Seven Show 101" });
+});
+
 test("the channel grid's first look doesn't say a number can be typed: it can't be there yet", async () => {
   const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 3));
   signedIn({
@@ -672,6 +695,18 @@ test("while a channel tunes, its card is the only title in the middle", async ()
   expect(player.classList).not.toContain("is-tuning");
   answer(null);
   await waitFor(() => expect(player.querySelector(".p-frame .lv-plate")).toBeNull());
+});
+
+test("the player's guide says which channels are offline, by name", async () => {
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
+    "GET /api/v1/live/guide": oneOffline,
+  });
+  start("/live/watch/ch101");
+  await userEvent.click(await screen.findByRole("button", { name: "Guide", expanded: false }));
+  const guide = await screen.findByRole("complementary", { name: "Guide" });
+  await within(guide).findByRole("button", { name: /Nine Offline ?Show 102(?!.*offline)/i });
+  within(guide).getByRole("button", { name: /Seven ?Show 101(?!.*offline)/i });
 });
 
 /** Signed in, the watch answered only once `tuned` settles. */

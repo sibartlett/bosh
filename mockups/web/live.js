@@ -1262,6 +1262,8 @@
   // A twin's region, as a tag beside its name.
   const twinTag = (c) =>
     isTwin(c) ? `<span class="lv-region" title="${esc(regionName(c.region))}">${esc(c.region)}</span>` : "";
+  // Its name as it's said: a twin's with its region, as its twin has the name too.
+  const spoken = (c) => esc(c.name) + (isTwin(c) ? `, ${esc(regionName(c.region))}` : "");
   const recMark = (label = "Recording") => `<span class="lv-rec"><i aria-hidden="true"></i>${label}</span>`;
   // A program records when its rule still exists and the profile may see it (a member sees only their own), or when Record was chosen on it.
   // With another airing chosen, Thursday's Ted Lasso isn't recorded and the late one is.
@@ -1514,7 +1516,7 @@
           ? `<div class="lv-start-pop"><h3>Watched most in your home this week</h3><ul>${popular
               .map((c) => {
                 const p = onNow(c);
-                return `<li><a href="#live/watch/${c.id}">${logo(c)}<span><b>${esc(chLabel(c))}</b><small>${p ? esc(p.title) : "No guide"}</small></span></a></li>`;
+                return `<li><a href="#live/watch/${c.id}">${logo(c)}<span><b>${esc(c.num)} ${twinTag(c)}${esc(c.name)}</b>${unseen(c.offline && "Offline")} <small>${p ? esc(p.title) : "No guide"}</small></span></a></li>`;
               })
               .join("")}</ul></div>`
           : ""
@@ -1816,7 +1818,7 @@
       const names = ps.map((p) => esc(p.title)).join(", ");
       const rec = !past && ps.some(isRecorded),
         clash = ps.includes(clashP);
-      return `<button type="button" class="lv-cell lv-cell-run${now ? " is-now" : ""}${past ? " is-past" : ""}${clash ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-run="${ps.map((p) => p.id).join(" ")}" tabindex="-1" aria-label="+${ps.length} ${clock(a)}, ${ps.length} short programs, ${span(a, b)}: ${names}${now ? ", on now" : ""}${rec ? ", one records" : ""}" aria-haspopup="dialog" role="gridcell"><span class="lv-cell-words"><span class="lv-cell-text"><strong>${rec ? '<i class="lv-dot"></i>' : ""}+${ps.length}</strong> <small>${clock(a)}</small></span></span>${now ? `<span class="lv-cell-progress" style="width:${Math.round(((NOW - a) / (b - a)) * 100)}%"></span>` : ""}</button>`;
+      return `<button type="button" class="lv-cell lv-cell-run${now ? " is-now" : ""}${past ? " is-past" : ""}${clash ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-run="${ps.map((p) => p.id).join(" ")}" tabindex="-1" aria-label="+${ps.length} ${clock(a)}, ${ps.length} short programs, ${span(a, b)}: ${names}${now ? ", on now" : ""}${rec ? ", one records" : ""}${now && on !== null ? `, playing on ${esc(devName(on))}` : ""}" aria-haspopup="dialog" role="gridcell"><span class="lv-cell-words"><span class="lv-cell-text"><strong>${rec ? '<i class="lv-dot"></i>' : ""}+${ps.length}</strong> <small>${clock(a)}</small></span></span>${now ? `<span class="lv-cell-progress" style="width:${Math.round(((NOW - a) / (b - a)) * 100)}%"></span>` : ""}</button>`;
     };
     const inView = list.filter((p) => p.at + p.len > FROM && p.at < TO);
     const short = (p) => (Math.min(p.at + p.len, TO) - Math.max(p.at, FROM)) * ppm < SHORT_PX;
@@ -1850,7 +1852,7 @@
     return `<div class="lv-row${c.offline ? " is-offline" : ""}" role="row" aria-rowindex="${i + 1}">
       <div class="lv-chan" role="rowheader">
         <a class="lv-chan-link" href="#live/watch/${c.id}" data-lv-watch="${c.id}" tabindex="-1" aria-label="${watchLabel(c)}"><span class="lv-chan-plate">${logo(c)}${c.offline ? `<i class="lv-off-badge">${icon("offline")}</i>` : ""}</span><span class="lv-chan-text"><b>${esc(c.num)}<i> </i></b><span class="lv-chan-name">${twinTag(c)}<span>${esc(c.name)}</span></span> ${c.offline ? '<small class="lv-off">Offline</small>' : on !== null ? `<small class="lv-oncast">${icon("cast")}<span>${esc(devName(on))}</span></small>` : ""}</span></a>
-        <button type="button" class="lv-star" data-lv-star="${c.id}" aria-pressed="${fav}" aria-label="${fav ? "Remove" : "Add"} ${esc(c.name)} ${fav ? "from" : "to"} Favorites" tabindex="-1">${fav ? filled("star") : icon("star")}</button>
+        <button type="button" class="lv-star" data-lv-star="${c.id}" aria-pressed="${fav}" aria-label="${fav ? "Remove" : "Add"} ${spoken(c)} ${fav ? "from" : "to"} Favorites" tabindex="-1">${fav ? filled("star") : icon("star")}</button>
       </div>
       <div class="lv-track">${drawn.join("")}${runOut}</div>
     </div>`;
@@ -2103,7 +2105,7 @@
           ${p ? `<span class="lv-card-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ""}
           <span class="lv-card-next">${n ? `<b>${clock(n.at)}</b> ${esc(n.title)}` : "&nbsp;"}</span>
         </a>
-        <button type="button" class="lv-star on-art" data-lv-star="${c.id}" aria-pressed="${fav}" aria-label="${fav ? "Remove" : "Add"} ${esc(c.name)} ${fav ? "from" : "to"} Favorites">${fav ? filled("star") : icon("star")}</button></li>`;
+        <button type="button" class="lv-star on-art" data-lv-star="${c.id}" aria-pressed="${fav}" aria-label="${fav ? "Remove" : "Add"} ${spoken(c)} ${fav ? "from" : "to"} Favorites">${fav ? filled("star") : icon("star")}</button></li>`;
     };
     return `${head("channels")}<div class="lv-bar"><p class="lv-bar-note">On now, ${clock(NOW)}</p><label class="lv-find">${icon("search")}<input type="search" placeholder="Find a channel" aria-label="Find a channel by name or number" value="${esc(S.find)}" data-lv-find></label></div>
       ${groupPills("channels")}
@@ -2256,7 +2258,7 @@
       `<div class="field"><label for="${id}">${label}</label><div class="control"><select id="${id}">${PADS.map((n) => `<option value="${n}"${n === v ? " selected" : ""}>${n === 0 ? "On time" : n + " min"}</option>`).join("")}</select>${icon("down", "chev")}</div></div>`;
     dlg.innerHTML = `<form class="lv-rule" method="dialog" novalidate>
       <div class="lv-rule-head"><h2 id="lv-dlg-title">${isNew ? "Record" : "Recording rule"}</h2><button type="button" class="lv-dlg-x on-paper" data-lv-close aria-label="Close">${icon("close")}</button></div>
-      <p class="lv-rule-what">${c ? logo(c) : ""}<span><strong>${esc(r.title)}</strong><small>${p ? `${esc(progLine(p) || "")}${progLine(p) ? " · " : ""}${whenOn(p.day, p.at)} on ${esc(chLabel(c))}` : r.channel === "any" ? "On any channel" : `On ${esc(chLabel(chById(r.channel)))}`}</small></span></p>
+      <p class="lv-rule-what">${c ? logo(c) : ""}<span><strong>${esc(r.title)}</strong><small>${p ? `${esc(progLine(p) || "")}${progLine(p) ? " · " : ""}${whenOn(p.day, p.at)} on ${esc(chLabel(c))}` : r.channel === "any" ? "On any channel" : `On ${esc(chLabel(chById(r.channel)))}`}${unseen(p && c.offline && "Offline")}</small></span></p>
       ${owner ? `<p class="lv-rule-owner">${icon("lock")}${esc(possessive(owner, "’"))} rule. ${mock.admin ? "As an administrator, you can change it; they’re told." : ""}</p>` : ""}
       ${kinds.length > 1 ? `<fieldset class="seg lv-seg"><legend>Record</legend><div class="seg-track">${kinds.map(([v, t]) => `<label><input type="radio" name="lv-kind" value="${v}"${r.kind === v ? " checked" : ""}><span>${t}</span></label>`).join("")}</div></fieldset>` : ""}
       <div class="lv-rule-series"${r.kind === "series" ? "" : " hidden"}>
@@ -2822,10 +2824,10 @@
   }
   function watchLabel(c) {
     const on = castOf(c.id),
-      to = playsTo();
-    if (on !== null)
-      return `${esc(chLabel(c))}, playing on ${esc(devName(on))}: open its remote${c.offline ? ", Offline" : ""}`;
-    return `Watch ${esc(chLabel(c))}${isTwin(c) ? `, ${esc(regionName(c.region))}` : ""}${to !== null ? ` on ${esc(devName(to))}` : ""}${c.offline ? ", offline" : ""}`;
+      to = playsTo(),
+      name = `${esc(c.num)} ${spoken(c)}`;
+    if (on !== null) return `${name}, playing on ${esc(devName(on))}: open its remote${c.offline ? ", Offline" : ""}`;
+    return `Watch ${name}${to !== null ? ` on ${esc(devName(to))}` : ""}${c.offline ? ", offline" : ""}`;
   }
   // The program dialog's Watch: where Play goes, with a ▾ for just this time, as a work's Play has.
   function watchButton(c) {
@@ -3379,7 +3381,7 @@
           const p = onNow(x),
             n = p && nextOf(x, p);
           const pct = p ? Math.round(((NOW - p.at) / p.len) * 100) : 0;
-          return `<li><a class="lv-pg-row${x.id === c.id ? " is-here" : ""}" href="#live/watch/${x.id}${staySuffix()}"${x.id === c.id ? ' aria-current="true"' : ""}>${logo(x)}<span class="lv-pg-ch"><b>${esc(x.num)}</b>${esc(x.name)}</span>
+          return `<li><a class="lv-pg-row${x.id === c.id ? " is-here" : ""}" href="#live/watch/${x.id}${staySuffix()}"${x.id === c.id ? ' aria-current="true"' : ""}>${logo(x)}<span class="lv-pg-ch"><b>${esc(x.num)}</b>${esc(x.name)}${unseen(x.offline && "Offline")}</span>
           <span class="lv-pg-now"><strong>${p ? esc(p.title) : "No guide"}</strong>${p ? `<span class="lv-pg-bar"><i style="width:${pct}%"></i></span>` : ""}</span>
           <span class="lv-pg-next">${n ? `<b>${clock(n.at)}</b> ${esc(n.title)}` : ""}</span>${x.id === c.id ? `<span class="lv-pg-here">${LP.cast !== null ? `On ${esc(devName(LP.cast))}` : "Watching"}</span>` : ""}</a></li>`;
         })

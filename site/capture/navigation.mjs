@@ -434,12 +434,13 @@ async function look(browser, scenario, options, pages, run) {
   }
 }
 
+const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+
 /**
  * On a phone, what a finger can hit of each icon button, tab and link in a note is 44px tall
  * (DESIGN.md#buttons), however small it's drawn: as the page answers a tap, not as it measures.
  */
 const touch = async (browser) => {
-  const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
   await touched(browser, phone, [
     ["settings/libraries", "main li button[title]"],
     ["settings/live-tv", "main button[title]"],
@@ -484,6 +485,68 @@ const touched = (browser, options, pages) =>
     assert.deepEqual(small, [], path + ": under 44px to a finger");
   });
 
+/**
+ * On a phone, what focus goes to is clear of the bars over the page: as Tab reaches something behind the bottom bar
+ * or a page's own foot, as Shift+Tab reaches something behind the top bar, and as a dialog gives it back.
+ */
+const inSight = async (browser) => {
+  const labels = "main button:has-text('Edit labels')";
+  const channel = "main li:nth-child(6) button[title^='Edit']";
+  const line = (n) => `.lg-line:nth-child(${n}) .lg-row`;
+  const ways = {
+    "works/spring": { Tab: labels, "Shift+Tab": labels, dialog: labels },
+    "settings/live-tv/channels": { Tab: channel, "Shift+Tab": channel, dialog: channel },
+    "libraries/movies": { "Shift+Tab": ".library-sections a:last-child" },
+    "libraries/movies/collections/new": { Tab: "main button:has-text('Add a group')" },
+    "settings/logs": { Tab: line(9), "Shift+Tab": line(2) },
+    "account/profile": { Tab: "main label:has(:checked) input[type=radio]" },
+    // Short: a card taller than half the window, and the guide's page, which then scrolls.
+    "": { Tab: ".poster-row:not(.resume-row) a >> nth=1" },
+    live: { dialog: ".lv-cell.is-now >> nth=1" },
+  };
+  const heights = { "": 553, live: 330 };
+  const pages = Object.keys(ways).map((path) => [path, "main"]);
+  const tab = tabKey(browser);
+  await look(browser, "in sight", phone, pages, async (page, path) => {
+    // A rule brings the count and Save, which stay above the bottom bar.
+    if (path.endsWith("/new")) await page.getByRole("radio", { name: "Whatever a rule finds" }).check({ force: true });
+    if (heights[path]) await page.setViewportSize({ width: 390, height: heights[path] });
+    for (const [way, selector] of Object.entries(ways[path])) {
+      const control = page.locator(selector).first();
+      const back = way === "Shift+Tab";
+      const [there, away] = back ? ["Shift+" + tab, tab] : [tab, "Shift+" + tab];
+      await control.focus();
+      // To what's after it, or before, to come back from there.
+      if (way !== "dialog") await page.keyboard.press(away);
+      // In the window, but behind a bar, once the page has settled from that.
+      await control.evaluate(async (el, back) => {
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+        const { top, bottom } = (el.closest("label") ?? el).getBoundingClientRect();
+        window.scrollBy(0, back ? top - 4 : bottom - innerHeight + 4);
+      }, back);
+      assert.ok(await control.evaluate(covered), `${path}: ${way} starts behind a bar`);
+      if (way === "dialog") {
+        await page.keyboard.press("Enter");
+        await page.locator("dialog[open]").waitFor();
+        await page.keyboard.press("Escape");
+        await page.locator("dialog[open]").waitFor({ state: "detached" });
+      } else await page.keyboard.press(there);
+      await control.and(page.locator(":focus")).waitFor({ state: "attached" });
+      // The page scrolls a moment after.
+      await page
+        .waitForFunction(`!(${covered})(document.activeElement)`, null, { timeout: 2000 })
+        .catch(() => assert.fail(`${path}: ${way} leaves focus behind a bar`));
+    }
+  });
+};
+/** Whether something else is over any of a control's middle, or its label's, from top to foot. Runs in the page. */
+const covered = (control) => {
+  const el = control.closest("label") ?? control;
+  const { left, right, top, height } = el.getBoundingClientRect();
+  const across = (Math.max(left, 0) + Math.min(right, innerWidth)) / 2;
+  return [2, height / 2, height - 2].some((down) => !el.contains(document.elementFromPoint(across, top + down)));
+};
+
 /** In the narrowest window with a sidebar, a page is no wider than the window, and a log's lines can be read. */
 const narrow = (browser) =>
   look(
@@ -507,10 +570,15 @@ const narrow = (browser) =>
     },
   );
 
+// WebKit on macOS uses Option+Tab to include links in keyboard navigation.
+const tabKey = (browser) =>
+  browser.browserType().name() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+
 for (const engine of [chromium, webkit]) {
   const browser = await engine.launch();
   try {
     await touch(browser);
+    await inSight(browser);
     await narrow(browser);
     for (const tv of [false, true]) {
       const mode = tv ? "TV" : "desktop";
@@ -522,8 +590,7 @@ for (const engine of [chromium, webkit]) {
     await journey(browser, "tab order", "libraries/movies/box-sets", false, async ({ page, key }) => {
       const tabs = page.locator(".library-sections a");
       await tabs.first().focus();
-      // WebKit on macOS uses Option+Tab to include links in keyboard navigation.
-      const tab = engine === webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+      const tab = tabKey(browser);
       await key(tab, ".library-sections a");
       assert.ok(await tabs.nth(1).evaluate((el) => el === document.activeElement));
       await key("Shift+" + tab, ".library-sections a");
@@ -542,7 +609,7 @@ for (const engine of [chromium, webkit]) {
       await page.mouse.move(350, 250);
       await page.waitForFunction(() => document.activeElement === document.body);
       // Tab carries on from the card the pointer hid, not from the top of the page.
-      const tab = engine === webkit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+      const tab = tabKey(browser);
       await key(tab, ".poster-row a, .poster-row button");
     });
     await journey(browser, "search", "", false, async ({ page, key, focus }) => {

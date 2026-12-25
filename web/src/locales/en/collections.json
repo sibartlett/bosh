@@ -1,6 +1,7 @@
 {
   "newCollection": "New collection",
   "viewCollection": "View collection",
+  "viewCollectionNamed": "View collection {{name}}",
   "sections": {
     "label": "Sections of {{name}}",
     "recommended": "Recommended",

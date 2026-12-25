@@ -251,6 +251,19 @@ test("Record series opens the rule dialog on the series, and New episodes only m
   expect(await screen.findByText("Recording the series: Silo.")).toBeTruthy();
 });
 
+test("recording from an offline channel says it's offline, by name", async () => {
+  signedIn({
+    "GET /api/v1/live/guide": () => {
+      const guide = guideRows();
+      guide.rows[0]!.channel = channel(101, { offline: true });
+      return { status: 200, body: guide };
+    },
+  });
+  await userEvent.click(within(await openSilo()).getByRole("button", { name: "Record series" }));
+  const editor = await screen.findByRole("dialog", { name: "Record" });
+  expect(within(editor).getByText(/ on 101 Seven/).textContent).toMatch(/101 Seven Offline$/);
+});
+
 test("a film is recorded as a movie, into a movies library, and a matched one in the library says so", async () => {
   const sent = signedIn({
     "GET /api/v1/live/guide": () => ({

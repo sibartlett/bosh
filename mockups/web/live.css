@@ -1085,6 +1085,7 @@ dialog.lv-dialog p {
   font: var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display);
 }
 .lv-rule-what {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -3138,6 +3139,7 @@ dialog.lv-picker-dlg:not([open]) {
   gap: 4px;
 }
 .lv-start-pop a {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;

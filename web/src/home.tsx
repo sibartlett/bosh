@@ -26,6 +26,7 @@ import { AddLibrary } from "./addLibrary";
 import { nearby } from "./focusNearby";
 import { librariesQuery, useScanning } from "./shell";
 import {
+  collectionLink,
   fillEvery,
   Picture,
   PosterCard,
@@ -313,7 +314,7 @@ function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived
     row.kind === "my_list"
       ? { to: "/my-list", label: t("myList:all") }
       : row.collection
-        ? { to: `/collections/${row.collection}`, label: t("collections:viewCollection") }
+        ? collectionLink(row.collection, row.title)
         : row.library
           ? { to: `/libraries/${row.library}`, label }
           : undefined;
