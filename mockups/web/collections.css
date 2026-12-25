@@ -2283,6 +2283,14 @@
   cursor: pointer;
   font: 500 var(--text-sm) var(--font-sans);
 }
+/* While a picture is on its way: off, but for the line that says what it waits for. */
+.cl-art-grid .art-opt.add:has(:disabled) {
+  cursor: default;
+}
+.cl-art-grid .art-opt.add:has(:disabled) :is(.add-tile, strong) {
+  cursor: default;
+  opacity: 0.6;
+}
 .cl-art-link-tile:focus-visible {
   outline: 3px solid var(--color-focus);
   outline-offset: 2px;

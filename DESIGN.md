@@ -1628,16 +1628,16 @@ now checked:
 One picture is added at a time, for either side, and never while a choice
 is saved: until it's here or refused, the tiles, Fetch it and Save (or Use
 these) are off, as is a box set's Show this box set. Add a picture and From
-a link then look as a button that's off does, and the other side's Add a
-picture says why in place of its hint: "Waiting for the poster you’re
-adding". One on its way counts as a change, so closing the dialog asks first.
+a link then look off (60%), but for their hints, and the other side's Add a
+picture says why in place of its own: "Waiting for the poster you’re
+adding" (`?art=adding`, Backdrop). One on its way counts as a change, so closing the dialog asks first.
 
 Once it's here a screen reader hears "Fetched. It’s chosen; Save to use
 it.", or "Added." for one from this computer; from the editor, "press Use
 these to use it."; in a box set's editor, "It’s chosen, and being saved.";
-and "It’s the one chosen already." when it's the picture shown now. The same
-picture added again keeps its one tile, named for how it came last. Adding
-another clears what was wrong with the last.
+and "It’s chosen, as it was before." when that leaves nothing to save. The
+same picture added again keeps its one tile, named for how it came last.
+Adding another to the same side clears what was wrong with the last.
 
 Save is disabled until something changes; Cancel and the rest back out
 as every dialog does, asking first with changes ("Your changes to Oscar
