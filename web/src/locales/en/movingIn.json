@@ -486,6 +486,10 @@
     },
     "cols": {
       "unreadable": "Bosh couldn't read the titles in {{title}} from Plex. Move in again to retry.",
+      "unreadableOf": "Bosh couldn't read the titles in {{name, possessive}} playlist {{title}} from Plex. Move in again to retry.",
+      "full": "{{title}} is full, so some of its titles from Plex were left out. A collection holds up to {{n}}.",
+      "fullPlaylist": "{{title}} is full, so some of its titles from Plex were left out. A playlist holds up to {{n}}.",
+      "fullPlaylistOf": "{{name, possessive}} playlist {{title}} is full, so some of its titles from Plex were left out. A playlist holds up to {{n}}.",
       "manual_one": "{{n}} made by hand, as on Plex.",
       "manual_other": "{{n}} made by hand, as on Plex.",
       "smart_one": "{{n}} smart collection, made the same way.",

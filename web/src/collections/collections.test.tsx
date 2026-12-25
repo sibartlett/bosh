@@ -528,6 +528,33 @@ test("the editor checks a condition left empty on its row, and marks the row the
   expect(screen.getAllByText(/“Christopher Nolan”/, { selector: "li" }).length).toBeGreaterThan(0);
 });
 
+test("a list another rule uses, refused as it's made smart, says what uses it at the rule's head", async () => {
+  const message =
+    "A smart rule can't use a smart collection, and this one is used by “Best”. Make a new smart collection instead.";
+  signedIn({
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/collections/c2": () => ({
+      status: 200,
+      body: { ...topUnwatched, made: { ...topUnwatched.made, kind: "manual", rule: null, kept_by: null } },
+    }),
+    "GET /api/v1/rows/home": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/l1/rows": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/rules/count": () => ({ status: 200, body: { total: 0, items: [], for_whoever_is_looking: false } }),
+    "PATCH /api/v1/collections/c2": () => ({
+      status: 422,
+      body: { code: "invalid", message, details: { condition: [], part: "rule" } },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/collections/c2/edit");
+  await user.click(await screen.findByRole("radio", { name: "Whatever a rule finds" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  const said = await screen.findByText(message);
+  expect(said.closest("[role=alert]")).toBeTruthy();
+  // Of the rule as a whole: no condition is marked for it.
+  expect(screen.getAllByText(message)).toHaveLength(1);
+});
+
 test("the editor's preview counts the rule for the person asking", async () => {
   const counted: unknown[] = [];
   signedIn({

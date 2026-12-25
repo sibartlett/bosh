@@ -123,6 +123,10 @@ Follow these steps for each separate account you created during the move.
 
 Resume a movie you started in Plex and check a favorite playlist.
 
+A collection holds up to 10,000 titles and a playlist up to 5,000. If one
+from Plex has more, Bosh brings as many as fit, in Plex’s order, and the
+report tells you which list is full.
+
 If a smart collection lists unwatched shows, you’ll still see a show
 you’ve started until you’ve watched every episode in your library.
 

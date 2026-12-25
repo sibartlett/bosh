@@ -78,6 +78,11 @@ allow it. If her limits hide every movie from the last 30 days,
 she won’t see the collection. If she’s watched all the recent movies
 she’s allowed to see, she can still open the empty collection.
 
+A rule can use another collection, but only one with **Titles you choose**.
+While a smart collection or playlist uses yours, you can’t switch it to
+**Whatever a rule finds**, as the other list would end up empty. Make a new
+smart collection instead.
+
 <span id="check-why-a-movie-is-missing"></span>
 
 ## Check Date added when a movie is missing
@@ -97,6 +102,22 @@ requested has no date until a copy arrives.
 
 If the preview is empty, try a longer period. If you’re checking
 another profile, switch back to your own name to compare.
+
+## Check conditions about files and release dates
+
+**Resolution**, **HDR**, **Edition**, **Run time**, **Audio language** and
+**Subtitle language** look only at the files in this collection’s library.
+If you have a movie in 1080p in **Movies** and in 4K in **Movies 4K**,
+a collection in **Movies** treats it as 1080p.
+
+A movie with no file yet, such as one you’ve requested, has no resolution
+to compare. **Resolution → is not → 4K** leaves it out, and so do the
+matching choices for **HDR**, **Edition** and languages.
+
+**Release date → is in the last** finds movies that are already out,
+including today’s. **isn’t in the last** finds those released before then.
+A movie that comes out next year is in neither, and nor is one with no
+release date.
 
 ## If the server can’t read a rule
 
@@ -162,4 +183,5 @@ only [make a playlist by hand](/docs/using-bosh/lists-and-playlists/#make-a-play
 A smart playlist looks across the libraries your profile can see.
 **Date added** uses the latest arrival across those libraries. So a
 movie added to **Movies** last year and **Movies 4K** yesterday counts
-as new if you have access to **Movies 4K**.
+as new if you have access to **Movies 4K**. It counts as 4K too, as
+conditions about files look at every copy you can see.

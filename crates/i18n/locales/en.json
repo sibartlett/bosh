@@ -299,6 +299,11 @@
     }
   },
   "catalog": {
+    "list": {
+      "two": "{{first}} and {{rest}}",
+      "more": "{{first}}, {{rest}}",
+      "end": "{{first}}, and {{rest}}"
+    },
     "invalid": {
       "notALanguage": "That isn't a language tag.",
       "notACountry": "That isn't a two-letter country code.",
@@ -384,7 +389,14 @@
       "badQuery": "That page can't be read: `sort` and `after` are given once each, and `limit` is a number.",
       "badListQuery": "That list can't be read: `sort`, `q` and `after` are given once each, and `limit` is a number.",
       "queryTooLong": "Search for up to 200 characters.",
-      "tooManyToKeep": "The rule finds more than 1,000 titles, too many to keep as a list. Narrow it first."
+      "tooManyToKeep": "The rule finds more than 1,000 titles, too many to keep as a list. Narrow it first.",
+      "inUse": "A smart rule can't use a smart collection, and this one is used by {{users}}. Make a new smart collection instead.",
+      "usedBy": "“{{name}}”",
+      "usedByPlaylist": "your playlist “{{name}}”",
+      "usedByMore_one": "{{count}} more",
+      "usedByMore_other": "{{count}} more",
+      "usedByOthers_one": "someone else's playlist",
+      "usedByOthers_other": "{{count}} of other people's playlists"
     },
     "playlists": {
       "titleEmpty": "A playlist's name can't be empty.",

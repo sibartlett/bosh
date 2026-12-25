@@ -10,9 +10,11 @@ use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
-use crate::collections::{Added, Tx, add_works, delete_collection, place_row, row_of, set_rule};
+use crate::collections::{Added, Tx, add_works, delete_collection, is_named, place_row, row_of, set_rule};
 use crate::playlists::{append, read_playlist, still_there, touch};
-use crate::{Access, Catalog, CatalogError, NewCollection, Picture, RowPlace, SmartRule, TITLE_AT_MOST};
+use crate::{
+    Access, Catalog, CatalogError, ENTRIES_AT_MOST, NewCollection, Picture, RowPlace, SmartRule, TITLE_AT_MOST,
+};
 use crate::{ids_json, next_seq};
 
 /// The marker kinds moving in brings (playback.md#progress-and-markers).
@@ -43,6 +45,41 @@ pub struct CollectionCare {
     /// it's its own.
     pub sort: Option<&'static str>,
     pub sort_title: Option<String>,
+}
+
+/// A playlist as a move left it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlaylistWritten {
+    pub id: Uuid,
+    /// Titles left out, gone from here since they were found.
+    pub left_out: usize,
+    /// Titles left out, as it holds as many as it can: the last of them.
+    pub no_room: usize,
+}
+
+/// Those of `works` a playlist can hold that are `new` to it, in order, up
+/// to `room` of them; how many it can't hold, and how many had no room.
+/// Looked up [`ENTRIES_AT_MOST`] at a time, and none more once one had no
+/// room: Plex may list tens of thousands, and the write is held.
+async fn fitting(
+    tx: &mut Tx,
+    works: &[Uuid],
+    room: usize,
+    mut new: impl FnMut(Uuid) -> bool,
+) -> Result<(Vec<Uuid>, usize, usize), CatalogError> {
+    let (mut fit, mut left_out, mut no_room) = (Vec::new(), 0, 0);
+    for some in works.chunks(ENTRIES_AT_MOST) {
+        if no_room > 0 {
+            no_room += some.iter().filter(|w| new(**w)).count();
+            continue;
+        }
+        let there = still_there(tx, &Access::everything(), some).await?;
+        left_out += some.len() - there.len();
+        fit.extend(there.into_iter().filter(|w| new(*w)));
+        no_room += fit.len().saturating_sub(room);
+        fit.truncate(room);
+    }
+    Ok((fit, left_out, no_room))
 }
 
 /// A collection as a move left it.
@@ -146,10 +183,10 @@ impl Catalog {
 
     /// Makes the manual collection `id` smart, in place, and gives it what
     /// `care` does, unless it changed here after `unchanged_since` or a tool
-    /// took it over, when it's left as it is: `None`, as when there's no
-    /// such collection.
-    /// Refused for a rule its library can't have. The caller records it in
-    /// the same transaction.
+    /// took it over, or a smart collection or playlist names it (it would
+    /// empty that), when it's left as it is: `None`, as when there's no such
+    /// collection. Refused for a rule its library can't have. The caller
+    /// records it in the same transaction.
     pub async fn make_moved_smart(
         &self,
         tx: &mut Tx,
@@ -170,6 +207,9 @@ impl Catalog {
         else {
             return Ok(None);
         };
+        if is_named(tx, id).await? {
+            return Ok(None);
+        }
         set_rule(tx, id, library, rule).await?;
         sqlx::query!("UPDATE collections SET sort = 'custom' WHERE id = ?1", id).execute(&mut **tx).await?;
         set_sort_title(tx, id, care.sort_title.as_deref()).await?;
@@ -188,11 +228,10 @@ impl Catalog {
         id: Uuid,
         unchanged_since: i64,
     ) -> Result<Option<bool>, CatalogError> {
-        let named = format!("%{}%", id.simple());
+        let named = is_named(tx, id).await?;
         let as_made = sqlx::query_scalar!(
             r#"SELECT updated = ?2 AND kept_by IS NULL AND home_position IS NULL AND library_position IS NULL
-                      AND NOT EXISTS (SELECT 1 FROM collections WHERE replace(rule, '-', '') LIKE ?3)
-                      AND NOT EXISTS (SELECT 1 FROM playlists WHERE replace(rule, '-', '') LIKE ?3) AS "as_made!: bool"
+                      AND NOT ?3 AS "as_made!: bool"
                FROM collections WHERE id = ?1"#,
             id,
             unchanged_since,
@@ -252,9 +291,9 @@ impl Catalog {
 
     /// Makes `profile` a playlist, whole: a smart one with `rule`, else
     /// with `works` in order, repeats kept, but for those a playlist can't
-    /// hold: gone from here by now, as a rule. Its id, and how many of
-    /// `works` those are. The caller records it in the same transaction, so there's
-    /// never part of one.
+    /// hold (gone from here by now, as a rule) and those past the most it
+    /// holds ([`crate::ENTRIES_AT_MOST`]). The caller records it in the same
+    /// transaction, so there's never part of one.
     pub async fn make_moved_playlist(
         &self,
         tx: &mut Tx,
@@ -262,45 +301,45 @@ impl Catalog {
         title: &str,
         rule: Option<&SmartRule>,
         works: &[Uuid],
-    ) -> Result<(Uuid, usize), CatalogError> {
+    ) -> Result<PlaylistWritten, CatalogError> {
         let id = self.insert_playlist(tx, profile, title, rule).await?.id;
-        let fit = still_there(tx, &Access::everything(), works).await?;
-        if rule.is_none() {
-            append(tx, &self.context, id, &fit).await?;
+        if rule.is_some() {
+            return Ok(PlaylistWritten { id, left_out: 0, no_room: 0 });
         }
-        Ok((id, works.len() - fit.len()))
+        let (fit, left_out, no_room) = fitting(tx, works, ENTRIES_AT_MOST, |_| true).await?;
+        append(tx, &self.context, id, &fit).await?;
+        Ok(PlaylistWritten { id, left_out, no_room })
     }
 
     /// Adds to the end of `profile`'s playlist `id`, an ordinary one, those
-    /// of `works` it lacks, each once, but for those a playlist can't hold,
-    /// as [`Self::make_moved_playlist`] does. How many were left out;
-    /// `None` if there's no such playlist. The caller records it in the
-    /// same transaction.
+    /// of `works` it lacks, each once, for as long as it has room, but for
+    /// those a playlist can't hold, as [`Self::make_moved_playlist`] does.
+    /// `None` if there's no such playlist. The caller records it in the same
+    /// transaction.
     pub async fn fill_moved_playlist(
         &self,
         tx: &mut Tx,
         profile: Uuid,
         id: Uuid,
         works: &[Uuid],
-    ) -> Result<Option<usize>, CatalogError> {
+    ) -> Result<Option<PlaylistWritten>, CatalogError> {
         let Some(playlist) = read_playlist(&mut **tx, profile, id).await? else { return Ok(None) };
         if playlist.smart() {
-            return Ok(Some(0));
+            return Ok(Some(PlaylistWritten { id, left_out: 0, no_room: 0 }));
         }
-        let mut here = still_there(tx, &Access::everything(), works).await?;
-        let left_out = works.len() - here.len();
-        let mut seen: HashSet<Uuid> =
+        let held =
             sqlx::query_scalar!(r#"SELECT work_id AS "w!: Uuid" FROM playlist_entries WHERE playlist_id = ?1"#, id)
                 .fetch_all(&mut **tx)
-                .await?
-                .into_iter()
-                .collect();
-        here.retain(|w| seen.insert(*w));
+                .await?;
+        // One in it twice takes two places.
+        let room = ENTRIES_AT_MOST.saturating_sub(held.len());
+        let mut seen: HashSet<Uuid> = held.into_iter().collect();
+        let (here, left_out, no_room) = fitting(tx, works, room, |w| seen.insert(w)).await?;
         if !here.is_empty() {
             append(tx, &self.context, id, &here).await?;
             touch(tx, id, self.context.now_ms()).await?;
         }
-        Ok(Some(left_out))
+        Ok(Some(PlaylistWritten { id, left_out, no_room }))
     }
 
     /// Makes `value` the owner's for `work`'s `field`, as
