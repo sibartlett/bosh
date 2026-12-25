@@ -11,6 +11,8 @@ import { api, call } from "../api";
 import { inTurn } from "../askedAs";
 import { andList, count, size, when } from "../format";
 import { t } from "../i18n";
+import { moveQuery } from "../movingIn/data";
+import { RulesReady } from "../movingIn/MoveAgain";
 import type { components } from "../schema";
 import { AreaHead, asError, fieldError, Section, useEdited, useFlash, useSay } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
@@ -25,7 +27,6 @@ import {
   DialogFoot,
   DialogRemove,
   DialogSave,
-  EmptyState,
   Field,
   Icon,
   Notice,
@@ -52,6 +53,7 @@ import {
   type SettingsChange,
   type Provider,
 } from "./data";
+import { NoProvider } from "./NoProvider";
 import { Facts, Grip, kindIcon, LiveTabs, MoveButtons, Pill, useReorder } from "./parts";
 
 type ConnectionUse = components["schemas"]["ConnectionUse"];
@@ -85,6 +87,7 @@ export function ProvidersPage() {
   const [removed, setRemoved] = useState<string | null>(null);
   const providers = useQuery(providersQuery);
   const connections = useQuery(connectionsQuery);
+  const move = useQuery(moveQuery);
   const items = providers.data?.items ?? [];
   const [orderSaved, setOrderSaved] = useState(false);
   const order = useMutation({
@@ -128,6 +131,7 @@ export function ProvidersPage() {
       />
       <LiveTabs />
       {(removed ?? flash) && <Notice tone="good" title={removed ?? flash} />}
+      <RulesReady move={move.data} />
       {providers.error && <Problem error={providers.error} retry={() => void providers.refetch()} />}
       {order.error && <Problem error={asError(order.error)} />}
       {providers.isPending && <Skeleton className="h-56 w-full max-w-[52rem]" />}
@@ -174,26 +178,6 @@ export function ProvidersPage() {
       )}
       {items.length > 0 && <PauseBuffer />}
     </div>
-  );
-}
-
-/** No provider yet: what Live TV is, and Add a provider (DESIGN.md#live-tv, "No provider"). */
-export function NoProvider({ level }: { level?: 1 | 2 }) {
-  const { t } = useTranslation("live");
-  return (
-    <EmptyState
-      level={level}
-      icon="antenna"
-      title={t("none.title")}
-      action={
-        <Link className={buttonClass("primary")} to="/settings/live-tv/providers/new">
-          <Icon name="plus" className="size-5" />
-          {t("providers.add")}
-        </Link>
-      }
-    >
-      {t("none.line")}
-    </EmptyState>
   );
 }
 

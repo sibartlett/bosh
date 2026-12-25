@@ -248,9 +248,14 @@ export function isoDay(text: string): string {
 
 /** Why a refresh failed, or what a connection's health says, in words. */
 export function troubleWords(key: string | null | undefined): string {
-  if (!key) return t("live:trouble.unknown");
+  return knownTrouble(key) ?? t("live:trouble.unknown");
+}
+
+/** `troubleWords`, or null for a reason with none of its own. */
+export function knownTrouble(key: string | null | undefined): string | null {
+  if (!key) return null;
   const name = `live:trouble.keys.${key.replace(/\./g, "_")}`;
-  return i18n.exists(name) ? t(name as "live:trouble.keys.cant_connect") : t("live:trouble.unknown");
+  return i18n.exists(name) ? t(name as "live:trouble.keys.cant_connect") : null;
 }
 
 /** A connection's health: working, in trouble (with why), or not checked yet. */

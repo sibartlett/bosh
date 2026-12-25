@@ -15,7 +15,8 @@ export type ProgramView = components["schemas"]["ProgramView"];
 export interface Busy {
   connection: string;
   provider: string;
-  channel: { id: string; name: string; number?: string | null };
+  /** Null where the person can't see the channel. */
+  channel: { id: string; name: string; number?: string | null } | null;
   recording: boolean;
   viewers: { name: string | null; device: string | null; small: boolean }[];
   people: number;

@@ -250,6 +250,39 @@ test("with no connection free, who holds them is shown, and Take over asks again
   await waitFor(() => expect(screen.queryByRole("heading", { name: /^No connection free for/ })).toBeNull());
 });
 
+test("a connection playing a channel the person can't see is shown without it", async () => {
+  const taken: unknown[] = [];
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": (body) => {
+      taken.push((body as { take_over?: string }).take_over);
+      if (taken.length > 1) return { status: 201, body: watching };
+      const connection = {
+        connection: "k1",
+        provider: "Northwind IPTV",
+        channel: null,
+        recording: false,
+        viewers: [{ name: null, device: null, small: false }],
+        people: 1,
+        yours: false,
+        can_take_over: true,
+      };
+      return {
+        status: 409,
+        body: { code: "no_connection_free", message: "No connection is free.", details: { connections: [connection] } },
+      };
+    },
+  });
+  start("/live/watch/ch101");
+  const held = (await screen.findByText("A channel you can't see")).closest("li")!;
+  expect(within(held).getByText("Someone in your home")).toBeTruthy();
+  expect(held.querySelector("img")).toBeNull();
+  await userEvent.click(
+    within(held).getByRole("button", { name: "Take over the connection playing a channel you can't see" }),
+  );
+  expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
+  expect(taken[1]).toBe("k1");
+});
+
 test("a session the server ends says why", async () => {
   const stream = events();
   signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
@@ -711,6 +744,26 @@ test("the player's guide says which channels are offline, by name", async () => 
   const guide = await screen.findByRole("complementary", { name: "Guide" });
   await within(guide).findByRole("button", { name: /Nine Offline ?Show 102(?!.*offline)/i });
   within(guide).getByRole("button", { name: /Seven ?Show 101(?!.*offline)/i });
+});
+
+test("the player's guide tells a channel from its twin by region, in words too", async () => {
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
+    "GET /api/v1/live/guide": (_, url) => {
+      const body = rows(url, 101, 3);
+      for (const { channel } of body.rows)
+        Object.assign(channel, { region: channel.name === "Seven" ? "US" : "UK", twin: channel.name === "Nine" });
+      return { status: 200, body };
+    },
+  });
+  start("/live/watch/ch101");
+  await userEvent.click(await screen.findByRole("button", { name: "Guide", expanded: false }));
+  const guide = await screen.findByRole("complementary", { name: "Guide" });
+  const nine = await within(guide).findByRole("button", { name: /Nine United Kingdom ?Show 102/ });
+  expect(within(nine).getByText("UK").title).toBe("United Kingdom");
+  // A channel with no twin has no tag, though it's from a region.
+  within(guide).getByRole("button", { name: /Seven ?Show 101/ });
+  expect(within(guide).queryByText("US")).toBeNull();
 });
 
 /** Signed in, the watch answered only once `tuned` settles. */
