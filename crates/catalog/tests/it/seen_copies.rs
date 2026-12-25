@@ -599,35 +599,35 @@ async fn a_shows_latest_episode_is_the_newest_out_that_a_profile_sees() {
     assert_eq!(f.found(&all, "show", any).await, [SHOW]);
 
     let cpu = jobs::CpuPool::new(1);
-    let sorted = async |access: &Access, libraries: &[Uuid]| -> Vec<Uuid> {
+    let sorted = async |access: &Access, library: Option<Uuid>| -> Vec<Uuid> {
         let rule = json!({ "version": 1, "kind": "show", "sort": { "by": "latest_episode", "descending": true } });
         let rule = SmartRule::parse(&rule).unwrap();
-        let scope = if let [library] = libraries { RuleScope::Library(*library) } else { RuleScope::Everywhere };
+        let scope = library.map_or(RuleScope::Everywhere, RuleScope::Library);
         let found = f.catalog.evaluate_rule(access, PROFILE, &rule, scope, 0, 10).await.unwrap();
         let found: Vec<Uuid> = found.items.iter().map(|w| w.id).collect();
-        if let [library] = libraries {
+        if let Some(library) = library {
             let order = LibraryOrder::named("latest_episode", true, PROFILE).unwrap();
             let (filter, page) = (WorksFilter::default(), (LibraryPlace::Start, 10));
-            let window = f.catalog.library_window(&cpu, access, *library, &filter, order, page).await.unwrap();
+            let window = f.catalog.library_window(&cpu, access, library, &filter, order, page).await.unwrap();
             let listed: Vec<Uuid> = window.rows.iter().map(|w| w.id).collect();
             assert_eq!(listed.iter().filter(|id| found.contains(id)).copied().collect::<Vec<_>>(), found);
         }
         found
     };
-    assert_eq!(sorted(&all, &[]).await, [SHOW, LOST]);
-    assert_eq!(sorted(&limited, &[]).await, [LOST, SHOW]);
-    assert_eq!(sorted(&all, &[SEEN]).await, [LOST, SHOW]);
+    assert_eq!(sorted(&all, None).await, [SHOW, LOST]);
+    assert_eq!(sorted(&limited, None).await, [LOST, SHOW]);
+    assert_eq!(sorted(&all, Some(SEEN)).await, [LOST, SHOW]);
 
     // Today is 2026-11-18: tomorrow's isn't out, today's is.
     date(203, Some("2026-11-19")).await;
     assert_eq!(f.found(&all, "show", since.clone()).await, NONE);
-    assert_eq!(sorted(&all, &[]).await, [LOST, SHOW]);
+    assert_eq!(sorted(&all, None).await, [LOST, SHOW]);
     date(203, Some("2026-11-18")).await;
     assert_eq!(f.found(&all, "show", since).await, [SHOW]);
     // One with no episode dated is in neither, and last of the newest.
     date(212, None).await;
     assert_eq!(f.found(&all, "show", quiet).await, NONE);
-    assert_eq!(sorted(&all, &[SEEN]).await, [SHOW, LOST]);
+    assert_eq!(sorted(&all, Some(SEEN)).await, [SHOW, LOST]);
 
     // The bar's stops are the episodes' years.
     let order = LibraryOrder::named("latest_episode", true, PROFILE).unwrap();

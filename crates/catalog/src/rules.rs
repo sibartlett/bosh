@@ -401,23 +401,21 @@ impl SmartRule {
         Self { matching: relaxed(&self.matching).unwrap_or_default(), ..self.clone() }
     }
 
-    /// It, finding only what's in `library` too.
-    #[must_use]
-    pub fn in_library(mut self, library: Uuid) -> Self {
+    /// It, finding only what's in `library` too: a condition and a group
+    /// more, which may be too many.
+    pub fn in_library(mut self, library: Uuid) -> Result<Self, RuleProblem> {
         let named = Clause::Condition(Condition {
             field: "library".to_owned(),
             op: "is".to_owned(),
             values: vec![library.simple().to_string().into()],
             unit: None,
         });
-        if self.matching.any && self.matching.clauses.len() > 1 {
+        if self.matching.any {
             let any = Clause::Group(std::mem::take(&mut self.matching));
-            self.matching.clauses = vec![named, any];
-        } else {
-            self.matching.any = false;
-            self.matching.clauses.insert(0, named);
+            self.matching.clauses.push(any);
         }
-        self
+        self.matching.clauses.insert(0, named);
+        Self::parse(&self.to_json())
     }
 
     /// Whether it has a condition on labels.
@@ -909,12 +907,12 @@ impl Catalog {
                             Text::new("catalog.rules.onlyPlaylists"),
                         ))));
                     }
+                    // One the profile can't see is answered as one that isn't there.
+                    let seen = self.libraries_seen(access).await?;
                     for id in condition.libraries() {
-                        // One the profile can't see is answered as one that isn't there.
-                        let here = if access.sees_library(id) { self.library(id).await? } else { None };
-                        let why = match here {
+                        let why = match seen.iter().find(|l| l.id == id) {
                             None => "catalog.rules.noSuchLibrary",
-                            Some(library) if !holds(&library.library.kind, &rule.kind) => "catalog.rules.kindNotHere",
+                            Some(library) if !holds(&library.kind, &rule.kind) => "catalog.rules.kindNotHere",
                             Some(_) => continue,
                         };
                         return Err(CatalogError::Rule(Box::new(RuleProblem::at(&at, "values", Text::new(why)))));
@@ -1298,12 +1296,22 @@ impl<'a> Evaluation<'a> {
         Self { catalog, kind: &rule.kind, access, profile, libraries, universe: None, with_copies: None, kept: None }
     }
 
-    /// The works that meet `rule`'s conditions; `None` for every work.
+    /// The works that meet `rule`'s conditions; `None` for every work. A
+    /// condition whose libraries are those it looks in is the listing's own
+    /// scope, so it isn't read.
     async fn matched(&mut self, rule: &SmartRule) -> Result<Option<HashSet<Uuid>>, CatalogError> {
-        if rule.matching.clauses.is_empty() {
+        let mut matching = rule.matching.clone();
+        if (!matching.any || matching.clauses.len() == 1)
+            && let Some(scope) = &self.libraries
+        {
+            matching
+                .clauses
+                .retain(|clause| !matches!(clause, Clause::Condition(c) if c.op == "is" && c.libraries() == *scope));
+        }
+        if matching.clauses.is_empty() {
             return Ok(None);
         }
-        self.group(&rule.matching).await.map(Some)
+        self.group(&matching).await.map(Some)
     }
 
     /// [`Catalog::finds_for_anyone`], with the library's works read into
@@ -1352,21 +1360,25 @@ impl<'a> Evaluation<'a> {
 
     async fn universe(&mut self) -> Result<&HashSet<Uuid>, CatalogError> {
         if self.universe.is_none() {
-            let scope = self.libraries.as_deref().map(ids_json);
-            let ids = sqlx::query_scalar!(
-                r#"SELECT w.id AS "id!: Uuid" FROM works w
+            self.universe = Some(self.held(self.libraries.as_deref().map(ids_json)).await?);
+        }
+        Ok(self.universe.get_or_insert_with(HashSet::new))
+    }
+
+    /// Every work of the kind that `libraries` (`None` for all) hold.
+    async fn held(&self, libraries: Option<String>) -> Result<HashSet<Uuid>, CatalogError> {
+        let ids = sqlx::query_scalar!(
+            r#"SELECT w.id AS "id!: Uuid" FROM works w
                    WHERE w.kind = ?1
                      AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                  AND (w.kind <> 'episode' OR v.copies > 0)
                                  AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))"#,
-                self.kind,
-                scope
-            )
-            .fetch_all(self.catalog.db.read())
-            .await?;
-            self.universe = Some(ids.into_iter().collect());
-        }
-        Ok(self.universe.get_or_insert_with(HashSet::new))
+            self.kind,
+            libraries
+        )
+        .fetch_all(self.catalog.db.read())
+        .await?;
+        Ok(ids.into_iter().collect())
     }
 
     /// The libraries the rule looks in that the profile sees, bound to a
@@ -1496,20 +1508,10 @@ impl<'a> Evaluation<'a> {
                 .collect()
             }
             Values::Library => {
-                // As `universe` finds what a library holds. One the profile
-                // can't see holds nothing, so "is not" tells it nothing.
+                // One the profile can't see holds nothing, so "is not" tells
+                // it nothing.
                 let named = self.access.and(&Access::new(Some(condition.libraries()), Vec::new())).libraries_json();
-                sqlx::query_scalar!(
-                    r#"SELECT DISTINCT v.work_id AS "id!: Uuid" FROM library_works v
-                       WHERE v.kind = ?1 AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))
-                         AND (v.kind <> 'episode' OR v.copies > 0)"#,
-                    kind,
-                    named
-                )
-                .fetch_all(db)
-                .await?
-                .into_iter()
-                .collect()
+                self.held(named).await?
             }
             Values::Choice(_) if spec.name == "resolution" => {
                 let values = serde_json::Value::from(strings).to_string();
@@ -1824,7 +1826,9 @@ watch AS MATERIALIZED (
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))
-                        WHEN 'latest_episode' THEN (
+                        WHEN 'latest_episode' THEN CASE WHEN ?7 IS NULL OR EXISTS (
+                            SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                              AND v.library_id IN (SELECT unhex(value) FROM json_each(?7))) THEN (
                             -- Its newest that's out, of those `episode_released` counts.
                             SELECT MAX(e.date) FROM works e
                             WHERE w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode' AND e.date <= ?6
@@ -1840,7 +1844,7 @@ watch AS MATERIALIZED (
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))) END
                         WHEN 'edition' THEN (SELECT group_concat(lower(c.edition), char(10)) FROM visible_copies c
                                              WHERE c.work_id = w.id AND c.edition IS NOT NULL
                                                AND (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
@@ -2076,13 +2080,11 @@ mod tests {
         for (matching, wanted) in [
             (json!({ "all": [] }), json!({ "all": [named] })),
             (json!({ "all": [old, new] }), json!({ "all": [named, old, new] })),
-            (json!({ "any": [old] }), json!({ "all": [named, old] })),
             (json!({ "any": [old, new] }), json!({ "all": [named, { "any": [old, new] }] })),
         ] {
             let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "match": matching })).unwrap();
-            let rule = rule.in_library(library);
+            let rule = rule.in_library(library).unwrap();
             assert_eq!(rule.to_json()["match"], wanted);
-            assert_eq!(SmartRule::parse(&rule.to_json()).unwrap(), rule);
             assert_eq!(RuleScope::Everywhere.libraries(&rule), Some(vec![library]));
         }
     }

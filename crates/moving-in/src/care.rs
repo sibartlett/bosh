@@ -1367,8 +1367,11 @@ impl MovingIn {
             .as_ref()
             .and_then(|s| run.progress.libraries.iter().find(|l| l.section == *s))
             .and_then(|l| l.library);
-        let here = self.libraries_here().await.map_err(failed)?;
-        let Some((library, kind)) = here.iter().find(|h| Some(h.id) == brought).map(|h| (h.id, h.kind.clone())) else {
+        let here = match brought {
+            Some(id) => self.inner.catalog.library(id).await.map_err(failed)?,
+            None => None,
+        };
+        let Some(catalog::Library { id: library, kind, .. }) = here.map(|h| h.library) else {
             outcome.not_kept.push(not_kept(
                 "library",
                 "other_libraries",
@@ -1380,11 +1383,7 @@ impl MovingIn {
         let names = self.tags_for(server, token, &section, filter, tags).await?;
         let collections = self.collections_by_title(library).await?;
         match filters::translate(filter, &names, &collections, Some(&kind)) {
-            // Read again with the library: a condition and a group more may
-            // be too many.
-            Ok(translated) => match SmartRule::parse(&translated.rule)
-                .and_then(|rule| SmartRule::parse(&rule.in_library(library).to_json()))
-            {
+            Ok(translated) => match SmartRule::parse(&translated.rule).and_then(|rule| rule.in_library(library)) {
                 Ok(rule) => {
                     outcome.not_kept.extend(translated.notes);
                     Ok(Some(rule))

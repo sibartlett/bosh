@@ -153,9 +153,10 @@ watch AS MATERIALIZED (
                        WHEN 'released' THEN COALESCE(w.date, CAST(w.year AS TEXT))
                        WHEN 'latest_episode' THEN (
                            -- A show's newest episode in the library that's out.
-                           SELECT MAX(e.date) FROM library_works v JOIN works e ON e.id = v.work_id
-                           WHERE lw.kind = 'show' AND v.library_id = +?1 AND v.root_id = lw.work_id
-                             AND v.kind = 'episode' AND v.copies > 0 AND e.date <= ?8
+                           SELECT MAX(e.date) FROM works e
+                           WHERE lw.kind = 'show' AND e.root_id = lw.work_id AND e.kind = 'episode' AND e.date <= ?8
+                             AND EXISTS (SELECT 1 FROM library_works v
+                                         WHERE v.library_id = +?1 AND v.work_id = e.id AND v.copies > 0)
                              AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
     EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
     AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (

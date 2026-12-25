@@ -22,8 +22,8 @@ import {
   FIELD_GROUPS,
   fieldName,
   fieldSpec,
-  holdsKind,
   isGroup,
+  kindsIn,
   LANGUAGES,
   newCondition,
   newKey,
@@ -68,7 +68,7 @@ function decades(): number[] {
 
 /** The libraries that hold what the rule lists. */
 function librariesFor(context: BuilderContext) {
-  return (context.libraries ?? []).filter((l) => holdsKind(l.kind, context.kind));
+  return (context.libraries ?? []).filter((l) => kindsIn(l.kind).includes(context.kind ?? ""));
 }
 
 /** The fields this rule may offer. */
@@ -461,7 +461,7 @@ function ValueEditor(props: {
         label={label}
         values={values}
         aria={aria}
-        shown={(v) => context.collections.find((c) => c.id === v)?.title ?? String(v)}
+        shown={(v) => context.names(String(v)) ?? t("rules.aCollection")}
         onChange={set}
         picker={{
           options: context.collections

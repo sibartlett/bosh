@@ -154,13 +154,13 @@ export const FIELD_GROUPS: readonly { name: string; fields: readonly string[] }[
   { name: "viewer", fields: ["watch_state", "times_watched", "last_watched", "my_rating", "in_my_list"] },
 ];
 
-/** Whether a library of `libraryKind` holds what a rule of `kind` lists. */
-export function holdsKind(libraryKind: string, kind: string | undefined): boolean {
-  return libraryKind === (kind === "movie" ? "movies" : "shows");
-}
-
 /** The kinds a rule lists. */
 export const KINDS = ["movie", "show", "episode"] as const;
+
+/** Those a library of `libraryKind` holds. */
+export function kindsIn(libraryKind: string): readonly string[] {
+  return libraryKind === "shows" ? ["show", "episode"] : libraryKind === "movies" ? ["movie"] : [];
+}
 
 /** How far "in the last…" counts. */
 export const UNITS = ["days", "weeks", "months", "years"] as const;
@@ -548,14 +548,12 @@ export function ruleWords(
       ? say("rules.lead.nothingElse", { which, sorted })
       : say(pruned.any && lines.length > 1 ? "rules.lead.whereAny" : "rules.lead.where", { which, sorted });
   // What the lines quote, which can be long: a label, a person, a collection's name.
-  const named = conditions(pruned).flatMap(({ condition }) =>
-    condition.values.flatMap((value) => {
-      if (typeof value !== "string") return [];
-      const name = names(value);
-      // One that isn't here is said without a name.
-      return name === undefined && condition.field === "library" ? [] : [name ?? value];
-    }),
-  );
+  const named = conditions(pruned).flatMap(({ condition }) => {
+    const words = condition.values.filter((value) => typeof value === "string");
+    const byId = ["collection", "library"].includes(fieldSpec(condition.field)?.values ?? "");
+    // One that isn't here is said without a name.
+    return byId ? words.flatMap((id) => names(id) ?? []) : words;
+  });
   return { lead, lines, named };
 }
 

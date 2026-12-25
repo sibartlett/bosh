@@ -2182,9 +2182,9 @@
         (type === "person"
           ? ["Christopher Nolan", "Matt Damon", "Anne Hathaway", "Zendaya"]
           : key === "library"
-            ? draft.rule.list === "movies"
-              ? ["Movies", "Kids Movies"]
-              : ["TV Shows"]
+            ? accessibleLibraries
+                .filter((l) => (draft.rule.list === "movies" ? l.items : l.id === "shows"))
+                .map((l) => l.name)
             : [
                 ...new Set(
                   visible()

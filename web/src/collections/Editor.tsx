@@ -64,6 +64,8 @@ import {
   firstIncomplete,
   forTheViewer,
   keyAt,
+  KINDS,
+  kindsIn,
   kindWord,
   libraryNames,
   newRule,
@@ -129,9 +131,9 @@ export function EditPlaylistPage({ me }: { me: Me }) {
 }
 
 /** The kinds a rule may list here: a library's own, any for a playlist. */
-function kindsFor(target: Target, libraryKind: string | undefined): string[] {
-  if (target.kind === "playlist") return ["movie", "show", "episode"];
-  return libraryKind === "shows" ? ["show", "episode"] : ["movie"];
+function kindsFor(target: Target, libraryKind: string | undefined): readonly string[] {
+  if (target.kind === "playlist") return KINDS;
+  return libraryKind === "shows" ? kindsIn(libraryKind) : ["movie"];
 }
 
 /** A sentence's first letter in capitals, for a sort's name in its select. */
