@@ -12712,7 +12712,7 @@
           {
             "name": "sort",
             "in": "query",
-            "description": "title (default), year, released, added, audience_rating, critic_rating,\ncontent_rating, duration, times_watched, last_watched or random.",
+            "description": "title (default), year, released, latest_episode (a show's newest\nthat's out), added, audience_rating, critic_rating, content_rating,\nduration, times_watched, last_watched or random.",
             "required": false,
             "schema": {
               "type": "string"
@@ -13532,7 +13532,7 @@
           {
             "name": "sort",
             "in": "query",
-            "description": "title (default), year, released, added, audience_rating, critic_rating,\ncontent_rating, duration, times_watched, last_watched or random.",
+            "description": "title (default), year, released, latest_episode (a show's newest\nthat's out), added, audience_rating, critic_rating, content_rating,\nduration, times_watched, last_watched or random.",
             "required": false,
             "schema": {
               "type": "string"

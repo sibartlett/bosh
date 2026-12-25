@@ -30,6 +30,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
+use crate::collections::holds;
 use crate::ids_json;
 use crate::{Access, Catalog, CatalogError, Queried, WorksAfter, WorksQuery, WorksSort};
 
@@ -52,6 +53,7 @@ pub const RULE_SORTS: &[&str] = &[
     "title",
     "year",
     "released",
+    "latest_episode",
     "added",
     "audience_rating",
     "critic_rating",
@@ -62,7 +64,9 @@ pub const RULE_SORTS: &[&str] = &[
     "random",
 ];
 /// The fields only a rule listing shows has: about the show's episodes.
-pub const SHOW_FIELDS: &[&str] = &["episode_released"];
+pub const SHOW_FIELDS: &[&str] = &["episode_released", "latest_episode"];
+/// The sorts only a rule listing shows has, as [`SHOW_FIELDS`].
+pub const SHOW_SORTS: &[&str] = &["latest_episode"];
 /// The fields read from a title's copies alone: with none where the rule
 /// looks, there's nothing to judge, so "is not" leaves the title out too.
 const COPY_FIELDS: &[&str] = &["resolution", "hdr", "edition", "audio_language", "subtitle_language"];
@@ -80,6 +84,8 @@ enum Values {
     Person(&'static [&'static str]),
     /// Collections, by id: a manual one or a box set.
     Collection,
+    /// Libraries, by id. A playlist's alone: a collection is one library's.
+    Library,
     Number {
         least: f64,
         most: f64,
@@ -132,6 +138,9 @@ const FIELDS: &[FieldSpec] = &[
         values: Values::Date,
         viewer: false,
     },
+    // A show's: when its newest episode here that's out was released. One
+    // without is in none of these, "not in the last…" included.
+    FieldSpec { name: "latest_episode", ops: WHEN_OPS, values: Values::Date, viewer: false },
     FieldSpec { name: "added", ops: WHEN_OPS, values: Values::Moment, viewer: false },
     FieldSpec { name: "genre", ops: SET_OPS, values: Values::Tag(&["genre"]), viewer: false },
     FieldSpec { name: "label", ops: SET_OPS, values: Values::Tag(&["label"]), viewer: false },
@@ -140,6 +149,7 @@ const FIELDS: &[FieldSpec] = &[
     FieldSpec { name: "country", ops: SET_OPS, values: Values::Tag(&["country"]), viewer: false },
     FieldSpec { name: "content_rating", ops: SET_OPS, values: Values::Text, viewer: false },
     FieldSpec { name: "collection", ops: SET_OPS, values: Values::Collection, viewer: false },
+    FieldSpec { name: "library", ops: SET_OPS, values: Values::Library, viewer: false },
     FieldSpec { name: "actor", ops: SET_OPS, values: Values::Person(&["cast"]), viewer: false },
     FieldSpec { name: "director", ops: SET_OPS, values: Values::Person(&["director", "creator"]), viewer: false },
     FieldSpec { name: "writer", ops: SET_OPS, values: Values::Person(&["writer"]), viewer: false },
@@ -263,7 +273,16 @@ pub struct Condition {
 impl Condition {
     /// The collections it names, each once.
     pub(crate) fn collections(&self) -> Vec<Uuid> {
-        if self.field != "collection" {
+        self.ids("collection")
+    }
+
+    /// The libraries it names, each once.
+    fn libraries(&self) -> Vec<Uuid> {
+        self.ids("library")
+    }
+
+    fn ids(&self, field: &str) -> Vec<Uuid> {
+        if self.field != field {
             return Vec::new();
         }
         let ids = self.values.iter().filter_map(Value::as_str).filter_map(|v| Uuid::try_parse(v).ok());
@@ -331,6 +350,9 @@ impl SmartRule {
             }
             Some(_) => return Err(RuleProblem::at(here, "sort", Text::new("catalog.rules.sort"))),
         };
+        if kind != "show" && SHOW_SORTS.contains(&sort.as_str()) {
+            return Err(RuleProblem::at(here, "sort", Text::new("catalog.rules.onlyShowsSort")));
+        }
         let limit = match object.get("limit") {
             None | Some(Value::Null) => None,
             Some(limit) => match limit.as_u64().and_then(|l| u32::try_from(l).ok()) {
@@ -379,6 +401,25 @@ impl SmartRule {
         Self { matching: relaxed(&self.matching).unwrap_or_default(), ..self.clone() }
     }
 
+    /// It, finding only what's in `library` too.
+    #[must_use]
+    pub fn in_library(mut self, library: Uuid) -> Self {
+        let named = Clause::Condition(Condition {
+            field: "library".to_owned(),
+            op: "is".to_owned(),
+            values: vec![library.simple().to_string().into()],
+            unit: None,
+        });
+        if self.matching.any && self.matching.clauses.len() > 1 {
+            let any = Clause::Group(std::mem::take(&mut self.matching));
+            self.matching.clauses = vec![named, any];
+        } else {
+            self.matching.any = false;
+            self.matching.clauses.insert(0, named);
+        }
+        self
+    }
+
     /// Whether it has a condition on labels.
     pub fn uses_labels(&self) -> Option<Vec<usize>> {
         self.conditions().find(|(_, c)| c.field == "label").map(|(at, _)| at)
@@ -402,6 +443,7 @@ pub(crate) fn works_sort_named(sort: &str) -> WorksSort {
     match sort {
         "year" => WorksSort::Year,
         "released" => WorksSort::Released,
+        "latest_episode" => WorksSort::LatestEpisode,
         "added" => WorksSort::Added,
         "audience_rating" => WorksSort::AudienceRating,
         "critic_rating" => WorksSort::CriticRating,
@@ -432,6 +474,27 @@ fn relaxed(group: &Group) -> Option<Group> {
         }
     }
     (!clauses.is_empty()).then_some(Group { any: group.any, clauses })
+}
+
+/// The libraries every title `group` finds is in one of, by its own
+/// conditions; `None` when they don't say. Every one named, not those named
+/// by each: a title can be in two.
+fn only_in(group: &Group) -> Option<Vec<Uuid>> {
+    // Meeting any of one condition is meeting them all.
+    if group.any && group.clauses.len() > 1 {
+        return None;
+    }
+    let mut named: Vec<Uuid> = Vec::new();
+    for clause in &group.clauses {
+        match clause {
+            Clause::Group(inner) => named.extend(only_in(inner).unwrap_or_default()),
+            Clause::Condition(c) if c.op == "is" => named.extend(c.libraries()),
+            Clause::Condition(_) => {}
+        }
+    }
+    named.sort_unstable();
+    named.dedup();
+    (!named.is_empty()).then_some(named)
 }
 
 fn walk<'a>(group: &'a Group, at: &mut Vec<usize>, found: &mut Vec<(Vec<usize>, &'a Condition)>) {
@@ -596,7 +659,7 @@ fn check_value(spec: &FieldSpec, op: &str, value: &Value) -> Option<Value> {
             (!text.is_empty() && text.chars().count() <= VALUE_AT_MOST && !text.chars().any(char::is_control))
                 .then(|| text.into())
         }
-        Values::Collection => {
+        Values::Collection | Values::Library => {
             let id = Uuid::try_parse(value.as_str()?).ok()?;
             Some(id.simple().to_string().into())
         }
@@ -731,10 +794,13 @@ pub enum RuleScope {
 }
 
 impl RuleScope {
-    fn libraries(self) -> Option<Vec<Uuid>> {
+    /// The libraries `rule` looks in: a playlist's that says its titles are
+    /// in some looks nowhere else, so a title's copies, dates and episodes
+    /// elsewhere aren't what it's judged or sorted by.
+    fn libraries(self, rule: &SmartRule) -> Option<Vec<Uuid>> {
         match self {
             Self::Library(id) => Some(vec![id]),
-            Self::Everywhere => None,
+            Self::Everywhere => only_in(&rule.matching),
         }
     }
 }
@@ -835,6 +901,25 @@ impl Catalog {
                         ))));
                     }
                 }
+                Values::Library => {
+                    if scope != RuleScope::Everywhere {
+                        return Err(CatalogError::Rule(Box::new(RuleProblem::at(
+                            &at,
+                            "field",
+                            Text::new("catalog.rules.onlyPlaylists"),
+                        ))));
+                    }
+                    for id in condition.libraries() {
+                        // One the profile can't see is answered as one that isn't there.
+                        let here = if access.sees_library(id) { self.library(id).await? } else { None };
+                        let why = match here {
+                            None => "catalog.rules.noSuchLibrary",
+                            Some(library) if !holds(&library.library.kind, &rule.kind) => "catalog.rules.kindNotHere",
+                            Some(_) => continue,
+                        };
+                        return Err(CatalogError::Rule(Box::new(RuleProblem::at(&at, "values", Text::new(why)))));
+                    }
+                }
                 _ => {}
             }
         }
@@ -901,7 +986,7 @@ impl Catalog {
     ) -> Result<RuleFound, CatalogError> {
         let mut query = WorksQuery {
             kinds: vec![rule.kind.clone()],
-            libraries: scope.libraries(),
+            libraries: scope.libraries(rule),
             only: matched.map(|ids| ids.into_iter().collect()),
             profile: Some(profile),
             sort: rule.works_sort(),
@@ -979,7 +1064,7 @@ impl Catalog {
         let chosen = self.list_matched(access, profile, rule, scope, matched, 0, cap).await?;
         let query = WorksQuery {
             kinds: vec![rule.kind.clone()],
-            libraries: scope.libraries(),
+            libraries: scope.libraries(rule),
             only: Some(chosen.items.iter().map(|w| w.id).collect()),
             profile: Some(profile),
             sort: sorted.works_sort(),
@@ -1010,7 +1095,7 @@ impl Catalog {
         seen: &OnceCell<HashSet<Uuid>>,
     ) -> Result<(RuleFound, bool), CatalogError> {
         let scope = RuleScope::Library(library);
-        let mut cx = Evaluation::new(self, access, profile, &rule.kind, scope);
+        let mut cx = Evaluation::new(self, access, profile, rule, scope);
         cx.kept = Some(Vec::new());
         let matched = cx.matched(rule).await?;
         let found = self.list_matched_in(access, profile, rule, scope, order, matched, 0, limit).await?;
@@ -1031,7 +1116,7 @@ impl Catalog {
         rule: &SmartRule,
         library: Uuid,
     ) -> Result<bool, CatalogError> {
-        Evaluation::new(self, access, profile, &rule.kind, RuleScope::Library(library))
+        Evaluation::new(self, access, profile, rule, RuleScope::Library(library))
             .finds_for_anyone(rule, library, &OnceCell::new())
             .await
     }
@@ -1118,7 +1203,7 @@ impl Catalog {
         let reordered = sorted.sort != rule.sort || sorted.descending != rule.descending;
         let mut query = WorksQuery {
             kinds: vec![rule.kind.clone()],
-            libraries: scope.libraries(),
+            libraries: scope.libraries(rule),
             profile: Some(profile),
             sort: sorted.works_sort(),
             descending: sorted.descending,
@@ -1160,7 +1245,7 @@ impl Catalog {
         rule: &SmartRule,
         scope: RuleScope,
     ) -> Result<Option<HashSet<Uuid>>, CatalogError> {
-        Evaluation::new(self, access, profile, &rule.kind, scope).matched(rule).await
+        Evaluation::new(self, access, profile, rule, scope).matched(rule).await
     }
 }
 
@@ -1194,7 +1279,8 @@ struct Evaluation<'a> {
     /// sees (catalog.md#a-shows-watch-state).
     access: &'a Access,
     profile: Uuid,
-    scope: RuleScope,
+    /// The libraries it looks in; `None` for every one.
+    libraries: Option<Vec<Uuid>>,
     /// Every work of the kind in the scope, read once a condition says
     /// "not".
     universe: Option<HashSet<Uuid>>,
@@ -1207,8 +1293,9 @@ struct Evaluation<'a> {
 }
 
 impl<'a> Evaluation<'a> {
-    fn new(catalog: &'a Catalog, access: &'a Access, profile: Uuid, kind: &'a str, scope: RuleScope) -> Self {
-        Self { catalog, kind, access, profile, scope, universe: None, with_copies: None, kept: None }
+    fn new(catalog: &'a Catalog, access: &'a Access, profile: Uuid, rule: &'a SmartRule, scope: RuleScope) -> Self {
+        let libraries = scope.libraries(rule);
+        Self { catalog, kind: &rule.kind, access, profile, libraries, universe: None, with_copies: None, kept: None }
     }
 
     /// The works that meet `rule`'s conditions; `None` for every work.
@@ -1265,7 +1352,7 @@ impl<'a> Evaluation<'a> {
 
     async fn universe(&mut self) -> Result<&HashSet<Uuid>, CatalogError> {
         if self.universe.is_none() {
-            let scope = self.scope.libraries().map(|l| ids_json(&l));
+            let scope = self.libraries.as_deref().map(ids_json);
             let ids = sqlx::query_scalar!(
                 r#"SELECT w.id AS "id!: Uuid" FROM works w
                    WHERE w.kind = ?1
@@ -1285,7 +1372,7 @@ impl<'a> Evaluation<'a> {
     /// The libraries the rule looks in that the profile sees, bound to a
     /// query: where the copies it judges a title by are.
     fn copies_in(&self) -> Option<String> {
-        self.access.and(&Access::new(self.scope.libraries(), Vec::new())).libraries_json()
+        self.access.and(&Access::new(self.libraries.clone(), Vec::new())).libraries_json()
     }
 
     /// The works of the kind with a copy there: a show by an episode of its
@@ -1402,6 +1489,22 @@ impl<'a> Evaluation<'a> {
                                                        AND cw.collection_id IN (SELECT unhex(value) FROM json_each(?2)))"#,
                     kind,
                     ids
+                )
+                .fetch_all(db)
+                .await?
+                .into_iter()
+                .collect()
+            }
+            Values::Library => {
+                // As `universe` finds what a library holds. One the profile
+                // can't see holds nothing, so "is not" tells it nothing.
+                let named = self.access.and(&Access::new(Some(condition.libraries()), Vec::new())).libraries_json();
+                sqlx::query_scalar!(
+                    r#"SELECT DISTINCT v.work_id AS "id!: Uuid" FROM library_works v
+                       WHERE v.kind = ?1 AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))
+                         AND (v.kind <> 'episode' OR v.copies > 0)"#,
+                    kind,
+                    named
                 )
                 .fetch_all(db)
                 .await?
@@ -1628,7 +1731,7 @@ impl<'a> Evaluation<'a> {
     async fn texts(&self, field: &str) -> Result<Vec<(Uuid, Vec<String>)>, CatalogError> {
         let db = self.catalog.db.read();
         // A show's episodes count only where the rule looks.
-        let scope = self.scope.libraries().map(|l| ids_json(&l));
+        let scope = self.libraries.as_deref().map(ids_json);
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
         let copies_in = self.copies_in();
         let today = self.catalog.context.today();
@@ -1714,6 +1817,23 @@ watch AS MATERIALIZED (
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))
+                        WHEN 'latest_episode' THEN (
+                            -- Its newest that's out, of those `episode_released` counts.
+                            SELECT MAX(e.date) FROM works e
+                            WHERE w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode' AND e.date <= ?6
+                              AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
+                                          AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4)))
+                                          AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7))))
+                              AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
+    EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
+    AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))
                         WHEN 'edition' THEN (SELECT group_concat(lower(c.edition), char(10)) FROM visible_copies c
                                              WHERE c.work_id = w.id AND c.edition IS NOT NULL
                                                AND (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
@@ -1756,7 +1876,7 @@ watch AS MATERIALIZED (
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
         let copies_in = self.copies_in();
         let today = self.catalog.context.today();
-        let scope = self.scope.libraries().map(|l| ids_json(&l));
+        let scope = self.libraries.as_deref().map(ids_json);
         let rows = sqlx::query!(
             r#"WITH watch_shows AS MATERIALIZED (
                  -- The shows in the rule's scope, when it reads their watch state.
@@ -1936,6 +2056,28 @@ mod tests {
         let problem = SmartRule::parse(&deeper).unwrap_err();
         assert!(problem.why.key().ends_with(".tooDeep"), "{}", problem.why.key());
         assert_eq!(problem.condition.len(), DEPTH_AT_MOST);
+    }
+
+    #[test]
+    fn a_rule_is_put_in_a_library_beside_or_around_its_conditions() {
+        let library = Uuid::from_u128(7);
+        let named = json!({ "field": "library", "op": "is", "values": [library.simple().to_string()] });
+        let (old, new) = (
+            json!({ "field": "year", "op": "before", "values": [1990] }),
+            json!({ "field": "year", "op": "after", "values": [2020] }),
+        );
+        for (matching, wanted) in [
+            (json!({ "all": [] }), json!({ "all": [named] })),
+            (json!({ "all": [old, new] }), json!({ "all": [named, old, new] })),
+            (json!({ "any": [old] }), json!({ "all": [named, old] })),
+            (json!({ "any": [old, new] }), json!({ "all": [named, { "any": [old, new] }] })),
+        ] {
+            let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "match": matching })).unwrap();
+            let rule = rule.in_library(library);
+            assert_eq!(rule.to_json()["match"], wanted);
+            assert_eq!(SmartRule::parse(&rule.to_json()).unwrap(), rule);
+            assert_eq!(RuleScope::Everywhere.libraries(&rule), Some(vec![library]));
+        }
     }
 
     #[test]

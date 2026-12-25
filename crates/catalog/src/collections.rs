@@ -1680,10 +1680,16 @@ pub(crate) async fn delete_collection(tx: &mut Tx, id: Uuid) -> Result<bool, Cat
     Ok(removed > 0)
 }
 
+/// Whether `library_kind` libraries have works of `kind`, as a rule names
+/// it.
+pub(crate) fn holds(library_kind: &str, kind: &str) -> bool {
+    top_kind(library_kind).is_none_or(|k| k == kind || (k == "show" && kind == "episode"))
+}
+
 /// Refuses a rule finding a kind of works `library_kind` libraries don't
 /// have.
 fn kind_fits(library_kind: &str, rule: &SmartRule) -> Result<(), CatalogError> {
-    if top_kind(library_kind).is_some_and(|k| k != rule.kind && !(k == "show" && rule.kind == "episode")) {
+    if !holds(library_kind, &rule.kind) {
         return Err(CatalogError::Rule(Box::new(RuleProblem::at(&[], "kind", Text::new("catalog.rules.kindNotHere")))));
     }
     Ok(())
