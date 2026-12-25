@@ -5,9 +5,18 @@
 // (and hls.js with it) loads only once something is played
 // (specs/web.md#performance).
 import { useTranslation } from "react-i18next";
-import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
-import { matchPath, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type RefObject } from "react";
+import {
+  matchPath,
+  UNSAFE_NavigationContext,
+  useLocation,
+  useNavigate,
+  useNavigationType,
+  useParams,
+  type Location,
+} from "react-router";
 import { pages } from "../ahead";
+import { movedOnFrom } from "../askedAs";
 import { withWords } from "../i18n";
 import { leaveThen } from "../collections/leaving";
 import { castOf, handOver, watchGoesTo } from "../live/cast";
@@ -36,12 +45,49 @@ const LivePlayer = lazy(() => withWords(import("../live/player/LivePlayer"), ["p
 // A device's remote, for a channel cast there.
 const CastRemote = lazy(() => withWords(import("../live/player/CastRemote"), ["player", "live"]));
 
-/** The player's address: opens the work it names, once someone is signed in. */
-export function PlayerRoute() {
+/**
+ * Asks the router's history where the page was sent last. `useLocation` is
+ * the address drawn: the router draws one it's sent to when it can, and
+ * another profile taken up meanwhile is drawn first. The router gives its
+ * history no other way.
+ */
+export function useSentTo(): () => Pick<Location, "key" | "pathname"> {
+  const { basename, navigator } = useContext(UNSAFE_NavigationContext);
+  return useCallback(() => {
+    const { key, pathname } = (navigator as unknown as { location: Location }).location;
+    return { key, pathname: pathname.slice(basename.replace(/\/$/, "").length) };
+  }, [basename, navigator]);
+}
+
+/** Where the page was as a switch in another tab was found, by key: the address drawn, and the one it was sent to. */
+let left: string[] = [];
+export const leftOnSwitch = (...keys: string[]) => void (left = keys);
+
+/**
+ * Whether a player's address, drawn for `profile`, still opens what it names:
+ * not one the last profile left, nor for a profile the page moved on from.
+ * What the switch just stopped would play on as the next one. One left, and
+ * come back to, goes Home: with nothing playing, it's blank.
+ */
+function useOpens(profile: string): () => boolean {
+  const { key } = useLocation();
+  const sentTo = useSentTo();
+  const navigate = useNavigate();
+  return () => {
+    if (movedOnFrom(profile)) return false;
+    if (!left.includes(key)) return true;
+    if (sentTo().key === key) void navigate("/", { replace: true });
+    return false;
+  };
+}
+
+/** The player's address: opens the work it names, once `profile` is signed in. */
+export function PlayerRoute({ profile }: { profile: string }) {
   const { work } = useParams();
   const location = useLocation();
+  const opens = useOpens(profile);
   useEffect(() => {
-    if (work) openPlayer(work, (location.state as Opened | null) ?? null);
+    if (work && opens()) openPlayer(work, (location.state as Opened | null) ?? null);
     // Each time the address is opened, with what opened it.
   }, [work, location.key]);
   return null;
@@ -88,22 +134,27 @@ function waitsForList(channel: string, search: URLSearchParams, watching: Watchi
 }
 
 /** For tests: a page just loaded again. */
-export function forgetListWait() {
+export function forgetPage() {
   waited = false;
+  left = [];
 }
 
-/** A channel's address, `/live/watch/:channel`: watches it, here or on a device, once someone is signed in. */
-export function LiveRoute() {
+/** A channel's address, `/live/watch/:channel`: watches it, here or on a device, once `profile` is signed in. */
+export function LiveRoute({ profile }: { profile: string }) {
   const { t } = useTranslation(["player"]);
   const { channel } = useParams();
   const location = useLocation();
   const watching = useWatching();
   const [waiting, setWaiting] = useState(false);
+  const opens = useOpens(profile);
   useEffect(() => {
-    if (!channel) return;
+    if (!channel || !opens()) return;
     const search = new URLSearchParams(location.search);
     const opened = (location.state as WatchOpened | null) ?? null;
-    const open = () => openLive(channel, opened, whereToWatch(channel, search, watching));
+    // Asked again: the wait for the devices may have seen the page go to another profile.
+    const open = () => {
+      if (opens()) openLive(channel, opened, whereToWatch(channel, search, watching));
+    };
     if (!waitsForList(channel, search, watching)) {
       setWaiting(false);
       open();

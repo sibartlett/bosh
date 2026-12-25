@@ -7,6 +7,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
 import { chooseTarget, currentRemote, type Target } from "../remote/socket";
@@ -30,6 +31,9 @@ vi.mock("./player/stream", async (original) => {
   const stream = () => ({ close: vi.fn(), behind: () => 0, seekBehind: vi.fn() });
   return { ...real, playTs: vi.fn(stream), playHls: vi.fn(stream) };
 });
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.live(), import("./player/LivePlayer"), import("./player/CastRemote")]);
 
 const channel = (n: number) => ({
   id: `ch${n}`,
@@ -92,7 +96,7 @@ const self = {
   state: { playing: "idle" },
 };
 /** A device playing a channel this profile cast. */
-const playing = (target: typeof kitchen, on: typeof seven & { session?: string } = seven) => ({
+const playing = (target: object, on: typeof seven & { session?: string } = seven) => ({
   ...target,
   state: { playing: "playing", title: `${on.number} ${on.name}`, channel: on, volume: { level: 40, muted: false } },
 });
@@ -155,6 +159,7 @@ function signedIn(routes: Record<string, Route> = {}) {
 async function connected(sockets: FakeSocket[], targets: unknown[]): Promise<FakeSocket> {
   await vi.waitFor(() => expect(sockets.length).toBeGreaterThan(0));
   const socket = sockets.at(-1)!;
+  listing = socket;
   socket.accept();
   socket.say({ type: "targets", targets: [...targets, self] });
   socket.say({ type: "announced", id: "t-self" });
@@ -175,10 +180,20 @@ const BUSY = "It's busy. Try again.";
 const stopRefused = (socket: FakeSocket, code = "unavailable", message = BUSY) =>
   act(() => socket.say({ type: "error", id: stopsSent(socket).at(-1)!.id, code, message }));
 
-const started = (on = seven, device = "t-kitchen") => ({
-  status: 200,
-  body: { session: "c1", device, channel: { ...on, logo: false, offline: false, group: null } },
-});
+/** The socket the devices are listed over (`connected`). */
+let listing: FakeSocket;
+/**
+ * The answer that `device` plays `on`. As the server does, the device is
+ * listed as playing it first: left idle, the remote closes 2 seconds on.
+ */
+function started(on = seven, device = "t-kitchen") {
+  const target = currentRemote().targets.find((t) => t.id === device);
+  if (target) listing.say({ type: "target", target: playing(target, { ...on, session: "c1" }) });
+  return {
+    status: 200,
+    body: { session: "c1", device, channel: { ...on, logo: false, offline: false, group: null } },
+  };
+}
 /** Casting to a device that wants a PIN (`den`), until it's paired. */
 function wantsPin(): Record<string, Handler> {
   let paired = false;
@@ -264,7 +279,6 @@ test("while Play goes to a Google Cast device, Watch casts there and the player 
   expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
   expect(screen.queryByRole("slider", { name: "Pause buffer" })).toBeNull();
   // The device's own volume.
-  socket.say({ type: "target", target: playing(kitchen) });
   const volume = await screen.findByRole("slider", { name: "Kitchen TV's volume" });
   fireEvent.change(volume, { target: { value: "60" } });
   await vi.waitFor(() =>
@@ -953,7 +967,6 @@ test("with no connection to the devices, the remote names its own, keeps its vol
   start("/live/watch/ch101?on=t-kitchen");
   const socket = await connected(sockets, [kitchen]);
   expect(await screen.findByText("Playing on")).toBeTruthy();
-  act(() => socket.say({ type: "target", target: playing(kitchen) }));
   const volume = await screen.findByRole<HTMLInputElement>("slider", { name: "Kitchen TV's volume" });
   await waitFor(() => expect(volume.value).toBe("40"));
   act(() => socket.onclose?.({ code: 1006 } as CloseEvent));
@@ -981,7 +994,6 @@ test("the devices' connection lost and back leaves the remote, which closes when
     start("/live/watch/ch101?on=t-kitchen");
     const socket = await connected(sockets, [kitchen]);
     expect(await screen.findByText("Playing on")).toBeTruthy();
-    act(() => socket.say({ type: "target", target: playing(kitchen) }));
     const before = sockets.length;
     act(() => socket.onclose?.({ code: 1006 } as CloseEvent));
     await act(() => vi.advanceTimersByTimeAsync(3_000));
@@ -1012,7 +1024,6 @@ test("Stop that can't reach the server says so and leaves the remote, which stop
   start("/live/watch/ch101?on=t-kitchen");
   const socket = await connected(sockets, [kitchen]);
   expect(await screen.findByText("Playing on")).toBeTruthy();
-  act(() => socket.say({ type: "target", target: playing(kitchen) }));
   socket.drop();
   const stops = () => sent.filter((s) => s.route === "DELETE /api/v1/live/sessions/c1").length;
   await userEvent.click(screen.getByRole("button", { name: /^Stop/ }));
@@ -1045,7 +1056,6 @@ test("Stop the server heard, its answer lost, closes the remote once the session
     start("/live/watch/ch101?on=t-kitchen");
     const socket = await connected(sockets, [kitchen]);
     expect(await screen.findByText("Playing on")).toBeTruthy();
-    act(() => socket.say({ type: "target", target: playing(kitchen) }));
     socket.drop();
     fireEvent.click(screen.getByRole("button", { name: /^Stop/ }));
     await waitFor(() => expect(screen.getAllByText(UNREACHABLE)).toHaveLength(2));
@@ -1062,7 +1072,6 @@ test("Stop refused leaves the remote with why; refused as nothing plays there, i
   start("/live/watch/ch101?on=t-kitchen");
   const socket = await connected(sockets, [kitchen]);
   expect(await screen.findByText("Playing on")).toBeTruthy();
-  act(() => socket.say({ type: "target", target: playing(kitchen) }));
   const stops = () => stopsSent(socket);
   await userEvent.click(screen.getByRole("button", { name: /^Stop/ }));
   // Pressed again before its answer: asked once.
@@ -1085,8 +1094,8 @@ test("the small remote opens to say why Stop didn't", async () => {
   });
   start("/live/watch/ch101?on=t-kitchen");
   const socket = await connected(sockets, [kitchen]);
-  act(() => socket.say({ type: "target", target: playing(kitchen) }));
-  await userEvent.click(await screen.findByRole("button", { name: /^Leave the remote/ }));
+  expect(await screen.findByText("Playing on")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: /^Leave the remote/ }));
   await waitFor(() => expect(at.current).toBe("/live"));
   socket.drop();
   await userEvent.click(await screen.findByRole("button", { name: "Stop Seven on Kitchen TV" }));
@@ -1383,7 +1392,6 @@ test.each(["whole", "small"])(
       await waitFor(() => expect(at.current).toBe("/live"));
     }
     await userEvent.click(await screen.findByRole("button", { name: "Stop Seven on Kitchen TV" }));
-    act(() => socket.say({ type: "target", target: playing(kitchen, nine) }));
     await change.answer(started(nine));
     stopRefused(socket);
     await waitFor(() => expect(at.current).toBe("/live/watch/ch102?on=t-kitchen"));

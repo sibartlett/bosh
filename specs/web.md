@@ -1423,7 +1423,8 @@ outside it, a TV remote's Back, the browser's Back) closes it at once when
 nothing changed, and otherwise asks **Discard changes?** in a small dialog
 over it, with Keep editing focused and Discard changes in danger text; Keep
 editing (or Escape or Back on the question) returns with focus where it
-was. A link in it asks the same way, and Discard then follows it. Edit
+was. In a collection's Choose artwork, a picture on its way counts as a
+change. A link in it asks the same way, and Discard then follows it. Edit
 labels is the exception: backing out drops what was ticked, unasked.
 Escape is caught on keydown, so a second Escape can't close it without
 asking; a held Escape, or one that ends composing text, is ignored. While
@@ -3231,7 +3232,9 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
 - **A page starts afresh** for the new profile: what it said to the one
   before, or offered to undo, goes with them. So does what a
   device answered the last one's command: the cast menu closes. The
-  player closes too, and gives way to Home.
+  player closes too, and gives way to Home. A film or channel just asked
+  for doesn't start for the new one either. Its address, come back to,
+  goes Home.
 - **Switched here**, downloads removed on Other devices with Undo still
   offered are removed by the switch itself, as the profile before
   (`removed`, [accounts.md](accounts.md#switching-profile)). A switch
