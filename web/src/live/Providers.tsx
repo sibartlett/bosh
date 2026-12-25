@@ -207,7 +207,7 @@ function ProviderCard(props: {
         api.POST("/api/v1/live/providers/test", { body: { integration: p.integration, provider: p.id, settings: {} } }),
       ),
     onSuccess: (answer) => say(factsLine(answer.facts as Fact[])),
-    onError: (error) => say(whyNotOpen(error) ?? asError(error).message),
+    onError: (error) => say([asError(error).message, whyNotOpen(error)].filter(Boolean).join(" ")),
   });
   const health = healthOf(props.connection);
   const lapsed = p.subscription === "expired" || p.subscription === "disabled";

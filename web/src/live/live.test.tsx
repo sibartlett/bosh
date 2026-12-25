@@ -1395,6 +1395,7 @@ test("a provider says why its test or its edit didn't open it", async () => {
   await userEvent.click(within(card).getByRole("button", { name: "Test" }));
   expect(await within(card).findByText("The subscription has expired")).toBeTruthy();
   expect(within(card).getByText("The connection didn't open.")).toBeTruthy();
+  expect(await screen.findByText("The connection didn't open. The subscription has expired")).toBeTruthy();
   await userEvent.click(within(card).getByRole("button", { name: "Edit Northwind IPTV" }));
   const dialog = await screen.findByRole("dialog", { name: "Northwind IPTV" });
   await userEvent.type(within(dialog).getByLabelText("Password"), "wrong");

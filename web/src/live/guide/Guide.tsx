@@ -617,8 +617,9 @@ export function Guide(props: {
   }
 
   // On a TV, what a remote's focus is on, or goes to from outside the guide: always something, as the line
-  // keeps its room.
-  const stopCell = stop !== null && onTv() ? cellOf(stop) : null;
+  // keeps its room, but for a move to a row still loading.
+  const loading = active !== null && !rowData(active.row) && drawnRows.some((i) => i.row === active.row);
+  const stopCell = stop !== null && !loading && onTv() ? cellOf(stop) : null;
   const stopRow = stopCell && rowData(stopCell.row);
   const stopProgram = stopRow && unitsIn(stopRow.programs).find((p) => p.start === stopCell.at);
   const stopUnder = stopCell && sections[drawnRows.find((i) => i.row === stopCell.row)?.section ?? -1]?.region;
