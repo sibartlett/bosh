@@ -176,7 +176,7 @@ had, take the variables out and run `docker compose up -d`.
 
 ## Your TMDB key
 
-To match movies, Bosh needs a [free TMDB API
+To match movies and shows, Bosh needs a [free TMDB API
 key](https://bosh.media/docs/integrations/tmdb/) of your own. You can add it at
 any time in **Settings → Connections**. Or set the key, or a read access token,
 as `BOSH_TMDB_API_KEY` in `.env`: Settings then only shows its last four

@@ -1588,26 +1588,38 @@ async fn a_copy_whose_nfo_names_another_movie_leaves_for_it() {
     assert_eq!(works, ["Heat (1986): 1/1", "Heat (1995): 1/1"]);
 }
 
-/// Unix only: Windows has no permission bits that stop a folder being read.
+/// A folder that can't be read until this goes, however the test ends. Unix
+/// only: Windows has no permission bits that stop a folder being read.
+#[cfg(unix)]
+struct Unreadable(std::path::PathBuf);
+
+#[cfg(unix)]
+impl Unreadable {
+    fn make(folder: &std::path::Path) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+        Self(folder.to_owned())
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Unreadable {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_folder_that_cant_be_read_keeps_its_nfo() {
-    use std::os::unix::fs::PermissionsExt;
     let s = setup().await;
     s.file("Heat (1995)/Heat (1995).mkv", 300_000);
     s.file("Alien (1979)/Alien (1979).mkv", 200_000);
     s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
     s.scan().await;
-    /// Makes a folder readable again, however the test ends.
-    struct Readable(std::path::PathBuf);
-    impl Drop for Readable {
-        fn drop(&mut self) {
-            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
-        }
-    }
     let folder = s.media.path().join("Heat (1995)");
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
-    let readable = Readable(folder.clone());
+    let readable = Unreadable::make(&folder);
     if std::fs::read_dir(&folder).is_ok() {
         return; // Run as root: nothing is unreadable.
     }
@@ -1616,6 +1628,42 @@ async fn a_folder_that_cant_be_read_keeps_its_nfo() {
     assert_eq!((scanned.unreadable, scanned.nfos), (1, 0), "{scanned:?}");
     let (_, sources, ..) = s.work_fields("Heat").await;
     assert!(sources.contains("\"summary\":\"local\""), "{sources}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_scans_line_says_only_which_folders_it_cant_read_when_it_found_nothing_else() {
+    let s = setup().await;
+    let films = ["Alien (1979)", "Heat (1995)", "Ran (1985)"];
+    for film in films {
+        s.file(&format!("{film}/{film}.mkv"), 300_000);
+    }
+    s.scan().await;
+    let unreadable = |film: &str| Unreadable::make(&s.media.path().join(film));
+    let line = async || {
+        s.scan_as_job(Vec::new()).await;
+        let (failed, line): (i64, String) =
+            sqlx::query_as("SELECT failed, summary FROM job_runs ORDER BY ended DESC, id DESC LIMIT 1")
+                .fetch_one(s.db.read())
+                .await
+                .unwrap();
+        // Whichever the walk met first is named.
+        (failed, films.iter().fold(line, |line, film| line.replace(film, "one")))
+    };
+    let first = unreadable(films[0]);
+    if std::fs::read_dir(s.media.path().join(films[0])).is_ok() {
+        return; // Run as root: nothing is unreadable.
+    }
+    assert_eq!(line().await, (1, "Can't read one".to_owned()));
+    let others = films[1..].iter().map(|film| unreadable(film)).collect::<Vec<_>>();
+    assert_eq!(line().await, (2, "Can't read one and 1 other folder; 1 folder still unreadable".to_owned()));
+    s.file("New (2000)/New (2000).mkv", 200_000);
+    assert_eq!(line().await, (0, "Files: 1 added; 3 folders still unreadable".to_owned()));
+    drop((first, others));
+    s.scan().await;
+    s.file("Newer (2001)/Newer (2001).mkv", 250_000);
+    let _all = films.map(unreadable);
+    assert_eq!(line().await, (3, "Files: 1 added; can't read one and 2 other folders".to_owned()));
 }
 
 #[tokio::test]

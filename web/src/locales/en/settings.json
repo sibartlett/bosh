@@ -145,7 +145,7 @@
     "tmdb": "TMDB",
     "tmdbLine": "The free movie and TV database Bosh matches against. Titles, summaries, artwork and age ratings come from it.",
     "noKey": "TMDB needs a key.",
-    "noKeyMore": "Until you add one, movies aren't matched: they play under the titles their files' names give, and wait for a match.",
+    "noKeyMore": "Until you add one, movies and shows aren't matched: they play under the titles their files' and folders' names give, and wait for a match.",
     "notWorking": "TMDB isn't working.",
     "triesAgain": "Bosh tries again by itself.",
     "reasons": {
@@ -181,7 +181,7 @@
       "confirm": "Remove the key",
       "removing": "Removing…",
       "builtIn": "Bosh goes back to the key built into this copy. To use yours again, you'll need to enter it again.",
-      "none": "Without a key, movies aren't matched until you add one again, and what's already matched stays. To use it again, you'll need to enter it again."
+      "none": "Without a key, movies and shows aren't matched until you add one again, and what's already matched stays. To use it again, you'll need to enter it again."
     }
   },
   "network": {
