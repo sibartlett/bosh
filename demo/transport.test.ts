@@ -453,12 +453,16 @@ test("casting a channel takes over local playback and channel stepping wraps", a
   const device = "cast:demo-den";
   const channel = { id: "animation-shorts", name: "Animation Shorts", number: "101" };
   const started = { device, channel, session: "demo-cast" };
+  const steps: { direction: string; from?: string | null }[] = [];
   const fetch = createTransport(
     assets,
     Promise.resolve(true),
     channelsOn({
       start: (id, channelId) => (id === device && channelId === channel.id ? started : undefined),
-      step: (id) => (id === device ? started : undefined),
+      step: (id, direction, from) => {
+        steps.push({ direction, from });
+        return id === device ? started : undefined;
+      },
     }),
   );
   const post = (path: string, body: object) => fetch(url(path), { method: "POST", body: JSON.stringify(body) });
@@ -470,6 +474,8 @@ test("casting a channel takes over local playback and channel stepping wraps", a
   expect(await cast.json()).toEqual(started);
   expect((await post(`/live/sessions/${watching.session}/report`, { state: "playing" })).status).toBe(410);
   expect(await (await post("/cast/channel/step", { device, direction: "next" })).json()).toEqual(started);
+  await post("/cast/channel/step", { device, direction: "next", from: "open-films" });
+  expect(steps).toEqual([{ direction: "next" }, { direction: "next", from: "open-films" }]);
 });
 
 test("a shuffled list in the browser takes the place of the list its first title played from", async () => {

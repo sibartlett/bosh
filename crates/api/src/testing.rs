@@ -29,7 +29,7 @@ pub mod backups {
 }
 
 pub mod casting {
-    pub use crate::casting::cast_error;
+    pub use crate::casting::{cast_error, didnt_play, off_air};
 }
 
 pub mod choice_orders {

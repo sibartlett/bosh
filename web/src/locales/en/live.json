@@ -1280,6 +1280,7 @@
     "kindAndLine": "{{kind}} · {{line}}",
     "playingOn": "Playing on",
     "startingOn": "Starting {{name}} on",
+    "startingOnUnnamed": "Starting another channel on",
     "noPause": "{{device}} plays from live, with no pause or rewind.",
     "watchHere": "Watch here to pause",
     "stopOn": "Stop {{name}} on {{device}}",
@@ -1305,6 +1306,7 @@
     "said": {
       "moving": "{{name}} is starting on {{device}}. This player is its remote now.",
       "starting": "Starting {{name}} on {{device}}.",
+      "startingUnnamed": "Starting another channel on {{device}}.",
       "playing": "{{name}} is playing on {{device}}.",
       "stopped": "Stopped {{name}} on {{device}}.",
       "noPause": "{{device}} plays from live, with no pause or rewind. To pause, choose Watch here.",
@@ -1316,6 +1318,7 @@
     "busyNoteSomeone": "Taking over plays {{name}} on {{device}}, stops their picture, and tells them why.",
     "busyNoteYours": "Taking over plays {{name}} on {{device}}, and stops what you're watching there.",
     "busyKeeps": "{{device}} keeps playing what it was.",
+    "madeWay": "{{device}} stopped what it was playing to make way for it.",
     "stopped": {
       "takenOverYou": "You took over the connection",
       "takenOverYouOn": "You took over the connection on {{on}}",
@@ -1339,9 +1342,9 @@
       "watchHere": "Watch here",
       "watchOn": "Watch {{channel}} on {{device}}",
       "changeFailed": "{{to}} didn't start on {{device}}",
-      "changeFailedLine": "{{name}} stopped on {{device}}: its connection went to {{to}}, which didn't start, so the device was stopped.",
-      "anotherChannel": "another channel",
-      "changeFailedUnnamed": "The new channel didn't start on {{device}}"
+      "changeFailedLine": "{{name}} stopped on {{device}} to make way for {{to}}, which didn't start.",
+      "changeFailedUnnamed": "{{name}} stopped on {{device}}",
+      "changeFailedLineUnnamed": "It made way for something else, which didn't start."
     },
     "failed": "{{device}} couldn't play {{name}}",
     "failedUnnamed": "{{device}} couldn't play this channel",

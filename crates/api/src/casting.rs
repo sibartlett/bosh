@@ -19,6 +19,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
+use crate::live_watch::LiveChannelBrief;
 use crate::settings::present;
 use crate::{AppState, Viewer};
 
@@ -437,6 +438,10 @@ pub(crate) struct ChannelStepBody {
     /// `next` (channel up) or `previous` (channel down): the profile's
     /// channel order, round at the ends.
     direction: StepDirection,
+    /// The channel to count from, in place of the one playing there: one that
+    /// was off air, so that the next is the one after it. The device need play
+    /// nothing.
+    from: Option<Uuid>,
     /// A connection to take over, from `no_connection_free`'s details.
     take_over: Option<Uuid>,
 }
@@ -455,7 +460,7 @@ pub(crate) struct ChannelCastStarted {
     session: Uuid,
     /// The device's id as a target of the device menu.
     device: Uuid,
-    channel: crate::live_watch::LiveChannelBrief,
+    channel: LiveChannelBrief,
 }
 
 /// Who casts a channel: a home account's profile that watches Live TV, by
@@ -494,26 +499,41 @@ async fn channel_error(state: &AppState, err: cast::ChannelError, viewer: &Viewe
             ApiError::new(ErrorCode::NoConnectionFree, "liveTv.noConnectionFree")
                 .with_details(serde_json::json!({
                     "connections": busy,
-                    "channel": { "id": channel.id, "name": channel.name, "number": channel.number },
+                    "channel": LiveChannelBrief::from(channel),
                 }))
                 .into_response()
         }
+        cast::ChannelError::DidntPlay { channel, why } => didnt_play(channel, why),
+        cast::ChannelError::OffAir { channel, stopped } => off_air(channel, stopped),
         cast::ChannelError::Tune(err) => crate::live_watch::tune_error(state, err, viewer).await,
     }
 }
 
+/// The device didn't play the channel, which is named, as a step came to it.
+pub fn didnt_play(channel: cast::OnChannel, why: &'static str) -> Response {
+    tracing::info!("a channel cast didn't play: {}", i18n::Text::new(why));
+    ApiError::new(ErrorCode::CastFailed, "casting.didntPlay")
+        .with_details(serde_json::json!({ "channel": LiveChannelBrief::from(channel) }))
+        .into_response()
+}
+
+/// The channel is off air: as watching it says, with the channel a step came
+/// to, and whether the device's own stopped to make way for it.
+pub fn off_air(channel: cast::OnChannel, stopped: bool) -> Response {
+    ApiError::new(ErrorCode::Unavailable, "liveTv.offline")
+        .with_details(serde_json::json!({
+            "reason": "offline",
+            "channel": LiveChannelBrief::from(channel),
+            "stopped": stopped,
+        }))
+        .into_response()
+}
+
 fn channel_started(started: cast::ChannelStarted) -> Response {
-    let row = live::tuning::ChannelRow {
-        id: started.channel.id,
-        name: started.channel.name,
-        number: started.channel.number,
-        group: None,
-        shown: true,
-    };
     Json(ChannelCastStarted {
         session: started.session,
         device: cast::target_id(&started.device.key()),
-        channel: crate::live_watch::LiveChannelBrief::of(&row),
+        channel: started.channel.into(),
     })
     .into_response()
 }
@@ -539,7 +559,7 @@ fn channel_started(started: cast::ChannelStarted) -> Response {
         (status = 409, description = "`no_connection_free`: `details.connections` says what holds each, and `details.channel` what was asked for; or `pairing_needed`: `details.device` names the device", body = ApiError),
         (status = 422, description = "There's no transcoder to send the channel", body = ApiError),
         (status = 429, description = "Too many casts to the device", body = ApiError),
-        (status = 503, description = "`cast_unreachable`, `cast_failed` (`details.reason`: `stopped`, when its caster stopped it), the channel is offline (`details.reason`: `offline`), or the transcoder can't make its HLS", body = ApiError),
+        (status = 503, description = "`cast_unreachable`, `cast_failed` (`details.reason`: `stopped`, when its caster stopped it; `details.channel`, which the device didn't play), the channel is offline (`details.reason`: `offline`; `details.channel`, which; `details.stopped`, whether what the device played ended for it), or the transcoder can't make its HLS", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -587,9 +607,9 @@ pub(crate) async fn cast_channel(
         (status = 400, description = "The body isn't a step", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not the household's account, or the profile doesn't watch Live TV", body = ApiError),
-        (status = 404, description = "No channel the profile cast plays on that device", body = ApiError),
+        (status = 404, description = "No such device, or no channel the profile cast plays there to count from", body = ApiError),
         (status = 409, description = "`no_connection_free`: the device stays on its channel; or `pairing_needed`: `details.device` names the device", body = ApiError),
-        (status = 503, description = "`cast_failed` (`details.reason`: `stopped`, when its caster stopped it), or the channel is offline", body = ApiError),
+        (status = 503, description = "`cast_failed` (`details.reason`: `stopped`, when its caster stopped it; `details.channel`, which the device didn't play), or the channel is offline (`details.reason`: `offline`; `details.channel`, which; `details.stopped`, whether what the device played ended for it)", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -606,7 +626,8 @@ pub(crate) async fn step_channel(
         return ApiError::not_found().into_response();
     }
     let key = casting.device_key(&body.device);
-    match casting.step_channel(who, &key, body.direction == StepDirection::Next, body.take_over).await {
+    let forward = body.direction == StepDirection::Next;
+    match casting.step_channel(who, &key, forward, body.from, body.take_over).await {
         Ok(started) => channel_started(started),
         Err(err) => channel_error(&state, err, &viewer).await,
     }

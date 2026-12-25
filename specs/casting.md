@@ -292,7 +292,9 @@ A cast is a playback session like any other
   before in the profile's channel list, in its order
   ([live.md](live.md#group-order)), round at the ends, cast as a
   new channel. The old viewer ends as the new one starts, freeing its
-  connection.
+  connection. From the card of a channel that's off air they count from
+  that channel, so each press goes one further, past a run of them. One
+  press tries one channel.
 - A connection taken back or taken over stops the device, and the caster's
   web client says why.
 - A change of channel that doesn't start, where the old channel's one
@@ -300,7 +302,13 @@ A cast is a playback session like any other
   on a stream that no longer plays, and the caster's web client says so.
   The old channel isn't put back: its connection has gone, and a device
   that refused one channel is as likely to refuse it again. With a
-  connection to spare the old channel never stopped, and plays on.
+  connection to spare the old channel never stopped, and plays on, unless
+  the device let go of it for the new one.
+- Where a device refuses what's cast over a channel, a channel or a title,
+  it either plays the channel on, or has let it go and shows an empty
+  player. Then the player closes, the channel's connection is let go, and
+  the web client gives one reason, once. A title that plays when a channel
+  is refused over it goes the same way.
 
 As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
 `POST /cast/channel/step`, the `cast_stopped` event):
@@ -318,7 +326,20 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   channel from the web client to a device uses it, and channel up and down
   use the device's own cast, so a provider with one connection still
   changes channel. A change that can't start leaves the device on its
-  channel, unless that one connection had to be let go for it.
+  channel, unless that one connection had to be let go for it, or the
+  device dropped the channel.
+- `POST /cast/channel/step` takes `from`, the channel to count from, in
+  place of the one the device plays: the web client sends the one that was
+  off air, whether the device plays another, or nothing. A channel off air
+  answers 503 `unavailable` with `details.reason` `offline`,
+  `details.channel`, the channel it tried, and `details.stopped`, whether
+  the device's own had to let its connection go for it. One the device
+  doesn't play answers `cast_failed` with its `details.channel`, so the
+  next press goes on from it, on that one's card.
+- After a refusal the server asks a Google Cast device what its player
+  holds, and closes it when that's nothing, or still loading what was
+  refused. A session of AirPlay's that never played is ended on the device
+  (`TEARDOWN`).
 - `moves_from` names the devices the channel moves from, when it moves from
   one device to another. Once it plays, the channel the caller's profile
   had cast to each before the move stops there, or is given up if it was
@@ -350,9 +371,10 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   doesn't see), the channel goes
   off air, an administrator stops it, the profile is no longer allowed,
   or the device is lost: it says it ended, it stops answering, or nothing
-  has fetched the stream for 45 seconds. A change of channel that didn't
-  start, its old channel ended for it, stops the device as
-  `change_failed` (with `changed_to`). `taken_back` is in the event for
+  has fetched the stream for 45 seconds. A channel that ended for
+  something else that didn't start, a channel or a title, is
+  `change_failed` (with `changed_to`, null where another profile cast what
+  the caster may not see), told once. `taken_back` is in the event for
   when paired servers share Live TV (phase 2); nothing sends it yet.
 - Stop, from the caster's profile, gives up a channel still starting on the
   device as it does [a title](#casting-a-title): while it's tuned, while the

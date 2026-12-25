@@ -180,6 +180,8 @@ export function OfflineCard(props: {
   onGuide: () => void;
   nextLabel?: string;
   pill?: string | null;
+  /** For a cast: what the device does meanwhile. */
+  note?: string | null;
 }) {
   const { t } = useTranslation("live");
   return (
@@ -189,6 +191,7 @@ export function OfflineCard(props: {
       pill={props.pill}
     >
       <p>{t("offline.line")}</p>
+      {props.note && <p className="lv-noconn-note">{props.note}</p>}
       <div className="p-card-actions">
         {props.onNext && (
           <button type="button" className="p-action p-first" onClick={props.onNext}>

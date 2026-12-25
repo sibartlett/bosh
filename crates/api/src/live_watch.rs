@@ -78,6 +78,12 @@ pub(crate) struct LiveChannelBrief {
     number: Option<String>,
 }
 
+impl From<cast::OnChannel> for LiveChannelBrief {
+    fn from(channel: cast::OnChannel) -> Self {
+        Self { id: channel.id, name: channel.name, number: channel.number }
+    }
+}
+
 impl LiveChannelBrief {
     pub(crate) fn of(channel: &ChannelRow) -> Self {
         Self { id: channel.id, name: channel.name.clone(), number: channel.number.clone() }

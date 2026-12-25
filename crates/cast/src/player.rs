@@ -169,6 +169,31 @@ impl Player {
     }
 }
 
+/// How far a cast got on its device, for the player it opened there to be
+/// closed should the cast not play ([`crate::googlecast::player::close`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Launched {
+    /// It didn't ask for Google's player.
+    #[default]
+    No,
+    /// It asked for Google's player and loaded nothing into it yet. It may be
+    /// opening still, or be one that runs already, which the launch joins.
+    Asked,
+    /// Its stream was sent to this session of Google's player.
+    Loaded(String),
+    /// Its stream was sent to an AirPlay session of its own, which ends with
+    /// it: there's no player to close.
+    Own,
+}
+
+impl Launched {
+    /// Whether its stream reached the device, which may have ended what
+    /// played there.
+    pub fn sent(&self) -> bool {
+        matches!(self, Self::Loaded(_) | Self::Own)
+    }
+}
+
 /// A connection to a device, its player not started yet.
 pub enum Connected {
     Cast(crate::googlecast::connection::Connection, mpsc::Receiver<crate::googlecast::connection::Incoming>),
@@ -183,7 +208,7 @@ impl Connected {
     pub async fn start(
         self,
         media: &Media,
-        launched: &std::sync::Mutex<crate::googlecast::player::Launched>,
+        launched: &std::sync::Mutex<Launched>,
     ) -> Result<(Player, mpsc::Receiver<Event>), Failure> {
         match self {
             Connected::Cast(connection, incoming) => {
@@ -192,6 +217,7 @@ impl Connected {
                 Ok((Player::Cast(player), events))
             }
             Connected::AirPlay(session) => {
+                *launched.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Launched::Own;
                 let (player, events) = session.start(media).await?;
                 Ok((Player::AirPlay(player), events))
             }

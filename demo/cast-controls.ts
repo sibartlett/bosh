@@ -38,7 +38,12 @@ export interface LiveCasting {
   start(device: string, channelId: string, movesFrom?: string[]): Schema["ChannelCastStarted"] | undefined;
   /** Casts a title to its `device`, as the remote's Play does; a title that isn't there is refused as it is. */
   cast(body: Schema["CastBody"]): Promise<Schema["CastStarted"] | undefined>;
-  step(device: string, direction: Schema["StepDirection"]): Schema["ChannelCastStarted"] | undefined;
+  /** Channel up or down from the one it plays, or from the channel `from`. */
+  step(
+    device: string,
+    direction: Schema["StepDirection"],
+    from?: string | null,
+  ): Schema["ChannelCastStarted"] | undefined;
   clear(): void;
 }
 
@@ -177,11 +182,11 @@ export function startDevices(assets: Assets): LiveCasting {
         ? { session: queue.session, device: target.device ?? target.id, method: "direct", subtitles_left_out: false }
         : undefined;
     },
-    step(device, direction) {
+    step(device, direction, from) {
       const target = findTarget(device);
-      const cast = target && casting.get(target.id);
-      const next = cast && stepChannel(cast.channel.id, direction);
-      return next && this.start(target.id, next.id);
+      const at = from ?? (target && casting.get(target.id)?.channel.id);
+      const next = target && at && stepChannel(at, direction);
+      return next ? this.start(target.id, next.id) : undefined;
     },
     clear() {
       // What plays stays on, without the queue: it's the profile's before.

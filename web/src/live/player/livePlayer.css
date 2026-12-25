@@ -409,7 +409,7 @@
 }
 .player.lv-player.is-blocked .p-center,
 .player.lv-player.is-blocked .p-bottom,
-.player.lv-player.is-blocked .p-frame > video {
+.player.lv-player.is-blocked .p-frame > :is(img, video) {
   visibility: hidden;
 }
 
@@ -581,7 +581,23 @@ html.tv .lv-pg-row:focus-visible {
 
 /* ---------- Casting a channel (DESIGN.md#live-tv, "Casting a channel") ---------- */
 
-/* The remote: the device it plays on takes the middle. */
+/* The blur reaches past the picture: it ends at the frame, not over the small remote's bar. */
+.player.lv-player.is-remote .p-frame {
+  overflow: hidden;
+}
+/* The remote: the picture stands back, and the device it plays on takes the middle. Dark enough that every word over it
+   keeps 4.5:1 on an all-white picture, and drawn as it has come. */
+.player.lv-player.is-remote .p-frame > img {
+  position: absolute;
+  inset: 0;
+  filter: blur(18px) saturate(0.7) brightness(0.32);
+  transform: scale(1.08);
+  opacity: 0;
+}
+.player.lv-player.is-remote .p-frame > img.loaded {
+  opacity: 1;
+  transition: opacity 0.4s;
+}
 .player.lv-player.is-remote .p-center > * {
   opacity: 1;
   pointer-events: auto;

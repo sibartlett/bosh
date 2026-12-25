@@ -35,6 +35,13 @@ pub struct Knobs {
     pub running: AtomicBool,
     /// Whether a stream is loaded in the player.
     pub loaded: AtomicBool,
+    /// A load ends what the player plays, whether or not it's then taken, as
+    /// on most devices: every other connection is told.
+    pub drops: AtomicBool,
+    /// A load it never answered is still under way.
+    pub loading: AtomicBool,
+    /// Tells every connection but the one named that its media ended.
+    interrupted: tokio::sync::broadcast::Sender<usize>,
     /// While set, it opens the player it's asked for: the launch is answered,
     /// and every connection told, once it's cleared.
     pub opening: watch::Sender<bool>,
@@ -47,6 +54,9 @@ impl Default for Knobs {
             silent: AtomicBool::new(false),
             running: AtomicBool::new(true),
             loaded: AtomicBool::new(false),
+            drops: AtomicBool::new(false),
+            loading: AtomicBool::new(false),
+            interrupted: tokio::sync::broadcast::Sender::new(16),
             opening: watch::Sender::new(false),
         }
     }
@@ -132,6 +142,9 @@ async fn serve(
         }})
     };
     let mut opening = fake.opening.subscribe();
+    let mut interrupted = fake.interrupted.subscribe();
+    static CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
+    let connection = CONNECTIONS.fetch_add(1, Ordering::SeqCst);
     // The launch it answers once the player has opened.
     let mut launch = json!(0);
     loop {
@@ -144,6 +157,15 @@ async fn serve(
                 // Where it says it is, it stays.
                 at = status["status"][0]["currentTime"].as_f64().unwrap_or(at);
                 if frame::write(&mut writer, &reply("web-5", "media", status)).await.is_err() {
+                    return;
+                }
+                continue;
+            }
+            Ok(by) = interrupted.recv() => {
+                let ended = json!({"type": "MEDIA_STATUS", "requestId": 0, "status": [
+                    {"mediaSessionId": 7, "playerState": "IDLE", "idleReason": "INTERRUPTED"}
+                ]});
+                if by != connection && frame::write(&mut writer, &reply("web-5", "media", ended)).await.is_err() {
                     return;
                 }
                 continue;
@@ -165,6 +187,10 @@ async fn serve(
         let payload: Value = serde_json::from_str(&message.payload).unwrap();
         let _ = sent_tx.send((message.destination.clone(), payload.clone()));
         let id = payload["requestId"].clone();
+        if payload["type"] == "LOAD" && fake.drops.load(Ordering::SeqCst) {
+            fake.loaded.store(false, Ordering::SeqCst);
+            let _ = fake.interrupted.send(connection);
+        }
         let answer = match payload["type"].as_str() {
             Some("LAUNCH") if *fake.opening.borrow() => {
                 launch = id;
@@ -174,7 +200,10 @@ async fn serve(
             Some("GET_STATUS") if message.destination == "receiver-0" => {
                 Some(reply("receiver-0", "receiver", receiver(&id)))
             }
-            Some("LOAD") if fake.silent.load(Ordering::SeqCst) => None,
+            Some("LOAD") if fake.silent.load(Ordering::SeqCst) => {
+                fake.loading.store(true, Ordering::SeqCst);
+                None
+            }
             Some("LOAD")
                 if fake.refuse.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() =>
             {
@@ -186,7 +215,13 @@ async fn serve(
                 Some(reply("web-5", "media", status(&id, "PLAYING", at)))
             }
             Some("GET_STATUS") if message.destination == "web-5" && !fake.loaded.load(Ordering::SeqCst) => {
-                Some(reply("web-5", "media", json!({"type": "MEDIA_STATUS", "requestId": id, "status": []})))
+                let status = match fake.loading.load(Ordering::SeqCst) {
+                    true => {
+                        json!([{"mediaSessionId": 8, "playerState": "IDLE", "extendedStatus": {"playerState": "LOADING"}}])
+                    }
+                    false => json!([]),
+                };
+                Some(reply("web-5", "media", json!({"type": "MEDIA_STATUS", "requestId": id, "status": status})))
             }
             Some("GET_STATUS") if message.destination == "web-5" => {
                 Some(reply("web-5", "media", status(&id, "PLAYING", at)))

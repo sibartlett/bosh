@@ -83,10 +83,15 @@ export function loadAhead(page: PageName) {
   pages[page]().catch(() => {});
 }
 
+/** Whether the browser asks to save data: what's only for looks isn't fetched then. */
+export function savesData(): boolean {
+  const connection = (globalThis.navigator as { connection?: { saveData?: boolean } } | undefined)?.connection;
+  return connection?.saveData === true;
+}
+
 /** Whether the browser asks to save data, or is offline: nothing is fetched ahead then. */
 function sparing(): boolean {
-  const connection = (globalThis.navigator as { connection?: { saveData?: boolean } } | undefined)?.connection;
-  return connection?.saveData === true || globalThis.navigator?.onLine === false;
+  return savesData() || globalThis.navigator?.onLine === false;
 }
 
 /**

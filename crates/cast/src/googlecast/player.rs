@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::connection::{Connection, Incoming, NS_CONNECTION, NS_MEDIA, NS_RECEIVER, PLATFORM};
-use crate::player::{Ended, Event, Failure, Media, State};
+use crate::player::{Ended, Event, Failure, Launched, Media, State};
 
 /// Google's own player, which every Cast device has: it plays HLS and MP4
 /// from an address, with WebVTT subtitles beside.
@@ -37,20 +37,6 @@ pub struct Player {
     /// The player app's session, which a device's own list of apps names.
     app_session: String,
     media_session: i64,
-}
-
-/// How far a cast got with Google's player on its device, for [`close`] to
-/// close it should the cast not play.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum Launched {
-    /// It didn't ask for the player.
-    #[default]
-    No,
-    /// It asked for the player and loaded nothing into it yet. It may be
-    /// opening still, or be one that runs already, which the launch joins.
-    Asked,
-    /// Its stream was sent to this session of the player.
-    Loaded(String),
 }
 
 impl Player {
@@ -255,12 +241,14 @@ pub async fn answers(address: SocketAddr) -> bool {
 /// TV otherwise. The one the cast's stream was sent to is closed while the
 /// device still runs that session, within [`CLOSE_WITHIN`]. One only asked
 /// for is waited for as it opens ([`LAUNCH_WITHIN`]), and closed only if
-/// nothing plays in it, as the launch may have joined another's. Only while
-/// `still` holds as the stop goes: a newer cast may join the same session
-/// meanwhile.
-pub async fn close(address: SocketAddr, launched: &Launched, still: impl Fn() -> bool) {
+/// nothing plays in it, as the launch may have joined another's. So is one
+/// loaded where an older cast of Bosh's played (`beside`): the device says
+/// whether that one plays on, or was dropped for the stream that then didn't
+/// play, which it may be loading still. Only while `still` holds as the stop
+/// goes: a newer cast may join the same session meanwhile.
+pub async fn close(address: SocketAddr, launched: &Launched, beside: bool, still: impl Fn() -> bool) {
     let (loaded, within) = match launched {
-        Launched::No => return,
+        Launched::No | Launched::Own => return,
         Launched::Asked => (None, LAUNCH_WITHIN + CLOSE_WITHIN),
         Launched::Loaded(session) => (Some(session), CLOSE_WITHIN),
     };
@@ -280,7 +268,10 @@ pub async fn close(address: SocketAddr, launched: &Launched, still: impl Fn() ->
             if message.namespace == NS_RECEIVER && p["type"] == "RECEIVER_STATUS" {
                 let runs = running(p);
                 if let Some(loaded) = loaded {
-                    break runs.map(|(_, session)| session).filter(|session| session == loaded)?;
+                    let ours = runs.clone().filter(|(_, session)| session == loaded)?;
+                    if !beside {
+                        break ours.1;
+                    }
                 }
                 if runs == player {
                     continue;
@@ -297,7 +288,7 @@ pub async fn close(address: SocketAddr, launched: &Launched, still: impl Fn() ->
                 && p["requestId"] == asked
             {
                 // While it loads, its state is idle with another beside it.
-                let idle = |s: &Value| s["playerState"] == "IDLE" && s["extendedStatus"].is_null();
+                let idle = |s: &Value| s["playerState"] == "IDLE" && (beside || s["extendedStatus"].is_null());
                 if p["type"] != "MEDIA_STATUS" || !statuses(p).all(idle) {
                     return None;
                 }

@@ -163,7 +163,17 @@ struct Setup {
     seen: Arc<Seen>,
 }
 
-async fn setup() -> Setup {
+/// Live TV's side: its providers' and transcoder's servers, and what tunes.
+struct Lineup {
+    live: Live,
+    tuning: Tuning,
+    feeds: Shared,
+    base: String,
+    connections: Connections,
+    transcoders: Transcoders,
+}
+
+async fn lineup(dir: &std::path::Path, db: &db::Db, context: &Context) -> Lineup {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let feeds = Shared::default();
@@ -180,14 +190,10 @@ async fn setup() -> Setup {
         .with_state(LiveTranscoder::default());
     tokio::spawn(async move { axum::serve(transcoder, app).await });
 
-    let dir = tempfile::tempdir().unwrap();
-    let db = db::migrated(&dir.path().join("bosh.db")).await;
-    let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
-    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(9)));
     let mut registry = Registry::new();
     registry.register(Arc::new(live_m3u::M3u)).unwrap();
     let connections =
-        Connections::new(context.clone(), db.clone(), registry, SecretKey::derive(&[3; 32]), dir.path().join("cache"));
+        Connections::new(context.clone(), db.clone(), registry, SecretKey::derive(&[3; 32]), dir.join("cache"));
     let transcoders = Transcoders::fixed(Transcoder::connect(transcoder_url, TOKEN).await.unwrap());
     let live = Live::new(context.clone(), db.clone(), connections.clone());
     let timings = Timings {
@@ -199,7 +205,21 @@ async fn setup() -> Setup {
         retry_every: Duration::from_secs(3600),
         ..Timings::default()
     };
-    let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), Some(transcoders.clone()), timings);
+    let tuning = Tuning::new(live.clone(), dir.join("cache/live"), Some(transcoders.clone()), timings);
+    Lineup { live, tuning, feeds, base, connections, transcoders }
+}
+
+async fn setup() -> Setup {
+    setup_within(crate::CAST_WITHIN).await
+}
+
+/// As [`setup`], casts given `cast_within` to start.
+async fn setup_within(cast_within: Duration) -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::migrated(&dir.path().join("bosh.db")).await;
+    let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(9)));
+    let Lineup { live, tuning, feeds, base, connections, transcoders } = lineup(dir.path(), &db, &context).await;
     let catalog = Catalog::new(context.clone(), db.clone());
     let playback = Playback::new(context.clone(), db.clone(), catalog.clone(), connections, transcoders);
     let seen = Arc::new(Seen::default());
@@ -210,7 +230,7 @@ async fn setup() -> Setup {
         setup_port: 9,
         look: Box::new(FakeLook(seen.clone())),
         docker_bridge: false,
-        cast_within: crate::CAST_WITHIN,
+        cast_within,
         sees: None,
         seer: None,
         live_rules: Some(Box::new(rules.clone())),
@@ -220,6 +240,18 @@ async fn setup() -> Setup {
     casting.set_casting(true).await.unwrap();
     casting.serve_live(tuning.clone());
     Setup { _dir: dir, clock, live, tuning, casting, feeds, rules, base, seen }
+}
+
+/// A film's setup and its casting's channels.
+async fn setup_with_a_film() -> (super::Setup, Setup) {
+    let film = super::setup().await;
+    let dir = tempfile::tempdir().unwrap();
+    let context = film.casting.inner.context.clone();
+    let Lineup { live, tuning, feeds, base, .. } = lineup(dir.path(), &film.db, &context).await;
+    film.casting.serve_live(tuning.clone());
+    let (clock, casting, seen) = (film.clock.clone(), film.casting.clone(), film.seen.clone());
+    let s = Setup { _dir: dir, clock, live, tuning, casting, feeds, rules: Rules::default(), base, seen };
+    (film, s)
 }
 
 impl Setup {
@@ -507,7 +539,7 @@ async fn channel_up_and_down_follow_the_channel_order_round_at_the_ends_on_one_c
 
     // Up from the last is the first: the old viewer ends as the new one
     // starts, freeing the one connection.
-    let up = s.casting.step_channel(sam(), &tv.key(), true, None).await.unwrap();
+    let up = s.casting.step_channel(sam(), &tv.key(), true, None, None).await.unwrap();
     assert_eq!(up.channel.name, "Alpha");
     let (_, load) = next(&mut sent, "LOAD").await;
     assert!(load["media"]["contentUrl"].as_str().unwrap().ends_with("/index.m3u8"));
@@ -517,10 +549,10 @@ async fn channel_up_and_down_follow_the_channel_order_round_at_the_ends_on_one_c
     assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).map(|(_, c)| c.id), Some(alpha));
 
     // Down from the first is the last.
-    let down = s.casting.step_channel(sam(), &tv.key(), false, None).await.unwrap();
+    let down = s.casting.step_channel(sam(), &tv.key(), false, None, None).await.unwrap();
     assert_eq!(down.channel.name, "Charlie");
     next(&mut sent, "LOAD").await;
-    let down = s.casting.step_channel(sam(), &tv.key(), false, None).await.unwrap();
+    let down = s.casting.step_channel(sam(), &tv.key(), false, None, None).await.unwrap();
     assert_eq!(down.channel.name, "Bravo");
     next(&mut sent, "LOAD").await;
     s.casts_become(1).await;
@@ -528,7 +560,7 @@ async fn channel_up_and_down_follow_the_channel_order_round_at_the_ends_on_one_c
 
     // Only who cast it changes its channel.
     assert!(matches!(
-        s.casting.step_channel(alex(), &tv.key(), true, None).await,
+        s.casting.step_channel(alex(), &tv.key(), true, None, None).await,
         Err(ChannelError::Cast(CastError::NotFound))
     ));
 }
@@ -543,7 +575,7 @@ async fn with_no_connection_free_for_the_next_channel_the_device_stays_on_its_ow
     s.cast(&sam(), &tv, alpha).await.unwrap();
     next(&mut sent, "LOAD").await;
     s.watch_here(&alex(), charlie, None).await.unwrap();
-    let got = s.casting.step_channel(sam(), &tv.key(), true, None).await;
+    let got = s.casting.step_channel(sam(), &tv.key(), true, None, None).await;
     let Err(ChannelError::NoConnectionFree { channel, busy }) = got else {
         panic!("Cable's one connection is Alex's: {got:?}")
     };
@@ -773,10 +805,10 @@ async fn a_change_of_channel_on_one_connection_that_doesnt_start_stops_the_devic
 
     // Up to Bravo takes Alpha's one connection, and the device refuses it.
     knobs.refuse.store(1, std::sync::atomic::Ordering::SeqCst);
-    assert!(s.casting.step_channel(sam(), &tv.key(), true, None).await.is_err());
+    assert!(s.casting.step_channel(sam(), &tv.key(), true, None, None).await.is_err());
     let stop = stopped(&mut told).await;
     assert_eq!(stop.session, first.session);
-    assert_eq!(stop.reason, StopReason::ChangeFailed { to: "Bravo".into() });
+    assert_eq!(stop.reason, StopReason::ChangeFailed { to: Some("Bravo".into()) });
     assert_eq!(stop.channel.name, "Alpha");
     // Not left on a stream that no longer plays.
     next(&mut sent, "STOP").await;
@@ -889,7 +921,7 @@ async fn stop_while_a_device_changes_channel_stops_it_and_doesnt_say_the_change_
         next(&mut sent, "LOAD").await;
         knobs.silent.store(true, Ordering::SeqCst);
         let key = tv.key();
-        let (got, ()) = tokio::join!(s.casting.step_channel(sam.clone(), &key, true, None), async {
+        let (got, ()) = tokio::join!(s.casting.step_channel(sam.clone(), &key, true, None, None), async {
             next(&mut sent, "LOAD").await;
             s.stop(&sam, &tv).await.unwrap();
         });
@@ -914,7 +946,7 @@ async fn stop_while_the_channel_changed_to_is_tuned_stops_the_device() {
         next(&mut sent, "LOAD").await;
         s.feeds.held.lock().unwrap().insert("Bravo".into());
         let key = tv.key();
-        let (got, ()) = tokio::join!(s.casting.step_channel(sam.clone(), &key, true, None), async {
+        let (got, ()) = tokio::join!(s.casting.step_channel(sam.clone(), &key, true, None, None), async {
             s.opens_become("Bravo", 1).await;
             s.stop(&sam, &tv).await.unwrap();
             next(&mut sent, "STOP").await;
@@ -1298,4 +1330,206 @@ async fn stop_as_the_player_is_joined_leaves_what_it_plays() {
     was_stopped(&got);
     s.nothing_left("Seven").await;
     left_open(&mut sent).await;
+}
+
+/// Nothing more is said of a stop, once the device was left or closed.
+async fn told_nothing_more(told: &mut tokio::sync::broadcast::Receiver<crate::ChannelStopped>) {
+    assert!(tokio::time::timeout(Duration::from_millis(600), told.recv()).await.is_err());
+}
+
+#[tokio::test]
+async fn a_device_that_dropped_its_channel_for_one_it_refuses_is_closed_and_its_caster_told_once() {
+    let s = setup().await;
+    // A connection to spare: the old channel's viewer never had to end.
+    s.provider("Antenna", &["Alpha", "Bravo"], 2).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    let mut told = s.casting.channels_stopped();
+    let first = s.cast(&sam(), &tv, alpha).await.unwrap();
+    next(&mut sent, "LOAD").await;
+
+    knobs.drops.store(true, Ordering::SeqCst);
+    knobs.refuse.store(1, Ordering::SeqCst);
+    assert!(s.casting.step_channel(sam(), &tv.key(), true, None, None).await.is_err());
+    closed(&mut sent).await;
+    let stop = stopped(&mut told).await;
+    assert_eq!((stop.session, stop.channel.name.as_str()), (first.session, "Alpha"));
+    assert_eq!(stop.reason, StopReason::ChangeFailed { to: Some("Bravo".into()) });
+    s.nothing_left("Alpha").await;
+    told_nothing_more(&mut told).await;
+}
+
+#[tokio::test]
+async fn a_device_that_keeps_its_channel_as_it_refuses_another_plays_it_on() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 2).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    let mut told = s.casting.channels_stopped();
+    let first = s.cast(&sam(), &tv, alpha).await.unwrap();
+    next(&mut sent, "LOAD").await;
+
+    knobs.refuse.store(1, Ordering::SeqCst);
+    assert!(s.casting.step_channel(sam(), &tv.key(), true, None, None).await.is_err());
+    left_open(&mut sent).await;
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).map(|(session, _)| session), Some(first.session));
+    told_nothing_more(&mut told).await;
+}
+
+#[tokio::test]
+async fn a_channel_that_played_on_past_a_refusal_was_lost_when_it_later_stops() {
+    // One heard at once may be from before the device let its channel go.
+    let dropped = StopReason::ChangeFailed { to: Some("Bravo".into()) };
+    for (later, reason) in [(5, StopReason::Lost), (0, dropped)] {
+        let s = setup().await;
+        s.provider("Antenna", &["Alpha", "Bravo"], 2).await;
+        let alpha = s.channel("Alpha").await;
+        let (tv, mut sent, say, knobs) = s.device_and_knobs().await;
+        let mut told = s.casting.channels_stopped();
+        s.cast(&sam(), &tv, alpha).await.unwrap();
+        next(&mut sent, "LOAD").await;
+        knobs.refuse.store(1, Ordering::SeqCst);
+        let got = s.casting.step_channel(sam(), &tv.key(), true, None, None).await;
+        assert!(matches!(&got, Err(ChannelError::DidntPlay { channel, .. }) if channel.name == "Bravo"), "{got:?}");
+        left_open(&mut sent).await;
+        s.clock.advance(Duration::from_secs(later));
+        say.send(status(&json!(0), "PLAYING", 0.0)).unwrap();
+        say.send(status(&json!(0), "IDLE", 0.0)).unwrap();
+        assert_eq!(stopped(&mut told).await.reason, reason, "{later} seconds on");
+    }
+}
+
+#[tokio::test]
+async fn a_step_onto_a_channel_off_air_says_whether_the_devices_own_had_to_stop_for_it() {
+    for (connections, stops) in [(1, true), (2, false)] {
+        let s = setup().await;
+        s.provider("Antenna", &["Alpha", "Bravo"], connections).await;
+        s.feeds.failing.lock().unwrap().insert("Bravo".into(), true);
+        let alpha = s.channel("Alpha").await;
+        let (tv, _sent, _say) = s.device().await;
+        let mut told = s.casting.channels_stopped();
+        let first = s.cast(&sam(), &tv, alpha).await.unwrap();
+        let got = s.casting.step_channel(sam(), &tv.key(), true, None, None).await;
+        assert!(matches!(&got, Err(ChannelError::OffAir { stopped, .. }) if *stopped == stops), "{got:?}");
+        if stops {
+            assert_eq!(stopped(&mut told).await.session, first.session);
+        } else {
+            assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).map(|(on, _)| on), Some(first.session));
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_device_stuck_on_the_channel_it_dropped_another_for_is_closed() {
+    let s = setup_within(Duration::from_secs(4)).await;
+    s.provider("Antenna", &["Alpha", "Bravo"], 2).await;
+    let alpha = s.channel("Alpha").await;
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    let mut told = s.casting.channels_stopped();
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    knobs.drops.store(true, Ordering::SeqCst);
+    knobs.silent.store(true, Ordering::SeqCst);
+    assert!(s.casting.step_channel(sam(), &tv.key(), true, None, None).await.is_err());
+    closed(&mut sent).await;
+    assert_eq!(stopped(&mut told).await.reason, StopReason::ChangeFailed { to: Some("Bravo".into()) });
+}
+
+#[tokio::test]
+async fn a_film_the_device_refuses_over_a_channel_closes_its_player_or_leaves_the_channel_playing() {
+    for drops in [true, false] {
+        let (film, s) = setup_with_a_film().await;
+        s.provider("Antenna", &["Seven"], 1).await;
+        let seven = s.channel("Seven").await;
+        let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+        let mut told = s.casting.channels_stopped();
+        let started = s.cast(&sam(), &tv, seven).await.unwrap();
+        next(&mut sent, "LOAD").await;
+        knobs.drops.store(drops, Ordering::SeqCst);
+        // In each stream it could be sent.
+        knobs.refuse.store(2, Ordering::SeqCst);
+        assert!(matches!(s.casting.cast(SAM, film.cast(&tv)).await, Err(CastError::Failed(_))));
+        if drops {
+            closed(&mut sent).await;
+            let stop = stopped(&mut told).await;
+            assert_eq!(stop.session, started.session);
+            assert_eq!(stop.reason, StopReason::ChangeFailed { to: Some("Heat".into()) });
+            s.casts_become(0).await;
+            s.opens_become("Seven", 0).await;
+        } else {
+            left_open(&mut sent).await;
+            assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).map(|(on, _)| on), Some(started.session));
+        }
+        told_nothing_more(&mut told).await;
+    }
+}
+
+#[tokio::test]
+async fn a_channel_the_device_refuses_over_a_film_closes_its_player_or_leaves_the_film_playing() {
+    for drops in [true, false] {
+        let (film, s) = setup_with_a_film().await;
+        s.provider("Antenna", &["Seven"], 1).await;
+        let seven = s.channel("Seven").await;
+        let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+        let started = s.casting.cast(SAM, film.cast(&tv)).await.unwrap();
+        next(&mut sent, "LOAD").await;
+        knobs.drops.store(drops, Ordering::SeqCst);
+        knobs.refuse.store(1, Ordering::SeqCst);
+        assert!(s.cast(&sam(), &tv, seven).await.is_err());
+        if drops {
+            closed(&mut sent).await;
+            s.casts_become(0).await;
+            assert!(film.playback.live().is_empty());
+        } else {
+            left_open(&mut sent).await;
+            assert_eq!(s.casting.sessions(SAM.account)[0].session, started.session);
+        }
+        s.opens_become("Seven", 0).await;
+    }
+}
+
+#[tokio::test]
+async fn what_took_a_channels_place_and_didnt_play_is_named_only_to_who_may_see_it() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 2).await;
+    let (seven, nine) = (s.channel("Seven").await, s.channel("Nine").await);
+    let (tv, mut sent, _say, knobs) = s.device_and_knobs().await;
+    let mut told = s.casting.channels_stopped();
+    s.cast(&sam(), &tv, seven).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    knobs.drops.store(true, Ordering::SeqCst);
+    knobs.refuse.store(1, Ordering::SeqCst);
+    assert!(s.cast(&alex(), &tv, nine).await.is_err());
+    closed(&mut sent).await;
+    assert_eq!(stopped(&mut told).await.reason, StopReason::ChangeFailed { to: None });
+}
+
+#[tokio::test]
+async fn a_step_from_a_channel_off_air_goes_on_past_it_whatever_the_device_plays() {
+    let s = setup().await;
+    s.provider("Antenna", &["Alpha", "Bravo", "Charlie", "Delta"], 2).await;
+    for off in ["Bravo", "Charlie"] {
+        s.feeds.failing.lock().unwrap().insert(off.into(), true);
+    }
+    let (alpha, bravo) = (s.channel("Alpha").await, s.channel("Bravo").await);
+    let (tv, _sent, _say) = s.device().await;
+    s.cast(&sam(), &tv, alpha).await.unwrap();
+    let off_air = |got: Result<crate::ChannelStarted, ChannelError>| match got {
+        Err(ChannelError::OffAir { channel, stopped: false }) => channel,
+        got => panic!("it's off air: {got:?}"),
+    };
+    let step = async |from| s.casting.step_channel(sam(), &tv.key(), true, from, None).await;
+    assert_eq!(off_air(step(None).await).id, bravo);
+    assert_eq!(s.casting.channel_on(&tv.key(), SAM.profile).map(|(_, c)| c.id), Some(alpha), "it stays on its own");
+    // Each press goes one on, off air too.
+    let charlie = off_air(step(Some(bravo)).await);
+    assert_eq!(charlie.name, "Charlie");
+    assert_eq!(step(Some(charlie.id)).await.unwrap().channel.name, "Delta");
+
+    // With nothing playing there too, round at the end.
+    s.stop(&sam(), &tv).await.unwrap();
+    s.casts_become(0).await;
+    let delta = s.channel("Delta").await;
+    assert!(matches!(step(None).await, Err(ChannelError::Cast(CastError::NotFound))));
+    assert_eq!(step(Some(delta)).await.unwrap().channel.id, alpha);
 }

@@ -5,6 +5,7 @@
 // guide cell, the channel's plate on a card and in the program's detail.
 // Unmatched programs' own pictures wait on the guide's (#276).
 import { useState, type ReactNode } from "react";
+import { Picture } from "../browse";
 
 /** The work's pictures to try, best first: a film's backdrop, an episode's still. */
 function kindsOf(movie: boolean): string[] {
@@ -32,12 +33,9 @@ export function ProgramPicture(props: {
   const pixels = Math.ceil(props.width * (globalThis.devicePixelRatio || 1));
   return (
     <>
-      <img
+      <Picture
         key={`${props.work}:${kind}`}
         src={`/api/v1/works/${props.work}/artwork/${kind}?width=${pixels}`}
-        alt=""
-        loading="lazy"
-        decoding="async"
         className={props.className}
         onError={() => setFailed({ work: props.work, tries: tries + 1 })}
       />
