@@ -911,6 +911,7 @@
           "admin",
         ],
         ["collection", "Collection", "tag", null],
+        ["library", "Library", "tag", null, "playlist"],
         ["studio", "Studio", "tag", ["A24", "Legendary", "Pixar", "Warner Bros."]],
         ["country", "Country", "tag", ["United Kingdom", "United States"]],
         ["rating", "Content rating", "tag", ["G", "PG", "PG-13", "R"]],
@@ -930,7 +931,8 @@
       "Dates",
       [
         ["released", "Released", "date"],
-        ["episodeReleased", "Episode release date", "date", null, "shows"],
+        ["episodeReleased", "Any episode’s release date", "date", null, "shows"],
+        ["latestEpisode", "Latest episode’s release date", "date", null, "shows"],
         ["added", "Added", "date"],
       ],
     ],
@@ -1035,6 +1037,8 @@
     }
     if (type === "mylist") return `it’s ${c.op === "out" ? "not " : ""}in their My List`;
     if (c.field === "episodeReleased") return `an episode’s release date ${opWord(type, c.op)} ${valueWords(f, c)}`;
+    if (c.field === "latestEpisode")
+      return `the latest episode’s release date ${opWord(type, c.op)} ${valueWords(f, c)}`;
     if (c.field === "myRating") return `their rating ${opWord(type, c.op)} ${valueWords(f, c)}`;
     return `${label.toLowerCase().replace("critics’", "critics’")} ${opWord(type, c.op)} ${valueWords(f, c)}`;
   }
@@ -1047,6 +1051,7 @@
   const SORTS = [
     ["added", "Date added, newest first"],
     ["released", "Release date, newest first"],
+    ["latestEpisode", "Latest episode, newest first"],
     ["title", "Title, A to Z"],
     ["audience", "Audience rating, highest first"],
     ["contentRating", "Content rating, youngest first"],
@@ -1063,6 +1068,7 @@
   const sortShort = {
     added: "newest added first",
     released: "newest released first",
+    latestEpisode: "newest episode first",
     title: "A to Z",
     audience: "highest rated first",
     contentRating: "rated for the youngest first",
@@ -1878,6 +1884,10 @@
               : c.op === "between"
                 ? f[2] >= v?.[0] && f[2] <= v?.[1]
                 : f[2] === Number(v);
+      else if (c.field === "library")
+        r =
+          !(v || []).length ||
+          accessibleLibraries.some((l) => v.includes(l.name) && (l.items || []).some((x) => x[0] === f[0]));
       else if (c.field === "rating") r = !(v || []).length || v.includes(creditsOf(f[0]).rating);
       else if (c.field === "decade") r = !v || `${Math.floor(f[2] / 10) * 10}s` === v;
       else if (c.field === "released")
@@ -2107,7 +2117,7 @@
       }
       ${group(d.rule.where, [], 0)}
       <div class="row cl-rule-foot"><div class="field grow"><label for="cl-sort">In order of</label><select id="cl-sort" data-d="sort">${SORTS.filter(
-        (s) => s[0] !== "custom",
+        (s) => s[0] !== "custom" && (s[0] !== "latestEpisode" || d.rule.list === "shows"),
       )
         .map(([k, l]) => `<option value="${k}"${k === d.rule.sort ? " selected" : ""}>${l}</option>`)
         .join("")}</select></div>
@@ -2153,7 +2163,13 @@
     const fieldSel = `<select id="${id}-f" data-c="field" data-at="${at}" aria-label="Field">${FIELDS.map(
       ([g, list]) =>
         `<optgroup label="${g}">${list
-          .filter((x) => (x[4] !== "admin" || mock.admin) && (x[4] !== "shows" || draft.rule.list === "shows"))
+          .filter(
+            (x) =>
+              (x[4] !== "admin" || mock.admin) &&
+              (x[4] !== "shows" || draft.rule.list === "shows") &&
+              // A collection is one library's already.
+              (x[4] !== "playlist" || draft.what === "playlist"),
+          )
           .map(([k, l]) => `<option value="${k}"${k === key ? " selected" : ""}>${l}</option>`)
           .join("")}</optgroup>`,
     ).join("")}</select>`;
@@ -2165,13 +2181,17 @@
         opts ||
         (type === "person"
           ? ["Christopher Nolan", "Matt Damon", "Anne Hathaway", "Zendaya"]
-          : [
-              ...new Set(
-                visible()
-                  .filter((x) => x.id !== location.hash.split("/")[1])
-                  .map((x) => `${x.name} (${libOf(x).name})`),
-              ),
-            ]);
+          : key === "library"
+            ? draft.rule.list === "movies"
+              ? ["Movies", "Kids Movies"]
+              : ["TV Shows"]
+            : [
+                ...new Set(
+                  visible()
+                    .filter((x) => x.id !== location.hash.split("/")[1])
+                    .map((x) => `${x.name} (${libOf(x).name})`),
+                ),
+              ]);
       value = `<div class="cl-tags${err ? " bad" : ""}">${chosen.map((v) => `<span class="cl-tag"><bdi>${esc(v)}</bdi><button type="button" data-tag-remove="${esc(v)}" data-at="${at}" aria-label="Remove ${esc(v)}">${ic("close", "cl-icon tiny")}</button></span>`).join("")}
       <input list="${id}-l" data-c="tag" data-at="${at}" placeholder="${chosen.length ? "or…" : type === "person" ? "A name" : "Choose"}" aria-label="${esc(label)}${chosen.length ? ", add another" : ""}"${err ? ` aria-invalid="true" aria-describedby="${id}-err"` : ""}><datalist id="${id}-l">${list
         .filter((x) => !chosen.includes(x))
@@ -2338,8 +2358,10 @@
         d[k] = t.checked;
         return;
       }
-      if (k === "list") d.rule.list = t.value;
-      else if (k === "sort") d.rule.sort = t.value;
+      if (k === "list") {
+        d.rule.list = t.value;
+        if (t.value !== "shows" && d.rule.sort === "latestEpisode") d.rule.sort = "released";
+      } else if (k === "sort") d.rule.sort = t.value;
       else if (k === "limitOn") d.rule.limit = t.checked ? 20 : 0;
       else if (k === "limit") d.rule.limit = Math.max(1, Math.min(1000, Number(t.value) || 1));
       else if (k === "as") d.as = t.value;

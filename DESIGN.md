@@ -1451,6 +1451,15 @@ has the room it needs and a phone gets the whole screen. Its title at
     takes two lines, the field and how it compares side by side, then
     the value; All | Any keeps its own width, so "of these" stays on its
     line.
+  - **Library**, under The title, is offered for a playlist alone, once the
+    profile sees a library holding what the rule lists; its libraries are
+    chips, as collections are. One that's been deleted, or that the profile
+    no longer sees, is a chip reading "A library that isn’t here", with ×,
+    and in words "library is one that isn’t here".
+  - A rule listing shows has **Any episode’s release date** and **Latest
+    episode’s release date** under Dates, and "newest episode first" and
+    "longest without a new episode first" under In order of. Listing
+    something else, it goes back to newest first by release date.
   - Between rows, the group's word in a small `well` pill, **and** or
     **or**, so the rule reads down the page as a sentence.
   - **Add a condition** and **Add a group** at each group's foot. A group
