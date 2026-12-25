@@ -13,7 +13,7 @@ import { t as translate } from "../i18n";
 import { size } from "../format";
 import { readAgain } from "../queries";
 import { serverQuery } from "../signin/session";
-import { Button, cx, Dialog, Field, Icon, Notice, Problem, showModal, Spinner, useModal } from "../ui";
+import { Button, cx, Dialog, DialogFoot, Field, Icon, Notice, Problem, showModal, Spinner, useModal } from "../ui";
 import {
   askEvery,
   backupsQuery,
@@ -171,11 +171,7 @@ function Ask(props: {
       {!facts && check.error && (
         <>
           <CheckFailed error={check.error} />
-          <div className="flex flex-wrap justify-end gap-3">
-            <Button kind="secondary" onClick={props.onCancel}>
-              {t("cancel")}
-            </Button>
-          </div>
+          <DialogFoot cancel={t("cancel")} />
         </>
       )}
       {facts && !withoutKeys && (
@@ -184,7 +180,6 @@ function Ask(props: {
           error={props.error}
           passphrase={props.passphrase}
           setPassphrase={props.setPassphrase}
-          onCancel={props.onCancel}
           onWithoutKeys={() => setWithoutKeys(true)}
           onRestore={(answer) => props.onRestore(facts, answer)}
         />
@@ -195,14 +190,11 @@ function Ask(props: {
             <p>{t("restore.withoutMore", { when: made })}</p>
             <p>{t("restore.backsUpFirst")}</p>
           </div>
-          <div className="flex flex-wrap justify-end gap-3">
-            <Button kind="secondary" onClick={() => setWithoutKeys(false)}>
-              {t("restore.backToPassphrase")}
-            </Button>
+          <DialogFoot cancel={t("restore.backToPassphrase")} onCancel={() => setWithoutKeys(false)}>
             <Button kind="danger-fill" onClick={() => props.onRestore(facts, { withoutKeys: true })}>
               {t("restore.withoutConfirm")}
             </Button>
-          </div>
+          </DialogFoot>
         </>
       )}
     </Dialog>
@@ -264,7 +256,6 @@ function Question(props: {
   error: unknown;
   passphrase: string;
   setPassphrase: (passphrase: string) => void;
-  onCancel: () => void;
   onWithoutKeys: () => void;
   onRestore: (answer: Answer) => void;
 }) {
@@ -366,14 +357,11 @@ function Question(props: {
         ) : (
           <Problem error={asError(props.error)} />
         ))}
-      <div className="flex flex-wrap justify-end gap-3">
-        <Button kind="secondary" onClick={props.onCancel} ref={cancel}>
-          {t("cancel")}
-        </Button>
+      <DialogFoot cancel={t("cancel")} cancelRef={cancel}>
         <Button type="submit" kind="danger-fill">
           {t("restore.confirm", { day: madeOn(facts.made) })}
         </Button>
-      </div>
+      </DialogFoot>
     </form>
   );
 }
@@ -557,14 +545,11 @@ export function FileDialog(props: { gone?: boolean; onClose: () => void; onCheck
             )}
           </div>
           {upload.error != null && <CheckFailed error={upload.error} />}
-          <div className="flex flex-wrap justify-end gap-3">
-            <Button kind="secondary" onClick={props.onClose} disabled={upload.isPending}>
-              {t("cancel")}
-            </Button>
+          <DialogFoot cancel={t("cancel")} waits={upload.isPending}>
             <Button type="submit" kind="primary" busy={upload.isPending && t("file.checking")}>
               {t("file.check")}
             </Button>
-          </div>
+          </DialogFoot>
         </form>
       </Dialog>
     </div>

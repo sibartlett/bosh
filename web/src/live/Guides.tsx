@@ -18,9 +18,7 @@ import {
   buttonClass,
   cx,
   Dialog,
-  DialogCancel,
   DialogFoot,
-  DialogRemove,
   DialogSave,
   Field,
   Icon,
@@ -306,11 +304,7 @@ function AddGuide({ sd, onClose, onXmltv }: { sd?: Connection; onClose: () => vo
           <small className="text-sm text-ink-soft">{sd ? t("guides.sdAdded") : t("guides.sdLine")}</small>
         </button>
       </div>
-      <div className="flex justify-end">
-        <Button kind="secondary" onClick={onClose}>
-          {t("cancel")}
-        </Button>
-      </div>
+      <DialogFoot cancel={t("cancel")} />
     </Dialog>
   );
 }
@@ -468,9 +462,10 @@ function XmltvDialog({
           </>
         )}
         {save.error != null && !fieldError(save.error, "settings") && <OpenProblem error={save.error} />}
-        <DialogFoot sticky>
-          {guide && <DialogRemove onClick={() => setRemoving(true)}>{t("guides.remove")}</DialogRemove>}
-          <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
+        <DialogFoot
+          cancel={t("cancel")}
+          remove={guide ? { label: t("guides.remove"), onClick: () => setRemoving(true) } : undefined}
+        >
           <DialogSave
             ready={loading ? false : undefined}
             busy={save.isPending && (guide ? t("saving") : t("guides.adding"))}

@@ -621,6 +621,8 @@ The rules that follow from that order:
 - **A reserve.** The administrator can keep some of a provider's
   connections for local use (default 1 when the provider has more than one).
   Paired viewers never take one of those, even when it is free.
+  It is held under a limit set here whenever either is changed, since two
+  administrators can each change one.
 - **A limit per pairing.** Each pairing sharing Live TV has its own most
   connections at once (default 1), across all providers.
 - **Joining is always allowed.** A paired viewer can join a tuner that is

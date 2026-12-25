@@ -580,4 +580,17 @@ async fn a_report_says_the_small_player_and_administrators_see_who_holds_each_co
     let (status, changed) = s.json("owner", Method::PATCH, &uri, Some(json!({ "reserve": 0 }))).await;
     assert_eq!(status, StatusCode::OK, "{changed}");
     assert_eq!(changed["in_use"][0]["viewers"], json!(["Sam"]), "a change answers it too");
+
+    // Each may be changed alone, over someone else's change of the other: the reserve stays under the limit.
+    for (change, limit, reserve) in [
+        (json!({ "connection_limit": 6, "reserve": 4 }), json!(6), 4),
+        (json!({ "connection_limit": 3 }), json!(3), 2),
+        (json!({ "reserve": 5 }), json!(3), 2),
+        (json!({ "refresh_hours": 12 }), json!(3), 2),
+        (json!({ "connection_limit": 0, "reserve": 5 }), Value::Null, 5),
+    ] {
+        let (status, changed) = s.json("owner", Method::PATCH, &uri, Some(change.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        assert_eq!((&changed["connection_limit"], &changed["reserve"]), (&limit, &json!(reserve)), "{change}");
+    }
 }

@@ -1,10 +1,11 @@
 // Live TV's dialogs that edit (DESIGN.md#saving-in-a-dialog): Save waits for
 // a change, and a guide's opens on where it comes from now.
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { forgetShellShown } from "../shell/Shell";
+import { setTvMode } from "../shell/tv";
 import { DROPPED, kid, me, serve, settled, start, twoTabs, type Route } from "../testing";
 
 // The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
@@ -119,7 +120,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  setTvMode(false);
   forgetShellShown();
 });
 
@@ -176,9 +179,7 @@ test("a playlist with no limit set yet can be saved with the one shown, and a nu
   const again = await screen.findByRole("dialog", { name: "Northwind IPTV" });
   await userEvent.click(within(again).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(sent.filter((s) => s.route.startsWith("PATCH")).map((s) => s.body)).toEqual([
-    { connection_limit: 2, reserve: 0, refresh_hours: 24 },
-  ]);
+  expect(sent.filter((s) => s.route.startsWith("PATCH")).map((s) => s.body)).toEqual([{ connection_limit: 2 }]);
   cleanup();
 
   signedIn();
@@ -188,6 +189,74 @@ test("a playlist with no limit set yet can be saved with the one shown, and a nu
   expect(off(within(set).getByRole("button", { name: "Save" }))).toBe(true);
   await userEvent.type(within(set).getAllByRole("spinbutton")[0]!, "4");
   expect(off(within(set).getByRole("button", { name: "Save" }))).toBe(false);
+});
+
+test("a provider's limits are sent only where they were changed, so another administrator's change stays", async () => {
+  const playlist = { ...provider, connection_limit: 6, reserve: 4 };
+  const saved = async (from: object, change: (dialog: HTMLElement) => Promise<void>) => {
+    const sent = signedIn({
+      "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [from] } }),
+      "PATCH /api/v1/live/providers/c1": () => ({ status: 200, body: from }),
+    });
+    start("/settings/live-tv/providers");
+    await userEvent.click(await screen.findByRole("button", { name: /^Edit/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Northwind IPTV" });
+    await change(dialog);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    cleanup();
+    return sent.filter((s) => s.route.startsWith("PATCH")).map((s) => s.body);
+  };
+  const retype = async (box: HTMLElement, to: string) => {
+    await userEvent.clear(box);
+    await userEvent.type(box, to);
+  };
+  const boxes = (dialog: HTMLElement) => within(dialog).getAllByRole("spinbutton");
+  expect(
+    await saved(playlist, (dialog) => userEvent.selectOptions(within(dialog).getByRole("combobox"), "12")),
+  ).toEqual([{ refresh_hours: 12 }]);
+  expect(await saved(playlist, (dialog) => retype(boxes(dialog)[1]!, "2"))).toEqual([{ reserve: 2 }]);
+  expect(await saved(playlist, (dialog) => retype(boxes(dialog)[0]!, "8"))).toEqual([{ connection_limit: 8 }]);
+  // The number kept for home is held under the limit it's saved with, as it's shown.
+  expect(await saved(playlist, (dialog) => retype(boxes(dialog)[0]!, "3"))).toEqual([
+    { connection_limit: 3, reserve: 2 },
+  ]);
+  // The provider's own limit, taken up again after one was typed, isn't a change.
+  const account = { ...provider, integration: "xtream", connection_limit: null, reserve: 1 };
+  expect(
+    await saved(account, async (dialog) => {
+      const own = within(dialog).getByRole("checkbox");
+      await userEvent.click(own);
+      await retype(boxes(dialog)[0]!, "5");
+      await userEvent.click(own);
+      expect(off(within(dialog).getByRole("button", { name: "Save" }))).toBe(true);
+      await userEvent.selectOptions(within(dialog).getByRole("combobox"), "12");
+    }),
+  ).toEqual([{ refresh_hours: 12 }]);
+});
+
+test("a remote goes through a recording rule's choices row by row, none passed under its buttons", async () => {
+  setTvMode(true);
+  signedIn();
+  start("/live/recordings/rules");
+  await userEvent.click(await screen.findByRole("button", { name: /Silo/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Recording rule" });
+  // Drawn one above another, with the buttons in view over the last of them.
+  const controls = [...dialog.querySelectorAll<HTMLElement>("input, select, button")];
+  const foot = within(dialog).getByRole("button", { name: "Save" }).parentElement!;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const n = controls.indexOf(this);
+    if (n < 0) return new DOMRect();
+    if (!foot.contains(this)) return new DOMRect(0, n * 60, 100, 40);
+    return new DOMRect([...foot.children].indexOf(this) * 120, (controls.length - 6) * 60, 100, 40);
+  });
+  const high = within(dialog).getByRole("radio", { name: "High" });
+  high.focus();
+  fireEvent.keyDown(high, { key: "ArrowDown" });
+  const library = within(dialog).getByRole("combobox", { name: /^Goes into/ });
+  expect(document.activeElement).toBe(library);
+  fireEvent.keyDown(library, { key: "ArrowDown" });
+  expect(foot.contains(document.activeElement)).toBe(true);
 });
 
 test("a guide's dialog opened before its connection loads waits, then shows the file it comes from", async () => {

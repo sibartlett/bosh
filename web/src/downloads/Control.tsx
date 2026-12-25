@@ -1849,7 +1849,6 @@ function RemoveFromAsk(props: {
         device: longName(d.device, devices),
       })}
       confirm={t("remove.it")}
-      kind="danger-fill"
       busy={busy ? t("remove.removing") : false}
       error={problem}
       onCancel={props.onDone}
@@ -1885,7 +1884,6 @@ export function RemoveAsk(props: {
     <AskFirst
       title={t("remove.title", { what: props.what })}
       confirm={count === 1 ? t("remove.it") : t("remove.count", { count })}
-      kind="danger-fill"
       busy={busy ? t("remove.removing") : false}
       onCancel={() => props.onDone(null)}
       onConfirm={() => {

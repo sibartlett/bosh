@@ -11,7 +11,7 @@ import type { Account, Role } from "../account/data";
 import { useHeldOpen } from "../account/parts";
 import { count } from "../format";
 import { aboutFields, AreaHead, asError, fieldError } from "../settings/common";
-import { Badge, cx, Dialog, DialogCancel, DialogFoot, DialogSave, Field, Icon, Problem } from "../ui";
+import { Badge, cx, Dialog, DialogFoot, DialogSave, Field, Icon, Problem } from "../ui";
 import { useActiveTab } from "../ui/useActiveTab";
 import { invitationsQuery, mainOf, nameOf } from "./data";
 
@@ -191,8 +191,7 @@ export function AddProfileDialog({ account, onClose }: { account: Account; onClo
           onChange={(event) => setName(event.target.value)}
         />
         {add.error && !aboutFields(add.error) && <Problem error={asError(add.error)} />}
-        <DialogFoot sticky>
-          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave busy={add.isPending && t("addProfile.adding")}>{t("addProfile.confirm")}</DialogSave>
         </DialogFoot>
       </form>

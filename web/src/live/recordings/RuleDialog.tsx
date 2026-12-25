@@ -16,6 +16,8 @@ import {
   BareButton,
   DialogHead,
   DiscardQuestion,
+  PHONE,
+  useMediaQuery,
   Icon,
   Problem,
   showModal,
@@ -238,9 +240,25 @@ export function RuleDialog(props: {
     </fieldset>
   );
 
+  // On a phone it's under the rest, for Tab and a screen reader too (as in `DialogFoot`).
+  const stopUnder = useMediaQuery(PHONE);
+  const stopButton =
+    !isNew &&
+    (stopping ? (
+      <BareButton className="lv-btn danger lv-rule-stop" disabled={busy} onClick={() => stop.mutate()}>
+        {stop.isPending ? <Spinner /> : null}
+        {t("rule.stopYes")}
+      </BareButton>
+    ) : (
+      // The same button to React, which keeps focus as it asks.
+      <BareButton className="lv-btn danger lv-rule-stop" disabled={busy} onClick={() => setStopping(true)}>
+        {rule!.kind === "series" || rule!.kind === "new" ? t("rule.stopSeries") : t("rule.stop")}
+      </BareButton>
+    ));
   return (
     <dialog
       ref={dialog}
+      data-nav-rows=""
       className="lv-dialog"
       aria-labelledby={`${id}-title`}
       onCancel={out.handlers.onCancel}
@@ -424,19 +442,9 @@ export function RuleDialog(props: {
         </label>
         {save.error != null && <Problem error={asError(save.error)} />}
         {stop.error != null && <Problem error={asError(stop.error)} />}
-        <div className="lv-rule-foot">
-          {!isNew &&
-            (stopping ? (
-              <BareButton className="lv-btn danger lv-rule-stop" disabled={busy} onClick={() => stop.mutate()}>
-                {stop.isPending ? <Spinner /> : null}
-                {t("rule.stopYes")}
-              </BareButton>
-            ) : (
-              // The same button to React, which keeps focus as it asks.
-              <BareButton className="lv-btn danger lv-rule-stop" disabled={busy} onClick={() => setStopping(true)}>
-                {rule!.kind === "series" || rule!.kind === "new" ? t("rule.stopSeries") : t("rule.stop")}
-              </BareButton>
-            ))}
+        {/* Its last row for a remote, wherever the choices have scrolled (navigation/rows.ts). */}
+        <div className="dialog-save lv-rule-foot">
+          {!stopUnder && stopButton}
           <span className="lv-grow" />
           <BareButton className="lv-btn quiet" onClick={out.backOut} disabled={busy}>
             {t("cancel")}
@@ -445,6 +453,7 @@ export function RuleDialog(props: {
             {save.isPending ? <Spinner /> : null}
             {isNew ? (series ? t("rule.recordSeries") : t("rule.recordOne")) : t("rule.save")}
           </BareButton>
+          {stopUnder && stopButton}
         </div>
       </form>
       <DiscardQuestion open={out.asking} onKeep={out.keep} onDiscard={out.discard} />

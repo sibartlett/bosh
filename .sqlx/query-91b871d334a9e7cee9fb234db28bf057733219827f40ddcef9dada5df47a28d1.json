@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_providers SET\n                 connection_limit = CASE WHEN ?2 IS NULL THEN connection_limit WHEN ?2 = 0 THEN NULL ELSE ?2 END,\n                 reserve = CASE WHEN ?2 IS NULL AND ?3 IS NULL THEN reserve ELSE MIN(\n                     COALESCE(?3, reserve),\n                     MAX(0, COALESCE(CASE WHEN ?2 IS NULL THEN connection_limit WHEN ?2 = 0 THEN NULL ELSE ?2 END, 1001) - 1)\n                 ) END,\n                 sort_groups = COALESCE(?4, sort_groups),\n                 refresh_hours = COALESCE(?5, refresh_hours)\n             WHERE connection_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "91b871d334a9e7cee9fb234db28bf057733219827f40ddcef9dada5df47a28d1"
+}

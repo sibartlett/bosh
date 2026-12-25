@@ -1,11 +1,12 @@
 // A question before what can't be undone (DESIGN.md#menus-and-dialogs):
-// a heading, what will happen, the action named for what it does, and
-// Cancel, which has focus. Drawn while it's asked: the caller draws it
+// a heading, what will happen, Cancel, which has focus, and the action,
+// named for what it does. Drawn while it's asked: the caller draws it
 // only then, and gives focus back to what opened it once it's gone.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, type ButtonKind } from "./Button";
+import { Button } from "./Button";
 import { Dialog } from "./Dialog";
+import { DialogFoot } from "./DialogFoot";
 import { asError, Problem } from "./Notice";
 
 export function AskFirst(props: {
@@ -16,12 +17,8 @@ export function AskFirst(props: {
   preferred?: { label: string; run: () => void };
   busy?: string | false;
   error?: unknown;
-  /**
-   * The action's look: danger, unless it can be undone (Disable, Make an
-   * administrator); filled for the last word on removing something for
-   * good (Delete the collection).
-   */
-  kind?: Extract<ButtonKind, "danger" | "danger-fill" | "primary">;
+  /** The action's look: filled danger, unless it can be undone (Disable, Make an administrator). */
+  kind?: "primary";
   /** Nothing's left to confirm (what it'd do can't be done now): only the way out. */
   over?: boolean;
   onConfirm: () => void;
@@ -52,40 +49,27 @@ export function AskFirst(props: {
   };
   return (
     <div ref={box} className="contents">
-      <Dialog
-        key={shown}
-        open
-        onClose={close}
-        title={props.title}
-        describedBy={body}
-        actions={
-          <>
-            {!props.over && (
-              <>
-                {props.preferred && (
-                  <Button kind="primary" disabled={!!props.busy} onClick={props.preferred.run}>
-                    {props.preferred.label}
-                  </Button>
-                )}
-                <Button
-                  kind={props.preferred ? "secondary" : (props.kind ?? "danger")}
-                  busy={props.busy}
-                  onClick={props.onConfirm}
-                >
-                  {props.confirm}
-                </Button>
-              </>
-            )}
-            <Button kind="secondary" onClick={close} disabled={Boolean(props.busy)} ref={cancel}>
-              {props.over ? t("ask.close") : t("ask.cancel")}
-            </Button>
-          </>
-        }
-      >
+      <Dialog key={shown} open onClose={close} title={props.title} describedBy={body}>
         <div id={body} className="flex flex-col gap-2 text-base text-ink-soft">
           {props.children}
         </div>
         {props.error != null && <Problem error={asError(props.error)} />}
+        <DialogFoot cancel={props.over ? t("ask.close") : t("ask.cancel")} cancelRef={cancel} waits={!!props.busy}>
+          {!props.over && (
+            <Button
+              kind={props.preferred ? "secondary" : (props.kind ?? "danger-fill")}
+              busy={props.busy}
+              onClick={props.onConfirm}
+            >
+              {props.confirm}
+            </Button>
+          )}
+          {!props.over && props.preferred && (
+            <Button kind="primary" disabled={!!props.busy} onClick={props.preferred.run}>
+              {props.preferred.label}
+            </Button>
+          )}
+        </DialogFoot>
       </Dialog>
     </div>
   );

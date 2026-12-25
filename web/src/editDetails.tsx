@@ -15,7 +15,6 @@ import {
   Button,
   controlClass,
   Dialog,
-  DialogCancel,
   DialogFoot,
   DialogSave,
   Icon,
@@ -171,8 +170,7 @@ export function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () =>
         </form>
       )}
       {otherProblem && <Problem error={save.error} />}
-      <DialogFoot sticky>
-        <DialogCancel>{t("cancel")}</DialogCancel>
+      <DialogFoot cancel={t("cancel")}>
         <DialogSave type="button" busy={save.isPending && t("saving")} onClick={press}>
           {t("save")}
         </DialogSave>

@@ -30,7 +30,6 @@ import {
   AskFirst,
   Button,
   Dialog,
-  DialogCancel,
   DialogFoot,
   DialogSave,
   Field,
@@ -486,8 +485,7 @@ function NewAppPassword({ me, onClose, onMade }: { me: Me; onClose: () => void; 
           onChange={(event) => setName(event.target.value)}
         />
         {make.error && !aboutFields(make.error) && <Problem error={asError(make.error)} />}
-        <DialogFoot sticky>
-          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave busy={make.isPending && t("apps.making")}>{t("apps.make")}</DialogSave>
         </DialogFoot>
       </form>

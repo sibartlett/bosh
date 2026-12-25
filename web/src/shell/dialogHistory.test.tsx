@@ -6,7 +6,7 @@ import { useState } from "react";
 import { BrowserRouter, Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useLeaving } from "../collections/leaving";
-import { Button, Dialog, DialogCancel } from "../ui";
+import { Button, Dialog, DialogFoot } from "../ui";
 import { useModal } from "../ui/Dialog";
 import { routerWindow } from "./dialogHistory";
 
@@ -61,7 +61,7 @@ function Page({ saving, addressed }: { saving?: boolean; addressed?: boolean }) 
           Name <input />
         </label>
         <Link to="/elsewhere">Elsewhere</Link>
-        <DialogCancel>Cancel</DialogCancel>
+        <DialogFoot cancel="Cancel" />
         <Button onClick={() => setOver(true)}>Ask</Button>
         <Button onClick={() => setSearch({ kept: "1" }, { replace: true })}>Keep in the address</Button>
         <Button
@@ -98,7 +98,7 @@ function Editor() {
         Cancel
       </Link>
       <Dialog open={open} onClose={() => setOpen(false)} title="Artwork">
-        <DialogCancel>Close</DialogCancel>
+        <DialogFoot cancel="Close" />
       </Dialog>
       {useLeaving(name !== "", "It isn't saved.", "/page")}
     </>

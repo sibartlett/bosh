@@ -12,7 +12,16 @@
 // confirms with one of them, under the `or` rule, where passkeys work; a
 // passkey takes no password.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type Ref,
+} from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { api, call, Failure, tryAgainIn } from "../api";
@@ -20,7 +29,7 @@ import { meQuery } from "../signin/session";
 import { confirmAnswer } from "../sso/answers";
 import { goThrough, oidcWay, ownSignInQuery, useArrival, useShownAgain, waysQuery, type Way } from "../sso/data";
 import { OrRule } from "../sso/parts";
-import { Button, Dialog, Field, Notice, useUntil } from "../ui";
+import { Button, Dialog, DialogFoot, Field, Notice, useUntil } from "../ui";
 import { CodeField } from "../twoStep/CodeField";
 import { codeProblem, ownTwoStepQuery, sendable, useCodeNowNeeded } from "../twoStep/data";
 import { provePasskey, usePasskeysWhere } from "../passkeys/data";
@@ -74,6 +83,7 @@ export function ConfirmAdmin() {
   const [said, setSaid] = useState("");
   const field = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const again = useRef<HTMLButtonElement>(null);
   /** Each opening and closing: an answer to an earlier check is shown only where it still belongs. */
   const round = useRef(0);
   const ended = useRef(new AbortController());
@@ -122,6 +132,10 @@ export function ConfirmAdmin() {
 
   const focusPassword = () => field.current?.querySelector("input")?.focus();
 
+  // The only way, the provider has the focus the password would: Cancel is before it.
+  useEffect(() => {
+    if (open && onlyProvider) again.current?.focus();
+  }, [open, onlyProvider]);
   // Closed (confirmed or not), what the provider answered last and how it confirmed go with it.
   const wasOpen = useRef(false);
   useEffect(() => {
@@ -330,7 +344,7 @@ export function ConfirmAdmin() {
                 {answered.more}
               </Notice>
             )}
-            <ThroughProvider way={viaProvider} only onCancel={cancel} />
+            <ThroughProvider way={viaProvider} only={again} />
           </>
         ) : (
           <>
@@ -366,7 +380,7 @@ export function ConfirmAdmin() {
                   }}
                 />
               )}
-              <div className="flex flex-wrap items-center gap-2">
+              <DialogFoot cancel={t("cancel")}>
                 <Button
                   type="submit"
                   kind="primary"
@@ -375,10 +389,7 @@ export function ConfirmAdmin() {
                 >
                   {t("confirm")}
                 </Button>
-                <Button kind="quiet" onClick={cancel}>
-                  {t("cancel")}
-                </Button>
-              </div>
+              </DialogFoot>
             </form>
             {(viaProvider || account?.passkeys) && <OrRule />}
             {viaProvider && (
@@ -417,8 +428,8 @@ export function ConfirmAdmin() {
   );
 }
 
-/** Sign in again with the provider: primary when it's the only way, else under the password. */
-function ThroughProvider({ way, only, onCancel }: { way: Way; only?: boolean; onCancel?: () => void }) {
+/** Sign in again with the provider: primary when it's the `only` way (its button's ref), else under the password. */
+function ThroughProvider({ way, only }: { way: Way; only?: Ref<HTMLButtonElement> }) {
   const { t } = useTranslation("confirm");
   // Back to the page that asked, where the person does it again.
   const { pathname, search } = useLocation();
@@ -434,10 +445,21 @@ function ThroughProvider({ way, only, onCancel }: { way: Way; only?: boolean; on
       ? `${t("sso.down", { provider: way.name })} ${only ? t("sso.tryAgain") : t("sso.downWithPassword")}`
       : go.error.message
     : null;
+  const again = !elsewhere && (
+    <Button
+      kind={only ? "primary" : "secondary"}
+      icon="enter"
+      ref={only}
+      busy={(go.isPending || go.isSuccess) && t("sso.opening", { provider: way.name })}
+      onClick={() => go.mutate()}
+    >
+      {t("sso.again", { provider: way.name })}
+    </Button>
+  );
   return (
     <div className="flex flex-col gap-3">
       {problem && !elsewhere && <Notice tone="problem" title={problem} alert />}
-      {elsewhere ? (
+      {elsewhere && (
         <p className="text-sm text-muted">
           <Trans
             t={t}
@@ -446,32 +468,8 @@ function ThroughProvider({ way, only, onCancel }: { way: Way; only?: boolean; on
             components={{ address: <span className="font-mono [overflow-wrap:anywhere]" /> }}
           />
         </p>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            kind={only ? "primary" : "secondary"}
-            icon="enter"
-            // The only way, it takes the focus the password had.
-            autoFocus={only}
-            busy={(go.isPending || go.isSuccess) && t("sso.opening", { provider: way.name })}
-            onClick={() => go.mutate()}
-          >
-            {t("sso.again", { provider: way.name })}
-          </Button>
-          {only && onCancel && (
-            <Button kind="quiet" onClick={onCancel}>
-              {t("cancel")}
-            </Button>
-          )}
-        </div>
       )}
-      {elsewhere && only && onCancel && (
-        <div>
-          <Button kind="quiet" onClick={onCancel}>
-            {t("cancel")}
-          </Button>
-        </div>
-      )}
+      {only ? <DialogFoot cancel={t("cancel")}>{again}</DialogFoot> : again && <div>{again}</div>}
     </div>
   );
 }

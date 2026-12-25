@@ -400,7 +400,6 @@ function PlaylistMore({ playlist, onDeleted }: { playlist: Playlist; onDeleted: 
         <AskFirst
           title={t("playlist.deleteTitle", { name: playlist.title })}
           confirm={t("playlist.deleteConfirm")}
-          kind="danger-fill"
           busy={deleting && t("delete.deleting")}
           error={deleteError}
           onConfirm={() => void remove()}
