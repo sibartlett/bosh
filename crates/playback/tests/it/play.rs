@@ -562,7 +562,7 @@ async fn the_server_converts_as_many_streams_as_the_transcoder_takes() {
     else {
         panic!("a second conversion")
     };
-    assert_eq!(limit, Limit::Conversions);
+    assert_eq!(limit, Limit::VideoConversions, "past both limits, the one fewer sessions make room in");
     assert!(sessions.is_empty(), "only the profile's own are named");
     assert!(
         s.play(Who { profile: ALEX, device: TV }, plays_it_all()).await.is_ok(),
@@ -1684,6 +1684,30 @@ async fn with_video_conversion_off_only_what_plays_as_it_is_plays() {
     assert!(played.quality.offered.is_empty(), "no lower quality offered, none could be made");
     s.playback.set_settings(playback::Settings::default()).await.unwrap();
     assert!(s.play(sam_on(PHONE), browser()).await.is_ok(), "on again, it converts");
+}
+
+#[tokio::test]
+async fn ending_a_session_frees_a_conversion_only_where_that_leaves_room() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let limits = playback::Settings { streams: Some(2), video_conversions: Some(1), ..playback::Settings::default() };
+    s.playback.set_settings(limits).await.unwrap();
+    let converts = s.play(sam_on(PHONE), browser()).await.unwrap();
+    let named = Hls { segments: vec![Segments::Ts], variants: false, subtitles: true, ..Hls::default() };
+    let copies = DeviceProfile { hls: Some(named), ..plays_it_all() };
+    let copied = PlayRequest { subtitles: SubtitlesAsked::Track(2), ..s.request(copies) };
+    let copied = s.playback.play(sam_on(TV), copied).await.unwrap();
+    assert_eq!((converts.method.converts_video(), copied.method), (true, Method::Remux));
+    // Past both limits, a play that converts video needs a video conversion ended.
+    let Err(PlayError::LimitReached { limit, .. }) = s.play(Who { profile: ALEX, device: TV }, browser()).await else {
+        panic!("a third")
+    };
+    assert_eq!(limit, Limit::VideoConversions);
+    assert!(s.playback.frees_a_conversion(converts.session, limit));
+    assert!(!s.playback.frees_a_conversion(copied.session, limit));
+    // One that converts none needs any of them ended.
+    assert!(s.playback.frees_a_conversion(converts.session, Limit::Conversions));
+    assert!(s.playback.frees_a_conversion(copied.session, Limit::Conversions));
+    assert!(!s.playback.frees_a_conversion(copied.session, Limit::Streams), "not the server's");
 }
 
 /// A movie on two files, each an hour.

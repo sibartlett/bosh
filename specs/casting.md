@@ -149,6 +149,19 @@ home video, track, album, artist, playlist, show or season), or a channel:
   itself; the new one carries it on only once it plays. So does one ended
   as the new one starts because the server has no room for both (one video
   conversion at a time).
+- A new cast the server has no conversion left for, by its limits
+  ([playback.md](playback.md#the-transcoder)), ends the device's old one first,
+  whichever profile cast it, if that makes room. No other playback ends for
+  it. The device stops then, and the old cast isn't put back should the new
+  one not play.
+- Stop, from the caster's profile, gives up a cast still starting on the
+  device, from the moment it's asked for, and stops what the profile plays
+  there meanwhile. The cast answers `cast_failed` with `reason` `stopped`,
+  over the remote socket too, so no remote of the profile's calls it a
+  failure. The device's player is closed if it was opened for the cast,
+  also where it opens only after Stop. Another profile's cast, starting or
+  playing there, is left alone: where one starts as this one stops, the
+  player they may share stays open for it.
 
 Errors, in the API's shape ([api.md](api.md#errors)): `not_found` for a
 device the server can't find or a work the profile can't see;
@@ -253,7 +266,7 @@ A cast is a playback session like any other
   45 seconds.
 - **Limits**: a cast counts against the profile's streams and the server's
   conversions like any session; a new cast that would fit only with the
-  device's old one ended ends it first.
+  device's old one ended ends it first ([above](#casting-a-title)).
 
 ## Live TV
 
@@ -296,12 +309,20 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   use the device's own cast, so a provider with one connection still
   changes channel. A change that can't start leaves the device on its
   channel, unless that one connection had to be let go for it.
+- `moves_from` names the devices the channel moves from, when it moves from
+  one device to another. Once it plays, the channel the caller's profile
+  had cast to each before the move stops there, or is given up if it was
+  still starting. What the profile casts there since plays on, as do its
+  films and other profiles' casts. A move that doesn't start leaves them as
+  they were. Moved back to a device it hasn't stopped on, the channel plays
+  on there in the same session, and the other device gives it up.
 - A channel's address opened in the web client without `?on=` or `?here`
   waits for the devices to be listed (5 s at most, once a page) before
   it chooses: to the device Play goes to, or one that plays the channel
   already, else here.
 - The streams limit doesn't count what the cast takes the place of: the
-  session it replaces and a film cast to the same device. It's counted
+  session it replaces, a film cast to the same device and, at the limit, a
+  channel on the devices it moves from, starting there or playing. It's counted
   again as the channel starts, in the count playback shares, so a film
   started meanwhile is counted too. At the limit,
   the same channel cast to another device moves: it stops once this plays,
@@ -322,19 +343,19 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   `change_failed` (with `changed_to`). `taken_back` is in the event for
   when paired servers share Live TV (phase 2); nothing sends it yet.
 - Stop, from the caster's profile, gives up a channel still starting on the
-  device, from the moment it's cast: while it's tuned, while the device
-  loads it, or as a change of channel, when what played there stops too.
-  Its connection is let go (one still being tuned, once the feed answers),
-  Activity no longer lists it, and the device's player is closed if it was
-  given the stream. The cast answers `cast_failed` with `reason` `stopped`,
-  so no remote of the profile's calls it a failure, and `cast_stopped` says
-  nothing. Another profile's cast, starting or playing there, is left
-  alone, also when Stop is pressed again before the one given up has gone.
+  device as it does [a title](#casting-a-title): while it's tuned, while the
+  device loads it, or as a change of channel, when what played there stops
+  too. Its connection is let go (one still being tuned, once the feed
+  answers), Activity no longer lists it, and `cast_stopped` says nothing.
+  Another profile's cast is left alone, also when Stop is pressed again
+  before the one given up has gone. A channel moving there stops on the
+  devices it moves from too.
 - Only the caster's profile sees the channel in the cast menu's targets,
   with the live session it plays as (`state.channel.session`), and only it
   can change channel or volume there. Its caster ending that session (`DELETE
   /live/sessions/{id}`, as a remote without its connection does) stops the
-  device as Stop does.
+  device as Stop does, but for a channel they start there meanwhile, which
+  goes on.
 - Channels cast to Google Cast and AirPlay devices only: the account's own
   Bosh players aren't offered one yet, so Watch plays here when Play goes
   to one.

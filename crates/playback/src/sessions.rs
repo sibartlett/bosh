@@ -3981,12 +3981,26 @@ impl Playback {
     /// converting video, for Activity's numbers. A session kept playing
     /// while the one replacing it gets ready counts as that one.
     pub fn conversions_now(&self) -> (usize, usize) {
+        count_conversions(converting(&self.state()))
+    }
+
+    /// Whether ending `session` leaves room for another conversion where a
+    /// play reached `limit`, one of the server's.
+    pub fn frees_a_conversion(&self, session: Uuid, limit: Limit) -> bool {
+        let Some((streams, videos)) = self.conversion_limits() else { return false };
         let state = self.state();
-        let live = state
-            .sessions
-            .values()
-            .filter(|s| s.ended.is_none() && s.kept.is_none_or(|(by, _)| !is_live(&state, by)) && s.method.is_stream());
-        live.fold((0, 0), |(streams, video), s| (streams + 1, video + usize::from(s.method.converts_video())))
+        let holds = |s: &Session| match limit {
+            Limit::Conversions => true,
+            Limit::VideoConversions => s.method.converts_video(),
+            _ => false,
+        };
+        // Room made meanwhile by another that ended isn't this one's doing.
+        if !converting(&state).any(|s| s.id == session && holds(s)) {
+            return false;
+        }
+        let (others, video) = count_conversions(converting(&state).filter(|s| s.id != session));
+        // Past the streams' limit, the play converts no video or has room to.
+        others < streams && (limit == Limit::Conversions || video < videos)
     }
 
     /// How many people are watching now: the profiles with a live session,
@@ -4171,6 +4185,20 @@ fn others(state: &State, who: Who, replaces: Option<Uuid>) -> impl Iterator<Item
     })
 }
 
+/// The live sessions through the transcoder. One kept playing while the one
+/// replacing it gets ready counts as that one.
+fn converting(state: &State) -> impl Iterator<Item = &Session> {
+    state
+        .sessions
+        .values()
+        .filter(|s| s.ended.is_none() && s.kept.is_none_or(|(by, _)| !is_live(state, by)) && s.method.is_stream())
+}
+
+/// How many there are, and how many of them convert video.
+fn count_conversions<'a>(converting: impl Iterator<Item = &'a Session>) -> (usize, usize) {
+    converting.fold((0, 0), |(streams, video), s| (streams + 1, video + usize::from(s.method.converts_video())))
+}
+
 fn is_live(state: &State, id: Uuid) -> bool {
     state.sessions.get(&id).is_some_and(|s| s.ended.is_none())
 }
@@ -4209,11 +4237,12 @@ fn conversions_limit(
             .map(|s| s.id)
             .collect()
     };
-    if running.len() >= streams {
-        return Err(PlayError::LimitReached { limit: Limit::Conversions, sessions: own(false) });
-    }
+    // The narrower first: past both, only a video conversion's end makes room.
     if method.converts_video() && running.iter().filter(|s| s.method.converts_video()).count() >= videos {
         return Err(PlayError::LimitReached { limit: Limit::VideoConversions, sessions: own(true) });
+    }
+    if running.len() >= streams {
+        return Err(PlayError::LimitReached { limit: Limit::Conversions, sessions: own(false) });
     }
     Ok(())
 }

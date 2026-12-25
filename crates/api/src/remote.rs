@@ -393,6 +393,10 @@ pub(crate) enum RemoteOut {
         /// wait before trying again, as HTTP's `Retry-After`.
         #[serde(skip_serializing_if = "Option::is_none")]
         retry_after_s: Option<u64>,
+        /// Why, where HTTP's `details.reason` says it: `stopped`, for a
+        /// `cast_failed` its caster stopped.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reason: Option<&'static str>,
     },
 }
 
@@ -400,11 +404,12 @@ impl RemoteOut {
     /// A refusal, its words in the socket's `language` (chosen as it
     /// opened, as a request's is).
     fn error(language: Lang, id: Option<u64>, code: ErrorCode, message: impl Into<Text>) -> Self {
-        Self::Error { id, code, message: message.into().render(language.0), retry_after_s: None }
+        Self::Error { id, code, message: message.into().render(language.0), retry_after_s: None, reason: None }
     }
 
     fn refused(language: Lang, id: Option<u64>, err: &TargetError) -> Self {
         let mut retry_after_s = None;
+        let mut reason = None;
         let (code, message) = match err {
             TargetError::NotFound => (ErrorCode::NotFound, Text::new("remote.notThere")),
             TargetError::OtherProfile | TargetError::Switched => {
@@ -425,6 +430,10 @@ impl RemoteOut {
                     Refusal::NotNow => ErrorCode::Conflict,
                     Refusal::NotAllowed => ErrorCode::Forbidden,
                     Refusal::Failed => ErrorCode::CastFailed,
+                    Refusal::Stopped => {
+                        reason = Some("stopped");
+                        ErrorCode::CastFailed
+                    }
                     Refusal::TooMany(wait) => {
                         let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
                         retry_after_s = Some(seconds.max(1));
@@ -442,12 +451,18 @@ impl RemoteOut {
             TargetError::Because(Reason::TooLate) => (ErrorCode::Unavailable, Text::new("remote.noAnswer")),
             // What the player said, as it said it.
             TargetError::Failed(why) => {
-                return Self::Error { id, code: ErrorCode::Unavailable, message: why.clone(), retry_after_s: None };
+                return Self::Error {
+                    id,
+                    code: ErrorCode::Unavailable,
+                    message: why.clone(),
+                    retry_after_s: None,
+                    reason: None,
+                };
             }
         };
         let mut out = Self::error(language, id, code, message);
-        if let Self::Error { retry_after_s: retry, .. } = &mut out {
-            *retry = retry_after_s;
+        if let Self::Error { retry_after_s: retry, reason: why, .. } = &mut out {
+            (*retry, *why) = (retry_after_s, reason);
         }
         out
     }
@@ -1603,6 +1618,9 @@ mod tests {
         assert!(unseen.get("retry_after_s").is_none(), "{unseen}");
         let broken = refused(TargetError::Said(Refusal::Broken, Text::new("casting.unreadable")));
         assert_eq!(broken["code"], "internal");
+        assert!(broken.get("reason").is_none(), "{broken}");
+        let stopped = refused(TargetError::Said(Refusal::Stopped, Text::new("casting.failed.stopped")));
+        assert_eq!((&stopped["code"], &stopped["reason"]), (&json!("cast_failed"), &json!("stopped")));
     }
 
     #[test]

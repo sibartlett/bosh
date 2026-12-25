@@ -131,3 +131,21 @@ test("a title moved from the browser to a device takes its queue along", async (
   const again = await send("/play", "POST", { work: "wing-it", device: "laptop" });
   expect((await send(`/playback/${again.session}/queue`, "GET")).next).toEqual([]);
 });
+
+test("a channel moved to another device stops on the first, and nothing else there does", async () => {
+  const { send, target, play } = household();
+  const [den, bedroom] = remote.targets.map(({ name }) => name) as [string, string];
+  const cast = (to: string, from: string[] = []) =>
+    send("/cast/channel", "POST", {
+      device: target(to).id,
+      channel: "llama-land",
+      moves_from: from.map((name) => target(name).id),
+    });
+  await cast(den);
+  await cast(bedroom, [den]);
+  expect(target(den).state.playing).toBe("idle");
+  expect(target(bedroom).state.channel!.id).toBe("llama-land");
+  await play(bedroom, "sintel");
+  await cast(den, [bedroom]);
+  expect(target(bedroom).state.work).toBe("sintel");
+});

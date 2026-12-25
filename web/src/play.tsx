@@ -25,7 +25,7 @@ import { readAhead } from "./player/ahead";
 import { closePlayer } from "./player/store";
 import { CastPin } from "./remote/CastPin";
 import { sentence, worded, type Sentence } from "./i18n";
-import { away, awayName, playsOn, Refused, sendCommand, useRemote } from "./remote/socket";
+import { away, awayName, playsOn, Refused, sendCommand, stoppedFirst, useRemote } from "./remote/socket";
 import { useFocusNearby } from "./focusNearby";
 import { ForgetFiles, useUnplayable } from "./forgetFiles";
 import { Button, Icon, Menu, Notice } from "./ui";
@@ -188,6 +188,8 @@ export function usePlayWhere(props: {
             });
             return;
           }
+          // Stopped by them, it didn't fail.
+          if (stoppedFirst(failed)) return setSaid(null);
           setSaid(sentence((t) => t("player:play.cantPlayOn", { name: target.name, why: failed.message })));
         },
       );

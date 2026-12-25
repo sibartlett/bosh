@@ -111,12 +111,13 @@ function thrown(failed: unknown): Cast {
 /**
  * Casts `channel` to `device`: taking over a connection in the same step,
  * or in place of this browser's own live session (`replaces`), whose tuner
- * the device then joins. Answers once it plays.
+ * the device then joins. Moving from other devices (`movesFrom`), the
+ * server stops it there once it plays here. Answers once it plays.
  */
 export async function castChannel(
   device: string,
   channel: string,
-  options: { takeOver?: string | null; replaces?: string | null } = {},
+  options: { takeOver?: string | null; replaces?: string | null; movesFrom?: readonly string[] } = {},
 ): Promise<Cast> {
   try {
     const { data, error, response } = await api.POST("/api/v1/cast/channel", {
@@ -125,6 +126,7 @@ export async function castChannel(
         channel,
         ...(options.takeOver ? { take_over: options.takeOver } : {}),
         ...(options.replaces ? { replaces: options.replaces } : {}),
+        ...(options.movesFrom?.length ? { moves_from: [...options.movesFrom] } : {}),
       },
     });
     return answered(data, error, response);

@@ -327,9 +327,15 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
               if (full) navigate(`/live/watch/${channel}?on=${on}`, { replace: true, state: opened });
               else openLive(channel, opened, on);
             }}
-            onMove={(target) =>
-              moveTo(target, { ...watching.opened, replaces: undefined, started: false, moveFrom: on })
+            onMove={(target, from) =>
+              moveTo(target, { ...watching.opened, replaces: undefined, started: false, moveFrom: from })
             }
+            // Done: the page, reached again, moves it no more, whatever plays on the first device since.
+            onMoved={() => {
+              if (!full) return;
+              const state = { ...watching.opened, moveFrom: undefined };
+              navigate(`/live/watch/${watching.channel}?on=${on}`, { replace: true, state });
+            }}
             onHere={() => {
               // Watch here makes This browser where Play goes only if Play went to that device.
               if (playsOn(currentRemote())?.id === on) chooseTarget(null);

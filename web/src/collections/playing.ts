@@ -13,7 +13,7 @@ import { useNavigate } from "react-router";
 import type { WorkInfo } from "../api";
 import { t } from "../i18n";
 import type { Opened } from "../player/store";
-import { away, currentRemote, playsOn, sendCommand } from "../remote/socket";
+import { away, currentRemote, playsOn, sendCommand, stoppedFirst } from "../remote/socket";
 import { showQuery } from "../shows/progress";
 
 export interface Source {
@@ -78,6 +78,8 @@ export function usePlayList() {
     try {
       await sendCommand(target.id, { type: "play", work: id, title, ...opened });
     } catch (failed) {
+      // Stopped by them, it didn't fail.
+      if (stoppedFirst(failed)) return;
       throw new Error(t("player:play.cantPlayOn", { name: target.name, why: (failed as Error).message }));
     }
   };

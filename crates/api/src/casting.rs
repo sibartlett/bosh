@@ -237,7 +237,7 @@ pub(crate) async fn devices(State(state): State<AppState>, headers: HeaderMap) -
         (status = 409, description = "`pairing_needed`: the AirPlay device wants a PIN; `details.device` names it", body = ApiError),
         (status = 422, description = "`not_castable`: the device doesn't play it", body = ApiError),
         (status = 429, description = "Too many casts to the device", body = ApiError),
-        (status = 503, description = "`cast_unreachable`: the server listens on no address the device can reach; `cast_failed`: it didn't play", body = ApiError),
+        (status = 503, description = "`cast_unreachable`: the server listens on no address the device can reach; `cast_failed`: it didn't play (`details.reason`: `stopped`, when its caster stopped it)", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -393,6 +393,10 @@ pub(crate) async fn stream(
     }
 }
 
+/// The devices a channel moves from at most: a remote names those it was on
+/// and hasn't left.
+const MOVES_FROM_AT_MOST: usize = 16;
+
 /// A Live TV channel to cast, and where (casting.md#live-tv).
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -408,6 +412,12 @@ pub(crate) struct CastChannelBody {
     /// The caller's own live session the cast takes the place of: the
     /// channel moving from this browser to the device, joining its tuner.
     replaces: Option<Uuid>,
+    /// The devices the channel moves from, by their ids or their ids as
+    /// targets of the device menu: once this one plays it, the channel the
+    /// caller's profile had cast there stops, or is given up while it
+    /// starts. At most 16.
+    #[serde(default)]
+    moves_from: Vec<String>,
 }
 
 /// Channel up or down on a device.
@@ -537,11 +547,15 @@ pub(crate) async fn cast_channel(
     if body.device.len() > 200 {
         return ApiError::not_found().into_response();
     }
+    if body.moves_from.len() > MOVES_FROM_AT_MOST || body.moves_from.iter().any(|from| from.len() > 200) {
+        return ApiError::new(ErrorCode::BadRequest, "casting.notAChannelCast").into_response();
+    }
     let request = cast::ChannelCast {
         device: casting.device_key(&body.device),
         channel: body.channel,
         take_over: body.take_over,
         replaces: body.replaces,
+        moves_from: body.moves_from.iter().map(|from| casting.device_key(from)).collect(),
     };
     match casting.cast_channel(who, request).await {
         Ok(started) => channel_started(started),

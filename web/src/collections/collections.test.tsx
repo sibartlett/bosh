@@ -1316,6 +1316,13 @@ test("a playlist's Play while casting goes to the player chosen, with the playli
   expect(at.current).toBe("/playlists/p1");
   socket.say({ type: "error", id: commands()[0]!.id as number, code: "unavailable", message: "It's busy." });
   expect(await screen.findByText("Can't play on Kitchen TV: It's busy.")).toBeTruthy();
+  // Stopped before it played: no word that it failed.
+  await user.click(screen.getByRole("button", { name: "Play" }));
+  await waitFor(() => expect(commands().length).toBe(2));
+  const { id } = commands()[1]!;
+  socket.say({ type: "error", id: id as number, code: "cast_failed", reason: "stopped", message: "It stopped." });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Play" })).toHaveProperty("disabled", false));
+  expect(screen.queryByText(/Can't play on/)).toBeNull();
 
   // Closed meanwhile: Play waits for it, saying why, rather than playing here.
   socket.say({ type: "targets", targets: [] });
@@ -1323,7 +1330,7 @@ test("a playlist's Play while casting goes to the player chosen, with the playli
   expect(await screen.findByText(/Kitchen TV isn't open right now/)).toBeTruthy();
   expect(screen.queryByText(/It's busy/)).toBeNull();
   expect(at.current).toBe("/playlists/p1");
-  expect(commands().length).toBe(1);
+  expect(commands().length).toBe(2);
 });
 
 test("Shuffle while casting plays on the player chosen, with the rest to follow, and says a refusal", async () => {

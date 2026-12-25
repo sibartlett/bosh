@@ -1005,7 +1005,9 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   waiting for. A
   remote sends `command` with its own `id` and a target, answered `done`
   once the player answered, or `error` (the API's codes; a refusal
-  carries the command's `id` when it could be read). An account has at
+  carries the command's `id` when it could be read, and a `cast_failed`
+  its caster stopped the `reason` `stopped`, which isn't told as a
+  failure). An account has at
   most 32 players open; a client may send 20 messages a second (bursts of
   40), up to 64 KiB each. A refused command is answered by its `id`;
   other refusals only the first of a run. A client is closed (1008) at

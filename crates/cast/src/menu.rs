@@ -24,7 +24,7 @@ use targets::{
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use crate::casts::{Cast, Control};
+use crate::casts::{Cast, Control, Noted};
 use crate::devices::{Found, Protocol};
 use crate::player::State as PlayerState;
 use crate::{CastError, Caster, Casting, Inner, KNOWN_AT_MOST, State};
@@ -159,8 +159,8 @@ impl Target for CastTarget {
                 Command::Seek { position_ms } => {
                     casting.control_device(&self.key, Control::Seek(position_ms), from).await
                 }
-                // A channel of theirs still starting there is given up.
-                Command::Stop if casting.stop_channels_asked(&self.key, from.profile) => Ok(()),
+                // A cast of theirs still starting there is given up.
+                Command::Stop if casting.stop_asked(&self.key, from.profile) => Ok(()),
                 Command::Stop => casting.control_device(&self.key, Control::Stop, from).await,
                 // On a channel, channel up and down.
                 Command::Next | Command::Previous if casting.channel_caster(&self.key).is_some() => {
@@ -187,11 +187,10 @@ pub(crate) fn target_error(err: CastError) -> TargetError {
         CastError::NotFound => TargetError::Said(Refusal::NotFound, said(&err)),
         CastError::TooMany(wait) => TargetError::Said(Refusal::TooMany(wait), said(&err)),
         CastError::Store(_) => TargetError::Said(Refusal::Broken, said(&err)),
-        CastError::Failed(_)
-        | CastError::Superseded
-        | CastError::Stopped
-        | CastError::WrongPin
-        | CastError::Invalid(_) => TargetError::Said(Refusal::Failed, said(&err)),
+        CastError::Stopped => TargetError::Said(Refusal::Stopped, said(&err)),
+        CastError::Failed(_) | CastError::Superseded | CastError::WrongPin | CastError::Invalid(_) => {
+            TargetError::Said(Refusal::Failed, said(&err))
+        }
     }
 }
 
@@ -343,10 +342,11 @@ impl Casting {
         // giving up on the answer.
         let teller = Arc::new(std::sync::Mutex::new(Some(tell)));
         let (casting, slot, at) = (self.clone(), teller.clone(), key.clone());
+        let asked = Noted::title(self, &key, caster.profile);
         tokio::spawn(async move {
             let cast = match casting.plays_on(caster, &cast).await {
                 Ok(true) => Ok(()),
-                Ok(false) => casting.cast(caster, cast).await.map(|_| ()),
+                Ok(false) => casting.cast_noted(caster, cast, asked).await.map(|_| ()),
                 Err(err) => Err(err),
             };
             let tell = slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
@@ -377,9 +377,10 @@ impl Casting {
     }
 
     /// Shows why a cast to the device of `key`, already answered for,
-    /// didn't play. A cast that gave way to a newer one isn't a problem.
+    /// didn't play. A cast that gave way to a newer one, or that its caster
+    /// stopped, isn't a problem.
     fn problem(&self, key: &str, err: &CastError) {
-        if matches!(err, CastError::Superseded) {
+        if matches!(err, CastError::Superseded | CastError::Stopped) {
             return;
         }
         let mut state = self.state();

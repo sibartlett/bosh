@@ -229,8 +229,8 @@ export interface WatchOpened {
   group?: string | null;
   /** This browser's live session the cast takes the place of: the channel moving to the device. */
   replaces?: string;
-  /** The device the channel moves from, stopped once it plays on the new one. */
-  moveFrom?: string;
+  /** The devices the channel moves from, stopped once it plays on the new one. */
+  moveFrom?: string[];
   /** The device plays it already (changed channel there): the remote doesn't ask again. */
   started?: boolean;
   /** The device's name, for its remote while the server hasn't listed it. */
