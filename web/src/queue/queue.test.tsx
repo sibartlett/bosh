@@ -510,6 +510,19 @@ test("autoplay's download starts from where the server says it got to elsewhere,
   await vi.waitFor(() => expect(downloaded.opened.at(-1)).toMatchObject({ fromMs: 1_500_000 }));
 });
 
+test("autoplay's download doesn't go by what the server said of it before it was named", async () => {
+  storeKept(keptDownload({ work: "w2", resumeMs: 1000 }));
+  const before = { ...heat, id: "w2", title: "The Thing", watched: false, begins_in_turn: false };
+  await playedOn(
+    {
+      "GET /api/v1/me": () => ({ status: 200, body: { ...me, server: { home: false } } }),
+      "GET /api/v1/works/w2": () => ({ status: 404, body: { code: "not_found", message: "" } }),
+    },
+    (client) => void client.setQueryData(workQuery("w2").queryKey, before as never),
+  );
+  await vi.waitFor(() => expect(downloaded.opened.at(-1)).toEqual({ turn: { finished: false } }));
+});
+
 test("autoplay's download of an episode is told whether the one before it was of its show, and what the server says", async () => {
   storeKept(keptDownload({ work: "w4" }));
   const fourth = { ...missiles, id: "e4", show_id: "s", episode: 4 };

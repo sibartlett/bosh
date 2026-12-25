@@ -129,6 +129,8 @@ export function OfflinePlayer(props: {
   useEffect(() => setStopped(false), [props.work]);
   // What the end asked for, while the next is looked up: leaving or Next drops it.
   const ending = useRef(0);
+  /** The work Bosh is being asked of, to go on to. */
+  const telling = useRef<string | null>(null);
   useEffect(() => () => void (ending.current += 1), []);
 
   // The download, and its file as an address the video plays.
@@ -299,7 +301,8 @@ export function OfflinePlayer(props: {
   // opened from; or with none, `stream`. It starts as Bosh says, where it can be `asked`.
   const goNext = (ended = false, { stream, ask = props.online }: { stream?: string; ask?: boolean } = {}) => {
     const work = stream ?? next?.work;
-    if (!work || !kept) return;
+    // Pressed again while Bosh is asked of it: the first press goes on.
+    if (!work || !kept || (!ended && telling.current === work)) return;
     const asked = ++ending.current;
     // A stream is of this show's next episode, never its own after a special.
     const finished =
@@ -313,8 +316,12 @@ export function OfflinePlayer(props: {
       const state = { back: opened?.back, fromMs, turn } satisfies DownloadedChoice;
       void navigate(pathOf(work), { replace: true, state });
     };
-    if (ask && props.tell) void props.tell(work).then(go);
-    else go({});
+    if (!ask || !props.tell) return go({});
+    telling.current = work;
+    void props
+      .tell(work)
+      .finally(() => (telling.current = null))
+      .then(go);
   };
   const toggleFullScreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.();

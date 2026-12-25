@@ -786,7 +786,7 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   would ([catalog.md](catalog.md#next-up)), so one left part way the first
   time resumes, and an old rewatch's place is passed by. What was played here
   and not sent yet is this viewing's place, unless that finished it. While
-  Bosh answers, its word goes, asked as the title is come to (for 5 seconds).
+  Bosh answers, its word goes, asked as the title is come to (for 2 seconds).
   With Bosh out of reach, the download goes by what the last check-in said of
   it (its resume point, whether it was watched, whether a queue would begin
   it, and where it counts as watched), whether it was finished here since,
@@ -1278,7 +1278,8 @@ What it shows and in what order comes with the work from the server:
   than starting it again; for a
   show, the next episode, named by its number (Resume S5 E4) with its
   title and time left beneath. Once the profile is caught up, the button
-  plays from the start and the line beneath says when the next episode
+  plays from the start (or resumes the first episode, named, where it was
+  left part way the first time) and the line beneath says when the next episode
   arrives. Where this device keeps a download of what Play plays, Play
   plays it while Bosh can't be reached or away from home, and its ▾
   offers the other way

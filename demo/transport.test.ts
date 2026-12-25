@@ -917,6 +917,21 @@ test("a queue passes by an old rewatch's place, and resumes one left the first t
     expect((await change("/play", "POST", { work: "gran-dillama" })).start_ms).toBe(30_000);
   }));
 
+test("caught up, the show's Play resumes its first episode left the first time, and says what's coming still", () =>
+  timed(async (later) => {
+    const { get, change, stop } = libraryVisit();
+    await change("/works/llama-drama/watched", "PUT", { watched: false });
+    await stop("llama-drama", 20_000);
+    const { seasons } = await get("/shows/caminandes");
+    const { episodes } = await get(`/shows/caminandes/seasons/${seasons[0].number}`);
+    for (const [n, { id }] of episodes.filter((e) => e.id !== "llama-drama" && e.copies).entries()) {
+      later(1000 * (n + 1));
+      await stop(id, 10_000_000);
+    }
+    const { next } = await get("/shows/caminandes");
+    expect(next).toMatchObject({ id: "llama-drama", why: "caught_up", resume: { position_ms: 20_000 } });
+  }));
+
 test("three titles autoplayed in a row ask whether anyone's still watching, until something is touched", async () => {
   const fetch = transport();
   const post = (path: string, body: object) => fetch(url(path), { method: "POST", body: JSON.stringify(body) });

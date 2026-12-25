@@ -9,7 +9,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { workQuery } from "../api";
 import { withWords } from "../i18n";
-import { answerWithin, within } from "../offline/keep";
+import { within } from "../offline/keep";
 import { reachable, useAnswers } from "../offline/reach";
 import type { DownloadedChoice } from "../play";
 import { closeLive, closePlayer, type Opened } from "../player/store";
@@ -63,11 +63,14 @@ export function nextToPlay(keptNext: Kept | null, next: Episode | null): NextPla
   return next ? { stream: next.id } : null;
 }
 
+/** How long what plays next waits for Bosh's word of where it starts, in ms. */
+const TELL_WITHIN_MS = 2_000;
+
 /** What Bosh says of `work` as it's come to, asked afresh; nothing where it doesn't answer in time, though the browser may say it's offline. */
 const tellOf = (client: QueryClient, work: string) =>
   within(
     client.fetchQuery({ ...workQuery(work), staleTime: 0, retry: false, networkMode: "always" }),
-    answerWithin,
+    TELL_WITHIN_MS,
   ).then(toldOf);
 
 export function DownloadedRoute({ profile }: { profile: string }) {

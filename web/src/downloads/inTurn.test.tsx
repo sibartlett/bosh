@@ -13,8 +13,6 @@ import type { Kept, Played } from "./kept";
 import { OfflinePlayer } from "./OfflinePlayer";
 import { forgetStored, keptDownload, storeKept, stored, storePlayed } from "./testing";
 
-// Bosh is waited for less long than when it's played.
-vi.mock("../offline/keep", async (actual) => ({ ...(await actual<object>()), answerWithin: 300 }));
 vi.mock("./kept", async (actual) => (await import("./testing")).keptInMemory(await actual()));
 
 const LENGTH = 2_400_000;
@@ -94,7 +92,8 @@ async function on(next: string, at?: number) {
     fireEvent(video(), new Event("timeupdate"));
     fireEvent.keyDown(document.body, { key: "n" });
   }
-  await waitFor(() => expect(path).toContain(next));
+  // Bosh is waited for 2 seconds at most.
+  await waitFor(() => expect(path).toContain(next), { timeout: 4_000 });
 }
 
 const again = { watched: true, resumeMs: 200_000 };
@@ -152,8 +151,8 @@ describe("the next download, with Bosh out of reach", () => {
 });
 
 describe("what follows a download while Bosh answers", () => {
-  /** S1 E1's download played to its end, or left at `leftAt`; the server says `next` of S1 E2, a stream, or `kept` here. */
-  async function follows(next: object | null, kept: Kept[] = [], leftAt?: number) {
+  /** S1 E1's download played to its end, or left at `leftAt` (null: playing still); the server says `next` of S1 E2, a stream, or `kept` here. */
+  async function follows(next: object | (() => Promise<never>), kept: Kept[] = [], leftAt?: number | null) {
     const place = { position_ms: 200_000, duration_ms: LENGTH };
     serve({
       "GET /api/v1/server": () => ({ status: 200, body: { version: "1", name: null } }),
@@ -161,9 +160,10 @@ describe("what follows a download while Bosh answers", () => {
         status: 200,
         body: { episodes: [1, 2].map((number) => ({ id: `s1e${number}`, number, copies: 1, state: "here" })) },
       }),
-      "GET /api/v1/works/s1e2": next
-        ? () => ({ status: 200, body: { id: "s1e2", resume: place, ...next } })
-        : () => new Promise(() => {}),
+      "GET /api/v1/works/s1e2":
+        typeof next === "function"
+          ? (next as () => Promise<never>)
+          : () => ({ status: 200, body: { id: "s1e2", resume: place, ...next } }),
     });
     storeKept(episode(1, 1), ...kept);
     render(
@@ -178,7 +178,7 @@ describe("what follows a download while Bosh answers", () => {
       </QueryClientProvider>,
     );
     await starts();
-    await on("s1e2", leftAt);
+    if (leftAt !== null) await on("s1e2", leftAt);
   }
 
   it("streams one seen before from its start, and one left the first time from its place", async () => {
@@ -212,8 +212,26 @@ describe("what follows a download while Bosh answers", () => {
     expect(await starts()).toBe(200_000);
   });
 
+  it("goes on once however often Next is pressed while Bosh is asked", async () => {
+    let answer = (_: never) => {};
+    let asked = 0;
+    await follows(() => ((asked += 1), new Promise((resolve) => (answer = resolve))), [episode(1, 2, again)], null);
+    video().currentTime = 60;
+    fireEvent(video(), new Event("timeupdate"));
+    fireEvent.keyDown(document.body, { key: "n" });
+    await waitFor(() => expect(asked).toBe(1));
+    fireEvent.keyDown(document.body, { key: "n" });
+    answer({ status: 200, body: { id: "s1e2", watched: false, resume: null, begins_in_turn: false } } as never);
+    await waitFor(() => expect(path).toBe("/play/s1e2/downloaded"));
+    expect(asked).toBe(1);
+  });
+
   it("goes by what's kept where Bosh doesn't say in time", async () => {
-    await follows(null, [episode(1, 2, { ...again, resumeMs: 90_000, oldRewatch: true })], 60_000);
+    await follows(
+      () => new Promise(() => {}),
+      [episode(1, 2, { ...again, resumeMs: 90_000, oldRewatch: true })],
+      60_000,
+    );
     expect(await starts()).toBe(0);
   });
 });

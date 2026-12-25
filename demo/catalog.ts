@@ -535,7 +535,7 @@ export function catalog(
         title: detail(next.id)!.title,
         duration_ms: next.duration,
         resume: place,
-        why: place ? "resume" : watched === 0 ? "start" : here ? "next" : "caught_up",
+        why: !here && watched ? "caught_up" : place ? "resume" : watched === 0 ? "start" : "next",
       },
     };
   }
