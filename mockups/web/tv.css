@@ -88,6 +88,34 @@ html:is(.pad, .arrows) .entry:hover:not(:focus) .cover img {
   }
 }
 
+/* A dialog's title stays in view while the rest scrolls under it: it says
+   what the arrows are moving through. Its close button scrolls away here;
+   in the client it stays beside the title. */
+html.tv :is(.adm-dialog:not(.ask-discard) > h2, .lv-rule > .lv-rule-head, .lv-dlg-body > h2, .tv-select > h2) {
+  position: sticky;
+  z-index: 3;
+  background: var(--color-paper);
+}
+html.tv .adm-dialog:not(.ask-discard) > h2 {
+  --pad: clamp(20px, 3vw, 32px);
+  top: calc(-1 * var(--pad));
+  margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) -8px;
+  padding: var(--pad) calc(var(--pad) + 40px) 8px var(--pad);
+}
+html.tv .adm-dialog .dialog-x {
+  z-index: 4;
+}
+html.tv .tv-select > h2 {
+  top: -8px;
+  background: var(--color-raised);
+}
+/* What's focused comes into view clear of it, and of the foot. */
+html.tv dialog:is(.adm-dialog, .lv-dialog:has(> .lv-rule, > .lv-dlg-body)) {
+  scroll-padding-block: 88px 96px;
+}
+html.tv .tv-select {
+  scroll-padding-block: 56px 8px;
+}
 .tv-select {
   margin: auto;
   width: min(24rem, 85vw);

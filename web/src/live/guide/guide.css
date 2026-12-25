@@ -639,6 +639,13 @@ dialog.lv-dialog {
   color: var(--color-ink);
   box-shadow: var(--shadow-lg);
 }
+/* A program's body and a rule's form have the padding round their title (shell/tv.css), not the dialog. */
+:is(.lv-rule, .lv-dlg-body) > .dialog-head {
+  --dialog-pad-top: 20px;
+  --dialog-pad-x: clamp(20px, 3vw, 28px);
+  --dialog-scrolled-pad: 0px;
+  --dialog-paper: var(--color-paper);
+}
 dialog.lv-dialog::backdrop {
   background: color-mix(in srgb, var(--color-night) 60%, transparent);
 }

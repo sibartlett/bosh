@@ -277,19 +277,6 @@
   border-top: 1px solid var(--color-line);
   background: var(--color-paper);
 }
-/* On a TV so does the head: its title says what the arrows are moving through. */
-html.tv .lv-rule > .lv-rule-head {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  margin: -20px calc(-1 * clamp(20px, 3vw, 28px)) -8px;
-  padding: 20px clamp(20px, 3vw, 28px) 8px;
-  background: var(--color-paper);
-}
-/* What's focused comes into view between the two. */
-html.tv dialog.lv-dialog:has(> .lv-rule) {
-  scroll-padding-block: 88px 96px;
-}
 
 /* Live TV's head: the tabs */
 .lv-head {

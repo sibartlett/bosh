@@ -22,6 +22,7 @@ import { useTranslation } from "react-i18next";
 import { DiscardQuestion, useBackOut, useFormChanged } from "./backOut";
 import { Button, IconButton } from "./Button";
 import { cx } from "./cx";
+import { DialogHead } from "./DialogHead";
 import { Icon, type IconName } from "./Icon";
 import { closeModal, isOwn, showModal } from "./modal";
 
@@ -180,28 +181,30 @@ export function Dialog(props: {
       {props.open && (
         <InDialog value={{ backOut, dirty, saving }}>
           <div className="flex flex-col gap-4">
-            {props.closeButton && (
-              <IconButton
-                icon="close"
-                label={t("dialog.close")}
-                className="absolute top-4 right-4"
-                disabled={saving}
-                onClick={backOut}
-              />
-            )}
             {props.icon && (
               <span className="grid size-11 place-items-center rounded-md bg-tint-soft text-primary-soft">
                 <Icon name={props.icon} className="size-[22px]" />
               </span>
             )}
-            <h2
-              id={`${id}-title`}
-              ref={props.headingRef}
-              tabIndex={props.headingRef ? -1 : undefined}
-              className={cx("font-display text-heading focus:outline-none", props.closeButton && "pr-12")}
-            >
-              {props.title}
-            </h2>
+            <DialogHead>
+              {props.closeButton && (
+                <IconButton
+                  icon="close"
+                  label={t("dialog.close")}
+                  className="absolute top-4 right-4"
+                  disabled={saving}
+                  onClick={backOut}
+                />
+              )}
+              <h2
+                id={`${id}-title`}
+                ref={props.headingRef}
+                tabIndex={props.headingRef ? -1 : undefined}
+                className={cx("font-display text-heading focus:outline-none", props.closeButton && "pr-12")}
+              >
+                {props.title}
+              </h2>
+            </DialogHead>
             {props.description && (
               <p id={`${id}-description`} className="text-base text-ink-soft">
                 {props.description}

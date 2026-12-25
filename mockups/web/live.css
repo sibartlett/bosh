@@ -2784,18 +2784,11 @@ html.tv .lv-cell-words {
   padding: 12px clamp(20px, 3vw, 28px) 16px;
   background: var(--color-raised);
 }
-/* On a TV so does the head: its title says what the arrows are moving through. */
-html.tv .lv-rule > .lv-rule-head {
-  position: sticky;
+/* On a TV so does the head (tv.css), as a program's title does. */
+html.tv :is(.lv-rule > .lv-rule-head, .lv-dlg-body > h2) {
   top: 0;
-  z-index: 3;
   margin: -20px calc(-1 * clamp(20px, 3vw, 28px)) -8px;
   padding: 20px clamp(20px, 3vw, 28px) 8px;
-  background: var(--color-paper);
-}
-/* What's focused comes into view between the two. */
-html.tv .lv-dialog:has(> .lv-rule) {
-  scroll-padding-block: 88px 96px;
 }
 .lv-dialog h2:focus {
   outline: 0;

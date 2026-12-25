@@ -1469,7 +1469,8 @@ player stays too, over whatever another device plays there
 (`web/src/player/over.tsx`). With nothing changed, what plays opens over the
 window and the dialog goes with its page.
 
-Its foot stays in view as it scrolls. Save (`DialogSave`) is off, still
+Its foot stays in view as it scrolls, and on a TV its title too, as in every
+dialog. Save (`DialogSave`) is off, still
 focusable, until something changes, except where the dialog opens with
 something to save already: a password made up for someone, a new recording,
 raising logging, a playlist with no connection limit set yet (Save sets the

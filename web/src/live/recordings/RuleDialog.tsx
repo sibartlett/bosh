@@ -12,7 +12,18 @@ import { useTranslation } from "react-i18next";
 import { api, call } from "../../api";
 import { asError } from "../../settings/common";
 import { librariesQuery } from "../../shell";
-import { BareButton, DiscardQuestion, Icon, Problem, showModal, Spinner, Unseen, useBackOut, useModal } from "../../ui";
+import {
+  BareButton,
+  DialogHead,
+  DiscardQuestion,
+  Icon,
+  Problem,
+  showModal,
+  Spinner,
+  Unseen,
+  useBackOut,
+  useModal,
+} from "../../ui";
 import { ChannelLogo } from "../logo";
 import { programLine } from "../player/data";
 import { channelLabel, type ChannelView, type ProgramView } from "../watch";
@@ -247,7 +258,7 @@ export function RuleDialog(props: {
       onClick={out.handlers.onClick}
     >
       <form className="lv-rule" onSubmit={submit} noValidate>
-        <div className="lv-rule-head">
+        <DialogHead className="lv-rule-head">
           <h2 id={`${id}-title`}>{isNew ? t("rule.titleNew") : t("rule.title")}</h2>
           <BareButton
             className="lv-dlg-x on-paper"
@@ -257,7 +268,7 @@ export function RuleDialog(props: {
           >
             <Icon name="close" className="lv-icon" />
           </BareButton>
-        </div>
+        </DialogHead>
         <p className="lv-rule-what relative">
           {isNew && (
             <ChannelLogo
