@@ -608,15 +608,7 @@ export function PlayerPage(props: {
   const notReady = () => {
     if (!decision || !ask) return;
     setNext(null);
-    setAsk({
-      start_ms: position.current(),
-      replaces: decision.session,
-      quality: ask.quality,
-      audio: ask.audio,
-      audioPicked: ask.audioPicked,
-      subtitles: ask.subtitles,
-      copy: ask.copy,
-    });
+    setAsk({ ...ask, start_ms: position.current(), replaces: decision.session, beside: false });
   };
 
   // ---- What the person sets ----
@@ -902,6 +894,7 @@ export function PlayerPage(props: {
     onStart: closeAll,
     onMoved: props.onMoved,
     onAgain: again,
+    onNotReady: notReady,
     onProblem: setNotice,
     say,
     onExpand: () => props.onExpand(title ?? undefined),
@@ -1236,7 +1229,7 @@ export function PlayerPage(props: {
   seekToRef.current = seekTo;
   sessionActions.current = {
     play: () => !blocked && void handle?.video.play()?.catch(() => undefined),
-    pause: () => (!blocked || starting) && handle?.video.pause(),
+    pause: () => (!blocked || starting) && (cast.pause(), handle?.video.pause()),
     seekbackward: () => seekBy(-10_000),
     seekforward: () => seekBy(10_000),
     // Autoplay may have started it meanwhile, in a player of its own: that's opened instead.
@@ -1374,7 +1367,7 @@ export function PlayerPage(props: {
     switch (command.type) {
       case "pause":
         if (!handle || (blocked && !starting)) return false;
-        handle.video.pause();
+        sessionActions.current.pause?.();
         return true;
       case "resume":
         if (!handle || blocked) return false;
@@ -1496,7 +1489,7 @@ export function PlayerPage(props: {
                 // It plays without them, there: guessed right.
                 if (active && played && position.current() >= refused.current.guessedFrom) refused.current.guessed = [];
               }}
-              onFailed={(at, why) => cast.failing() || (active ? failed(at, d, why) : notReady())}
+              onFailed={(at, why) => cast.failing(active) || (active ? failed(at, d, why) : notReady())}
               onChange={stepped}
               onNext={(said, at) => active && (cast.heard(), setNextUp((was) => asQueued(said ?? keptNext(was, at))))}
               touched={touched}

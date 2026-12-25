@@ -11,6 +11,8 @@ import { asSaid, sentence, worded, type Sentence } from "../i18n";
 import {
   chooseTarget,
   currentRemote,
+  lastPlay,
+  notePlay,
   playsOn,
   sendCommand,
   stoppedFirst,
@@ -32,8 +34,8 @@ let lookedAt = -LOOK_EVERY_MS;
 const SAID_FOR_MS = 10_000;
 /** A cast given up is waited for this long: the server answers it soon after its Stop, once the device let go. */
 const LET_GO_WITHIN_MS = 10_000;
-/** A Stop the server heard before the cast is said again this many times, this long after. */
-const STOP_AGAIN = 3;
+/** A Stop that came too soon, or didn't get through, is said again: this many times in all, this far apart. */
+const STOPS = 6;
 const STOP_AGAIN_MS = 1_000;
 
 /** What moves: the session that plays, where it is, and what it plays. */
@@ -53,12 +55,8 @@ export function titleDevices(remote: Remote): Target[] {
   return ordered(remote.targets.filter(takesTitles), playsOn(remote)?.id ?? null).first;
 }
 
-/**
- * Plays `what` on `to`: settles once it plays there (a player: once it takes
- * it). A player asks for a stream of its own as soon as it's told, so where
- * the profile's limit has room for one, `end` has ended this one's by then.
- */
-async function playThere(to: Target, work: string, title: string | null, what: Moves, end: () => Promise<unknown>) {
+/** Plays `what` on `to`: settles once it plays there (a player: once it takes it). */
+async function playThere(to: Target, work: string, title: string | null, what: Moves) {
   const asked = {
     work,
     start_ms: what.at,
@@ -68,11 +66,10 @@ async function playThere(to: Target, work: string, title: string | null, what: M
     queue_from: what.session,
   };
   // The server casts to these, and answers once it knows; the remote's Play says only that it has begun.
-  if (castsChannels(to)) await call(api.POST("/api/v1/cast", { body: { device: to.id, ...asked } }));
-  else {
-    await end();
-    await sendCommand(to.id, { type: "play", ...(title ? { title } : {}), ...asked });
-  }
+  if (castsChannels(to)) {
+    notePlay(to.id);
+    await call(api.POST("/api/v1/cast", { body: { device: to.id, ...asked } }));
+  } else await sendCommand(to.id, { type: "play", ...(title ? { title } : {}), ...asked });
 }
 
 /** A move under way: where to, from where, and whether it played here. */
@@ -82,9 +79,12 @@ interface Move {
   played: boolean;
   /** The device wants a PIN first. */
   pairing?: boolean;
-  /** Asked of the server, and answered. */
-  sent?: boolean;
-  answered?: boolean;
+  /** Which time its device was asked to play something (`notePlay`), once it was. */
+  turn?: number;
+  /** What came of that: no word at all may mean it plays there yet. */
+  came?: "plays" | "refused" | "unknown";
+  /** Stopped there since. */
+  stopped?: boolean;
 }
 
 export function useMoving(props: {
@@ -102,6 +102,8 @@ export function useMoving(props: {
   onMoved: (said: Sentence) => void;
   /** Plays on here from `at`, the session having ended for the move. */
   onAgain: (at: number, session: string, copy: string) => void;
+  /** The stream being made ready beside it failed meanwhile: it's asked for outright. */
+  onNotReady: () => void;
   onProblem: (why: Sentence) => void;
   say: (text: string) => void;
   onExpand: () => void;
@@ -130,6 +132,8 @@ export function useMoving(props: {
   const asked = useRef<Moves | null>(null);
   // That session is known to have ended.
   const gone = useRef(false);
+  // A stream made ready beside the one that moves failed meanwhile.
+  const unready = useRef(false);
   // Whether it's to play here: as it was before the move, then as the person has it.
   const wanted = useRef(false);
   // Casts and Stops not answered yet: until they are, a cast given up may hold what a limit has.
@@ -139,9 +143,14 @@ export function useMoving(props: {
     open.current.add(settled);
   };
   const letGo = async () => {
+    let late = false;
     let timer: ReturnType<typeof setTimeout>;
-    const long = new Promise((resolve) => (timer = setTimeout(resolve, LET_GO_WITHIN_MS)));
-    await Promise.race([Promise.all(open.current), long]).finally(() => clearTimeout(timer));
+    const long = new Promise<void>(
+      (resolve) => (timer = setTimeout(() => resolve(void (late = true)), LET_GO_WITHIN_MS)),
+    );
+    // A cast that plays all the same has its Stop to wait for next.
+    while (open.current.size && !late) await Promise.race([Promise.all(open.current), long]);
+    clearTimeout(timer!);
   };
 
   // Paused here while it moves, whichever stream takes over meanwhile.
@@ -174,32 +183,33 @@ export function useMoving(props: {
   };
 
   /**
-   * Stops what `given` began on its device. One that waits for a PIN, or its
-   * turn, began nothing. Heard before the cast, the Stop is said again.
+   * Stops what `given` began on its device, and nothing asked of it since.
+   * One that waits for a PIN, or its turn, began nothing. The Stop may be
+   * heard before the cast, or before a player has opened, or not get
+   * through: it's said again. `quiet`: a failure isn't said.
    */
   const stopThere = (given: Move, quiet = false) => {
-    if (given.pairing || !given.sent) return;
+    if (given.pairing || !given.turn) return;
     const { id } = given.to;
-    const stop = async (times: number): Promise<void> => {
-      try {
-        await stopOn(id);
-      } catch (why) {
-        if (!nothingToStop(why as Error)) {
-          if (!quiet) tell(asSaid((why as Error).message));
-        } else if (times > 0 && !given.answered) {
-          await new Promise((resolve) => setTimeout(resolve, STOP_AGAIN_MS));
-          if (!given.answered && move.current?.to.id !== id) await stop(times - 1);
+    const stop = async () => {
+      for (let left = STOPS; left > 0; left--) {
+        if (given.stopped || given.came === "refused" || lastPlay(id) !== given.turn) return;
+        const { came } = given;
+        try {
+          await stopOn(id);
+          // One that hadn't been heard of may play there yet: its answer says.
+          given.stopped = !!came;
+          return;
+        } catch (why) {
+          const nothing = nothingToStop(why as Error);
+          // A device that said it plays, and doesn't, was stopped by someone.
+          if (nothing && came === "plays" && castsChannels(given.to)) return;
+          if (!nothing && !quiet) return tell(asSaid((why as Error).message));
         }
+        await new Promise((resolve) => setTimeout(resolve, STOP_AGAIN_MS));
       }
     };
-    waitFor(stop(STOP_AGAIN));
-  };
-
-  /** Given up, it plays there all the same (its Stop came first): stopped again, unless it's wanted there since. */
-  const stopLate = (given: Move) => {
-    const { id } = given.to;
-    const there = currentRemote().targets.find((target) => target.id === id)?.state.work;
-    if (move.current?.to.id !== id && (!there || there === work)) stopThere(given, true);
+    waitFor(stop());
   };
 
   // Closed, or another title played instead: it isn't wanted there any more.
@@ -214,6 +224,14 @@ export function useMoving(props: {
     };
   }, []);
 
+  /** Plays on here, as it was: afresh where a stream made ready beside it failed. */
+  const resume = () => {
+    if (unready.current) {
+      unready.current = false;
+      now.current.onNotReady();
+    } else void now.current.handle?.video.play()?.catch(() => undefined);
+  };
+
   /** Plays here again from `at`, its session gone, once no cast given up holds what a limit has. */
   const again = (at: number) => {
     const what = asked.current;
@@ -224,6 +242,7 @@ export function useMoving(props: {
       if (!mounted.current || move.current || asked.current !== what || !wanted.current) return;
       asked.current = null;
       gone.current = false;
+      unready.current = false;
       now.current.onAgain(at, what.session, what.copy);
     });
   };
@@ -241,7 +260,7 @@ export function useMoving(props: {
     wanted.current = plays;
     if (!plays) return;
     if (gone.current) again(given.what.at);
-    else void now.current.handle?.video.play()?.catch(() => undefined);
+    else resume();
   };
 
   // Played by whatever means after it stayed paused: its session gone, it's asked for afresh.
@@ -254,7 +273,7 @@ export function useMoving(props: {
       if (gone.current) {
         video.pause();
         again(handle.position());
-      }
+      } else if (unready.current) resume();
     };
     const paused = () => {
       if (!move.current && !gone.current) wanted.current = false;
@@ -284,17 +303,26 @@ export function useMoving(props: {
     if (mini) now.current.say(t("player:cast.startingTitleUnnamed", { name }));
     // A cast given up for this one lets go of its stream first.
     if (open.current.size) await letGo();
+    // A player asks for a stream of its own as it's told to play: where the
+    // profile's limit has room for one, this one's has ended by then.
+    if (move.current === given && !castsChannels(given.to)) await endHere(given.what);
     if (move.current !== given) return;
-    given.sent = true;
-    const answer = playThere(given.to, work, title, given.what, () => endHere(given.what)).finally(
-      () => (given.answered = true),
+    const asking = playThere(given.to, work, title, given.what);
+    given.turn = lastPlay(given.to.id);
+    const answer = asking.then(
+      () => null,
+      (why: Partial<Failure> & Error) => why,
     );
-    waitFor(answer);
-    try {
-      await answer;
-    } catch (failed) {
-      if (move.current !== given) return;
-      const why = failed as Partial<Failure> & Error;
+    waitFor(
+      answer.then((why) => {
+        given.came = !why ? "plays" : why.code ? "refused" : "unknown";
+        // Given up, it plays there all the same, or may: stopped again.
+        if (move.current !== given) stopThere(given, true);
+      }),
+    );
+    const why = await answer;
+    if (move.current !== given) return;
+    if (why) {
       if (why.code === "pairing_needed") {
         show({ ...given, pairing: true });
         // The small player has no room to type it.
@@ -308,7 +336,6 @@ export function useMoving(props: {
       tell(sentence((t) => t("player:play.cantPlayOn", { name, why: why.message })));
       return stay(given);
     }
-    if (move.current !== given) return stopLate(given);
     show(null);
     // Its last report found the session gone, and refreshed nothing.
     if (gone.current) void refreshWatchState(client, work);
@@ -323,6 +350,7 @@ export function useMoving(props: {
     // Another device chosen while it starts on one, or while it's asked for here again.
     const played = before?.played ?? (gone.current ? wanted.current : now.current.handle?.video.paused === false);
     if (before) stopThere(before);
+    if (!before) unready.current = false;
     if (what.session !== asked.current?.session) gone.current = false;
     asked.current = what;
     const given: Move = { to, what, played };
@@ -362,7 +390,9 @@ export function useMoving(props: {
         target={shownMove.to}
         cancel={t("player:cast.keepHere")}
         onPaired={() => {
-          const given: Move = { ...shownMove, pairing: false, sent: false, answered: false };
+          // Given up while the PIN was checked.
+          if (move.current !== shownMove) return;
+          const given: Move = { ...shownMove, pairing: false, turn: undefined, came: undefined };
           show(given);
           void send(given);
         }}
@@ -432,10 +462,17 @@ export function useMoving(props: {
       if (!given && wanted.current) again(at);
       return true;
     },
-    /** The stream failed: whether that's as its session ended for a move, and seen to here as `ended` is. */
-    failing: () => {
-      if (move.current) gone.current = true;
-      return gone.current;
+    /** Paused by a remote, which may be while it waits to play here again: then it doesn't. */
+    pause: () => void (wanted.current = false),
+    /**
+     * A stream failed, the one playing (`active`) or one made ready beside
+     * it: whether that's as it moves, its session perhaps ended for that,
+     * and seen to here once it stays.
+     */
+    failing: (active: boolean) => {
+      if (move.current && active) gone.current = true;
+      else if (move.current) unready.current = true;
+      return !!move.current || (active && gone.current);
     },
   };
 }

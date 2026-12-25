@@ -496,8 +496,24 @@ export function profileSwitched() {
   send({ type: "check" });
 }
 
+/** How many times this page asked a target to play something. */
+const plays = new Map<string, number>();
+
+/** Notes that this page asks `target` to play something: which time it is, for a Stop of that one alone. */
+export function notePlay(target: string): number {
+  const turn = (plays.get(target) ?? 0) + 1;
+  plays.set(target, turn);
+  return turn;
+}
+
+/** Which time `target` was last asked. */
+export function lastPlay(target: string): number {
+  return plays.get(target) ?? 0;
+}
+
 /** Sends `command` to `target`: settles once the server says it reached it, or why not. */
 export function sendCommand(target: string, command: Command): Promise<void> {
+  if (command.type === "play") notePlay(target);
   if (localCommand) return localCommand(target, command);
   const id = nextId++;
   const profile = profileNow();

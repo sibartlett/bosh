@@ -8,7 +8,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api, streamsEvents } from "../api";
 import { profileTakenUp, streamFor } from "../askedAs";
 import { i18n } from "../i18n";
-import { playsOn, Refused, sendCommand, useRemote, type Remote, type Target } from "../remote/socket";
+import { notePlay, playsOn, Refused, sendCommand, useRemote, type Remote, type Target } from "../remote/socket";
 import type { Busy } from "./watch";
 
 /** The devices a channel casts to: Google Cast and AirPlay (the account's own players don't take one). */
@@ -119,6 +119,7 @@ export async function castChannel(
   channel: string,
   options: { takeOver?: string | null; replaces?: string | null; movesFrom?: readonly string[] } = {},
 ): Promise<Cast> {
+  notePlay(device);
   try {
     const { data, error, response } = await api.POST("/api/v1/cast/channel", {
       body: {
