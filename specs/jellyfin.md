@@ -1400,7 +1400,15 @@ an administrator everyone's.
 As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
 
 - Reports (`/Sessions/Playing`, `/Progress`, `/Stopped`, `/Ping`) keep the
-  place and the watched state, and show as sessions in the web client.
+  place and the watched state, and show as sessions in the web client. A
+  report whose session has ended still counts with its play, so the title is
+  watched once for it. One of a play the server doesn't know (it has started
+  again since) marks a title watched in the last 6 hours no second time; at
+  the end again, the place that app went back to since goes, unless another
+  was kept meanwhile.
+- `LastPlayedDate` is when the title was last played: finished, or, being
+  watched again, when its place was last kept, as in Jellyfin. `PlayCount`
+  counts plays finished, so it goes up only at the end.
 - `POST /UserItems/{id}/UserData` sets `Played`, `IsFavorite` and the
   rating (`Rating`, 1 to 10, below a half star none, else `Likes`) where
   they differ (a show's `Played` by its episodes), with keys

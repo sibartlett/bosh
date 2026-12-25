@@ -87,3 +87,279 @@ async fn a_session_its_sign_out_ends_writes_its_last_place_and_nothing_after() {
         assert_eq!((s.times_watched().await, s.resume_point(SAM).await), (1, Some(600_000)));
     }
 }
+
+const LATE: i64 = HOUR * 95 / 100;
+const BACK: i64 = 1_800_000;
+
+impl Setup {
+    /// A play on the TV that counted as watched, then went back to [`BACK`].
+    async fn went_back(&self) -> Played {
+        let played = self.play(sam_on(TV), plays_it_all()).await.unwrap();
+        for at in [LATE, BACK] {
+            self.later(2);
+            self.report(sam_on(TV), &played, at, PlayState::Paused).await.unwrap();
+        }
+        assert_eq!(self.watched().await, (1, Some(BACK)));
+        played
+    }
+
+    /// Asks to play on `device`, changed by `with`, plays there a little,
+    /// then to the end.
+    async fn plays_to_the_end(&self, device: Uuid, with: impl FnOnce(&mut PlayRequest)) -> Played {
+        let mut request = self.request(plays_it_all());
+        with(&mut request);
+        let played = self.playback.play(sam_on(device), request).await.unwrap();
+        for (at, state) in
+            [(played.start_ms, PlayState::Playing), (LATE, PlayState::Playing), (HOUR, PlayState::Stopped)]
+        {
+            self.later(2);
+            self.report(sam_on(device), &played, at, state).await.unwrap();
+        }
+        played
+    }
+
+    /// How often it was watched, and where it resumes.
+    async fn watched(&self) -> (i64, Option<i64>) {
+        (self.times_watched().await, self.resume_point(SAM).await)
+    }
+
+    /// The plays History lists, and how many it says finished.
+    async fn history(&self) -> (i64, i64) {
+        self.playback.tick().await;
+        sqlx::query_as("SELECT COUNT(*), IFNULL(SUM(finished), 0) FROM history")
+            .fetch_one(self.db.read())
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn another_quality_or_track_after_going_back_isnt_another_viewing() {
+    type Change = fn(&mut PlayRequest);
+    let changes: [(&str, Change); 4] = [
+        ("quality", |r| r.quality = Some(Quality::Fixed(QualityId::M4))),
+        ("audio", |r| r.audio = Some(1)),
+        ("subtitles", |r| r.subtitles = SubtitlesAsked::Off),
+        ("made ready beside it", |r| r.keep_previous = true),
+    ];
+    for (what, change) in changes {
+        let s = setup(Some(Fake::new(TOKEN))).await;
+        let first = s.went_back().await;
+        s.plays_to_the_end(TV, |r| {
+            (r.replaces, r.start_ms) = (Some(first.session), Some(BACK));
+            change(r);
+        })
+        .await;
+        assert_eq!(s.watched().await, (1, None), "{what}");
+        assert_eq!(s.history().await, (1, 1), "{what}: one play");
+    }
+}
+
+#[tokio::test]
+async fn a_change_asked_again_and_again_after_going_back_still_counts_once() {
+    let s = setup(None).await;
+    let mut last = s.went_back().await;
+    for _ in 0..3 {
+        let request = PlayRequest { replaces: Some(last.session), start_ms: Some(BACK), ..s.request(plays_it_all()) };
+        s.later(2);
+        last = s.playback.play(sam_on(TV), request).await.unwrap();
+    }
+    s.later(2);
+    s.report(sam_on(TV), &last, HOUR, PlayState::Stopped).await.unwrap();
+    assert_eq!(s.watched().await, (1, None));
+}
+
+#[tokio::test]
+async fn a_change_right_after_the_end_was_reached_counts_it_once_whichever_writes_it() {
+    // The end reached and not written yet, then back and another quality
+    // made ready beside: the one before says where it is until that plays.
+    for says_so in [true, false] {
+        let s = setup(None).await;
+        let first = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+        s.report(sam_on(TV), &first, LATE, PlayState::Playing).await.unwrap();
+        let request = PlayRequest {
+            replaces: Some(first.session),
+            start_ms: Some(BACK),
+            keep_previous: true,
+            ..s.request(plays_it_all())
+        };
+        let next = s.playback.play(sam_on(TV), request).await.unwrap();
+        s.later(2);
+        if says_so {
+            s.report(sam_on(TV), &first, BACK, PlayState::Playing).await.unwrap();
+            s.later(2);
+        }
+        s.report(sam_on(TV), &next, BACK, PlayState::Playing).await.unwrap();
+        s.later(2);
+        s.report(sam_on(TV), &next, HOUR, PlayState::Stopped).await.unwrap();
+        assert_eq!(s.watched().await, (1, None), "{says_so}");
+    }
+}
+
+#[tokio::test]
+async fn the_place_the_one_before_leaves_last_goes_at_the_end_too() {
+    let s = setup(None).await;
+    let first = s.went_back().await;
+    let request = PlayRequest {
+        replaces: Some(first.session),
+        start_ms: Some(BACK),
+        keep_previous: true,
+        ..s.request(plays_it_all())
+    };
+    let next = s.playback.play(sam_on(TV), request).await.unwrap();
+    s.later(2);
+    s.report(sam_on(TV), &first, BACK, PlayState::Playing).await.unwrap();
+    s.later(5);
+    s.report(sam_on(TV), &first, BACK + 5_000, PlayState::Playing).await.unwrap();
+    // It plays: the one before ends, and writes where it was.
+    s.later(2);
+    s.report(sam_on(TV), &next, BACK + 7_000, PlayState::Playing).await.unwrap();
+    s.later(2);
+    s.report(sam_on(TV), &next, HOUR, PlayState::Stopped).await.unwrap();
+    assert_eq!(s.watched().await, (1, None));
+}
+
+#[tokio::test]
+async fn a_play_that_starts_again_by_itself_after_going_back_isnt_another_viewing() {
+    // Tried again after its stream failed.
+    let s = setup(None).await;
+    let first = s.went_back().await;
+    s.plays_to_the_end(TV, |r| (r.replaces, r.start_ms) = (Some(first.session), Some(BACK))).await;
+    assert_eq!(s.watched().await, (1, None), "a retry");
+
+    // Paused until its session ended, then played on, which names no
+    // session; or the page opened again while it was still there.
+    for paused in [true, false] {
+        let s = setup(None).await;
+        s.went_back().await;
+        if paused {
+            s.later(90);
+            s.playback.tick().await;
+            assert_eq!(s.playback.sessions(), 0);
+        }
+        s.plays_to_the_end(TV, |_| ()).await;
+        assert_eq!(s.watched().await, (1, None), "{paused}");
+    }
+}
+
+#[tokio::test]
+async fn a_play_moved_to_a_cast_or_cast_again_after_going_back_isnt_another_viewing() {
+    let s = setup(None).await;
+    let first = s.went_back().await;
+    // Moved: its queue goes along, and each try is a device of its own.
+    let cast = s
+        .playback
+        .play(sam_on(LAPTOP), {
+            let mut request = s.request(plays_it_all());
+            (request.start_ms, request.queued.queue_from) = (Some(BACK), Some(first.session));
+            request
+        })
+        .await
+        .unwrap();
+    s.later(2);
+    s.report(sam_on(LAPTOP), &cast, BACK + 2_000, PlayState::Playing).await.unwrap();
+    // Sent again to the device it plays on.
+    s.plays_to_the_end(Uuid::from_u128(13), |r| (r.start_ms, r.carries) = (Some(BACK + 2_000), Some(cast.session)))
+        .await;
+    assert_eq!(s.watched().await, (1, None));
+}
+
+#[tokio::test]
+async fn a_title_started_afresh_after_its_end_is_watched_again() {
+    // On the same device: from the start, from its end card, from a queue
+    // that has it twice, or cast again; the one before live or stopped.
+    type Afresh = fn(&mut PlayRequest, Uuid);
+    let ways: [(&str, Afresh); 4] = [
+        ("from the start", |r, _| r.start_ms = Some(0)),
+        ("no place to resume", |_, _| ()),
+        ("next in its queue", |r, first| r.replaces = Some(first)),
+        ("cast again", |r, first| (r.start_ms, r.carries) = (Some(0), Some(first))),
+    ];
+    for (what, afresh) in ways {
+        for state in [PlayState::Paused, PlayState::Stopped] {
+            let s = setup(None).await;
+            let first = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+            s.later(2);
+            s.report(sam_on(TV), &first, LATE, state).await.unwrap();
+            assert_eq!(s.watched().await, (1, None));
+            s.plays_to_the_end(TV, |r| afresh(r, first.session)).await;
+            assert_eq!(s.watched().await, (2, None), "{what}, {state:?}");
+        }
+    }
+    // Having gone back and stopped, from the start all the same.
+    let s = setup(None).await;
+    let first = s.went_back().await;
+    s.later(2);
+    s.report(sam_on(TV), &first, BACK, PlayState::Stopped).await.unwrap();
+    s.plays_to_the_end(TV, |r| r.start_ms = Some(0)).await;
+    assert_eq!(s.watched().await, (2, None));
+}
+
+#[tokio::test]
+async fn a_change_in_a_second_viewing_doesnt_take_it_for_the_first() {
+    let s = setup(None).await;
+    // Counted, gone back, and stopped there.
+    let first = s.went_back().await;
+    s.later(2);
+    s.report(sam_on(TV), &first, BACK, PlayState::Stopped).await.unwrap();
+    // Afresh, then another track part way through.
+    let request = PlayRequest { start_ms: Some(0), ..s.request(plays_it_all()) };
+    let second = s.playback.play(sam_on(TV), request).await.unwrap();
+    s.later(2);
+    s.report(sam_on(TV), &second, BACK, PlayState::Playing).await.unwrap();
+    s.plays_to_the_end(TV, |r| (r.replaces, r.start_ms) = (Some(second.session), Some(BACK))).await;
+    assert_eq!(s.watched().await, (2, None));
+}
+
+#[tokio::test]
+async fn another_devices_viewing_after_going_back_counts_apart() {
+    let s = setup(None).await;
+    s.went_back().await;
+    s.plays_to_the_end(PHONE, |r| r.start_ms = Some(BACK)).await;
+    assert_eq!(s.times_watched().await, 2);
+}
+
+#[tokio::test]
+async fn another_version_after_going_back_leaves_no_place_in_either_at_the_end() {
+    let s = setup_files(None, &["Heat (1995).mkv", "Heat (1995) - Final Cut.mkv"], &[]).await;
+    let copies: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM copies ORDER BY id").fetch_all(s.db.read()).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET edition = 'Final Cut', edition_key = 'final cut' WHERE id = ?1")
+        .bind(copies[1])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let request = PlayRequest { copy: Some(copies[0]), start_ms: Some(0), ..s.request(plays_it_all()) };
+    let first = s.playback.play(sam_on(TV), request).await.unwrap();
+    for at in [LATE, BACK] {
+        s.later(2);
+        s.report(sam_on(TV), &first, at, PlayState::Playing).await.unwrap();
+    }
+    assert_eq!(s.watched().await, (1, Some(BACK)));
+    s.plays_to_the_end(TV, |r| {
+        (r.copy, r.replaces, r.start_ms) = (Some(copies[1]), Some(first.session), Some(BACK + 2_000));
+    })
+    .await;
+    assert_eq!(s.watched().await, (1, None));
+    assert!(s.catalog.progress(SAM, s.work, "final cut").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn history_lists_a_play_opened_again_after_going_back_as_unfinished_until_its_end() {
+    let s = setup(None).await;
+    let first = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    for (at, state) in [(LATE, PlayState::Playing), (BACK, PlayState::Playing), (BACK, PlayState::Stopped)] {
+        s.later(2);
+        s.report(sam_on(TV), &first, at, state).await.unwrap();
+    }
+    assert_eq!(s.history().await, (1, 1), "it reached the end, whatever it went back to");
+    let again = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.later(2);
+    s.report(sam_on(TV), &again, BACK, PlayState::Playing).await.unwrap();
+    assert_eq!(s.history().await, (2, 1), "opened again, it hasn't yet");
+    s.later(2);
+    s.report(sam_on(TV), &again, HOUR, PlayState::Stopped).await.unwrap();
+    assert_eq!((s.history().await, s.times_watched().await), ((2, 2), 1));
+}

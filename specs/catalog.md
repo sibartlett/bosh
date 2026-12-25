@@ -793,7 +793,13 @@ Kept per profile, on works, never on copies or files:
 - **Watched** is set at 90 % of the duration, or past the credits marker
   where there is one, once for each viewing. Gone back to before that in the same
   viewing and stopped there, it keeps the place to resume; at the end again,
-  that place goes.
+  that place goes, in whichever edition, and one kept elsewhere since stays.
+  A viewing goes on when its session is replaced (another quality, track or
+  version, a try after a failure, a cast) or the device plays the title again
+  from part way, while the session is remembered
+  ([playback.md](playback.md#sessions)). Played from its start again, or
+  from part way once it had stopped at its end, it's another viewing, and so
+  is one on another device it wasn't moved to.
 - **Marking by hand** isn't a play, so history is untouched. Marking
   watched counts one more time watched, now; a work already watched
   counts no more, but a rewatch in progress is held. Marking unwatched makes it not seen: never watched,

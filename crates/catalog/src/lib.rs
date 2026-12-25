@@ -58,6 +58,7 @@ mod shows;
 mod sql_copies;
 mod tmdb_lists;
 mod tracks;
+mod viewing;
 mod wants;
 mod watch_state;
 mod watched;
@@ -169,6 +170,7 @@ pub use tmdb_lists::{
     RequestsRowKind, RequestsRowTitle, TMDB_LISTS_EVERY_MS, TmdbLists,
 };
 pub use tracks::{AudioSetting, AudioWanted, SubtitleChoice, SubtitlesShow, SubtitlesWanted, TrackLike, TracksWanted};
+pub use viewing::Viewing;
 pub use wants::{NewWant, WANT_STATES, WantMade};
 pub use watch_state::{
     ShowWatch, WATCH_ALL, WATCH_ALL_EVERY, WATCH_CHANGED, WATCH_CHANGED_EVERY, WATCH_SQL, WATCH_STATES, WatchKept,
