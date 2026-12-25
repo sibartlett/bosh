@@ -42,7 +42,7 @@ import { PlaylistCardMenu } from "./listMenus";
 import { OrderedList } from "./OrderedList";
 import { librariesQuery } from "../shell";
 import { onTv } from "../shell/tv";
-import { anyPlays, usePlayList } from "./playing";
+import { anyPlays, usePlayList, useStarts } from "./playing";
 import { libraryNames, readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
 import { UnreadableRuleArea } from "./UnreadableRule";
@@ -165,6 +165,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
   const player = usePlayList();
   const { say, live } = useSay();
   const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
+  const starts = useStarts(setNote, t("page.nothingToPlay"));
   // What a rule names by its id.
   const libraries = useQuery(librariesQuery);
   if (info.error instanceof Failure && info.error.status === 404) return <NothingHere />;
@@ -185,26 +186,14 @@ function Playlist_({ id }: { id: string; me: Me }) {
   const words = rule ? ruleWords(rule, libraryNames(libraries.data?.items)) : null;
   const refresh = () => Promise.all([entries.refetch(), refreshPlaylists(client)]);
   const everything = async () => (await allEntries(id)).map((entry) => entry.work);
-  const playAt = async (at: number) => {
-    setNote(null);
-    const from = (list: WorkInfo[]) => player.play({ kind: "playlist", id }, list, at);
-    try {
+  const playAt = (at: number) =>
+    starts(async (read) => {
+      const from = (list: WorkInfo[]) => player.play({ kind: "playlist", id }, list, at);
       // With nothing to play in what's loaded, the rest may have something.
-      if (!(await from(works)) && !(entries.hasNextPage && (await from(await everything()))))
-        setNote({ text: t("page.nothingToPlay") });
-    } catch (error) {
-      setNote({ text: (error as Error).message });
-    }
-  };
+      return (await from(works)) || (entries.hasNextPage && from(await read(everything())));
+    });
   // Shuffle takes the whole playlist, not only what's loaded.
-  const shuffle = async () => {
-    try {
-      const every = entries.hasNextPage ? await everything() : works;
-      if (!(await player.shuffle(every))) setNote({ text: t("page.nothingToPlay") });
-    } catch (error) {
-      setNote({ text: (error as Error).message });
-    }
-  };
+  const shuffle = () => starts(async (read) => player.shuffle(entries.hasNextPage ? await read(everything()) : works));
   const line = titlesCount(playlist.count);
   return (
     <div className="cl-page">

@@ -44,7 +44,7 @@ import { ListHead, ListHeadSkeleton, QuietBox, RuleBox } from "./ListHead";
 import { useCollectionManage, type CollectionNote } from "./manage";
 import { OrderedList } from "./OrderedList";
 import { onTv } from "../shell/tv";
-import { anyPlays, usePlayList } from "./playing";
+import { anyPlays, usePlayList, useStarts } from "./playing";
 import { readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
 import { UnreadableRuleArea } from "./UnreadableRule";
@@ -94,6 +94,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
     enabled: !!collection,
   });
   const player = usePlayList();
+  const starts = useStarts(setNote, t("page.nothingToPlay"));
   // Ordering shows every work, so each can be moved.
   useEffect(() => {
     // A page that fails stops it: the notice above the list asks once more.
@@ -122,27 +123,15 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const rule = made === "smart" && collection.made?.rule ? readRule(collection.made.rule) : null;
   const unreadable = !!collection.made?.rule_unreadable;
   const sorts = COLLECTION_SORTS;
-  const playAt = async (at: number) => {
-    setNote(null);
-    const from = (list: WorkInfo[]) =>
-      player.play({ kind: "collection", id }, list, at, sort === "custom" || sort === collection.sort);
-    try {
+  const playAt = (at: number) =>
+    starts(async (read) => {
+      const from = (list: WorkInfo[]) =>
+        player.play({ kind: "collection", id }, list, at, sort === "custom" || sort === collection.sort);
       // With nothing to play in what's loaded, the rest may have something.
-      if (!(await from(items)) && (loadedAll || !(await from(await allCollectionWorks(id, sort)))))
-        setNote({ text: t("page.nothingToPlay") });
-    } catch (error) {
-      setNote({ text: (error as Error).message });
-    }
-  };
+      return (await from(items)) || (!loadedAll && from(await read(allCollectionWorks(id, sort))));
+    });
   // Shuffle takes the whole collection, not only what's loaded.
-  const shuffle = async () => {
-    try {
-      const every = loadedAll ? items : await allCollectionWorks(id);
-      if (!(await player.shuffle(every))) setNote({ text: t("page.nothingToPlay") });
-    } catch (error) {
-      setNote({ text: (error as Error).message });
-    }
-  };
+  const shuffle = () => starts(async (read) => player.shuffle(loadedAll ? items : await read(allCollectionWorks(id))));
   // Change the order moves works in the order the collection is listed in.
   // One a tool keeps sorted (by title, say) takes that order as its own at
   // the first move, on the server: starting changes nothing anyone sees.

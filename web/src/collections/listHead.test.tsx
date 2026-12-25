@@ -232,3 +232,27 @@ test.each([
   fireEvent.click(play());
   await waitFor(() => expect(at.current).toBe("/play/w2"));
 });
+
+test("a Play still reading the rest starts nothing once its page is left, and only once if pressed twice", async () => {
+  const away = { ...films[0]!, available: false };
+  const answers: (() => void)[] = [];
+  serving(films, {
+    "GET /api/v1/collections/c1/works": (_body: unknown, url: URL) =>
+      url.searchParams.get("limit") === "200"
+        ? new Promise<Answer>((done) =>
+            answers.push(() => done({ status: 200, body: { items: [away, films[1]], total: 2 } })),
+          )
+        : Promise.resolve({ status: 200, body: { items: [away], total: 2, next: "2" } }),
+  });
+  start(page.collection);
+  await heading();
+  await waitFor(() => expect(play().getAttribute("aria-disabled")).toBeNull());
+  fireEvent.click(play());
+  fireEvent.click(play());
+  await waitFor(() => expect(answers).toHaveLength(1));
+  act(() => at.navigate("/playlists"));
+  await waitFor(() => expect(at.current).toBe("/playlists"));
+  answers[0]!();
+  await act(async () => {});
+  expect(at.current).toBe("/playlists");
+});

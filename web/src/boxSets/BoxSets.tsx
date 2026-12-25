@@ -29,7 +29,7 @@ import {
   type Note,
   usePageTitle,
 } from "../ui";
-import { usePlayList } from "../collections/playing";
+import { usePlayList, useStarts } from "../collections/playing";
 import { onTv } from "../shell/tv";
 import {
   CardFoot,
@@ -295,6 +295,7 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
   const filmsLine = useFilmsLine();
   const player = usePlayList();
   const [note, setNote] = useState<Note | null>(null);
+  const starts = useStarts(setNote, t("boxSets.nothingToPlay"));
   if (info.error instanceof Failure && info.error.status === 404) return <NothingHere />;
   if (info.error && !set) return <Problem error={info.error} retry={() => void info.refetch()} />;
   if (!set)
@@ -311,18 +312,9 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
   const facts = [filmsLine(set), years, set.runtime_minutes ? duration(set.runtime_minutes * 60_000) : null].filter(
     Boolean,
   );
-  const play = async () => {
-    if (!next) return setNote({ text: t("boxSets.nothingToPlay") });
-    setNote(null);
-    // A hidden one isn't a source the queue follows (only administrators
-    // see it): its films go in Up next as shown.
-    try {
-      if (!(await player.play({ kind: "box_set", id }, films, next.at, !set.hidden)))
-        setNote({ text: t("boxSets.nothingToPlay") });
-    } catch (error) {
-      setNote({ text: (error as Error).message });
-    }
-  };
+  // A hidden one isn't a source the queue follows (only administrators
+  // see it): its films go in Up next as shown.
+  const play = () => starts(async () => !!next && player.play({ kind: "box_set", id }, films, next.at, !set.hidden));
   return (
     <div className="cl-page">
       <ListHead

@@ -9,6 +9,7 @@
 // the queue there follows it as it would here; or, in an order that isn't
 // the list's own, the titles that follow.
 import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import type { WorkInfo } from "../api";
 import { t } from "../i18n";
@@ -122,5 +123,38 @@ export function usePlayList() {
       }
       return false;
     },
+  };
+}
+
+/**
+ * Play and Shuffle on a page, saying in its note why nothing played: `nothing`
+ * when there was nothing to play. One press at a time, and none starts once
+ * the page is left: what `how` reads first goes through `read`.
+ */
+export function useStarts(setNote: (note: { text: string } | null) => void, nothing: string) {
+  const starting = useRef(false);
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
+  /** What was read, or nothing to go on with (it never settles) once the page is left. */
+  const read = async <T>(reading: Promise<T>): Promise<T> => {
+    const got = await reading;
+    return left.current ? new Promise<T>(() => {}) : got;
+  };
+  return async (how: (reading: typeof read) => Promise<boolean>) => {
+    if (starting.current) return;
+    starting.current = true;
+    setNote(null);
+    try {
+      if (!(await how(read))) setNote({ text: nothing });
+    } catch (error) {
+      setNote({ text: (error as Error).message });
+    } finally {
+      starting.current = false;
+    }
   };
 }
