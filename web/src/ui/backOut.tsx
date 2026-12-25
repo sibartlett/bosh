@@ -59,8 +59,19 @@ export function useDroppedOnSwitch(unsaved: boolean) {
 /** The dialogs open with changes not saved, or being saved. */
 const unsaved = new Set<RefObject<HTMLDialogElement | null>>();
 
-/** Set where a dialog drawn over a player stays as that goes, while it has any (player/over.tsx). */
+/** Set where what's drawn over a player stays as that goes (player/over.tsx), while `useOutlives` says so. */
 export const Outlives = createContext<RefObject<boolean> | null>(null);
+
+/** Drawn over a player, this stays while `holds`, whatever plays next. Whether it's drawn there. */
+export function useOutlives(holds: boolean): boolean {
+  const outlives = use(Outlives);
+  useEffect(() => {
+    if (!holds || !outlives) return;
+    outlives.current = true;
+    return () => void (outlives.current = false);
+  }, [holds, outlives]);
+  return !!outlives;
+}
 
 /**
  * Whether a dialog open over the page has changes not saved, or being
@@ -82,17 +93,13 @@ export function useBackOut(dialog: RefObject<HTMLDialogElement | null>, open: bo
   const now = useRef(options);
   now.current = options;
   useDroppedOnSwitch(open && options.dirty && !options.saving);
-  const outlives = use(Outlives);
   const holds = open && (options.dirty || !!options.saving);
+  const overPlayer = useOutlives(holds);
   useEffect(() => {
-    if (!holds) return;
-    if (outlives) {
-      outlives.current = true;
-      return () => void (outlives.current = false);
-    }
+    if (!holds || overPlayer) return;
     unsaved.add(dialog);
     return () => void unsaved.delete(dialog);
-  }, [holds, dialog, outlives]);
+  }, [holds, dialog, overPlayer]);
   const askingNow = useRef(asking);
   askingNow.current = asking;
 
