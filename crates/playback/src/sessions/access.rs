@@ -8,7 +8,8 @@ use std::time::Duration;
 use catalog::CatalogError;
 use uuid::Uuid;
 
-use super::{NotHeld, PlayError, PlayRequest, Playback, Played, Session, Unheld, Unplayable, Who};
+use super::registering::{NotHeld, Unheld};
+use super::{PlayError, PlayRequest, Playback, Played, Session, Unplayable, Who};
 use crate::limits_changes::{LimitsChange, LimitsChanging};
 
 /// What a profile's limits let it reach now, read again as each session

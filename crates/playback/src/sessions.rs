@@ -33,7 +33,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use catalog::{Catalog, CopyToPlay, TrackLike, past_watched};
+use catalog::{Catalog, CopyToPlay, TrackLike};
 use context::Context;
 use futures_util::stream::BoxStream;
 use integrations::Connections;
@@ -53,7 +53,7 @@ use crate::network::{NetworkId, NetworkMemory};
 use crate::output::StreamOut;
 use crate::parts;
 use crate::quality::{Quality, QualityId};
-use crate::queue::{Autoplay, EntryKind, QueueKind, QueueListener, Queues, Takeover};
+use crate::queue::{Autoplay, EntryKind, QueueKind, QueueListener, Queues};
 use crate::reason::Reason;
 use crate::settings::{Settings, SettingsError};
 use crate::sidecars;
@@ -65,16 +65,16 @@ mod asking;
 mod candidates;
 mod counts;
 mod cut;
+mod registering;
 mod starting;
 mod types;
 mod viewing;
 pub use access::LimitsNow;
 pub(crate) use access::LimitsUnread;
-use access::{LimitsWait, Mark, NotWithin};
+use access::{LimitsWait, NotWithin};
 use asking::Subtitled;
 use candidates::candidates;
 pub use counts::{OtherStreams, StreamsCount};
-use counts::{conversions_limit, streams_limit};
 pub use cut::{Cut, SentTo};
 use starting::NotStarted;
 pub(crate) use starting::{for_transcoder, keep_learned};
@@ -118,9 +118,6 @@ const READING_AHEAD_AT_MOST: usize = 4;
 const HOLD_MS: u64 = 60_000;
 /// Bytes of a stream key: 256 bits.
 const KEY_BYTES: usize = 32;
-/// A session kept while its replacement gets ready ends when that first
-/// plays, or after this long.
-const KEPT_FOR: Duration = Duration::from_secs(30);
 /// Changes to the sessions kept for a listener that falls behind.
 const CHANGES_KEPT: usize = 256;
 /// The most of a part's subtitles read at once: the rest are read next
@@ -465,45 +462,6 @@ struct Ended {
     jobs: Option<(Transcoder, Vec<String>)>,
 }
 
-/// Why a started session wasn't held.
-enum NotHeld {
-    /// Refused: the streams or conversions limit.
-    Refused(PlayError),
-    /// The profile's limits changed after they were read: the session, to
-    /// check against them again.
-    LimitsChanged(Box<Session>),
-}
-
-/// Ends a started session's jobs when it's dropped before it's held: a
-/// play its limits refuse, or one whose caller went meanwhile. In a task
-/// of its own, as `discard`'s, so a caller gone doesn't leave them
-/// running.
-struct Unheld(Option<(Transcoder, Vec<String>)>);
-
-impl Unheld {
-    fn of(session: &Session) -> Self {
-        match &session.stream {
-            Stream::Hls { transcoder, jobs, .. } => Self(Some((transcoder.clone(), jobs.clone()))),
-            Stream::Files(_) => Self(None),
-        }
-    }
-
-    /// Held, or its jobs ended otherwise: nothing to do.
-    fn held(&mut self) {
-        self.0 = None;
-    }
-}
-
-impl Drop for Unheld {
-    fn drop(&mut self) {
-        if let Some((transcoder, jobs)) = self.0.take()
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-        {
-            runtime.spawn(async move { end_jobs(&transcoder, &jobs).await });
-        }
-    }
-}
-
 impl Playback {
     pub fn new(
         context: Context,
@@ -706,13 +664,6 @@ impl Playback {
             .filter(|s| s.kept.is_none_or(|(by, _)| !is_live(&state, by)))
             .max_by_key(|s| s.id)
             .map(|s| s.id)
-    }
-
-    /// Tells the listener a session started, with its queue.
-    fn queue_changed_of(&self, session: Uuid) {
-        if let Some(listener) = self.inner.queue_listener.get() {
-            listener(session);
-        }
     }
 
     /// What a session was started from, with its title as `profile` sees
@@ -1126,245 +1077,6 @@ impl Playback {
         let mut bytes = [0u8; KEY_BYTES];
         self.inner.context.random().fill(&mut bytes);
         bytes.iter().map(|b| format!("{b:02x}")).collect()
-    }
-
-    /// Holds the started session, checking the limits again now that it's
-    /// running: two requests at once may both have passed them.
-    async fn register(
-        &self,
-        who: Who,
-        request: &PlayRequest,
-        mut session: Session,
-        from: Option<(crate::queue::SourceRef, String)>,
-        seen: Option<Mark<'_>>,
-        unheld: &mut Unheld,
-    ) -> Result<Played, NotHeld> {
-        let replaces = request.replaces;
-        let id = session.id;
-        let conversions = self.conversion_limits();
-        let mut played = Played {
-            session: id,
-            copy: session.copy,
-            method: session.method,
-            key: session.key.clone(),
-            entry: match &session.stream {
-                Stream::Files(files) => files.first().map(|f| f.name.clone()).unwrap_or_default(),
-                Stream::Hls { .. } => "master.m3u8".to_owned(),
-            },
-            parts: session
-                .parts
-                .iter()
-                .enumerate()
-                .map(|(index, part)| PlayedPart {
-                    file: match &session.stream {
-                        Stream::Files(files) => files.get(index).map(|f| f.name.clone()),
-                        Stream::Hls { .. } => None,
-                    },
-                    start_ms: part.start,
-                    duration_ms: part.length,
-                    output: part.output.clone(),
-                    source: part.source.clone().filter(|_| session.parts.len() > 1),
-                })
-                .collect(),
-            start_ms: session.position,
-            duration_ms: session.duration,
-            audio: None,
-            reasons: Vec::new(),
-            quality: PlayedQuality { chosen: session.chosen, playing: None, offered: Vec::new(), server_choice: None },
-            adaptive: false,
-            original_only: false,
-            subtitles: session.subtitles.map(|s| PlayedSubtitles {
-                track: s.track,
-                delivery: s.delivery,
-                theirs: s.theirs,
-                file: (s.delivery == Delivery::Beside).then_some(SUBTITLES_FILE),
-            }),
-            subtitle_tracks: Vec::new(),
-            beside: session.parts.first().map(|p| p.texts.iter().map(|t| t.track).collect()).unwrap_or_default(),
-            output: None,
-            queue_kept: None,
-            previews: self.previews_of(&session.parts).await,
-            markers: session.timeline.markers.clone(),
-            chapters: session.timeline.chapters.clone(),
-        };
-        let with = self.in_file_of(session.copy).await;
-        let (hold, jobs) = match &session.stream {
-            Stream::Files(_) => (self.inner.transcoders.current(), None),
-            Stream::Hls { transcoder, jobs, .. } => (None, Some((transcoder.clone(), jobs.clone()))),
-        };
-        // Counted and started in one hold of the count Live TV shares, so a
-        // channel starting meanwhile is counted here, or counts this.
-        let counting = self.inner.counting.hold();
-        let other = self.other_streams(who);
-        let wall_ms = self.wall_ms();
-        let ended: Result<Vec<Ended>, PlayError> = {
-            let now = self.now();
-            let mut state = self.state();
-            // Limits changed since they were read, or are changing, in a
-            // way that may touch it: nothing is done, so they're read again
-            // before the device's session is ended.
-            if seen.is_some_and(|seen| state.limits_changes.since(seen.at, who.profile, seen.libraries)) {
-                drop(state);
-                return Err(NotHeld::LimitsChanged(Box::new(session)));
-            }
-            // Checked again with the session running, in one look with
-            // holding it: two requests at once may both have passed.
-            let limits =
-                streams_limit(&state, who, replaces, request.limits.streams, &other).and_then(|()| match conversions {
-                    Some(conversions) if session.method.is_stream() => {
-                        conversions_limit(&state, who, replaces, session.method, conversions)
-                    }
-                    _ => Ok(()),
-                });
-            match limits {
-                Err(err) => Err(err),
-                Ok(()) => {
-                    let named = [replaces, request.queued.queue_from, request.carries];
-                    if let Some(viewing) = viewing::gone_on_with(&state, who, &session, named) {
-                        session.viewing = viewing;
-                    }
-                    let replaced: Vec<Uuid> = state
-                        .sessions
-                        .values()
-                        .filter(|s| s.ended.is_none() && is_replaced(s, who, replaces))
-                        .map(|s| s.id)
-                        .collect();
-                    // The same work again on the device, or in the session
-                    // it replaces or carries on: the same play, carried on.
-                    // One already handed to a try that hasn't played yet and
-                    // that this ends (the same title sent again twice) is
-                    // carried on from all the same, rather than that try's
-                    // older copy of it: that try writes nothing more.
-                    let candidates: Vec<(&Session, Option<Uuid>)> = replaced
-                        .iter()
-                        .chain(request.carries.as_ref())
-                        .filter_map(|old| state.sessions.get(old))
-                        // The one it carries on may have ended just now to
-                        // make room for it: carried on all the same.
-                        .filter(|old| {
-                            (old.ended.is_none() || (old.gave_way && Some(old.id) == request.carries))
-                                && old.profile == who.profile
-                                && old.work == session.work
-                        })
-                        .filter_map(|old| match old.record.handed {
-                            false => Some((old, None)),
-                            // One this ends, or a cast's try the one named
-                            // was handed to, which a newer one supersedes.
-                            true => holder(&state, old)
-                                .filter(|holder| replaced.contains(holder) || Some(old.id) == request.carries)
-                                .map(|holder| (old, Some(holder))),
-                        })
-                        .collect();
-                    let carried = candidates
-                        .iter()
-                        .filter(|(old, _)| !candidates.iter().any(|(_, holder)| *holder == Some(old.id)))
-                        .max_by_key(|(old, _)| {
-                            (Some(old.id) == replaces || Some(old.id) == request.carries, old.played)
-                        })
-                        .map(|(old, holder)| (old.id, *holder));
-                    if let Some((old, holder)) = carried {
-                        if let Some(holder) = holder.and_then(|holder| state.sessions.get_mut(&holder)) {
-                            holder.record.handed = true;
-                        }
-                        // A try that hasn't played lends it on from the one
-                        // that still plays it, should this one fail too.
-                        let lender = state.sessions.get(&old).and_then(|old| lender(&state, old));
-                        if let Some(old) = state.sessions.get_mut(&old) {
-                            let until = old.ended.unwrap_or(now);
-                            session.record =
-                                old.record.carried(old.id, old.state, until.saturating_sub(old.last_report));
-                            // Reached, and not written yet.
-                            session.record.finished |= past_watched(old.position, old.duration, old.credits);
-                            if old.ended.is_some() {
-                                // Ended to make room for this one: it wrote
-                                // the play's end itself, and this one writes
-                                // it only once it plays.
-                                session.record.waits = true;
-                                session.record.dirty = false;
-                            } else {
-                                old.record.handed = true;
-                            }
-                        }
-                        session.record.from = lender.or(session.record.from);
-                    }
-                    // Its queue: the one moved to it, the one of the
-                    // session it replaces, the device's own, or the one the
-                    // device left for the profile (playback.md#the-queue).
-                    // A queue moved to it picks a play up (a move to a cast).
-                    let moved_here = request.queued.queue_from.is_some();
-                    let from_sessions: Vec<Uuid> =
-                        request.queued.queue_from.into_iter().chain(replaces).chain(replaced.iter().copied()).collect();
-                    let takeover = Takeover {
-                        session: id,
-                        profile: who.profile,
-                        device: who.device,
-                        kind: session.queue_kind,
-                        work: session.work,
-                        with,
-                        entry_kind: session.entry_kind,
-                        title: session.title.clone(),
-                        duration_ms: session.duration,
-                        access: request.limits.access.clone(),
-                        entry: request.queued.entry,
-                        from,
-                        autoplayed: request.queued.autoplayed,
-                        app: request.queued.app,
-                        extra: session.extra,
-                        at_ms: wall_ms,
-                        anew: carried.is_none() && !moved_here && session.position < catalog::RESUME_AFTER_MS,
-                        from_sessions,
-                        waited_for: None,
-                    };
-                    if request.queued.once_plays {
-                        state.queues.take_over_once_it_plays(takeover, now);
-                    } else {
-                        played.queue_kept = state.queues.take_over(takeover, now, || self.new_id());
-                    }
-                    let mut ended = Vec::new();
-                    for old in replaced {
-                        // The one it replaces, on this device, plays on while
-                        // this gets ready, as long as it was first kept for;
-                        // its Automatic is this one's now.
-                        match state.sessions.get_mut(&old) {
-                            Some(kept)
-                                if request.keep_previous && Some(old) == replaces && kept.device == who.device =>
-                            {
-                                let until = kept.kept.map_or(now + KEPT_FOR, |(_, until)| until);
-                                // Its Automatic stays, unused, for a request
-                                // that replaces it again once this one ended.
-                                kept.kept = Some((id, until));
-                                kept.change = None;
-                            }
-                            _ => ended.extend(end(&mut state, old, now)),
-                        }
-                    }
-                    state.keys.insert(played.key.clone(), id);
-                    state.sessions.insert(id, session);
-                    // Held: its jobs are its session's to end now.
-                    unheld.held();
-                    Ok(ended)
-                }
-            }
-        };
-        drop(counting);
-        let ended = match ended {
-            Ok(ended) => ended,
-            Err(err) => {
-                unheld.held();
-                if let Some((transcoder, jobs)) = jobs {
-                    end_jobs(&transcoder, &jobs).await;
-                }
-                return Err(NotHeld::Refused(err));
-            }
-        };
-        if let Some(transcoder) = hold {
-            hold_background(transcoder);
-        }
-        for ended in ended {
-            self.finish(ended).await;
-        }
-        self.queue_changed_of(id);
-        Ok(played)
     }
 
     /// Where `profile`'s session `id` is played from now, as its player's
