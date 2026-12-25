@@ -365,6 +365,12 @@ test("the question before deleting a collection says what uses it, another perso
     await waitFor(() => expect(within(ask).getByRole("status").textContent).toBe(said));
     // Never refused: it can be deleted all the same.
     expect(within(ask).getByRole<HTMLButtonElement>("button", { name: "Delete the collection" }).disabled).toBe(false);
+    // It stays while it's read, whatever has the client ask for things again.
+    uses = { status: 200, body: { ...none, collections: ["Later"] } };
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(within(ask).getByRole("status").textContent).toBe(said);
     await user.click(within(ask).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delete Late Night?" })).toBeNull());
   }

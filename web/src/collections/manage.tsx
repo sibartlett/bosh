@@ -3,7 +3,7 @@
 // Delete the collection, with their dialogs. Its page's More holds them,
 // with Change the order after Edit; its card's ⋯ holds them behind Manage
 // (DESIGN.md#adding-to-a-playlist), the order left to the page.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -13,7 +13,7 @@ import { CollectionArtworkDialog } from "./artwork";
 import {
   change,
   collectionQuery,
-  collectionUsesQuery,
+  collectionUses,
   refreshCollections,
   rowsQuery,
   toolName,
@@ -52,7 +52,9 @@ export function useCollectionManage(props: {
     ...rowsQuery("library", collection.library),
     enabled: props.open || dialog === "delete",
   });
-  const uses = useQuery({ ...collectionUsesQuery(collection.id), enabled: props.open || dialog === "delete" });
+  // Asked as the question opens, each time and never again while it's read,
+  // so it can't show an answer from before; at once without a connection.
+  const uses = useMutation({ mutationFn: () => collectionUses(collection.id), networkMode: "always" });
   const made = collection.made;
   const tool = toolName(collection, t);
   const homeRow = made?.home_row ?? null;
@@ -115,8 +117,6 @@ export function useCollectionManage(props: {
   // What its deletion takes from the rules that name it. Another person's
   // playlist is only counted: its name is theirs.
   const usedBy = (): string | null => {
-    // An earlier answer isn't enough: a list may have come to use it since.
-    if (uses.isFetching) return null;
     if (uses.isError) return t("delete.usesUnknown");
     if (!uses.data) return null;
     const { collections, playlists, others } = uses.data;
@@ -198,6 +198,7 @@ export function useCollectionManage(props: {
         onClick={() => {
           close();
           setDialog("delete");
+          uses.mutate();
         }}
       >
         <Icon name="trash" />
