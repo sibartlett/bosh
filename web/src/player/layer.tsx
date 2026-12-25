@@ -389,6 +389,8 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const navigate = useNavigate();
   const at = matchPath(FILM, location.pathname)?.params.work;
   const full = !!playing && at === playing.work;
+  const now = useRef(playing);
+  now.current = playing;
   useSmall(!!playing && !full);
   if (!playing) return null;
   // Back where the player was opened from; else the work's page.
@@ -422,7 +424,13 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
             closePlayer(playing.key);
             if (full) back();
           }}
-          onExpand={(title) => leaveThen(() => navigate(`/play/${playing.work}`, { state: title ? { title } : null }))}
+          onExpand={(title) =>
+            leaveThen(() => {
+              // Autoplay may have moved on to another while the page asked: that's the one to open.
+              const { work } = now.current ?? playing;
+              navigate(`/play/${work}`, { state: title && work === playing.work ? { title } : null });
+            })
+          }
         />
       </Suspense>
     </LoadBoundary>

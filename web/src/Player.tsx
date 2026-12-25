@@ -51,6 +51,7 @@ import { useFullScreen, useVolume } from "./player/hooks";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
 import { closePlayer, forgetSession, notePlaying, notePosition, noteSession, type Opened } from "./player/store";
+import { playUnpressed } from "./player/unpressed";
 import {
   browserCodes,
   obey,
@@ -956,16 +957,16 @@ export function PlayerPage(props: {
   const streamEntry = (entry: Entry, autoplayed: boolean) => {
     if (!decision) return;
     if (!autoplayed) touched.current = true;
-    navigate(`/play/${entry.work}`, {
-      replace: true,
-      state: {
-        title: entryLabel(entry),
-        resume: true,
-        replaces: decision.session,
-        entry: entry.id,
-        ...(autoplayed ? { autoplayed: true } : {}),
-      } satisfies Opened,
-    });
+    const next: Opened = {
+      title: entryLabel(entry),
+      resume: true,
+      replaces: decision.session,
+      entry: entry.id,
+      ...(autoplayed ? { autoplayed: true } : {}),
+    };
+    const whole = () => void navigate(`/play/${entry.work}`, { replace: true, state: next });
+    if (autoplayed) playUnpressed(entry.work, next, whole);
+    else whole();
   };
   const upCount = queue.data?.next.length ?? (mine?.session === session ? mine.count : 0);
   // This browser, as the server names a device that added to a queue (the name given it, else
