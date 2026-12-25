@@ -110,11 +110,11 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
         return;
       }
       const details =
-        error instanceof Failure ? (error.details as { linked?: number; without_password?: string[] }) : {};
+        error instanceof Failure ? (error.details as { linked?: number; only_way_in_for?: string[] }) : {};
       setAsking({
         provider: saved?.id,
         linked: details.linked ?? linked,
-        without: details.without_password ?? [],
+        without: details.only_way_in_for ?? [],
       });
     },
   });
@@ -133,7 +133,8 @@ function ProviderForm({ saved }: { saved: Provider | null }) {
   const issuerError = fieldError(save.error, "issuer");
   const secretError = fieldError(save.error, "secret") ?? fieldError(save.error, "client_secret");
   const where = fresh ? t("signIn.form.yourProvider") : saved.name;
-  const without = saved?.without_password ?? [];
+  // Who it shuts out, as turning it off and removing it name them.
+  const without = saved?.only_way_in_for ?? [];
   // Changing it unlinks: said only when someone is linked.
   const issuerHint =
     fresh || linked === 0

@@ -282,8 +282,23 @@ async fn it_names_who_it_is_the_only_way_in_for() {
     let saved = send(&s.api, Method::PUT, oidc, &[&owner], Some(form)).await;
     assert_eq!(json(saved).await["only_way_in_for"], json!(["ben"]));
 
+    // Asked before another issuer is saved, too.
+    let other = json!({
+        "name": "Authelia", "address": ADDRESS, "issuer": "https://other.example", "client_id": "bosh",
+        "client_secret": "n3w-secret",
+    });
+    let asked = async || {
+        let asked = send(&s.api, Method::PUT, oidc, &[&owner], Some(other.clone())).await;
+        assert_eq!(asked.status(), StatusCode::CONFLICT);
+        let details = json(asked).await["details"].clone();
+        assert_eq!((&details["reason"], &details["linked"]), (&json!("issuer_change"), &json!(2)));
+        details["only_way_in_for"].clone()
+    };
+    assert_eq!(asked().await, json!(["ben"]));
+
     // Not signed in to its tailnet, on another one, or turned off, it signs nobody in.
     stub.stopped(true);
+    assert_eq!(asked().await, json!(["ada", "ben"]));
     assert_eq!(only().await, json!(["ada", "ben"]));
     stub.stopped(false);
     assert_eq!(only().await, json!(["ben"]));

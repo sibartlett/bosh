@@ -73,7 +73,7 @@
   // Disabled accounts count: they keep their links.
   const linkedCount = (k) => accounts.filter((a) => linksOf(a.id)[k]).length;
   const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-  // Accounts with no password: an issuer change or removing the provider leaves them to Tailscale, or nothing.
+  // Accounts with no password: how many are linked says how many of them there are.
   const noPasswordAccounts = () => accounts.filter((a) => linksOf(a.id).sso && !linksOf(a.id).password);
   // Of those, disabled ones too, the ones that sign in only through the provider: with no passkey or Tailscale
   // link to fall back on.
@@ -322,7 +322,7 @@
     };
     const error = (id) => (wrong === id ? `<p class="field-error" id="${id}-error">${svg("alert")}${words}</p>` : "");
     const linked = linkedCount("sso"),
-      nopw = noPasswordAccounts();
+      nopw = onlyThrough();
     const val = (k, saved) => esc(d[k] ?? (fresh ? "" : saved));
     return `<form class="so-form" id="so-form" novalidate>
         <fieldset class="so-step"><legend>At ${fresh ? "your provider" : esc(SO.name)}</legend>
@@ -644,10 +644,10 @@
   document.addEventListener("beforeinput", (e) => {
     if (e.target.closest?.("#so-form")?.querySelector(".btn.primary[aria-disabled=true]")) e.preventDefault();
   });
-  // Before a new issuer unlinks people: how many, and who has no password to get back in with.
+  // Before a new issuer unlinks people: how many, and who it shuts out.
   function askIssuer(onConfirm) {
     const linked = linkedCount("sso"),
-      nopw = noPasswordAccounts();
+      nopw = onlyThrough();
     A.askFirst({
       title: "Change the issuer?",
       body: `<p>Another issuer is another provider, so the ${count(linked, "account")} linked now ${linked === 1 ? "is unlinked, and" : "are unlinked, and each"} links again from their Account.</p>${nopw.length ? `<p><strong>${names(nopw)} ${nopw.length === 1 ? "has" : "have"} no password</strong>, so ${nopw.length === 1 ? "needs" : "each needs"} one set on their account to get back in.</p>` : ""}`,

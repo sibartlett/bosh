@@ -27343,7 +27343,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Check and save: sets the provider up, or changes its settings, saving\nonly when its issuer answers as itself; then it's on. A new issuer\nunlinks every account linked to the old one: refused with\n`issuer_change` (`details.linked`, `details.without_password`) until\n`unlink` agrees. The owner's alone.",
+        "summary": "Check and save: sets the provider up, or changes its settings, saving\nonly when its issuer answers as itself; then it's on. A new issuer\nunlinks every account linked to the old one: refused with\n`issuer_change` (`details.linked`, and `details.only_way_in_for`, by name\nwho can't sign in without the old one) until `unlink` agrees. The owner's alone.",
         "operationId": "save_sign_in_provider",
         "parameters": [
           {

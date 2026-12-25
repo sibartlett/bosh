@@ -1033,11 +1033,11 @@ test("an issuer that doesn't answer as itself is said beside it, and nothing is 
 });
 
 /** The server, once nothing else is wrong with a form whose new issuer would unlink people. */
-const issuerChange = (linked: number, without: string[]) =>
+const issuerChange = (linked: number, shutOut: string[]) =>
   refused("conflict", "A new issuer unlinks the accounts linked now.", {
     reason: "issuer_change",
     linked,
-    without_password: without,
+    only_way_in_for: shutOut,
   });
 /** Whether a form sent agrees to unlink people. */
 const agrees = (body: unknown) => (body as { unlink: boolean }).unlink;
@@ -1089,6 +1089,20 @@ test("changing the issuer asks once the server finds nothing else wrong, saying 
     unlink: true,
   });
   expect(await screen.findByText("Saved. Everyone linked before links again from their Account.")).toBeTruthy();
+});
+
+test("who has another way in without it isn't said to be shut out by another issuer", async () => {
+  // Priya has no password, and a Tailscale link that works; Sam has neither.
+  settings(provider({ without_password: ["Priya", "Sam"], only_way_in_for: ["Sam"] }), {
+    [PUT]: () => issuerChange(2, ["Sam"]),
+  });
+  start("/settings/users/sign-in/provider");
+  await otherIssuer();
+  expect(screen.getByRole("main").textContent).not.toMatch(/Priya/);
+  await userEvent.click(screen.getByRole("button", { name: "Check and save" }));
+  const dialog = await screen.findByRole("dialog", { name: "Change the issuer?" });
+  expect(within(dialog).getByText("Sam has no password")).toBeTruthy();
+  expect(dialog.textContent).not.toMatch(/Priya/);
 });
 
 test("a new issuer refused for something else isn't asked about, and focus goes to the field in error", async () => {

@@ -950,10 +950,11 @@ Every way in besides a password feeds one layer, written once:
   (from while the setting was off, or whose token doesn't open) signs
   out there without a hint.
 - **Changing the issuer** is another provider: it unlinks every account
-  linked to the old one. The form says how many, names the accounts with
-  no password, and asks first, once everything else about the form has
-  been checked, so only when the change can be saved; the client secret
-  is typed again for it. A new client id or secret keeps the links.
+  linked to the old one. The form says how many, names those it shuts out
+  (the same ones as turning it off does, below), and asks first, once
+  everything else about the form has been checked, so only when the change
+  can be saved; the client secret is typed again for it. A new client id
+  or secret keeps the links.
 - **Turning it off** keeps the settings and the links: the button goes,
   and nobody signs in through it until it's on again. **Removing** the
   provider unlinks everyone. Either way, accounts with a password sign in

@@ -3967,7 +3967,7 @@ page in the order the work is done.
   issuer is asked, on its own field ("A name needs 1 to 64 characters,
   none of them unprintable."). An error keeps what was typed; Cancel drops
   it. A new issuer, with accounts linked, asks first ("Change the
-  issuer?"), naming who has no password to get back in with. Saved, the
+  issuer?"), naming those it shuts out. Saved, the
   tab says so and suggests a try. Only the owner reaches the page.
 - **Removing it** asks first: "Remove Authentik?", how many are
   unlinked, that setting it up again links nobody back, and, in bold,
