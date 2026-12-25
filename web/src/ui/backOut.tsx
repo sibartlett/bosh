@@ -59,8 +59,8 @@ export function useDroppedOnSwitch(unsaved: boolean) {
 /** The dialogs open with changes not saved, or being saved. */
 const unsaved = new Set<RefObject<HTMLDialogElement | null>>();
 
-/** Whether a dialog here is drawn over a player and stays as that goes (player/over.tsx). */
-export const Outlives = createContext(false);
+/** Set where a dialog drawn over a player stays as that goes, while it has any (player/over.tsx). */
+export const Outlives = createContext<RefObject<boolean> | null>(null);
 
 /**
  * Whether a dialog open over the page has changes not saved, or being
@@ -83,12 +83,16 @@ export function useBackOut(dialog: RefObject<HTMLDialogElement | null>, open: bo
   now.current = options;
   useDroppedOnSwitch(open && options.dirty && !options.saving);
   const outlives = use(Outlives);
-  const holds = open && !outlives && (options.dirty || !!options.saving);
+  const holds = open && (options.dirty || !!options.saving);
   useEffect(() => {
     if (!holds) return;
+    if (outlives) {
+      outlives.current = true;
+      return () => void (outlives.current = false);
+    }
     unsaved.add(dialog);
     return () => void unsaved.delete(dialog);
-  }, [holds, dialog]);
+  }, [holds, dialog, outlives]);
   const askingNow = useRef(asking);
   askingNow.current = asking;
 

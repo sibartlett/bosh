@@ -37,6 +37,8 @@ export function HistoryKept() {
     mutationFn: (keep: Keep) => call(api.GET("/api/v1/server/history/kept-out", { params: { query: { keep } } })),
     onSuccess: (answer, keep) => {
       if (keep !== last.current) return;
+      // Asked twice about the same time, it's one question.
+      last.current = null;
       if (answer.any && answer.before) setAsking({ keep, plays: answer.plays ?? null, before: answer.before });
       else save.mutate(keep);
     },
@@ -61,6 +63,8 @@ export function HistoryKept() {
     if (shortens(saving, value)) ask.mutate(value);
     else save.mutate(value);
   };
+  // The save under way, or refused, is the one asked about.
+  const confirmed = asking !== null && save.variables === asking.keep;
   const keepWord = (keep: Keep) => t(`server.keeps.${keep}`);
 
   return (
@@ -78,7 +82,7 @@ export function HistoryKept() {
           />
         </div>
       )}
-      {(ask.error ?? (!asking && save.error)) && <Problem error={asError(ask.error ?? save.error)} />}
+      {(ask.error ?? (!confirmed && save.error)) && <Problem error={asError(ask.error ?? save.error)} />}
       {asking && (
         <AskFirst
           title={
@@ -91,8 +95,8 @@ export function HistoryKept() {
                 })
           }
           confirm={t("server.shorten", { keep: keepWord(asking.keep) })}
-          busy={save.isPending ? t("server.shorten", { keep: keepWord(asking.keep) }) : false}
-          error={save.error}
+          busy={confirmed && save.isPending ? t("server.shorten", { keep: keepWord(asking.keep) }) : false}
+          error={confirmed ? save.error : null}
           onConfirm={() => save.mutate(asking.keep)}
           onCancel={() => {
             setAsking(null);

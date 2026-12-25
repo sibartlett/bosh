@@ -32,7 +32,7 @@ export function Choice(props: {
           <BareRadio
             name={name}
             value={option.value}
-            className="mt-0.5 size-5 shrink-0 accent-primary"
+            className="mt-0.5 size-5 shrink-0 accent-primary aria-disabled:opacity-60"
             checked={props.value === option.value}
             disabled={option.disabled || props.disabled}
             autoFocus={props.autoFocus && props.value === option.value}

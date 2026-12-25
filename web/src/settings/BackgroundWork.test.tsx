@@ -186,6 +186,7 @@ test("quiet hours keep the focus as they save, and send a choice made meanwhile 
     ]),
   );
   expect(reads()).toBe(before);
+  expect(screen.queryByText("Saved")).toBeNull();
   await save.answer({ status: 204 });
   // Read back once, after the last.
   await waitFor(() => expect(reads()).toBe(before + 1));

@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { deviceWords } from "./data";
-import { held } from "../forms/testing";
+import { broken, held } from "../forms/testing";
 import { at, events, me, serve, start, type Route } from "../testing";
 
 const hour = 3_600_000;
@@ -402,6 +402,48 @@ test("how long plays are kept keeps the focus as it's asked about and saved, and
   await waitFor(() => expect(keep).toBe("forever"));
   expect(select.value).toBe("forever");
   expect(document.activeElement).toBe(select);
+});
+
+test("a shorter time asked about while another is saved isn't shown as confirmed, nor asked again once cancelled", async () => {
+  const save = held();
+  const waiting: (() => void)[] = [];
+  const { sent } = signedIn({
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: {
+        name: "Den",
+        language: "en",
+        country: "US",
+        time_zone: "Europe/London",
+        time_zone_set: false,
+        host_time_zone: "Europe/London",
+      },
+    }),
+    "GET /api/v1/server/history": () => ({ status: 200, body: { keep: "1y" } }),
+    "PUT /api/v1/server/history": save.route,
+    "GET /api/v1/server/history/kept-out": async () => {
+      await new Promise<void>((done) => waiting.push(done));
+      return { status: 200, body: { plays: 12, any: true, before: "2026-08-26T00:00:00Z" } };
+    },
+  });
+  start("/settings/server");
+  const select = await screen.findByLabelText<HTMLSelectElement>("Keep plays for");
+  await userEvent.selectOptions(select, "2y");
+  await save.sent();
+  // Chosen, put back and chosen again: two answers to come about it.
+  for (const time of ["3m", "2y", "3m"]) await userEvent.selectOptions(select, time);
+  await waitFor(() => expect(waiting).toHaveLength(2));
+  await act(async () => waiting.shift()!());
+  const dialog = await screen.findByRole("dialog");
+  const confirm = within(dialog).getByRole("button", { name: "Keep 3 months" });
+  expect(confirm.hasAttribute("aria-busy")).toBe(false);
+  await save.answer(broken);
+  await waitFor(() => expect(screen.getByText(/Something went wrong/)).toBeTruthy());
+  expect(within(dialog).queryByText(/Something went wrong/)).toBeNull();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await act(async () => waiting.shift()!());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(sent.filter((s) => s.route === "PUT /api/v1/server/history")).toHaveLength(1);
 });
 
 test("another administrator shortening how long plays are kept is told every account's go, with no count", async () => {

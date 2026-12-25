@@ -111,10 +111,7 @@ function QuietHours({ hours: saved, onSaved }: { hours: Hours; onSaved: (saved: 
     mutationFn: ({ learned, from, to }: Hours) =>
       call(api.PUT("/api/v1/libraries/background/hours", { body: learned ? { learned } : { learned, from, to } })),
     onMutate: () => onSaved(false),
-    // One saved before it said so.
-    onError: () => onSaved(false),
     onSuccess: (_none, now) => {
-      onSaved(true);
       say(
         now.learned
           ? t("background.hours.saidLearned")
@@ -125,6 +122,7 @@ function QuietHours({ hours: saved, onSaved }: { hours: Hours; onSaved: (saved: 
     onSettled: async (_none, refused) => {
       // Read back once, after the last of them.
       if (client.isMutating({ mutationKey: HOURS }) > 1) return;
+      onSaved(!refused);
       const read = client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
       // Saving until then: learned ones are the server's to say.
       if (!refused) await read;

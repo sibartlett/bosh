@@ -3,6 +3,7 @@ import { useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useLocation } from "react-router";
 import { api, call } from "../api";
+import { inTurn } from "../askedAs";
 import { Destination, type Service } from "../Destination";
 import { destinations } from "../notices";
 import { AskFirst, Button, Field, Problem, buttonClass } from "../ui";
@@ -51,18 +52,23 @@ function useSavePolicy(setTyped: SetTyped, saved?: () => void) {
   const client = useQueryClient();
   return useMutation({
     scope: { id: "notification-services" },
-    mutationFn: async ({ service, audience, address }: Change) => {
-      // The save before gave it another revision: read again if it hasn't been.
-      const { origin, revision, confirm } = address ?? {
-        ...(await client.fetchQuery({ ...policies, staleTime: Infinity })).find((v) => v.service === service),
-        confirm: false,
-      };
-      return call(
-        api.PUT("/api/v1/server/notifications", {
-          body: { service, audience, revision, confirm, origin: service === "ntfy" ? origin : null },
-        }),
-      );
-    },
+    mutationFn: ({ service, audience, address }: Change) =>
+      inTurn([
+        // The save before gave it another revision: read again if it hasn't been.
+        async () =>
+          address ?? {
+            ...(await client.fetchQuery({ ...policies, staleTime: Infinity })).find((v) => v.service === service),
+            confirm: false,
+          },
+        ({ origin, revision, confirm }) =>
+          call(
+            api.PUT("/api/v1/server/notifications", {
+              body: { service, audience, revision, confirm, origin: service === "ntfy" ? origin : null },
+            }),
+          ),
+      ]),
+    // Refused as someone else changed it, it's sent again about what it is now.
+    onError: () => void client.invalidateQueries({ queryKey: policies.queryKey }),
     onSuccess: async (_, change) => {
       saved?.();
       await Promise.all(

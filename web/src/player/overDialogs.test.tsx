@@ -292,17 +292,29 @@ test("the system's Next plays small under a rule being changed, and with none op
   await vi.waitFor(() => expect(plays(sent)).toEqual(["w1", "w2"]));
   expect(at.current).toBe("/live/recordings/rules");
   expect(high(editor)).toBe(true);
+  await userEvent.click(within(editor).getByRole("radio", { name: "Normal" }));
+  act(() => handlers.get("nexttrack")?.());
+  await vi.waitFor(() => expect(at.current).toBe("/play/w2"));
 });
 
-/** Live TV over the whole window, with a recording's options open over it, given High priority. */
+/** Live TV over the whole window, with a recording's options open over it. */
 async function optionsOverLive() {
   start("/live/watch/ch101");
   await userEvent.click(await screen.findByRole("button", { name: "Record" }));
   await userEvent.click(await screen.findByRole("button", { name: /^Options/ }));
-  const editor = await screen.findByRole("dialog", { name: "Record" });
-  await userEvent.click(within(editor).getByRole("radio", { name: "High" }));
-  return editor;
+  return screen.findByRole("dialog", { name: "Record" });
 }
+
+test("Play from another device over Live TV takes a recording's options with nothing changed with it", async () => {
+  const sockets = remoteSockets();
+  signedIn();
+  const opening = optionsOverLive();
+  const socket = await connected(sockets);
+  const editor = await opening;
+  playHere(socket);
+  await vi.waitFor(() => expect(at.current).toBe("/play/w1"));
+  await waitFor(() => expect(editor.isConnected).toBe(false));
+});
 
 test("Play from another device over Live TV keeps the recording's options over the film, which has no key from them", async () => {
   const sockets = remoteSockets();
@@ -310,11 +322,17 @@ test("Play from another device over Live TV keeps the recording's options over t
   const opening = optionsOverLive();
   const socket = await connected(sockets);
   const editor = await opening;
+  await userEvent.click(within(editor).getByRole("radio", { name: "High" }));
   playHere(socket);
   await vi.waitFor(() => expect(at.current).toBe("/play/w1"));
   await vi.waitFor(() => expect(video().src).not.toBe(""));
   expect(editor.isConnected && high(editor)).toBe(true);
-  // Neither Escape nor a letter of the player's is the film's.
+  // Neither Escape nor a letter of the player's is the film's, with focus nowhere (the dialog's plain text pressed) too.
+  act(() => (document.activeElement as HTMLElement).blur());
+  await userEvent.keyboard("?{Escape}");
+  expect(screen.queryByText("Keyboard shortcuts")).toBeNull();
+  expect(at.current).toBe("/play/w1");
+  act(() => within(editor).getByRole("radio", { name: "High" }).focus());
   await userEvent.keyboard("{Escape}");
   await userEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
   expect(at.current).toBe("/play/w1");

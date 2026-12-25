@@ -5,7 +5,19 @@ import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { held } from "../forms/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { setTvMode, startTv, stopTv } from "../shell/tv";
-import { at, events, lineBefore, me, serve, settled, start, type Route as Answers } from "../testing";
+import {
+  alex,
+  at,
+  DROPPED,
+  events,
+  lineBefore,
+  me,
+  serve,
+  settled,
+  start,
+  twoTabs,
+  type Route as Answers,
+} from "../testing";
 import { useFlash } from "./common";
 import { ownLanguageName } from "./places";
 import { connectionsPolledQuery, connectionsQuery } from "./tasks";
@@ -1575,6 +1587,45 @@ test("who may use a service keeps the focus as it saves, and sends one chosen me
   expect(await screen.findByText("Changed since. Look again.")).toBeTruthy();
   expect(who.value).toBe("off");
   expect(document.activeElement).toBe(who);
+
+  // Changed by someone else meanwhile, it's refused once, then sent about what it is now.
+  revision += 1;
+  await user.selectOptions(who, "admins");
+  await save.answer({ status: 204 });
+  expect(await screen.findByText("Changed since. Look again.")).toBeTruthy();
+  await settled(client);
+  await user.selectOptions(who, "admins");
+  await save.answer({ status: 204 });
+  await waitFor(() => expect(audience).toBe("admins"));
+  expect(puts().slice(-2)).toMatchObject([{ revision: "r3" }, { revision: "r4" }]);
+});
+
+test("who may use a service, chosen as another is saved, isn't sent as the profile another tab switched to", async () => {
+  const user = userEvent.setup();
+  const save = held();
+  const service = {
+    service: "discord",
+    revision: "r1",
+    configured: true,
+    paused: true,
+    connected: false,
+    failed: false,
+  };
+  signedIn({
+    "GET /api/v1/server/notifications": () => ({ status: 200, body: [{ ...service, audience: "admins" }] }),
+    "PUT /api/v1/server/notifications": save.route,
+  });
+  const { done, switchAfter } = twoTabs();
+  const { client } = start("/settings/notifications");
+  const who = await screen.findByLabelText("Available to");
+  await user.selectOptions(who, "everyone");
+  await save.sent();
+  await user.selectOptions(who, "off");
+  switchAfter("PUT /api/v1/server/notifications", client, alex);
+  await save.answer({ status: 204 });
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  await settled(client);
+  expect(done).toEqual(["Sam: PUT /api/v1/server/notifications"]);
 });
 
 test("first notifier setup stays off until saved and needs no shared credentials", async () => {

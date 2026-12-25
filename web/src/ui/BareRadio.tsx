@@ -19,7 +19,7 @@ export function BareRadio({
       {...rest}
       {...off}
       type="radio"
-      className={cx("aria-disabled:cursor-default aria-disabled:opacity-60", className)}
+      className={cx("aria-disabled:cursor-default", className)}
       onChange={(event) => {
         if (!disabled) onChange?.(event);
       }}

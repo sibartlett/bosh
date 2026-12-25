@@ -98,7 +98,7 @@ import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type
 import { episodeCode } from "./shows/episodes";
 import "./player/player.css";
 import { BareButton, matches, usePageTitle } from "./ui";
-import { giveBack } from "./ui/modal";
+import { giveBack, modalOpen } from "./ui/modal";
 
 type Decision = components["schemas"]["Decision"];
 type CopyInfo = components["schemas"]["CopyInfo"];
@@ -1268,9 +1268,8 @@ export function PlayerPage(props: {
   // ---- Keys, while the player covers the window ----
   const onKey = useRef<(event: KeyboardEvent) => void>(() => {});
   onKey.current = (event) => {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || modalOpen()) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest("dialog")) return;
     if (event.key === "Escape") {
       if (help) setHelp(false);
       else if (panel && panel.view !== "main") setPanel({ ...panel, view: "main" });
