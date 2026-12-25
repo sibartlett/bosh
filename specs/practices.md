@@ -83,6 +83,18 @@ the web client, the mockups, the scripts and the YAML, at a width of 120
 as `cargo fmt` (`bun run format` at the root; CI runs
 `bun run format:check`). Markdown stays as written.
 
+**File sizes**: a Rust, TypeScript, JavaScript or CSS file has at most 2,000
+lines, or 3,000 for a test (under `tests/`, or `*.test.*`), so that it can be
+read whole and two branches seldom change the same one. Every line counts, a
+Rust file's own tests included. The files already longer are in
+[`scripts/long-files.txt`](../scripts/long-files.txt), and can't grow past the
+number there. A shorter one passes, with a reminder to lower its number. When
+a change takes a file over, first consider moving out a part that does one
+job. If the file truly has to be longer, raise its number in that list, or add
+it, and give the reason in the pull request. `crates/transcoder`, which
+mirrors Pley's layout, and the mockups are exempt.
+[`check-file-sizes.mjs`](../scripts/check-file-sizes.mjs) says what's covered.
+
 ## Rust
 
 - **Edition 2024**, built with the stable Rust pinned in
@@ -254,7 +266,8 @@ Checked by hand, in two tiers:
   `bun scripts/check.mjs --all` to run every group. It reports failures together and exits unsuccessfully if
   any check failed. Run `bun install --frozen-lockfile` at the root, in `web/` for client or site work, and
   in `site/` for site work.
-  - Always: formatting, spelling, repository rules and their tests. Run `bun run format` to fix formatting.
+  - Always: formatting, spelling, repository rules, [file sizes](#the-repository) and the scripts' tests.
+    Run `bun run format` to fix formatting.
   - Server paths: Rust formatting (`cargo fmt --all` to fix), Clippy, nextest (four tests at once to leave room
     for other worktrees), doc tests, SQLx against a fresh temporary database, cargo-deny and crate boundaries.
     Install nextest with `cargo install --locked cargo-nextest`. See [migrations](../crates/db/migrations/README.md)
@@ -270,7 +283,7 @@ Checked by hand, in two tiers:
   pull requests that aren't drafts they require a matching before and after pair on desktop, phone and TV (desktop and
   phone when the change is to the public website and nothing the client shows). Reviewers check the
   content and coverage. They also run on `main`, where two pull requests that passed alone can break a
-  link between them. The rules check migration numbers
+  link between them. The job checks [file sizes](#the-repository) too. The rules check migration numbers
   against the base, commit and pull request attribution lines, and emoji in client and website sources.
   They also check local links and images in Markdown and MDX, written as Markdown or HTML, against repository
   paths, and links to headings in Markdown files. The guide checks (`bun run check:docs`) cover published routes. Each `AGENTS.md` needs a neighboring `CLAUDE.md`

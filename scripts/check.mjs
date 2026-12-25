@@ -48,6 +48,7 @@ export function runChecks(selected, run) {
   check("bun scripts/check-spelling.mjs");
   check("bun test ./scripts");
   check("bun scripts/check-rules.mjs");
+  check("bun scripts/check-file-sizes.mjs");
   if (selected.server) {
     const offline = { SQLX_OFFLINE: "true" };
     check("cargo fmt --all --check");

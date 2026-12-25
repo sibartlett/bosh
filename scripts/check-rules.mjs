@@ -9,6 +9,14 @@ export function git(...args) {
   return execFileSync("git", args, { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
 }
 
+/** Every file here that Git doesn't ignore, committed or not. */
+export function presentPaths() {
+  // A file in a merge conflict is listed once for each side.
+  return [...new Set(git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0"))].filter(
+    (file) => file && existsSync(file),
+  );
+}
+
 const migrations = "crates/db/migrations";
 export function migrationErrors(base, files) {
   const errors = [];
@@ -88,9 +96,7 @@ export function checkRules(pr) {
   // Main may have gained a newer migration since this branch forked.
   const base = pr?.base.sha ?? "origin/main";
   const head = pr?.head.sha ?? "HEAD";
-  const paths = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    .split("\0")
-    .filter((file) => file && existsSync(file));
+  const paths = presentPaths();
   const checked = [
     migrations,
     "web/src",
