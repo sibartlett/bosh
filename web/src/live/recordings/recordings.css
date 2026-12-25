@@ -433,6 +433,27 @@ html.tv dialog.lv-dialog:has(> .lv-rule) {
 .lv-slist.is-recorded {
   container-type: inline-size;
 }
+.lv-srest {
+  display: contents;
+}
+/* In a wider one they do only where they'd leave the name less room than
+   Download does at the narrowest ("Converting for MacBook Pro"). */
+@container (width > 760px) {
+  .lv-srest {
+    grid-column: 3 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    min-width: 0;
+  }
+  .lv-srest > .lv-swhat {
+    flex: 1 1 112px;
+  }
+  .lv-srest > .lv-sstate {
+    flex: none;
+  }
+}
 @container (max-width: 760px) {
   .is-recorded > .lv-srow {
     row-gap: 6px;

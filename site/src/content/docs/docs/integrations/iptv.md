@@ -104,7 +104,7 @@ Once the recording plays, you can [choose who can watch and record](/docs/managi
 
 In **Recordings → Coming up**, open the program marked **Will be missed**.
 
-**The channel has no feed with a connection free.** If no other recording
+**The channel has no feed to record from.** If no other recording
 is listed, try playing the channel in **Live TV → Channels**. In
 **Settings → Live TV → Providers**, check **Refreshed** and choose **Test**.
 

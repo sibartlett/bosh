@@ -458,7 +458,8 @@ Wave 1 settled these:
 - A guide that ends before its `</tv>` (a download that broke off, a
   provider that stopped writing part way, a gzipped stream cut short or
   damaged) is refused, never read as the whole guide: the source keeps the
-  programs it had, and its refresh error shows it couldn't be read until a
+  programs it had, and its refresh error says its guide stopped part way
+  (`live.guide_cut_off`, apart from one that can't be read) until a
   later refresh reads it whole. The programs read before the cut are
   written; those it had that they overlap go, as do those over before the
   window kept, so a guide that's always cut off neither
@@ -802,7 +803,8 @@ Wave 2 settled these:
   is never taken over.
 - **No connection free** answers `409 no_connection_free`, its
   `details.connections` each connection the channel could use: the
-  provider, its channel, a recording or not, its viewers (names and
+  provider, its channel (null where the asker's profile doesn't see it;
+  administrators see every one), a recording or not, its viewers (names and
   devices only to administrators and the viewer's own account, and
   whether each is a small player), how many people, `yours`, and
   `can_take_over`. Asking again with `take_over` takes it. Those ended

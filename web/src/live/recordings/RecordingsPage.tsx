@@ -838,38 +838,40 @@ function RecordedRow({ recording: r, context }: { recording: Recording; context:
       <span className="lv-sart">
         <ChannelLogo id={r.channel} name={r.channel_name} logo className="lv-logo" />
       </span>
-      <span className="lv-swhat">
-        {r.state === "recorded" && r.work ? <Link to={`/works/${r.work}`}>{title}</Link> : title}
-        <small>
-          {[line, r.channel_name, owner ? t("rec.theirs", { name: owner }) : null].filter(Boolean).join(" · ")}
-        </small>
-      </span>
-      <span className="lv-sstate">{state}</span>
-      <span className="lv-srow-acts">
-        {r.state === "recorded" && r.work && r.copy && (
-          <button
-            type="button"
-            className="lv-btn secondary"
-            onClick={() => play({ title: r.title, copy: r.copy!, start_ms: 0 })}
-          >
-            <Icon name="play" className="lv-icon" />
-            {t("rec.play")}
+      <div className="lv-srest">
+        <span className="lv-swhat">
+          {r.state === "recorded" && r.work ? <Link to={`/works/${r.work}`}>{title}</Link> : title}
+          <small>
+            {[line, r.channel_name, owner ? t("rec.theirs", { name: owner }) : null].filter(Boolean).join(" · ")}
+          </small>
+        </span>
+        <span className="lv-sstate">{state}</span>
+        <span className="lv-srow-acts">
+          {r.state === "recorded" && r.work && r.copy && (
+            <button
+              type="button"
+              className="lv-btn secondary"
+              onClick={() => play({ title: r.title, copy: r.copy!, start_ms: 0 })}
+            >
+              <Icon name="play" className="lv-icon" />
+              {t("rec.play")}
+              <span className="sr-only">: {r.title}</span>
+            </button>
+          )}
+          {r.state === "recorded" && r.work && r.copy && (
+            <RecordingDownload
+              work={r.work}
+              title={r.title}
+              durationMs={Math.max(0, r.stop - r.start)}
+              className="lv-btn secondary"
+            />
+          )}
+          <button type="button" className="lv-btn quiet" onClick={() => setAsking(true)}>
+            {t("rec.delete")}
             <span className="sr-only">: {r.title}</span>
           </button>
-        )}
-        {r.state === "recorded" && r.work && r.copy && (
-          <RecordingDownload
-            work={r.work}
-            title={r.title}
-            durationMs={Math.max(0, r.stop - r.start)}
-            className="lv-btn secondary"
-          />
-        )}
-        <button type="button" className="lv-btn quiet" onClick={() => setAsking(true)}>
-          {t("rec.delete")}
-          <span className="sr-only">: {r.title}</span>
-        </button>
-      </span>
+        </span>
+      </div>
       {asking && (
         <AskFirst
           title={t("rec.deleteTitle", { title: r.title })}

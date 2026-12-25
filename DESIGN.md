@@ -5281,7 +5281,10 @@ up** (by day, each day headed with its date), **Recorded**
   which plays that copy from its start; **Download** (secondary) where its
   copy is in a library and downloads are on for the profile, the same control
   and menu as on a film's page, showing its state once asked for; and **Delete**, which asks first ("Its file
-  and its copy in your library go. Its rule won't record it again").
+  and its copy in your library go. Its rule won't record it again"). In a
+  list 760px wide or less the buttons go on a line of their own under the
+  name; in a wider one, only where a long download state ("Converting for
+  MacBook Pro") would leave the name less than 112px.
 - **A scheduled row's action**: **Don't record** for a one-off (its rule
   goes; the `done` notice's **Undo** makes it again), **Skip this one** for a series (the rule stays and skips that
   airing), **Stop** while it records, which asks first (what it wrote
@@ -5315,7 +5318,8 @@ Family".
 - **The guide over the picture** is a band at the foot, up to 62% of the
   height on `night-raised`: "Guide", the sections in view and the time,
   **The whole guide**, and a close; a row a channel with now (and a bar
-  of its progress) and next, the channel playing marked **Watching**.
+  of its progress) and next, the channel playing marked **Watching**. A
+  twin has its region's tag after its name, as in the guide.
 - **Record** is the player's panel with three rows: This program (from
   now, since what aired is in the buffer only), The series, Options (the
   rule dialog). While it records, **Stop** asks first ("Stop recording
@@ -5336,7 +5340,8 @@ Family".
     and The guide.
   - **No connection free for Cinema Classics**: which provider and how
     many at once, then a row for each connection in use (the channel's
-    logo, number and name; who, the device and the program for
+    logo, number and name, or "A channel you can't see" beside a plain
+    plate where the profile doesn't see it; who, the device and the program for
     administrators, "Someone in your home" to a member for another's; a
     recording "A recording is never taken over"; one they can't take,
     "Only they, or an administrator, can end it"), **Take over** where the
@@ -5415,8 +5420,8 @@ channels) or every group.
   ("US: Iravel" is "Iravel"); the provider's own name stays the feed's,
   in the lineup. When two channels' cleaned names are the same from
   different regions ("BBC 1 HD" from UK and CA), each wears its region
-  tag before its name in guide rows, channel cards and the player's top
-  line, except under its own region's heading. Over the picture the tag
+  tag beside its name in guide rows, the player's guide, channel cards and
+  the player's top line, except under its own region's heading. Over the picture the tag
   is white at 18% on the scrim. The lineup editor (Settings → Live TV →
   Channels) is the exception: it lists hidden channels and every region,
   so each channel with a region wears its tag there.
@@ -5614,7 +5619,9 @@ the device plays from live with no pause or seek. The mock's **Live TV
 `/guides`, `/guides/sd[/lineups|/match]`, `/channels`, `/groups`;
 `live-admin.js`, the `lva-` styles in `live.css`, on Settings' parts. The
 mock's **Live TV settings** group has Schedules Direct lapsed. Four tabs
-as the section links, each with a count of what needs a look.
+as the section links. Providers and Guides say how many need attention
+in a `caution` badge ("1 needs attention"): a bare count reads as how many
+there are. Groups counts its new ones.
 
 - **Providers**: a library card each (grip, kind chip, the name in the
   display face, its kind and size, a status pill, ↑ ↓, **Test**,
@@ -5624,6 +5631,9 @@ as the section links, each with a count of what needs a look.
   Subscription; Refreshed. A provider in trouble says so in a `well`
   notice and a `well` pill with the offline icon ("Can't reach it"), not
   danger, so red stays the recording mark's. The line above says the order is the feed order.
+  Recording rules a move left waiting for Live TV are offered above the
+  list once it has channels, with **Move in again**, in Moving in's own
+  notice, gone once none waits.
   Under the cards, **Watching and recording**: the pause buffer (a
   stepper, 1–60 minutes, and what it costs on disk) and the recordings
   folder.
