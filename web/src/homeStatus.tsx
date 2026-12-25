@@ -119,7 +119,7 @@ export function HomeStatus({
         {waiting === "plex" ? (
           <span>{t("movingIn.waitingPlex")}</span>
         ) : waiting === "signIn" ? (
-          <span>{t("movingIn.waitingSignIn")}</span>
+          <span>{t(line.wrong_account ? "movingIn.waitingOwner" : "movingIn.waitingSignIn")}</span>
         ) : (
           <>
             <span>

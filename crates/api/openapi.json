@@ -18846,7 +18846,7 @@
             }
           },
           "422": {
-            "description": "A choice can't be used; `details.about` names the Plex person or library",
+            "description": "A choice can't be used; `details.about` names the Plex person or library. With `again`, the Plex account signed in doesn't own the last move's server (plex_not_owned)",
             "content": {
               "application/json": {
                 "schema": {
@@ -38979,6 +38979,10 @@
               "null"
             ],
             "description": "For administrators: what it waits for (`sign_in`, `plex`)."
+          },
+          "wrong_account": {
+            "type": "boolean",
+            "description": "For administrators: as [`MoveState::wrong_account`]."
           }
         }
       },
@@ -41713,6 +41717,10 @@
                 "type": "null"
               }
             ]
+          },
+          "wrong_account": {
+            "type": "boolean",
+            "description": "Signed in, but the account doesn't own the Plex server the run is\nfrom: only the one that does can go on with it, or move in again."
           }
         }
       },

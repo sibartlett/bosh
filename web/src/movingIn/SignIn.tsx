@@ -23,6 +23,7 @@ import {
   useSent,
 } from "../ui";
 import {
+  askTheMoveAgain,
   choicesFor,
   codeOf,
   planQuery,
@@ -85,6 +86,7 @@ export function PlexWaiting(props: {
       // Of the sign-in before: this one may not have that server.
       void client.resetQueries({ queryKey: planQuery.queryKey });
       void client.resetQueries({ queryKey: serversQuery.queryKey });
+      askTheMoveAgain(client);
       onSignedIn(sign.data);
     }
   }, [sign.data, sign.dataUpdatedAt, since, onSignedIn, keepChoices, client]);
@@ -156,6 +158,7 @@ export function TokenForm(props: {
     onSuccess: (state) => {
       if (!("signed_in" in state)) return;
       client.setQueryData(signInQuery.queryKey, state);
+      askTheMoveAgain(client);
       // Of the sign-in before: this account's may be others.
       void client.resetQueries({ queryKey: serversQuery.queryKey });
       if (!state.server) return;

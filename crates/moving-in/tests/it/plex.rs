@@ -25,20 +25,20 @@ use sqlx::Row;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-struct Server {
+pub(crate) struct Server {
     _dir: tempfile::TempDir,
     media: tempfile::TempDir,
-    clock: Arc<ManualClock>,
+    pub(crate) clock: Arc<ManualClock>,
     db: db::Db,
-    jobs: jobs::Jobs,
-    moving_in: MovingIn,
+    pub(crate) jobs: jobs::Jobs,
+    pub(crate) moving_in: MovingIn,
     limits: limits::ProfileLimits,
     catalog: catalog::Catalog,
     recordings: live::recordings::Recordings,
     context: Context,
     connections: integrations::Connections,
-    account: Uuid,
-    profile: Uuid,
+    pub(crate) account: Uuid,
+    pub(crate) profile: Uuid,
     arrival: Uuid,
 }
 
@@ -68,7 +68,7 @@ fn title(section: &str, key: &str, kind: u8, name: &str, guid: &str, file: Optio
 /// TV library with an episode of Severance, whose folder isn't a library
 /// here yet. Alex watched Arrival and is part way through the episode;
 /// Robin rated Arrival; Sam watched it twice.
-fn plex(fake: &FakePlex) {
+pub(crate) fn plex(fake: &FakePlex) {
     fake.add_section("1", "movie", "Films", "/plex/media/Films");
     fake.add_section("2", "show", "TV", "/plex/media/TV");
     fake.add_title(title(
@@ -111,7 +111,7 @@ fn plex(fake: &FakePlex) {
     fake.watched("3", "101", FakeState { views: 2, last_viewed: Some(1_789_000_000), ..FakeState::default() });
 }
 
-async fn server(fake: &FakePlex) -> Server {
+pub(crate) async fn server(fake: &FakePlex) -> Server {
     server_with(fake, None).await
 }
 
@@ -272,7 +272,7 @@ async fn server_with(fake: &FakePlex, held: Option<(Arc<Hold>, moving_in::OnLook
 impl Server {
     /// Waits for the move to reach `state`, moving the clock on so waits
     /// end.
-    async fn until(&self, state: MoveStateName) -> moving_in::MoveState {
+    pub(crate) async fn until(&self, state: MoveStateName) -> moving_in::MoveState {
         for _ in 0..400 {
             let now = self.moving_in.state().await.unwrap();
             if now.state == state {
@@ -312,7 +312,7 @@ impl Server {
         panic!("the stopped job never ended");
     }
 
-    async fn signed_in(&self, fake: &FakePlex) {
+    pub(crate) async fn signed_in(&self, fake: &FakePlex) {
         // Past the budget's window, which a move just finished may have
         // spent: nothing else moves this clock while these ask Plex.
         self.clock.advance(Duration::from_secs(1));
@@ -327,7 +327,7 @@ impl Server {
         self.moving_in.choose_server(self.account, Some(MACHINE), None).await.unwrap();
     }
 
-    async fn plan(&self) -> moving_in::Plan {
+    pub(crate) async fn plan(&self) -> moving_in::Plan {
         for _ in 0..200 {
             let answer = self.moving_in.plan().await.unwrap();
             if let Some(plan) = answer.plan {
@@ -3753,7 +3753,7 @@ async fn a_give_up_forgets_the_sign_in_its_job_ran_with() {
 }
 
 /// The move, Sam (who has a PIN) left out.
-fn without_sam() -> StartRequest {
+pub(crate) fn without_sam() -> StartRequest {
     StartRequest {
         people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
         ..StartRequest::default()

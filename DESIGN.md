@@ -4868,13 +4868,17 @@ every state below.
   a row per person, ticked, reading with a bar, or next), the rest with a
   clock in `muted`. **Waiting for Plex** and **the Plex sign-in
   ended** are `trouble` notices at the top (offline icon; key icon with
-  **Sign in with Plex**), the current mark outlined; **Stopped** says what
+  **Sign in with Plex**), the current mark outlined. Signed in to an account
+  that doesn't own the server, the notice is "This Plex account doesn't own
+  DS920", with **Sign in with another Plex account**, and nothing says the
+  move carries on; **Stopped** says what
   stayed and offers **Move in again** and the report.
 - **Elsewhere while it runs**: Home's status strip (see
   [Progress and status bars](#progress-and-status-bars)) leads with the
   move for administrators ("Moving in from Plex", the step, the first scan
-  it waits on as its progress, **See how it's going**; waiting or signed
-  out, the reason and the action), and a profile whose history is coming
+  it waits on as its progress, **See how it's going**; waiting, signed out
+  or signed in to an account that doesn't own the server, the reason and the
+  action), and a profile whose history is coming
   sees one quiet line ("What you watched on Plex is on its way."); Needs attention lists
   the move only while it waits for Plex or a new sign-in; Activity → Tasks gives it a card of its
   own while it runs, first, with **Open** in place of Pause,
@@ -4916,7 +4920,9 @@ every state below.
   Picking up a stopped
   move (the same page, "Pick up the move") lists what's still to come
   from the step it stopped on, naming the people chosen on People, and
-  makes no backup of its own.
+  makes no backup of its own. Signed in to an account that doesn't own the
+  server, either page is that same notice in place of all this, since
+  nothing on it could be started.
 - **Backups** lists each run's backup in its own group, **Before moving
   in** ("Before moving in from Plex", "Before catching up with Plex"),
   each kept a month.
