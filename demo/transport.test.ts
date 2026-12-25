@@ -11,6 +11,7 @@ import { assets, timed, url, withStorage } from "./testing";
 import type { LiveCasting } from "./cast-controls";
 import { createDemoClock, demoStorageKey, hour, type DemoClock } from "./clock";
 
+// Without a clock, tests share one that starts early in the run. Pass one where the sample downloads matter.
 const transport = (clock?: DemoClock) => createTransport(assets, Promise.resolve(true), undefined, clock);
 /** A stand-in for the devices, which plays only channels. */
 const channelsOn = (casting: Pick<LiveCasting, "start" | "step">): LiveCasting => ({
@@ -996,7 +997,7 @@ test("a demo letter jump and its earlier page cover the same filtered library", 
 });
 
 test("notification history filters unread entries and marks one or through a cutoff", async () => {
-  const fetch = transport();
+  const fetch = transport(createDemoClock());
   const page = async (query = ""): Promise<components["schemas"]["Page"]> =>
     (await fetch(url("/notifications" + query))).json();
   const mark = async (body: components["schemas"]["ReadChange"]) =>
@@ -1402,7 +1403,7 @@ test("a show's chosen artwork is the same for a profile that can't see its first
 });
 
 test("a renamed or rematched title is the same in Downloads, Activity, matching and recommendations", async () => {
-  const { get, change } = libraryVisit();
+  const { get, change } = libraryVisit(createDemoClock());
   const set = (id: string, title: string) => change(`/works/${id}/fields`, "PATCH", { set: { title } });
   await set("tears-of-steel", "Evening");
   await set("caminandes", "Koro");
@@ -2042,7 +2043,7 @@ test("the anthology plays across seasons without changing the movie or the other
 
 test("following each show independently updates My List, Coming soon and episode alerts", async () => {
   await timed(async (later) => {
-    const { get, change, switchTo } = libraryVisit();
+    const { get, change, switchTo } = libraryVisit(createDemoClock());
     const coming = async () =>
       ((await get("/home")).rows.find((row) => row.kind === "coming_soon")?.episodes ?? []).map((e) => e.show.id);
     await change("/works/short-takes/my-list", "PUT", { listed: true });
