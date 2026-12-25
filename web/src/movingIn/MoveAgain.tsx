@@ -5,7 +5,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { api, call } from "../api";
 import { count } from "../format";
 import { guidesQuery } from "../live/data";
 import { buttonClass, Icon, Notice } from "../ui";
@@ -30,14 +29,13 @@ export function MoveAgainButton({ move, kind = "primary" }: { move: MoveState; k
   );
 }
 
-/** Whether a guide's programs are here: it was read, or stopped part way, which keeps those before. */
-const hasPrograms = (guide: { refreshed?: number | null; refresh_error?: string | null }) =>
-  guide.refreshed != null || guide.refresh_error === "live.guide_cut_off";
+/** Whether a channel that's shown has a program to come, which is what a rule is made from. */
+const comingUp = (guides: { items: { coming_up: boolean }[] } | undefined) =>
+  Boolean(guides?.items.some((g) => g.coming_up));
 
 /**
- * The rules a finished move left waiting for Live TV, once it has channels
- * whose guide has been read, which a rule is matched against; nothing while
- * none wait.
+ * The rules a finished move left waiting for Live TV, once a guide has
+ * programs for its channels; nothing while none wait.
  */
 export function RulesReady({ move }: { move: MoveState | undefined }) {
   const { t } = useTranslation("movingIn");
@@ -46,18 +44,10 @@ export function RulesReady({ move }: { move: MoveState | undefined }) {
     ...guidesQuery,
     enabled: waiting > 0,
     retry: false,
-    // One being read for the first time ends read or with an error.
-    refetchInterval: (q) => (q.state.data?.items.some((g) => !hasPrograms(g) && !g.refresh_error) ? 5000 : false),
+    // A guide just added may still be being read: nothing says when it's done.
+    refetchInterval: (q) => (q.state.data?.items.length && !comingUp(q.state.data) ? 15_000 : false),
   });
-  const guided = waiting > 0 && Boolean(guides.data?.items.some((g) => g.used_by > 0 && hasPrograms(g)));
-  // A guide is matched to hidden channels too, and a rule only to one that's shown.
-  const channels = useQuery({
-    queryKey: ["live", "channels", "count"],
-    queryFn: () => call(api.GET("/api/v1/live/channels", { params: { query: { limit: 1 } } })),
-    enabled: guided,
-    retry: false,
-  });
-  if (!move || !guided || !channels.data?.total) return null;
+  if (!move || waiting === 0 || !comingUp(guides.data)) return null;
   return (
     <Notice
       tone="good"

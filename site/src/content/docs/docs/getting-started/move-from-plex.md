@@ -151,8 +151,9 @@ you’ve started until you’ve watched every episode in your library.
 If you keep watching in Plex, choose **Move in again** to update your
 watch history. You can also use this option after fixing a missing folder or a problem reading from Plex.
 
-To import your recording rules, set up Live TV in Bosh and wait until its guide
-has been read. **Settings → Live TV → Providers** then offers **Move in again**.
+If your recording rules were waiting for Live TV, set it up in Bosh. Once its
+guide has programs, **Settings → Live TV → Providers** offers **Move in again**
+to import them.
 
 :::caution[Undo restores the whole server]
 Undo restores the backup Bosh made before the import. You’ll lose

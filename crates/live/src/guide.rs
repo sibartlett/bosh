@@ -41,16 +41,24 @@ pub struct GuideView {
     pub channels: i64,
     /// The lineup's channels that take their programs from it.
     pub used_by: i64,
+    /// A channel that's shown has a program to come from it, which is what
+    /// a recording rule brought from elsewhere is made from.
+    pub coming_up: bool,
 }
 
 impl Live {
     /// The guides, in order.
     pub async fn guides(&self) -> Result<Vec<GuideView>, LiveError> {
+        let now = self.now();
         let rows = sqlx::query!(
             r#"SELECT g.connection_id AS "id: Uuid", g.position, g.refreshed, g.refresh_error,
                       (SELECT COUNT(*) FROM live_guide_channels c WHERE c.guide = g.connection_id) AS "channels!: i64",
-                      (SELECT COUNT(*) FROM live_channels c WHERE c.guide = g.connection_id) AS "used_by!: i64"
-               FROM live_guides g ORDER BY g.position"#
+                      (SELECT COUNT(*) FROM live_channels c WHERE c.guide = g.connection_id) AS "used_by!: i64",
+                      EXISTS (SELECT 1 FROM live_channels c
+                              JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
+                              WHERE c.guide = g.connection_id AND c.shown = 1 AND p.stop > ?1) AS "coming_up!: bool"
+               FROM live_guides g ORDER BY g.position"#,
+            now
         )
         .fetch_all(self.0.db.read())
         .await?;
@@ -66,6 +74,7 @@ impl Live {
                 refresh_error: row.refresh_error,
                 channels: row.channels,
                 used_by: row.used_by,
+                coming_up: row.coming_up,
             });
         }
         Ok(out)

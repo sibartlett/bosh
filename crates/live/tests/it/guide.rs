@@ -114,6 +114,11 @@ impl Setup {
             .unwrap()
     }
 
+    /// Whether a channel that's shown has a program to come from the guide.
+    async fn coming_up(&self) -> bool {
+        self.live.guides().await.unwrap()[0].coming_up
+    }
+
     async fn error(&self) -> Option<String> {
         self.live.guides().await.unwrap()[0].refresh_error.clone()
     }
@@ -135,6 +140,11 @@ async fn a_guide_cut_off_before_its_end_keeps_the_programs_it_had() {
     assert!(setup.live.refresh_guide(setup.guide).await.is_err(), "a guide cut off is refused");
     assert_eq!(setup.titles().await, ["Evening", "Morning"], "the programs it had stay");
     assert_eq!(setup.error().await.as_deref(), Some("live.guide_cut_off"), "the reason shows");
+    assert!(setup.coming_up().await, "a rule can be made from those it kept");
+    let mut tx = setup.db.write().await.unwrap();
+    sqlx::query("UPDATE live_channels SET shown = 0").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(!setup.coming_up().await, "not from a hidden channel's");
 
     // Whole again, it's read as before.
     setup.serve(whole);

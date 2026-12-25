@@ -1254,30 +1254,18 @@ const movedWith = (rules: { why?: string; made?: boolean }[], more: object = {})
 };
 const WAITS = { why: "live_tv_not_set_up" };
 
-/** Settings → Live TV with a provider, its guide read and used by its 412 channels, all shown, and this move. */
-function movedTo(moved: unknown, guided: object = {}, shown = 412) {
-  const guide = {
-    id: "g",
-    name: "Guide",
-    integration: "xmltv",
-    position: 1,
-    channels: 412,
-    used_by: 412,
-    refreshed: 1,
-  };
+/** Settings → Live TV with a provider, a guide with programs to come for its channels or not, and this move. */
+function movedTo(moved: unknown, coming_up = true) {
+  const guide = { id: "g", name: "Guide", integration: "xmltv", position: 1, channels: 412, used_by: 412, coming_up };
   return signedIn({
     "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [provider()] } }),
-    "GET /api/v1/live/guides": () => ({ status: 200, body: { items: [{ ...guide, ...guided }] } }),
-    "GET /api/v1/live/channels": () => ({ status: 200, body: { items: [], total: shown } }),
+    "GET /api/v1/live/guides": () => ({ status: 200, body: { items: [guide] } }),
     "GET /api/v1/moving-in/plex": () => ({ status: 200, body: moved }),
   });
 }
 
-test.each([
-  ["has been read", {}],
-  ["always stops part way", { refreshed: null, refresh_error: "live.guide_cut_off" }],
-])("rules a move left waiting are offered in Live TV's settings once its channels' guide %s", async (_, guided) => {
-  movedTo(movedWith([WAITS, WAITS, { made: true }, { why: "channel_not_found" }]), guided);
+test("rules a move left waiting are offered in Live TV's settings once its guide has programs", async () => {
+  movedTo(movedWith([WAITS, WAITS, { made: true }, { why: "channel_not_found" }]));
   start("/settings/live-tv");
   expect(await screen.findByText("Live TV has channels now: 2 recording rules can come over")).toBeTruthy();
   const again = screen.getByRole("link", { name: "Move in again" });
@@ -1285,19 +1273,16 @@ test.each([
 });
 
 test.each([
-  ["no channel has a guide yet", movedWith([WAITS]), { used_by: 0 }, 412],
-  ["the channels' guide hasn't been read yet", movedWith([WAITS]), { refreshed: null }, 412],
-  ["no channel is shown yet", movedWith([WAITS]), {}, 0],
-  ["none waits for Live TV", movedWith([{ made: true }, { why: "channel_not_found" }]), {}, 412],
-  ["another move is under way", movedWith([WAITS], { state: "running" }), {}, 412],
-  ["nothing was moved in", move(), {}, 412],
-])("no rules are offered in Live TV's settings when %s", async (_, moved, guided, shown) => {
-  const sent = movedTo(moved, guided, shown);
+  ["the guide has no programs for its channels yet", movedWith([WAITS]), false],
+  ["none waits for Live TV", movedWith([{ made: true }, { why: "channel_not_found" }]), true],
+  ["another move is under way", movedWith([WAITS], { state: "running" }), true],
+  ["nothing was moved in", move(), true],
+])("no rules are offered in Live TV's settings when %s", async (_, moved, coming_up) => {
+  const sent = movedTo(moved, coming_up);
   start("/settings/live-tv");
   await screen.findByRole("heading", { name: "Northwind IPTV" });
   await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/moving-in/plex")).toBe(true));
   await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/live/guides")).toBe(true));
-  if (shown === 0) await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/live/channels")).toBe(true));
   await act(() => new Promise((done) => setTimeout(done, 0)));
   expect(screen.queryByText(/can come over/)).toBeNull();
 });
