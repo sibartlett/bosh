@@ -92,7 +92,7 @@ import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
 import { dialogUnsaved } from "./ui/backOut";
-import { keptBy } from "./downloads/collector";
+import { keptBy, playEnded } from "./downloads/collector";
 import { givenName, thisDeviceQuery } from "./downloads/data";
 import { comesAfter } from "./downloads/inTurn";
 import { downloadedPath, keptFor, useAway } from "./downloads/playHere";
@@ -461,7 +461,11 @@ export function PlayerPage(props: {
         setBusy(false);
         // The one playing plays on.
         if (ask.beside) setNotice(sentence((t) => t("player:ui.cantChange", { why: failed.message })));
-        else setError(failed);
+        else {
+          setError(failed);
+          // None in place of the one that failed: that play is over.
+          if (ask.replaces) void playEnded(me);
+        }
       },
     );
     return () => {
@@ -494,6 +498,8 @@ export function PlayerPage(props: {
       setHandle(null);
       endedOn.current = null;
       setEnded({ at: position, why: "failing" });
+      // A browser's own failure sends no stop to answer.
+      void playEnded(me);
     } else {
       again(position, d.session);
     }
@@ -1477,10 +1483,15 @@ export function PlayerPage(props: {
               lifted={!idle && !mini && !blocked}
               poster={artwork}
               onActive={setHandle}
-              onStopped={() => void refreshWatchState(client, work)}
+              onStopped={(kept) => {
+                if (kept) void refreshWatchState(client, work);
+                // Not of a stream another took over from.
+                if (holds.current === d.session || failures.current > RETRIES) void playEnded(me);
+              }}
               onPart={(index) => setPart(index !== null && d.parts.length > 1 ? { index, of: d.parts.length } : null)}
               onEnded={(at, why, stop) => {
                 if (why === "gone" && cast.ended(d.session, at, !!stop)) return;
+                if (why === "gone") void playEnded(me);
                 endedOn.current = d.copy;
                 setEnded({ at, why, stop });
               }}
@@ -2054,8 +2065,8 @@ function Playing(props: {
   poster: string | null;
   /** It's the one playing now: what the controls drive. */
   onActive: (handle: Handle) => void;
-  /** Refresh the saved position once the final report is accepted. */
-  onStopped: () => void;
+  /** A play over: `kept`, its last place was taken; else the server had ended it by then. */
+  onStopped: (kept: boolean) => void;
   /** The part of several that plays, played as it is; null for a stream of one. */
   onPart: (index: number | null) => void;
   /** Played to its end, or ended by the server. */
@@ -2208,7 +2219,9 @@ function Playing(props: {
         .then(({ data, error, response }) => {
           // The player may already have unmounted. The page behind it still
           // needs the final position, even during the progress event throttle.
-          if (state === "stopped" && response.ok) on.current.onStopped();
+          // What plays next here can have ended this one first.
+          if (state === "stopped" && (response.ok || (gone && response.status === 410)))
+            on.current.onStopped(response.ok);
           if (response.status === 410 && !gone) {
             gone = true;
             video.pause();

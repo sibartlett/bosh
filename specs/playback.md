@@ -1775,7 +1775,9 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   the profile's own can be asked for again, a manager's view of the
   others' included. The failed one goes as
   the new one is made, and stays when that's refused; a device drops what
-  it has of a download its check-in no longer names. One asked for before
+  it has of a download its check-in no longer names. The same work asked
+  for on that device as any new download (`POST /conversions`), as the rest of
+  a season is, takes the place of the profile's failed ones there the same way. One asked for before
   the server kept this is asked for as it was made: its copy, its size and
   the usual audio and subtitles.
 - **Devices** are the account's ([An account's devices](#an-accounts-devices)):

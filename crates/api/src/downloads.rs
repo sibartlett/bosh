@@ -324,7 +324,9 @@ async fn asker(state: &AppState, viewer: &Viewer) -> Result<Asker, Box<Response>
 /// Asks for converted downloads for a device: one per work, all or none.
 /// Each is an MP4 of H.264 and stereo AAC at the size asked for, HDR
 /// mapped to SDR. Downloads of the same copy at the same size, with the
-/// same audio and picture subtitle, share one file, converted once.
+/// same audio and picture subtitle, share one file, converted once. The
+/// profile's failed downloads of those works for that device go as the new
+/// ones are made.
 #[utoipa::path(
     post,
     path = "/conversions",

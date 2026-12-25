@@ -1,5 +1,6 @@
-//! Cancelling a download, removing one from its device and clearing a
-//! failed one (playback.md#converted-downloads).
+//! Cancelling a download, removing one from its device, and clearing a
+//! failed one or making a new one in its place
+//! (playback.md#converted-downloads).
 
 use uuid::Uuid;
 
@@ -61,4 +62,35 @@ impl Downloads {
         self.changed(row.profile, vec![download]);
         Ok(())
     }
+}
+
+/// A failed download a new one was made in place of. Its device drops what
+/// it has of one its check-in no longer names.
+pub(super) struct Replaced {
+    pub download: Uuid,
+    /// Its file, for the caller to let go.
+    pub file: Option<Uuid>,
+}
+
+/// Removes `profile`'s failed downloads of `work` for `device`, as it's
+/// asked for there in `tx`; only `again`, where that one is asked for again.
+pub(super) async fn replace_failed(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    profile: Uuid,
+    device: Uuid,
+    work: Uuid,
+    again: Option<Uuid>,
+) -> Result<Vec<Replaced>, DownloadError> {
+    Ok(sqlx::query_as!(
+        Replaced,
+        r#"DELETE FROM downloads
+           WHERE profile_id = ?1 AND device_id = ?2 AND work_id = ?3 AND state = 'failed' AND (?4 IS NULL OR id = ?4)
+           RETURNING id AS "download!: Uuid", file_id AS "file?: Uuid""#,
+        profile,
+        device,
+        work,
+        again
+    )
+    .fetch_all(&mut **tx)
+    .await?)
 }

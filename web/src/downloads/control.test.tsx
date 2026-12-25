@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, test, vi } from "vitest";
 import { forgetTakenUp, isDropped } from "../askedAs";
 import { forgetShellShown } from "../shell/Shell";
 import { nowWatching } from "../signin/session";
@@ -9,7 +9,9 @@ import { askAgain, forgetCollecting, readHere, type Here } from "./collector";
 import { menuTitle } from "./Control";
 import { seen, type Download, type AccountDevice } from "./data";
 import { deviceId } from "../profile";
-import { controlWords, downloadsOf, goneOf, seasonShares, seasonWords } from "./states";
+import * as thisDevice from "./device";
+import { clearedOf, controlWords, downloadsOf, seasonShares, seasonWords } from "./states";
+import { endsAs } from "./words";
 import { forgetStored, keptDownload, storeKept } from "./testing";
 
 // The player isn't tested here.
@@ -132,12 +134,35 @@ describe("a copy its device is to remove", () => {
     expect(said(going("x1", IPAD), download("x2", IPAD, "failed"))?.words.label).toBe("Download failed");
   });
 
-  it("is there no more on this device, which removes it as it hears", () => {
+  it("is there no more on this device, which removes it as it hears, unless it can't keep downloads now", () => {
+    const keepsNone = vi.spyOn(thisDevice, "keepsNone").mockReturnValue(false);
+    onTestFinished(() => keepsNone.mockRestore());
     expect(said(going("x1", deviceId()))).toBeNull();
+    keepsNone.mockReturnValue(true);
+    expect(said(going("x1", deviceId()), going("x2", IPAD))?.words.label).toBe("Removed from 2 devices");
+    keepsNone.mockReturnValue(false);
     // Until it has, it's still there.
     const here = { ...nothingHere, all: [{ id: "x1", state: "on_device", bytes: 1 } as never] };
     const of = downloadsOf("w1", [going("x1", deviceId())], here, true);
     expect(of.map((s) => s.shown)).toEqual(["on_device"]);
+  });
+
+  it("is said to go as it will be listed: at once from this device, unless it can't keep downloads now", () => {
+    const keepsNone = vi.spyOn(thisDevice, "keepsNone").mockReturnValue(false);
+    onTestFinished(() => keepsNone.mockRestore());
+    const mine = (state: Download["state"], more = {}) =>
+      endsAs(seen(download("x1", deviceId(), state, more), nothingHere));
+    const each = () => [
+      mine("on_device"),
+      mine("failed", { removing: true }),
+      mine("failed"),
+      mine("queued"),
+      endsAs(seen(download("x2", IPAD, "on_device"), nothingHere)),
+      endsAs(seen(download("x2", IPAD, "failed", { removing: true }), nothingHere)),
+    ];
+    expect(each()).toEqual(["removed", "cleared", "cleared", "canceled", "goes", "goes"]);
+    keepsNone.mockReturnValue(true);
+    expect(each()).toEqual(["goes", "goes", "cleared", "canceled", "goes", "goes"]);
   });
 
   it("isn't counted in a season", () => {
@@ -248,7 +273,7 @@ describe("a season's shares", () => {
     expect(shares[1]!.failed).toEqual([]);
   });
 
-  it("asks again for what failed or the browser cleared here, never another device's or one still coming", () => {
+  it("asks again in place of what the browser cleared here, never another device's or one still coming", () => {
     const list = [
       download("cleared", deviceId(), "on_device", { work: "e1" }),
       download("failed", IPAD, "failed", { work: "e1" }),
@@ -256,10 +281,10 @@ describe("a season's shares", () => {
       download("coming", deviceId(), "queued", { work: "e2" }),
       download("elsewhere", deviceId(), "failed", { work: "e9" }),
     ];
-    const ids = (here: Here) => goneOf(list, ["e1", "e2"], here).map((d) => d.id);
-    expect(ids({ ...nothingHere, read: true })).toEqual(["cleared", "failed"]);
+    const ids = (here: Here) => clearedOf(list, ["e1", "e2"], here).map((d) => d.id);
+    expect(ids({ ...nothingHere, read: true })).toEqual(["cleared"]);
     // Not read yet, nothing is known to be cleared.
-    expect(ids({ ...nothingHere, read: false })).toEqual(["failed"]);
+    expect(ids({ ...nothingHere, read: false })).toEqual([]);
   });
 
   it("count as there on this device only what's kept here, as its size does", () => {
@@ -670,7 +695,7 @@ describe("a film's Download menu", () => {
     expect(await screen.findByText("There's no room.")).toBeTruthy();
   });
 
-  test("sent, with none that failed to clear, a switch that went ahead without its answer says nothing", async () => {
+  test("sent, with none here to clear, a switch that went ahead without its answer says nothing", async () => {
     let answer = (): void => undefined;
     const asked = new Promise<void>((done) => (answer = done));
     const reached = vi.fn();
@@ -1914,13 +1939,20 @@ describe("a season's Download menu", () => {
     );
   });
 
-  test("Download the other N clears this profile's failed ones it replaces, once the server has taken them", async () => {
-    const there = [download("x1", IPAD, "on_device", { work: "e1" }), failed("x2", IPAD, "e2")];
-    let answer = refusal as { status: number; body: unknown };
-    const sent = signedIn(there, {
+  test("Download the other N has the server replace a failed one, never clearing it to be listed as going", async () => {
+    let there = [
+      download("x1", IPAD, "on_device", { work: "e1" }),
+      { ...failed("x2", IPAD, "e2"), error: "not_allowed", removing: true },
+    ];
+    let refused = true;
+    const sent = signedIn([], {
       ...seasonRoutes,
-      "POST /api/v1/conversions": () => answer,
-      "DELETE /api/v1/conversions/x2": () => ({ status: 204 }),
+      "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others: [] } }),
+      "POST /api/v1/conversions": () => {
+        if (refused) return refusal;
+        there = [there[0]!, download("x3", IPAD, "queued", { work: "e2" })];
+        return { status: 201, body: { downloads: [there[1]] } };
+      },
     });
     const user = userEvent.setup();
     start("/works/s1/season-1");
@@ -1928,14 +1960,11 @@ describe("a season's Download menu", () => {
     const other = () => screen.getByRole("button", { name: /^Download the other 1/ });
     await user.click(other());
     await screen.findByText("There's no room.");
-    expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
-    answer = { status: 200, body: { downloads: [] } };
+    refused = false;
     await user.click(other());
-    await vi.waitFor(() =>
-      expect(sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route)).toEqual([
-        "DELETE /api/v1/conversions/x2",
-      ]),
-    );
+    // Said once all that asking for them takes is done.
+    await vi.waitFor(() => expect(document.getElementById("announce")!.textContent).toMatch(/queued/i));
+    expect(sent.filter((s) => s.route.startsWith("DELETE"))).toEqual([]);
   });
 
   type Usual = { language: string; forced: boolean; burned: boolean };

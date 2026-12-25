@@ -1,7 +1,7 @@
 // This device, as downloads see it (specs/web.md#offline-downloads):
 // whether it can keep downloads, what it's called, and what it last knew
 // of who was signed in, for opening offline.
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { onTv } from "../shell/tv";
 
 /** Why this device can't keep downloads, if it can't. */
@@ -70,18 +70,27 @@ async function workerRuns(): Promise<boolean> {
   }
 }
 
-/** Found once, the worker stays: every control on a page shares one look meanwhile. */
-let workerFound = false;
-let asking: Promise<boolean> | null = null;
-function workerCheck(): Promise<boolean> {
-  if (workerFound) return Promise.resolve(true);
-  asking ??= workerRuns().then((found) => {
-    workerFound = found;
-    asking = null;
-    return found;
+/** Whether the worker is there: null until it's looked for. Found, it stays. */
+let workerThere: boolean | null = null;
+const watching = new Set<() => void>();
+const watchWorker = (changed: () => void) => {
+  watching.add(changed);
+  return () => void watching.delete(changed);
+};
+/** Every control on a page shares one look. */
+let looking = false;
+function lookForWorker() {
+  if (workerThere || looking) return;
+  looking = true;
+  void workerRuns().then((found) => {
+    looking = false;
+    workerThere = found;
+    watching.forEach((changed) => changed());
   });
-  return asking;
 }
+
+/** Whether this device is known to keep no downloads now, as `useKeeps` says it: it doesn't check in then. */
+export const keepsNone = (): boolean => cantKeep() !== null || workerThere === false;
 
 /**
  * Whether this device keeps downloads now: null while it's found out,
@@ -90,21 +99,12 @@ function workerCheck(): Promise<boolean> {
  */
 export function useKeeps(): { keeps: boolean | null; why: CantKeep | null } {
   const why = cantKeep();
-  const [runs, setRuns] = useState<boolean | null>(why ? false : workerFound || null);
+  const runs = useSyncExternalStore(watchWorker, () => workerThere);
   useEffect(() => {
-    if (why || workerFound) return;
-    let gone = false;
-    const look = () =>
-      void workerCheck().then((found) => {
-        if (!gone) setRuns(found);
-        return found;
-      });
-    look();
-    const again = setTimeout(look, 3000);
-    return () => {
-      gone = true;
-      clearTimeout(again);
-    };
+    if (why || workerThere) return;
+    lookForWorker();
+    const again = setTimeout(lookForWorker, 3000);
+    return () => clearTimeout(again);
   }, [why]);
   if (why) return { keeps: false, why };
   if (runs === null) return { keeps: null, why: null };

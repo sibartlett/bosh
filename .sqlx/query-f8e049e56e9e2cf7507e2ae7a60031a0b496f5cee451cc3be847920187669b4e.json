@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM downloads\n           WHERE profile_id = ?1 AND device_id = ?2 AND work_id = ?3 AND state = 'failed' AND (?4 IS NULL OR id = ?4)\n           RETURNING id AS \"download!: Uuid\", file_id AS \"file?: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "download!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "file?: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "file_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "f8e049e56e9e2cf7507e2ae7a60031a0b496f5cee451cc3be847920187669b4e"
+}
