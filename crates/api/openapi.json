@@ -49329,6 +49329,7 @@
           "state",
           "wanted",
           "here",
+          "seasons_waiting",
           "watched"
         ],
         "properties": {
@@ -49435,6 +49436,10 @@
               "minimum": 0
             },
             "description": "The seasons asked for (with `seasons`, or besides `coming`), or the\nspecials (0) besides `all`."
+          },
+          "seasons_waiting": {
+            "type": "boolean",
+            "description": "Whether it still waits for an episode of `seasons` that's out: with\n`coming`, for a copy too, not only for what's still to air."
           },
           "state": {
             "type": "string",

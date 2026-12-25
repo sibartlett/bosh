@@ -48,6 +48,7 @@ export function requests(
       seasons: [],
       here: Number(ready),
       wanted: 1,
+      seasons_waiting: false,
       watched: person(profile).watched(work),
       state: ready ? "available" : elapsed >= importingAfter ? "importing" : "downloading",
       progress: Math.min(1, elapsed / importingAfter),

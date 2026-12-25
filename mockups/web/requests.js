@@ -1084,6 +1084,7 @@
       Number(view.querySelector(".season-tabs [aria-selected=true]")?.dataset.season);
     const r = seasonRequest(id, n);
     // Each tile of a season that isn't all here carries a mark.
+    let marked = false;
     view.querySelectorAll(".season-tabs [data-season]").forEach((tab) => {
       const k = Number(tab.dataset.season);
       if (!withSpecials.includes(k) || tab.querySelector(".rq-tab-mark")) return;
@@ -1095,10 +1096,13 @@
         `<small class="rq-tab-mark${got ? " is-asked" : ""}">${got ? stateText(got).short : all ? "Not here" : "Partly here"}</small>`,
       );
       if (all && !got) tab.classList.add("rq-tab-absent");
+      marked = true;
     });
+    // The marks widen the tabs: the chosen one goes back in view.
+    if (marked) revealTab(view.querySelector(".season-tabs [aria-selected=true]"));
     if (!withSpecials.includes(n)) return;
     const st = r && stateText(r);
-    // As on a page: its state, its bar, the sub-line, what was asked and who asked; Request again once it failed.
+    // As on a page: its state, its bar, the sub-line, what was asked and who made it; Request again once it failed.
     const bar =
       r?.state === "downloading"
         ? `<progress max="100" value="${r.pct}" aria-label="${esc(st.head)}"></progress>`
@@ -1107,9 +1111,11 @@
           : "";
     // The state and Remove are the whole request's: say what it covers, unless that's this season alone.
     const covers = r && r.what !== seasonWhat(n) && r.what;
+    // Whoever made it: others who share some of it may have asked for less.
+    const who = r && whoAsked({ by: [mine(r) ? me() : r.by[0]] });
     const count = missingCount(show, n);
     const html = r
-      ? `<div class="rq-season btn-set is-${st.tone}">${ic(st.icon)}<p><strong>${esc(st.head)}</strong>${bar}<span>${[st.sub, covers, whoAsked(r)].filter(Boolean).map(esc).join(" · ")}</span></p>${r.state === "failed" && canAgain(r) ? `<button type="button" class="btn primary" data-rq-again="${r.id}">${ic("again")}Request again</button>` : ""}${canRemove(r) ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">${ic("remove")}Remove request</button>` : ""}</div>`
+      ? `<div class="rq-season btn-set is-${st.tone}">${ic(st.icon)}<p><strong>${esc(st.head)}</strong>${bar}<span>${[st.sub, covers, who].filter(Boolean).map(esc).join(" · ")}</span></p>${r.state === "failed" && canAgain(r) ? `<button type="button" class="btn primary" data-rq-again="${r.id}">${ic("again")}Request again</button>` : ""}${canRemove(r) ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">${ic("remove")}Remove request</button>` : ""}</div>`
       : `<div class="rq-season btn-set">${ic("request")}<p><strong>${count === 1 ? "1 episode isn’t here" : `${count} episodes aren’t here`}</strong></p><button type="button" class="btn primary" data-rq-season="${id}/${n}">${ic("request")}${n === 0 ? "Request specials" : `Request season ${n}`}</button></div>`;
     if (!view.querySelector(".rq-season")) view.querySelector(".season-bar")?.insertAdjacentHTML("afterend", html);
     // The box says how many aren't here, so the season's line doesn't say it again.
