@@ -8,6 +8,7 @@ import { clock, count, decimal, rangeName, resolution } from "../format";
 import { i18n } from "../i18n";
 import { qualityLabel, type QualityName } from "../quality";
 import type { components } from "../schema";
+import { BareRadio } from "../ui";
 import { markOpened } from "../ui/modal";
 import { PIcon } from "./icons";
 import { chapterAt, type Chapter } from "./markers";
@@ -31,13 +32,7 @@ function Option(props: {
 }) {
   return (
     <label className="p-option">
-      <input
-        type="radio"
-        name={props.name}
-        checked={props.checked}
-        disabled={props.disabled}
-        onChange={props.onChoose}
-      />
+      <BareRadio name={props.name} checked={props.checked} disabled={props.disabled} onChange={props.onChoose} />
       <span className="p-option-mark">
         <PIcon name="check" />
       </span>

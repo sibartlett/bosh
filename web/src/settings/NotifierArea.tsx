@@ -5,7 +5,6 @@ import { Link, useNavigate, useParams, useLocation } from "react-router";
 import { api, call } from "../api";
 import { Destination, type Service } from "../Destination";
 import { destinations } from "../notices";
-import type { components } from "../schema";
 import { AskFirst, Button, Field, Problem, buttonClass } from "../ui";
 import { AreaHead, Section } from "./common";
 import { connectionsQuery } from "./tmdb";
@@ -34,16 +33,36 @@ export function AddServices({ existing = [] }: { existing?: string[] }) {
 
 type SetTyped = Dispatch<SetStateAction<string | undefined>>;
 
-/** Saves who may use a service, and ntfy's address; `saved` is called as it's answered. */
+/**
+ * Who may use a service. Adding it, or saving ntfy's address, says the address
+ * too, and what the service was as that was asked for; else both stay as saved.
+ */
+type Change = {
+  service: string;
+  audience: string;
+  address?: { origin: string; revision?: string | null; confirm: boolean };
+};
+
+/**
+ * Saves who may use a service, and ntfy's address, one change after another;
+ * `saved` is called as it's answered.
+ */
 function useSavePolicy(setTyped: SetTyped, saved?: () => void) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ origin, ...change }: components["schemas"]["NotificationPolicy"]) =>
-      call(
+    scope: { id: "notification-services" },
+    mutationFn: async ({ service, audience, address }: Change) => {
+      // The save before gave it another revision: read again if it hasn't been.
+      const { origin, revision, confirm } = address ?? {
+        ...(await client.fetchQuery({ ...policies, staleTime: Infinity })).find((v) => v.service === service),
+        confirm: false,
+      };
+      return call(
         api.PUT("/api/v1/server/notifications", {
-          body: { ...change, origin: change.service === "ntfy" ? origin : null },
+          body: { service, audience, revision, confirm, origin: service === "ntfy" ? origin : null },
         }),
-      ),
+      );
+    },
     onSuccess: async (_, change) => {
       saved?.();
       await Promise.all(
@@ -53,7 +72,7 @@ function useSavePolicy(setTyped: SetTyped, saved?: () => void) {
       );
       // Until the saved address is read back, the one typed stays rather than the old one returning.
       if (client.getQueryState(policies.queryKey)?.status === "success")
-        setTyped((now) => (now === change.origin ? undefined : now));
+        setTyped((now) => (now === change.address?.origin ? undefined : now));
     },
   });
 }
@@ -65,7 +84,7 @@ export function NotifierArea() {
   const { state } = useLocation();
   const existing = query.data?.filter((v) => v.configured).map((v) => v.service) ?? [];
   const back = state?.back === hub ? hub : "/settings/connections";
-  // An address still being typed: above the form, which starts over as what's saved changes.
+  // An address still being typed: above the form, which starts over once a service added is listed.
   const [typed, setTyped] = useState<string>();
   // The page's, not the form's, which goes once the service added is listed, before the page has gone on.
   const add = useSavePolicy(setTyped);
@@ -83,7 +102,7 @@ export function NotifierArea() {
       {query.data
         ?.filter((v) => (service ? v.service === service : v.configured || v.service === "email"))
         .map((v) => (
-          <Policy key={v.service + v.revision + v.audience} view={v} back={back} typed={typed} setTyped={setTyped} />
+          <Policy key={v.service} view={v} back={back} typed={typed} setTyped={setTyped} />
         ))}
       {service && !existing.includes(service) && ["ntfy", "discord"].includes(service) && query.data && (
         <Policy
@@ -112,17 +131,22 @@ function Policy(props: {
   const { t } = useTranslation("settings");
   const navigate = useNavigate();
   const { hash } = useLocation();
-  const [audience, setAudience] = useState(view.audience ?? "off");
+  // Who may use the one being added.
+  const [chosen, setChosen] = useState(view.audience ?? "off");
   const origin = typed ?? view.origin ?? "";
-  const [confirm, setConfirm] = useState(false);
+  // The question before a new address, about the service as it was then: it goes if that's changed since.
+  const [asking, setAsking] = useState<{ revision: Service["revision"] } | null>(null);
+  const confirm = asking !== null && asking.revision === revision;
   const email = service === "email";
   const adding = !configured && !email;
-  const own = useSavePolicy(setTyped, () => setConfirm(false));
+  const own = useSavePolicy(setTyped, () => setAsking(null));
   const save = props.add ?? own;
+  // Shown as chosen at once.
+  const audience = adding ? chosen : save.isPending ? save.variables.audience : (view.audience ?? "off");
   // Changing who may use it leaves an address still being typed unsaved.
-  const change = (to: { audience: string; origin?: string | null }) =>
+  const change = (to: Omit<Change, "service">) =>
     save.mutate(
-      { service, revision, confirm, ...to },
+      { service, ...to },
       // Not once the page has been left.
       { onSuccess: () => adding && navigate(hub + "#" + service, { replace: true }) },
     );
@@ -140,11 +164,9 @@ function Policy(props: {
           <select
             {...control}
             autoFocus={hash === "#" + service}
-            disabled={save.isPending}
-            value={adding ? audience : (view.audience ?? "off")}
-            onChange={(e) =>
-              adding ? setAudience(e.target.value) : change({ audience: e.target.value, origin: view.origin })
-            }
+            disabled={adding && save.isPending}
+            value={audience}
+            onChange={(e) => (adding ? setChosen(e.target.value) : change({ audience: e.target.value }))}
           >
             {["off", "admins", "everyone"].map((v) => (
               <option key={v} value={v}>
@@ -171,7 +193,7 @@ function Policy(props: {
             <div className="flex flex-wrap gap-3">
               <Button
                 disabled={save.isPending || (service === "ntfy" && !origin)}
-                onClick={() => (adding ? change({ audience, origin }) : setConfirm(true))}
+                onClick={() => (adding ? change({ audience, address: { origin, confirm } }) : setAsking({ revision }))}
               >
                 {t(adding ? "notifiers.create" : "notifiers.save")}
               </Button>
@@ -182,7 +204,7 @@ function Policy(props: {
               )}
             </div>
           )}
-          {!adding && (!view.paused || view.connected) && <Destination view={view} shared />}
+          {!adding && (!view.paused || view.connected) && <Destination key={revision} view={view} shared />}
         </>
       )}
       {save.error && !confirm && (
@@ -196,8 +218,8 @@ function Policy(props: {
           confirm={t("notifiers.save")}
           busy={save.isPending && t("notifiers.saving")}
           error={save.error}
-          onConfirm={() => change({ audience, origin })}
-          onCancel={() => setConfirm(false)}
+          onConfirm={() => change({ audience, address: { origin, revision, confirm } })}
+          onCancel={() => setAsking(null)}
         >
           {t("notifiers.reset")}
         </AskFirst>

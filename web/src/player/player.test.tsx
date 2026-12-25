@@ -1227,9 +1227,9 @@ test("the quality menu lists what the copy offers, and a pick takes over once it
     keep_previous: true,
     start_ms: 125_000,
   });
-  // The new stream loads beside the one playing, which plays on; the choices wait for it.
+  // The new stream loads beside the one playing, which plays on; the choices wait for it, the one chosen keeping the focus.
   expect(video().src).toBe(`${location.origin}/api/v1/streams/k3y/file.mp4`);
-  expect((screen.getByRole("radio", { name: /^2 Mbps/ }) as HTMLInputElement).disabled).toBe(true);
+  expect(screen.getAllByRole<HTMLInputElement>("radio").map((r) => r.disabled)).toEqual([true, true, false, true]);
   await takeOver();
   expect((screen.getByRole("radio", { name: /^4 Mbps 720p/ }) as HTMLInputElement).checked).toBe(true);
   await user.click(screen.getByRole("button", { name: "Back to settings" }));

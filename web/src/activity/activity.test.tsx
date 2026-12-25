@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { deviceWords } from "./data";
-import { at, events, me, serve, start, type Handler } from "../testing";
+import { at, events, me, serve, start, type Route } from "../testing";
 
 const hour = 3_600_000;
 
@@ -72,7 +72,7 @@ const choices = {
   devices: ["Kitchen TV", "Living Room Apple TV"],
 };
 
-function signedIn(more: Record<string, Handler> = {}, who: object = me) {
+function signedIn(more: Record<string, Route> = {}, who: object = me) {
   const asked: string[] = [];
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
@@ -351,6 +351,63 @@ test("Settings → Server → History asks before a shorter time, naming the pla
     ]),
   );
   expect(sent.filter((s) => s.route === "GET /api/v1/server/history/kept-out")).toHaveLength(1);
+});
+
+test("how long plays are kept keeps the focus as it's asked about and saved, and the last chosen is the one saved", async () => {
+  let keep = "1y";
+  const held: (() => void)[] = [];
+  const hold = () => new Promise<void>((done) => held.push(done));
+  const { sent } = signedIn({
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: {
+        name: "Den",
+        language: "en",
+        country: "US",
+        time_zone: "Europe/London",
+        time_zone_set: false,
+        host_time_zone: "Europe/London",
+      },
+    }),
+    "GET /api/v1/server/history": () => ({ status: 200, body: { keep } }),
+    "PUT /api/v1/server/history": async (body) => {
+      await hold();
+      keep = (body as { keep: string }).keep;
+      return { status: 200, body: { keep } };
+    },
+    "GET /api/v1/server/history/kept-out": async () => {
+      await hold();
+      return { status: 200, body: { plays: 12, any: true, before: "2026-08-26T00:00:00Z" } };
+    },
+  });
+  const puts = () => sent.filter((s) => s.route === "PUT /api/v1/server/history").map((s) => s.body);
+  const answer = async () => {
+    await waitFor(() => expect(held).toHaveLength(1));
+    await act(async () => held.shift()!());
+  };
+  start("/settings/server");
+  const select = await screen.findByLabelText<HTMLSelectElement>("Keep plays for");
+  await userEvent.selectOptions(select, "3m");
+  await waitFor(() => expect(held).toHaveLength(1));
+  expect(select.disabled).toBe(false);
+  expect(select.value).toBe("3m");
+  expect(document.activeElement).toBe(select);
+  // Chosen before what the shorter time removes was known: nothing's asked about it.
+  await userEvent.selectOptions(select, "2y");
+  await waitFor(() => expect(held).toHaveLength(2));
+  await act(async () => held.shift()!());
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(puts()).toEqual([{ keep: "2y" }]);
+  expect(select.disabled).toBe(false);
+  await userEvent.selectOptions(select, "forever");
+  expect(select.value).toBe("forever");
+  expect(puts()).toHaveLength(1);
+  await answer();
+  await waitFor(() => expect(puts()).toEqual([{ keep: "2y" }, { keep: "forever" }]));
+  await answer();
+  await waitFor(() => expect(keep).toBe("forever"));
+  expect(select.value).toBe("forever");
+  expect(document.activeElement).toBe(select);
 });
 
 test("another administrator shortening how long plays are kept is told every account's go, with no count", async () => {

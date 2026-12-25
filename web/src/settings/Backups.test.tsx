@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
-import { at, events, me, nextFrame, serve, start, type Handler } from "../testing";
+import { at, events, me, nextFrame, serve, start, type Handler, type Route } from "../testing";
 import { askEvery, longerAfter } from "./backups";
 
 const day = (d: number, h = 3) => new Date(2026, 10, d, h, 0).toISOString();
@@ -67,7 +67,7 @@ function page(more: object = {}) {
   };
 }
 
-function signedIn(more: Record<string, Handler> = {}) {
+function signedIn(more: Record<string, Route> = {}) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false, keys_needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
@@ -286,6 +286,36 @@ test("the time and the folder save; a folder that isn't a full path isn't sent",
       folder: "/volume1/backups",
     }),
   );
+});
+
+test("the time keeps the focus as it saves, and sends one chosen meanwhile after it", async () => {
+  let saved = "03:00";
+  const held: (() => void)[] = [];
+  const sent = signedIn({
+    "GET /api/v1/server/backups": () => ({ status: 200, body: page({ daily_at: saved }) }),
+    "PATCH /api/v1/server/backups/settings": async (body) => {
+      await new Promise<void>((done) => held.push(done));
+      saved = (body as { daily_at: string }).daily_at;
+      return { status: 200, body: page({ daily_at: saved }) };
+    },
+  });
+  const patches = () => sent.filter((s) => s.route === "PATCH /api/v1/server/backups/settings").map((s) => s.body);
+  start("/settings/backups");
+  const time = await screen.findByLabelText<HTMLSelectElement>("Each day at");
+  await userEvent.selectOptions(time, "05:00");
+  await waitFor(() => expect(patches()).toEqual([{ daily_at: "05:00" }]));
+  expect(time.disabled).toBe(false);
+  expect(document.activeElement).toBe(time);
+  await userEvent.selectOptions(time, "06:00");
+  expect(time.value).toBe("06:00");
+  expect(patches()).toHaveLength(1);
+  await act(async () => held.shift()!());
+  await waitFor(() => expect(patches()).toEqual([{ daily_at: "05:00" }, { daily_at: "06:00" }]));
+  expect(time.value).toBe("06:00");
+  await act(async () => held.shift()!());
+  await waitFor(() => expect(screen.getAllByText("Saved").length).toBeGreaterThan(0));
+  expect(time.value).toBe("06:00");
+  expect(document.activeElement).toBe(time);
 });
 
 test("a folder the environment sets is shown with what sets it and why it can't be used, not changed", async () => {
