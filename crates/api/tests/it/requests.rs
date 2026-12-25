@@ -924,7 +924,7 @@ async fn a_shared_requests_events_go_to_each_by_the_episodes_it_sees() {
     // Three wants, each told of to the one who left and to the one who stays.
     s.told_up_to(before + 6).await;
     s.api.hub().publish(api::Event::new(api::EventType::ServerStopping, api::Audience::Everyone, Default::default()));
-    let mut told = async |events| {
+    let told = async |events| {
         let told = told_until(events, "event: server_stopping\n").await;
         EPISODES.map(|e| told.contains(&format!(r#""work":"{e}""#)))
     };
