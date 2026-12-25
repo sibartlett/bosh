@@ -269,12 +269,12 @@ impl Session {
 
     /// Whether the account is known not to own `server`.
     fn lacks(&self, server: &str) -> bool {
-        self.resources.as_ref().is_some_and(|resources| own(resources, server).is_none())
+        self.owns(server) == Some(false)
     }
 
-    /// Whether the account is known to own `server`.
-    fn owns(&self, server: &str) -> bool {
-        self.resources.as_ref().is_some_and(|resources| own(resources, server).is_some())
+    /// Whether the account owns `server`, if that's known.
+    fn owns(&self, server: &str) -> Option<bool> {
+        self.resources.as_ref().map(|resources| own(resources, server).is_some())
     }
 
     /// In the job's session, whether `run` can go on with the sign-in, as
@@ -646,18 +646,20 @@ impl MovingIn {
             return Ok(SignInState { waiting: true, ..self.session().sign_in_state() });
         };
         let checked = self.whose(&tv.with_tokens(self.inner.context.clone(), &[&token])?, &token).await?;
-        let state = {
+        let (state, taken) = {
             // Checked and taken under one lock: another sign-in started
             // meanwhile (or this one taken by another poll) drops this one.
             let mut session = self.session();
-            if session.pin != Some((pin, waiting)) {
-                return Ok(session.sign_in_state());
+            let taken = session.pin == Some((pin, waiting));
+            if taken {
+                session.sign_in(token, checked, None);
             }
-            session.sign_in(token, checked, None);
-            session.sign_in_state()
+            (session.sign_in_state(), taken)
         };
         let state = self.with_wrong_account(state).await?;
-        self.resumed(waiting).await?;
+        if taken {
+            self.resumed(waiting).await?;
+        }
         Ok(state)
     }
 
@@ -689,8 +691,8 @@ impl MovingIn {
     /// goes on until it needs Plex.
     pub(crate) async fn owns(&self, server: &str) -> Result<(), MoveError> {
         let Ok((token, generation)) = self.token() else { return Ok(()) };
-        let known = self.session().resources.clone();
-        if known.as_deref().is_some_and(|resources| own(resources, server).is_some()) {
+        let known = self.session().owns(server);
+        if known == Some(true) {
             return Ok(());
         }
         let owned = match self.listed(&self.tv()?, &token, generation).await {
@@ -741,12 +743,11 @@ impl MovingIn {
             }
             if self.wizard.is_some() {
                 let Some(waiting) = waiting.filter(|w| w.run == run.id) else { return Ok(()) };
-                // Over a sign-in the move can go on with, only the owner's
-                // begun since that one: never one another tab gave it since
-                // the window opened, nor by an account that may not own the
-                // server. Plex may have gone away meanwhile: this one is
-                // needed once it's back.
-                let owns = self.session().owns(&run.server_id);
+                // Taken by a move with no sign-in it can go on with. One it
+                // has gives way only to the owner's, and only if no other tab
+                // gave it that one since this window opened. Plex may have
+                // gone away meanwhile: this one is needed once it's back.
+                let owns = self.session().owns(&run.server_id) == Some(true);
                 let needed = {
                     let job = self.job_session();
                     !job.serves(&run) || (owns && job.signed_in_at == waiting.signed_in_at)

@@ -29,7 +29,7 @@ use crate::store::{self, Run, State, Title};
 use crate::types::{
     Becomes, Bring, LibraryProgress, MoveStateName, PersonProgress, PersonState, PinOutcome, Progress, StepProgress,
 };
-use crate::{MOVE, MovingIn, STEPS, find};
+use crate::{MOVE, MovingIn, SIGN_IN, STEPS, find};
 
 /// How long a step waits for Plex, or a sign-in, before it asks again.
 pub(crate) const ASK_AGAIN: Duration = Duration::from_secs(60);
@@ -241,7 +241,7 @@ impl MovingIn {
                     if let Some(did) = began.did(&Mark::of(index, run.choices.bring, &run.progress)) {
                         job.summary(did);
                     }
-                    if waiting == Some("sign_in") {
+                    if waiting == Some(SIGN_IN) {
                         self.couldnt_sign_in(run.id);
                     }
                     run.progress.waiting = waiting.map(str::to_owned);
@@ -255,7 +255,8 @@ impl MovingIn {
                     // doesn't own the server.
                     let now = self.seen(&run);
                     if now != seen {
-                        self.tell(&run, crate::state_name(&run, now.0.as_deref())).await?;
+                        let (waits_for, _) = now;
+                        self.tell(&run, crate::state_name(&run, waits_for.as_deref())).await?;
                     }
                     // Asked to stop partway: it stopped, rather than waits.
                     if after.is_zero() && job.should_stop() {
@@ -553,7 +554,7 @@ impl MovingIn {
         let pictures = if needs_pictures {
             // Only the owner's Home has them.
             if matches!(self.owns(&run.server_id).await, Err(crate::MoveError::NotOwned)) {
-                return Ok(Step::Wait(ASK_AGAIN, Some("sign_in")));
+                return Ok(Step::Wait(ASK_AGAIN, Some(SIGN_IN)));
             }
             match self.thumbs(token, account).await? {
                 Ok(pictures) => Some(pictures),
@@ -726,7 +727,7 @@ impl MovingIn {
         token: Option<Secret>,
         account: Option<plex::Account>,
     ) -> Result<Result<Thumbs, Step>, JobError> {
-        let Some(token) = token else { return Ok(Err(Step::Wait(ASK_AGAIN, Some("sign_in")))) };
+        let Some(token) = token else { return Ok(Err(Step::Wait(ASK_AGAIN, Some(SIGN_IN)))) };
         let tv = self.tv().map_err(failed)?;
         let mut thumbs = HashMap::new();
         let mut listed = false;
@@ -742,7 +743,7 @@ impl MovingIn {
                     Some((user.id.to_string(), user.thumb.filter(|thumb| !thumb.trim().is_empty())?))
                 }));
             }
-            Err(PlexError::Refused) => return Ok(Err(Step::Wait(ASK_AGAIN, Some("sign_in")))),
+            Err(PlexError::Refused) => return Ok(Err(Step::Wait(ASK_AGAIN, Some(SIGN_IN)))),
             Err(err @ PlexError::Unreachable(_)) => {
                 tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
                 return Ok(Err(Step::Wait(ASK_AGAIN, Some("plex"))));
@@ -996,7 +997,7 @@ impl MovingIn {
     async fn reading(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
         let (server, token) = match self.server_for(run).await? {
             Reached::Server(reached) => *reached,
-            Reached::NeedsSignIn => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+            Reached::NeedsSignIn => return Ok(Step::Wait(ASK_AGAIN, Some(SIGN_IN))),
             Reached::Unreachable => return Ok(Step::Wait(ASK_AGAIN, Some("plex"))),
         };
         let history = run.choices.bring.watch_history;
@@ -1013,7 +1014,7 @@ impl MovingIn {
             let read = self.read_titles(run, &server, &token, &choice).await;
             let (titles, states) = match read {
                 Ok(read) => read,
-                Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+                Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some(SIGN_IN))),
                 // Gone from Plex since the plan, refused (a 403), or an
                 // answer that can't be read: the library stays behind,
                 // saying so, and the rest comes.
@@ -1526,7 +1527,7 @@ impl MovingIn {
     async fn plays(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
         let (server, token) = match self.server_for(run).await? {
             Reached::Server(reached) => *reached,
-            Reached::NeedsSignIn => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+            Reached::NeedsSignIn => return Ok(Step::Wait(ASK_AGAIN, Some(SIGN_IN))),
             Reached::Unreachable => return Ok(Step::Wait(ASK_AGAIN, Some("plex"))),
         };
         let keep = playback::history::history_kept(self.inner.store.db()).await.map_err(failed)?;
@@ -1542,7 +1543,7 @@ impl MovingIn {
                     Some((d.id?, name))
                 })
                 .collect(),
-            Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+            Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some(SIGN_IN))),
             Err(PlexError::Unreachable(err)) => {
                 tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
                 return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
@@ -1589,7 +1590,7 @@ impl MovingIn {
                 loop {
                     let (page, total) = match server.plays(&token, account, since, before, start).await {
                         Ok(page) => page,
-                        Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+                        Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some(SIGN_IN))),
                         Err(err @ (PlexError::NotFound | PlexError::Unreadable(_) | PlexError::Forbidden)) => {
                             tracing::warn!("Plex's history can't be read while moving in, and stays behind: {err}");
                             let person = &mut run.progress.people[index];

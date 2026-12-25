@@ -627,18 +627,12 @@ async fn notification_incidents_repeat_daily_and_recover_once() {
 async fn a_failing_connections_notification_opens_where_its_looked_after() {
     use integrations::{Health, HealthBoard, Reason, Role};
     let (s, fake) = pushing().await;
-    let role = async |role: i64| {
-        let mut tx = s.db.write().await.unwrap();
-        let sam = crate::downloads::SAM.profile;
-        sqlx::query("UPDATE profiles SET role=?1 WHERE id=?2").bind(role).bind(sam).execute(&mut *tx).await.unwrap();
-        tx.commit().await.unwrap();
-    };
     let links = async |who: &str| -> Vec<String> {
         let page = json(s.send(who, Method::GET, "/api/v1/notifications", None, None).await).await;
         let items = page["items"].as_array().unwrap().iter().filter(|item| item["kind"] == "connection_unhealthy");
         items.map(|item| item["link"].as_str().unwrap().to_owned()).collect()
     };
-    role(1).await;
+    as_administrator(&s, &[]).await;
     let mut told = Vec::new();
     for (id, integration, roles, page) in [
         (31, "radarr", json!([Role::Fulfiller]), "/settings/automation"),
@@ -680,7 +674,10 @@ async fn a_failing_connections_notification_opens_where_its_looked_after() {
     assert_eq!(links("sam").await, told);
     assert_eq!(links("alex").await, Vec::<String>::new());
     // No longer an administrator, they aren't sent to a page they can't open.
-    role(3).await;
+    let mut tx = s.db.write().await.unwrap();
+    let demote = sqlx::query("UPDATE profiles SET role=3 WHERE id=?1").bind(crate::downloads::SAM.profile);
+    demote.execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
     assert_eq!(links("sam").await, Vec::<String>::new());
 }
 

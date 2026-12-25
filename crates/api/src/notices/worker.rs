@@ -1,6 +1,6 @@
 //! Turn committed events into stories, then try the due deliveries.
 //! All database locks are released before contacting a push service.
-use super::{automated, changed, episodes, render};
+use super::{changed, episodes, render};
 use crate::Api;
 use db::DbError;
 use notifications::{
@@ -157,7 +157,7 @@ impl Api {
                 let zone = who.preferences.zone(state.context.zone());
                 let (show, run) = told
                     .map_or((None, None), |(show, ids, places)| (Some(show), episodes::run(language, &ids, &places)));
-                let notice = render(state, story, language, &zone, automated(state, story).await, show.as_deref(), run);
+                let notice = render(state, story, language, &zone, show.as_deref(), run).await;
                 (notice.title, notice.body, notice.link)
             } else {
                 (
