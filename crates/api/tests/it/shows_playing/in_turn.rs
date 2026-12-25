@@ -141,6 +141,30 @@ async fn a_queue_resumes_an_episode_left_part_way_the_first_time() {
     assert_eq!(s.play(third, entry(&near["next"]["entry"], &playing)).await["start_ms"], 200_000);
 }
 
+/// Play on the show's page, its card and its menu's Play go where a queue
+/// does: the place left the first time, though another was finished since.
+#[tokio::test]
+async fn a_shows_play_resumes_an_episode_left_part_way_the_first_time() {
+    let s = server().await;
+    let [first, third, fifth] = [s.episode(1, 1).await, s.episode(1, 3).await, s.episode(1, 5).await];
+    s.played(SAM.profile, third, 200_000).await;
+    s.watched(SAM.profile, first).await;
+    let next = s.show_page("sam").await["next"].clone();
+    assert_eq!((next["id"].clone(), next["why"].clone()), (json!(third), json!("resume")), "{next}");
+    assert_eq!(next["resume"]["position_ms"], 200_000);
+    let cards = s.continuing("sam").await;
+    assert_eq!(cards.len(), 1);
+    assert_eq!((cards[0]["id"].clone(), cards[0]["episode"]["next"].clone()), (json!(third), json!(false)));
+    assert_eq!(cards[0]["resume"]["position_ms"], 200_000);
+    assert_eq!(s.play(third, json!({})).await["start_ms"], 200_000);
+
+    // The one it goes on to has no place: it begins.
+    s.watched(SAM.profile, third).await;
+    let next = s.show_page("sam").await["next"].clone();
+    assert_eq!((next["id"].clone(), next["why"].clone()), (json!(fifth), json!("next")), "{next}");
+    assert_eq!(next.get("resume"), None);
+}
+
 /// A show in a list begins its episode as the show's page does.
 #[tokio::test]
 async fn a_list_begins_its_shows_episode_as_the_shows_page_does() {

@@ -188,7 +188,7 @@ pub fn first_episode(episodes: &[ShowEpisode]) -> Option<usize> {
 }
 
 /// What a show offers to watch on: the episode part way through, when
-/// that's the newest, else its next one.
+/// that's the newest or the next one, else its next one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShowPlace {
     /// Part way through: resume it.
@@ -221,22 +221,32 @@ fn old_rewatch(episodes: &[ShowEpisode], this: &ShowEpisode) -> bool {
     this.watched && this.resume.is_some_and(|r| finished_since(episodes, this, r.updated))
 }
 
+/// Whether what comes to `this` one in turn goes on from its place: one left
+/// in this viewing, or the first time through, whatever was finished since.
+fn goes_on(episodes: &[ShowEpisode], this: &ShowEpisode) -> bool {
+    this.resume.is_some() && !old_rewatch(episodes, this)
+}
+
 /// The show's place for Continue Watching, and when it was made: the
 /// episode it last stopped part way, when it stopped there after it last
-/// finished one, else its next episode. One being seen again counts while
-/// it's the last played of its kind, so an old rewatch never holds the
-/// show back. `None` when there's neither.
+/// finished one, else its next episode, resumed where it was left before
+/// that. One being seen again counts while it's the last played of its
+/// kind, so an old rewatch never holds the show back. `None` when there's
+/// neither.
 pub fn show_place(episodes: &[ShowEpisode]) -> Option<(ShowPlace, i64)> {
     let resumed = episodes
         .iter()
         .enumerate()
-        .filter(|(_, e)| e.here && !old_rewatch(episodes, e))
+        .filter(|(_, e)| e.here && goes_on(episodes, e))
         .filter_map(|(at, e)| e.resume.map(|r| (r.updated, at)))
         .max();
     let last = last_watched(episodes).and_then(|at| episodes[at].last_watched);
     match (resumed, last) {
         (Some((when, at)), last) if last.is_none_or(|last| when >= last) => Some((ShowPlace::Resume(at), when)),
-        (_, Some(last)) => next_up(episodes).map(|at| (ShowPlace::Next(at), last)),
+        (_, Some(last)) => next_up(episodes).map(|at| {
+            let resumed = goes_on(episodes, &episodes[at]);
+            (if resumed { ShowPlace::Resume(at) } else { ShowPlace::Next(at) }, last)
+        }),
         _ => None,
     }
 }
@@ -389,8 +399,8 @@ impl Catalog {
     /// Whether `work`, come to in turn as a queue's next title, begins from
     /// its start though `profile` has a place in it: an old rewatch's, which
     /// its show's Play passes by too (catalog.md#next-up). A film has no such
-    /// place, nor has an episode not seen before, which a queue resumes
-    /// though its show's Play begins it once another was finished since.
+    /// place, nor has an episode not seen before, resumed whatever was
+    /// finished since.
     pub async fn begins_in_turn(&self, access: &Access, profile: Uuid, work: Uuid) -> Result<bool, CatalogError> {
         let data = self.people_data(profile, &[work]).await?;
         if !data.get(&work).is_some_and(|d| d.watched && d.resume.is_some()) {
@@ -701,8 +711,10 @@ impl Catalog {
                 if let Some((place, at)) = show_place(&episodes) {
                     let next = matches!(place, ShowPlace::Next(_));
                     // Its next episode is dated by the latest play or mark
-                    // of the episodes it sees, specials' too.
-                    let at = if next { at.max(latest(&episodes)) } else { at };
+                    // of the episodes it sees, specials' too, begun before or
+                    // not; one stopped last, by when it was.
+                    let stopped = episodes[place.at()].resume.is_some_and(|r| r.updated == at);
+                    let at = if stopped { at } else { at.max(latest(&episodes)) };
                     cards.push(Continuing { work: episodes[place.at()].id, show: Some(show.show), next, at });
                     found += 1;
                 }
@@ -791,12 +803,21 @@ pub enum NextWhy {
 }
 
 /// What `episodes`' show's Play plays: its place, else its first episode
-/// (caught up, when it has watched one).
+/// (caught up, when it has watched one), resumed where it was left the
+/// first time.
 pub fn show_next(episodes: &[ShowEpisode]) -> Option<ShowNext> {
     let (at, why) = match show_place(episodes) {
         Some((ShowPlace::Resume(at), _)) => (at, NextWhy::Resume),
         Some((ShowPlace::Next(at), _)) => (at, NextWhy::Next),
-        None => (first_episode(episodes)?, if started(episodes) { NextWhy::CaughtUp } else { NextWhy::Start }),
+        None => {
+            let first = first_episode(episodes)?;
+            let why = match started(episodes) {
+                _ if goes_on(episodes, &episodes[first]) => NextWhy::Resume,
+                true => NextWhy::CaughtUp,
+                false => NextWhy::Start,
+            };
+            (first, why)
+        }
     };
     Some(ShowNext { episode: episodes[at].clone(), why })
 }
@@ -942,6 +963,9 @@ mod tests {
         assert_eq!(show_place(&episodes), Some((ShowPlace::Resume(2), 50)));
         // Finished another since: its next episode.
         let episodes = vec![seen(ep(1, 1), 10), seen(ep(1, 2), 90), part(ep(1, 3), 50), ep(1, 4)];
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Resume(2), 90)), "resumed where it was left");
+        // The next one never begun, whatever was left elsewhere.
+        let episodes = vec![part(ep(1, 1), 50), seen(ep(1, 2), 90), ep(1, 3)];
         assert_eq!(show_place(&episodes), Some((ShowPlace::Next(2), 90)));
         // Never started: none.
         assert_eq!(show_place(&[ep(1, 1)]), None);
@@ -1009,6 +1033,12 @@ mod tests {
         let episodes = vec![seen(ep(1, 1), 1), seen(ep(1, 2), 2)];
         assert_eq!(show_next(&episodes).unwrap().why, NextWhy::CaughtUp);
         assert_eq!(show_next(&[ShowEpisode { here: false, ..ep(1, 1) }]), None);
+        // Its first passed over, then the rest seen: from where it was left; an old rewatch's, from the start.
+        let episodes = vec![part(ep(1, 1), 1), seen(ep(1, 2), 2)];
+        assert_eq!(show_place(&episodes), None);
+        assert_eq!(show_next(&episodes).unwrap().why, NextWhy::Resume);
+        let episodes = vec![part(seen(ep(1, 1), 1), 2), seen(ep(1, 2), 3)];
+        assert_eq!(show_next(&episodes).unwrap().why, NextWhy::CaughtUp);
     }
 
     #[test]

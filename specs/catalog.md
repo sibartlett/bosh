@@ -1633,9 +1633,18 @@ From Pley's rules:
   single episode seen again, the one before it not, is a favorite (a
   double episode is one step here too, when that file is in a library the profile
   sees).
+- **Where an episode reached in turn starts** (by its show's Play or by a
+  queue): one left part way the first time through at its place, however
+  many were finished since, so no place someone left is passed by. One seen
+  before, left part way through again before another of its kind (the
+  show's own, or its specials) was finished, begins: that's an old
+  rewatch's place. Played from its own row, page or menu, on a device by
+  remote or cast, or in a Jellyfin app, an episode resumes whichever place
+  it has.
 - **Continue Watching** has one card per show: its episode stopped part
   way, seen before or not, when it was stopped after the show's last finished episode, else
-  its next episode ("Next episode"), dated by when any of the show's
+  its next episode, with the place it was left at the first time, else
+  "Next episode". It's dated by when any of the show's
   episodes, specials too, was last played or marked.
   A special stopped part way is resumed there too; specials never make
   a next episode. A show never started has no card.
@@ -1647,11 +1656,10 @@ From Pley's rules:
   Its row's runtime is the two added up.
 - **A show's Play** plays its card's episode; never started, its first
   episode (its first special if it has only specials); caught up, its
-  first again, and the page says when the next arrives. It resumes only an
-  episode stopped part way, and begins any other from its start, though a
-  place from an old rewatch is kept there. Play in the show's menu on a card,
-  and a list whose first title is a show, do the same. A queue that comes to
-  an episode passes by an old rewatch's place too
+  first again, and the page says when the next arrives. It resumes an
+  episode left part way, and begins one with only an old rewatch's place.
+  Play in the show's menu on a card, and a list whose first title is a show,
+  do the same, as does a queue that comes to an episode
   ([playback.md](playback.md#the-queue)).
 - **Marking a season or a show** marks its aired episodes with a copy
   the person may play at once: a season's (Specials' its specials), or
