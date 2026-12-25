@@ -516,6 +516,16 @@ Without a track asked for, the server chooses, as Pley does:
   never for the file's flags. The WebVTT comes as the transcoder reads it: an answer
   with `X-Bosh-Complete: 0` has the cues read so far, and the player asks
   again.
+- **Cut short**: subtitles in the file whose reading a disk or share stops part
+  way (a bad sector, a share that dropped) show as far as they were read. The
+  file is read again a minute later, then half an hour later at the soonest,
+  when they are asked for. The third time, they are kept as far as they go, as
+  seek previews are ([scanning.md](scanning.md#seek-previews)), so that a bad
+  sector isn't read at every play. They are read for once more after a week, or
+  as soon as the file changes or could be read to its end for other subtitles,
+  and those kept show meanwhile. This holds for text, pictures, text burned in
+  and subtitle files beside the copy; a download takes none that were cut short
+  ([Converted downloads](#converted-downloads)).
 - A session sends any of its copy's text tracks beside its stream when
   asked, not only the one that shows, so a player that
   lists them switches without a new session; a copy of several parts
