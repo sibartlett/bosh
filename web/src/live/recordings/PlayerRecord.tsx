@@ -17,6 +17,7 @@ import { RecordMark } from "./Mark";
 import { RuleDialog, type RuleOpening } from "./RuleDialog";
 import { useRecording } from "./useRecording";
 import { isAdmin } from "../../api";
+import "../guide/guide.css";
 import "./recordings.css";
 
 /** Who's signed in, and whether they record: the player has no `me` of its own. */

@@ -391,7 +391,7 @@ function AllRequests({
   }).filter(([, rows]) => rows.length > 0);
   return (
     <div className="library rq-requests">
-      <Link className="back tap-room" to="/requests">
+      <Link className="back" to="/requests">
         <Icon name="left" />
         {t("pageTitle")}
       </Link>

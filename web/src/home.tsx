@@ -85,13 +85,13 @@ function useAllWatched(empty: boolean, libraries: Libraries = []): boolean | und
             return (await call(api.GET("/api/v1/libraries/{id}/works", { params, signal }))).total;
           };
           const watched = await count({ watch: "watched" });
-          if (watched === works) return { every: true, some: true };
-          // The rest may be titles that can't play.
-          const [playing, seen] = await Promise.all([
-            count({ available: true }),
-            count({ available: true, watch: "watched" }),
-          ]);
-          return { every: playing === seen, some: watched > 0 };
+          let every = watched === works;
+          if (!every) {
+            // The rest may be titles that can't play. More that play than were watched settles it.
+            const playing = await count({ available: true });
+            every = playing <= watched && playing === (await count({ available: true, watch: "watched" }));
+          }
+          return { every, some: watched > 0 };
         }),
       );
       return all.every(({ every }) => every) && all.some(({ some }) => some);

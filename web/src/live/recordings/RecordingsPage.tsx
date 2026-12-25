@@ -32,6 +32,7 @@ import {
   Spinner,
   VirtualList,
 } from "../../ui";
+import { useFocusNearby } from "../../focusNearby";
 import { ChannelLogo } from "../logo";
 import { timeSpan } from "../player/data";
 import {
@@ -318,6 +319,8 @@ function Done({ done }: { done: DoneNote }) {
     mutationFn: () => done.undo!.run(),
     onSettled: () => client.invalidateQueries({ queryKey: recordingsKey }),
   });
+  // Undone, it goes.
+  useFocusNearby(undo.isPending);
   const missed = !!undo.data?.missed;
   return (
     <div className={`lv-notice ${missed ? "caution" : "good"} lv-done-note`} role="status">
@@ -372,6 +375,8 @@ function ScheduledRow({
       await client.invalidateQueries({ queryKey: recordingsKey });
     },
   });
+  // The row goes with its recording.
+  useFocusNearby(asking || drop.isPending);
   const now = r.state === "recording";
   const missed = r.state === "conflict";
   const line = recordingLine(r);

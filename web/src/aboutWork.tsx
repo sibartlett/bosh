@@ -413,7 +413,7 @@ export function CastPage() {
   const whole = { id: work.data.id, title: work.data.title, credits: data.credits };
   return (
     <article className="title cast-page">
-      <Link className="back tap-room" to={`/works/${whole.id}`}>
+      <Link className="back" to={`/works/${whole.id}`}>
         <Icon name="left" />
         {whole.title}
       </Link>

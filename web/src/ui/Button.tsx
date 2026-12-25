@@ -22,11 +22,15 @@ const kinds: Record<ButtonKind, string> = {
     "rounded-md bg-danger px-4 text-paper hover:bg-[color-mix(in_srgb,var(--color-danger)_86%,var(--color-ink))]",
 };
 
+/** How a button looks while it's off, whether it has focus (`aria-disabled`) or not (`disabled`). */
+export const offLook =
+  "disabled:cursor-default disabled:opacity-60 aria-disabled:cursor-default aria-disabled:opacity-60";
+
 /** A button's look, for a link that acts as one. */
 export function buttonClass(kind: ButtonKind = "secondary", className?: string): string {
   return cx(
     "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 text-sm font-semibold no-underline transition-colors duration-150",
-    "disabled:cursor-default disabled:opacity-60 aria-disabled:cursor-default aria-disabled:opacity-60",
+    offLook,
     kinds[kind],
     className,
   );
@@ -51,11 +55,11 @@ type BareButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 /**
- * A button without a look, for one drawn by its own class: every button that
- * can go off is one of these (`type="button"` unless it says it submits). Off,
- * whether `busy` or `disabled`, it's a real `disabled` only while it isn't what
- * has focus: a browser drops focus from one that is, and a keyboard loses its
- * place.
+ * A button without a look, for one drawn by its own class: use it for any
+ * that can go off while it has focus (`type="button"` unless it says it
+ * submits). Off, whether `busy` or `disabled`, it's a real `disabled` only
+ * while it isn't what has focus: a browser drops focus from one that is, and
+ * a keyboard loses its place.
  */
 export function BareButton({ busy, disabled, type = "button", onClick, onFocus, onBlur, ...rest }: BareButtonProps) {
   const [focused, setFocused] = useState(false);
@@ -117,7 +121,8 @@ export function IconButton({ icon, label, size = "md", onNight, className, ...re
       aria-label={label}
       title={label}
       className={cx(
-        "tap-room inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 disabled:cursor-default disabled:opacity-60 aria-disabled:cursor-default aria-disabled:opacity-60",
+        "tap-room inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors duration-150",
+        offLook,
         onNight ? "text-on-night hover:bg-night-raised" : "text-ink-soft hover:bg-well hover:text-ink",
         sizes[size],
         className,

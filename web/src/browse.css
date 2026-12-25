@@ -601,6 +601,12 @@ progress::-moz-progress-bar {
   color: var(--color-ink);
 }
 
+/* The way back above a page's heading, a collection's (collections.css) too: 44px to a finger. */
+.back,
+.cl-back {
+  @apply tap-room;
+}
+
 /* ---- A work's page ---- */
 .back {
   display: inline-flex;

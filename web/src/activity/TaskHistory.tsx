@@ -615,7 +615,7 @@ function ItemsList({
   });
   // One done since stays as it failed, never marked as tried: neither it nor one that's gone is offered.
   const toTry = answers.flatMap(({ data }) =>
-    data?.retries && data.items.some((i) => i.still_failed && !i.retried) ? [data.run.id] : [],
+    data?.items.some((i) => i.still_failed && !i.retried) ? [data.run.id] : [],
   );
   const retry = useMutation({
     mutationFn: async (runs: typeof toTry) => {
@@ -632,7 +632,9 @@ function ItemsList({
       // The button goes.
       if (document.activeElement === again.current) onTried?.();
       // Busy until the files say so, so it isn't offered once more meanwhile.
-      return client.invalidateQueries({ queryKey: ["activity"] });
+      const named = ["activity", "run-items"];
+      void client.invalidateQueries({ queryKey: ["activity"], predicate: (q) => q.queryKey[1] !== named[1] });
+      return client.invalidateQueries({ queryKey: named });
     },
     onError: (error) => say(error.message),
   });

@@ -555,7 +555,7 @@ export function RowBreak() {
 
 function BackLink({ library }: { library: NonNullable<WorkDetail["library"]> }) {
   return (
-    <Link className="back on-art tap-room" to={libraryHome(library)}>
+    <Link className="back on-art" to={libraryHome(library)}>
       <Icon name="left" />
       {library.name}
     </Link>

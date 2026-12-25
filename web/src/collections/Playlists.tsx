@@ -219,7 +219,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
     <div className="cl-page pl-page-one">
       {live}
       <SearchBack plainClass="cl-back">
-        <Link className="cl-back tap-room" to="/playlists">
+        <Link className="cl-back" to="/playlists">
           <Icon name="left" />
           {t("playlist.back")}
         </Link>

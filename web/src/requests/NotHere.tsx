@@ -224,7 +224,7 @@ function Loaded({ page }: { page: Page }) {
 function BackLink() {
   const { t } = useTranslation("requests");
   return (
-    <button type="button" className="back on-art tap-room" onClick={() => history.back()}>
+    <button type="button" className="back on-art" onClick={() => history.back()}>
       <Icon name="left" />
       {t("page.back")}
     </button>

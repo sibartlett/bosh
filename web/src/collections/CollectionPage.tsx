@@ -187,7 +187,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
           />
           <SearchBack art>
             {library && (
-              <Link className="back on-art tap-room" to={`/libraries/${library.id}/collections`}>
+              <Link className="back on-art" to={`/libraries/${library.id}/collections`}>
                 <Icon name="left" />
                 {t("page.back", { name: library.name })}
               </Link>
@@ -197,7 +197,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
       ) : (
         <SearchBack plainClass="cl-back">
           {library && (
-            <Link className="cl-back tap-room" to={`/libraries/${library.id}/collections`}>
+            <Link className="cl-back" to={`/libraries/${library.id}/collections`}>
               <Icon name="left" />
               {t("page.back", { name: library.name })}
             </Link>

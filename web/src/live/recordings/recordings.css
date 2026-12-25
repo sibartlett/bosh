@@ -70,10 +70,6 @@
 .lv-dlg-body [role="alert"] {
   margin-top: 12px;
 }
-.lv-btn:is(:disabled, [aria-disabled="true"]) {
-  opacity: 0.6;
-  cursor: default;
-}
 .lv-btn .spinner,
 .lv-btn svg.animate-spin {
   width: 18px;

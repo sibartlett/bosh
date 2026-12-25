@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { BareButton } from "./Button";
+import { BareButton, offLook } from "./Button";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
 
@@ -48,7 +48,8 @@ export function Switch(props: {
         disabled={props.disabled || props.held}
         onClick={() => props.onChange(!props.checked)}
         className={cx(
-          "relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 disabled:cursor-default disabled:opacity-60 aria-disabled:cursor-default aria-disabled:opacity-60",
+          "relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150",
+          offLook,
           props.checked ? "border-primary bg-primary" : "border-line-control bg-well",
         )}
       >

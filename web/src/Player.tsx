@@ -89,7 +89,7 @@ import { reachable } from "./offline/reach";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
 import { episodeCode } from "./shows/episodes";
 import "./player/player.css";
-import { matches, usePageTitle } from "./ui";
+import { BareButton, matches, usePageTitle } from "./ui";
 import { giveBack } from "./ui/modal";
 
 type Decision = components["schemas"]["Decision"];
@@ -1864,9 +1864,8 @@ export function PlayerPage(props: {
                     <span>{modeWords(plays)}</span>
                   </button>
                 )}
-                <button
+                <BareButton
                   ref={tracksButton}
-                  type="button"
                   className="p-button"
                   aria-label={t("player:panels.tracks")}
                   title={t("player:panels.tracks")}
@@ -1876,10 +1875,9 @@ export function PlayerPage(props: {
                   onClick={() => togglePanel("tracks")}
                 >
                   <PIcon name="subtitles" />
-                </button>
-                <button
+                </BareButton>
+                <BareButton
                   ref={settingsButton}
-                  type="button"
                   className="p-button"
                   aria-label={t("player:ui.settingsLabel")}
                   title={t("player:panels.settings")}
@@ -1889,10 +1887,9 @@ export function PlayerPage(props: {
                   onClick={() => togglePanel("settings")}
                 >
                   <PIcon name="gear" />
-                </button>
-                <button
+                </BareButton>
+                <BareButton
                   ref={queueButton}
-                  type="button"
                   className="p-button p-qbtn"
                   aria-label={upCount ? t("queue:buttonCount", { count: upCount }) : t("queue:button")}
                   title={t("player:ui.withKey", { what: t("queue:button"), key: "Q" })}
@@ -1907,7 +1904,7 @@ export function PlayerPage(props: {
                       {upCount}
                     </span>
                   )}
-                </button>
+                </BareButton>
                 {pipOffered && (
                   <button
                     type="button"

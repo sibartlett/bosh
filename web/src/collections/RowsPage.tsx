@@ -136,7 +136,7 @@ function Rows({ place, library }: { place: Place; library?: string }) {
   return (
     <div className="rows-page">
       {live}
-      <Link className="cl-back tap-room" to={back.to}>
+      <Link className="cl-back" to={back.to}>
         <Icon name="left" />
         {back.label}
       </Link>

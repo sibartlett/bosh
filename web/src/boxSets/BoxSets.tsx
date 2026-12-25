@@ -543,7 +543,7 @@ function Editor({ id }: { id: string }) {
   return (
     <div className="cl-page bs-page">
       {live}
-      <Link className="cl-back tap-room" to={`/box-sets/${id}`}>
+      <Link className="cl-back" to={`/box-sets/${id}`}>
         <Icon name="left" />
         {set.name}
       </Link>

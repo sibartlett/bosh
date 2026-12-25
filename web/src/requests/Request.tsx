@@ -181,8 +181,7 @@ export function RequestButton(props: {
           className={look}
           data-page-start={props.pageStart ? "" : undefined}
           aria-label={named}
-          aria-busy={busy || undefined}
-          disabled={busy}
+          busy={busy}
           onClick={() => ask.mutate({ ...base, ...props.direct, ...(places[0] ? { library: places[0].library } : {}) })}
         >
           {icon}
@@ -435,8 +434,7 @@ export function AgainButton({
       className={className}
       data-page-start={pageStart ? "" : undefined}
       aria-label={label ? t("row.againLabel", { title }) : undefined}
-      aria-busy={again.isPending || undefined}
-      disabled={again.isPending}
+      busy={again.isPending}
       onClick={() => again.mutate()}
     >
       <Icon name="again" />
@@ -513,8 +511,7 @@ export function RemoveRequest({
     <BareButton
       className={className}
       aria-label={label ? t("row.removeLabel", { title }) : undefined}
-      aria-busy={remove.isPending || undefined}
-      disabled={remove.isPending}
+      busy={remove.isPending}
       onClick={() => remove.mutate()}
     >
       <Icon name="close" />
