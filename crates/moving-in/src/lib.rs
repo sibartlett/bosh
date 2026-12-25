@@ -642,7 +642,8 @@ impl MovingIn {
         let tv = self.tv()?;
         let Some(token) = tv.check_pin(pin).await? else {
             // Not allowed yet: a sign-in before still holds.
-            return Ok(SignInState { waiting: true, ..self.session().sign_in_state() });
+            let state = SignInState { waiting: true, ..self.session().sign_in_state() };
+            return Ok(self.with_wrong_account(state).await);
         };
         let checked = self.whose(&tv.with_tokens(self.inner.context.clone(), &[&token])?, &token).await?;
         let (state, taken) = {
@@ -1774,8 +1775,9 @@ impl MovingIn {
     pub async fn home_line(&self, profile: Uuid, admin: bool) -> Result<Option<HomeLine>, MoveError> {
         // A failed move whose stop still can't be saved shows as running.
         let _ = self.settle().await;
-        // The run and the sign-in as one, as in [`Self::state`].
-        let _ending = self.inner.ending.read().await;
+        // The run and the sign-in as one, as in [`Self::state`]. Nobody else
+        // hears of the sign-in, or waits for a move that's ending.
+        let _ending = if admin { Some(self.inner.ending.read().await) } else { None };
         let Some(run) = self.inner.store.latest().await? else { return Ok(None) };
         if run.state != store::RUNNING {
             return Ok(None);
