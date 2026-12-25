@@ -1159,7 +1159,7 @@
     const shelves = rows
       .map(
         ([kind, name, cards, more]) =>
-          `<section class="movie-shelf rq-shelf"><div class="heading"><h2>${esc(name)}</h2>${more ? `<a href="#requests/list/${kind}">See all</a>` : ""}${shelfControls(name)}</div><div class="poster-row">${cards.join("")}</div></section>`,
+          `<section class="movie-shelf rq-shelf"><div class="heading"><h2>${esc(name)}</h2>${more ? `<a href="#requests/list/${kind}">See all${unseen(esc(name))}</a>` : ""}${shelfControls(name)}</div><div class="poster-row">${cards.join("")}</div></section>`,
       )
       .join("");
     if (!mineRow && !shelves) {

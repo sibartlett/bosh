@@ -480,8 +480,8 @@
           items.push({
             kind: "problem",
             icon: "offline",
-            text: `${l.lib.name}: a folder is offline`,
-            sub: `${l.path} · its copies show as unavailable`,
+            text: `${esc(l.lib.name)}: a folder is offline`,
+            sub: `${esc(l.path)} · its copies show as unavailable`,
             href: "#settings/libraries",
           }),
         );
@@ -2228,7 +2228,7 @@
         lib = libs.find((l) => l.id === bgRemove.dataset.libId);
       const size = bgRemove.textContent.match(/Remove (\S+ \S+)/)[1];
       askFirst({
-        title: `Remove ${possessive(lib.name)} ${k.name.toLowerCase()}?`,
+        title: `Remove ${possessive(esc(lib.name))} ${k.name.toLowerCase()}?`,
         body: `<p>Frees ${size} in Bosh's data folder. Nothing in your media folders is touched.</p><p>${k.id === "previews" ? "The seek bar shows the time and chapter without a picture." : "Players go without them."} If you turn ${k.name.toLowerCase()} on again, they're made again in quiet hours.</p>`,
         confirm: `Remove ${size}`,
         onConfirm: () => {

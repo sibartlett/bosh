@@ -1,46 +1,69 @@
-// On a phone, bars lie over the page: the top bar and the server's under it, the bottom bar, the small player, and
-// what a page holds there itself (Logs' filters, Save for a collection). What has focus stays clear of them
+// Bars lie over the page: the top bar and the server's under it, a phone's bottom bar, the small player, and what a
+// page holds there itself (Logs' filters, Save for a collection). What has focus stays clear of them
 // (DESIGN.md#focus-and-keyboard). The bars are found as they're drawn, so a new one needs nothing here.
 import { matches, PHONE } from "../ui";
-import { topOfPage } from "../ui/focusable";
-import { directional, ringOf } from "./tv";
+import { remote, topOfPage } from "../ui/focusable";
+import { isRestoring } from "./scrollPlace";
+import { directional, onTv, ringOf } from "./tv";
 
 /** Frames a page's own scrolling holds still for before it counts as over. */
 const STILL = 6;
 
-/** Keeps what focus goes to, by a key or as a dialog gives it back, clear of a phone's bars. Returns how to stop. */
+/** Keys that scroll the page, where they move no focus. */
+const SCROLLS = /^(Arrow|Page|Home$|End$| $)/;
+
+/** Keeps what focus goes to, by a key or as a dialog gives it back, clear of the bars. Returns how to stop. */
 export function keepClearOfBars(): () => void {
   let frame = 0;
-  let tabbed = false;
+  /** What the person did last. */
+  let last: "press" | "tab" | "arrow" | null = null;
   let pressed: EventTarget | null = null;
   let left: Element | null = null;
   const stop = () => cancelAnimationFrame(frame);
-  const onPress = (event: PointerEvent) => {
+  const onPress = (event: Event) => {
     stop();
+    last = "press";
     pressed = event.target;
-    tabbed = false;
+  };
+  // The page is where the pointer put it, as after a press of nothing.
+  const onWheel = () => {
+    stop();
+    last = "press";
+    pressed = null;
   };
   const onKey = (event: KeyboardEvent) => {
-    pressed = null;
-    tabbed = event.key === "Tab";
+    // A browser filling in a field sends one without a key.
+    const key = event.key ?? "";
+    if (SCROLLS.test(key)) stop();
+    last = key === "Tab" ? "tab" : key.startsWith("Arrow") ? "arrow" : null;
+    // What gets focus later, such as from a dialog that had to save first, wasn't moved by the arrow.
+    if (last === "arrow") setTimeout(() => last === "arrow" && (last = null));
   };
   const onLeave = () => (left = document.activeElement);
   const onFocus = (event: FocusEvent) => {
     stop();
-    const now = tabbed;
-    tabbed = false;
+    const now = last === "tab";
+    if (now) last = null;
     // The window has focus again, which nothing on the page moved.
     const back = event.target === left;
     left = null;
-    // A controller's arrows bring what they reach into sight themselves (tv.ts).
-    if (back || !matches(PHONE) || directional()) return;
+    // A TV keeps focus in sight its own way (tv.ts).
+    // Back returns to where the page was scrolled, wherever that leaves what had focus.
+    if (back || onTv() || isRestoring()) return;
+    const arrowed = last === "arrow";
     const el = drawnOf(event.target as HTMLElement);
-    // What was pressed stays under the pointer.
-    if (pressed instanceof Node && [el, ...labelsOf(event.target)].some((at) => at.contains(pressed as Node))) return;
+    // What was pressed stays under the pointer, and in a wider window a click moves nothing. On a phone, a field that
+    // a tap elsewhere opened comes clear. A controller used since has no press of its own.
+    const under = (at: Element) => pressed instanceof Node && at.contains(pressed);
+    if (last === "press" && !remote() && (!matches(PHONE) || [el, ...labelsOf(event.target)].some(under))) return;
+    // Nothing in a bar or a dialog scrolls with the page.
+    if (!el.closest("main") || el.closest(OVER_PAGE)) return;
     let top = NaN;
     let still = 0;
     let done = 0;
     const step = () => {
+      // Arrows that move focus bring what they reach into sight themselves, which tv.ts says once the first has.
+      if (arrowed && directional()) return;
       const at = el.getBoundingClientRect().top;
       still = at === top ? still + 1 : 0;
       top = at;
@@ -57,8 +80,9 @@ export function keepClearOfBars(): () => void {
   const off = new AbortController();
   const how = { capture: true, passive: true, signal: off.signal };
   document.addEventListener("pointerdown", onPress, how);
-  document.addEventListener("keydown", onKey, how);
-  document.addEventListener("wheel", stop, how);
+  // Heard before tv.ts, which moves focus as it hears an arrow.
+  window.addEventListener("keydown", onKey, how);
+  document.addEventListener("wheel", onWheel, how);
   document.addEventListener("focusin", onFocus, how);
   window.addEventListener("blur", onLeave, how);
   return () => {
@@ -75,8 +99,8 @@ const drawnOf = (el: HTMLElement) =>
 
 function clear(el: HTMLElement) {
   const at = document.activeElement;
-  // Only where focus is drawn: a button tapped shows none, and nothing moves.
-  if (!el.contains(at) || !at?.matches("main :focus-visible") || el.closest(OVER_PAGE)) return;
+  // Only where focus is drawn.
+  if (!el.contains(at) || !at?.matches("main :is(:focus-visible, [data-pad-focus] *)")) return;
   const ring = ringOf(el);
   let foot = true;
   // Clear of one bar, it can be behind another above it.
@@ -112,10 +136,16 @@ const OVER_PAGE = "dialog, [role=dialog]";
 /** Closer than any bar is tall. */
 const STEP = 24;
 
-/** The bars drawn over the middle of `el`, from `top` to `bottom`. */
+/**
+ * The bars drawn over the middle of `el`, from `top` to `bottom`: of what's within the page, as a card part-way out of
+ * its shelf is under the sidebar too.
+ */
 function barsOver(el: HTMLElement, top: number, bottom: number): DOMRect[] {
   const { left, right } = el.getBoundingClientRect();
-  const x = (Math.max(left, 0) + Math.min(right, innerWidth)) / 2;
+  const page = el.closest("main")!.getBoundingClientRect();
+  const [start, end] = [Math.max(left, page.left), Math.min(right, page.right)];
+  if (start >= end) return [];
+  const x = (start + end) / 2;
   const [from, to] = [Math.max(top, 0), Math.min(bottom, innerHeight - 1)];
   const bars = new Set<Element>();
   for (let y = from; y < to + STEP; y += STEP)

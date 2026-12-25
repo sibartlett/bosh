@@ -1,7 +1,8 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, events, me, serve, settled, start, type Handler } from "../testing";
+import { held } from "../forms/testing";
+import { at, events, me, serve, settled, start, type Route } from "../testing";
 import { forgetAnnounced } from "../ui/backOut";
 
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -64,7 +65,7 @@ const hungerGames = {
   ],
 };
 
-function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+function signedIn(routes: Record<string, Route> = {}, who: unknown = me) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -368,6 +369,46 @@ test("the editor chooses a poster and a backdrop and hides the box set, saying e
   await waitFor(() =>
     expect(screen.getByRole("switch", { name: "Show this box set" }).getAttribute("aria-checked")).toBe("false"),
   );
+});
+
+test("Add a picture keeps focus while it uploads, when it's refused and once it's chosen", async () => {
+  const picture = (address: string) => ({ address, hash: address, width: 600, height: 900 });
+  const side = { chosen: "tmdb", tmdb: picture("/tmdb.jpg"), automatic: picture("/auto.jpg"), works: [] };
+  const upload = held();
+  signedIn({
+    "GET /api/v1/box-sets/b1": () => ({ status: 200, body: hungerGames }),
+    "GET /api/v1/box-sets/b1/artwork": () => ({ status: 200, body: { poster: side, backdrop: side } }),
+    "POST /api/v1/artwork/pictures": upload.route,
+    "PATCH /api/v1/box-sets/b1": () => ({ status: 200, body: hungerGames }),
+  });
+  start("/box-sets/b1/edit");
+  const poster = await screen.findByRole("region", { name: "Poster" });
+  const add = await within(poster).findByRole("button", { name: /^Add a picture/ });
+  const link = within(poster).getByRole("button", { name: /^From a link/ });
+  const file = poster.querySelector<HTMLInputElement>("input[type=file]")!;
+  add.focus();
+  // As the browser's own picker hands it over: focus never leaves the button.
+  const pick = () =>
+    fireEvent.change(file, { target: { files: [new File(["x"], "poster.png", { type: "image/png" })] } });
+  pick();
+  await upload.sent();
+  // Off, but a browser takes focus only from what's really disabled.
+  await waitFor(() => expect(add.getAttribute("aria-busy")).toBe("true"));
+  expect(add.matches(":disabled")).toBe(false);
+  expect(link.matches(":disabled")).toBe(true);
+  for (const radio of within(poster).getAllByRole("radio")) expect(radio.matches(":disabled")).toBe(true);
+  const picker = vi.spyOn(file, "click");
+  await userEvent.keyboard("{Enter}");
+  expect(picker).not.toHaveBeenCalled();
+  await upload.answer({ status: 400, body: { error: "bad_request", message: "That isn't a picture." } });
+  expect(await within(poster).findByText("That isn't a picture.")).toBeTruthy();
+  expect(add.getAttribute("aria-busy")).toBeNull();
+  expect(document.activeElement).toBe(add);
+  pick();
+  await upload.answer({ status: 201, body: picture("/added.png") });
+  expect(await within(poster).findByRole("radio", { name: "Added from this computer, 600 × 900" })).toBeTruthy();
+  await waitFor(() => expect(link.matches(":disabled")).toBe(false));
+  expect(document.activeElement).toBe(add);
 });
 
 test("the editor is for administrators only", async () => {
