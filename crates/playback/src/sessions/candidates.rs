@@ -5,7 +5,8 @@
 use catalog::{CopyToPlay, TrackLike, WorkToPlay};
 use transcoder_api::{AudioCodec, AudioMode, AudioRequest, MediaInfo, OutputRange, SegmentFormat, VideoMode};
 
-use super::{Asking, PlayError, PlayRequest, Playback, Subtitled, SubtitlesAsked, Unplayable};
+use super::asking::{Asking, Subtitled};
+use super::{PlayError, PlayRequest, Playback, SubtitlesAsked, Unplayable};
 use crate::decide::{Asked, Converter, Decision, Delivery, Input, Method, NoCopy, NotPlayable, decide};
 use crate::parts;
 use crate::profile::DeviceProfile;
