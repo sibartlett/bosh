@@ -1515,7 +1515,7 @@ async fn keys_of(
             WorksSort::Released => work.year.map_or(SortKey::Null, |y| SortKey::Text(y.to_string())),
             WorksSort::Runtime => number(work.episode.as_ref().and_then(|e| e.row.runtime)),
             WorksSort::TimesWatched => SortKey::Int(own.map_or(0, |d| d.times_watched)),
-            WorksSort::LastPlayed => number(own.and_then(|d| d.last_watched.max(d.resume.as_ref().map(|r| r.updated)))),
+            WorksSort::LastPlayed => number(own.and_then(PeopleData::last_played)),
             WorksSort::Watched => SortKey::Int(own.is_some_and(|d| d.watched).into()),
             WorksSort::AudienceRating => {
                 details.get(&work.id).and_then(|d| d.audience_rating).map_or(SortKey::Null, SortKey::real)
@@ -2428,7 +2428,7 @@ pub(crate) fn user_data(id: &str, data: Option<&PeopleData>, duration: Option<i6
         played: watched,
         key: id.to_owned(),
         item_id: id.to_owned(),
-        last_played_date: data.and_then(|d| d.last_watched.or(resume.map(|r| r.updated))).map(iso),
+        last_played_date: data.and_then(PeopleData::last_played).map(iso),
         played_percentage: length
             .filter(|_| position > 0)
             .map(|d| (position as f64 / d as f64 * 100.0).clamp(0.0, 100.0)),

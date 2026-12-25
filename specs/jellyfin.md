@@ -698,7 +698,8 @@ finds none.
   collection, a box set or a playlist, in the list's own order.
   Shows and seasons sorted by `PlayCount`, `DatePlayed` or `IsPlayed` count
   only the episodes the profile sees, in a library, a box set or by
-  `Ids` alike; `DatePlayed` takes when progress was last saved too.
+  `Ids` alike; `DatePlayed` takes when progress was last saved too, and
+  `LastPlayedDate` gives that same date.
   `ParentIndexNumber`, `IndexNumber` and `AiredEpisodeOrder` are one sort
   here, a season's number then an episode's, in the direction of the first
   asked. Specials come first, as Jellyfin has those without

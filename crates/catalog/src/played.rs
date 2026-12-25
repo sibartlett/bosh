@@ -685,6 +685,12 @@ pub struct PeopleData {
 }
 
 impl PeopleData {
+    /// When it was last played: marked watched, or moved on where it's
+    /// resumed, part way through another viewing included.
+    pub fn last_played(&self) -> Option<i64> {
+        self.last_watched.max(self.resume.map(|r| r.updated))
+    }
+
     /// Whether a resume point last moved at `updated` is held: from before
     /// the work was marked watched (catalog.md#next-up). Matches
     /// [`Catalog::resumable`]'s query.
