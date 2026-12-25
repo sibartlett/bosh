@@ -689,22 +689,13 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
       nearest: (within: HTMLElement[]) => closest(here, e.key, within),
       rail: currentRail,
     };
-    const result = navigate(input, overlay);
+    let result = navigate(input, overlay);
+    if (result === "exit") result = controlDirection(here, e.key, pad);
     if (result === "native") return native();
     if (result !== "exit") {
       e.preventDefault();
       if (result === "handled") e.stopImmediatePropagation();
       else moveOn(here, result, e.key, pad);
-      return;
-    }
-  }
-  if (here) {
-    const control = controlDirection(here, e.key, pad);
-    if (control === "native") return native();
-    if (control !== "exit") {
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      if (control !== "handled") moveOn(here, control, e.key, pad);
       return;
     }
   }

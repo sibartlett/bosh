@@ -2,7 +2,7 @@
 // rows they're drawn in. Up and Down go to the row above or below, Left
 // and Right along the row, so every control can be reached and none is
 // passed over, whatever the distances between them.
-import { focusable, shown } from "../ui/focusable";
+import { focusable, level, shown } from "../ui/focusable";
 import { controlDirection, isRadio } from "./controls";
 import { across, outward, type Handler } from "./direction";
 import { enter } from "./enter";
@@ -71,8 +71,7 @@ function rowsOf(area: Element, from: Element): Box[][] {
     // different heights), else the one whose first control it mostly sits level with.
     const row = rows.find(([first]) => {
       if (box.drawn || first!.drawn) return box.drawn === first!.drawn;
-      const overlap = Math.min(first!.r.bottom, box.r.bottom) - Math.max(first!.r.top, box.r.top);
-      return overlap > Math.min(first!.r.height, box.r.height) / 2;
+      return level(first!.r, box.r);
     });
     if (row) row.push(box);
     else rows.push([box]);

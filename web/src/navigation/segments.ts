@@ -9,9 +9,9 @@ export const segmentInput = "[data-nav-segments] input[type=radio]";
 export const segments: Handler = ({ from, key, keyboard, rail }) => {
   if (!isRadio(from)) return;
   if (!across(key)) return from.matches(segmentInput) ? "exit" : undefined;
-  const next = choiceBeside(from, key);
   // A desktop's own keys are the browser's, but toward the sidebar from the first.
-  if (keyboard) return !next && outward(key) ? (rail() ?? "native") : "native";
+  if (keyboard) return outward(key) && !choiceBeside(from, key) ? (rail() ?? "native") : "native";
+  const next = choiceBeside(from, key);
   if (next) return next;
   // One above another: left as any control is.
   if (!choiceBeside(from, key === "ArrowRight" ? "ArrowLeft" : "ArrowRight")) return;

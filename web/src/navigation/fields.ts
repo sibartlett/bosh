@@ -1,5 +1,5 @@
 import { across, forward as toward, type Handler } from "./direction";
-import { hasParts, stepParts } from "./dateParts";
+import { stepParts } from "./dateParts";
 import { shown } from "../ui/focusable";
 // Keep the result only while its search page is mounted and the filter is unchanged.
 const lastResult = new WeakMap<Element, { query: string; link: HTMLElement }>();
@@ -53,15 +53,14 @@ export function forgetField() {
   arrowField = null;
 }
 
-const parted = "input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=week])";
+const parted = "input:is([type=date], [type=time], [type=datetime-local])";
 
 // The date or time field whose arrows are for its parts, and what a controller's do to them.
-let editing: { el: HTMLInputElement; step?: (key: string) => void; over: AbortController } | null = null;
+let editing: { el: HTMLInputElement; step?: (key: string) => void } | null = null;
 
 function stopEditing() {
   if (!editing) return;
   delete editing.el.dataset.part;
-  editing.over.abort();
   editing = null;
 }
 
@@ -73,15 +72,14 @@ function stopEditing() {
  * here. Whether `el` is such a field.
  */
 export function editParts(el: Element | null, repeat: boolean, pad: boolean) {
-  if (!(el instanceof HTMLInputElement) || !el.matches(parted) || (pad && !hasParts(el))) return false;
+  if (!(el instanceof HTMLInputElement) || !el.matches(parted) || (pad && el.readOnly)) return false;
   if (repeat) return true;
   const start = editing?.el !== el;
   stopEditing();
   if (!start) return true;
-  const over = new AbortController();
-  editing = { el, over, step: pad ? stepParts(el) : undefined };
+  editing = { el, step: pad ? stepParts(el) : undefined };
   // A click in it is on a part of the browser's own.
-  for (const type of ["blur", "pointerdown"]) el.addEventListener(type, stopEditing, { signal: over.signal });
+  for (const type of ["blur", "pointerdown"]) el.addEventListener(type, stopEditing, { once: true });
   return true;
 }
 

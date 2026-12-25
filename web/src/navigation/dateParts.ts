@@ -2,14 +2,14 @@
 // keyboard's keys and a remote's, but does nothing with the keys a
 // controller's presses are made into, and never says where its parts are.
 import { announce } from "../ui/backOut";
-import { locale } from "../i18n";
+import { namer } from "../names";
 import { commit } from "./menus";
 import { across } from "./direction";
 import "./dateParts.css";
 
-const KINDS = ["year", "month", "day", "hour", "minute", "dayPeriod"] as const;
-type Kind = (typeof KINDS)[number];
-const isKind = (kind: string): kind is Kind => (KINDS as readonly string[]).includes(kind);
+const DAY = ["year", "month", "day"] as const;
+const TIME = ["hour", "minute", "dayPeriod"] as const;
+type Kind = (typeof DAY | typeof TIME)[number];
 
 /**
  * The parts drawn, left to right. A browser writes them its own way, not
@@ -18,11 +18,14 @@ const isKind = (kind: string): kind is Kind => (KINDS as readonly string[]).incl
  * where it was. Firefox has nothing to move: there, as its language has them.
  */
 function drawnParts(field: HTMLInputElement): Kind[] {
+  const kinds: readonly Kind[] = field.type === "date" ? DAY : field.type === "time" ? TIME : [...DAY, ...TIME];
   const still = field.scrollWidth;
-  const at = KINDS.map((kind) => {
-    field.dataset.measure = kind;
-    return { kind, reach: field.scrollWidth };
-  }).filter(({ reach }) => reach > still + 500);
+  const at = kinds
+    .map((kind) => {
+      field.dataset.measure = kind;
+      return { kind, reach: field.scrollWidth };
+    })
+    .filter(({ reach }) => reach > still + 500);
   delete field.dataset.measure;
   if (at.length) return at.sort((a, b) => a.reach - b.reach).map(({ kind }) => kind);
   const day = { year: "numeric", month: "2-digit", day: "2-digit" } as const;
@@ -31,7 +34,7 @@ function drawnParts(field: HTMLInputElement): Kind[] {
   return new Intl.DateTimeFormat(undefined, shown)
     .formatToParts()
     .map(({ type }) => type)
-    .filter(isKind);
+    .filter((type): type is Kind => (kinds as readonly string[]).includes(type));
 }
 
 /** `value` (as `valueAsNumber` has it) with one part a step on, turning round within that part as a browser's do. */
@@ -71,14 +74,11 @@ function now(field: HTMLInputElement) {
 function mark(field: HTMLInputElement, kind: Kind) {
   field.dataset.part = kind;
   try {
-    announce(new Intl.DisplayNames(locale(), { type: "dateTimeField" }).of(kind) ?? "");
+    announce(namer("dateTimeField").of(kind) ?? "");
   } catch {
     // An older browser has no names for them.
   }
 }
-
-/** Whether a controller can step it: not a month's or a week's, which nothing here has. */
-export const hasParts = (field: HTMLInputElement) => /^(date|time|datetime-local)$/.test(field.type) && !field.readOnly;
 
 /**
  * Starts on the first part. Gives what a direction does until it's over:

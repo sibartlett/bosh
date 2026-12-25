@@ -164,8 +164,21 @@ html.tv .dialog-head:not(:first-child) {
   margin-top: -8px;
   padding-top: 8px;
 }
+/* A program's body and a rule's form have the padding round their title, not the dialog. */
+:is(.lv-rule, .lv-dlg-body) > .dialog-head {
+  --dialog-pad-top: 20px;
+  --dialog-pad-x: clamp(20px, 3vw, 28px);
+  --dialog-scrolled-pad: 0px;
+  --dialog-paper: var(--color-paper);
+}
+/* The player's keyboard shortcuts */
+.p-help-card > .dialog-head {
+  --dialog-pad-top: 16px;
+  --dialog-pad-x: 20px;
+  --dialog-paper: var(--color-night-raised);
+}
 /* What's focused comes into view between it and the foot, where one stays. */
-html.tv dialog[style*="--dialog-head"] {
+html.tv dialog[data-kept-head] {
   scroll-padding-block: calc(var(--dialog-head) + 12px) var(--dialog-foot, 96px);
 }
 

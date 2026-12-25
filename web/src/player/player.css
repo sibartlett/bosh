@@ -1178,12 +1178,6 @@ html.tv .p-preview {
   background: var(--color-night-raised);
   box-shadow: var(--shadow-lg);
 }
-/* Its padding, for its title on a TV (shell/tv.css) */
-.p-help-card > .dialog-head {
-  --dialog-pad-top: 16px;
-  --dialog-pad-x: 20px;
-  --dialog-paper: var(--color-night-raised);
-}
 .p-help-card .p-view-head h2 {
   font: var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);
 }

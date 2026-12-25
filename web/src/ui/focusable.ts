@@ -19,6 +19,10 @@ export function shown(el: Element): boolean {
   return getComputedStyle(el).visibility !== "hidden";
 }
 
+/** Whether two boxes are side by side: level for more than half the shorter's height. */
+export const level = (a: DOMRect, b: DOMRect) =>
+  Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(a.height, b.height) / 2;
+
 /** Whether any of it is within the window, and within the dialog it's in, which scrolls by itself. */
 export function inSight(el: Element): boolean {
   const r = el.getBoundingClientRect();

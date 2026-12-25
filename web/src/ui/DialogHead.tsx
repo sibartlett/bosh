@@ -8,6 +8,7 @@ import { cx } from "./cx";
 export function keepHead(head: HTMLElement | null) {
   const dialog = head?.closest("dialog");
   if (!head || !dialog || typeof ResizeObserver === "undefined") return;
+  dialog.dataset.keptHead = "";
   // A long name takes several lines, and a step of a dialog can change its title.
   const sized = new ResizeObserver(() => dialog.style.setProperty("--dialog-head", `${head.offsetHeight}px`));
   sized.observe(head, { box: "border-box" });

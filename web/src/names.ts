@@ -35,7 +35,7 @@ const THREE: Record<string, string> = {
 const namers = new Map<string, Intl.DisplayNames>();
 
 /** Names of `type` in the language shown, made once for each language. */
-function namer(type: "language" | "region"): Intl.DisplayNames {
+export function namer(type: "language" | "region" | "dateTimeField"): Intl.DisplayNames {
   const key = `${locale()} ${type}`;
   let names = namers.get(key);
   if (!names) namers.set(key, (names = new Intl.DisplayNames([locale()], { type })));

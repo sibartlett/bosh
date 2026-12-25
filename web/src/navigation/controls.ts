@@ -1,4 +1,4 @@
-import { focusable, shown } from "../ui/focusable";
+import { focusable, level, shown } from "../ui/focusable";
 import { fieldOwns } from "./fields";
 import { commit } from "./menus";
 import { across, forward, outward, type Direction } from "./direction";
@@ -14,11 +14,10 @@ export function levelWith(from: Element, key: string, area: ParentNode) {
   let next: HTMLElement | undefined;
   let nearest = Infinity;
   for (const el of area.querySelectorAll<HTMLElement>(focusable)) {
-    if (el === from || !shown(el) || el.closest("[data-nav-skip]")) continue;
     const r = el.getBoundingClientRect();
-    if (Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top) <= Math.min(r.height, c.height) / 2) continue;
     const away = key === "ArrowRight" ? r.left - c.right : c.left - r.right;
-    if (away < -4 || away >= nearest) continue;
+    if (el === from || !level(r, c) || away < -4 || away >= nearest) continue;
+    if (!shown(el) || el.closest("[data-nav-skip]")) continue;
     [next, nearest] = [el, away];
   }
   return next;
