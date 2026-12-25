@@ -61,3 +61,26 @@ pub(crate) fn unnumbered(sql: &str) -> String {
     }
     out
 }
+
+mod tests {
+    use super::{sources, squashed};
+
+    /// A show's newest episode is the first that counts, read by date from
+    /// the newest back. The statistics Bosh gathers read only an index's
+    /// first thousand entries, which may all be movies, each its own root:
+    /// SQLite then takes a show to have one episode, and reads and compares
+    /// them all.
+    #[test]
+    fn a_shows_newest_episode_is_read_by_date() {
+        let newest = "SELECT MAX(e.date) FROM works e ";
+        let mut seen = 0;
+        for (file, source) in sources().into_iter().filter(|(file, _)| file != "sql_copies.rs") {
+            let source = squashed(&source);
+            for rest in source.split(newest).skip(1).filter(|rest| !rest.starts_with("JOIN ")) {
+                seen += 1;
+                assert!(rest.starts_with("INDEXED BY works_by_root_date WHERE"), "{file}: {newest}names no index");
+            }
+        }
+        assert!(seen > 2, "{seen} found");
+    }
+}

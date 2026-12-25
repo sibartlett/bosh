@@ -936,6 +936,10 @@ a few. So the server gathers them as upkeep, in a `db.statistics` job:
   rows, `PRAGMA analysis_limit`), so a run takes milliseconds. It holds
   the writer while it runs, never a request.
 
+Reading so little can mislead: the first thousand rows of an index may all be
+movies, so SQLite takes a show to have one episode. A query this would slow
+names its index (`INDEXED BY`), as finding a show's latest episode does.
+
 Activity → Tasks lists a run that measured something, with how many tables;
 the log names them.
 The queries are checked to stay quick with statistics and without, on a

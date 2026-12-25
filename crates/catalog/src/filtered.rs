@@ -153,7 +153,7 @@ watch AS MATERIALIZED (
                        WHEN 'released' THEN COALESCE(w.date, CAST(w.year AS TEXT))
                        WHEN 'latest_episode' THEN (
                            -- A show's newest episode in the library that's out.
-                           SELECT MAX(e.date) FROM works e
+                           SELECT MAX(e.date) FROM works e INDEXED BY works_by_root_date
                            WHERE lw.kind = 'show' AND e.root_id = lw.work_id AND e.kind = 'episode' AND e.date <= ?8
                              AND EXISTS (SELECT 1 FROM library_works v
                                          WHERE v.library_id = +?1 AND v.work_id = e.id AND v.copies > 0)

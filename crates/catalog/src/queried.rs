@@ -558,7 +558,7 @@ season_watch AS MATERIALIZED (
                        WHEN 'year' THEN w.year
                        WHEN 'released' THEN COALESCE(w.date, CAST(w.year AS TEXT))
                        WHEN 'latest_episode' THEN (
-                           SELECT MAX(e.date) FROM works e
+                           SELECT MAX(e.date) FROM works e INDEXED BY works_by_root_date
                            WHERE w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode' AND e.date <= ?24
                              AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
                                          AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
