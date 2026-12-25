@@ -617,7 +617,7 @@ function onKey(e: KeyboardEvent) {
       new KeyboardEvent("keydown", { key: "Escape", repeat: e.repeat, bubbles: true, cancelable: true }),
     );
   const player = openPlayer();
-  if (player && !here?.closest(".tv-select")) {
+  if (player) {
     // Back does what Escape does there: closes a panel, then leaves.
     if (back) {
       e.preventDefault();

@@ -9,6 +9,7 @@ import {
   Badge,
   BareButton,
   Button,
+  Choice,
   Dialog,
   DialogCancel,
   DialogFoot,
@@ -98,6 +99,46 @@ test.each([
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "After" }));
   expect(button.disabled).toBe(true);
   expect(button.hasAttribute("aria-disabled")).toBe(false);
+});
+
+test("a choice that goes off as it's saved keeps the focus, and can't be chosen till it's back", async () => {
+  const choose = vi.fn();
+  const drawn = (value: string, disabled: boolean) => (
+    <>
+      <Choice
+        legend="Who"
+        options={["all", "some"].map((v) => ({ value: v, label: v }))}
+        value={value}
+        onChange={choose}
+        disabled={disabled}
+      />
+      <button>After</button>
+    </>
+  );
+  const { rerender } = render(drawn("all", false));
+  const radio = (name: string) => screen.getByRole<HTMLInputElement>("radio", { name });
+  await userEvent.click(radio("some"));
+  expect(choose.mock.calls).toEqual([["some"]]);
+
+  // A browser takes focus from a real `disabled`.
+  rerender(drawn("all", true));
+  expect(document.activeElement).toBe(radio("some"));
+  expect(radio("some").disabled).toBe(false);
+  expect(radio("some").getAttribute("aria-disabled")).toBe("true");
+  expect(radio("all").disabled).toBe(true);
+  await userEvent.click(radio("some"));
+  expect(choose).toHaveBeenCalledTimes(1);
+
+  rerender(drawn("some", false));
+  expect(radio("some").checked).toBe(true);
+  expect(radio("some").hasAttribute("aria-disabled")).toBe(false);
+  expect(document.activeElement).toBe(radio("some"));
+
+  // Left while off, it's passed over.
+  rerender(drawn("some", true));
+  await userEvent.tab();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "After" }));
+  expect(radio("some").disabled).toBe(true);
 });
 
 test("a field is labelled, and described by its hint and its error", () => {

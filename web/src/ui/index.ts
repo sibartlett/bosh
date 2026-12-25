@@ -2,6 +2,7 @@
 // each, for every page to use.
 export { Badge } from "./Badge";
 export { BareButton, Button, buttonClass, IconButton } from "./Button";
+export { BareRadio } from "./BareRadio";
 export { CheckRow, mono } from "./CheckRow";
 export { cx } from "./cx";
 export { announce, useBackOut, DiscardQuestion } from "./backOut";

@@ -6,7 +6,7 @@
 // goes where it goes. While it saves it can't be closed. Closing the tab
 // asks as the browser does. One piece, for the shared Dialog and for the dialogs drawn apart
 // from it (a recording rule's).
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { createContext, use, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { noteIfMovedOn, profileNow } from "../askedAs";
 import { closeModal, isOwn, lastOpened, showModal } from "./modal";
@@ -56,6 +56,19 @@ export function useDroppedOnSwitch(unsaved: boolean) {
   useEffect(() => () => noteIfMovedOn(whose.current), []);
 }
 
+/** The dialogs open with changes not saved, or being saved. */
+const unsaved = new Set<RefObject<HTMLDialogElement | null>>();
+
+/** Set where a dialog drawn over a player stays as that goes, while it has any (player/over.tsx). */
+export const Outlives = createContext<RefObject<boolean> | null>(null);
+
+/**
+ * Whether a dialog open over the page has changes not saved, or being
+ * saved, that would go with the page: whoever isn't there to be asked
+ * leaves the page as it is (player/unpressed.ts).
+ */
+export const dialogUnsaved = () => unsaved.size > 0;
+
 /**
  * The back-out rules for `dialog` while it's `open`: what Cancel and the
  * close button call (`backOut`), the handlers its `<dialog>` takes, and
@@ -69,6 +82,17 @@ export function useBackOut(dialog: RefObject<HTMLDialogElement | null>, open: bo
   const now = useRef(options);
   now.current = options;
   useDroppedOnSwitch(open && options.dirty && !options.saving);
+  const outlives = use(Outlives);
+  const holds = open && (options.dirty || !!options.saving);
+  useEffect(() => {
+    if (!holds) return;
+    if (outlives) {
+      outlives.current = true;
+      return () => void (outlives.current = false);
+    }
+    unsaved.add(dialog);
+    return () => void unsaved.delete(dialog);
+  }, [holds, dialog, outlives]);
   const askingNow = useRef(asking);
   askingNow.current = asking;
 

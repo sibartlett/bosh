@@ -22,6 +22,9 @@ export function lastOpened<T extends Element = HTMLElement>(selector: string): T
   );
 }
 
+/** Whether a modal is open: it has the keys, wherever focus is (a press on its plain text leaves it nowhere). */
+export const modalOpen = () => document.querySelector("dialog[open]") !== null;
+
 /**
  * Whether a `<dialog>`'s cancel or close is its own: React hands it those
  * of a dialog drawn in it too, which the browser doesn't.

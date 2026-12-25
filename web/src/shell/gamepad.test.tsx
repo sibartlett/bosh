@@ -1634,6 +1634,37 @@ test("in the player: A plays and pauses with nothing focused, the shoulders seek
   }
 });
 
+test("a dialog open over the player has the arrows, A and Back, not the player", () => {
+  const { heard, done } = playerHears();
+  const pressed = vi.fn();
+  const closed = vi.fn((e: Event) => e.preventDefault());
+  render(
+    <dialog open ref={(el) => el?.addEventListener("cancel", closed)}>
+      <button data-n="0">Keep</button>
+      <button data-n="3" onClick={() => pressed()}>
+        Save
+      </button>
+    </dialog>,
+  );
+  try {
+    const pad = makePad();
+    beginNavigation(pad);
+    act(() => screen.getByText("Keep").focus());
+    press(pad, "down");
+    expect(document.activeElement).toBe(screen.getByText("Save"));
+    press(pad, "a");
+    expect(pressed).toHaveBeenCalledTimes(1);
+    press(pad, "b");
+    expect(closed).toHaveBeenCalledTimes(1);
+    // The arrows a player hears too, and leaves (`modalOpen`); it isn't sent what the shoulders stand for.
+    heard.mockClear();
+    press(pad, "rb");
+    expect(heard).not.toHaveBeenCalled();
+  } finally {
+    done();
+  }
+});
+
 test("in the player, Start shows the controls with focus on Play", () => {
   const { done } = playerHears();
   try {

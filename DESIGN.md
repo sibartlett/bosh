@@ -6454,6 +6454,12 @@ naming it, what Bosh uses instead and the one button that settles it: an
 unknown time zone (`?zone=unknown#settings/server`) offers **Use the
 server's own**. Focus goes to the field as the notice goes.
 
+A select, or radios, saved as they're chosen stay on and keep focus while
+they save: the new choice shows at once, another made meanwhile is saved
+after it, and a refusal is said and shows what's saved again. Those that wait
+for the server go off without losing focus, as a button does
+([focus and keyboard](#focus-and-keyboard)).
+
 ### Saving in a dialog
 
 A dialog is somewhere to decide, and people expect to be able to back out
@@ -6501,6 +6507,9 @@ a provider, a recording rule) changes nothing until its Save
   where it was; Discard closes both, writes nothing, and focus goes back
   to what opened the dialog. Closing or reloading the tab asks as the
   browser does.
+- **Something else starts playing**: with changes in the dialog, Autoplay's
+  next title and Play from another device start in the small player, behind
+  it, and the dialog stays as it is, as the collection editor does.
 - A dialog that only asks a question (Delete, Stop, Restore) has no
   changes to lose, so it never asks again.
 
@@ -6645,8 +6654,8 @@ What the mockup uses, and the rules for the client:
   one. OK ticks a checkbox and chooses a radio; radios one above
   another are left with Left and Right, as any control is.
   A sideways move never lands on a part of the page out of sight.
-  A button that goes off (while its change saves, or as its row reaches the
-  end of a list) keeps focus. One that goes gives it to its neighbor; Logs'
+  A button or a radio that goes off (while its change saves, or as its row
+  reaches the end of a list) keeps focus. One that goes gives it to its neighbor; Logs'
   Load earlier lines, to the nearest line it brought. Closing a dialog returns
   focus to what opened it. Nothing scrolled out of a list's or a
   shelf's view is a target from outside it.

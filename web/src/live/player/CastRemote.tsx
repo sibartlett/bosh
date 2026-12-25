@@ -48,7 +48,7 @@ import {
 import { GuideBand } from "./GuideBand";
 import { Failure } from "../../api";
 import { usePageTitle } from "../../ui";
-import { giveBack } from "../../ui/modal";
+import { giveBack, modalOpen } from "../../ui/modal";
 import { LiveHelp } from "./LiveHelp";
 import { useNotice } from "./notice";
 import { timeOfDay } from "../../format";
@@ -529,9 +529,9 @@ export default function CastRemote(props: {
   const showing = carded && panel !== "guide";
   const onKey = useRef<(event: KeyboardEvent) => void>(() => {});
   onKey.current = (event) => {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || modalOpen()) return;
     const el = event.target instanceof Element ? event.target : null;
-    if (el?.closest("input, select, textarea, dialog")) return;
+    if (el?.closest("input, select, textarea")) return;
     if (event.key === "Escape") {
       if (help) setHelp(false);
       else if (recording) setRecording(false);

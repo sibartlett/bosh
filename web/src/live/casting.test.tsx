@@ -405,6 +405,31 @@ test.each([
   await waitFor(() => expect(document.activeElement?.textContent).toContain(first));
 });
 
+test("a recording's options over a cast's remote have the keys, with focus nowhere too", async () => {
+  const sockets = remoteSockets();
+  signedIn({
+    "GET /api/v1/libraries": () => ({
+      status: 200,
+      body: { items: [{ id: "lib-tv", name: "TV Shows", kind: "shows", hidden: false }] },
+    }),
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/live/recordings": () => ({ status: 200, body: { items: [] } }),
+  });
+  start("/live/watch/ch101?on=t-kitchen");
+  const socket = await connected(sockets, [playing(kitchen)]);
+  await userEvent.click(await screen.findByRole("button", { name: "Record" }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Options/ }));
+  const editor = await screen.findByRole("dialog", { name: "Record" });
+  act(() => (document.activeElement as HTMLElement).blur());
+  const before = socket.sent.length;
+  await userEvent.keyboard("m{PageUp}?{Escape}");
+  expect(socket.sent).toHaveLength(before);
+  expect(screen.queryByText("Keyboard shortcuts")).toBeNull();
+  expect(at.current).toBe("/live/watch/ch101?on=t-kitchen");
+  expect(editor.isConnected).toBe(true);
+});
+
 /** The guide, with every channel but 103 offline. */
 const offlineBut103 = (_: unknown, url: URL) => {
   const body = rows(url);

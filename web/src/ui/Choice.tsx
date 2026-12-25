@@ -1,6 +1,7 @@
 // A `.choice` (DESIGN.md#signing-in-safely): a fieldset of radios, each a
 // label over a line on what it is, the line indented to the label.
 import { useId, type ReactNode } from "react";
+import { BareRadio } from "./BareRadio";
 import { cx } from "./cx";
 
 export type ChoiceOption = { value: string; label: ReactNode; line?: ReactNode; disabled?: boolean };
@@ -28,11 +29,10 @@ export function Choice(props: {
             option.disabled || props.disabled ? "cursor-default" : "cursor-pointer",
           )}
         >
-          <input
-            type="radio"
+          <BareRadio
             name={name}
             value={option.value}
-            className="mt-0.5 size-5 shrink-0 accent-primary"
+            className="mt-0.5 size-5 shrink-0 accent-primary aria-disabled:opacity-60"
             checked={props.value === option.value}
             disabled={option.disabled || props.disabled}
             autoFocus={props.autoFocus && props.value === option.value}
