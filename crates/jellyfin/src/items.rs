@@ -826,6 +826,13 @@ impl Listed {
         }
     }
 
+    /// How near its titles are to `term`, for what the catalog has no names
+    /// of ([`browse::nearest`]).
+    fn nearest(&self, term: &str) -> SortKey {
+        let sorted: Vec<String> = self.titles().map(catalog::sort_title).collect();
+        catalog::nearest_key(&self.kind, self.titles().chain(sorted.iter().map(String::as_str)), term)
+    }
+
     /// A season's or an episode's place in its show, specials first, as the
     /// catalog has it; none for a movie or a show.
     fn place(&self) -> Option<i64> {
@@ -1268,9 +1275,11 @@ pub(crate) fn of_works_only(q: &Q) -> bool {
         || !wants_media(q, "Video")
 }
 
-/// `SearchTerm` as names are compared: `None` when it's blank.
+/// `SearchTerm` as names are compared, as much of it as Bosh's own search
+/// takes: `None` when it's blank.
 pub(crate) fn search_term(q: &Q) -> Option<String> {
-    q.get("SearchTerm").map(|t| catalog::alike(t.trim())).filter(|t| !t.is_empty())
+    let term: String = q.get("SearchTerm")?.trim().chars().take(catalog::QUERY_AT_MOST).collect();
+    Some(catalog::alike(&term)).filter(|t| !t.is_empty())
 }
 
 /// Where a sort name starts (`NameStartsWith`) and the names it's before
@@ -1370,8 +1379,10 @@ async fn gathered(
         let missing = q.flag("IsMissing") == Some(true);
         works.retain(|w| shows::is_virtual(w) == missing);
     }
+    let mut near = HashMap::new();
     if let Some(term) = search_term(q) {
-        works.retain(|w| w.titles().any(|title| catalog::found_by(title, &term)));
+        near = browse::nearest(jellyfin, caller, works.iter().map(|w| w.id).collect(), &term).await?;
+        works.retain(|w| near.contains_key(&w.id) || w.titles().any(|title| catalog::found_by(title, &term)));
     }
     // By the sort name, as Jellyfin does.
     let bounds = name_bounds(q);
@@ -1384,7 +1395,7 @@ async fn gathered(
     }
     let traits = Traits::of(q);
     traits.keep(jellyfin, caller, &mut works).await?;
-    sort_gathered(jellyfin, caller, q, sorts, &mut works).await?;
+    sort_gathered(jellyfin, caller, q, sorts, near, &mut works).await?;
     if !live.is_empty() {
         // With works, those named are all built, then paged: they're few.
         let built = build(jellyfin, caller, works, Fields::of(q)).await?;
@@ -1425,6 +1436,7 @@ async fn sort_gathered(
     caller: &Caller,
     q: &Q,
     mut sorts: Vec<(WorksSort, bool)>,
+    mut near: HashMap<Uuid, SortKey>,
     works: &mut [Listed],
 ) -> JfResult<()> {
     if !q.list("Ids").is_empty() && q.list("SortBy").is_empty() {
@@ -1446,8 +1458,14 @@ async fn sort_gathered(
         if sort.0 == WorksSort::Random {
             // The last: what's alike by those before it stays as shuffled.
             browse::shuffle(works, browse::seed_for(jellyfin, caller, q), |w| w.id);
+        } else if sort.0 == WorksSort::Nearest {
+            let term = search_term(q).unwrap_or_default();
+            for w in works.iter() {
+                near.entry(w.id).or_insert_with(|| w.nearest(&term));
+            }
+            keys.push(std::mem::take(&mut near));
         } else {
-            keys.push(keys_of(jellyfin, caller, q, works, *sort).await?);
+            keys.push(keys_of(jellyfin, caller, works, *sort).await?);
         }
     }
     works.sort_by(|a, b| browse::by_keys(&sorts, &keys, a.id, b.id));
@@ -1460,7 +1478,6 @@ async fn sort_gathered(
 async fn keys_of(
     jellyfin: &Jellyfin,
     caller: &Caller,
-    q: &Q,
     works: &[Listed],
     sort: (WorksSort, bool),
 ) -> JfResult<HashMap<Uuid, SortKey>> {
@@ -1469,13 +1486,6 @@ async fn keys_of(
     match sort.0 {
         WorksSort::Name => return Ok(each(&|w| SortKey::Text(w.sort_key.clone()))),
         WorksSort::Place => return Ok(each(&|w| number(w.place()))),
-        WorksSort::Nearest => {
-            let term = search_term(q).unwrap_or_default();
-            return Ok(each(&|w| {
-                let sorted: Vec<String> = w.titles().map(catalog::sort_title).chain([w.sort_name()]).collect();
-                catalog::nearest_key(&w.kind, w.titles().chain(sorted.iter().map(String::as_str)), &term)
-            }));
-        }
         WorksSort::Year => return Ok(each(&|w| number(w.year))),
         WorksSort::Folders => return Ok(each(&|w| SortKey::Int(is_folder(&w.kind).into()))),
         _ => {}

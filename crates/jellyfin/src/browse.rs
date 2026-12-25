@@ -542,6 +542,29 @@ pub(crate) async fn named_kept(jellyfin: &Jellyfin, caller: &Caller, q: &Q, ids:
     Ok(page.items.into_iter().map(|w| w.id).collect())
 }
 
+/// Those of `works` the catalog finds by a search for `term`, by any of
+/// their names, each with how near it is. It has no names of a season, nor
+/// of an episode with no copy.
+pub(crate) async fn nearest(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    works: Vec<Uuid>,
+    term: &str,
+) -> JfResult<HashMap<Uuid, SortKey>> {
+    let query = WorksQuery {
+        kinds: ["movie", "show", "episode"].map(str::to_owned).to_vec(),
+        only: Some(works),
+        without_copies: true,
+        profile: Some(caller.token.profile),
+        search: Some(term.to_owned()),
+        sort: WorksSort::Nearest,
+        limit: catalog::QUERIED_AT_MOST,
+        ..WorksQuery::default()
+    };
+    let page = jellyfin.inner.catalog.query_works(&caller.limits.access, &query).await?;
+    Ok(page.items.into_iter().map(|w| (w.id, w.key)).collect())
+}
+
 /// The flags that keep works of a kind, as the guide judges programs.
 pub(crate) const KIND_FLAGS: [(&str, live::Kind); 3] =
     [("IsKids", live::Kind::Kids), ("IsNews", live::Kind::News), ("IsSports", live::Kind::Sports)];

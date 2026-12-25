@@ -377,8 +377,15 @@ impl Catalog {
         // To rank names, the words as one phrase: the whole name, its start,
         // or anywhere in it. The last word may be cut short but for the whole.
         let nearest = query.sort == WorksSort::Nearest || query.then.iter().any(|(s, _)| *s == WorksSort::Nearest);
-        let phrase = if nearest { quoted(&words.join(" ")) } else { none };
-        let (whole, begun, onwards) = (format!("^{phrase}"), format!("^{phrase}*"), format!("{phrase}*"));
+        let words_typed = words.join(" ");
+        let mut phrases = vec![if nearest { quoted(&words_typed) } else { none }];
+        // Names kept in fullwidth letters are matched in them too.
+        if nearest && query.search.as_deref().is_some_and(crate::search::has_fullwidth) {
+            phrases.push(quoted(&crate::search::to_fullwidth(&words_typed)));
+        }
+        let any = |of: &dyn Fn(&String) -> String| phrases.iter().map(of).collect::<Vec<_>>().join(" OR ");
+        let (whole, begun, onwards) =
+            (any(&|p| format!("^{p}")), any(&|p| format!("^{p}*")), any(&|p| format!("{p}*")));
         // A name of as many words: how many it has, as FTS5 keeps it, which
         // splits one at its marks (the vowel signs of Hindi or Thai).
         let parts = words.iter().flat_map(|w| w.split(is_combining_mark)).filter(|part| !part.is_empty()).count();

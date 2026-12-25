@@ -249,7 +249,7 @@ impl Search {
         let limit = usize::try_from(limit.clamp(1, RESULTS_AT_MOST)).unwrap_or(usize::MAX);
         let words = fold(query);
         // Names kept in fullwidth letters are matched in them too.
-        let fullwidth = query.chars().any(|c| ('\u{ff01}'..='\u{ff5e}').contains(&c));
+        let fullwidth = has_fullwidth(query);
         // A year at the end keeps titles of that year or one either side,
         // unless none of those has the other words, as typed or through
         // slips: then it's a word of the title. Names alike enough come
@@ -1163,8 +1163,13 @@ pub(crate) fn unaccented(c: char) -> Option<char> {
     Some(base.unwrap_or(c))
 }
 
+/// Whether `query` is typed in fullwidth letters, or some of it is.
+pub(crate) fn has_fullwidth(query: &str) -> bool {
+    query.chars().any(|c| ('\u{ff01}'..='\u{ff5e}').contains(&c))
+}
+
 /// `word` with its ASCII letters and digits in fullwidth forms.
-fn to_fullwidth(word: &str) -> String {
+pub(crate) fn to_fullwidth(word: &str) -> String {
     word.chars()
         .map(|c| if c.is_ascii_graphic() { char::from_u32(u32::from(c) + 0xfee0).unwrap_or(c) } else { c })
         .collect()

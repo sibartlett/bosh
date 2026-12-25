@@ -356,8 +356,14 @@ async fn a_searchs_nearest_names_come_first() {
     f.movie(film("दंगल", 2011), LIBRARY).await;
     assert_eq!(f.titles(&all, nearest("दंगल")).await, ["दंगल", "दंगल की रात"]);
 
+    // In fullwidth letters, as they're typed and kept.
+    f.movie(film("ＳＰＹ ＧＡＭＥ", 2010), LIBRARY).await;
+    f.movie(film("ＳＰＹ", 2011), LIBRARY).await;
+    f.movie(film("Ａ ＳＰＹ", 2011), LIBRARY).await;
+    assert_eq!(f.titles(&all, nearest("ＳＰＹ")).await, ["ＳＰＹ", "ＳＰＹ ＧＡＭＥ", "Ａ ＳＰＹ"]);
+
     // With nothing searched for, or nothing in it but punctuation, all are alike.
     let blank = WorksQuery { search: None, ..nearest("") };
-    assert_eq!(f.titles(&all, blank).await.len(), titles.len() + 2);
+    assert_eq!(f.titles(&all, blank).await.len(), titles.len() + 5);
     assert_eq!(f.titles(&all, nearest("&")).await, Vec::<String>::new());
 }

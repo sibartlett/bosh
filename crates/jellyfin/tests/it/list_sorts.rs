@@ -228,6 +228,12 @@ async fn seasons_are_sorted_by_the_watching_of_their_episodes() {
             finds(&s, &token, &[(uri, &["The Pilot", "Pilot Two"])]).await;
         }
     }
+    // A show by its original title, asked for with seasons or not.
+    run(&s.db, "UPDATE works SET original_title = 'Blue' WHERE id = ?1", severance).await;
+    for types in ["Series", "Series,Season"] {
+        let uri = format!("/Items?Recursive=true&IncludeItemTypes={types}&SearchTerm=blue");
+        finds(&s, &token, &[(uri, &["Severance", "Bluey"])]).await;
+    }
     // A season by its sort name too, in a collection.
     run(&s.db, "UPDATE works SET title = 'The Pilot Season' WHERE id = ?1", seasons[1]).await;
     run(&s.db, "UPDATE works SET title = 'Pilot Season Recap', sort_title = 'pilot season recap' WHERE id = ?1", half)
