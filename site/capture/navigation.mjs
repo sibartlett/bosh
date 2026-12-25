@@ -456,7 +456,9 @@ const touch = async (browser) => {
     ["works/spring", ".back"],
   ]);
   // From a tablet up, a channel's star and the groups' pills show.
-  await touched(browser, { ...phone, viewport: { width: 820, height: 1180 } }, [["live", ".lv-chan .lv-star, .lv-pill"]]);
+  await touched(browser, { ...phone, viewport: { width: 820, height: 1180 } }, [
+    ["live", ".lv-chan .lv-star, .lv-pill"],
+  ]);
 };
 const touched = (browser, options, pages) =>
   look(browser, "touch", options, pages, async (page, path, ready) => {
