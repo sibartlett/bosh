@@ -42,7 +42,7 @@ import {
 import { useSay } from "../collections/say";
 import {
   ArtTiles,
-  pickOf,
+  cameWords,
   savedPick,
   samePick,
   withAdded,
@@ -486,15 +486,14 @@ function Editor({ id }: { id: string }) {
           }}
           onAdd={(picture) => {
             setAdded((now) => ({ ...now, [kind]: withAdded(now[kind], picture) }));
-            const already = samePick(pickOf(picture), savedPick(art.data[kind]));
             say(
-              [
-                picture.link ? t("art.fetched") : t("art.added"),
-                already ? t("art.chosenAlready") : t("boxSets.editor.savingSaid"),
-              ].join(" "),
+              cameWords(t as (key: string) => string, picture, {
+                before: savedPick(art.data[kind]),
+                next: t("boxSets.editor.savingSaid"),
+              }),
             );
           }}
-          onAdding={(on) => setAdding(on ? kind : null)}
+          onAdding={setAdding}
         />
       )}
     </section>

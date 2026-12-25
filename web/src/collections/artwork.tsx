@@ -88,7 +88,7 @@ export function addPictureFromLink(url: string): Promise<AddedPicture> {
 export type Added = AddedPicture & { link: boolean };
 
 /** The choice an added picture is. */
-export const pickOf = ({ hash, link }: Added): ArtworkPick => ({
+const pickOf = ({ hash, link }: Added): ArtworkPick => ({
   kind: "picture",
   picture: hash,
   ...(link && { link }),
@@ -128,8 +128,8 @@ export function ArtTiles({
   plex?: boolean;
   onChoose: (pick: ArtworkPick) => void;
   onAdd: (picture: Added) => void;
-  /** Whether one is on its way, from this computer or a link: it's chosen once it's here. */
-  onAdding: (adding: boolean) => void;
+  /** Says when one sets off for this side, from this computer or a link, and when none is left: it's chosen once it's here. */
+  onAdding: (side: ArtworkKind | null) => void;
 }) {
   const { t } = useTranslation("collections");
   const name = useId();
@@ -140,42 +140,33 @@ export function ArtTiles({
   const [linking, setLinking] = useState(false);
   const [link, setLink] = useState("");
   const poster = kind === "poster";
-  const came = (picture: Added) => {
-    onAdd(picture);
-    onChoose(pickOf(picture));
-  };
-  // Each forgets what was wrong with the other's last one, as with its own.
-  const upload = useMutation({
-    mutationFn: addPicture,
-    onMutate: () => {
-      onAdding(true);
-      if (fetchLink.isError) fetchLink.reset();
-    },
-    onSettled: () => onAdding(false),
-    onSuccess: (picture) => came({ ...picture, link: false }),
-  });
-  const fetchLink = useMutation({
-    mutationFn: addPictureFromLink,
-    onMutate: () => {
-      onAdding(true);
-      if (upload.isError) upload.reset();
-    },
-    onSettled: () => onAdding(false),
-    onSuccess: (picture) => {
-      if (linkField.current && linkTile.current) handOn(linkField.current, linkTile.current);
-      came({ ...picture, link: true });
+  // From this computer or from a link: one at a time, so what was wrong with the last goes as the next starts.
+  const add = useMutation({
+    mutationFn: (from: File | string) => (typeof from === "string" ? addPictureFromLink(from) : addPicture(from)),
+    onMutate: () => onAdding(kind),
+    onSettled: () => onAdding(null),
+    onSuccess: (answer, from) => {
+      const picture = { ...answer, link: typeof from === "string" };
+      if (picture.link && linkField.current && linkTile.current) handOn(linkField.current, linkTile.current);
+      onAdd(picture);
+      onChoose(pickOf(picture));
+      if (!picture.link) return;
       setLinking(false);
       setLink("");
     },
   });
+  const byLink = typeof add.variables === "string";
+  const uploading = add.isPending && !byLink;
+  const fetching = add.isPending && byLink;
+  const linkError = byLink ? add.error : null;
   // A link refused: to its field, once it says what's wrong.
   useEffect(() => {
-    if (fetchLink.error && linkField.current && linkInput.current) handOn(linkField.current, linkInput.current);
-  }, [fetchLink.error]);
+    if (linkError && linkField.current && linkInput.current) handOn(linkField.current, linkInput.current);
+  }, [linkError]);
   // Each goes off by itself, not with their fieldset, which would take focus from the one that has it.
-  const off = busy || adding !== null || upload.isPending || fetchLink.isPending;
+  const off = busy || adding !== null || add.isPending;
   const fetchNow = () => {
-    if (link.trim() && !off) fetchLink.mutate(link.trim());
+    if (link.trim() && !off) add.mutate(link.trim());
   };
   const size = (p: { width?: number | null; height?: number | null }) =>
     p.width && p.height ? `${p.width} × ${p.height}` : null;
@@ -252,13 +243,8 @@ export function ArtTiles({
         {added.map((a) =>
           tile(`added-${a.hash}`, pickOf(a), a, a.link ? t("art.fromALink") : t("art.uploaded"), size(a)),
         )}
-        <BareButton
-          className="art-opt art-add"
-          busy={upload.isPending}
-          disabled={off}
-          onClick={() => file.current?.click()}
-        >
-          <span className="art-auto">{upload.isPending ? <Spinner /> : <Icon name="upload" />}</span>
+        <BareButton className="art-opt art-add" busy={uploading} disabled={off} onClick={() => file.current?.click()}>
+          <span className="art-auto">{uploading ? <Spinner /> : <Icon name="upload" />}</span>
           <span>
             <strong>{t("art.addPicture")}</strong>
             <small>
@@ -275,7 +261,7 @@ export function ArtTiles({
           className="art-opt art-add"
           // Focus can reach it for when the field goes, and it keeps it while the picture's saved: in a window
           // that's behind another, it isn't told it has it.
-          reachable={fetchLink.isPending || fetchLink.isSuccess}
+          reachable={fetching || (byLink && add.isSuccess)}
           disabled={off}
           aria-expanded={linking}
           onClick={() => setLinking((on) => !on)}
@@ -299,10 +285,10 @@ export function ArtTiles({
         onChange={(event) => {
           const chosenFile = event.target.files?.[0];
           event.target.value = "";
-          if (chosenFile && !off) upload.mutate(chosenFile);
+          if (chosenFile && !off) add.mutate(chosenFile);
         }}
       />
-      {upload.error && <Problem error={upload.error} />}
+      {!byLink && add.error && <Problem error={add.error} />}
       {linking && (
         // Not a form: the editor around a dialog is one.
         <div ref={linkField} className="art-link">
@@ -315,8 +301,8 @@ export function ArtTiles({
               inputMode="url"
               value={link}
               autoFocus
-              readOnly={fetchLink.isPending}
-              aria-invalid={fetchLink.isError || undefined}
+              readOnly={fetching}
+              aria-invalid={linkError ? true : undefined}
               aria-describedby={`${name}-link-note`}
               onChange={(event) => setLink(event.target.value)}
               onKeyDown={(event) => {
@@ -325,12 +311,12 @@ export function ArtTiles({
                 fetchNow();
               }}
             />
-            <Button kind="secondary" busy={fetchLink.isPending && t("art.fetching")} disabled={off} onClick={fetchNow}>
+            <Button kind="secondary" busy={fetching && t("art.fetching")} disabled={off} onClick={fetchNow}>
               {t("art.fetch")}
             </Button>
           </div>
-          <p id={`${name}-link-note`} className={fetchLink.isError ? "art-link-error" : "art-link-note"}>
-            {fetchLink.error ? fetchLink.error.message : t("art.keepsCopy")}
+          <p id={`${name}-link-note`} className={linkError ? "art-link-error" : "art-link-note"}>
+            {linkError ? linkError.message : t("art.keepsCopy")}
           </p>
         </div>
       )}
@@ -363,6 +349,18 @@ export function savedWords(t: (key: string) => string, draft: ArtworkDraft, noBa
           : t("art.backdropShows"),
     );
   return words.join(" ");
+}
+
+/** What a screen reader hears once a picture added is here: `next` is what's left to do, unless it's what was chosen `before`. */
+export function cameWords(
+  t: (key: string) => string,
+  picture: Added,
+  { before, next }: { before: ArtworkPick; next: string },
+): string {
+  return [
+    picture.link ? t("art.fetched") : t("art.added"),
+    samePick(before, pickOf(picture)) ? t("art.chosenAlready") : next,
+  ].join(" ");
 }
 
 /**
@@ -419,17 +417,6 @@ export function CollectionArtworkDialog({
       onClose(savedWords(t as (key: string) => string, body, noBackdropLeft));
     },
   });
-  /** Says a picture added is here, and what's left to do. */
-  const sayCame = (kind: ArtworkKind, picture: Added) => {
-    const before = initial?.[kind] ?? (art.data && savedPick(art.data[kind]));
-    const next = onUse ? t("art.chosenUse") : t("art.chosenSave");
-    say(
-      [
-        picture.link ? t("art.fetched") : t("art.added"),
-        before && samePick(before, pickOf(picture)) ? t("art.chosenAlready") : next,
-      ].join(" "),
-    );
-  };
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const by = event.key === "ArrowRight" || event.key === "ArrowLeft" ? 1 : 0;
     if (!by) return;
@@ -499,9 +486,14 @@ export function CollectionArtworkDialog({
                 onChoose={(pick) => setDraft((now) => ({ ...now, [k]: pick }))}
                 onAdd={(picture) => {
                   setAdded((now) => ({ ...now, [k]: withAdded(now[k], picture) }));
-                  sayCame(k, picture);
+                  say(
+                    cameWords(t as (key: string) => string, picture, {
+                      before: initial?.[k] ?? savedPick(art.data[k]),
+                      next: onUse ? t("art.chosenUse") : t("art.chosenSave"),
+                    }),
+                  );
                 }}
-                onAdding={(on) => setAdding(on ? k : null)}
+                onAdding={setAdding}
               />
             </div>
           ))}

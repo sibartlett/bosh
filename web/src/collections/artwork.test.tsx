@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
-import { focused, held } from "../forms/testing";
+import { describedAs, focused, held } from "../forms/testing";
 import { me, serve, start, type Route } from "../testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -16,6 +16,7 @@ afterEach(() => {
 });
 
 const LINK = "https://example.com/poster.png";
+const refusal = { status: 400, body: { code: "invalid", message: "That isn't a picture." } };
 const picture = (address: string) => ({ address, hash: address, width: 600, height: 900 });
 const works = [{ work: "w1", title: "Tenet", picture: picture("/w1.jpg") }];
 const side = { chosen: "automatic", automatic: picture("/auto.jpg"), works };
@@ -88,6 +89,15 @@ async function typeLink(part: HTMLElement) {
   await userEvent.paste(LINK);
   return within(part).getByLabelText("A link to the picture");
 }
+/** Types a link and presses Fetch it. */
+async function pressFetch(part: HTMLElement) {
+  const field = await typeLink(part);
+  await userEvent.click(fetchIt(part));
+  return field;
+}
+/** Adds a picture the way `route` takes it. */
+const addBy = async (route: string, part: HTMLElement) =>
+  route.endsWith("link") ? void (await pressFetch(part)) : void upload(part);
 
 test.each([
   ["Enter in the field", async () => userEvent.keyboard("{Enter}")],
@@ -184,7 +194,7 @@ test("a link refused leaves focus in its field, and the choice made before can b
   await link.sent();
   const save = within(part).getByRole("button", { name: "Save" });
   await waitFor(() => expect(off(save)).toBe(true));
-  await link.answer({ status: 400, body: { code: "invalid", message: "That isn't a picture." } });
+  await link.answer(refusal);
   expect(await within(part).findByText("That isn't a picture.")).toBeTruthy();
   expect(focused()).toBe(field);
   await waitFor(() => expect(off(save)).toBe(false));
@@ -232,10 +242,7 @@ test.each([
   await userEvent.click(within(part).getByRole("radio", { name: /^Tenet/ }));
   const save = within(part).getByRole("button", { name: "Save" });
   expect(off(save)).toBe(false);
-  if (route.endsWith("link")) {
-    await typeLink(part);
-    await userEvent.keyboard("{Enter}");
-  } else upload(part);
+  await addBy(route, part);
   await adding.sent();
   await waitFor(() => expect(off(save)).toBe(true));
   expect(off(addTile(part))).toBe(true);
@@ -289,7 +296,6 @@ test("a picture fetched doesn't bring back someone who has scrolled the dialog a
   expect(focus).toHaveBeenCalledWith({ preventScroll: true });
 });
 
-const refusal = { status: 400, body: { code: "invalid", message: "That isn't a picture." } };
 /** What the page's quiet regions say: in the dialog, or on the page. */
 const said = (part: HTMLElement) =>
   within(part)
@@ -299,12 +305,9 @@ const said = (part: HTMLElement) =>
 test("a link refused after pressing Fetch it takes focus to its field, once it says what's wrong", async () => {
   const link = held();
   const { part } = await collectionDialog({ "POST /api/v1/artwork/pictures/link": link.route });
-  const field = await typeLink(part);
-  await userEvent.click(fetchIt(part));
-  let described: string | null | undefined;
-  field.addEventListener("focus", () => {
-    described = document.getElementById(field.getAttribute("aria-describedby")!)?.textContent;
-  });
+  const field = await pressFetch(part);
+  let described = "";
+  field.addEventListener("focus", () => (described = describedAs()));
   await link.answer(refusal);
   expect(focused()).toBe(field);
   expect(field.getAttribute("aria-invalid")).toBe("true");
@@ -314,8 +317,7 @@ test("a link refused after pressing Fetch it takes focus to its field, once it s
 test("a link refused leaves focus where someone moved it meanwhile", async () => {
   const link = held();
   const { part } = await collectionDialog({ "POST /api/v1/artwork/pictures/link": link.route });
-  await typeLink(part);
-  await userEvent.click(fetchIt(part));
+  await pressFetch(part);
   await link.sent();
   const cancel = within(part).getByRole("button", { name: "Cancel" });
   act(() => cancel.focus());
@@ -328,8 +330,7 @@ test("a link refused while Discard changes? is asked takes focus to its field on
   const link = held();
   const { part } = await collectionDialog({ "POST /api/v1/artwork/pictures/link": link.route });
   await userEvent.click(within(part).getByRole("radio", { name: /^Tenet/ }));
-  const field = await typeLink(part);
-  await userEvent.click(fetchIt(part));
+  const field = await pressFetch(part);
   await link.sent();
   fireEvent(part, new Event("cancel", { cancelable: true }));
   const keep = await screen.findByRole("button", { name: "Keep editing" });
@@ -346,10 +347,7 @@ test.each([
   const { part } = await collectionDialog({ [route]: () => ({ status: 201, body: picture("/new.png") }) });
   // Said from a region that's there before it has words.
   expect(said(part)).toEqual([""]);
-  if (route.endsWith("link")) {
-    await typeLink(part);
-    await userEvent.click(fetchIt(part));
-  } else upload(part);
+  await addBy(route, part);
   await waitFor(() => expect(said(part)).toEqual([words]));
 });
 
@@ -414,8 +412,7 @@ test("the same picture added twice has one tile, chosen, that says how it came l
   upload(part);
   await within(part).findByRole("radio", { name: "Added from this computer, 600 × 900" });
   await userEvent.click(within(part).getByRole("radio", { name: /^Tenet/ }));
-  await typeLink(part);
-  await userEvent.click(fetchIt(part));
+  await pressFetch(part);
   const tile = await within(part).findByRole<HTMLInputElement>("radio", { name: "Fetched from a link, 600 × 900" });
   expect(tile.checked).toBe(true);
   // Automatic, Tenet and the one added.
@@ -430,8 +427,7 @@ test("a refused picture's error goes as another is added, whichever way", async 
   });
   upload(part);
   expect(await within(part).findByText("That isn't a picture.")).toBeTruthy();
-  const field = await typeLink(part);
-  await userEvent.click(fetchIt(part));
+  const field = await pressFetch(part);
   await link.sent();
   await waitFor(() => expect(within(part).queryByText("That isn't a picture.")).toBeNull());
   await link.answer(refusal);
