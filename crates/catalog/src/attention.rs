@@ -755,11 +755,23 @@ pub(crate) async fn first_file(
     .await?)
 }
 
-/// The movies waiting, by where each has a file and what it's called: the
-/// library, the location's root, the folder there, the title folded and the year. Read
+/// The movies waiting, by where each has a file and what it's called. Read
 /// once for a page of them: a folder may hold a whole library's files, so
 /// asking the folder for each would read them all each time.
-struct MoviesWaiting(HashMap<(Uuid, String, String, Vec<String>, Option<i64>), Vec<(Uuid, i64)>>);
+struct MoviesWaiting(HashMap<NamedAt, Vec<(Uuid, i64)>>);
+
+/// Where a movie has a file, and what it's called.
+#[derive(PartialEq, Eq, Hash)]
+struct NamedAt {
+    library: Uuid,
+    /// The location's root.
+    root: String,
+    /// The folder there.
+    folder: String,
+    /// Folded.
+    title: Vec<String>,
+    year: Option<i64>,
+}
 
 impl MoviesWaiting {
     async fn read(read: &mut Transaction<'static, Sqlite>) -> Result<Self, CatalogError> {
@@ -776,7 +788,13 @@ impl MoviesWaiting {
         .await?;
         let mut waiting: HashMap<_, Vec<(Uuid, i64)>> = HashMap::new();
         for row in rows {
-            let named = (row.library, row.root, folder_of(&row.path).to_owned(), fold(&row.title), row.year);
+            let named = NamedAt {
+                library: row.library,
+                root: row.root,
+                folder: folder_of(&row.path).to_owned(),
+                title: fold(&row.title),
+                year: row.year,
+            };
             let works = waiting.entry(named).or_default();
             // In order, so one with several files there is beside itself.
             if works.last().is_none_or(|&(last, _)| last != row.id) {
@@ -789,8 +807,13 @@ impl MoviesWaiting {
     /// The others with a file in the folder of `one`'s first, titled and
     /// dated as it is.
     fn alike(&self, one: &Waiting) -> Vec<(Uuid, i64)> {
-        let folder = folder_of(&one.path).to_owned();
-        let named = (one.library, one.root.clone(), folder, fold(&one.work.title), one.work.year);
+        let named = NamedAt {
+            library: one.library,
+            root: one.root.clone(),
+            folder: folder_of(&one.path).to_owned(),
+            title: fold(&one.work.title),
+            year: one.work.year,
+        };
         self.0.get(&named).into_iter().flatten().copied().filter(|&(id, _)| id != one.work.id).collect()
     }
 }
