@@ -251,6 +251,13 @@ html.tv .rail:focus-within .rail-name.rail-count {
     text-align: center;
   }
 
+  /* A step larger on a TV, as its text is. */
+  html.tv .rail .rail-initial {
+    min-width: 20px;
+    height: 20px;
+    font: 700 var(--text-2xs) / 20px var(--font-sans);
+  }
+
   /* Make the closed state the default. Nested :not(:focus-within)
      forces expensive style updates on every focus change in WebKit. */
   html.tv .rail:focus-within .brand-logo {
