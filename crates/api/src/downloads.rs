@@ -1207,6 +1207,24 @@ pub(crate) struct CheckedInDownloadView {
     watched_from: Option<i64>,
     /// For `collect`: what the device keeps beside it to show it offline.
     about: Option<OfflineAboutView>,
+    /// For `collect` and `keep`: what the profile has seen of it, for where
+    /// it starts offline.
+    viewing: Option<OfflineViewingView>,
+}
+
+/// What a profile has seen of a download, kept with it on its device.
+#[derive(Serialize, ToSchema, Clone)]
+pub(crate) struct OfflineViewingView {
+    /// Where the profile has got to, in milliseconds.
+    resume_ms: Option<i64>,
+    /// Whether the profile has watched it.
+    watched: bool,
+    /// Whether a queue begins it though it has that place, as the title's
+    /// page says it (`begins_in_turn`).
+    begins_in_turn: bool,
+    /// The position past which it counts as watched, in milliseconds (the
+    /// credits, or most of its length).
+    watched_from_ms: Option<i64>,
 }
 
 /// What a device keeps beside a download to show it offline.
@@ -1216,16 +1234,6 @@ pub(crate) struct OfflineAboutView {
     show: Option<OfflineShowView>,
     /// Its newest copy's length, in milliseconds.
     duration_ms: Option<i64>,
-    /// Where the profile had got to, in milliseconds.
-    resume_ms: Option<i64>,
-    /// The position past which it counts as watched, in milliseconds (the
-    /// credits, or most of its length).
-    watched_from_ms: Option<i64>,
-    /// Whether the profile had watched it.
-    watched: bool,
-    /// Whether a queue begins it though it has that place, as the title's
-    /// page says it (`begins_in_turn`).
-    begins_in_turn: bool,
     /// The picture kept with it, to fetch: a film's poster; an episode's
     /// still, else its backdrop.
     picture: Option<String>,
@@ -1245,24 +1253,48 @@ pub(crate) struct OfflineShowView {
     last_number: Option<i64>,
 }
 
-/// What `profile`'s device keeps beside each of `works` to show it
-/// offline, by work; a work that can't be read is left out, its device
-/// keeping it untitled until it's told.
-async fn offline_about(
-    state: &AppState,
+/// What `profile` has seen of each of `works`, by work, but for where each
+/// counts as watched, which its copy says; none where it can't be read, the
+/// device keeping what it was last told.
+async fn offline_viewing(
+    catalog: &catalog::Catalog,
     profile: Uuid,
     access: &catalog::Access,
     works: &[Uuid],
-) -> HashMap<Uuid, OfflineAboutView> {
+) -> HashMap<Uuid, OfflineViewingView> {
+    let read = async {
+        let data = catalog.people_data(profile, works).await?;
+        let begin = catalog.begin_in_turn(access, profile, &data).await?;
+        let viewing = |&work: &Uuid| {
+            let data = data.get(&work);
+            let view = OfflineViewingView {
+                resume_ms: data.and_then(|d| d.resume.as_ref()).map(|r| r.position),
+                watched: data.is_some_and(|d| d.watched),
+                begins_in_turn: begin.contains(&work),
+                watched_from_ms: None,
+            };
+            (work, view)
+        };
+        Ok::<_, catalog::CatalogError>(works.iter().map(viewing).collect())
+    };
+    read.await.unwrap_or_else(|err| {
+        tracing::warn!("what a profile has seen of its downloads can't be read: {err}");
+        HashMap::new()
+    })
+}
+
+/// What `profile`'s device keeps beside each of `works` to show it
+/// offline, by work; a work that can't be read is left out, its device
+/// keeping it untitled until it's told.
+async fn offline_about(state: &AppState, access: &catalog::Access, works: &[Uuid]) -> HashMap<Uuid, OfflineAboutView> {
     if works.is_empty() {
         return HashMap::new();
     }
     let catalog = &state.catalog;
     let read = async {
-        let (shows, durations, data, posters, stills, backdrops) = tokio::try_join!(
+        let (shows, durations, posters, stills, backdrops) = tokio::try_join!(
             catalog.episode_places(access, works),
             catalog.durations(access, works),
-            catalog.people_data(profile, works),
             catalog.chosen_pictures(works, "poster"),
             catalog.chosen_pictures(works, "thumb"),
             catalog.chosen_pictures(works, "backdrop"),
@@ -1270,7 +1302,6 @@ async fn offline_about(
         let show_ids: Vec<Uuid> = shows.values().map(|s| s.show).collect();
         let show_posters = catalog.chosen_pictures(&show_ids, "poster").await?;
         let address = crate::artwork::work_address;
-        let begin = catalog.begin_in_turn(access, profile, &data).await?;
         Ok::<_, catalog::CatalogError>(
             works
                 .iter()
@@ -1289,10 +1320,6 @@ async fn offline_about(
                             last_number: s.last_number,
                         }),
                         duration_ms: durations.get(&work).copied(),
-                        resume_ms: data.get(&work).and_then(|d| d.resume.as_ref()).map(|r| r.position),
-                        watched_from_ms: None,
-                        watched: data.get(&work).is_some_and(|d| d.watched),
-                        begins_in_turn: begin.contains(&work),
                         picture: picture.map(|p| address(work, p)),
                         show_poster: show.and_then(|s| show_posters.get(&s.show).map(|p| address(s.show, p))),
                     };
@@ -1362,6 +1389,7 @@ impl CheckInView {
         profile: Uuid,
         holders: &HashMap<Uuid, Holder>,
         about: HashMap<Uuid, OfflineAboutView>,
+        viewing: HashMap<Uuid, OfflineViewingView>,
     ) -> Self {
         let days = |profile: &Uuid| holders.get(profile).and_then(|h| h.offline_days);
         Self {
@@ -1369,10 +1397,11 @@ impl CheckInView {
                 .downloads
                 .into_iter()
                 .map(|c| CheckedInDownloadView {
-                    about: c.collect.as_ref().and_then(|_| {
-                        let about = about.get(&c.download.work)?.clone();
-                        Some(OfflineAboutView { watched_from_ms: c.watched_from, ..about })
-                    }),
+                    about: c.collect.as_ref().and_then(|_| about.get(&c.download.work).cloned()),
+                    viewing: viewing
+                        .get(&c.download.work)
+                        .filter(|_| matches!(c.action, Action::Collect | Action::Keep))
+                        .map(|v| OfflineViewingView { watched_from_ms: c.watched_from, ..v.clone() }),
                     download: DownloadView::of(c.download),
                     action: DownloadAction::of(c.action),
                     file: c.collect.map(DownloadFileView::of),
@@ -1468,14 +1497,18 @@ pub(crate) async fn check_in(
                     }
                 }
             }
-            // What the device keeps beside those it's to collect, to show them offline.
-            let collect: Vec<Uuid> =
-                check_in.downloads.iter().filter(|c| c.collect.is_some()).map(|c| c.download.work).collect();
-            let about = match holders.get(&viewer.profile) {
-                Some(own) => offline_about(&state, viewer.profile, &own.access, &collect).await,
-                None => HashMap::new(),
+            // What the device keeps beside those it's to collect, to show them
+            // offline, and what's been seen of every one.
+            let works = |collect: bool| -> Vec<Uuid> {
+                check_in.downloads.iter().filter(|c| !collect || c.collect.is_some()).map(|c| c.download.work).collect()
             };
-            Json(CheckInView::of(check_in, viewer.profile, &holders, about)).into_response()
+            let (about, viewing) = match holders.get(&viewer.profile) {
+                Some(own) => tokio::join!(async { offline_about(&state, &own.access, &works(true)).await }, async {
+                    offline_viewing(&state.catalog, viewer.profile, &own.access, &works(false)).await
+                }),
+                None => Default::default(),
+            };
+            Json(CheckInView::of(check_in, viewer.profile, &holders, about, viewing)).into_response()
         }
         Err(err) => failed(&err),
     }

@@ -352,7 +352,7 @@ async function checkInOnce() {
           limit,
           watchedFrom: entry.watched_from ?? null,
           own: true,
-          told: { title: entry.download.title, about: entry.about ?? null },
+          told: { title: entry.download.title, about: entry.about ?? null, viewing: entry.viewing ?? null },
         });
         break;
       case "keep":
@@ -363,6 +363,7 @@ async function checkInOnce() {
           mineHere.watchedFrom = entry.watched_from ?? null;
           // Collected for it from another profile's session, which isn't told its title or copy: told now.
           if (!mineHere.title || !mineHere.copy) await describeAgain(mineHere, entry.download);
+          if (entry.viewing) note(mineHere, entry.viewing);
           await keepStill(mineHere);
         } else if (!mineHere && !removedHere.has(id)) {
           // The server thinks it's here, but it isn't (the browser cleared the storage).
@@ -461,10 +462,22 @@ interface Collecting {
   told: Told | null;
 }
 
+/** What its profile has seen of a download, as the server says at a check-in. */
+type Viewing = components["schemas"]["OfflineViewingView"];
+
+/** Keeps `viewing` with `k`: where its play starts with Bosh out of reach (inTurn.ts). */
+function note(k: Kept, viewing: Viewing) {
+  k.resumeMs = viewing.resume_ms ?? null;
+  k.finishedFrom = viewing.watched_from_ms ?? null;
+  k.watched = viewing.watched;
+  k.oldRewatch = viewing.begins_in_turn;
+}
+
 /** What the server tells of a download of the profile's own about to be collected. */
 interface Told {
   title: string;
   about: components["schemas"]["OfflineAboutView"] | null;
+  viewing: Viewing | null;
 }
 
 /** Another profile's download, as collecting needs it: no title, which this profile isn't told. */
@@ -505,12 +518,19 @@ async function sendPlayed(profile: string) {
     }),
   );
   if (!response.ok) throw new Error(`what was played offline answered ${response.status}`);
-  // Where each got to stays with its download, so the player starts there once the play's sent.
+  // Where each got to stays with its download, so the player starts there once the play's sent,
+  // till the check-in says what the server makes of it.
   const last = new Map(plays.map((p) => [p.work, p.positionMs]));
   for (const k of await keptOf(profile)) {
     const at = last.get(k.work);
-    if (at !== undefined && (k.resumeMs !== at || k.oldRewatch))
-      await keepStill({ ...k, resumeMs: at, oldRewatch: false });
+    if (at === undefined) continue;
+    const finished = finishedAt(k, at);
+    await keepStill({
+      ...k,
+      resumeMs: finished ? null : at,
+      watched: finished || k.watched,
+      oldRewatch: false,
+    });
   }
   await sentPlayed(plays);
 }
@@ -836,10 +856,7 @@ async function fillIn(k: Kept, told: Told | null = null) {
     k.title = told.title;
     k.show = keptShow(about.show);
     k.durationMs = about.duration_ms ?? null;
-    k.resumeMs = about.resume_ms ?? null;
-    k.finishedFrom = about.watched_from_ms ?? null;
-    k.watched = about.watched;
-    k.oldRewatch = about.begins_in_turn;
+    if (told?.viewing) note(k, told.viewing);
     [k.art, k.showArt] = await Promise.all([
       keepPicture(k.id, ART, about.picture ?? null),
       keepPicture(k.id, SHOW_ART, about.show_poster ?? null),

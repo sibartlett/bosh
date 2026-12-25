@@ -74,6 +74,8 @@ export function OfflinePlayer(props: {
   whatNext?: (kept: Kept, keptNext: Kept | null) => Promise<NextPlay | "unreached">;
   /** Streams another work, come to by `turn`, in this one's place. */
   onStreamNext?: (work: string, turn: Turn) => void;
+  /** While Bosh answers: what it says of a work as it's come to; nothing where it doesn't say soon. */
+  tell?: (work: string) => Promise<{ told?: Told; fromMs?: number }>;
 }) {
   const { t } = useTranslation(["player", "downloads", "queue"]);
   const pathOf = props.pathOf ?? ((work: string) => `/play/${work}`);
@@ -176,13 +178,15 @@ export function OfflinePlayer(props: {
     const start = () =>
       void playedOf(props.profile).then((plays) => {
         if (gone) return;
-        const { fromStart, fromMs, turn } = asked.current.choice ?? {};
+        const choice = asked.current.work === kept.work ? asked.current.choice : null;
+        const { fromStart, fromMs, turn } = choice ?? {};
         // This device's unsent play, the newest it did; else the later of where
         // it got to when kept or last sent and where the page said it got to
         // (watched elsewhere since), as the server's place says not when.
         const unsent = plays.find((p) => p.work === kept.work)?.positionMs;
-        const here = unsent ?? Math.max(kept.resumeMs ?? 0, fromMs ?? 0);
-        const begins = fromStart || (!!turn && beginsInTurn(turn, kept, unsent !== undefined));
+        // Come to in turn, the server's own word, as its stream would.
+        const here = unsent ?? (turn?.told && fromMs ? fromMs : Math.max(kept.resumeMs ?? 0, fromMs ?? 0));
+        const begins = fromStart || (!!turn && beginsInTurn(turn, kept, unsent));
         const at = begins ? 0 : here;
         if (fromStart || fromMs !== undefined || turn) {
           asked.current = { work: kept.work, choice: null };
@@ -291,13 +295,26 @@ export function OfflinePlayer(props: {
   };
   const seekBy = (ms: number) => handle?.seek(Math.max(0, media.time + ms));
   const next = found?.next ?? null;
-  // The next download in place of this one, played to its end or left, leaving to where this was opened from.
-  const goNext = (ended = false, said: { told?: Told; fromMs?: number } = {}) => {
-    if (!next || !kept) return;
-    ending.current += 1;
-    const finished = sameRun(placeOf(next), placeOf(kept)) && (ended || finishedAt(kept, media.time));
-    const state = { back: opened?.back, fromMs: said.fromMs, turn: { finished, told: said.told } };
-    void navigate(pathOf(next.work), { replace: true, state: state satisfies DownloadedChoice });
+  // The next download in place of this one, played to its end or left, leaving to where this was
+  // opened from; or with none, `stream`. It starts as Bosh says, where it can be `asked`.
+  const goNext = (ended = false, { stream, ask = props.online }: { stream?: string; ask?: boolean } = {}) => {
+    const work = stream ?? next?.work;
+    if (!work || !kept) return;
+    const asked = ++ending.current;
+    // A stream is of this show's next episode, never its own after a special.
+    const finished =
+      (ended || finishedAt(kept, media.time)) && (!!stream || (!!next && sameRun(placeOf(next), placeOf(kept))));
+    const go = ({ told, fromMs }: { told?: Told; fromMs?: number }) => {
+      // Left, or on to something else, meanwhile.
+      if (asked !== ending.current) return;
+      ending.current += 1;
+      const turn = { finished, told };
+      if (stream) return props.onStreamNext?.(stream, turn);
+      const state = { back: opened?.back, fromMs, turn } satisfies DownloadedChoice;
+      void navigate(pathOf(work), { replace: true, state });
+    };
+    if (ask && props.tell) void props.tell(work).then(go);
+    else go({});
   };
   const toggleFullScreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.();
@@ -311,7 +328,7 @@ export function OfflinePlayer(props: {
   // an episode with nothing after it.
   const afterEnd = () => {
     if (!kept?.show) return back();
-    const offline = () => (next ? goNext(true) : setStopped(true));
+    const offline = () => (next ? goNext(true, { ask: false }) : setStopped(true));
     if (!props.online) return offline();
     // Bosh answers, and the app was opened offline: back in Downloads, it can be opened whole again.
     if (!props.whatNext) return next ? goNext(true) : back();
@@ -321,11 +338,7 @@ export function OfflinePlayer(props: {
       if (asked !== ending.current) return;
       if (plays === "unreached") offline();
       else if (plays === null) back();
-      else if ("download" in plays) goNext(true, plays);
-      else {
-        ending.current += 1;
-        props.onStreamNext?.(plays.stream, { finished: true, told: plays.told });
-      }
+      else goNext(true, "stream" in plays ? plays : {});
     });
   };
   useEffect(() => {

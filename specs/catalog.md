@@ -1656,7 +1656,8 @@ From Pley's rules:
   Its row's runtime is the two added up.
 - **A show's Play** plays its card's episode; never started, its first
   episode (its first special if it has only specials); caught up, its
-  first again, and the page says when the next arrives. It resumes an
+  first again (resumed too, if left part way the first time), and the page
+  says when the next arrives. It resumes an
   episode left part way, and begins one with only an old rewatch's place.
   Play in the show's menu on a card, and a list whose first title is a show,
   do the same, as does a queue that comes to an episode

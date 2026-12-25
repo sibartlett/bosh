@@ -13,6 +13,8 @@ import type { Kept, Played } from "./kept";
 import { OfflinePlayer } from "./OfflinePlayer";
 import { forgetStored, keptDownload, storeKept, stored, storePlayed } from "./testing";
 
+// Bosh is waited for less long than when it's played.
+vi.mock("../offline/keep", async (actual) => ({ ...(await actual<object>()), answerWithin: 300 }));
 vi.mock("./kept", async (actual) => (await import("./testing")).keptInMemory(await actual()));
 
 const LENGTH = 2_400_000;
@@ -28,6 +30,7 @@ const episode = (season: number, number: number, more: Partial<Kept> = {}): Kept
 
 let played = vi.fn();
 beforeEach(() => {
+  path = "";
   played = vi.fn(async () => undefined);
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(played);
 });
@@ -52,8 +55,13 @@ function Address() {
 /** What plays now, once it says how long it is: where it starts, in ms. */
 async function starts() {
   await waitFor(() => expect(video()).toBeTruthy());
+  // The one at this address: the last stays until the next is read.
+  const number = /e(\d)/.exec(path)![1];
+  await waitFor(() => expect(document.body.textContent).toContain(`Episode ${number}`));
   await act(async () => {});
   played.mockClear();
+  // As a browser has it, from the start of what it's given.
+  video().currentTime = 0;
   fireEvent(video(), new Event("loadedmetadata"));
   await waitFor(() => expect(played).toHaveBeenCalled());
   const at = video().currentTime * 1000;
@@ -144,8 +152,8 @@ describe("the next download, with Bosh out of reach", () => {
 });
 
 describe("what follows a download while Bosh answers", () => {
-  /** S1 E1's download played to its end; the server says `next` of S1 E2, a stream, or `kept` here. */
-  async function follows(next: object, ...kept: Kept[]) {
+  /** S1 E1's download played to its end, or left at `leftAt`; the server says `next` of S1 E2, a stream, or `kept` here. */
+  async function follows(next: object | null, kept: Kept[] = [], leftAt?: number) {
     const place = { position_ms: 200_000, duration_ms: LENGTH };
     serve({
       "GET /api/v1/server": () => ({ status: 200, body: { version: "1", name: null } }),
@@ -153,7 +161,9 @@ describe("what follows a download while Bosh answers", () => {
         status: 200,
         body: { episodes: [1, 2].map((number) => ({ id: `s1e${number}`, number, copies: 1, state: "here" })) },
       }),
-      "GET /api/v1/works/s1e2": () => ({ status: 200, body: { id: "s1e2", resume: place, ...next } }),
+      "GET /api/v1/works/s1e2": next
+        ? () => ({ status: 200, body: { id: "s1e2", resume: place, ...next } })
+        : () => new Promise(() => {}),
     });
     storeKept(episode(1, 1), ...kept);
     render(
@@ -168,7 +178,7 @@ describe("what follows a download while Bosh answers", () => {
       </QueryClientProvider>,
     );
     await starts();
-    await on("s1e2");
+    await on("s1e2", leftAt);
   }
 
   it("streams one seen before from its start, and one left the first time from its place", async () => {
@@ -181,13 +191,30 @@ describe("what follows a download while Bosh answers", () => {
   });
 
   it("plays its download so too, by what the server says of it now", async () => {
-    await follows({ watched: true, begins_in_turn: false }, episode(1, 2, { resumeMs: 90_000 }));
+    await follows({ watched: true, begins_in_turn: false }, [episode(1, 2, { resumeMs: 90_000 })]);
     expect(path).toBe("/play/s1e2/downloaded");
     expect(await starts()).toBe(0);
     cleanup();
     forgetStored();
-    await follows({ watched: false, begins_in_turn: false }, episode(1, 2, { ...again, resumeMs: 90_000 }));
+    await follows({ watched: false, begins_in_turn: false }, [episode(1, 2, { ...again, resumeMs: 90_000 })]);
     expect(await starts()).toBe(200_000);
+  });
+
+  it("begins one finished elsewhere since, whatever place is kept here", async () => {
+    await follows({ watched: true, begins_in_turn: false, resume: null }, [episode(1, 2, { resumeMs: 90_000 })]);
+    expect(await starts()).toBe(0);
+  });
+
+  it("asks of one gone on to by Next too", async () => {
+    // What's kept says it's an old rewatch's place; seen on another device since, it's this viewing's.
+    const old = episode(1, 2, { ...again, resumeMs: 90_000, oldRewatch: true });
+    await follows({ watched: true, begins_in_turn: false }, [old], 60_000);
+    expect(await starts()).toBe(200_000);
+  });
+
+  it("goes by what's kept where Bosh doesn't say in time", async () => {
+    await follows(null, [episode(1, 2, { ...again, resumeMs: 90_000, oldRewatch: true })], 60_000);
+    expect(await starts()).toBe(0);
   });
 });
 
@@ -203,6 +230,16 @@ it("a play past where it counts as watched finishes it, and keeps it as watched"
   expect(stored.kept.get(kept.id)!.watched).toBeUndefined();
   expect(await watchedHere("p", kept.work, LENGTH)).toBe(false);
   expect(stored.kept.get(kept.id)!.watched).toBe(true);
+});
+
+it("an episode finished here, and not told yet, begins, and counts as watched whatever the server says", () => {
+  const kept = episode(1, 2, { resumeMs: 200_000 });
+  const told = { watched: false, begins: false };
+  expect(beginsInTurn({ finished: false }, kept, LENGTH * 0.95)).toBe(true);
+  expect(beginsInTurn({ finished: false, told }, { ...kept, watched: true }, 300_000)).toBe(false);
+  expect(beginsInTurn({ finished: true, told }, { ...kept, watched: true }, 300_000)).toBe(true);
+  // Played here since: that's this viewing's place, whatever the server had.
+  expect(beginsInTurn({ finished: false, told: { watched: true, begins: true } }, kept, 300_000)).toBe(false);
 });
 
 it("kept before Bosh said whether it was watched, a download goes on from its place", () => {

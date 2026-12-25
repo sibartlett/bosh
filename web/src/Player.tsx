@@ -954,7 +954,7 @@ export function PlayerPage(props: {
       if (!plays) return streamEntry(entry, true);
       // From where the server last said it got to, if that's later than here, but not from an old rewatch's place.
       const told = client.getQueryData<WorkDetail>(workQuery(entry.work).queryKey);
-      void navigate(downloadedPath(entry.work), { replace: true, state: comesAfter(queue.data?.now, entry, told) });
+      void navigate(downloadedPath(entry.work), { replace: true, state: comesAfter(info.data, entry, told) });
       closePlayer();
     });
   };

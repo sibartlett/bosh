@@ -353,30 +353,51 @@ describe("checking in", () => {
 
   it("keeps with a download whether it was watched, and whether its place is an old rewatch's", async () => {
     const file = { bytes: 4, chunk_bytes: 4, chunks: ["00"], url: "/api/v1/downloads/key/file", subtitles: [] };
-    const about = {
-      duration_ms: 60_000,
-      resume_ms: 20_000,
-      watched_from_ms: 50_000,
-      watched: true,
-      begins_in_turn: true,
-    };
+    const about = { duration_ms: 60_000 };
+    const viewing = { resume_ms: 20_000, watched_from_ms: 50_000, watched: true, begins_in_turn: true };
+    const answer = { download: download({ state: "ready" }), action: "collect", file, about, viewing };
     serveMe({
       ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
       ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
         status: 200,
-        body: { downloads: [{ download: download({ state: "ready" }), action: "collect", file, about }], others: [] },
+        body: { downloads: [answer], others: [] },
       }),
       "GET /api/v1/downloads/key/file": () => new Promise(() => {}),
     });
     const stop = startCollecting(me);
     await vi.waitFor(() => expect(store.kept.has("d1")).toBe(true));
     stop();
-    expect(store.kept.get("d1")).toMatchObject({
-      resumeMs: 20_000,
-      finishedFrom: 50_000,
-      watched: true,
-      oldRewatch: true,
+    const noted = { resumeMs: 20_000, finishedFrom: 50_000, watched: true, oldRewatch: true };
+    expect(store.kept.get("d1")).toMatchObject(noted);
+  });
+
+  it("follows what was played elsewhere since, at every check-in", async () => {
+    store.kept.set("d1", kept({ resumeMs: 5_000, watched: false }));
+    const viewing = { resume_ms: null, watched_from_ms: 50_000, watched: true, begins_in_turn: false };
+    serveMe({
+      ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
+      ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
+        status: 200,
+        body: { downloads: [{ download: download({ state: "on_device" }), action: "keep", viewing }], others: [] },
+      }),
     });
+    const stop = startCollecting(me);
+    const noted = { resumeMs: null, finishedFrom: 50_000, watched: true, oldRewatch: false };
+    await vi.waitFor(() => expect(store.kept.get("d1")).toMatchObject(noted));
+    stop();
+  });
+
+  it("keeps one finished offline as watched once its play's sent, though the player was closed from", async () => {
+    store.kept.set("d1", kept({ durationMs: 60_000, resumeMs: 5_000 }));
+    store.played.set("p1/w1", { profile: "p1", work: "w1", copy: "c1", positionMs: 55_000, playedMs: 4_000, at: 10 });
+    serveMe({
+      ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
+      ["POST /api/v1/devices/" + deviceId() + "/played"]: () => ({ status: 204 }),
+    });
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(store.played.size).toBe(0));
+    stop();
+    expect(store.kept.get("d1")).toMatchObject({ resumeMs: null, watched: true });
   });
 
   it("tells the server a removal made offline: canceled, then gone from here", async () => {

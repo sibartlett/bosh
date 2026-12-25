@@ -1,9 +1,9 @@
 // Where a download come to in turn starts (specs/web.md#offline-downloads):
 // as its stream would (specs/playback.md#the-queue), from its place, but
-// for an old rewatch's, passed by. The server works that out
-// (`begins_in_turn`): asked while Bosh answers, else as kept with the
-// download. An episode finished only now, which the server may not have
-// heard of, makes the place of the next, seen before, an old one.
+// for an old rewatch's, passed by. The server works that out: asked while
+// Bosh answers, else as it last said it of the download, at a check-in. An
+// episode finished only now, which the server may not have heard of, makes
+// the place of the next, seen before, an old one.
 import type { WorkDetail } from "../api";
 import type { DownloadedChoice } from "../play";
 import type { Entry } from "../queue/data";
@@ -11,11 +11,15 @@ import { SPECIALS } from "../shows/episodes";
 import type { Kept } from "./kept";
 
 /** What the server says of a title come to in turn. */
-export type Told = Pick<WorkDetail, "watched" | "begins_in_turn">;
+export interface Told {
+  watched: boolean;
+  /** Its stream begins: it has no place, or an old rewatch's. */
+  begins: boolean;
+}
 
-/** How an episode was come to: after another of its show, or by its show's Play. */
+/** How a title was come to: after another, or by its show's Play. */
 export interface Turn {
-  /** The one played before it, of the same run, was finished just now. */
+  /** An episode, and the one played before it, of the same run, was finished just now. */
   finished: boolean;
   /** Left out where Bosh wasn't asked, or didn't answer. */
   told?: Told;
@@ -38,31 +42,35 @@ export function finishedAt(kept: Kept, positionMs: number): boolean {
 }
 
 /**
- * Whether an episode come to by `turn` begins, though it has a place.
- * `unsent`: it was played here since the server last heard, so only a
- * finish since makes that place an old one.
+ * Whether a title come to by `turn` begins, whatever place it has.
+ * `unsentMs`: where it was played to here since the server last heard, a
+ * place of this viewing's unless that finished it, or another has since.
  */
-export function beginsInTurn(turn: Turn, kept?: Kept, unsent = false): boolean {
-  const { watched, begins_in_turn: old } = turn.told ?? {
-    watched: !!kept?.watched,
-    begins_in_turn: !!kept?.oldRewatch,
-  };
-  return watched && (turn.finished || (old && !unsent));
+export function beginsInTurn(turn: Turn, kept?: Kept, unsentMs?: number): boolean {
+  const { finished, told } = turn;
+  if (unsentMs !== undefined) {
+    const seen = told?.watched || kept?.watched;
+    return (!!kept && finishedAt(kept, unsentMs)) || (finished && !!seen);
+  }
+  if (told) return told.begins || (finished && told.watched);
+  return !!kept?.watched && (finished || !!kept.oldRewatch);
 }
 
 /** What the server said of `work` for a {@link Turn}, and the place it has. */
-export const toldOf = (work: WorkDetail | undefined): { told?: Told; fromMs?: number } =>
+export const toldOf = (work: WorkDetail | null | undefined): { told?: Told; fromMs?: number } =>
   work
     ? {
-        told: { watched: work.watched, begins_in_turn: work.begins_in_turn },
+        told: { watched: work.watched, begins: !work.resume || work.begins_in_turn },
         fromMs: work.resume?.position_ms,
       }
     : {};
 
 /** How a queue's `next` is played from its download once `now` has been, by what Bosh `said` of it as it was named. */
-export function comesAfter(now: Entry | null | undefined, next: Entry, said: WorkDetail | undefined): DownloadedChoice {
+export function comesAfter(now: WorkDetail | undefined, next: Entry, said: WorkDetail | undefined): DownloadedChoice {
   const { told, fromMs } = toldOf(said);
-  if (next.kind !== "episode") return { fromMs };
-  const at = (entry?: Entry | null) => ({ show: entry?.show_id, season: entry?.season });
-  return { fromMs, turn: { finished: sameRun(at(now), at(next)), told } };
+  const finished = sameRun(
+    { show: now?.show?.id, season: now?.show?.season },
+    { show: next.show_id, season: next.season },
+  );
+  return { fromMs, turn: { finished, told } };
 }

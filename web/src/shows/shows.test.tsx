@@ -567,6 +567,7 @@ test("a limited profile sees only the episodes it may, with their own numbers", 
 });
 
 test("caught up, Play plays from the start and the line says what's coming", async () => {
+  let place: object | undefined;
   signedIn({
     "GET /api/v1/shows/s1": () => ({
       status: 200,
@@ -581,6 +582,7 @@ test("caught up, Play plays from the start and the line says what's coming", asy
           number: 1,
           title: "Failure's Contagious",
           why: "caught_up",
+          resume: place,
           duration_ms: 2_700_000,
         },
       },
@@ -597,6 +599,13 @@ test("caught up, Play plays from the start and the line says what's coming", asy
 
   expect(await screen.findByText("You’re caught up. S2 E3, “Cleaning Up”, airs January 1.")).toBeTruthy();
   expect(await screen.findByRole("button", { name: "Play" })).toBeTruthy();
+
+  // Its first left part way the first time: resumed, and named, with what's coming still said.
+  cleanup();
+  place = { position_ms: 1_200_000, duration_ms: 2_700_000 };
+  start("/works/s1");
+  expect(await screen.findByText("You’re caught up. S2 E3, “Cleaning Up”, airs January 1.")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Resume S1 E1" })).toBeTruthy();
 });
 
 test("a show waiting for its match says its details are on their way to watchers", async () => {

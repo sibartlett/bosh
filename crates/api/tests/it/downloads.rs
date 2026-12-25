@@ -658,10 +658,8 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
     // What the phone keeps beside it to show it offline: a film, ten minutes long, not begun.
     assert_eq!(entry["about"]["show"], Value::Null);
     assert_eq!(entry["about"]["duration_ms"], 600_000);
-    assert_eq!(entry["about"]["resume_ms"], Value::Null);
-    assert_eq!((&entry["about"]["watched_from_ms"], &entry["watched_from"]), (&json!(540_000), &Value::Null));
-    assert_eq!(entry["about"]["watched"], false);
-    assert_eq!(entry["about"]["begins_in_turn"], false);
+    let unseen = json!({ "resume_ms": null, "watched": false, "begins_in_turn": false, "watched_from_ms": 540_000 });
+    assert_eq!((&entry["viewing"], &entry["watched_from"]), (&unseen, &Value::Null));
     let file = &entry["file"];
     assert_eq!(file["bytes"], THREE_CHUNKS);
     assert_eq!(file["chunks"].as_array().unwrap().len(), 3);
@@ -1548,6 +1546,13 @@ async fn a_device_that_removes_downloads_once_watched_is_told_where_and_to() {
     let check_in = s.check_in("sam", SAMS_PHONE).await;
     assert_eq!(check_in["remove_watched"], false);
     assert!(check_in["downloads"][0]["watched_from"].is_null(), "only where it removes them");
+    // Watched since, by streaming: a device that keeps it is told so, for where it starts offline.
+    assert_eq!(check_in["downloads"][0]["viewing"]["watched"], false);
+    let mark = format!("/api/v1/works/{}/watched", s.work);
+    let marked = s.send("sam", Method::PUT, &mark, Some(json!({ "watched": true })), None).await;
+    assert!(marked.status().is_success(), "{}", marked.status());
+    let kept = s.check_in("sam", SAMS_PHONE).await["downloads"][0].clone();
+    assert_eq!((&kept["action"], &kept["viewing"]["watched"]), (&json!("keep"), &json!(true)));
     assert!(check_in["play_until"].is_null(), "no offline limit: as long as it's kept");
 
     let uri = format!("/api/v1/devices/{SAMS_PHONE}");

@@ -803,6 +803,8 @@ impl Catalog {
 pub struct ShowNext {
     pub episode: ShowEpisode,
     pub why: NextWhy,
+    /// It goes on from its place, rather than from its start.
+    pub resumes: bool,
 }
 
 /// Why a show's Play plays the episode it does.
@@ -819,25 +821,15 @@ pub enum NextWhy {
 }
 
 /// What `episodes`' show's Play plays: its place, else its first episode
-/// (caught up, when it has watched one), resumed where it was left the
+/// (caught up, when it has watched one), each resumed where it was left the
 /// first time.
 pub fn show_next(episodes: &[ShowEpisode]) -> Option<ShowNext> {
     let (at, why) = match show_place(episodes) {
         Some((ShowPlace::Resume(at) | ShowPlace::Next { at, resumes: true }, _)) => (at, NextWhy::Resume),
         Some((ShowPlace::Next { at, resumes: false }, _)) => (at, NextWhy::Next),
-        None => {
-            let first = first_episode(episodes)?;
-            let why = if goes_on(episodes, &episodes[first]) {
-                NextWhy::Resume
-            } else if started(episodes) {
-                NextWhy::CaughtUp
-            } else {
-                NextWhy::Start
-            };
-            (first, why)
-        }
+        None => (first_episode(episodes)?, if started(episodes) { NextWhy::CaughtUp } else { NextWhy::Start }),
     };
-    Some(ShowNext { episode: episodes[at].clone(), why })
+    Some(ShowNext { episode: episodes[at].clone(), why, resumes: goes_on(episodes, &episodes[at]) })
 }
 
 #[cfg(test)]
@@ -1061,9 +1053,11 @@ mod tests {
         // Its first passed over, then the rest seen: from where it was left; an old rewatch's, from the start.
         let episodes = vec![part(ep(1, 1), 1), seen(ep(1, 2), 2)];
         assert_eq!(show_place(&episodes), None);
-        assert_eq!(show_next(&episodes).unwrap().why, NextWhy::Resume);
+        let first = show_next(&episodes).unwrap();
+        assert_eq!((first.why, first.resumes), (NextWhy::CaughtUp, true));
         let episodes = vec![part(seen(ep(1, 1), 1), 2), seen(ep(1, 2), 3)];
-        assert_eq!(show_next(&episodes).unwrap().why, NextWhy::CaughtUp);
+        let first = show_next(&episodes).unwrap();
+        assert_eq!((first.why, first.resumes), (NextWhy::CaughtUp, false));
     }
 
     #[test]

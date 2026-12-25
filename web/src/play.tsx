@@ -14,12 +14,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { type CopyInfo, isAdmin, type Me, workQuery, type WorkDetail } from "./api";
+import { type CopyInfo, isAdmin, type Me, workQuery } from "./api";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
 import { sizeWords } from "./downloads/data";
-import { toldOf, type Turn } from "./downloads/inTurn";
+import type { Turn } from "./downloads/inTurn";
 import type { Kept } from "./downloads/kept";
 import { downloadedPath, playsFrom, useAway, useKeptHere, useReachable, type PlaysFrom } from "./downloads/playHere";
 import { readAhead } from "./player/ahead";
@@ -136,7 +136,8 @@ export function usePlayWhere(props: {
     if (way === "downloaded" && kept) {
       setSaid(null);
       const at = start_ms ?? downloads?.resumeMs;
-      const { told } = toldOf(client.getQueryData<WorkDetail>(workQuery(props.work).queryKey));
+      // The page's word while Bosh answers; else what's kept with the download goes.
+      const told = reachable ? { watched: false, begins: true } : undefined;
       const turn = at === undefined && downloads?.inTurn ? { finished: false, told } : undefined;
       play({ title: props.title, ...(at === undefined ? {} : { start_ms: at }) }, true, props.work, turn);
       return;
