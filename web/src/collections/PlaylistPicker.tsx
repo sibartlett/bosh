@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
 import { inTurn } from "../askedAs";
 import { count } from "../format";
-import { cx } from "../ui";
+import { BareButton, cx } from "../ui";
 import { allEntries, change, playlistsQuery, refreshPlaylists, workPlaylistsQuery, type Playlist } from "./data";
 import { PlaylistCover, titlesCount } from "./covers";
 import { PickerMenu, PickRow, useTicks } from "./Picker";
@@ -124,9 +124,9 @@ export function PlaylistPicker(props: {
               setNameError("");
             }}
           />
-          <button type="submit" className="pick-new-go" disabled={making}>
+          <BareButton type="submit" className="pick-new-go" disabled={making}>
             {t("picker.make")}
-          </button>
+          </BareButton>
         </div>
         {nameError && (
           <p id={`${nameId}-error`} className="pick-err">

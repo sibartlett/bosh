@@ -737,7 +737,8 @@
   min-width: 0;
   padding: 5px 6px;
 }
-.cl-tags:focus-within {
+/* Round the box for its input; a tag's × and a select draw their own. */
+.cl-tags:has(input:focus) {
   outline: 3px solid var(--color-focus);
   outline-offset: 1px;
 }

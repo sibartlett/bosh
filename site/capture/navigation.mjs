@@ -428,7 +428,7 @@ async function look(browser, scenario, options, pages, run) {
   for (const [path, ready] of pages) {
     const at = async ({ page }) => {
       await page.locator(ready).first().waitFor();
-      await run(page, path);
+      await run(page, path, ready);
     };
     await journey(browser, scenario, path, false, at, { reducedMotion: "reduce", ...options });
   }
@@ -438,41 +438,51 @@ async function look(browser, scenario, options, pages, run) {
  * On a phone, what a finger can hit of each icon button, tab and link in a note is 44px tall
  * (DESIGN.md#buttons), however small it's drawn: as the page answers a tap, not as it measures.
  */
-const touch = (browser) =>
-  look(
-    browser,
-    "touch",
-    { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
-    [
-      ["settings/libraries", "main li button[title]"],
-      ["settings/live-tv", "main button[title]"],
-      ["settings/live-tv/channels", "main li button[title]"],
-      ["settings/live-tv/groups", "main li button[title]"],
-      ["settings/playback", "main button[title]"],
-      ["settings/server", "main a.tap-line"],
-      ["account/profile", "main li button[title]"],
-    ],
-    async (page, path) => {
-      const { looked, small } = await page.evaluate(() => {
-        const looked = [];
-        const small = [];
-        for (const el of document.querySelectorAll("main button[title], main .tap-line, main .tap-room")) {
-          if (el.matches(":disabled, [aria-disabled=true]")) continue;
-          el.scrollIntoView({ block: "center", behavior: "instant" });
-          const [box] = el.getClientRects();
-          if (!box) continue;
-          const x = box.left + box.width / 2;
-          const y = box.top + box.height / 2;
-          const name = el.ariaLabel || el.textContent;
-          looked.push(name);
-          if (![-21, 0, 21].every((by) => el.contains(document.elementFromPoint(x, y + by)))) small.push(name);
-        }
-        return { looked, small };
-      });
-      assert.ok(looked.length > 0, path + " has something to look at");
-      assert.deepEqual(small, [], path + ": under 44px to a finger");
-    },
-  );
+const touch = async (browser) => {
+  const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+  await touched(browser, phone, [
+    ["settings/libraries", "main li button[title]"],
+    ["settings/live-tv", "main button[title]"],
+    ["settings/live-tv/channels", "main li button[title]"],
+    ["settings/live-tv/groups", "main li button[title]"],
+    ["settings/playback", "main button[title]"],
+    ["settings/server", "main a.tap-line"],
+    ["settings/users", "main a[href$='invitations/new']:not([class*='bg-'])"],
+    ["settings/logs", ".lg-sum"],
+    ["account/profile", "main li button[title]"],
+    ["activity/dashboard", ".chart summary"],
+    ["playlists/demo-animation", ".cl-back"],
+    ["libraries/movies/collections/new", ".cl-back"],
+    ["works/spring", ".back"],
+  ]);
+  // From a tablet up, a channel's star and the groups' pills show.
+  await touched(browser, { ...phone, viewport: { width: 820, height: 1180 } }, [
+    ["live", ".lv-chan .lv-star, .lv-pill"],
+  ]);
+};
+const touched = (browser, options, pages) =>
+  look(browser, "touch", options, pages, async (page, path, ready) => {
+    // A Mac's WebKit answers a tap on a list's last row with its scrollbar, which a finger can't hit.
+    await page.addStyleTag({ content: "* { scrollbar-width: none !important; }" });
+    const { looked, small } = await page.evaluate((named) => {
+      const looked = [];
+      const small = [];
+      for (const el of document.querySelectorAll("main button[title], main .tap-line, main .tap-room, " + named)) {
+        if (el.matches(":disabled, [aria-disabled=true]")) continue;
+        el.scrollIntoView({ block: "center", behavior: "instant" });
+        const [box] = el.getClientRects();
+        if (!box) continue;
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        const name = el.ariaLabel || el.textContent;
+        looked.push(name);
+        if (![-21, 0, 21].every((by) => el.contains(document.elementFromPoint(x, y + by)))) small.push(name);
+      }
+      return { looked, small };
+    }, ready);
+    assert.ok(looked.length > 0, path + " has something to look at");
+    assert.deepEqual(small, [], path + ": under 44px to a finger");
+  });
 
 /** In the narrowest window with a sidebar, a page is no wider than the window, and a log's lines can be read. */
 const narrow = (browser) =>

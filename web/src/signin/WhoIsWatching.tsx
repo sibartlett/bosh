@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
-import { Button, Notice, Problem, Spinner, WindowTitle } from "../ui";
+import { BareButton, Button, Notice, Problem, Spinner, WindowTitle } from "../ui";
 import { BackTo, Door, Panel, Title } from "./Door";
 import { Face } from "./Face";
 import { PinPad, pinRefusal, refusedWords, restingFor, usePinSwitch } from "./pin";
@@ -110,14 +110,13 @@ export function WhoIsWatchingPage() {
           </ul>
         )}
         <div className="mt-10">
-          <button
-            type="button"
+          <BareButton
             className="tap-room cursor-pointer text-base font-medium text-primary-strong underline underline-offset-4 hover:text-accent"
             onClick={() => signOut.mutate()}
             disabled={signOut.isPending}
           >
             {signOut.isPending ? t("who.signingOut") : t("who.signOut")}
-          </button>
+          </BareButton>
         </div>
       </Panel>
     </Door>

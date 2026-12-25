@@ -16,6 +16,7 @@
 //! (gone, a share asleep) is tried again later, waiting longer each time,
 //! so it never holds up the rest.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
@@ -539,6 +540,10 @@ impl Handler for Prober {
                 .map_err(|err| err.to_string())?;
             Ok(true)
         })
+    }
+
+    fn still_failed<'a>(&'a self, items: &'a [Uuid]) -> BoxFuture<'a, Result<HashSet<Uuid>, String>> {
+        Box::pin(async move { self.catalog.still_unprobed(items).await.map_err(|err| err.to_string()) })
     }
 
     /// A location's job holds the storage its files are on, as scans and

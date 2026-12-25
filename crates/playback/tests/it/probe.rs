@@ -170,7 +170,9 @@ async fn a_file_ffprobe_rejects_is_recorded_and_left_and_one_that_times_out_wait
     assert_eq!(fake.asked().iter().filter(|p| p.contains("broken")).count(), 2);
 
     // Tasks' Try again on the one file: its location's next pass reads it.
+    assert_eq!(s.catalog.still_unprobed(&[broken, s.location]).await.unwrap(), [broken].into());
     assert_eq!(s.catalog.forget_probe_failure(broken).await.unwrap(), Some(s.location));
+    assert!(s.catalog.still_unprobed(&[broken]).await.unwrap().is_empty());
     assert_eq!(s.catalog.forget_probe_failure(broken).await.unwrap(), None, "it no longer waits on its failure");
     assert_eq!(prober.probe(Some(s.location), || false).await.unwrap().failed, 1);
     assert_eq!(fake.asked().iter().filter(|p| p.contains("broken")).count(), 3);

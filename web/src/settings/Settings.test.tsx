@@ -564,7 +564,8 @@ test("libraries move in order, and removing one asks first and says so once", as
   start("/settings/libraries");
   expect(await screen.findByText("/media/Movies")).toBeTruthy();
   expect((screen.getByRole("button", { name: "Move Movies up" }) as HTMLButtonElement).disabled).toBe(true);
-  await userEvent.click(screen.getByRole("button", { name: "Move Movies down" }));
+  const down = screen.getByRole<HTMLButtonElement>("button", { name: "Move Movies down" });
+  await userEvent.click(down);
   await waitFor(() =>
     expect(sentTo(sent, "PUT /api/v1/libraries/order")[0]?.body).toEqual({ libraries: ["l2", "l1"] }),
   );
@@ -576,6 +577,11 @@ test("libraries move in order, and removing one asks first and says so once", as
         .map((t) => t.textContent),
     ).toEqual(["Shows", "Movies"]),
   );
+  // Focus stays on the button pressed, in its new row, though Movies is last now.
+  expect(down.isConnected).toBe(true);
+  expect(down.getAttribute("aria-disabled")).toBe("true");
+  expect(down.disabled).toBe(false);
+  expect(document.activeElement).toBe(down);
 
   await userEvent.click(screen.getByRole("link", { name: "Edit Movies" }));
   await userEvent.click(await screen.findByRole("button", { name: "Remove Movies…" }));

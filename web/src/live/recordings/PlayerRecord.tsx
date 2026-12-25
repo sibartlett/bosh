@@ -9,7 +9,8 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
 import { meQuery } from "../../signin/session";
-import { AskFirst, Problem } from "../../ui";
+import { AskFirst, BareButton, Problem } from "../../ui";
+import { lost } from "../../focusNearby";
 import { asError } from "../../settings/common";
 import type { ChannelView, ProgramView } from "../watch";
 import { markWords, useRecords, type Recording } from "./data";
@@ -17,6 +18,7 @@ import { RecordMark } from "./Mark";
 import { RuleDialog, type RuleOpening } from "./RuleDialog";
 import { useRecording } from "./useRecording";
 import { isAdmin } from "../../api";
+import "../guide/guide.css";
 import "./recordings.css";
 
 /** Who's signed in, and whether they record: the player has no `me` of its own. */
@@ -92,6 +94,10 @@ function Record(props: {
   useEffect(() => {
     if (props.open) panel.current?.querySelector<HTMLElement>("button")?.focus();
   }, [props.open, !!mark]);
+  // The one in the place of Record or Don't record may be off until all's read again.
+  useEffect(() => {
+    if (props.open && !busy && lost()) panel.current?.querySelector<HTMLElement>("button")?.focus();
+  }, [busy]);
   // Closed with Escape or R, focus goes back to Record, not the page.
   // So it does after a dialog or a question the panel opened.
   const wasShown = useRef(props.open);
@@ -145,8 +151,7 @@ function Record(props: {
                   <span>{recording.series ? t("program.changeRule") : t("program.options")}</span>
                 </button>
               )}
-              <button
-                type="button"
+              <BareButton
                 className="lv-recrow"
                 disabled={busy}
                 onClick={() => {
@@ -169,14 +174,13 @@ function Record(props: {
                       ? t("program.skip")
                       : t("program.dontRecord")}
                 </span>
-              </button>
+              </BareButton>
             </>
           ) : recording.librariesKnown && !recording.library ? (
             <p>{recording.movie ? t("rule.noMovies") : t("rule.noShows")}</p>
           ) : (
             <>
-              <button
-                type="button"
+              <BareButton
                 className="lv-recrow"
                 disabled={busy || !recording.library}
                 onClick={() =>
@@ -196,10 +200,9 @@ function Record(props: {
                         : t("recPanel.whenOn")}
                   </small>
                 </span>
-              </button>
+              </BareButton>
               {!recording.movie && (
-                <button
-                  type="button"
+                <BareButton
                   className="lv-recrow"
                   disabled={busy || !recording.library}
                   onClick={() =>
@@ -213,10 +216,9 @@ function Record(props: {
                     {t("recPanel.theSeries")}
                     <small>{t("recPanel.theSeriesLine")}</small>
                   </span>
-                </button>
+                </BareButton>
               )}
-              <button
-                type="button"
+              <BareButton
                 className="lv-recrow"
                 disabled={busy || !recording.library}
                 onClick={() => {
@@ -229,7 +231,7 @@ function Record(props: {
                   {t("recPanel.options")}
                   <small>{t("recPanel.optionsLine")}</small>
                 </span>
-              </button>
+              </BareButton>
             </>
           )}
           {recording.record.error != null && <Problem error={asError(recording.record.error)} />}

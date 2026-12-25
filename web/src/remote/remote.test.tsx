@@ -597,6 +597,31 @@ test("cast devices are listed as the menu opens, and Play to one that wants a PI
   expect(screen.queryByRole("form", { name: "Pair with Living Room Apple TV" })).toBeNull();
 });
 
+test("Play from another device starts small over an editor with unsaved changes, which stay", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn({ "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }) });
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  start("/playlists/new");
+  const socket = await connected(sockets);
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  socket.say({ type: "command", id: 1, command: { type: "play", work: "w1", title: "Heat", start_ms: 0 } });
+  expect(answers(socket).at(-1)).toEqual({ type: "answer", id: 1, ok: true });
+  const open = await screen.findByRole("button", { name: "Open the player" });
+  await vi.waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).toMatchObject({ work: "w1", start_ms: 0 }),
+  );
+  expect(at.current).toBe("/playlists/new");
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Picks");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  // It's playing, as the device is told, and asks once it's opened whole.
+  await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ work: "w1", title: "Heat" }));
+  await user.click(open);
+  await user.click(await screen.findByRole("button", { name: "Leave without saving" }));
+  await vi.waitFor(() => expect(at.current).toBe("/play/w1"));
+});
+
 test("a remote's Play from a list plays here from that list, so the queue follows it", async () => {
   const sockets = remoteSockets();
   const sent = signedIn();

@@ -26,6 +26,9 @@ function leavingBy(event: MouseEvent, here: string): HTMLAnchorElement | null {
 /** The page asking before it's left, if one is: given what leaving does, and what staying does. */
 let asking: ((leave: () => void, stay?: () => void) => void) | null = null;
 
+/** Whether the page has changes not saved, and asks before it's left. */
+export const asksFirst = () => asking !== null;
+
 /**
  * Does `leave`, a way out of the page that isn't a link (the search field, the
  * bell, the small player, another profile, Sign out), once the page with

@@ -527,7 +527,8 @@ States common to everything interactive: **hover** darkens or tints;
 **focus** shows the ring ([Focus](#focus-and-keyboard)); **pressed** is
 `aria-pressed` or `aria-checked`, drawn as the chosen state; **disabled**
 uses `aria-disabled` and stays focusable where the person needs to learn
-why (an unavailable work's Play), else `disabled`; **loading** shows a
+why (an unavailable work's Play), and while it has focus, until focus
+leaves it; else `disabled`; **loading** shows a
 spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 
 ### Poster
@@ -573,8 +574,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   (`?refused#home`), then recent arrivals,
   **Because you watched** and **Coming soon** (RQ9, below), **My List**,
   and the rows administrators pin, Top Unwatched among them. Empty rows
-  are left out. With no row left as every title is watched, it says "You've
-  watched everything here".
+  are left out. With no row left as every title is watched, or every one
+  that plays now, it says "You've watched everything here" (`?home=watched#home`).
 - **Because you watched Primetime** (RQ9) is a shelf of the library's own
   poster cards, works here only, with no "All" link: it's a choice made
   for the person, not a list to open. **Coming soon** (RQ9) is a row of
@@ -1487,7 +1488,8 @@ has the room it needs and a phone gets the whole screen. Its title at
   "Leave without saving?", "Your changes to Late Night aren’t saved." (or
   "The new collection isn’t made yet."), **Leave without saving** in
   `danger` and Cancel, which has focus and stays. Closing or reloading the
-  tab asks as the browser does.
+  tab asks as the browser does. Autoplay's next title and Play from another
+  device ask nothing: they start in the small player, over the page as it is.
 - **Errors**: Save checks first: a missing name on its field; a condition
   with nothing chosen on its row ("Choose a genre, or remove this
   condition."), focus on the first. Then the server checks the rule; what
@@ -4562,7 +4564,7 @@ in the three chart steps, a provider a step, its limit in the legend.
 Activity → Tasks (`index.html#activity/tasks`): one list with a row for
 each kind of work the server does, so the owner reads what each is doing,
 not how the queue holds it. The mock's **Activity** group has a **Tasks**
-switch for each state below (or `?tasks=quiet`, `yield`, `paused`,
+switch for each state below (or `?tasks=quiet`, `yield`, `paused`, `one`,
 `failed`, `idle`, `notranscoder` in the address; `?kind=previews` opens
 Past runs on a kind; `?moving=running` adds a move from Plex).
 
@@ -6563,8 +6565,9 @@ What the mockup uses, and the rules for the client:
   one. OK ticks a checkbox and chooses a radio; radios one above
   another are left with Left and Right, as any control is.
   A sideways move never lands on a part of the page out of sight.
-  A control that disables itself while its change saves takes focus
-  back once it can, or its neighbor does. Closing a dialog returns
+  A button that goes off (while its change saves, or as its row reaches the
+  end of a list) keeps focus. One that goes gives it to its neighbor; Logs'
+  Load earlier lines, to the nearest line it brought. Closing a dialog returns
   focus to what opened it. Nothing scrolled out of a list's or a
   shelf's view is a target from outside it.
   Up from a card reaches a button in its corner

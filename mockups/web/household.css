@@ -1940,22 +1940,25 @@ a.prof-row:hover .nav-go {
   font-weight: 400;
 }
 .bk-list {
+  container-type: inline-size;
   list-style: none;
   margin: 0;
   padding: 0;
   border-top: 1px solid var(--color-line);
   max-width: 860px;
 }
+/* Two lines on a phone, and in a list too narrow for four columns. */
 .bk-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 190px 80px 110px;
-  gap: 16px;
+  grid-template: "when size" "health act" / minmax(0, 1fr) auto;
+  gap: 6px 16px;
   align-items: center;
   min-height: 60px;
   padding: 8px 0;
   border-bottom: 1px solid var(--color-line);
 }
 .bk-when {
+  grid-area: when;
   display: grid;
   gap: 2px;
 }
@@ -1971,6 +1974,7 @@ a.prof-row:hover .nav-go {
   color: var(--color-muted);
 }
 .bk-health {
+  grid-area: health;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1991,12 +1995,14 @@ a.prof-row:hover .nav-go {
   color: var(--color-muted);
 }
 .bk-size {
+  grid-area: size;
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 .bk-act {
+  grid-area: act;
   justify-self: end;
 }
 .bk-why {
@@ -2015,6 +2021,14 @@ a.prof-row:hover .nav-go {
   height: 16px;
   margin-top: 1px;
   color: var(--color-danger);
+}
+@media (min-width: 681px) {
+  @container (min-width: 480px) {
+    .bk-row {
+      grid-template: "when health size act" / minmax(0, 1fr) 190px 80px 110px;
+      row-gap: 16px;
+    }
+  }
 }
 .bk-row.is-fresh {
   animation: bk-in 0.5s cubic-bezier(0.16, 1, 0.3, 1);
@@ -2374,23 +2388,6 @@ body.is-restoring {
     display: flex;
     gap: 8px;
     align-items: center;
-  }
-  .bk-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "when act" "health size";
-    row-gap: 6px;
-  }
-  .bk-when {
-    grid-area: when;
-  }
-  .bk-act {
-    grid-area: act;
-  }
-  .bk-health {
-    grid-area: health;
-  }
-  .bk-size {
-    grid-area: size;
   }
   .who-row {
     flex-direction: column;

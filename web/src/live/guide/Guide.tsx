@@ -1049,7 +1049,7 @@ const Row = memo(function Row(props: {
           </a>
           <button
             type="button"
-            className="lv-star"
+            className="lv-star tap-room"
             data-key={key("s")}
             tabIndex={props.stop === key("s") ? 0 : -1}
             onFocus={() => props.onFocusKey(key("s"))}

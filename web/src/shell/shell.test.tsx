@@ -7,7 +7,7 @@ import { OfflineSwitch } from "../offline/OfflinePage";
 import { App } from "../App";
 import { Failure, retry } from "../api";
 import { i18n } from "../i18n";
-import { at, events, me, serve, settled, start, type Handler } from "../testing";
+import { at, events, me, serve, settled, start, type Route } from "../testing";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { forgetPageVersion } from "./serverReach";
 import { forgetShellShown } from "./Shell";
@@ -25,7 +25,7 @@ vi.mock("../downloads/collector", async (original) => {
 
 const library = { id: "l1", name: "Movies", kind: "movies" };
 
-function signedIn(more: Record<string, Handler> = {}) {
+function signedIn(more: Record<string, Route> = {}) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
@@ -191,6 +191,27 @@ test("signing out from the user menu goes to signing in", async () => {
   await user.click(screen.getByRole("button", { name: "Sign out" }));
   await vi.waitFor(() => expect(at.current).toBe("/sign-in"));
   expect(out).toBe(true);
+});
+
+test("Sign out keeps focus while it works, and once it couldn't", async () => {
+  let answer = () => {};
+  const waits = new Promise<void>((resolve) => (answer = resolve));
+  signedIn({
+    "POST /api/v1/auth/sign-out": async () => {
+      await waits;
+      return { status: 500, body: { code: "internal", message: "Something went wrong." } };
+    },
+  });
+  const user = userEvent.setup();
+  start();
+  await user.click(await screen.findByRole("button", { name: "User menu for Sam" }));
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  const busy = await screen.findByRole<HTMLButtonElement>("button", { name: "Signing out…" });
+  expect(busy.disabled).toBe(false);
+  expect(document.activeElement).toBe(busy);
+  answer();
+  expect(await screen.findByText("Something went wrong.")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Sign out" }));
 });
 
 test("a local server answering while the browser still says offline unpauses the session check", async () => {

@@ -49685,6 +49685,7 @@
         "required": [
           "item",
           "retried",
+          "still_failed",
           "again"
         ],
         "properties": {
@@ -49720,6 +49721,10 @@
           "retried": {
             "type": "boolean",
             "description": "It's being tried again, or was since. One asked for that was done\nsince, or gone, isn't."
+          },
+          "still_failed": {
+            "type": "boolean",
+            "description": "It still waits on its failure, so trying again tries it: not one done\nsince, or gone, or of a kind that doesn't try items again."
           },
           "title": {
             "type": [
