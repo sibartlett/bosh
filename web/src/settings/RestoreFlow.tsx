@@ -11,6 +11,7 @@ import { useNavigate } from "react-router";
 import { api, call, Failure } from "../api";
 import { t as translate } from "../i18n";
 import { size } from "../format";
+import { readAgain } from "../queries";
 import { serverQuery } from "../signin/session";
 import { Button, cx, Dialog, Field, Icon, Notice, Problem, showModal, Spinner, useModal } from "../ui";
 import {
@@ -83,9 +84,7 @@ export function RestoreFlow({
     onError: (error, sent) => {
       // The stage the page last heard may be over: read again, past any
       // read still on its way, rather than following a stage that's gone.
-      void client
-        .cancelQueries({ queryKey: backupsQuery.queryKey })
-        .then(() => client.invalidateQueries({ queryKey: backupsQuery.queryKey }));
+      void readAgain(client, backupsQuery.queryKey);
       // No answer (a proxy's time ran out, say): it may be restoring all
       // the same, so the screen stays and follows what the server says.
       if (error instanceof Failure && error.status === 0) {
@@ -482,7 +481,7 @@ export function RestoreScreen(props: {
         const element = event.currentTarget;
         if (!element.open) showModal(element);
       }}
-      className="restore-screen fixed inset-0 m-0 grid h-dvh max-h-none w-screen max-w-none place-items-center overflow-auto border-0 bg-paper px-4 py-6 text-ink"
+      className="restore-screen fixed inset-0 m-0 grid h-full max-h-none w-full max-w-none place-items-center overflow-auto border-0 bg-paper px-4 py-6 text-ink"
     >
       <div className="grid w-[min(100%,30rem)] justify-items-start gap-3">
         <span

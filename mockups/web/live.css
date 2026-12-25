@@ -864,7 +864,7 @@ html.pad .lv-cell:is(:focus-visible, .pad :focus) {
 dialog.lv-dialog {
   width: min(100% - 24px, 560px);
   max-width: none;
-  max-height: min(92dvh, 860px);
+  max-height: min(92 * var(--dvh), 860px);
   padding: 0;
   overflow: auto;
   border: 1px solid var(--color-line);
@@ -2596,7 +2596,7 @@ html.tv .lv-selection {
   border-bottom: 1px solid var(--color-line);
 }
 html.tv .lv-guide-scroll {
-  max-height: calc(100dvh / var(--tv-zoom, 1) - 152px);
+  max-height: calc(100 * var(--dvh) - 152px);
   scroll-padding-block: 60px 12px;
 }
 html.tv .lv-times {
@@ -2758,6 +2758,19 @@ html.tv .lv-cell-words {
   margin-bottom: -24px;
   padding: 12px clamp(20px, 3vw, 28px) 16px;
   background: var(--color-raised);
+}
+/* On a TV so does the head: its title says what the arrows are moving through. */
+html.tv .lv-rule > .lv-rule-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  margin: -20px calc(-1 * clamp(20px, 3vw, 28px)) -8px;
+  padding: 20px clamp(20px, 3vw, 28px) 8px;
+  background: var(--color-paper);
+}
+/* What's focused comes into view between the two. */
+html.tv .lv-dialog:has(> .lv-rule) {
+  scroll-padding-block: 88px 96px;
 }
 .lv-dialog h2:focus {
   outline: 0;
@@ -2923,7 +2936,7 @@ dialog [tabindex="-1"]:focus {
 /* The picker */
 dialog.lv-picker-dlg {
   width: min(100% - 24px, 520px);
-  height: min(92dvh, 760px);
+  height: min(92 * var(--dvh), 760px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -3974,7 +3987,7 @@ dialog.lv-menu-dlg {
   list-style: none;
   margin: 0;
   padding: 0 8px 12px;
-  max-height: min(60dvh, 480px);
+  max-height: min(60 * var(--dvh), 480px);
   overflow: auto;
 }
 .lv-menu-row {

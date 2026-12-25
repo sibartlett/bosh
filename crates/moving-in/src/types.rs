@@ -523,6 +523,15 @@ pub struct Progress {
     /// When finding titles began, to stop waiting for files after a while.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finding_since: Option<i64>,
+    /// When the move began to wait for TMDB to have Plex's matches, to stop
+    /// waiting after a while.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(ignore)]
+    pub matching_since: Option<i64>,
+    /// How many titles were found when Plex's matches were last looked at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(ignore)]
+    pub matches_looked: Option<u64>,
     /// Why the backup couldn't be made, as the backups' reason code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_error: Option<String>,
@@ -556,6 +565,8 @@ pub struct Care {
     pub done: Vec<String>,
     pub collections: Vec<CollectionBrought>,
     pub playlists: Vec<PlaylistBrought>,
+    /// Plex's matches, with matches and edits.
+    pub matches: MatchCounts,
     pub edits: EditCounts,
     pub artwork: ArtworkCounts,
     pub markers: MarkerCounts,
@@ -570,6 +581,35 @@ pub struct Care {
     /// some of the library's items whole).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<String>,
+}
+
+/// What became of the matches Plex had (moving-in.md#matches): its movies
+/// and shows found here by their files, each counted once.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct MatchCounts {
+    /// Matched here as on Plex, or to be once a provider's added.
+    pub matched: u64,
+    /// Of those, what this move changed the match of here.
+    pub changed: u64,
+    /// Matched otherwise by someone here, who's kept to.
+    pub kept_here: u64,
+    /// Those whose match here isn't Plex's, by why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_kept: Vec<MatchesNotKept>,
+}
+
+/// Matches of Plex's that weren't kept, for one reason.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct MatchesNotKept {
+    /// As a code: `unknown` (TMDB doesn't know it), `apart` (kept apart
+    /// here from the title that has it), `together` (Plex has several titles
+    /// that are one here) or `not_asked` (TMDB couldn't be asked).
+    pub why: String,
+    /// How many there are.
+    pub count: u64,
+    /// Their titles, by title, the first of them when there are many.
+    pub titles: Vec<String>,
 }
 
 /// A part of a Plex filter that couldn't be kept, and why

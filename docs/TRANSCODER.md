@@ -104,6 +104,8 @@ or `~/.cache/bosh-transcoder` on Linux.
 - The caches are pruned every hour, first two minutes after start: entries
   unused past their age, then the least recently used until the folder fits.
   Reading an entry counts as using it.
+- A subtitle track kept [as far as it goes](#ffmpeg-fallback) (`.cut`) is dated by
+  when its file was read for it last, not by its use.
 - Temporaries left by a crash go after 3 hours untouched (a long subtitle pass
   touches its outputs every 10 minutes, and seek previews their folder, even
   while paused). A seek-preview set made in part is kept and counted as a set
@@ -518,7 +520,8 @@ answers with its failure for 30 minutes rather than start another, or for a
 minute if the file couldn't be read (a picture track, with the blocks around the
 player where its Cues give them: below). One that a read error
 [cut short](#ffmpeg-fallback) answers with what was read of it, and with
-`partial`, `X-Bosh-Complete: 1` once no more is to be had for now.
+`partial`, `X-Bosh-Complete: 1` once no more is to be had for now, or it is kept
+as far as it goes.
 
 - Times are the original's from the start of the file (its start time taken
   off, as the HLS streams do), so the track lines up with playback.
@@ -2089,9 +2092,14 @@ that went away, say), the frame is grabbed as it is.
   - With or without a job, it ends when the transcoder stops, and after 20
     minutes or the time to read the file at 10 MB/s, whichever is longer (two
     hours for an address).
-  - Only a read that came to the end of a file that is still the same is kept.
-    One a read error cut short serves the jobs that wait for it alone, and a
-    failure isn't remembered: the next job starts another.
+  - A read that came to the end of a file that is still the same is kept.
+    One a read error cut short serves the jobs that wait for it alone, until the
+    third is kept as far as it goes, [as for players](#ffmpeg-fallback). Reads
+    are counted no sooner after one another than players' are. When the file is
+    to be read again, a job has what is kept unless the Cues give the track
+    within those 12 seconds (one, where the file is being read already), and both reads
+    go on as for a job that was given up.
+  - A failure isn't remembered: the next job starts another.
 - NVIDIA's GPU and the Mac's lay text on frames they decoded, where their
   start-up tests passed (`cuda_subtitles`, `vt_subtitles`). On NVIDIA's,
   pley-ffmpeg's `subtitles_cuda` renders with libass and uploads only the
@@ -2369,20 +2377,39 @@ FFmpeg's passes:
   second, and end at 10 hours: FFmpeg makes the WebVTT itself for a longer film
   (or subtitle file), or one whose length isn't known, shapes and notes included.
 - Where a read error cuts a pass short, FFmpeg exits as if all were well, and only
-  its log says so. What it read of text, picture and burned-in tracks isn't kept,
-  nor is it when the log can't be read to its end. Players are served it for want
-  of better, and the file is read again for the next request a minute later. Once two
-  passes in a row are cut short, as a damaged spot does each time, the next is half an
-  hour after the last at the soonest, and players are told not to ask on for the rest.
-  Players have the most that any of them read. The pass's other tracks count as cut
-  short too, but one whose Cues weren't tried is still read through them first.
+  its log says so (FFmpeg 6.1 and later). A log that can't be read to its end counts as
+  saying so. A file that ends early, or that is damaged but can be read, has other
+  lines in its log: its tracks are kept as whole the first time.
+  - Players are served what the pass read for want of better, and the file is read
+    again for the next request a minute later. Once two passes in a row are cut short,
+    as a damaged spot does each time, the next is half an hour after the last at the
+    soonest, and players are told not to ask on for the rest. Players have the most
+    that any of them read. The pass's other tracks count as cut short too, but one
+    whose Cues weren't tried is still read through them first.
+  - The third time, the track is kept as far as it goes, with a warning in the log, in
+    `subtitles/` (`.cut` at the end of its name). The
+    file isn't read for it again at every play, nor after a restart. The tries before
+    that are forgotten when the transcoder restarts.
+  - It is read for again, once, when the track is asked for a week after the last read.
+    Players have what is kept meanwhile. What that read gives is kept where there is
+    more of it, for another week if it was cut short too. So it is where that read ran
+    out of time or failed. Where the file couldn't be read at all, it is read again half
+    an hour later.
+  - It is read for sooner once FFmpeg has read the file to its end for another of its
+    subtitle tracks. A file that changed has nothing kept.
+  - After a restart, its Cues are tried once more.
+  - A text track asked for without `partial` (a download's) is never said to be whole
+    (`X-Bosh-Complete: 0`), and has the file read again half an hour after the last read.
 
 #### Subtitle files
 
 - Charset detected from the first megabyte: UTF-8, UTF-16 with BOM, or
   Windows-1252 as a fallback.
 - A file over 64 MB is refused (`400`) before it is read.
-- One whose read is cut short is served as far as it was read, and not cached.
+- One whose read is cut short is served as far as it was read, and read again for the
+  next request. The third time it is kept as far as it goes, for a week,
+  [as a track is](#ffmpeg-fallback). Reads soon after one another count as one. The
+  first request after that week has what is kept, and the file is read again beside it.
 
 ## Audio fingerprints
 

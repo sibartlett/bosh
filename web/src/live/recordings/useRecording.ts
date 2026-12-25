@@ -49,13 +49,7 @@ export function useRecording(channel: ChannelView, program: ProgramView, records
     onSuccess: () => client.invalidateQueries({ queryKey: recordingsKey }),
   });
   const unrecord = useMutation({
-    // This airing, or the one a question was asked about (the program on
-    // now may have moved on while it was open).
-    mutationFn: async (which?: Recording) => {
-      const target = which ?? mark;
-      if (target)
-        await unrecordOne(target, target.rule ? rules.data?.items.find((r) => r.id === target.rule) : undefined);
-    },
+    mutationFn: async () => void (mark && (await unrecordOne(mark, rule))),
     onSuccess: () => client.invalidateQueries({ queryKey: recordingsKey }),
   });
 
@@ -73,8 +67,6 @@ export function useRecording(channel: ChannelView, program: ProgramView, records
     library,
     librariesKnown: libraries.isSuccess,
     work: work.data,
-    /** Whether a recording on the schedule, by id, is recording now: whatever program's on. */
-    recordingNow: (id: string) => schedule.data?.items.some((r) => r.id === id && r.state === "recording") ?? false,
     note,
     record,
     unrecord,

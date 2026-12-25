@@ -87,7 +87,7 @@ without interrupting the others.
 
 If a test fails, check that you used **Copy Webhook URL**. A link to
 the channel or a message won’t work. If the test arrives but an
-episode alert doesn’t, [check the bell, delivery choices and quiet hours](/docs/using-bosh/manage-notifications/#if-an-alert-is-missing).
+episode alert doesn’t, [check the bell, delivery choices and daily pause](/docs/using-bosh/manage-notifications/#if-an-alert-is-missing).
 
 ## Replace a compromised webhook
 

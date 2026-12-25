@@ -802,7 +802,7 @@ impl Catalog {
 
     /// [`Self::tell_my_list_moves`] after a write that may have moved
     /// some: one it can't tell is logged, and told with the next.
-    pub(crate) async fn told_my_list_moves(&self) {
+    pub async fn told_my_list_moves(&self) {
         if let Err(err) = self.tell_my_list_moves().await {
             tracing::warn!("My List's titles that arrived can't be told: {err}");
         }

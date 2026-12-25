@@ -41,17 +41,30 @@ html.tv {
   }
 }
 
+/* A hundredth of the window's height as the page is laid out: a TV's zoom
+   draws dvh that much larger, so what's sized by the window (a dialog, a
+   panel in the middle of the screen) says `90 * var(--dvh)`. A browser
+   without dvh has vh. */
+:root {
+  --dvh: calc(1vh / var(--tv-zoom, 1));
+}
+@supports (height: 1dvh) {
+  :root {
+    --dvh: calc(1dvh / var(--tv-zoom, 1));
+  }
+}
+
 /* Keep the card centered in the visible height, including at TV zoom. */
 html.tv body:has(.door-on-art),
 html.tv .door-on-art {
-  min-height: calc(100dvh / var(--tv-zoom, 1));
+  min-height: calc(100 * var(--dvh));
 }
 html.tv .door-on-art > main#content {
   padding-block: 16px;
 }
 html.tv body:has(main#content > .door-enter),
 html.tv :has(> main#content > .door-enter) {
-  min-height: calc(100dvh / var(--tv-zoom, 1));
+  min-height: calc(100 * var(--dvh));
 }
 html.tv :not(.door-on-art) > main#content:has(> .door-enter) {
   align-content: start;
@@ -141,7 +154,7 @@ html:is([data-pad-focus], [data-arrow-focus]) :is(.episode-still, .dl-main):hove
 .tv-select {
   margin: auto;
   width: min(24rem, 85vw);
-  max-height: calc(80dvh / var(--tv-zoom, 1));
+  max-height: calc(80 * var(--dvh));
   overflow-y: auto;
   scroll-padding-block: 8px;
   padding: 8px;
@@ -199,7 +212,7 @@ html:is([data-pad-focus], [data-arrow-focus]) :is(.episode-still, .dl-main):hove
    Watch on, a card's menu) keeps that room. */
 @media (min-width: 681px) {
   html:is(.tv, [data-pad-focus]) [data-menu]:not(.lv-where, .card-float > *) {
-    max-height: calc(100dvh / var(--tv-zoom, 1) - var(--bars, 60px) - 32px);
+    max-height: calc(100 * var(--dvh) - var(--bars, 60px) - 32px);
     scroll-margin-block: calc(var(--bars, 60px) + 16px) 16px;
   }
   /* The top bar's own menus stay with it: the page doesn't move for them. */

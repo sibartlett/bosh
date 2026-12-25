@@ -457,7 +457,12 @@
     "badQuietHours": "Quiet hours are learned, or from and to: hours 0 to 23, not the same.",
     "backgroundStillOn": "It's still on for this library: turn it off first.",
     "noPreviewsHere": "Only libraries of movies, shows or videos can have seek previews.",
-    "boxSetsAlways": "Box sets aren't a setting: every movie library has them."
+    "boxSetsAlways": "Box sets aren't a setting: every movie library has them.",
+    "retrySettled": "That file is gone, or its seek previews were made since.",
+    "retryNoTranscoder": "It can't be tried again without the transcoder.",
+    "retryOffline": "It can't be tried now: the folder it's in is offline.",
+    "retryOff": "It can't be tried: seek previews are off for its library.",
+    "retryUnread": "It can't be tried now: Bosh hasn't read the file yet, or can't."
   },
   "manage": {
     "badSearch": "The search needs a title, and a year if any.",

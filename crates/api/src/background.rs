@@ -17,7 +17,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::CatalogError;
 use context::time::rfc3339;
-use jobs::{Class, Why};
+use jobs::{Class, Retried, Why};
 use playback::previews::PREVIEWS;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -27,6 +27,7 @@ use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, admin_watching, publish};
 use crate::needs_match::path_in;
+use crate::task_runs::NotTriedReason;
 
 /// Failed files listed at most.
 const FAILED_AT_MOST: u32 = 200;
@@ -647,7 +648,8 @@ pub(crate) async fn failed(
 
 /// Try again: a file the kind couldn't be done for is done again at once,
 /// ahead of the backlog. Its failure stays listed, being tried, until it's
-/// made or fails again, which it then says.
+/// made or fails again, which it then says. One that can't be tried now is
+/// refused with why, its failure left as it was.
 #[utoipa::path(
     post,
     path = "/libraries/background/{kind}/failed/{file}/retry",
@@ -661,7 +663,8 @@ pub(crate) async fn failed(
         (status = 202, description = "Trying again"),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
-        (status = 404, description = "There's no such kind, or the file isn't among those it couldn't do", body = ApiError),
+        (status = 404, description = "There's no such kind, or the file isn't among those it couldn't do: it's gone, or was done since", body = ApiError),
+        (status = 409, description = "It can't be tried now: `details.reason` is a `NotTriedReason`", body = ApiError),
         (status = 503, description = "The server makes no background work", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -679,11 +682,19 @@ pub(crate) async fn retry(
         return ApiError::not_found().into_response();
     };
     let Some(made) = state.previews.get() else { return no_previews() };
-    match made.try_again(&state.jobs, file).await {
-        Ok(true) => StatusCode::ACCEPTED.into_response(),
-        Ok(false) => ApiError::not_found().into_response(),
-        Err(err) => internal(&err),
-    }
+    let retried = match made.try_again(&state.jobs, file).await {
+        Ok(retried) => retried,
+        Err(err) => return internal(&err),
+    };
+    let (code, why) = match retried {
+        Retried::Queued => return StatusCode::ACCEPTED.into_response(),
+        Retried::Settled => (ErrorCode::NotFound, "libraries.retrySettled"),
+        Retried::NoTranscoder => (ErrorCode::Conflict, "libraries.retryNoTranscoder"),
+        Retried::Offline => (ErrorCode::Conflict, "libraries.retryOffline"),
+        Retried::Off => (ErrorCode::Conflict, "libraries.retryOff"),
+        Retried::Unread => (ErrorCode::Conflict, "libraries.retryUnread"),
+    };
+    ApiError::new(code, why).with_details(serde_json::json!({ "reason": NotTriedReason::of(retried) })).into_response()
 }
 
 /// Removes what a kind made for a library that has it off, but what

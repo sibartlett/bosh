@@ -646,7 +646,7 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   couldn't be made, a file whose previews couldn't be made, a guide that
   couldn't be read). A run of a kind that works through files (seek
   previews, probing) keeps which it did and which failed, with why (the
-  first 500), and a kind that can try one of them again does so from
+  first 10,000 done and 500 failed), and a kind that can try one of them again does so from
   the run, in Waiting; a scan's failures are folders that have just
   become unreadable, each counted once, as the location keeps which its
   last scan couldn't read.

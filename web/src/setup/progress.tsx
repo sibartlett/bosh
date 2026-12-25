@@ -227,7 +227,10 @@ export function useProgress(): [Progress | null, ChangeProgress] {
   const change = useCallback(
     (update: (was: Progress) => Progress, changed: LaterStep[] = []) => {
       const was = client.getQueryData<SetupView>(setupProgressQuery.queryKey) ?? { ...fresh, docker: false };
-      const next = { ...was, ...update(was) };
+      const updated = update(was);
+      // Nothing to save.
+      if (updated === was && !changed.length) return;
+      const next = { ...was, ...updated };
       client.setQueryData(setupProgressQuery.queryKey, next);
       mutate({ kept: next, changed });
     },

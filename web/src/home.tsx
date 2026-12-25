@@ -306,9 +306,9 @@ function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived
         ))}
       </Shelf>
     );
-  const kind = libraries.data?.items.find((library) => library.id === row.library)?.kind;
   // A library row's link to the whole library: "All movies", for a movie library.
-  const label = kind === "movies" ? t("allMovies") : kind === "shows" ? t("allShows") : t("seeAll");
+  const library = libraries.data?.items.find(({ id }) => id === row.library);
+  const all = library?.kind === "movies" ? "allMovies" : library?.kind === "shows" ? "allShows" : "seeAll";
   // My List's link to the whole list: "All of My List".
   const more =
     row.kind === "my_list"
@@ -316,7 +316,11 @@ function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived
       : row.collection
         ? collectionLink(row.collection, row.title)
         : row.library
-          ? { to: `/libraries/${row.library}`, label }
+          ? {
+              to: `/libraries/${row.library}`,
+              label: t(all),
+              name: library && t(`${all}In`, { library: library.name }),
+            }
           : undefined;
   return (
     <Shelf title={row.title} more={more}>

@@ -13,6 +13,12 @@ html.tv {
   --text-md: calc(18px * var(--size-scale));
   --text-lg: calc(20px * var(--size-scale));
 }
+/* A hundredth of the window's height as the page is laid out: a TV's zoom
+   draws dvh that much larger. What's sized by the window (a dialog, a panel
+   in the middle of the screen) says `90 * var(--dvh)`. */
+:root {
+  --dvh: calc(1dvh / var(--tv-zoom, 1));
+}
 /* A 1920-wide TV browser lays out as 1280: the same page, half as large again. */
 @media (min-width: 1600px) {
   html.tv {
@@ -20,7 +26,7 @@ html.tv {
     zoom: var(--tv-zoom);
   }
   html.tv .confirm-wrap {
-    min-height: calc(100dvh / var(--tv-zoom) - 60px - 2 * var(--space-gutter));
+    min-height: calc(100 * var(--dvh) - 60px - 2 * var(--space-gutter));
   }
 }
 
@@ -85,7 +91,7 @@ html:is(.pad, .arrows) .entry:hover:not(:focus) .cover img {
 .tv-select {
   margin: auto;
   width: min(24rem, 85vw);
-  max-height: calc(80dvh / var(--tv-zoom, 1));
+  max-height: calc(80 * var(--dvh));
   overflow-y: auto;
   scroll-padding-block: 8px;
   padding: 8px;
@@ -209,7 +215,7 @@ html:is(.tv, .pad) .film-banner .back.on-art {
   .tv .rail {
     z-index: 6;
     width: 88px;
-    height: calc(100dvh / var(--tv-zoom, 1));
+    height: calc(100 * var(--dvh));
     padding-inline: 14px;
     overflow-x: hidden;
     overflow-y: auto;

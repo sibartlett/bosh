@@ -209,6 +209,23 @@ test("signed in, the browser announces itself as a player, and connects again wh
   expect(own.sent[0]!.tab).not.toBe(tab);
 });
 
+test("another account signed in in another tab takes this one, whose connection ended with the one before", async () => {
+  let who: typeof me = me;
+  const sockets = remoteSockets();
+  const sent = signedIn({ "GET /api/v1/me": () => ({ status: 200, body: who }) });
+  start("/");
+  const socket = await connected(sockets);
+  const homes = () => sent.filter((s) => s.route === "GET /api/v1/home").length;
+  await vi.waitFor(() => expect(homes()).toBeGreaterThan(0));
+  const before = homes();
+  who = { account: { id: "b", name: "Jo" }, profile: { id: "jo", name: "Jo", role: "member" } };
+  socket.drop(4401);
+  await screen.findByRole("button", { name: /\bJo\b/ });
+  expect(screen.queryByRole("button", { name: /\bSam\b/ })).toBeNull();
+  // Home is asked for again, as Jo's.
+  await vi.waitFor(() => expect(homes()).toBeGreaterThan(before));
+});
+
 test("a command that came after its sender stopped waiting isn't carried out", async () => {
   const sockets = remoteSockets();
   signedIn();

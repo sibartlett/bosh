@@ -139,11 +139,12 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: Chang
   useEffect(() => {
     if (welcome && id !== welcome) setWelcome(null);
   }, [id, welcome]);
-  // Where coming back resumes.
+  // Where coming back resumes: kept as a step opens. Not as the progress
+  // changes: Continue names the next step a moment before that one opens,
+  // and the step just done isn't where to come back to.
   useEffect(() => {
-    if (opened && id && props.progress && !props.progress.finished && props.progress.at !== id)
-      change((was) => ({ ...was, at: id }));
-  }, [opened, id, props.progress, change]);
+    if (opened && id) change((was) => (was.finished || was.at === id ? was : { ...was, at: id }));
+  }, [opened, id, change]);
   if (!id) return <Navigate to="/setup" replace />;
   if (!opened) return <Navigate to="/" replace />;
   const path = pathOf(progress);
@@ -151,12 +152,11 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: Chang
   if (!path.includes(id)) return <Navigate to={`/setup/${id === "plex" ? "libraries" : "plex"}`} replace />;
 
   const following = path[path.indexOf(id) + 1];
+  // The last step's own change finishes setup: saved apart, a page closed in between would bring setup back.
+  const further = following ? { at: following } : { at: id, finished: true };
   const onward = () => {
     if (following) navigate(`/setup/${following}`);
-    else {
-      change((was) => ({ ...was, finished: true }));
-      navigate("/setup/ready", { replace: true });
-    }
+    else navigate("/setup/ready", { replace: true });
   };
   const next = () => {
     change(
@@ -165,7 +165,7 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: Chang
         done: was.done.includes(id) ? was.done : [...was.done, id],
         skipped: was.skipped.filter((s) => s !== id),
         lastSkipped: was.lastSkipped === id ? undefined : was.lastSkipped,
-        at: following ?? id,
+        ...further,
       }),
       [id],
     );
@@ -178,7 +178,7 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: Chang
         skipped: was.skipped.includes(id) ? was.skipped : [...was.skipped, id],
         done: was.done.filter((s) => s !== id),
         lastSkipped: id,
-        at: following ?? id,
+        ...further,
       }),
       [id],
     );

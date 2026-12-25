@@ -26,7 +26,7 @@ use catalog::{
 };
 use futures_util::StreamExt;
 use integrations::Connections;
-use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Schedule, StorageClaims};
+use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Retried, Schedule, StorageClaims};
 use sources_api::{Locator, SourceError};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
@@ -140,7 +140,7 @@ pub struct ProbeRun {
     /// It stopped early for a scan of its location waiting for the disk.
     pub gave_way: bool,
     /// The files probed, and those that failed with why (as its code), in
-    /// order: [`jobs::ITEMS_KEPT`] of each at most.
+    /// order: [`jobs::DONE_KEPT`] and [`jobs::FAILED_KEPT`] at most.
     pub probed_files: Vec<Uuid>,
     pub failed_files: Vec<(Uuid, &'static str)>,
 }
@@ -349,7 +349,7 @@ impl Prober {
                     Probed { probe: String::from_utf8_lossy(&body).into_owned(), version, media: summary(&info) };
                 if self.catalog.probed(file, &probed).await? {
                     pass.run.probed += 1;
-                    if pass.run.probed_files.len() < jobs::ITEMS_KEPT {
+                    if pass.run.probed_files.len() < jobs::DONE_KEPT {
                         pass.run.probed_files.push(file.id);
                     }
                 } else {
@@ -412,7 +412,7 @@ impl Prober {
         tracing::warn!(file = %file.id, path = %file.path, code = why.code(), "a file can't be probed: {said}");
         if self.catalog.probe_failed(file, version, why, said).await? {
             pass.run.failed += 1;
-            if pass.run.failed_files.len() < jobs::ITEMS_KEPT {
+            if pass.run.failed_files.len() < jobs::FAILED_KEPT {
                 pass.run.failed_files.push((file.id, why.code()));
             }
         } else {
@@ -528,17 +528,23 @@ impl Handler for Prober {
 
     /// A file that couldn't be read is read again by its location's next
     /// pass, queued at once.
-    fn retry_item<'a>(&'a self, jobs: &'a Jobs, item: Uuid) -> BoxFuture<'a, Result<bool, String>> {
+    fn retry_item<'a>(&'a self, jobs: &'a Jobs, item: Uuid) -> BoxFuture<'a, Result<Retried, String>> {
         Box::pin(async move {
+            match self.catalog.unprobed_reachable(item).await.map_err(|err| err.to_string())? {
+                None => return Ok(Retried::Settled),
+                Some(false) => return Ok(Retried::Offline),
+                // With no transcoder it's in line all the same: it's read once there is one.
+                Some(true) => {}
+            }
             let Some(location) = self.catalog.forget_probe_failure(item).await.map_err(|err| err.to_string())? else {
-                return Ok(false);
+                return Ok(Retried::Settled);
             };
             // The file alone, so a scan of its location isn't stopped for
             // the location's whole pass.
             jobs.queue(PROBE, &file_subject(location, item), Class::Waiting, true)
                 .await
                 .map_err(|err| err.to_string())?;
-            Ok(true)
+            Ok(Retried::Queued)
         })
     }
 

@@ -67,14 +67,14 @@ pub(crate) struct Server {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
     _tmdb: FakeTmdb,
-    clock: Arc<ManualClock>,
+    pub(crate) clock: Arc<ManualClock>,
     pub(crate) router: Router,
     pub(crate) db: db::Db,
     pub(crate) library: Uuid,
     pub(crate) bytes: Vec<u8>,
     transcoder: transcoder::Fake,
     pub(crate) catalog: catalog::Catalog,
-    previews: Arc<playback::Previews>,
+    pub(crate) playback: playback::Playback,
     /// Pictures put in the blob store, by what they are.
     still: Vec<u8>,
     logo: Vec<u8>,
@@ -344,7 +344,7 @@ pub(crate) async fn server() -> Server {
     );
     let playback =
         playback::Playback::new(context.clone(), db.clone(), catalog.clone(), connections.clone(), transcoders);
-    playback.set_previews(previews.clone());
+    playback.set_previews(previews);
     let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
     let api = Api::new(
         context.clone(),
@@ -360,7 +360,7 @@ pub(crate) async fn server() -> Server {
         context,
         accounts.clone(),
         catalog.clone(),
-        playback,
+        playback.clone(),
         Some(blobs.clone()),
         limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone())),
         &[5; 32],
@@ -379,7 +379,7 @@ pub(crate) async fn server() -> Server {
         bytes,
         transcoder: fake,
         catalog,
-        previews,
+        playback,
         still,
         logo,
         limits: profile_limits,
@@ -1912,7 +1912,7 @@ async fn swiftfin_reads_seek_previews_once_made_and_fetches_their_sheets() {
     // A set made for the first episode's file, kept where the job keeps it.
     let file = file_of(&s.db, first).await;
     let key = s.catalog.file_to_preview(file, 1).await.unwrap().unwrap().key();
-    let folder = s.previews.folder(&key);
+    let folder = s.playback.previews().unwrap().folder(&key);
     std::fs::create_dir_all(&folder).unwrap();
     for n in 0..2 {
         std::fs::write(folder.join(format!("{n}.jpg")), vec![n as u8; 1000]).unwrap();

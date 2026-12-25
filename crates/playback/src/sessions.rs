@@ -34,7 +34,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use catalog::{
-    Catalog, CatalogError, CopyToPlay, Kept, PlayedTo, SubtitleChoice, SubtitlesWanted, TrackLike, WorkToPlay,
+    Catalog, CatalogError, CopyToPlay, SubtitleChoice, SubtitlesWanted, TrackLike, WorkToPlay, past_watched,
 };
 use context::Context;
 use futures_util::stream::BoxStream;
@@ -52,7 +52,7 @@ use crate::choices;
 use crate::decide::{
     Asked, Converter, Decision, Delivery, Input, Method, NoCopy, NotPlayable, Reason, Subtitles, decide,
 };
-use crate::history::{PlayRow, Record};
+use crate::history::Record;
 use crate::limits_changes::{LimitsChange, LimitsChanges, LimitsChanging};
 use crate::live::{Client, Live, LiveChange, StopNote};
 use crate::network::{NetworkId, NetworkMemory};
@@ -67,6 +67,7 @@ use crate::subtitles::{self, Wanted};
 use crate::transcoder::{Transcoder, TranscoderError, Transcoders};
 
 mod cut;
+mod viewing;
 pub use cut::{Cut, SentTo};
 
 /// Streams a profile plays at once (accounts.md#limits); per profile with
@@ -318,8 +319,8 @@ struct Session {
     state: PlayState,
     /// A position not yet written.
     dirty: bool,
-    /// Marked watched in this session: nothing more is written.
-    watched: bool,
+    /// Its viewing, shared with the session it goes on from.
+    viewing: catalog::Viewing,
     last_report: Duration,
     ended: Option<Duration>,
     /// The quality chosen.
@@ -2455,7 +2456,7 @@ impl Playback {
             position: start,
             state: PlayState::Buffering,
             dirty: false,
-            watched: false,
+            viewing: catalog::Viewing::default(),
             last_report: now,
             ended: None,
             chosen: Quality::Original,
@@ -2680,15 +2681,9 @@ impl Playback {
             match limits {
                 Err(err) => Err(err),
                 Ok(()) => {
-                    // Taking up past 90 % a session this replaces (a retry,
-                    // another track, played again from there) that is, or
-                    // will be, marked watched: not watched twice.
-                    if past_watched(session.position, session.duration, session.credits) {
-                        session.watched = state.sessions.values().any(|s| {
-                            (is_replaced(s, who, replaces) || Some(s.id) == request.carries)
-                                && s.work == session.work
-                                && (s.watched || past_watched(s.position, s.duration, s.credits))
-                        });
+                    let named = [replaces, request.queued.queue_from, request.carries];
+                    if let Some(viewing) = viewing::gone_on_with(&state, who, &session, named) {
+                        session.viewing = viewing;
                     }
                     let replaced: Vec<Uuid> = state
                         .sessions
@@ -2740,6 +2735,8 @@ impl Playback {
                             let until = old.ended.unwrap_or(now);
                             session.record =
                                 old.record.carried(old.id, old.state, until.saturating_sub(old.last_report));
+                            // Reached, and not written yet.
+                            session.record.finished |= past_watched(old.position, old.duration, old.credits);
                             if old.ended.is_some() {
                                 // Ended to make room for this one: it wrote
                                 // the play's end itself, and this one writes
@@ -3938,119 +3935,9 @@ impl Playback {
         let live = state.sessions.values().filter(|s| s.ended.is_none());
         live.map(|s| s.profile).collect::<std::collections::HashSet<_>>().len()
     }
-
-    /// After a session ends: its position written, its job ended. In a
-    /// task of its own, so a request given up on doesn't leave it undone.
-    async fn finish(&self, ended: Ended) {
-        let _ = self.inner.changes.send(LiveChange::Ended { session: ended.id, profile: ended.profile });
-        let this = self.clone();
-        let done = tokio::spawn(async move {
-            this.write_now(ended.id).await;
-            if let Some((transcoder, jobs)) = ended.jobs {
-                end_jobs(&transcoder, &jobs).await;
-            }
-        });
-        if let Err(err) = done.await {
-            tracing::warn!("ending a session failed: {err}");
-        }
-    }
-
-    /// Writes a session's position, in a task of its own as
-    /// [`Self::finish`] does.
-    async fn write(&self, id: Uuid) {
-        let this = self.clone();
-        if let Err(err) = tokio::spawn(async move { this.write_now(id).await }).await {
-            tracing::warn!("writing a position failed: {err}");
-        }
-    }
-
-    /// Writes a session's position, if it changed since the last write and
-    /// the work isn't marked watched in it already.
-    async fn write_now(&self, id: Uuid) {
-        let _one_at_a_time = self.inner.writing.lock().await;
-        self.write_play_of(id).await;
-        let played = {
-            let mut state = self.state();
-            let Some(session) = state.sessions.get_mut(&id) else { return };
-            // Marked watched, nothing more is written past 90 %; back
-            // before it (a seek), the position is.
-            if !session.dirty || (session.watched && past_watched(session.position, session.duration, session.credits))
-            {
-                return;
-            }
-            session.dirty = false;
-            PlayedTo {
-                profile: session.profile,
-                work: session.work,
-                copy: session.copy,
-                edition_key: session.edition_key.clone(),
-                position: session.position,
-                duration: session.duration,
-                credits: session.credits,
-            }
-        };
-        match self.inner.catalog.played_to(&played).await {
-            Ok(Kept::Watched) => {
-                if let Some(session) = self.state().sessions.get_mut(&id) {
-                    session.watched = true;
-                }
-            }
-            Ok(_) => {}
-            Err(err) => {
-                tracing::warn!(session = %id, "a position can't be written: {err}");
-                // Tried again with the next write.
-                if let Some(session) = self.state().sessions.get_mut(&id) {
-                    session.dirty = true;
-                }
-            }
-        }
-    }
 }
 
 impl Playback {
-    /// Writes a session's play to History if it changed since it was last
-    /// written: once it has played, and not after a session replacing it
-    /// carried it on.
-    async fn write_play_of(&self, id: Uuid) {
-        let (now, wall) = (self.now(), self.wall_ms());
-        let row = {
-            let mut state = self.state();
-            let Some(session) = state.sessions.get_mut(&id) else { return };
-            let record = &mut session.record;
-            if !record.dirty || !record.shown || record.handed || record.waits {
-                // Nothing to write, now or later, until it plays.
-                record.dirty = false;
-                return;
-            }
-            let record = &session.record;
-            let since = session.ended.unwrap_or(now).saturating_sub(session.last_report);
-            let ended = session.ended.map(|at| wall - i64::try_from(now.saturating_sub(at).as_millis()).unwrap_or(0));
-            let row = PlayRow {
-                id: record.id,
-                profile: session.profile,
-                work: session.work,
-                copy: session.copy,
-                device: session.device,
-                method: session.method.as_str(),
-                started: record.started,
-                played: record.played_at(session.state, since),
-                position: session.position,
-                duration: session.duration,
-                finished: session.watched || past_watched(session.position, session.duration, session.credits),
-                ended,
-                updated: wall,
-            };
-            session.record.dirty = false;
-            row
-        };
-        if let Err(err) = self.write_play(&row).await {
-            tracing::warn!(session = %id, "a play can't be written to History: {err}");
-            if let Some(session) = self.state().sessions.get_mut(&id) {
-                session.record.dirty = true;
-            }
-        }
-    }
-
     pub(crate) fn db(&self) -> &db::Db {
         &self.inner.db
     }
@@ -4083,11 +3970,6 @@ impl Playback {
 pub(crate) fn next_from(duration: Option<i64>, credits: Option<i64>) -> Option<i64> {
     let before_end = duration.filter(|d| *d > 0)?.saturating_sub(crate::queue::NEXT_BEFORE_END_MS);
     Some(credits.map_or(before_end, |c| c.min(before_end)))
-}
-
-/// Whether `position` is past where a work counts as watched.
-fn past_watched(position: i64, duration: Option<i64>, credits: Option<i64>) -> bool {
-    catalog::past_watched(position, duration, credits)
 }
 
 /// Keeps why no stream started: a limit reached, which names the sessions

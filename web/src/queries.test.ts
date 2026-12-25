@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { FRESH_FOR, newQueryClient } from "./queries";
+import { InfiniteQueryObserver, notifyManager, onlineManager, QueryObserver } from "@tanstack/react-query";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { FRESH_FOR, newQueryClient, pagedQuery } from "./queries";
 
 describe("the query client", () => {
   it("takes browsing's answers as current for a minute, and asks again for what must stay live", () => {
@@ -18,5 +19,281 @@ describe("the query client", () => {
       expect(staleTime(key), JSON.stringify(key)).toBe(0);
     // Asked for an explicit time, a query keeps it.
     expect(client.defaultQueryOptions({ queryKey: ["live", "groups"], staleTime: 5 }).staleTime).toBe(5);
+  });
+});
+
+describe("what changes while its read is on its way", () => {
+  /** What an answer brings about is done: it's heard from a timer of no length, set once it has come. */
+  const heard = async () => {
+    for (let i = 0; i < 2; i++) await new Promise((done) => setTimeout(done, 0));
+  };
+
+  /** A list no one has read yet, each read of it held until it's answered or fails. */
+  function list(retry = 0) {
+    const client = newQueryClient();
+    client.setDefaultOptions({ queries: { retry, retryDelay: 0, staleTime: Infinity } });
+    onTestFinished(() => client.clear());
+    const reads: { answer: (to: string) => void; fail: () => void }[] = [];
+    const options = {
+      queryKey: ["list"],
+      queryFn: () =>
+        new Promise<string>((answer, reject) => reads.push({ answer, fail: () => reject(new Error("gone")) })),
+    };
+    const show = () => new QueryObserver(client, options).subscribe(() => {});
+    const state = () => client.getQueryState<string>(["list"])!;
+    const changed = () => client.invalidateQueries({ queryKey: ["list"] });
+    const answered = async (read: number, to: string | null) => {
+      if (to === null) reads[read]!.fail();
+      else reads[read]!.answer(to);
+      await heard();
+    };
+    return { client, reads, show, state, changed, answered };
+  }
+
+  it("is asked for once more, however much changed, and the first answer shows meanwhile", async () => {
+    const { reads, show, state, changed, answered } = list();
+    show();
+    for (let i = 0; i < 5; i++) void changed();
+    // Never started over: a busy server's events would keep the page from showing.
+    expect(reads).toHaveLength(1);
+    await answered(0, "old");
+    expect(state()).toMatchObject({ data: "old", status: "success", fetchStatus: "fetching" });
+    expect(reads).toHaveLength(2);
+    await answered(1, "new");
+    expect(state()).toMatchObject({ data: "new", fetchStatus: "idle", isInvalidated: false });
+    expect(reads).toHaveLength(2);
+  });
+
+  it("isn't asked for twice with nothing changed, or changed only before", async () => {
+    const { reads, show, state, changed, answered } = list();
+    void changed();
+    show();
+    await answered(0, "new");
+    expect(state()).toMatchObject({ data: "new", fetchStatus: "idle" });
+    // One shown already is started over by the library, and that one is from after the change.
+    void changed();
+    void changed();
+    expect(reads).toHaveLength(3);
+    await answered(2, "newer");
+    expect(state()).toMatchObject({ data: "newer", fetchStatus: "idle", isInvalidated: false });
+    expect(reads).toHaveLength(3);
+  });
+
+  it("is asked for once more after a first read that failed", async () => {
+    const { reads, show, state, changed, answered } = list();
+    show();
+    void changed();
+    await answered(0, null);
+    expect(state()).toMatchObject({ status: "pending", fetchStatus: "fetching" });
+    await answered(1, "there now");
+    expect(state()).toMatchObject({ data: "there now", status: "success" });
+    expect(reads).toHaveLength(2);
+  });
+
+  it("isn't asked for again after a first read that failed when tried again, so a server that's down is said to be", async () => {
+    const { reads, show, state, changed, answered } = list(1);
+    show();
+    void changed();
+    await answered(0, null);
+    await vi.waitFor(() => expect(reads).toHaveLength(2));
+    await answered(1, null);
+    expect(state()).toMatchObject({ status: "error", fetchStatus: "idle" });
+    expect(reads).toHaveLength(2);
+  });
+
+  /** A list of two pages, shown, each read of a page held until it's answered or fails. */
+  function pages() {
+    const client = newQueryClient();
+    client.setDefaultOptions({ queries: { retry: false, staleTime: Infinity } });
+    onTestFinished(() => client.clear());
+    const reads: { after: string; answer: (it: { items: string[]; next?: string }) => void; fail: () => void }[] = [];
+    const options = pagedQuery(
+      ["paged"],
+      (after) =>
+        new Promise<{ items: string[]; next?: string }>((answer, reject) =>
+          reads.push({ after, answer, fail: () => reject(new Error("gone")) }),
+        ),
+    );
+    const shown = new InfiniteQueryObserver(client, options);
+    shown.subscribe(() => {});
+    /** Answers the newest read, of page `after`, or fails it. */
+    const answered = async (after: string, item: string | null) => {
+      const read = reads.at(-1)!;
+      expect(read.after).toBe(after);
+      if (item === null) read.fail();
+      else read.answer({ items: [item], next: after ? undefined : "2" });
+      await heard();
+    };
+    const items = () => shown.getCurrentResult().data?.pages.map((page) => page.items[0]);
+    return { client, options, shown, reads, answered, items };
+  }
+
+  it.each([
+    ["", false],
+    [" that failed once", true],
+  ])("is asked for again after a list's next page%s, which took the place of that read", async (_, fails) => {
+    const { client, shown, reads, answered, items } = pages();
+    let done = false;
+    void client.invalidateQueries({ queryKey: ["paged"] }).then(() => (done = true));
+    await answered("", "old");
+    // Its end is in view: the next page is asked for at once.
+    void shown.fetchNextPage();
+    if (fails) {
+      await answered("2", null);
+      expect(shown.getCurrentResult()).toMatchObject({ isFetchNextPageError: true, fetchStatus: "idle" });
+      void shown.fetchNextPage();
+    }
+    await answered("2", "more");
+    expect(items()).toEqual(["old", "more"]);
+    if (!fails) expect(done).toBe(false);
+    await answered("", "new");
+    await answered("2", "more");
+    expect(items()).toEqual(["new", "more"]);
+    expect(done).toBe(true);
+    expect(shown.getCurrentResult()).toMatchObject({ fetchStatus: "idle", isStale: false });
+    expect(reads.map(({ after }) => after)).toEqual(fails ? ["", "", "2", "2", "", "2"] : ["", "", "2", "", "2"]);
+  });
+
+  it("isn't asked for again after the next page of a list only marked, which stays out of date till it's next shown", async () => {
+    const { client, shown, reads, answered } = pages();
+    await answered("", "right");
+    void client.invalidateQueries({ queryKey: ["paged"], refetchType: "none" });
+    void shown.fetchNextPage();
+    await answered("2", "more");
+    expect(reads.map(({ after }) => after)).toEqual(["", "2"]);
+    expect(client.getQueryState(["paged"])).toMatchObject({ isInvalidated: true, fetchStatus: "idle" });
+  });
+
+  it("is asked for again where a next page took the place of a kept list's refresh, with nothing said to have changed", async () => {
+    const { shown, reads, answered, items } = pages();
+    await answered("", "kept");
+    void shown.refetch();
+    void shown.fetchNextPage();
+    await answered("2", "more");
+    await answered("", "new");
+    await answered("2", "more");
+    expect(items()).toEqual(["new", "more"]);
+    expect(reads.map(({ after }) => after)).toEqual(["", "", "2", "", "2"]);
+  });
+
+  it("isn't asked for twice where its read waited for the network as it changed", async () => {
+    onTestFinished(() => onlineManager.setOnline(true));
+    const { client, reads, show, state, changed, answered } = list();
+    // Shown in a page, it hears of the network.
+    client.mount();
+    onTestFinished(() => client.unmount());
+    onlineManager.setOnline(false);
+    show();
+    void changed();
+    expect(state().fetchStatus).toBe("paused");
+    expect(reads).toHaveLength(0);
+    onlineManager.setOnline(true);
+    await vi.waitFor(() => expect(reads).toHaveLength(1));
+    await answered(0, "new");
+    expect(state()).toMatchObject({ data: "new", fetchStatus: "idle", isInvalidated: false });
+    expect(reads).toHaveLength(1);
+  });
+
+  it("stays marked where a list's read goes on from a page that failed, with the first from before", async () => {
+    onTestFinished(() => onlineManager.setOnline(true));
+    const { client, options, shown, reads, answered } = pages();
+    client.mount();
+    onTestFinished(() => client.unmount());
+    await answered("", "one");
+    void shown.fetchNextPage();
+    await answered("2", "two");
+    shown.setOptions({ ...options, retry: 1, retryDelay: 0 });
+    void shown.refetch();
+    await answered("", "one");
+    void client.invalidateQueries({ queryKey: ["paged"], refetchType: "none" });
+    onlineManager.setOnline(false);
+    await answered("2", null);
+    await vi.waitFor(() => expect(shown.getCurrentResult().fetchStatus).toBe("paused"));
+    onlineManager.setOnline(true);
+    await vi.waitFor(() => expect(reads).toHaveLength(5));
+    await answered("2", "two");
+    expect(client.getQueryState(["paged"])).toMatchObject({ isInvalidated: true, fetchStatus: "idle" });
+    expect(reads.map(({ after }) => after)).toEqual(["", "2", "", "2", "2"]);
+  });
+
+  it("is waited for where a list's next page is asked for as soon as its first answer is heard", async () => {
+    const { client, shown, reads, answered, items } = pages();
+    let done = false;
+    // As React hears of it, once the answer is all dealt with.
+    const heardOf = notifyManager.batchCalls(() => {
+      const { hasNextPage, isFetching } = shown.getCurrentResult();
+      if (hasNextPage && !isFetching) void shown.fetchNextPage();
+    });
+    shown.subscribe(heardOf);
+    void client.invalidateQueries({ queryKey: ["paged"] }).then(() => (done = true));
+    await answered("", "old");
+    while (reads.at(-1)!.after === "2") await answered("2", "more");
+    expect(done).toBe(false);
+    await answered("", "new");
+    await answered("2", "more");
+    expect(items()).toEqual(["new", "more"]);
+    expect(done).toBe(true);
+  });
+
+  it("is out of date for a page left meanwhile, and asked for as it's next shown", async () => {
+    const { reads, show, state, changed, answered } = list();
+    // Left with its first read on its way, then with one after it.
+    for (const [read, said] of ["old", "older"].entries()) {
+      show()();
+      void changed();
+      await answered(read, said);
+      expect(state()).toMatchObject({ data: said, fetchStatus: "idle", isInvalidated: true });
+      expect(reads).toHaveLength(read + 1);
+    }
+    show();
+    expect(reads).toHaveLength(3);
+  });
+
+  it("is waited for by what said it changed", async () => {
+    for (const how of ["invalidateQueries", "refetchQueries"] as const) {
+      const { client, show, answered } = list();
+      show();
+      let done = false;
+      void client[how]({ queryKey: ["list"] }).then(() => (done = true));
+      await answered(0, "old");
+      expect(done).toBe(false);
+      await answered(1, "new");
+      expect(done).toBe(true);
+    }
+  });
+
+  it("isn't asked for again where the read on its way will do", async () => {
+    const { client, reads, show, answered } = list();
+    show();
+    void client.refetchQueries({ queryKey: ["list"] }, { cancelRefetch: false });
+    void client.invalidateQueries({ queryKey: ["list"] }, { cancelRefetch: false });
+    await answered(0, "new");
+    expect(reads).toHaveLength(1);
+  });
+
+  it("stays as it's shown where it's only marked, but for a first answer still to come", async () => {
+    const { client, reads, show, state, answered } = list();
+    const marked = () => void client.invalidateQueries({ queryKey: ["list"], refetchType: "none" });
+    show();
+    marked();
+    await answered(0, "old");
+    expect(reads).toHaveLength(2);
+    marked();
+    await answered(1, "shown");
+    expect(state()).toMatchObject({ data: "shown", fetchStatus: "idle", isInvalidated: true });
+    expect(reads).toHaveLength(2);
+  });
+
+  it("is said to be read before it's asked for again, for a page that waits for that", async () => {
+    const { client, reads, changed, answered } = list();
+    const said: string[] = [];
+    new QueryObserver<string>(client, {
+      queryKey: ["list"],
+      queryFn: () => new Promise((answer) => reads.push({ answer, fail: () => {} })),
+    }).subscribe(({ data, isFetching }) => said.push(`${data ?? "none"}${isFetching ? ", asking" : ""}`));
+    void changed();
+    await answered(0, "old");
+    await answered(1, "new");
+    expect(said.filter((one, i) => one !== said[i - 1])).toEqual(["none, asking", "old", "old, asking", "new"]);
   });
 });

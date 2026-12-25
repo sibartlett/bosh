@@ -40,21 +40,23 @@ export function PreviewsLine() {
   if (!previews || previews.state === "off" || previews.files === 0) return null;
   const done = count(previews.done);
   const files = count(previews.files);
-  const all = previews.to_go === 0;
-  const what = all
-    ? t("background.line.all", { files })
-    : previews.state === "paused"
-      ? t("background.line.paused", { done, files })
-      : previews.waiting === "transcoder"
-        ? t("background.line.transcoder", { done, files })
-        : previews.nights_left
-          ? t("background.line.nights", { done, files, count: previews.nights_left })
-          : t("background.line.made", { done, files });
+  // Nothing to go isn't all of them made: some couldn't be, or are being tried again. Nor is the reverse: those an
+  // older transcoder made are made again.
+  const all = previews.to_go === 0 && previews.done >= previews.files;
+  const what = () => {
+    if (all) return t("background.line.all", { count: previews.files, files });
+    if (previews.to_go === 0 && previews.failed > 0)
+      return t("background.line.failed", { count: previews.failed, failed: count(previews.failed), done, files });
+    if (previews.state === "paused") return t("background.line.paused", { done, files });
+    if (previews.waiting === "transcoder") return t("background.line.transcoder", { done, files });
+    if (previews.nights_left) return t("background.line.nights", { done, files, count: previews.nights_left });
+    return t("background.line.made", { done, files });
+  };
   return (
     <p className="flex max-w-[52rem] items-start gap-2 text-sm leading-[1.5] text-ink-soft">
       <Icon name={all ? "check" : "clock"} className="mt-0.5 size-4 shrink-0 text-muted" />
       <span>
-        {what}{" "}
+        {what()}{" "}
         <Link to="/activity/tasks" className={NOTE_LINK}>
           {t("background.line.see")}
         </Link>

@@ -17,7 +17,7 @@ pub mod schedule;
 pub mod statistics;
 mod store;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
@@ -37,7 +37,7 @@ use uuid::Uuid;
 pub use cpu::{CpuError, CpuPool};
 use pick::{Candidate, Gates, pick};
 use runs::Report;
-pub use runs::{Again, Bucket, ITEMS_KEPT, Item, KindStats, Outcome, RUNS_KEPT, Run, RunFilter, StopWhy};
+pub use runs::{Again, Bucket, DONE_KEPT, FAILED_KEPT, Item, KindStats, Outcome, RUNS_KEPT, Run, RunFilter, StopWhy};
 use schedule::Plan;
 pub use schedule::{MISSED_RUN_DELAY, Schedule};
 pub use store::{JobInfo, Paused};
@@ -239,11 +239,11 @@ pub trait Handler: Send + Sync + 'static {
     }
 
     /// Tries an item a run couldn't do again, at once: forgets that it
-    /// failed and queues what does it. `Ok(false)` when it no longer
-    /// waits on its failure (done since, or gone).
-    fn retry_item<'a>(&'a self, jobs: &'a Jobs, item: Uuid) -> BoxFuture<'a, Result<bool, String>> {
+    /// failed and queues what does it; or says why it can't be tried now,
+    /// leaving its failure as it was.
+    fn retry_item<'a>(&'a self, jobs: &'a Jobs, item: Uuid) -> BoxFuture<'a, Result<Retried, String>> {
         let _ = (jobs, item);
-        Box::pin(std::future::ready(Ok(false)))
+        Box::pin(std::future::ready(Ok(Retried::Settled)))
     }
 
     /// Of `items`, those still waiting on their failure, which
@@ -252,6 +252,24 @@ pub trait Handler: Send + Sync + 'static {
         let _ = items;
         Box::pin(std::future::ready(Ok(HashSet::new())))
     }
+}
+
+/// What came of asking for an item to be tried again
+/// ([`Handler::retry_item`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Retried {
+    /// It's in line, or was already.
+    Queued,
+    /// There's nothing to try: it was done since, or is gone.
+    Settled,
+    /// There's no transcoder to do it with.
+    NoTranscoder,
+    /// Its folder is offline.
+    Offline,
+    /// Its library has this work turned off.
+    Off,
+    /// The file hasn't been read yet, or can't be.
+    Unread,
 }
 
 /// What a running job is given.
@@ -303,7 +321,7 @@ impl JobCx {
     }
 
     /// Counts an item done, as [`JobCx::done`] does, and names it (a
-    /// file's id): kept with the run, [`ITEMS_KEPT`] at most.
+    /// file's id): kept with the run, [`DONE_KEPT`] at most.
     pub fn item_done(&self, item: Uuid) {
         let mut report = self.report();
         report.done = report.done.saturating_add(1);
@@ -311,7 +329,7 @@ impl JobCx {
     }
 
     /// Counts an item that failed, as [`JobCx::failed`] does, and names it
-    /// with why: kept with the run, [`ITEMS_KEPT`] at most, for Tasks to
+    /// with why: kept with the run, [`FAILED_KEPT`] at most, for Tasks to
     /// try again where the handler can ([`Handler::retry_item`]).
     pub fn item_failed(&self, item: Uuid, why: impl AsRef<str>) {
         let mut report = self.report();
@@ -1133,9 +1151,13 @@ impl Jobs {
     }
 
     /// Tries a run's items that failed again, at once: `item`, or every
-    /// one not tried again yet. How many were; `None` if there's no such
-    /// run, or no such failed item in it.
-    pub async fn retry_items(&self, run: Uuid, item: Option<Uuid>) -> Result<Option<u64>, RetryError> {
+    /// one not tried again yet. What came of it, and for how many; `None`
+    /// if there's no such run, or no such failed item in it.
+    pub async fn retry_items(
+        &self,
+        run: Uuid,
+        item: Option<Uuid>,
+    ) -> Result<Option<BTreeMap<Retried, u64>>, RetryError> {
         let Some((kept, items)) = runs::items(&self.inner.db, run).await? else { return Ok(None) };
         let Some(handler) = self.inner.handlers.get(kept.kind.as_str()).filter(|h| h.retries_items()) else {
             return Err(RetryError::Not);
@@ -1145,13 +1167,17 @@ impl Jobs {
         if failed.is_empty() {
             return Ok(None);
         }
-        // Only those queued are marked and counted: one done since, or
-        // gone, isn't tried again.
+        // Only those queued are marked: the rest aren't tried again.
         let mut asked = Vec::with_capacity(failed.len());
+        let mut came_of = BTreeMap::new();
         for i in failed {
             match handler.retry_item(self, i.id).await {
-                Ok(true) => asked.push(i.id),
-                Ok(false) => {}
+                Ok(retried) => {
+                    if retried == Retried::Queued {
+                        asked.push(i.id);
+                    }
+                    *came_of.entry(retried).or_insert(0) += 1;
+                }
                 Err(err) => {
                     // What was queued before it stays marked.
                     runs::retried(&self.inner.db, run, &asked).await?;
@@ -1160,7 +1186,7 @@ impl Jobs {
             }
         }
         runs::retried(&self.inner.db, run, &asked).await?;
-        Ok(Some(u64::try_from(asked.len()).unwrap_or(u64::MAX)))
+        Ok(Some(came_of))
     }
 
     /// The minutes in which background work was going, in each bucket

@@ -562,7 +562,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   and a row that scrolls sideways with no visible scrollbar; arrow buttons
   appear on wider screens when it overflows and are hidden on phones.
   "View collection" is on several shelves at once, so its name says whose
-  it is ("View collection Late Night").
+  it is ("View collection Late Night"). So do a library row's link on Home
+  ("All movies in Kids Movies") and Requests' See all ("See all Popular").
 - A row is inset 8px on both sides, with the same negative margin, so its
   first card lines up with the heading and focus rings aren't clipped.
   On TV and with a controller, 20px on each side leaves room for the
@@ -1158,6 +1159,7 @@ The row's states:
 |---|---|---|---|
 | Watched | The still | "45 min · Sep 24, 2025 · Watched" | Filled |
 | Part way | The still with its bar | "39 min · Oct 15, 2025 · 14 min left" | Ring |
+| Watched, part way again | The still with its bar | "30 min · Aug 14, 2020 · Watched · 11 min left" (`?again=1#show/show-ted-lasso/season-1`) | Filled |
 | To come | Grayed, not a button | "Nov 25, 2026 · Airs tomorrow" in `accent` | None |
 | Not in the library | A dashed frame (`line-control`) with the number in the display face (`faint`, hidden from screen readers), not a button | "Dec 27, 2024 · Not in the library"; title and summary `ink-soft` | Ring, for one seen elsewhere |
 | Two episodes in one file | The first's still | "99 min · May 8, 2024 · Two episodes, one file", under "1–2 Are You Happy in Your Life? / Trip of a Lifetime" | One, for both |
@@ -1220,7 +1222,8 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   word, so the card doesn't use it. If the duration is unknown, show
   "Resume" without a progress bar. Movies without a saved position show
   "Play". Pressing a card resumes from any saved position, even without
-  a duration. A play triangle precedes the label. On touch screens the Home row’s 44px Remove button
+  a duration. A movie or an episode seen before and stopped part way again has the same
+  card, with nothing to say it was seen (`?again=1#home`); its poster and page still say Watched. A play triangle precedes the label. On touch screens the Home row’s 44px Remove button
   aligns with the top of the title, clear of the still.
 - The season count beside a show's title takes focus to the selected season
   or to Episodes on a single-season show.
@@ -2260,7 +2263,9 @@ that all 27 fit.
   editors: a `heading`, a line saying what will happen, the action named
   for what it does ("Remove the library"), and Cancel. A dialog that
   edits never saves on its own: nothing is written until its Save
-  ([Saving in a dialog](#saving-in-a-dialog)).
+  ([Saving in a dialog](#saving-in-a-dialog)). None is taller than the
+  screen: what's in it scrolls. A TV's zoom enlarges `vh` and `dvh`, so a
+  height set by the screen is said in `--dvh`, which leaves the zoom out.
 
 ### Form fields and errors
 
@@ -2556,13 +2561,14 @@ adds a test there. The mockup simulates verification and delivery locally.
   with their boxes below each kind, up to three across. Changes save in
   place. Downloads' switch controls just its Push box and can also turn
   on this browser's subscription.
-- **Timing**. Quiet hours start off. Turning them on reveals From and
-  Until in the profile's time zone. The list keeps filling. Held messages
-  go together at the end. Administrators can change the daily summary
+- **Timing**. **Pause notifications every day** starts off (never "Quiet
+  hours", which are the server's, in Settings). Turning it on reveals
+  From and Until in the profile's time zone. The list keeps filling. Held
+  messages go together at the end. Administrators can change the daily summary
   time (09:00 initially) for scan problems and invitations used.
 - **Server** follows Timing for administrators' main profiles. Backup
   failures and low disk space stay ticked in Bosh. After two days they
-  also pass through quiet hours. Both, playback failures and unhealthy
+  also come during the pause. Both, playback failures and unhealthy
   connections start on for verified email too.
 - **Follow** stays in More on a show and on its card (on TV open the
   show). Watching in the last 60 days or adding to My List follows it.
@@ -3185,9 +3191,9 @@ device, and what's converted for it."
 everywhere (an iPhone never does), so the server nudges the device that
 downloads wait for. It sends one when downloads are ready and the device
 hasn't checked in, or when a collection stalled; grouped per device, at
-most one a device every few hours, none in quiet hours, only to that
-device, and none once it checks in. Tapping it opens Bosh at Downloads,
-which collects.
+most one a device every few hours, none while notifications are paused,
+only to that device, and none once it checks in. Tapping it opens Bosh at
+Downloads, which collects.
 
 - **The ask** (`?dl=ask#title/…`): at a person's first download to this
   device, the menu stays open after Download and asks instead of
@@ -4342,8 +4348,9 @@ administrator who isn't the owner, who sees fewer sessions), a stop that
 fails, and someone starting to play.
 
 - **The head**: "Activity" at `heading` size (it's a tool, like
-  Settings' areas), a line on what it holds, and **Live** at the right, a
-  small `accent` dot breathing slowly (still with reduced motion; gray and
+  Settings' areas), with no line under it (the tabs say what it holds),
+  and **Live** at the right, a small `accent` dot breathing slowly
+  (still with reduced motion; gray and
   "Updated at 10:41 PM" once updates stop). Under it the tabs, as a
   library's sections: Now playing with its count, Tasks, Downloads with
   its count, Dashboard, History.
@@ -4408,8 +4415,9 @@ fails, and someone starting to play.
   with a `primary` check ("Read 2 new files", "418 MB, checked"), and an
   action at the right. A night's seek previews fold into one row ("132
   videos · Made, giving way once at 4:10 AM") with **Which** opening the
-  videos; runs that found nothing (scans, ordering) fold into a `muted`
-  line at each day's foot ("And 118 checks that found nothing new.").
+  first 10 videos and, under "And 122 more", **Show more** (50 at a time, 10
+  with a remote; focus goes to the first that came); runs that found
+  nothing (scans, ordering) fold into a `muted` line at each day's foot ("And 118 checks that found nothing new.").
   Failures never fold: the title, its path in `mono` `text-xs` under it,
   the reason in plain words with a `caution` alert, and **Try again**,
   which gives way in the row to how it's going, with a spinner: "Trying
@@ -4742,7 +4750,10 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
     `ink-soft`: "Trying 3 videos again" and under it which it's on and
     how far ("The X-Files S07E12 · "X-Cops": 38 %", or "next in line"),
     with See which. Those made leave the count; those that fail the same
-    way stay, and a polite line says how many.
+    way stay, and a polite line says how many. Any that couldn't be tried
+    are counted with why, `ink` `text-sm` at the box's foot: "2 couldn't
+    be tried: their folders are offline." With none tried, Try them again
+    stays, focus on it.
 - **The last 7 nights** isn't in the row: it's part of Seek previews'
   numbers in Past runs (see Past runs on Tasks), under its stat
   strip, as a chart card: **The last 7 nights**, a `muted` line on what
@@ -4775,7 +4786,9 @@ Settings keeps only settings; how the work goes is Activity → Tasks's.
   From and To selects over all 24 hours once chosen.
 - **Settings → Libraries** has one `ink-soft` line under its tabs, a clock
   (a check once all are made): "Seek previews: 941 of 7,162 made, about 47
-  nights to go." with **See Tasks**. The section at its foot is gone.
+  nights to go." with **See Tasks** (with one video, "Seek previews: the
+  one video has them."; with failures left, "7,160 of 7,162 made. 2 videos
+  couldn't be made."). The section at its foot is gone.
 - **A library's own kinds**: its Edit page
   (`index.html#settings/libraries/library`) gets **Background work**
   after the form, before Remove this library: a line on what it is ("What
@@ -5188,7 +5201,8 @@ library", or New episodes only, "As the guide marks them") and
 **Channel** (any it airs on, or only this one) as radios; Start early and
 End late (selects); Keep (All, The latest *n*, Until watched); Priority
 (Low, Normal, High) for its owner and administrators; the library it goes
-to. The foot stays in view while the choices scroll: **Stop recording
+to. The foot stays in view while the choices scroll, and on a TV the
+head too: **Stop recording
 this series…** at the left (it asks in place: the button becomes "Yes,
 stop it: what it recorded stays"), Cancel and **Save** at the right; on
 phones the stop takes its own line under them. Opening, focus goes to the
@@ -5265,7 +5279,13 @@ Family".
   of its progress) and next, the channel playing marked **Watching**.
 - **Record** is the player's panel with three rows: This program (from
   now, since what aired is in the buffer only), The series, Options (the
-  rule dialog).
+  rule dialog). While it records, **Stop** asks first ("Stop recording
+  Silo?"). The question is about the recording, not the program on now, so
+  it stays until it's answered. If the recording ends meanwhile it says "This
+  recording has already ended, so there's nothing to stop.", with only
+  Close. A program's detail asks the same way, for as long as it's open.
+  Between programs Record and its panel go, and the panel stays closed when
+  the next one starts.
 - **Cards over the picture** (the `p-card`), each with the channel's
   logo and words for what happened:
   - **Switching to another feed…** with the spinner ("Northwind IPTV
@@ -6609,12 +6629,14 @@ What the mockup uses, and the rules for the client:
   action on the page. An empty page with no action returns focus to its
   sidebar link, or to the top bar when the sidebar is hidden. Left can
   reach the sidebar while the page loads. A dialog keeps focus inside it.
-- **Clear of a phone's bars**: what focus goes to stops clear of whatever
-  is drawn over the page, with its ring: the top bar and the server's
-  under it, the bottom bar, the small player and what a page holds in
-  place itself, such as Save for a collection or Logs' filters. So it is
-  whether Tab takes focus there or a closed dialog gives it back. A dialog
-  closed by touch moves nothing, as no ring shows.
+- **Clear of the bars**: at every width, what focus goes to stops clear of
+  whatever is drawn over the page, with its ring: the top bar and the
+  server's under it, a phone's bottom bar, the small player and what a page
+  holds in place itself, such as Save for a collection or Logs' filters. So
+  it is whether Tab takes focus there or a closed dialog gives it back, to a
+  keyboard or a controller. What's clicked or tapped stays under the
+  pointer, in a wider window than a phone's a click never moves the page, and
+  Back returns to where it was scrolled. A TV keeps focus in sight its own way.
   [clearOfBars.ts](web/src/shell/clearOfBars.ts) finds the bars as they're
   drawn, so a new one needs nothing more.
 - **Inside**: tabs and segmented choices move with the arrows; menus close
@@ -6708,7 +6730,8 @@ What the mockup uses, and the rules for the client:
   remote's do (A opens its choices); a radio is chosen with A. In the player: A plays and pauses with nothing focused (or on the
   seek bar), LB and RB are −10 s and +10 s, LT and RT the previous and
   next item (in the live player, channel down and up), Y Skip intro
-  while one plays (as S), and Start shows the controls with focus on Play.
+  while one plays (as S), and Start shows the controls with focus on Play (on a
+  device's remote, which has none, on its cast button).
 - **The player's keys**, listed with `?`: space or K pause, J and L ±10 s,
   arrows seek 5 s and change volume 5 %, Page Up and Page Down seek a
   minute on the bar, F full screen, M mute, C subtitles, Q the queue, S

@@ -13,6 +13,8 @@ export interface WatchState {
   times?: number;
   /** When it was last marked or played to its end, for Home's Because you watched. */
   at?: number;
+  /** When its place was last kept: after `at`, it's of a play since. */
+  played?: number;
 }
 
 /** What Account → Profile changes of a profile, beside its look and autoplay. */

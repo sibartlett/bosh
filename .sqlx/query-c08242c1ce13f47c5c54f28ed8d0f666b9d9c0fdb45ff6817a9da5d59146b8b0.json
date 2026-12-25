@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.rating_key, t.title, t.year, t.ids, t.files, c.id AS \"copy!: Uuid\", c.work_id AS \"work!: Uuid\"\n               FROM moving_in_titles t JOIN copies c ON c.id = t.copy_id\n               WHERE t.run_id = ?1 AND t.found = 'found' AND t.kind = 'movie' AND t.how = 'file'\n               ORDER BY t.rating_key",
+  "describe": {
+    "columns": [
+      {
+        "name": "rating_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "rating_key"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "ids",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "ids"
+          }
+        }
+      },
+      {
+        "name": "files",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "files"
+          }
+        }
+      },
+      {
+        "name": "copy!: Uuid",
+        "ordinal": 5,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "c08242c1ce13f47c5c54f28ed8d0f666b9d9c0fdb45ff6817a9da5d59146b8b0"
+}

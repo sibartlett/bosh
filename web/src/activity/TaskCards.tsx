@@ -3,7 +3,13 @@
 // progress as a thin bar, what happened last, its failures and its
 // actions. Rows are grouped by state: working, needing attention, waiting
 // for a time, up to date, then paused.
-import { useMutation, useMutationState, useQueryClient, type UseMutationOptions } from "@tanstack/react-query";
+import {
+  useMutation,
+  useMutationState,
+  useQueryClient,
+  type MutationKey,
+  type UseMutationOptions,
+} from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -13,6 +19,7 @@ import { andList, count, percent, when } from "../format";
 import { t as i18nT } from "../i18n";
 import type { MoveState } from "../movingIn/data";
 import { stepName } from "../movingIn/words";
+import { retryPreviews, useTriedAlone } from "../retryPreviews";
 import type { components } from "../schema";
 import { useSay } from "../settings/common";
 import { buttonClass, Button, Icon, Problem, Spinner, type IconName } from "../ui";
@@ -25,6 +32,9 @@ import {
   kindsQuery,
   nextWords,
   nightState,
+  notTriedReason,
+  notTriedWords,
+  retriedWords,
   previewFailuresQuery,
   quietShort,
   ranAt,
@@ -35,6 +45,8 @@ import {
   type KindStats,
   type KindSummary,
   type Run,
+  type NotTriedReason,
+  type Retried,
   type WorkId,
 } from "./work";
 
@@ -628,7 +640,9 @@ export function TaskRow(props: {
   const nameId = `wl-${card.id}`;
   const progress = card.progress;
   // The failures it was about are being tried again, or gone.
-  useForgotten(visit, card.id, "retry", !!card.trying || !card.fails);
+  useForgotten(visit, card.id, "retry", "error", !!card.trying || !card.fails);
+  // Which couldn't be tried is still so of those left.
+  useForgotten(visit, card.id, "retry", "success", !card.trying && !card.fails);
   return (
     <li className={`wl-row is-${card.tone}`} aria-labelledby={nameId}>
       <p className="wl-who">
@@ -667,7 +681,7 @@ export function TaskRow(props: {
       <p className="wl-last">{card.last}</p>
       <Actions card={card} name={name} visit={visit} onHistory={onHistory} />
       {card.trying ? (
-        <Trying card={card} name={name} onHistory={onHistory} />
+        <Trying card={card} name={name} visit={visit} onHistory={onHistory} />
       ) : (
         card.fails && <Fails card={card} name={name} visit={visit} onHistory={onHistory} />
       )}
@@ -696,17 +710,44 @@ function focusAfter(id: WorkId, action: Action | "which") {
 function useAsked<T, V = void>(visit: number, id: WorkId, what: string, options: UseMutationOptions<T, Error, V>) {
   const mutationKey = ["tasks", visit, id, what];
   const { mutate } = useMutation({ ...options, mutationKey });
-  const last = useMutationState({ filters: { mutationKey, exact: true }, select: (m) => m.state }).at(-1);
+  const last = useLast(mutationKey);
   return { mutate, isPending: last?.status === "pending", error: last?.error ?? null };
 }
 
-/** Lets go of what went wrong when a row's button was pressed, once what it was about has passed. */
-function useForgotten(visit: number, id: WorkId, what: string, passed: boolean) {
+/** How the last thing asked with a key is going, or what came of it. */
+function useLast(mutationKey: MutationKey) {
+  return useMutationState({ filters: { mutationKey, exact: true }, select: (m) => m.state }).at(-1);
+}
+
+/** What Try them again came to: how many are being tried, and which aren't. */
+type TriedAgain = { retried: number; not: { file: string; reason: NotTriedReason }[] };
+
+/** How many weren't tried, by why. */
+function byReason(not: TriedAgain["not"]): Retried["not_tried"] {
+  const files = new Map<NotTriedReason, number>();
+  for (const { reason } of not) files.set(reason, (files.get(reason) ?? 0) + 1);
+  return [...files].map(([reason, files]) => ({ reason, files }));
+}
+
+/** Which failures Try them again couldn't try, and why, under them while any stay or are being tried. */
+function NotTried({ visit, id }: { visit: number; id: WorkId }) {
+  const last = useLast(["tasks", visit, id, "retry"]);
+  const alone = useTriedAlone();
+  if (last?.status !== "success") return null;
+  const not = (last.data as TriedAgain).not.filter(
+    ({ file }) => !alone.some((tried) => tried.file === file && tried.at > last.submittedAt),
+  );
+  const words = notTriedWords(byReason(not));
+  return words && <p className="wl-wide wl-why">{words}</p>;
+}
+
+/** Lets go of what came of a row's button, once what it was about has passed. */
+function useForgotten(visit: number, id: WorkId, what: string, status: "error" | "success", passed: boolean) {
   const cache = useQueryClient().getMutationCache();
-  const filters = { mutationKey: ["tasks", visit, id, what], exact: true, status: "error" as const };
-  const errors = useMutationState({ filters, select: (m) => m.mutationId }).length;
+  const filters = { mutationKey: ["tasks", visit, id, what], exact: true, status };
+  const ended = useMutationState({ filters, select: (m) => m.mutationId }).length;
   useEffect(() => {
-    if (passed && errors > 0) for (const m of cache.findAll(filters)) cache.remove(m);
+    if (passed && ended > 0) for (const m of cache.findAll(filters)) cache.remove(m);
   });
 }
 
@@ -723,10 +764,12 @@ function useChanged() {
 function Trying({
   card,
   name,
+  visit,
   onHistory,
 }: {
   card: CardModel;
   name: string;
+  visit: number;
   onHistory: (id: WorkId, failed?: boolean) => void;
 }) {
   const { t } = useTranslation("activity");
@@ -755,6 +798,7 @@ function Trying({
       >
         {t("tasks.fails.which")}
       </Button>
+      <NotTried visit={visit} id={card.id} />
     </div>
   );
 }
@@ -788,46 +832,56 @@ function Fails({
   // Whether any was accepted, when one wasn't.
   const some = useRef(false);
   const retry = useAsked(visit, card.id, "retry", {
-    mutationFn: () => {
+    // Kept while it's shown, however long the others take.
+    gcTime: Infinity,
+    mutationFn: async (): Promise<TriedAgain> => {
       some.current = false;
-      const onSome = () => {
-        some.current = true;
-      };
-      const read = async (): Promise<(() => Promise<unknown>)[]> => {
+      // Each answers why it wasn't tried, or nothing when it is.
+      type Ask = { file: string; ask: () => Promise<NotTriedReason | null> };
+      const read = async (): Promise<Ask[]> => {
         if (card.id === "previews") {
           const list = await client.fetchQuery({ ...previewFailuresQuery, staleTime: 0 });
           // Those failed, not those being tried or made when tried again.
           const failed = list.items.filter((f) => !f.retry || f.retry.state === "failed");
-          return failed.map(
-            (f) => () =>
-              call(
-                api.POST("/api/v1/libraries/background/{kind}/failed/{file}/retry", {
-                  params: { path: { kind: "previews", file: f.file } },
-                }),
+          return failed.map(({ file }) => ({
+            file,
+            ask: () =>
+              retryPreviews(file).then(
+                () => null,
+                (error) => notTriedReason(error) ?? Promise.reject(error),
               ),
-          );
+          }));
         }
         const jobs = await client.fetchQuery(jobsQuery);
         const mine = jobs.retrying.filter((j) => jobsOf(card.id).includes(j.kind));
-        return mine.map((j) => () => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id: j.id } } })));
+        return mine.map(({ id }) => ({
+          file: id,
+          ask: () => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id } } })).then(() => null),
+        }));
       };
-      return inTurn([
-        read,
-        (asks) =>
-          settle(
-            asks.map((ask) => ask()),
-            onSome,
-          ),
-      ]);
+      const asked = async ({ file, ask }: Ask) => {
+        const reason = await ask();
+        if (!reason) some.current = true;
+        return { file, reason };
+      };
+      // No answer: a job that ended, or went, meanwhile.
+      const answers = await inTurn([read, (asks) => settle(asks.map(asked))]);
+      const not = answers.flatMap((answer) => {
+        const { file, reason } = answer ?? { file: "", reason: "settled" as const };
+        return reason ? [{ file, reason }] : [];
+      });
+      return { retried: answers.length - not.length, not };
     },
     onError: () => {
       // Some may have gone through when one didn't: as when all did. With none, the button stays, focus on it.
       if (some.current) moveOn();
       changed();
     },
-    onSuccess: (n) => {
-      say(t("tasks.fails.tryingSaid", { count: n, shown: count(n) }));
-      moveOn();
+    onSuccess: ({ retried, not }) => {
+      const trying = t("tasks.fails.tryingSaid", { count: retried, shown: count(retried) });
+      say(retriedWords({ retried, not_tried: byReason(not) }, trying));
+      // With none tried the button stays, focus on it.
+      if (retried) moveOn();
       changed();
     },
   });
@@ -861,6 +915,7 @@ function Fails({
         {t("tasks.fails.which")}
       </Button>
       {retry.error && <Problem error={retry.error} className="wl-wide" />}
+      <NotTried visit={visit} id={card.id} />
     </div>
   );
 }

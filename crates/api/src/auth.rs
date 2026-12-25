@@ -231,6 +231,13 @@ impl CookieName {
             vec![set_cookie(self.plain, value, max_age, false)]
         }
     }
+
+    /// The request's own values that [`Self::set`] writes over or clears,
+    /// for a page on HTTPS when `https`.
+    fn written_over<'h>(&self, headers: &'h HeaderMap, https: bool) -> impl Iterator<Item = &'h str> {
+        let secure = if https { cookie(headers, &[self.secure]) } else { None };
+        secure.into_iter().chain(cookie(headers, &[self.plain]))
+    }
 }
 
 impl Auth for SessionAuth {
@@ -394,13 +401,58 @@ pub(crate) fn asked_over_https(headers: &HeaderMap) -> bool {
     page_is_https(headers) && headers.get("sec-fetch-site").is_some_and(|site| site == "same-origin")
 }
 
-/// The session's cookies, for a page on HTTPS when `https`: for an answer
-/// whose request says nothing of the page (a provider sending the browser
-/// back).
-pub(crate) fn sign_in_cookies(token: &accounts::SessionToken, https: bool) -> Vec<HeaderValue> {
+/// How long a finished sign-in's answer waits for the session it replaces to
+/// end. It ends all the same, a little after, when the database is busy.
+const REPLACED_WAIT: Duration = Duration::from_secs(2);
+
+/// How long after a new sign-in ended the session before what that one keeps
+/// open is told: the answer has brought the browser its new cookie by then, so
+/// its other tabs, their connections closed, ask who's signed in with that.
+const REPLACED_TOLD_AFTER: Duration = Duration::from_secs(1);
+
+/// `response`, a finished sign-in's answer, with the cookies that sign the
+/// browser `headers` came from in with `token`, for a page on HTTPS when
+/// `https`: every way of signing a browser in ends here. The session those
+/// cookies take the place of ends first ([`end_replaced`]).
+pub(crate) async fn sign_browser_in(
+    state: &AppState,
+    headers: &HeaderMap,
+    token: &accounts::SessionToken,
+    https: bool,
+    response: Response,
+) -> Response {
+    end_replaced(state, headers, token, https).await;
     let mut cookies = SESSION.set(token.expose(), COOKIE_MAX_AGE.as_secs(), https);
     cookies.extend(BROWSER.set(token.browser_marker(), BROWSER_MAX_AGE.as_secs(), https));
-    cookies
+    with_cookies(response, cookies)
+}
+
+/// Ends the session `token`'s replaces in this browser, as signing out does
+/// (accounts.md#sessions). The sign-in stands whatever happens here, and is
+/// answered within [`REPLACED_WAIT`].
+async fn end_replaced(state: &AppState, headers: &HeaderMap, token: &accounts::SessionToken, https: bool) {
+    if session_token(headers).is_none() {
+        return;
+    }
+    let replaced: Vec<String> = SESSION.written_over(headers, https).map(str::to_owned).collect();
+    let (accounts, now) = (state.accounts.clone(), token.expose().to_owned());
+    let ending = tokio::spawn(async move {
+        match accounts.replace_sessions(&replaced, &now).await {
+            Ok(false) => {}
+            Ok(true) => {
+                tokio::spawn(async move {
+                    tokio::time::sleep(REPLACED_TOLD_AFTER).await;
+                    accounts.sign_ins_may_have_ended();
+                });
+            }
+            Err(err) => {
+                tracing::warn!("a new sign-in's browser was signed in already, and that session can't be ended: {err}");
+            }
+        }
+    });
+    if tokio::time::timeout(REPLACED_WAIT, ending).await.is_err() {
+        tracing::info!("the session a new sign-in replaces is still to end: the database is busy");
+    }
 }
 
 /// Appends each of `cookies` to `response`.
@@ -930,8 +982,8 @@ pub(crate) async fn signed_in(
     address: PeerAddress,
     signed_in: SignedIn,
 ) -> Response {
-    let cookies = sign_in_cookies(&signed_in.token, page_is_https(headers));
-    with_cookies(Json(me_info(state, signed_in.me, address).await).into_response(), cookies)
+    let answer = Json(me_info(state, signed_in.me, address).await).into_response();
+    sign_browser_in(state, headers, &signed_in.token, page_is_https(headers), answer).await
 }
 
 /// Whether the server still needs its first account.

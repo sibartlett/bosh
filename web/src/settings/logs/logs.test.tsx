@@ -125,7 +125,7 @@ test("a line opens to its request's lines from both logs", async () => {
   await userEvent.click(screen.getByRole("link", { name: "All this request's lines" }));
   expect(at.current).toBe(`/settings/logs/request/${REQUEST}`);
   expect(await screen.findByRole("heading", { level: 1, name: "One request" })).toBeTruthy();
-  expect(screen.getByText("Ended in an error")).toBeTruthy();
+  expect(await screen.findByText("Ended in an error")).toBeTruthy();
   expect(screen.getByText("Ffmpeg quit")).toBeTruthy();
 });
 
@@ -289,8 +289,8 @@ test("Load earlier lines leaves focus on the nearest line it brought", async () 
   expect(screen.queryByText("Following new lines")).toBeNull();
   // It brings none, and goes: the first line there is.
   await userEvent.click(screen.getByRole("button", { name: "Load earlier lines" }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Load earlier lines" })).toBeNull());
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: /Line -3/ }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /Line -3/ })));
+  expect(screen.queryByRole("button", { name: "Load earlier lines" })).toBeNull();
 });
 
 test("Load earlier lines that finds none, with none shown, gives focus to what else can be done", async () => {
@@ -321,8 +321,11 @@ test("on a small TV the newest line stays above the screen's foot until the line
   HTMLElement.prototype.scrollIntoView = vi.fn();
   startTv();
   setTvMode(true);
+  // Lines of today: another day's have its heading over them, which would take room too.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 0, 15, 12) });
+  const today = page({ lines: lines.map((l) => ({ ...l, time: new Date().toISOString() })) });
   try {
-    signedIn();
+    signedIn({ "GET /api/v1/server/logs": () => ({ status: 200, body: today }) });
     start("/settings/logs");
     const newest = await screen.findByRole("button", { name: /The stream stopped/ });
     const lines = newest.closest<HTMLElement>(".lg-scroll")!;
@@ -351,6 +354,7 @@ test("on a small TV the newest line stays above the screen's foot until the line
     act(() => setTvMode(false));
     expect(lines.style.paddingBottom).toBe("");
   } finally {
+    vi.useRealTimers();
     document.documentElement.removeAttribute("data-pad-focus");
     localStorage.removeItem("bosh-tv");
     // @ts-expect-error -- jsdom has none: the fake, gone again.

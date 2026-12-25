@@ -6586,6 +6586,8 @@
     let featured = films.find(([id]) => id === "film-1538251548");
     let heroStill = "tenet-still.jpg";
     const resumePoint = { percent: 72, remaining: "42 min left" };
+    // ?again=1: a movie and an episode seen before, stopped part way through again.
+    const seenAgain = new Set(new URLSearchParams(location.search).get("again") === "1" ? [featured[0]] : []);
     // The language a work's title and summary came in, when it isn't the page's
     // (the server's language for details, or a title left as it was). The text
     // carries it, so the right faces and letter forms are used. A summary sets
@@ -6643,7 +6645,7 @@
     // A library whose icon another shares carries its initial too, for the
     // TV's icon-only sidebar (tv.css).
     function navLink(id, name, path, initial) {
-      return `<a href="#${id}" data-destination="${id}"${initial ? ` data-initial="${escapeText(initial)}"` : ""}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg><span class="rail-name">${name}</span></a>`;
+      return `<a href="#${id}" data-destination="${id}"${initial ? ` data-initial="${escapeText(initial)}"` : ""}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg><span class="rail-name">${escapeText(name)}</span></a>`;
     }
     const myListIcon = "M7 4h10v16l-5-4-5 4z";
     // Both navigation layouts use the same destinations and profile visibility.
@@ -6928,8 +6930,9 @@
         ["HDR10", "SDR", "Dolby Vision"][index % 3],
       ];
     });
+    const filmWatched = (id) => formats[id]?.[0] === "Watched" || seenAgain.has(id);
     const facets = [
-      ["status", "Watch status", (f) => formats[f[0]][0]],
+      ["status", "Watch status", (f) => (filmWatched(f[0]) ? "Watched" : formats[f[0]][0])],
       ["genre", "Genre", (f) => f[3]],
       ["year", "Year", (f) => String(f[2])],
       ["resolution", "Resolution", (f) => formats[f[0]][1]],
@@ -7257,7 +7260,7 @@
   <ul class="recent-list">${recent.map((q) => `<li><a href="#search/${encodeURIComponent(q)}">${clock}<span>${escapeText(q)}</span></a><button type="button" data-forget="${escapeText(q)}" aria-label="Remove “${escapeText(q)}” from recent searches">${icon("close")}</button></li>`).join("")}</ul></section>`
         : '<p class="search-hint">Search movies, shows, people, collections and playlists by name.</p>';
       view.innerHTML = `<div class="library-head"><h1>Search</h1></div>${recents}
-  <section class="search-browse" aria-labelledby="browse-title"><h2 id="browse-title">Browse</h2><nav class="browse-links" aria-labelledby="browse-title">${accessibleLibraries.map((lib) => `<a href="#${lib.id}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg>${lib.name}</a>`).join("")}</nav></section>`;
+  <section class="search-browse" aria-labelledby="browse-title"><h2 id="browse-title">Browse</h2><nav class="browse-links" aria-labelledby="browse-title">${accessibleLibraries.map((lib) => `<a href="#${lib.id}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg>${escapeText(lib.name)}</a>`).join("")}</nav></section>`;
     }
     function searchResults(query, kind = "all") {
       if (!query) {
@@ -9044,7 +9047,9 @@
           : watched
             ? [
                 "Mark as unwatched",
-                heldPlace[id] ? `Back to Resume, ${resumePoint.remaining}` : "It shows as not seen again",
+                heldPlace[id] || seenAgain.has(id)
+                  ? `Back to Resume, ${resumePoint.remaining}`
+                  : "It shows as not seen again",
               ]
             : ["Mark as watched", "Takes it off Continue Watching"];
       const label = escapeText(name);
@@ -9068,15 +9073,15 @@
         const lib =
           accessibleLibraries.find((l) => l.id === "library") ||
           accessibleLibraries.find((l) => l.items?.some((f) => f[0] === id));
-        return lib ? `<a href="#${lib.id}" class="back">← ${lib.name}</a>` : "";
+        return lib ? `<a href="#${lib.id}" class="back">← ${escapeText(lib.name)}</a>` : "";
       })()}</div>
  <section class="film-sheet">
- <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd>${status === "Watched" ? "<dt>Watch status</dt><dd>Watched</dd>" : ""}</dl></aside>
+ <aside class="sheet-side"><img class="sheet-poster" src="${id}.jpg" alt=""><dl><dt>Released</dt><dd>${released}</dd>${filmWatched(id) ? "<dt>Watch status</dt><dd>Watched</dd>" : ""}</dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1${titleLangOf(id)}>${titleText(id, escapeText(name))}</h1>
  <div class="sheet-facts"><span class="media-meta">${year}</span><span aria-hidden="true">·</span><span class="media-meta">${hours}h ${minutes}m</span><span class="sheet-rating">${escapeText(meta.rating)}</span><span>${escapeText(genre)}</span></div></div>
  <div class="sheet-actions">${playGroup(splitPlay(`${id}/${status === "In progress" ? "resume" : "start"}`, status === "In progress" ? "Resume" : "Play"), status === "In progress" ? `<p class="play-place"><progress max="100" value="${resumePoint.percent}" aria-label="Watched so far"></progress>${resumePoint.remaining}</p>` : "")}${status === "In progress" ? `<button class="sheet-secondary tv-start" data-play="${id}/start" aria-label="Play from the start">${icon("restart")}From the start</button>` : ""}
  <button class="sheet-secondary" data-save-film="${id}" aria-pressed="${myList.has(id)}">${listLabel(myList.has(id))}</button>
- ${window.downloadControl?.(id, name) || ""}${ratingChip(id, name)}${moreMenu({ id, name, watched: status === "Watched", what: "film", queue: id })}${playLine(id, name, "movie", plainCopy(`${resolution} · ${range}`))}</div>
+ ${window.downloadControl?.(id, name) || ""}${ratingChip(id, name)}${moreMenu({ id, name, watched: filmWatched(id), what: "film", queue: id })}${playLine(id, name, "movie", plainCopy(`${resolution} · ${range}`))}</div>
  <section class="sheet-story" aria-label="Synopsis"><p${langOf(id)}>${escapeText(synopsis)}</p><p class="sheet-byline">Directed by ${meta.director
    .split(/\s*,\s*|\s+and\s+/)
    .map(personLink)
@@ -9117,6 +9122,7 @@
       "show-stick": { through: [2, 4] },
       "show-shrinking": { through: [3, 11] },
     };
+    if (seenAgain.size) showProgress["show-ted-lasso"].playing = [1, 1, 64];
     // A watcher reads a copy's size and whether it's HDR; format names (Dolby
     // Vision, HDR10) are for administrators, in Copies and files.
     const plainCopy = (c) => {
@@ -9232,18 +9238,20 @@
         if (first) return episodeState(show, season, first);
       }
       const marked = episodeMarks[`${show.id}/${season}/${ep[0]}`];
-      if (marked === true) return { kind: "watched" };
-      if (marked === false) return { kind: ep[6]?.missing ? "missing" : "unwatched" };
+      if (marked === true) return { kind: "watched", watched: true };
       if (ep[6]?.missing) return { kind: "missing" };
       if (season === 0) return { kind: "unwatched" };
+      const watched = Boolean(
+        marked !== false && p.through && (season < p.through[0] || (season === p.through[0] && ep[0] <= p.through[1])),
+      );
       if (p.playing && p.playing[0] === season && p.playing[1] === ep[0])
         return {
           kind: "playing",
           percent: p.playing[2],
           left: Math.max(1, Math.round((runtimeOf(show, season, ep) * (100 - p.playing[2])) / 100)) + " min left",
+          watched,
         };
-      if (p.through && (season < p.through[0] || (season === p.through[0] && ep[0] <= p.through[1])))
-        return { kind: "watched" };
+      if (watched) return { kind: "watched", watched };
       return { kind: "unwatched" };
     }
     // The show's own run, in order: specials are outside it.
@@ -9256,7 +9264,7 @@
     function showSummary(show) {
       const all = showEpisodes(show),
         aired = all.filter((e) => e.state.kind !== "upcoming" && !e.ep[6]?.missing);
-      const watched = aired.filter((e) => e.state.kind === "watched").length;
+      const watched = aired.filter((e) => e.state.watched).length;
       const playable = all.filter((e) => !e.ep[6]?.withPrev && !e.ep[6]?.missing);
       const next =
         playable.find((e) => e.state.kind === "playing") || playable.find((e) => e.state.kind === "unwatched");
@@ -9715,7 +9723,8 @@
       const missing = Boolean(ep[6]?.missing && state.kind !== "upcoming");
       const status = [
         missing ? "Not in the library" : "",
-        { watched: "Watched", playing: state.left, upcoming: airsLabel(aired), missing: "", unwatched: "" }[state.kind],
+        state.watched ? "Watched" : "",
+        { playing: state.left, upcoming: airsLabel(aired) }[state.kind],
       ]
         .filter(Boolean)
         .join(" · ");
@@ -9746,7 +9755,7 @@
       const seen =
         state.kind === "upcoming"
           ? ""
-          : `<button type="button" class="ep-seen" data-ep-seen="${key}" aria-pressed="${state.kind === "watched"}" aria-label="Watched: ${code}, ${escapeText(plain)}">${icon("check")}</button>`;
+          : `<button type="button" class="ep-seen" data-ep-seen="${key}" aria-pressed="${Boolean(state.watched)}" aria-label="Watched: ${code}, ${escapeText(plain)}">${icon("check")}</button>`;
       // Download (downloads.js): a round button at the heading's end, and its state in the line.
       const dl =
         state.kind === "upcoming" || missing
@@ -9757,7 +9766,7 @@
         mock.admin && state.kind !== "upcoming" && !missing
           ? `<p class="episode-file"><span class="media-meta">${escapeText(live?.path || `/volume1/media/TV/${show.title}/Season ${String(season).padStart(2, "0")}/${show.title} - S${String(season).padStart(2, "0")}E${String(number).padStart(2, "0")}${pair ? "-E" + String(pair[0]).padStart(2, "0") : ""}.mkv`)}</span></p>`
           : "";
-      return `<li class="episode is-${state.kind}${missing && state.kind !== "missing" ? " is-missing" : ""}${open ? " is-open" : ""}" id="ep-${season}-${number}"><div class="ep-media">${media}${seen}</div><div class="episode-text"><div class="episode-heading">${state.kind === "upcoming" || missing ? "" : window.queueRowMenu?.(key, `${code}, ${plain}`) || ""}${dl.button}<h3><button type="button" class="ep-open" data-ep-open="${key}" aria-expanded="${open}" aria-controls="ep-more-${season}-${number}"><span class="episode-number">${pair ? number + "–" + pair[0] : number}</span> ${title}${icon("down")}</button></h3><p class="episode-meta">${meta}${dl.line ? ` · ${dl.line}` : ""}</p>${liveLine}</div><div class="episode-summary" id="ep-more-${season}-${number}">${summary ? `<p>${escapeText(summary)}</p>` : ""}${open ? more + file : ""}</div></div></li>`;
+      return `<li class="episode is-${state.watched ? "watched" : state.kind}${missing && state.kind !== "missing" ? " is-missing" : ""}${open ? " is-open" : ""}" id="ep-${season}-${number}"><div class="ep-media">${media}${seen}</div><div class="episode-text"><div class="episode-heading">${state.kind === "upcoming" || missing ? "" : window.queueRowMenu?.(key, `${code}, ${plain}`) || ""}${dl.button}<h3><button type="button" class="ep-open" data-ep-open="${key}" aria-expanded="${open}" aria-controls="ep-more-${season}-${number}"><span class="episode-number">${pair ? number + "–" + pair[0] : number}</span> ${title}${icon("down")}</button></h3><p class="episode-meta">${meta}${dl.line ? ` · ${dl.line}` : ""}</p>${liveLine}</div><div class="episode-summary" id="ep-more-${season}-${number}">${summary ? `<p>${escapeText(summary)}</p>` : ""}${open ? more + file : ""}</div></div></li>`;
     }
     function seasonPanel(show, number) {
       const season = show.seasons.find((s) => s.number === number);
@@ -9775,8 +9784,8 @@
         .filter(Boolean)
         .join(" · ");
       // Marking a season marks the aired episodes here; one with no file keeps its own toggle.
-      const marks = aired.filter(here).map((e) => episodeState(show, number, e).kind);
-      const all = marks.length > 0 && marks.every((k) => k === "watched");
+      const marks = aired.filter(here).map((e) => episodeState(show, number, e));
+      const all = marks.length > 0 && marks.every((state) => state.watched);
       const name = number === 0 ? "specials" : "season " + number;
       const mark = marks.length
         ? `<button type="button" class="sheet-secondary" data-mark-season="${show.id}/${number}" data-watched="${all}">${icon(all ? "close" : "check")}Mark ${name} as ${all ? "unwatched" : "watched"}</button>`
@@ -10268,7 +10277,7 @@
       }
       const section = ["recommended", "collections", "box-sets"].includes(id) ? id : "library";
       if (lib && page !== "playlists") {
-        const heading = `<div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg><h1>${lib.name}</h1></div>`;
+        const heading = `<div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg><h1>${escapeText(lib.name)}</h1></div>`;
         if (lib.items?.length === 0) {
           view.innerHTML =
             `<div class="library-head">${heading}</div>` +
@@ -10288,7 +10297,7 @@
             return `<a href="#${href}" ${section === key ? 'aria-current="page"' : ""}>${label}</a>`;
           })
           .join("");
-        view.innerHTML = `<div class="library-head">${heading}<nav class="section-links library-sections" aria-label="${lib.name} sections">${sections}</nav></div>`;
+        view.innerHTML = `<div class="library-head">${heading}<nav class="section-links library-sections" aria-label="${escapeText(lib.name)} sections">${sections}</nav></div>`;
         if (section === "recommended") {
           if (page === movieHome()) {
             view.insertAdjacentHTML("beforeend", recommendedMovies());
@@ -10490,15 +10499,24 @@
         let restore;
         if (markWork.dataset.what === "film") {
           const was = formats[id][0],
-            held = heldPlace[id];
+            held = heldPlace[id],
+            again = seenAgain.has(id);
           restore = () => {
             formats[id][0] = was;
+            if (again) seenAgain.add(id);
             if (held) heldPlace[id] = held;
             else delete heldPlace[id];
           };
           if (on && was === "In progress") heldPlace[id] = true;
-          formats[id][0] = on ? "Watched" : heldPlace[id] ? "In progress" : "Unwatched";
-          if (!on) delete heldPlace[id];
+          formats[id][0] = on
+            ? "Watched"
+            : heldPlace[id] || again || was === "In progress"
+              ? "In progress"
+              : "Unwatched";
+          if (!on) {
+            delete heldPlace[id];
+            seenAgain.delete(id);
+          }
         } else {
           const was = { ...episodeMarks },
             show = shows.find((x) => x.id === id);

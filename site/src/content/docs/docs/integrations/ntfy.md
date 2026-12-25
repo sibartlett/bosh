@@ -266,4 +266,4 @@ back won’t restore them.
   topic and reader permissions. Look in the ntfy web app first to
   separate delivery from phone notification settings.
 - **Tests work but a show is missing.** Check the profile’s bell,
-  quiet hours and [delivery settings](/docs/using-bosh/manage-notifications/#if-an-alert-is-missing).
+  daily pause and [delivery settings](/docs/using-bosh/manage-notifications/#if-an-alert-is-missing).

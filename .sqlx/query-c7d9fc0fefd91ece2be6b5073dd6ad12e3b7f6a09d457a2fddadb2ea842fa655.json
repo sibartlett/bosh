@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"x!: i64\" FROM works WHERE id = ?1\n             AND (match_by_owner = 1 OR EXISTS (SELECT 1 FROM copies WHERE work_id = ?1 AND work_by_owner = 1\n                                                  AND origin = 'scanned'))",
+  "describe": {
+    "columns": [
+      {
+        "name": "x!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c7d9fc0fefd91ece2be6b5073dd6ad12e3b7f6a09d457a2fddadb2ea842fa655"
+}

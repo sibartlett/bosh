@@ -63,7 +63,7 @@ use catalog::{
 use db::{Db, DbError};
 use disks::{Disk, Disks, Source};
 use integrations::Connections;
-use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Schedule, StopWhy};
+use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Retried, Schedule, StopWhy};
 use sources_api::{Locator, SourceError};
 use tokio::sync::{Semaphore, broadcast};
 use transcoder_api::TrickplayInfo;
@@ -426,25 +426,47 @@ impl Previews {
         Ok(())
     }
 
-    /// Try again for a file previews couldn't be made for: made at once.
-    /// Whether it had failed.
-    pub async fn try_again(&self, jobs: &Jobs, file: Uuid) -> Result<bool, PreviewsError> {
+    /// Try again for a file previews couldn't be made for: made at once,
+    /// or why they can't be, its failure left as it was.
+    pub async fn try_again(&self, jobs: &Jobs, file: Uuid) -> Result<Retried, PreviewsError> {
+        let Some(known) = self.catalog.file_previews(&[file]).await?.remove(&file) else {
+            return Ok(Retried::Settled);
+        };
+        let trying = known.retry.is_some_and(|r| r.ended.is_none());
+        if !known.there || (!trying && self.catalog.still_without_previews(&[file]).await?.is_empty()) {
+            return Ok(Retried::Settled);
+        }
+        if !known.on {
+            return Ok(Retried::Off);
+        }
+        if !known.reachable {
+            return Ok(Retried::Offline);
+        }
+        if !known.video {
+            return Ok(Retried::Unread);
+        }
+        let Some(version) = self.version() else { return Ok(Retried::NoTranscoder) };
+        if self.connections.get(known.connection).is_none() {
+            return Ok(Retried::Offline);
+        }
+        // Not a folder the transcoder can read.
+        if !self.read_by_path(known.connection, &known.root) {
+            return Ok(Retried::Unread);
+        }
+        // In line already.
+        if trying {
+            return Ok(Retried::Queued);
+        }
         if !self.catalog.forget_preview_failure(file).await? {
-            return Ok(false);
+            return Ok(Retried::Settled);
         }
-        let version = self.version().unwrap_or(1);
-        match self.catalog.file_to_preview(file, version).await? {
-            // None to make them with: it stays failed, with Try again.
-            Some(found) if self.version().is_some() => {
-                jobs.queue(PREVIEWS, &file_subject(found.location, found.id), Class::Waiting, true)
-                    .await
-                    .map_err(db_error)?;
-            }
-            _ => {
-                self.catalog.abandon_preview_retry(file, version, self.context.now_ms()).await?;
-            }
-        }
-        Ok(true)
+        let Some(found) = self.catalog.file_to_preview(file, version).await? else {
+            // It changed meanwhile: its failure is put back.
+            self.catalog.abandon_preview_retry(file, version, self.context.now_ms()).await?;
+            return Ok(Retried::Settled);
+        };
+        jobs.queue(PREVIEWS, &file_subject(found.location, found.id), Class::Waiting, true).await.map_err(db_error)?;
+        Ok(Retried::Queued)
     }
 
     /// A file tried again whose job ended without making its previews or
@@ -1351,7 +1373,7 @@ impl Handler for Previews {
 
     /// A file whose set couldn't be made is made again at once, as
     /// Settings' Try again does.
-    fn retry_item<'a>(&'a self, jobs: &'a Jobs, item: Uuid) -> BoxFuture<'a, Result<bool, String>> {
+    fn retry_item<'a>(&'a self, jobs: &'a Jobs, item: Uuid) -> BoxFuture<'a, Result<Retried, String>> {
         Box::pin(async move { self.try_again(jobs, item).await.map_err(|err| err.to_string()) })
     }
 

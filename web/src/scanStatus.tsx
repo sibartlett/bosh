@@ -16,7 +16,8 @@ export const scanEvery = 2000;
 export function scanQuery(library: string) {
   return {
     queryKey: ["scan", library],
-    queryFn: () => call(api.GET("/api/v1/libraries/{id}/scan", { params: { path: { id: library } } })),
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      call(api.GET("/api/v1/libraries/{id}/scan", { params: { path: { id: library } }, signal })),
   };
 }
 

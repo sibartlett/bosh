@@ -1067,12 +1067,13 @@
     else if (name === "A") confirm();
     else if (name === "B") send("GoBack");
     else if (name === "Start") {
-      // Start shows the player's controls, with focus on Play if it was nowhere.
+      // Start shows the player's controls, with focus on Play (the cast button, on a device's remote) if it was nowhere.
       const player = playerOpen();
       if (!player) return;
       player.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
       const here = document.activeElement;
-      if (!here || here === document.body || here === player) player.querySelector(".p-play")?.focus();
+      if (!here || here === document.body || here === player)
+        (player.querySelector(".p-play") ?? player.querySelector('[data-lv-p="cast"]'))?.focus();
     } else if (playerOpen()) {
       // The live player's triggers change channel.
       const live = playerOpen().classList.contains("lv-player");

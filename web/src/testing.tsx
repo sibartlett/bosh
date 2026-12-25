@@ -1,6 +1,6 @@
 // What the client's tests share: a server answering from a list of
 // routes, and the client started at an address.
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { Fragment, StrictMode, useLayoutEffect } from "react";
 import { expect, onTestFinished, vi } from "vitest";
@@ -9,7 +9,7 @@ import { App } from "./App";
 import { i18n } from "./i18n";
 import { forgetPins } from "./live/guide/pins";
 import { forgetListWait } from "./player/layer";
-import { Changes } from "./queries";
+import { newQueryClient } from "./queries";
 import { forgetRemote } from "./remote/socket";
 import { forgetTakenUp, PROFILE, SWITCHED } from "./askedAs";
 
@@ -90,8 +90,11 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
   if (!(globalThis.WebSocket as unknown as { fake?: boolean } | undefined)?.fake) remoteSockets({ answers: true });
   const url = new URL(path, "http://x");
   const Wrap = strict ? StrictMode : Fragment;
-  const client = new QueryClient({ mutationCache: new Changes(), defaultOptions: { queries: { retry: false } } });
+  const client = newQueryClient();
+  client.setDefaultOptions({ queries: { retry: false } });
   at.visited = [];
+  // The page goes with its test: a change queued behind another isn't sent to the next test's server.
+  onTestFinished(() => client.getMutationCache().clear());
   render(
     <Wrap>
       <QueryClientProvider client={client}>

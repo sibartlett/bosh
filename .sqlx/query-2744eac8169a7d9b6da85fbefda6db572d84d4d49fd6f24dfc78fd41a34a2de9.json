@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM moving_in_brought WHERE server_id = ?1\n               AND (kind IN ('labels', 'match_tried')\n                    OR (kind IN ('edit', 'picture') AND target IS NOT NULL\n                        AND NOT EXISTS (SELECT 1 FROM works w WHERE w.id = moving_in_brought.target)))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "2744eac8169a7d9b6da85fbefda6db572d84d4d49fd6f24dfc78fd41a34a2de9"
+}
