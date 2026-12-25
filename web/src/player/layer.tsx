@@ -5,16 +5,8 @@
 // (and hls.js with it) loads only once something is played
 // (specs/web.md#performance).
 import { useTranslation } from "react-i18next";
-import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type RefObject } from "react";
-import {
-  matchPath,
-  UNSAFE_NavigationContext,
-  useLocation,
-  useNavigate,
-  useNavigationType,
-  useParams,
-  type Location,
-} from "react-router";
+import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
+import { matchPath, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
 import { pages } from "../ahead";
 import { movedOnFrom } from "../askedAs";
 import { withWords, worded } from "../i18n";
@@ -37,6 +29,7 @@ import {
   type Watching,
   type WatchOpened,
 } from "./store";
+import { forgetWhose, isAnothers, openedFor, useHomeInstead } from "./whose";
 
 // Loaded ahead once a title's page shows (ahead.ts).
 const PlayerPage = lazy(pages.player);
@@ -46,37 +39,18 @@ const LivePlayer = lazy(() => withWords(import("../live/player/LivePlayer"), ["p
 const CastRemote = lazy(() => withWords(import("../live/player/CastRemote"), ["player", "live"]));
 
 /**
- * Asks the router's history where the page was sent last. `useLocation` is
- * the address drawn: the router draws one it's sent to when it can, and
- * another profile taken up meanwhile is drawn first. The router gives its
- * history no other way.
- */
-export function useSentTo(): () => Pick<Location, "key" | "pathname"> {
-  const { basename, navigator } = useContext(UNSAFE_NavigationContext);
-  return useCallback(() => {
-    const { key, pathname } = (navigator as unknown as { location: Location }).location;
-    return { key, pathname: pathname.slice(basename.replace(/\/$/, "").length) };
-  }, [basename, navigator]);
-}
-
-/** Where the page was as a switch in another tab was found, by key: the address drawn, and the one it was sent to. */
-let left: string[] = [];
-export const leftOnSwitch = (...keys: string[]) => void (left = keys);
-
-/**
  * Whether a player's address, drawn for `profile`, still opens what it names:
- * not one the last profile left, nor for a profile the page moved on from.
- * What the switch just stopped would play on as the next one. One left, and
- * come back to, goes Home: with nothing playing, it's blank.
+ * not for a profile the page moved on from, nor another's address (whose.ts).
+ * What a switch just stopped would play on as the next profile.
  */
 function useOpens(profile: string): () => boolean {
   const { key } = useLocation();
-  const sentTo = useSentTo();
-  const navigate = useNavigate();
+  const home = useHomeInstead();
   return () => {
+    openedFor(key, profile);
     if (movedOnFrom(profile)) return false;
-    if (!left.includes(key)) return true;
-    if (sentTo().key === key) void navigate("/", { replace: true });
+    if (!isAnothers(key, profile)) return true;
+    home();
     return false;
   };
 }
@@ -133,10 +107,10 @@ function waitsForList(channel: string, search: URLSearchParams, watching: Watchi
   return true;
 }
 
-/** For tests: a page just loaded again. */
-export function forgetPage() {
+/** For tests: a tab just opened; `kept`, or a page just loaded again in it. */
+export function forgetPage(kept = false) {
   waited = false;
-  left = [];
+  forgetWhose(kept);
 }
 
 /** A channel's address, `/live/watch/:channel`: watches it, here or on a device, once `profile` is signed in. */

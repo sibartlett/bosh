@@ -22,6 +22,7 @@
 // A step through the history takes a moment to land, so what the router
 // asks for meanwhile waits until it has.
 import { dismissMenu } from "../navigation/menus";
+import { newUuid } from "../profile";
 import { onModals } from "../ui/modal";
 
 /** Marks the dialog's entry, in its state. */
@@ -100,6 +101,13 @@ function overHistory() {
   // The tab's first page: marked, so it's still known as that after a reload.
   if (history.length === 1)
     write("replaceState", { state: { ...(history.state as State), [FIRST]: true }, url: location.href });
+  // Opened by a link or a bookmark, it has no key, and the router's word for that is one word for
+  // all of them: given its own, it's told from the others (player/whose.ts).
+  if (!(history.state as State)?.key)
+    write("replaceState", {
+      state: { ...(history.state as State), key: newUuid() },
+      url: location.href,
+    });
   /** The page as the router has it, then any it went on to that the history doesn't have yet. */
   let pages: Entry[] = [here()];
   const now = () => pages.at(-1)!;

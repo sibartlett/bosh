@@ -33,6 +33,7 @@ import { showNoOthers } from "../downloads/collector";
 import { lastHere } from "../downloads/device";
 import type { Me } from "../api";
 import { withWords } from "../i18n";
+import { useTheirs } from "../player/whose";
 import { newQueryClient } from "../queries";
 import { comeBackTo } from "../shell/scrollPlace";
 import { noteLost, startAtKeptVersion } from "../shell/serverReach";
@@ -51,6 +52,8 @@ const OfflinePlayer = lazy(() =>
 
 function Played({ profile, online }: { profile: string; online: boolean }) {
   const { work } = useParams();
+  const theirs = useTheirs(profile);
+  if (!theirs) return null;
   return (
     <Suspense fallback={<section className="player" aria-busy="true" />}>
       <OfflinePlayer profile={profile} work={work ?? ""} online={online} />

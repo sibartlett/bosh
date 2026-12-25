@@ -357,8 +357,8 @@ test("Back over several pages at once asks, and leaving goes as far", async () =
   await settled("/before");
 });
 
-test("the page a tab begins at is marked, for a load after it", () => {
-  expect(began).toEqual({ first: true });
+test("the page a tab begins at is marked, for a load after it, with a key of its own", () => {
+  expect(began).toEqual({ first: true, key: expect.stringMatching(/./) as string });
 });
 
 test("the mark stays when a page changes its address with a dialog open, for a load just then", async () => {
