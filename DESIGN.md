@@ -2734,8 +2734,8 @@ Downloads**, its states by `?dl=…`).
     nothing until the server knows. The control and the bar's name leave
     it out, so nothing said aloud changes as it does.
   - **Why it failed** is only what's known: the server's reason, or "The
-    file arrived damaged, so it wasn’t kept." and "The device no longer
-    has the file." for the two things a device reports.
+    file arrived damaged." and "The device no longer has the file." for
+    the two things a device reports.
   - **Two devices of one name**: a second `muted` line, "Opened 23
     minutes ago" ("2nd, opened this minute" where the times match too),
     and a small `primary-strong` **Rename** beside it for a profile that

@@ -137,7 +137,7 @@
     "noRoom": "The server’s disk doesn’t have room for it.",
     "copyGone": "The copy it was made from is no longer in the library.",
     "notAllowed": "Downloads aren’t allowed for this profile any more.",
-    "damaged": "The file arrived damaged, so it wasn’t kept.",
+    "damaged": "The file arrived damaged.",
     "lost": "The device no longer has the file.",
     "other": "It couldn’t be downloaded."
   },
