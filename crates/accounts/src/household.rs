@@ -299,14 +299,15 @@ pub struct ProfileChange {
     pub autoplay: Option<bool>,
 }
 
-/// A change to a profile's audio and subtitle settings alone, each a
-/// language or a mode chosen.
+/// A change to those of a profile's settings a Jellyfin app has: how it
+/// plays.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TracksChange {
+pub struct AppSettingsChange {
     /// A language's tag, or [`ORIGINAL_LANGUAGE`].
     pub audio_language: Option<String>,
     pub subtitle_language: Option<String>,
     pub subtitles: Option<Subtitles>,
+    pub autoplay: Option<bool>,
 }
 
 /// A picture to keep for a profile.
@@ -379,6 +380,14 @@ async fn set_tracks(
     }
     if let Some(subtitles) = subtitles.map(Subtitles::name) {
         sqlx::query!("UPDATE profiles SET subtitles = ?2 WHERE id = ?1", id, subtitles).execute(&mut **tx).await?;
+    }
+    Ok(())
+}
+
+/// Sets a profile's autoplay, if there's one to set.
+async fn set_autoplay(tx: &mut Tx, id: Uuid, autoplay: Option<bool>) -> Result<(), AccountsError> {
+    if let Some(autoplay) = autoplay {
+        sqlx::query!("UPDATE profiles SET autoplay = ?2 WHERE id = ?1", id, autoplay).execute(&mut **tx).await?;
     }
     Ok(())
 }
@@ -1093,20 +1102,23 @@ impl Accounts {
         if let Some(size) = size {
             sqlx::query!("UPDATE profiles SET text_size = ?2 WHERE id = ?1", id, size).execute(&mut *tx).await?;
         }
-        if let Some(autoplay) = change.autoplay {
-            sqlx::query!("UPDATE profiles SET autoplay = ?2 WHERE id = ?1", id, autoplay).execute(&mut *tx).await?;
-        }
+        set_autoplay(&mut tx, id, change.autoplay).await?;
         tx.commit().await?;
         self.profile_row(id).await?.ok_or(AccountsError::NotFound)
     }
 
-    /// Changes the audio and subtitle settings of a Jellyfin token's own
-    /// profile, as [`Self::change_profile`] does for the profile itself.
-    pub async fn jellyfin_change_tracks(&self, token: &TokenViewer, change: TracksChange) -> Result<(), AccountsError> {
+    /// Changes how a Jellyfin token's own profile plays, as
+    /// [`Self::change_profile`] does for the profile itself.
+    pub async fn jellyfin_change_settings(
+        &self,
+        token: &TokenViewer,
+        change: AppSettingsChange,
+    ) -> Result<(), AccountsError> {
         let audio = change.audio_language.map(|l| check_audio_language(Some(l))).transpose()?;
         let subtitle = change.subtitle_language.map(|l| check_language("subtitle_language", Some(l))).transpose()?;
         let mut tx = self.inner.db.write().await?;
         set_tracks(&mut tx, token.profile, audio, subtitle, change.subtitles).await?;
+        set_autoplay(&mut tx, token.profile, change.autoplay).await?;
         tx.commit().await?;
         Ok(())
     }

@@ -342,6 +342,10 @@ its settings. These are saved, as the profile's own:
   choice of one, and doesn't undo what was changed in Bosh since the app read
   them. What each app read is remembered until the server restarts; after
   that, what it sends is compared with the settings as they are.
+- **`EnableNextEpisodeAutoPlay`** ("Play next episode automatically"): the
+  profile's [Autoplay](playback.md#the-queue), in the web client too. A value
+  sent back as the app last read or sent it changes nothing, as for the
+  languages, and neither does one that isn't true or false.
 
 The rest is accepted and not kept. `PlayDefaultAudioTrack`, the default track
 "regardless of language", always reads false, as Bosh looks for the profile's
@@ -420,6 +424,7 @@ server's configuration is `404`.
 | Home's Because you watched | `/Movies/Recommendations` ([Home's rows](#homes-rows)) |
 | A profile's library order | `UserConfiguration.OrderedViews` (read, and saved when an app changes it), and the order `/UserViews` and `/Items` list the libraries in ([Settings apps save](#settings-apps-save)) |
 | A profile's audio and subtitle settings | `UserConfiguration`'s `AudioLanguagePreference`, `SubtitleLanguagePreference` and `SubtitleMode` ([Settings apps save](#settings-apps-save)) |
+| A profile's Autoplay | `UserConfiguration.EnableNextEpisodeAutoPlay` ([Settings apps save](#settings-apps-save)) |
 | Credits | `People`, and `Person` items |
 | Intro and credits markers | `/MediaSegments/{id}`: `Intro`, `Outro` |
 | Ad breaks (under consideration) | `/MediaSegments/{id}`: `Commercial` |
@@ -591,7 +596,7 @@ finds none.
   `IsKids`, `IsNews` and `IsSports` set true (a genre that would make a
   guide's program of that kind: "Kids", "Animation", "News", "Sport").
   A double file's episode, one item, is found by its second's title and people
-  too. A language is found by any of its codes, two letters or three (`fr`,
+  too, by its files in the libraries looked through. A language is found by any of its codes, two letters or three (`fr`,
   `fre`, `fra`), those withdrawn since among them (`iw` for Hebrew, `in` for
   Indonesian, `mo` and `mol` for Romanian), and whatever region a track or a
   subtitle file is tagged with: `por` finds `pt-BR`, which itself finds only
@@ -1645,7 +1650,9 @@ As Pley does it:
   it's paged and counted, as Jellyfin 12 sorts and filters what a folder
   holds: each of `SortBy`'s sorts in turn, what's alike in the list's own
   order, and with no `SortBy` (or `Default`) the list's own order alone; a
-  search's nearest come [before all of those](#browsing). A shuffle gives every entry a place, also two of one title.
+  search finds a season or an episode with no copy by its title as it does
+  other titles, accents and word order aside, and its nearest come
+  [before all of those](#browsing). A shuffle gives every entry a place, also two of one title.
   `/Playlists/{id}/Items` takes no types, sorts or filters, as in Jellyfin.
   A list of collections or playlists themselves is narrowed by `SearchTerm`,
   the `NameStartsWith` filters, `ImageTypes` and `ExcludeItemIds`; a filter

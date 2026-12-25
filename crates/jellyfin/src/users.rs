@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::sync::{MutexGuard, PoisonError};
 
-use accounts::household::{Subtitles, TracksChange};
+use accounts::household::{AppSettingsChange, Playing, Subtitles};
 use accounts::{AccountsError, AppDevice, Device, Forbid, JellyfinSignedIn, Me, TokenViewer};
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
@@ -255,7 +255,7 @@ struct UserConfiguration {
     display_missing_episodes: bool,
     grouped_folders: [(); 0],
     #[serde(flatten)]
-    tracks: TrackSettings,
+    settings: AppSettings,
     display_collections_view: bool,
     enable_local_password: bool,
     /// The libraries in the profile's own order; none when it follows the
@@ -266,7 +266,6 @@ struct UserConfiguration {
     hide_played_in_latest: bool,
     remember_audio_selections: bool,
     remember_subtitle_selections: bool,
-    enable_next_episode_auto_play: bool,
     cast_receiver_id: &'static str,
 }
 
@@ -281,28 +280,33 @@ const SUBTITLE_MODES: [(&str, SubtitlesShow, Subtitles); 3] = [
     ("Always", SubtitlesShow::Always, Subtitles::Always),
 ];
 
+/// The settings an app saves that [`AppSettings`] has.
+const SETTINGS_SAVED: [&str; 4] =
+    ["AudioLanguagePreference", "SubtitleLanguagePreference", "SubtitleMode", "EnableNextEpisodeAutoPlay"];
+
 /// The subtitle mode that leaves it to the file's flags, which Bosh hasn't.
 const BY_FLAGS: &str = "Default";
 
-/// How many apps' [`TrackSettings`] are remembered. Past it all are
+/// How many apps' [`AppSettings`] are remembered. Past it all are
 /// forgotten, and what an app sends is compared with what's set alone.
 const TOLD_AT_MOST: usize = 4096;
 
-/// The profile's audio and subtitle settings, as Jellyfin's apps have them
-/// (jellyfin.md#settings-apps-save).
+/// The profile's audio and subtitle settings and its autoplay, as
+/// Jellyfin's apps have them (jellyfin.md#settings-apps-save).
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "PascalCase")]
-pub(crate) struct TrackSettings {
+pub(crate) struct AppSettings {
     /// A language by the code `/Localization/Cultures` lists it by, the
     /// profile's own where it set none; [`ORIGINAL_LANGUAGE`]; or empty,
     /// "any language", where it isn't known.
     audio_language_preference: String,
     subtitle_language_preference: String,
     subtitle_mode: &'static str,
+    enable_next_episode_auto_play: bool,
 }
 
-impl TrackSettings {
-    fn of(wanted: &TracksWanted) -> Self {
+impl AppSettings {
+    fn of(wanted: &TracksWanted, playing: Playing) -> Self {
         let told = |tag: Option<&String>| tag.map(|t| languages::code_told(t)).unwrap_or_default();
         let subtitles = wanted.subtitles.as_ref();
         Self {
@@ -316,11 +320,23 @@ impl TrackSettings {
             subtitle_mode: subtitles
                 .and_then(|s| SUBTITLE_MODES.iter().find(|(_, show, _)| *show == s.show))
                 .map_or(BY_FLAGS, |(name, ..)| *name),
+            enable_next_episode_auto_play: playing.autoplay,
         }
     }
 
+    /// `profile`'s, for an app to show: what can't be read is as it is for
+    /// what plays then.
+    async fn shown(jellyfin: &Jellyfin, profile: uuid::Uuid) -> Self {
+        let wanted = jellyfin.inner.catalog.tracks_wanted(profile).await;
+        let playing = jellyfin.inner.accounts.playing(profile).await.unwrap_or_else(|err| {
+            tracing::warn!(%profile, "the profile's autoplay can't be read: {err}");
+            Playing::default()
+        });
+        Self::of(&wanted, playing)
+    }
+
     /// These as `body`, a `UserConfiguration`, has them: what it leaves out
-    /// as it was, and what has no equal in Bosh as not known.
+    /// as it was, and a language or a mode with no equal in Bosh as not known.
     fn sent(&self, body: &Body) -> Self {
         let said = |name: &str, was: &str, read: &dyn Fn(&str) -> Option<String>| match body.get(name) {
             None => was.to_owned(),
@@ -339,6 +355,13 @@ impl TrackSettings {
                 let named = |(name, ..): &&(&str, _, _)| mode.as_str().is_some_and(|m| name.eq_ignore_ascii_case(m));
                 SUBTITLE_MODES.iter().find(named).map_or(BY_FLAGS, |(name, ..)| *name)
             }),
+            enable_next_episode_auto_play: body
+                .get("EnableNextEpisodeAutoPlay")
+                .and_then(|sent| match sent.as_str() {
+                    Some(text) => text.to_ascii_lowercase().parse().ok(),
+                    None => sent.as_bool(),
+                })
+                .unwrap_or(self.enable_next_episode_auto_play),
         }
     }
 
@@ -346,10 +369,10 @@ impl TrackSettings {
     /// told, which it sends back with any other setting, nor as it is
     /// `now`, where a language set with its region, or the profile's own,
     /// is only a language.
-    fn changed(&self, told: &Self, now: &Self) -> TracksChange {
+    fn changed(&self, told: &Self, now: &Self) -> AppSettingsChange {
         let chosen = |of: fn(&Self) -> &str| Some(of(self)).filter(|sent| ![of(told), of(now)].contains(sent));
         let mode = chosen(|s| s.subtitle_mode);
-        TracksChange {
+        AppSettingsChange {
             audio_language: chosen(|s| &s.audio_language_preference).and_then(|code| match code {
                 ORIGINAL_LANGUAGE => Some(accounts::household::ORIGINAL_LANGUAGE.to_owned()),
                 _ => languages::tag_of(code).map(str::to_owned),
@@ -358,22 +381,24 @@ impl TrackSettings {
                 .and_then(languages::tag_of)
                 .map(str::to_owned),
             subtitles: SUBTITLE_MODES.iter().find(|(name, ..)| Some(*name) == mode).map(|(.., subtitles)| *subtitles),
+            autoplay: Some(self.enable_next_episode_auto_play)
+                .filter(|sent| ![told, now].map(|had| had.enable_next_episode_auto_play).contains(sent)),
         }
     }
 }
 
 impl Jellyfin {
-    pub(crate) fn tracks_told(&self) -> MutexGuard<'_, HashMap<uuid::Uuid, TrackSettings>> {
-        self.inner.tracks_told.lock().unwrap_or_else(PoisonError::into_inner)
+    pub(crate) fn settings_told(&self) -> MutexGuard<'_, HashMap<uuid::Uuid, AppSettings>> {
+        self.inner.settings_told.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Remembers that `token`'s app has `tracks` as the profile's.
-    fn tell_tracks(&self, token: uuid::Uuid, tracks: TrackSettings) {
-        let mut told = self.tracks_told();
+    /// Remembers that `token`'s app has `settings` as the profile's.
+    fn tell_settings(&self, token: uuid::Uuid, settings: AppSettings) {
+        let mut told = self.settings_told();
         if told.len() >= TOLD_AT_MOST && !told.contains_key(&token) {
             told.clear();
         }
-        told.insert(token, tracks);
+        told.insert(token, settings);
     }
 }
 
@@ -417,18 +442,18 @@ struct UserPolicy {
 /// The token's profile as apps read a user, for the token `token`. Nothing
 /// administers the server through this API, whatever the profile's role.
 /// `live` is whether it watches Live TV, and whether it records;
-/// `ordered_views` its libraries ([`ordered_views`]); `tracks` its audio
-/// and subtitle settings.
+/// `ordered_views` its libraries ([`ordered_views`]); `settings` how it
+/// plays.
 fn user_dto(
     jellyfin: &Jellyfin,
     token: uuid::Uuid,
     me: &Me,
     (live, record): (bool, bool),
     ordered_views: Vec<String>,
-    tracks: TrackSettings,
+    settings: AppSettings,
 ) -> UserDto {
     let now = iso(jellyfin.inner.context.now_ms());
-    jellyfin.tell_tracks(token, tracks.clone());
+    jellyfin.tell_settings(token, settings.clone());
     UserDto {
         name: user_name(me).to_owned(),
         server_id: jellyfin.server_id(),
@@ -444,7 +469,7 @@ fn user_dto(
             play_default_audio_track: false,
             display_missing_episodes: false,
             grouped_folders: [],
-            tracks,
+            settings,
             display_collections_view: false,
             enable_local_password: false,
             ordered_views,
@@ -453,7 +478,6 @@ fn user_dto(
             hide_played_in_latest: false,
             remember_audio_selections: true,
             remember_subtitle_selections: true,
-            enable_next_episode_auto_play: true,
             cast_receiver_id: CAST_RECEIVER.id,
         },
         policy: UserPolicy {
@@ -636,8 +660,8 @@ pub(crate) async fn signed_in_answer(
         ),
         Err(_) => ((false, false), Vec::new()),
     };
-    let tracks = TrackSettings::of(&jellyfin.inner.catalog.tracks_wanted(me.profile).await);
-    let user = user_dto(jellyfin, signed_in.id, me, live, views, tracks);
+    let settings = AppSettings::shown(jellyfin, me.profile).await;
+    let user = user_dto(jellyfin, signed_in.id, me, live, views, settings);
     let now = iso(jellyfin.inner.context.now_ms());
     let session_info = SessionInfo {
         id: hex(jellyfin.inner.keys.app_target(signed_in.me.account, signed_in.id)),
@@ -683,8 +707,8 @@ async fn caller_dto(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<UserDto> {
     let me = me_of(jellyfin, &caller.token).await?;
     let live = live_access(jellyfin, caller).await;
     let views = ordered_views(jellyfin, caller.token.profile, &caller.limits.access).await?;
-    let tracks = TrackSettings::of(&jellyfin.inner.catalog.tracks_wanted(caller.token.profile).await);
-    Ok(user_dto(jellyfin, caller.token.id, &me, live, views, tracks))
+    let settings = AppSettings::shown(jellyfin, caller.token.profile).await;
+    Ok(user_dto(jellyfin, caller.token.id, &me, live, views, settings))
 }
 
 /// The ids of the libraries the profile sees, in the order of its own;
@@ -727,26 +751,28 @@ async fn user(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
 
 /// `POST /Users/Configuration?userId=`: the settings apps keep for a user,
 /// of which the order of the libraries (`OrderedViews`), the audio and
-/// subtitle languages and when subtitles show are saved, as the profile's
-/// own (jellyfin.md#settings-apps-save). Apps send every setting back each
-/// time, so one that has no place here is taken and dropped, and one sent
-/// back as the app last read or sent it changes nothing.
+/// subtitle languages, when subtitles show and whether the next episode
+/// plays are saved, as the profile's own (jellyfin.md#settings-apps-save).
+/// Apps send every setting back each time, so one that has no place here is
+/// taken and dropped, and one sent back as the app last read or sent it
+/// changes nothing.
 async fn configure(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, body: Body) -> JfResult<StatusCode> {
     if let Some(user) = q.get("userId") {
         crate::items::check_user(&caller, user)?;
     }
-    if ["AudioLanguagePreference", "SubtitleLanguagePreference", "SubtitleMode"].iter().any(|n| body.get(n).is_some()) {
+    if SETTINGS_SAVED.iter().any(|name| body.get(name).is_some()) {
         // Settings that can't be read aren't written over.
-        let now = TrackSettings::of(&jellyfin.inner.catalog.read_tracks_wanted(caller.token.profile).await?);
+        let wanted = jellyfin.inner.catalog.read_tracks_wanted(caller.token.profile).await?;
+        let now = AppSettings::of(&wanted, jellyfin.inner.accounts.playing(caller.token.profile).await?);
         // Some apps send back what they read as they started, with a
         // setting changed in Bosh since as it was.
-        let told = jellyfin.tracks_told().get(&caller.token.id).cloned().unwrap_or_else(|| now.clone());
+        let told = jellyfin.settings_told().get(&caller.token.id).cloned().unwrap_or_else(|| now.clone());
         let sent = told.sent(&body);
         let change = sent.changed(&told, &now);
-        if change != TracksChange::default() {
-            jellyfin.inner.accounts.jellyfin_change_tracks(&caller.token, change).await?;
+        if change != AppSettingsChange::default() {
+            jellyfin.inner.accounts.jellyfin_change_settings(&caller.token, change).await?;
         }
-        jellyfin.tell_tracks(caller.token.id, sent);
+        jellyfin.tell_settings(caller.token.id, sent);
     }
     let views = body.get("OrderedViews").and_then(serde_json::Value::as_array);
     // The Collections view and the like, no libraries, are passed over.

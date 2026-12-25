@@ -10,7 +10,9 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::swiftfin::{Server, box_set_of, film, hex, hiding, json as body_of, limit, names, run, server, work};
+use crate::swiftfin::{
+    Server, box_set_of, film, hex, hiding, json as body_of, limit, names, run, season, server, work,
+};
 
 /// A film's sort key here is its title's; its year gives its date.
 pub(crate) async fn films(s: &Server, of: &[(u128, &str, i64)]) -> Vec<Uuid> {
@@ -303,6 +305,127 @@ async fn item_types_search_a_library_and_whats_begun_and_names_are_found() {
         ],
     )
     .await;
+}
+
+/// A search inside a list finds a season as it finds the other titles there:
+/// by its words in any order, whatever their accents, the nearest first
+/// (specs/jellyfin.md#browsing).
+#[tokio::test]
+async fn a_search_inside_a_list_finds_seasons_as_it_finds_titles() {
+    const SUMMER: &str = "Été à l’Île Kier";
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let (severance, bluey) = (work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await);
+    run(&s.db, "UPDATE works SET title = 'Été à l’Île Kier' WHERE id = ?1", season(&s.db, severance, 1).await).await;
+    run(&s.db, "UPDATE works SET title = 'Kier' WHERE id = ?1", season(&s.db, bluey, 1).await).await;
+    let film = films(&s, &[(90, "Kier Été", 2001)]).await[0];
+    let holds = ids(&[severance, bluey, film]);
+    let collection = made(&s, &token, &format!("/Collections?name=Mixed&ids={holds}")).await;
+    let playlist = made(&s, &token, &format!("/Playlists?name=Mine&ids={holds}")).await;
+    for list in [&collection, &playlist] {
+        let of = |types: &str, term: &str| {
+            format!("/Items?ParentId={list}&Recursive=true&IncludeItemTypes={types}&SearchTerm={term}")
+        };
+        let table: Vec<(String, &[&str])> = vec![
+            (of("Season", "%C3%89t%C3%A9"), &[SUMMER]),
+            (of("Season", "ete"), &[SUMMER]),
+            (of("Season", "KIER%20lile"), &[SUMMER]),
+            (of("Season", "a%20l%27ile%20k"), &[SUMMER]),
+            (of("Season", "ier"), &[SUMMER, "Kier"]),
+            (of("Season", "ete%20paris"), &[]),
+            (of("Season", "good%20news"), &[]),
+            // The nearest first, and of those as near the list's order, or
+            // the sort asked for.
+            (of("Season", "kier"), &["Kier", SUMMER]),
+            (of("Season", "kier&SortBy=SortName&SortOrder=Descending"), &["Kier", SUMMER]),
+            (of("Season,Movie", "kier"), &["Kier", "Kier Été", SUMMER]),
+            (of("Season,Movie,Episode", "ete"), &[SUMMER, "Kier Été"]),
+            (of("Season,Movie,Episode", "news%20good"), &["Good News About Hell"]),
+            // With the filters of a list.
+            (of("Season", "kier&Genres=Animation"), &["Kier"]),
+            (of("Season", &format!("kier&ExcludeItemIds={}", hex(bluey))), &["Kier", SUMMER]),
+        ];
+        finds(&s, &token, &table).await;
+        // Each page is of all it finds.
+        for (start, page) in [(0, &["Kier"][..]), (1, &["Kier Été"]), (2, &[SUMMER]), (3, &[])] {
+            let uri = of("Season,Movie", &format!("kier&StartIndex={start}&Limit=1"));
+            let answer = s.get(&token, &uri).await;
+            assert_eq!(names(answer["Items"].as_array().unwrap()), page, "{uri}");
+            assert_eq!(answer["TotalRecordCount"], 3, "{uri}");
+        }
+    }
+    // As the same search of every library does.
+    let everywhere = "/Items?Recursive=true&IncludeItemTypes=Season&SearchTerm=kier";
+    finds(&s, &token, &[(everywhere.into(), &["Kier", SUMMER])]).await;
+
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
+    limit(&s, &user, hiding("Gore")).await;
+    let seen = format!("/Items?ParentId={playlist}&Recursive=true&IncludeItemTypes=Season&SearchTerm=kier");
+    finds(&s, &token, &[(seen, &["Kier"])]).await;
+}
+
+/// A search by an episode of a double file: the file's item answers for both,
+/// in the libraries searched.
+#[tokio::test]
+async fn a_double_files_item_is_found_by_either_episode() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    // Severance's fifth, in a file with its first, in a library of its own.
+    let two = Uuid::from_u128(0x7702);
+    let mut tx = s.db.write().await.unwrap();
+    for sql in [
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'More TV', 'shows', 9, 'en', 'US', 0, 0)",
+        "INSERT INTO locations (id, library_id, connection_id, root, position)
+         SELECT ?1, ?1, connection_id, '/more', 1 FROM locations LIMIT 1",
+        "INSERT INTO files (id, location_id, path, size, change_seq, added) VALUES (?1, ?1, 'both.mkv', 1, 0, 0)",
+        "INSERT INTO copies (id, work_id, origin, added, seq)
+         SELECT ?1, id, 'scanned', 0, 0 FROM works WHERE title = 'Good News About Hell'",
+        "INSERT INTO copies (id, work_id, origin, added, seq, part_of)
+         SELECT id, id, 'scanned', 0, 0, ?1 FROM works WHERE title = 'The Grim Barbarity'",
+        "INSERT INTO copy_parts (copy_id, position, file_id)
+         SELECT id, 1, ?1 FROM copies WHERE id = ?1 OR part_of = ?1",
+        "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
+         SELECT ?1, id, parent_id, root_id, kind, 1, 1, 0 FROM works
+         WHERE title IN ('Severance', 'Good News About Hell', 'The Grim Barbarity')",
+        "INSERT INTO people (id, name, sort_name, language, seq) VALUES (?1, 'Guest Star', 'star', 'en', 0)",
+        "INSERT INTO credits (work_id, person_id, role, character, position, source)
+         SELECT id, ?1, 'actor', 'Guest', 0, 'provider' FROM works WHERE title = 'The Grim Barbarity'",
+    ] {
+        sqlx::query(sql).bind(two).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let playlist = made(&s, &token, &format!("/Playlists?name=Mine&ids={}", hex(first))).await;
+    let season_1 = hex(season(&s.db, work(&s.db, "show", "Severance").await, 1).await);
+    let everywhere = "/Items?Recursive=true";
+    let asked = [
+        format!("{everywhere}&IncludeItemTypes=Episode&SearchTerm=barbarity"),
+        // With seasons, both are found through their shows.
+        format!("{everywhere}&IncludeItemTypes=Season,Episode&SearchTerm=barbarity"),
+        format!("/Items?ParentId={season_1}&SearchTerm=barbarity"),
+        format!("/Items?ParentId={playlist}&IncludeItemTypes=Episode&SearchTerm=barbarity"),
+        format!("{everywhere}&IncludeItemTypes=Episode&PersonIds={}", hex(two)),
+    ];
+    let of = |found: &'static [&'static str]| -> Vec<(String, &[&str])> {
+        asked.iter().map(|uri| (uri.clone(), found)).collect()
+    };
+    let its_library = |library: Uuid, types: &str| {
+        format!("/Items?ParentId={}&Recursive=true&IncludeItemTypes={types}&SearchTerm=barbarity", hex(library))
+    };
+    finds(&s, &token, &of(&["Good News About Hell"])).await;
+    for types in ["Episode", "Season,Episode"] {
+        let table: [(String, &[&str]); 2] =
+            [(its_library(two, types), &["Good News About Hell"]), (its_library(s.library, types), &[])];
+        finds(&s, &token, &table).await;
+    }
+    let missing = format!("/Items?ParentId={season_1}&IsMissing=true");
+    finds(&s, &token, &[(missing.clone(), &[])]).await;
+
+    let one = limits::Limits { libraries: Some(vec![s.library]), ..limits::Limits::default() };
+    limit(&s, &user, one).await;
+    finds(&s, &token, &of(&[])).await;
+    finds(&s, &token, &[(missing, &["The Grim Barbarity"])]).await;
 }
 
 /// The filters apps send that Bosh once left out, listing everything

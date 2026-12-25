@@ -77,8 +77,8 @@ pub enum WorksSort {
     /// whole), then the rest; and at each, movies and shows before seasons
     /// and episodes (catalog.md#search). A double file's episode by its
     /// second's names too. All alike without a search; a season, whose names
-    /// aren't in the index, comes last, for the caller to place
-    /// ([`crate::nearest_key`]).
+    /// aren't in the index, is found only as its title is written, and comes
+    /// last: [`crate::found_by`] and [`crate::nearest_key`] are for those.
     Nearest,
     /// In no order: by id, for the caller to shuffle, never paged.
     Random,
@@ -532,6 +532,13 @@ season_watch AS MATERIALIZED (
                      SELECT a.work_id AS id, x.tier FROM copies b
                      CROSS JOIN named x ON x.id = b.work_id CROSS JOIN copies a ON a.id = b.part_of
                      WHERE b.part_of IS NOT NULL AND a.work_id <> x.id
+                       -- In a library asked for, and seen. `tier` is there so
+                       -- that only one found is looked at.
+                       AND ((?3 IS NULL AND ?2 IS NULL) OR EXISTS (
+                           SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
+                           WHERE p.copy_id = b.id AND x.tier >= 0
+                             AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
+                             AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))))
                        -- One the profile may see.
                        AND EXISTS (SELECT 1 FROM works w WHERE w.id = x.id
     AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
@@ -651,6 +658,12 @@ season_watch AS MATERIALIZED (
                                  OR (w.kind = 'episode' AND c.work_id IN (SELECT b.work_id FROM copies a
                                                                           JOIN copies b ON b.part_of = a.id
                                                                           WHERE a.work_id = w.id
+                                                                            -- In a library asked for, and seen.
+                                                                            AND ((?3 IS NULL AND ?2 IS NULL) OR EXISTS (
+                                                                                SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
+                                                                                WHERE p.copy_id = b.id
+                                                                                  AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
+                                                                                  AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))))
                                                                             -- One the profile may see.
                                                                             AND EXISTS (SELECT 1 FROM works w WHERE w.id = b.work_id
     AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
@@ -790,6 +803,13 @@ season_watch AS MATERIALIZED (
                           OR (w.kind = 'episode' AND EXISTS (
                               SELECT 1 FROM copies a JOIN copies b ON b.part_of = a.id JOIN works x ON x.id = b.work_id
                               WHERE a.work_id = w.id AND x.id <> w.id
+                                -- In a library asked for, and seen. `x` is there so that
+                                -- only one found is looked at.
+                                AND ((?3 IS NULL AND ?2 IS NULL) OR EXISTS (
+                                    SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
+                                    WHERE p.copy_id = b.id AND x.id = b.work_id
+                                      AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
+                                      AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))))
                                 -- One the profile may see.
                                 AND EXISTS (SELECT 1 FROM works w WHERE w.id = x.id
     AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (

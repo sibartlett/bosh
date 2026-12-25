@@ -6,7 +6,8 @@
 use std::sync::Arc;
 
 use catalog::{
-    Access, Catalog, EpisodesOf, LibraryOrder, LibraryPlace, RuleScope, SmartRule, WorksFilter, WorksQuery, WorksSort,
+    Access, Catalog, EpisodesOf, LibraryOrder, LibraryPlace, RuleScope, Search, SmartRule, SortKey, WorksFilter,
+    WorksQuery, WorksSort,
 };
 use context::{Context, ManualClock, SeededRandom};
 use serde_json::{Value, json};
@@ -484,6 +485,64 @@ async fn a_copy_that_skips_a_disc_is_neither_missing_nor_offline() {
     assert_eq!(whole, (0, 1), "one that plays once its folder is back");
     f.sql("UPDATE locations SET holding = 1; UPDATE files SET missing_since = 1 WHERE path = 'cd3.mkv'").await;
     assert_eq!(unavailable().await, (1, 0), "a disc missing");
+}
+
+/// A search by an episode of a double file: the file's first answers for both,
+/// as near as either name is, in the libraries searched.
+#[tokio::test]
+async fn a_double_files_first_is_found_and_ranked_by_its_seconds_name() {
+    let f = fixture().await;
+    // The show's second episode, in the one file with its first.
+    later_episode(&f, UNSEEN).await;
+    let second = Uuid::from_u128(203);
+    f.sql(
+        "UPDATE works SET title = 'Glasgow', sort_title = 'glasgow' WHERE id = x'000000000000000000000000000000cb';
+         UPDATE works SET title = 'Glasgow Block', sort_title = 'glasgow block'
+         WHERE id = x'000000000000000000000000000000ca';
+         UPDATE copies SET part_of = x'00000000000000000000000000000130'
+         WHERE work_id = x'000000000000000000000000000000cb'",
+    )
+    .await;
+    let found = async |access: &Access, term: &str, library: Option<Uuid>| -> Vec<(Uuid, SortKey)> {
+        let query = WorksQuery {
+            kinds: vec!["episode".into()],
+            libraries: library.map(|id| vec![id]),
+            search: Some(term.into()),
+            sort: WorksSort::Nearest,
+            limit: 10,
+            ..WorksQuery::default()
+        };
+        let page = f.catalog.query_works(access, &query).await.unwrap();
+        assert_eq!(page.total, i64::try_from(page.items.len()).unwrap());
+        page.items.into_iter().map(|w| (w.id, w.key)).collect()
+    };
+    let (whole, begun) = (vec![(EPISODE, SortKey::Int(1))], vec![(EPISODE, SortKey::Int(3))]);
+    let all = Access::everything();
+    let both = Access::new(Some(vec![SEEN, UNSEEN]), Vec::new());
+    for access in [&all, &both] {
+        assert_eq!(found(access, "glasgow", None).await, whole);
+        assert_eq!(found(access, "glasgow", Some(UNSEEN)).await, whole);
+        assert_eq!(found(access, "glasgow", Some(SEEN)).await, begun);
+    }
+    assert_eq!(found(&limited(), "glasgow", None).await, begun);
+    f.sql("UPDATE works SET title = 'Hello', sort_title = 'hello' WHERE id = x'000000000000000000000000000000cb'")
+        .await;
+    assert_eq!(found(&all, "hello", None).await.len(), 1);
+    assert_eq!(found(&all, "hello", Some(SEEN)).await, []);
+    assert_eq!(found(&limited(), "hello", None).await, []);
+    // Bosh's own search has each episode by its own names.
+    let search = Search::new(f.catalog.clone(), jobs::CpuPool::new(1));
+    search.build().await.unwrap();
+    let ids = async |access: &Access| -> Vec<Uuid> {
+        search.works("hello", PROFILE, access, 10).await.unwrap().into_iter().map(|w| w.id).collect()
+    };
+    assert_eq!(ids(&all).await, [second]);
+    assert_eq!(ids(&limited()).await, NONE);
+    // The show's page joins them by a file in a library seen, as its lists do.
+    for (access, first) in [(&all, Some(EPISODE)), (&both, Some(EPISODE)), (&limited(), None)] {
+        let (_, season) = f.catalog.season_episodes(access, SHOW, 1).await.unwrap().unwrap();
+        assert_eq!(season.iter().map(|e| (e.id, e.follows)).collect::<Vec<_>>(), [(EPISODE, None), (second, first)]);
+    }
 }
 
 /// A second episode, of a later day, with a 4K copy in `library`.
