@@ -712,9 +712,15 @@ Wave 2 settled these:
   Sound for the picture's first segment is asked for as long as that waits.
   Requests for sound never wait past their time for the provider's limit,
   which holds for those after them. A sound playlist that alone starts its
-  numbers again is silent until the next connection. The read proxy is the
-  tuner itself: the server reads the provider, writes the buffer, and players
-  and the transcoder read the buffer, so neither ever sees an address.
+  numbers again looks like one from a server that's behind: when for 15 s
+  it lists only segments before the one that's due, the sound is looked for
+  beside the picture afresh, as after an outage. Should the server have been
+  behind after all, the last 8 segments heard are known by what they hold
+  and aren't heard again: at worst, a few seconds before them are. A playlist
+  that lists nothing new isn't behind, so a gap in the sound changes nothing.
+  The read proxy is the tuner itself: the server reads the provider, writes
+  the buffer, and players and the transcoder read the buffer, so neither ever
+  sees an address.
 - **Choosing a feed.** A running tuner of the channel first. Then, among
   the channel's feeds whose provider is open: online before offline, a
   connection free before none, the quality nearest at or under the

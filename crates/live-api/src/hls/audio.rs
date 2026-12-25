@@ -77,6 +77,10 @@ const APART_AT_MOST: f64 = 60.0;
 /// How much of the picture may go by, in seconds, while sound picked up again
 /// is passed over to line it up: after it, the sound is taken as it comes.
 const LINE_UP_AT_MOST: f64 = 15.0;
+/// How long its playlist may list only segments before the one that's due: one
+/// from a server that's behind catches up. After it, its numbers are taken to
+/// have started again, and it's looked for afresh.
+const BEHIND_AT_MOST: Duration = Duration::from_secs(15);
 /// Seconds the sound may be further behind than its durations add up to:
 /// they're rounded, and it isn't cut where the picture is.
 const ROUNDED: f64 = 0.5;
@@ -205,6 +209,8 @@ struct Position {
     /// due: it's always listed later than the picture, and not waited for.
     late: bool,
     failing: Option<Failing>,
+    /// Since when its playlist has listed only segments before the next.
+    behind_since: Option<Duration>,
     /// Until the two are lined up.
     lining_up: Option<LiningUp>,
 }
@@ -312,6 +318,7 @@ impl Position {
         gap: false,
         late: false,
         failing: None,
+        behind_since: None,
         lining_up: Some(LiningUp { left: LINE_UP_AT_MOST, from: None }),
     };
 }
@@ -501,7 +508,10 @@ impl Rendition {
             Ok(text) => text,
             // The last goes on.
             Err(Missed::NoTurn) => return,
-            Err(Missed::Failed(why)) => return self.failed(fetch.now(), &why),
+            Err(Missed::Failed(why)) => {
+                self.at.behind_since = None;
+                return self.failed(fetch.now(), &why);
+            }
         };
         match media_playlist(&text) {
             Ok(mut playlist) => {
@@ -513,12 +523,30 @@ impl Rendition {
                     self.at.goes_on(self.at.skipped);
                     self.at.last = None;
                 }
+                self.look_afresh(&playlist, fetch.now());
                 self.playlist = Some(playlist);
             }
             Err(why) if why == NO_SEGMENTS => {
+                self.at.behind_since = None;
                 tracing::debug!("a live channel's audio playlist is empty for now");
             }
             Err(why) => self.give_up(&why),
+        }
+    }
+
+    /// Looks for the sound beside the picture again when its `playlist` was
+    /// behind what's due for [`BEHIND_AT_MOST`]. One that lists nothing new, up
+    /// to the last that came, isn't: there's none to be found.
+    fn look_afresh(&mut self, playlist: &MediaPlaylist, now: Duration) {
+        let Some(next) = self.at.next.filter(|next| *next > playlist.last_sequence().saturating_add(1)) else {
+            self.at.behind_since = None;
+            return;
+        };
+        if now.saturating_sub(*self.at.behind_since.get_or_insert(now)) >= BEHIND_AT_MOST {
+            tracing::debug!("a live channel's separate audio numbers its segments anew: looked for afresh");
+            self.at = Position::AFRESH;
+            // Should it be a server that's behind after all, the last that came aren't heard again.
+            self.numbering.joins_again(next - 1);
         }
     }
 
