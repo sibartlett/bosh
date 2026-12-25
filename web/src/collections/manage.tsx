@@ -7,10 +7,21 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { count } from "../format";
+import { andList, count } from "../format";
 import { AskFirst, Icon, type Note } from "../ui";
 import { CollectionArtworkDialog } from "./artwork";
-import { change, collectionQuery, refreshCollections, rowsQuery, toolName, type Collection } from "./data";
+import {
+  change,
+  collectionQuery,
+  collectionUsesQuery,
+  refreshCollections,
+  rowsQuery,
+  toolName,
+  type Collection,
+} from "./data";
+
+/** How many of what uses a collection are named before its deletion; the rest are counted. */
+const USERS_NAMED = 3;
 
 /** What a collection's action says: its words, an Undo, and where to arrange the rows. */
 export interface CollectionNote extends Note {
@@ -41,6 +52,7 @@ export function useCollectionManage(props: {
     ...rowsQuery("library", collection.library),
     enabled: props.open || dialog === "delete",
   });
+  const uses = useQuery({ ...collectionUsesQuery(collection.id), enabled: props.open || dialog === "delete" });
   const made = collection.made;
   const tool = toolName(collection, t);
   const homeRow = made?.home_row ?? null;
@@ -100,6 +112,21 @@ export function useCollectionManage(props: {
     homeRow ? t("delete.leavesHome") : null,
     libraryRow ? t("delete.leavesLibrary", { name: props.libraryName }) : null,
   ].filter((x): x is string => !!x);
+  // What its deletion takes from the rules that name it. Another person's
+  // playlist is only counted: its name is theirs.
+  const usedBy = (): string | null => {
+    if (!uses.data) return uses.isError ? t("delete.usesUnknown") : null;
+    const { collections, playlists, others } = uses.data;
+    const named = [
+      ...collections.map((name) => t("delete.usesCollection", { name })),
+      ...playlists.map((name) => t("delete.usesPlaylist", { name })),
+    ];
+    const more = named.length > USERS_NAMED ? named.splice(USERS_NAMED - 1).length : 0;
+    if (more) named.push(t("delete.usesMore", { n: count(more) }));
+    if (others) named.push(t("delete.usesOthers", { count: others, n: count(others) }));
+    const users = collections.length + playlists.length + others;
+    return users ? t("delete.uses", { count: users, users: andList(named) }) : null;
+  };
   /**
    * The items: `close` closes the menu (a row's change keeps it open on a
    * card, where its check takes it back), and `order` goes after Edit.
@@ -207,6 +234,10 @@ export function useCollectionManage(props: {
             ]
               .filter(Boolean)
               .join(" ")}
+          </p>
+          {/* Said to screen readers too when it comes after the question. */}
+          <p role="status" className="empty:-mt-2">
+            {usedBy()}
           </p>
         </AskFirst>
       )}

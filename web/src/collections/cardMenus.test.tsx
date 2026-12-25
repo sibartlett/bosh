@@ -320,6 +320,54 @@ test("a collection card's Manage pins it to Home with a note and Undo, and delet
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: "Comfort 2 movies" })));
 });
 
+test("the question before deleting a collection says what uses it, another person's playlist only counted", async () => {
+  const none = { collections: [] as string[], playlists: [] as string[], others: 0 };
+  let uses: { status: number; body?: unknown } = { status: 200, body: none };
+  signedIn({
+    "GET /api/v1/libraries/l1/collections": () => ({
+      status: 200,
+      body: { items: [collection("c1", "Late Night")] },
+    }),
+    "GET /api/v1/rows/home": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/l1/rows": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/collections/c1/uses": () => uses,
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1/collections");
+  const card = await screen.findByRole("link", { name: "Late Night 2 movies" });
+  for (const [answer, said] of [
+    [null, "Bosh couldn’t check whether a smart collection or playlist uses it."],
+    [none, ""],
+    [
+      { ...none, collections: ["Best"] },
+      "The rule of “Best” uses it, and may find other titles, or none, once it’s gone.",
+    ],
+    [
+      { collections: ["Best"], playlists: ["Tonight"], others: 1 },
+      "The rules of “Best”, your playlist “Tonight” and someone else’s playlist use it, and may find other titles, or none, once it’s gone.",
+    ],
+    [
+      { collections: ["A", "B", "C"], playlists: ["D"], others: 2 },
+      "The rules of “A”, “B”, 2 more and 2 of other people’s playlists use it, and may find other titles, or none, once it’s gone.",
+    ],
+  ] as const) {
+    uses = answer
+      ? { status: 200, body: answer }
+      : { status: 422, body: { code: "invalid", message: "Something went wrong." } };
+    fireEvent.keyDown(card, { key: "ContextMenu" });
+    const menu = await screen.findByRole("dialog", { name: "Late Night" });
+    await user.click(within(menu).getByRole("button", { name: "Manage" }));
+    const level = await screen.findByRole("dialog", { name: "Manage Late Night" });
+    await user.click(within(level).getByRole("button", { name: /Delete the collection/ }));
+    const ask = await screen.findByRole("dialog", { name: "Delete Late Night?" });
+    await waitFor(() => expect(within(ask).getByRole("status").textContent).toBe(said));
+    // Never refused: it can be deleted all the same.
+    expect(within(ask).getByRole<HTMLButtonElement>("button", { name: "Delete the collection" }).disabled).toBe(false);
+    await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delete Late Night?" })).toBeNull());
+  }
+});
+
 test("a watcher's collection card has Play and Shuffle and no Manage; an empty one has no ⋯", async () => {
   signedIn(
     {
