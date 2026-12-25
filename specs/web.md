@@ -507,13 +507,18 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   picked is sent: left alone, the server chooses for each episode; Off
   sends none (`subtitles: []`), also where it shows because the server
   couldn't be asked.
-- **Audio picked at Original** that would come with burned-in subtitles
-  leaves Original for the size suggested, and stays picked: where a
-  size's copy doesn't have the language, the download is asked for from
-  the original's copy (`copy`), at any size. For several episodes at
-  once, whose copies the server chooses, the size is instead the one
-  suggested where its copy has the language, else the largest whose copy
-  does, going by the first episode; with none, the audio is the usual.
+- **Picture subtitles picked at Original**, or audio that would come
+  with some burned in, leave Original for the size suggested, and what
+  was picked stays: where a size's copy doesn't have the audio and the
+  subtitles picked, the download is asked for from the original's copy
+  (`copy`), at any size. For several episodes at once, whose copies the
+  server chooses, the size is instead the one suggested where its copy
+  has both, else the largest whose copy does, going by the first
+  episode. Where none has both, it's one whose copy has the audio, found
+  the same way, without the subtitles; with none of those either, one
+  whose copy has the subtitles, with the usual audio; else the size
+  suggested, with the usual of each. Text subtitles aren't burned in, and
+  leave Original as it is.
 - **A season's menu** lists every device with some of it, one where every
   download failed too ("2 failed"): Try again asks for each again, one by
   one, as the Downloads page's does, and × clears them. One the server
