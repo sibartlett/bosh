@@ -16,6 +16,10 @@
 //
 // Drawn on night over the whole window, with controls that hide while it
 // plays; left while it plays, it carries on small in a corner (player/layer).
+//
+// Here is what's asked, what plays, and what the controls, keys and remotes
+// do; each part that stands alone is in player/: the request (ask.ts), the
+// video and its reports (Playing.tsx), the codecs refused (refused.ts).
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";

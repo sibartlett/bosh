@@ -1,5 +1,5 @@
 // The player's controls hide while it plays and nothing is touched
-// (DESIGN.md#the-player).
+// (DESIGN.md#the-players-controls).
 import { useEffect, useRef } from "react";
 import type { Handle } from "./media";
 

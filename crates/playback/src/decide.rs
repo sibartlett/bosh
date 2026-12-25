@@ -1825,7 +1825,7 @@ mod tests {
 
     #[test]
     fn a_browser_that_leaves_out_what_it_refused_ends_at_aac() {
-        // The web client's ladder (Player.tsx): each codec it refused is
+        // The web client's ladder (player/refused.ts): each codec it refused is
         // left out of what it decodes, not of what its streams name.
         let mut safari = safari();
         for source in ["dts", "truehd", "eac3", "ac3"] {
