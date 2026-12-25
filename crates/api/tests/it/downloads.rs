@@ -695,6 +695,12 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
     assert_eq!(s.report("alex", ALEXS_TABLET, &alexs_download, "on_device").await, StatusCode::NO_CONTENT);
     assert_eq!(files_in(&s.conversions).len(), 2, "kept: {:?}", files_in(&s.conversions));
 
+    // There already, it isn't canceled as one still on its way.
+    let coming = format!("/api/v1/conversions/{sams_download}?coming=true");
+    assert_eq!(s.send("sam", Method::DELETE, &coming, None, None).await.status(), StatusCode::CONFLICT);
+    let list = s.list("sam").await;
+    assert_eq!(s.state_of(&list, &sams_download), "on_device");
+    assert_eq!(list["downloads"][0]["removing"], false);
     // Removed on Sam's phone by the person: it goes.
     assert_eq!(s.report("sam", SAMS_PHONE, &sams_download, "removed").await, StatusCode::NO_CONTENT);
     assert!(s.list("sam").await["downloads"].as_array().unwrap().is_empty());

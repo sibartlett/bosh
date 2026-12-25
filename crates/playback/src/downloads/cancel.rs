@@ -10,12 +10,15 @@ impl Downloads {
     /// Cancels one of `profile`'s downloads, or with `manage` any of
     /// `account`'s; one on a device is removed from it at its next check-in,
     /// listed as `removing` until then, one that failed there included.
+    /// With `coming`, only one that isn't there yet: another is let be
+    /// ([`DownloadError::NotNow`]).
     pub async fn cancel(
         &self,
         account: Uuid,
         profile: Uuid,
         manage: bool,
         download: Uuid,
+        coming: bool,
     ) -> Result<(), DownloadError> {
         let mut tx = self.db().write().await?;
         let row = sqlx::query!(
@@ -40,6 +43,9 @@ impl Downloads {
             Some(State::Failed) => row.remove,
             _ => false,
         };
+        if there && coming {
+            return Err(DownloadError::NotNow);
+        }
         if there && row.live {
             sqlx::query!(
                 "UPDATE downloads SET state = 'on_device', remove = 1, error = NULL, ended = NULL WHERE id = ?1",

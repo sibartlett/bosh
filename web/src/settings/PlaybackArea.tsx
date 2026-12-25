@@ -68,6 +68,12 @@ function usePart(words = t("settings:playback.saidSaved")) {
     error: save.error,
     failures,
     change: (change: Change, said?: string) => save.mutate({ change, said }),
+    /** The same, answered once it's saved or refused. */
+    changed: (change: Change) =>
+      save.mutateAsync({ change }).then(
+        () => undefined,
+        () => undefined,
+      ),
   };
 }
 
@@ -357,8 +363,7 @@ function LowDisk({ view, part }: { view: View; part: ReturnType<typeof usePart> 
           most={view.low_disk_at_most_gb}
           wrong={t("playback.lowDiskSpaceRange", { most: view.low_disk_at_most_gb })}
           error={fieldError(part.error, "low_disk_gb")}
-          failures={part.failures.low_disk_gb}
-          onChange={(n) => part.change({ low_disk_gb: n })}
+          onChange={(n) => part.changed({ low_disk_gb: n })}
         />
         <WholeNumber
           label={t("playback.lowDiskShare")}
@@ -366,8 +371,7 @@ function LowDisk({ view, part }: { view: View; part: ReturnType<typeof usePart> 
           most={view.low_disk_at_most_percent}
           wrong={t("playback.lowDiskShareRange", { most: view.low_disk_at_most_percent })}
           error={fieldError(part.error, "low_disk_percent")}
-          failures={part.failures.low_disk_percent}
-          onChange={(n) => part.change({ low_disk_percent: n })}
+          onChange={(n) => part.changed({ low_disk_percent: n })}
         />
       </div>
       <p className="text-sm text-muted">{t("playback.lowDiskHint")}</p>
@@ -394,14 +398,13 @@ function WholeNumber(props: {
   most: number;
   wrong: string;
   error?: string;
-  /** How often saving it has failed. */
-  failures?: number;
-  onChange: (n: number) => void;
+  /** Saves it, answered once it's saved or refused. */
+  onChange: (n: number) => Promise<void>;
 }) {
-  // The number on its way, until it's saved or refused: gone back on meanwhile, the first is saved again.
+  // The last number on its way, until it's saved or refused: gone back on meanwhile, the first is saved again.
   const [sending, setSending] = useState<number | null>(null);
-  const { value, failures } = props;
-  useEffect(() => setSending(null), [value, failures]);
+  const sent = useRef(0);
+  const { value } = props;
   const latest = sending ?? value;
   const [text, setText] = useEdited(writtenNumber(value), writtenNumber(latest));
   const [wrong, setWrong] = useState(false);
@@ -410,8 +413,11 @@ function WholeNumber(props: {
     const fits = Number.isInteger(next) && next >= 1 && next <= props.most;
     setWrong(!fits);
     if (!fits || next === latest) return;
+    const mine = ++sent.current;
     setSending(next);
-    props.onChange(next);
+    void props.onChange(next).then(() => {
+      if (mine === sent.current) setSending(null);
+    });
   };
   return (
     <Field

@@ -681,11 +681,13 @@ impl Downloads {
         Ok(())
     }
 
-    /// The conversion gave way, or must start again: it's queued.
+    /// The conversion gave way, or must start again: it's queued, and which
+    /// video it copies is looked at again.
     async fn queued_again(&self, file: Uuid) -> Result<(), db::DbError> {
         let mut tx = self.db().write().await?;
         sqlx::query!(
-            "UPDATE download_files SET state = 'queued', progress = 0, started = NULL, started_progress = NULL WHERE id = ?1 AND state = 'converting'",
+            "UPDATE download_files SET state = 'queued', progress = 0, started = NULL, started_progress = NULL, video = NULL
+             WHERE id = ?1 AND state = 'converting'",
             file
         )
         .execute(&mut *tx)

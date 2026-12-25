@@ -245,12 +245,13 @@ export function createDownloads(
 
   /**
    * Cancels a download as `viewer`: its own, or any it manages. One on a sample device goes as that next opens Bosh.
-   * Whether there was one.
+   * Whether there was one, or with `coming`, that it's there already: it stays.
    */
-  function cancel(viewer: string, id: string): boolean {
+  function cancel(viewer: string, id: string, coming: boolean): boolean | "there" {
     const at = held.findIndex((h) => h.download.id === id && (h.profile === viewer || manages(viewer)));
     const h = held[at];
     if (!h) return false;
+    if (coming && h.download.state === "on_device") return "there";
     if (h.download.state === "on_device" && COLLECTING.includes(h.download.device)) {
       h.download.removing = true;
       h.goes ??= Date.now() + REMOVED;
@@ -325,8 +326,11 @@ export function createDownloads(
       return json({ downloads: [named(anew)] } satisfies Schema["DownloadsView"], { status: 201 });
     }
     const conversion = /^\/api\/v1\/conversions\/([^/]+)$/.exec(path);
-    if (method === "DELETE" && conversion)
-      return cancel(viewer, conversion[1]!) ? empty() : refuse(404, "not_found", "There's nothing here.");
+    if (method === "DELETE" && conversion) {
+      const canceled = cancel(viewer, conversion[1]!, url.searchParams.get("coming") === "true");
+      if (canceled === "there") return refuse(409, "conflict", "That can't change now.");
+      return canceled ? empty() : refuse(404, "not_found", "There's nothing here.");
+    }
     if (method === "GET" && path === "/api/v1/devices") {
       return json({
         devices: devices.filter((d) => d.keeps || d.kind === "app").map((d) => deviceView(d, viewer)),

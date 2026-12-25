@@ -8761,6 +8761,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "coming",
+            "in": "query",
+            "description": "Only while it's still on its way to its device: one there already\nstays. Any, unless said.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -8779,6 +8788,16 @@
           },
           "404": {
             "description": "No such download of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "With `coming`, it's on its device already: it stays",
             "content": {
               "application/json": {
                 "schema": {

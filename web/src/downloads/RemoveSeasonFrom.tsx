@@ -32,7 +32,6 @@ export function RemoveSeasonFrom(props: {
     <AskFirst
       title={t("remove.titleFrom", { what: t("remove.season", { number: season }), device: longName(from, devices) })}
       confirm={count === 1 ? t("remove.it") : t("remove.count", { count })}
-      kind="danger-fill"
       busy={busy ? t("remove.removing") : false}
       error={problem}
       onCancel={props.onDone}

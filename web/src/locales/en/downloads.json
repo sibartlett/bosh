@@ -216,6 +216,7 @@
     "removedCountFrom_one": "{{count, number}} download goes from {{device}} the next time Bosh opens there.",
     "removedCountFrom_other": "{{count, number}} downloads go from {{device}} the next time Bosh opens there.",
     "canceled": "Canceled {{title}}.",
+    "canceledNone": "Nothing was still on its way to {{device}}.",
     "canceledCount_one": "Canceled {{count, number}} episode for {{device}}.",
     "canceledCount_other": "Canceled {{count, number}} episodes for {{device}}.",
     "again": "{{title}} asked for again.",

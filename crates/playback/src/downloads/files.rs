@@ -55,9 +55,10 @@ pub(super) async fn find_or_make_file(
     stale: &mut Vec<(Uuid, String)>,
 ) -> Result<(Uuid, State), DbError> {
     let mut found = file_for(tx, plan).await?;
-    // Which video a file's is, isn't known where it's to be made of what
-    // the copy's file has become.
-    let made_anew = |row: &Found| row.state == "failed" || (row.changed && (row.kept || row.state == "queued"));
+    // One to be made of what the copy's file has become: which video that
+    // is, is looked at then. A queued one's is recorded as its turn comes,
+    // some time before it's converting.
+    let made_anew = |row: &Found| row.state == "failed" || (row.changed && row.kept);
     let taken = found.as_ref().filter(|row| !made_anew(row));
     if taken.is_some_and(|row| !decodes.plays(row.video.as_deref())) {
         plan.size = plan.instead;
@@ -81,7 +82,7 @@ pub(super) async fn find_or_make_file(
         Some(row) if row.state == "failed" => {
             sqlx::query!(
                 "UPDATE download_files SET state = 'queued', error = NULL, progress = 0, turn_of = NULL,
-                     no_room_since = NULL, started = NULL, started_progress = NULL
+                     no_room_since = NULL, started = NULL, started_progress = NULL, video = NULL
                  WHERE id = ?1",
                 row.id
             )

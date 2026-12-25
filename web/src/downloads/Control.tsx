@@ -25,7 +25,6 @@ import { languageCode, languageName } from "../names";
 import { useHeadingFocus } from "../settings/common";
 import { usePreferences } from "../notices";
 import { deviceId } from "../profile";
-import type { components } from "../schema";
 import type { EpisodeInfo } from "../shows/episodes";
 import { announce, AskFirst, cx, Icon, Menu, Problem, Skeleton, useStepBack } from "../ui";
 import { useAccess, useMainName } from "./access";
@@ -58,6 +57,7 @@ import {
   type Download,
   type AccountDevice,
   cancelDownload,
+  cancelComing,
   endDownload,
   usualOfSeveralQuery,
   usualSubtitles,
@@ -1717,17 +1717,11 @@ function SeasonEntry(props: {
   const { each, underWay } = useEach(share.device, subject.works[0]!);
   const busy = acting || underWay;
   // One that reaches its device meanwhile stays: removing it is another button's, which asks first.
-  const client = useQueryClient();
   const canceled = useRef(0);
-  const cancelComing = () => {
+  const cancelOnWay = () => {
     canceled.current = 0;
     return each(onWay, async (d) => {
-      const now = client
-        .getQueryData<components["schemas"]["DownloadListView"]>(downloadsQuery.queryKey)
-        ?.downloads.find((x) => x.id === d.id);
-      if (now?.state === "on_device") return;
-      await endDownload(d);
-      canceled.current += 1;
+      if (await cancelComing(d)) canceled.current += 1;
     });
   };
   const named = {
@@ -1803,12 +1797,12 @@ function SeasonEntry(props: {
                   ending={switching}
                   onClick={() =>
                     !switching &&
-                    void act(cancelComing, () =>
-                      t("said.canceledCount", {
-                        count: canceled.current,
-                        device: shortName(share.device, props.devices),
-                      }),
-                    )
+                    void act(cancelOnWay, () => {
+                      const device = shortName(share.device, props.devices);
+                      return canceled.current
+                        ? t("said.canceledCount", { count: canceled.current, device })
+                        : t("said.canceledNone", { device });
+                    })
                   }
                 />
               )}

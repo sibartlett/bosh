@@ -560,7 +560,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   refuses stays as it was, with why, and the others go on. Where every
   one asked for failed, on every device, its control says "Download
   failed", as a title's does (decided in #492). Another device's share
-  can be ended from it: × cancels what's on its way there, and the trash can,
+  can be ended from it: × cancels what's on its way there, leaving any that
+  arrives meanwhile and saying how many it canceled, and the trash can,
   asked first, removes what's there the next time Bosh opens on it. Both
   are the profile's own downloads alone, and do nothing while a switch of
   profile is asked for.

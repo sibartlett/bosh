@@ -188,6 +188,19 @@ async fn a_device_never_takes_the_hevc_made_for_another_whatever_the_copy_is_now
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_device_never_joins_the_hevc_whose_turn_has_come_whatever_the_copy_is_now() {
+    let s = server().await;
+    film_becomes_hevc(&s).await;
+    says(&s, SAMS_PHONE, &PLAYS_HEVC).await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    original_cut_short(&s).await;
+    // Its video looked at and its subtitles being read, it isn't converting yet.
+    s.execute("UPDATE download_files SET video = 'hevc10' WHERE state = 'queued'").await;
+    film_becomes_h264(&s).await;
+    assert_eq!(s.ask_size_for(SAMS_LAPTOP, "original").await["size"], "1080p");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_original_made_again_for_a_device_thats_back_is_one_it_plays() {
     let s = server().await;
     s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;

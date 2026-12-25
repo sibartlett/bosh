@@ -20,7 +20,7 @@ const never = {
 };
 
 /** Settings → Playback's Low disk space, as `view` has it, `refuse` answering a change when it says why. */
-async function section(refuse?: (body: object) => object | null, held?: Promise<void>) {
+async function section(refuse?: (body: object) => object | null, held?: () => Promise<void>) {
   let view = never;
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
@@ -28,7 +28,7 @@ async function section(refuse?: (body: object) => object | null, held?: Promise<
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/playback/settings": () => ({ status: 200, body: view }),
     [PATCH]: async (body) => {
-      await held;
+      await held?.();
       const no = refuse?.(body as object);
       if (no) return { status: 422, body: no };
       const change = body as { low_disk_gb?: number | null; low_disk_percent?: number | null };
@@ -79,7 +79,8 @@ test("each is saved as it's left, and both go back to the defaults", async () =>
 
 test("a number changed back while the first is being saved is saved again", async () => {
   let answer = () => {};
-  const { of, changes } = await section(undefined, new Promise<void>((done) => (answer = done)));
+  const held = new Promise<void>((done) => (answer = done));
+  const { of, changes } = await section(undefined, () => held);
   const user = userEvent.setup();
   const space = of.getByLabelText("Free space, in GB") as HTMLInputElement;
   for (const text of ["20", "5"]) {
@@ -89,6 +90,32 @@ test("a number changed back while the first is being saved is saved again", asyn
   answer();
   await waitFor(() => expect(changes()).toEqual([{ low_disk_gb: 20 }, { low_disk_gb: 5 }]));
   await waitFor(() => expect(space.value).toBe("5"));
+});
+
+test("a number changed twice while the first is being saved ends as it was last left", async () => {
+  // Each answered by itself.
+  const answers: (() => void)[] = [];
+  const { of, changes } = await section(undefined, () => new Promise<void>((done) => answers.push(done)));
+  const user = userEvent.setup();
+  const space = of.getByLabelText("Free space, in GB") as HTMLInputElement;
+  const type = async (text: string) => {
+    await user.clear(space);
+    await user.type(space, `${text}{Enter}`);
+  };
+  await type("20");
+  await type("5");
+  await waitFor(() => expect(answers).toHaveLength(1));
+  answers[0]!();
+  // 20 is saved, and 5 on its way.
+  await waitFor(() => expect(answers).toHaveLength(2));
+  await of.findByRole("button", { name: /^Use the defaults/ });
+  await type("20");
+  answers[1]!();
+  await waitFor(() => expect(answers).toHaveLength(3));
+  answers[2]!();
+  await waitFor(() => expect(of.queryByRole("button", { name: /^Use the defaults/ })).toBeTruthy());
+  expect(changes()).toEqual([{ low_disk_gb: 20 }, { low_disk_gb: 5 }, { low_disk_gb: 20 }]);
+  expect(space.value).toBe("20");
 });
 
 test("anything out of bounds is refused where it's typed, and never sent; the defaults clear it", async () => {

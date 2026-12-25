@@ -443,7 +443,7 @@
       what: "Backups",
       free: 3.8,
       total: 500,
-      warn: "Under the limit set in Settings → Playback. Backups older than the newest three are removed.",
+      warn: "Space is low. What counts as low is set in Settings → Playback. Backups older than the newest three are removed.",
     },
   ];
   const gb = (n) =>

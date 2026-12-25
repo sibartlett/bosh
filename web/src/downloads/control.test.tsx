@@ -1787,28 +1787,32 @@ describe("a season's Download menu", () => {
     expect(ended(sent)).toEqual(["DELETE /api/v1/conversions/x2"]);
   });
 
-  test("another device's × leaves one that reaches it meanwhile", async () => {
-    let arrives = () => {};
-    const other = download("x3", IPAD, "collecting", { work: "e1" });
-    const coming = [download("x2", IPAD, "converting", { work: "e2" }), other];
+  test("another device's × leaves one that has reached it, and counts those it canceled", async () => {
+    const coming = ["e1", "e2"].map((work, i) => download(`x${i + 2}`, IPAD, "collecting", { work }));
+    const there = { status: 409, body: { code: "conflict", message: "That can't change now." } };
+    let second: object = { status: 204 };
     const sent = onIpad({
       "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: coming, others: [] } }),
-      "DELETE /api/v1/conversions/x2": () => {
-        arrives();
-        return { status: 204 };
-      },
+      "DELETE /api/v1/conversions/x2": () => there,
+      "DELETE /api/v1/conversions/x3": () => second as { status: number },
     });
     const user = userEvent.setup();
-    const { client } = start("/works/s1/season-1");
-    // As the list read again meanwhile has it.
-    const on = { downloads: [{ ...other, state: "on_device" }], others: [] };
-    arrives = () => client.setQueryData(["downloads", "list"], on);
-    await user.click(await screen.findByRole("button", { name: /^0 of 2 on iPad/ }));
-    await user.click(screen.getByRole("button", { name: "Cancel the 2 episodes coming to iPad · Bosh app" }));
-    await vi.waitFor(() =>
-      expect(document.getElementById("announce")!.textContent).toBe("Canceled 1 episode for iPad."),
-    );
-    expect(ended(sent)).toEqual(["DELETE /api/v1/conversions/x2"]);
+    start("/works/s1/season-1");
+    const control = await screen.findByRole("button", { name: /^0 of 2 on iPad/ });
+    const cancel = async () => {
+      await user.click(control);
+      await user.click(screen.getByRole("button", { name: "Cancel the 2 episodes coming to iPad · Bosh app" }));
+    };
+    const said = (words: string) =>
+      vi.waitFor(() => expect(document.getElementById("announce")!.textContent).toBe(words));
+    await cancel();
+    await said("Canceled 1 episode for iPad.");
+    expect(ended(sent)).toHaveLength(2);
+    expect(sent.filter((r) => r.route.startsWith("DELETE")).every((r) => r.url.search === "?coming=true")).toBe(true);
+    // Gone already, from another tab: not this one's doing.
+    second = { status: 404, body: { code: "not_found", message: "Not found." } };
+    await cancel();
+    await said("Nothing was still on its way to iPad.");
   });
 
   test("another device's trash can asks first, then removes only what's there; Cancel leaves it", async () => {

@@ -92,6 +92,16 @@ export const endDownload = (d: Pick<Download, "id">) =>
     if (!(error instanceof Failure && error.status === 404)) throw error;
   });
 
+/** Cancels a download still on its way to its device, and whether it did: one there meanwhile stays, and one gone already is gone. */
+export const cancelComing = (d: Pick<Download, "id">) =>
+  call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id }, query: { coming: true } } })).then(
+    () => true,
+    (error: unknown) => {
+      if (error instanceof Failure && (error.status === 404 || error.status === 409)) return false;
+      throw error;
+    },
+  );
+
 /** Whether a download asked to go does so at once: this device's, while it keeps downloads. Any other goes as its device next checks in. */
 export const goesAtOnce = (d: Pick<Download, "device">) => forHere(d) && !keepsNone();
 

@@ -600,6 +600,16 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     .into_response()
 }
 
+/// Which downloads a cancel is for.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct Coming {
+    /// Only while it's still on its way to its device: one there already
+    /// stays. Any, unless said.
+    #[serde(default)]
+    coming: bool,
+}
+
 /// Cancels one of the profile's converted downloads, or for a profile that
 /// manages the account's downloads, any of the account's; one on a device
 /// is removed from it at its next check-in.
@@ -608,11 +618,12 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     path = "/conversions/{id}",
     operation_id = "cancel_download",
     tag = "playback",
-    params(("id" = Uuid, Path, description = "The download's id")),
+    params(("id" = Uuid, Path, description = "The download's id"), Coming),
     responses(
         (status = 204, description = "Cancelled"),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "No such download of the profile's", body = ApiError),
+        (status = 409, description = "With `coming`, it's on its device already: it stays", body = ApiError),
         (status = 503, description = "Downloads aren't available yet", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -621,12 +632,16 @@ pub(crate) async fn cancel(
     State(state): State<AppState>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
+    asked: Result<Query<Coming>, QueryRejection>,
 ) -> Response {
     let viewer = take!(viewer(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Query(Coming { coming })) = asked else {
+        return ApiError::new(ErrorCode::BadRequest, "downloads.notARequest").into_response();
+    };
     let downloads = take!(downloads_of(&state));
     let manage = take!(manages(&state, &viewer).await);
-    match downloads.cancel(viewer.account, viewer.profile, manage, id).await {
+    match downloads.cancel(viewer.account, viewer.profile, manage, id, coming).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(&err),
     }
@@ -640,7 +655,7 @@ pub(crate) async fn cancel_all(state: AppState, viewer: Viewer, removed: Vec<Uui
     // Its own still go when what it manages can't be read.
     let manage = manages(&state, &viewer).await.unwrap_or(false);
     for id in removed.into_iter().take(500) {
-        match downloads.cancel(viewer.account, viewer.profile, manage, id).await {
+        match downloads.cancel(viewer.account, viewer.profile, manage, id, false).await {
             Ok(()) | Err(DownloadError::NotFound) => {}
             Err(err) => tracing::warn!("a download removed before a switch of profile wasn't canceled: {err}"),
         }
