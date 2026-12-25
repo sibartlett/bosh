@@ -355,26 +355,22 @@ function GuidePage({
         client.invalidateQueries({ queryKey: ["live", "groups"] }),
       ]);
     };
-    const send = async () => {
-      let refused: unknown = null;
+    q.chain = q.chain.then(async () => {
       if (switched()) {
         noteIfMovedOn(profile);
         return done(false);
       }
       const next = pinned(q.taken ?? pinsOf(client.getQueryData<Start>(startQuery.queryKey)), asked);
       try {
-        await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
+        const put = call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
+        await savedBeforeSwitching(put, () => q.asked.length > 1, profile);
         q.taken = next;
         setSaid(on ? t("picker.pinned", { name }) : t("picker.unpinned", { name }));
       } catch (failed) {
-        refused = failed;
         setSaid(failed instanceof Error ? failed.message : String(failed));
       }
       await done(!switched());
-      if (refused) throw refused as Error;
-    };
-    const sent = savedBeforeSwitching(q.chain.then(send), () => q.asked.length > 1, profile);
-    q.chain = sent.catch(() => undefined);
+    });
   };
   const startShown = useMemo((): Start | undefined => {
     if (!start.data || pending.length === 0) return start.data;

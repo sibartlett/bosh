@@ -10,7 +10,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { isAdmin, type Me } from "../api";
-import { forNow } from "../askedAs";
+import { sentAfter } from "../askedAs";
 import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { librariesQuery, useSetCurrentLibrary } from "../shell";
@@ -77,15 +77,17 @@ function Rows({ place, library }: { place: Place; library?: string }) {
     client.setQueryData(rowsQuery(place, library).queryKey, { items: next });
     if (focus) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(focus)?.focus());
     if (words) say(words);
-    const put = forNow(putRows);
+    const put = sentAfter(sending.current, () =>
+      putRows(
+        place,
+        library,
+        next.map((c) => c.id),
+      ),
+    );
     sending.current = whileSavingRows(
       sending.current.then(async () => {
         try {
-          const answer = await put(
-            place,
-            library,
-            next.map((c) => c.id),
-          );
+          const answer = await put;
           if (ticket !== latest.current) return;
           client.setQueryData(rowsQuery(place, library).queryKey, answer);
           void refreshCollections(client);

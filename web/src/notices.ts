@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useState } from "react";
 import { meQuery } from "./signin/session";
 import { api, call, type Me } from "./api";
-import { noteIfMovedOn, savedBeforeSwitching } from "./askedAs";
+import { begunFor, inTurn, noteIfMovedOn } from "./askedAs";
 import { pushAnswer, pushBlocked, usePushHere } from "./downloads/push";
 import type { components } from "./schema";
 
@@ -66,18 +66,16 @@ export function usePreferences(enabled = true) {
     scope: { id: "notice-settings" },
     // Offline too it fails, and is put back: a change waiting for the network goes with the page.
     networkMode: "always",
-    mutationFn: (edit: (prefs: Preferences) => Preferences) => {
-      let reading = true;
-      const change = async () => {
-        const before = await choices.queryFn().finally(() => noteIfMovedOn(profile));
-        // The next profile's, if it was switched meanwhile.
-        if (!profile || profile !== current()) return null;
-        said.set(client, { owner: profile, prefs: before });
-        reading = false;
-        return call(api.PUT("/api/v1/notifications/settings", { body: edit(before) }));
-      };
-      return savedBeforeSwitching(change(), () => reading, profile);
-    },
+    mutationFn: (edit: (prefs: Preferences) => Preferences) =>
+      begunFor(profile ?? null, () =>
+        inTurn([
+          () => choices.queryFn(),
+          (before) => {
+            if (profile && profile === current()) said.set(client, { owner: profile, prefs: before });
+            return call(api.PUT("/api/v1/notifications/settings", { body: edit(before) }));
+          },
+        ]),
+      ),
     // Shown at once, and put back if it isn't saved. An error stays until the next change, whatever else is saved.
     onMutate: (edit) => {
       setError(null);

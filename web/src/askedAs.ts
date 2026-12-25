@@ -198,6 +198,21 @@ export function savedBeforeSwitching<T>(
   return save;
 }
 
+/**
+ * What `begin` does, once `before` is over, for this moment's profile: one of
+ * several requests that wait for each other, which a switch made here waits
+ * for too (`savedBeforeSwitching`).
+ */
+export function sentAfter<T>(before: Promise<unknown>, begin: () => Promise<T>): Promise<T> {
+  const bound = forNow(begin);
+  let begun = false;
+  const send = () => {
+    begun = true;
+    return bound();
+  };
+  return savedBeforeSwitching(before.then(send, send), () => !begun);
+}
+
 /** Those on their way are done, and what each led to at once; fails as the first that failed did. */
 export async function settleSaves(): Promise<void> {
   for (;;) {

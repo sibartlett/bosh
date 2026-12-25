@@ -1444,8 +1444,7 @@ function ElsewhereRow(props: {
   device: string;
   me: { id: string; name: string } | null;
   gone: boolean;
-  /** Removes it or puts it back; whether it did. */
-  onGone: (on: boolean) => boolean;
+  onGone: (on: boolean) => void;
   /** It can't be removed or put back now. */
   fixed: boolean;
 }) {
@@ -1466,8 +1465,8 @@ function ElsewhereRow(props: {
     if (lost()) row.current?.querySelector<HTMLElement>(":scope > button:last-of-type")?.focus({ preventScroll: true });
   }, [props.gone]);
   const put = (gone: boolean) => {
-    pressed.current = props.onGone(gone);
-    return pressed.current;
+    pressed.current = true;
+    props.onGone(gone);
   };
   // Removed elsewhere since, it's no longer this page's to undo.
   if (props.gone && s.shown !== "removing")
@@ -1492,7 +1491,9 @@ function ElsewhereRow(props: {
             aria-label={under ? t("end.undoCancel", { title: name }) : t("end.undoRemove", { title: name })}
             aria-disabled={props.fixed || undefined}
             onClick={() => {
-              if (put(false)) announce(t("said.undone", { title: name }));
+              if (props.fixed) return;
+              put(false);
+              announce(t("said.undone", { title: name }));
             }}
           >
             {t("undo")}
@@ -1501,8 +1502,9 @@ function ElsewhereRow(props: {
       />
     );
   const said = () => {
-    if (!put(true)) return;
+    if (props.fixed) return;
     forget();
+    put(true);
     announce(
       ends === "goes"
         ? t("said.removedFrom", { title: name, device: props.device })
@@ -1539,7 +1541,7 @@ function ElsewhereRow(props: {
             <EndButton
               icon="close"
               busy={retrying}
-              ending={props.fixed || undefined}
+              ending={props.fixed}
               label={t("end.clear", { title: name })}
               title={t("row.clear")}
               onClick={said}
@@ -1548,7 +1550,7 @@ function ElsewhereRow(props: {
         ) : under ? (
           <EndButton
             icon="close"
-            ending={props.fixed || undefined}
+            ending={props.fixed}
             label={t("end.cancelFor", { title: name, device: props.device })}
             title={t("row.cancel")}
             onClick={said}
@@ -1557,7 +1559,7 @@ function ElsewhereRow(props: {
         s.shown === "removing" ? null : (
           <EndButton
             icon="trash"
-            ending={props.fixed || undefined}
+            ending={props.fixed}
             label={t("end.removeFrom", { title: name, device: props.device })}
             title={t("row.remove")}
             onClick={said}

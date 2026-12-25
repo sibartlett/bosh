@@ -52,24 +52,21 @@ export function forgetGone(): boolean {
 }
 
 /**
- * What's removed by download id; how one is removed or, on Undo, put back,
- * and whether it was; and whether neither can be now. While a switch made
- * here is asked for, the server has been told what to remove and may have
- * the next profile already, so nothing's removed or put back until it's
- * answered.
+ * What's removed by download id; how one is removed or, on Undo, put back;
+ * and whether neither can be now (`fixed`). While a switch made here is asked
+ * for, the server has been told what to remove and may have the next profile
+ * already, so nothing's removed or put back until it's answered.
  */
-export function useGone(): [typeof goneNow, (id: string, on: boolean) => boolean, boolean] {
+export function useGone(): [typeof goneNow, (id: string, on: boolean) => void, boolean] {
   const gone = useSyncExternalStore(watch, () => goneNow);
   const fixed = useSyncExternalStore(onSwitching, isSwitching);
   return [
     gone,
     (id, on) => {
-      if (isSwitching()) return false;
       const next = new Map(goneNow);
       if (on) next.set(id, profileNow());
       else next.delete(id);
       setGoneNow(next);
-      return true;
     },
     fixed,
   ];

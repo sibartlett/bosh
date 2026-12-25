@@ -3329,14 +3329,16 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   - The collection editor's change stops the switch: "Can't reach the
     server. Check that it's running, then try again." Asked for again, the
     switch isn't held.
-  - Any other (`inTurn` and `savedBeforeSwitching` in
-    `web/src/askedAs.ts`: labels, a setup or Settings step, a queue, a
-    playlist, recordings, My List, a rating, pinned channel groups, a
-    season's downloads, notifications) is left behind. The switch is made,
-    and the page says "You switched profile before this was done, so some
-    of it wasn't saved.", as for one another tab dropped: at once while
-    some of it is still to be sent, else once the last is refused. A
-    switch that's refused (a wrong PIN) leaves nothing behind.
+  - Any other (`savedBeforeSwitching` in `web/src/askedAs.ts`) is left
+    behind: one of several steps (`inTurn`: labels, a queue, a playlist,
+    recordings, a season's downloads, a Radarr or Sonarr and its
+    libraries), and changes sent in turn, one after another (settings with
+    a `scope`, the rows of Home and libraries, Continue Watching, My List,
+    a rating, pinned channel groups). The switch is made, and the page
+    says "You switched profile before this was done, so some of it wasn't
+    saved.", as for one another tab dropped: at once while some of it is
+    still to be sent, else once the last is refused. A switch that's
+    refused (a wrong PIN) leaves nothing behind.
   - Each request keeps the profile that made the change, a child's too on
     the way to a grown-up's profile, and the page names nobody. A switch
     made in another tab doesn't wait: the page only hears of it afterward.

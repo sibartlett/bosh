@@ -21,7 +21,7 @@ import {
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, type HomeRow, isAdmin, type Me, retry, type WorkInfo } from "./api";
-import { forNow } from "./askedAs";
+import { sentAfter } from "./askedAs";
 import { AddLibrary } from "./addLibrary";
 import { nearby } from "./focusNearby";
 import { librariesQuery, useScanning } from "./shell";
@@ -449,8 +449,7 @@ function ContinueRow({
    */
   const send = (work: string, hidden: boolean, done?: () => void) => {
     pressedAt.current = window.scrollY;
-    const after = (pending.current.get(work) ?? Promise.resolve()).catch(() => undefined);
-    const request = after.then(forNow(() => hideFromContinue(work, hidden)));
+    const request = sentAfter(pending.current.get(work) ?? Promise.resolve(), () => hideFromContinue(work, hidden));
     pending.current.set(work, request);
     const last = () => pending.current.get(work) === request;
     // Home says whether it's there from here on.

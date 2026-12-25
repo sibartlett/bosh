@@ -27,6 +27,7 @@ import {
   onSwitchedElsewhere,
   profileTakenUp,
   savedBeforeSwitching,
+  sentAfter,
   SWITCHED,
   takeUp,
   whichDropped,
@@ -750,6 +751,26 @@ describe("a switch here partway through a change of several requests", () => {
     expect(profileTakenUp()).toBe("p");
     expect(done).not.toContain(`Sam: ${SWITCH}`);
     await act(async () => expect(await press()).toBe("switched"));
+    expect(isDropped()).toBe(false);
+  });
+
+  test("waits for changes sent in turn, those still waiting for theirs too", async () => {
+    const { done, first, press } = await partway();
+    const client = new QueryClient({ mutationCache: new Changes() });
+    const inScope = (mutationFn: () => Promise<unknown>) =>
+      void new ChangeObserver(client, { scope: { id: "settings" }, mutationFn }).mutate();
+    inScope(list);
+    inScope(pins);
+    const queued = sentAfter(first.promise, pins);
+    await act(async () => {
+      const pressed = press();
+      first.settle();
+      expect(await pressed).toBe("switched");
+    });
+    await queued;
+    expect(done.at(-1)).toBe(`Sam: ${SWITCH}`);
+    // The first change's two, and the three queued.
+    expect(done.filter((route) => route.endsWith(PINS))).toHaveLength(3);
     expect(isDropped()).toBe(false);
   });
 

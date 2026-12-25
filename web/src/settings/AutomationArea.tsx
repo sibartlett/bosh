@@ -314,11 +314,11 @@ function Targets({ connections, libraries }: { connections: Connection[]; librar
 }
 
 /** The root folders and quality profiles a connection's service has. */
-function choicesQuery(connection: string, enabled = true) {
+function choicesQuery(connection: string) {
   return {
     queryKey: ["settings", "fulfiller", connection],
     queryFn: () => call(api.GET("/api/v1/connections/{id}/fulfiller", { params: { path: { id: connection } } })),
-    enabled: enabled && connection !== "",
+    enabled: connection !== "",
     retry: false,
   };
 }
@@ -505,7 +505,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       left.current = true;
     };
   }, []);
-  const kept = useQuery(choicesQuery(id, saved !== undefined));
+  const kept = useQuery(choicesQuery(saved?.id ?? ""));
   const choices = saved ? kept.data : offered;
   const back = "/settings/automation";
 
@@ -520,14 +520,6 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     // Its webhook's address follows the route to the service's.
     void client.invalidateQueries({ queryKey: ["settings", "webhook"] });
   };
-  const answered = (facts: Said[]) => {
-    // What answered isn't what's there now: that's still to be tested.
-    if (changed()) return setFound(saved ? [] : null);
-    setFound(facts);
-    // What it chose for itself, until another is picked.
-    const folder = facts.find((f) => f.key === "fulfiller.root_folder")?.values.path;
-    if (!root && folder) setRoot(folder);
-  };
   const test = useMutation({
     mutationFn: async () => {
       if (saved) {
@@ -537,7 +529,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
             body: { name: named, settings: settings() },
           }),
         );
-        return { facts: factsOf(answer), choices: null };
+        return { facts: answer.facts, choices: null };
       }
       return call(
         api.POST("/api/v1/connections/fulfiller/test", { body: { integration: service, settings: settings() } }),
@@ -551,7 +543,13 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       } else {
         setOffered(answer.choices);
       }
-      answered(factsOf(answer));
+      // What answered isn't what's there now: that's still to be tested.
+      if (changed()) return setFound(saved ? [] : null);
+      const facts = factsOf(answer);
+      setFound(facts);
+      // What it chose for itself, until another is picked.
+      const folder = facts.find((f) => f.key === "fulfiller.root_folder")?.values.path;
+      if (!root && folder) setRoot(folder);
     },
     onError: setRefused,
   });

@@ -1423,7 +1423,7 @@ export function EndButton(props: {
       aria-label={props.label}
       title={props.title}
       disabled={props.busy}
-      aria-disabled={props.ending}
+      aria-disabled={props.ending || undefined}
       onClick={props.onClick}
     >
       <Icon name={props.icon} />

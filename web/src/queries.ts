@@ -23,7 +23,7 @@ import {
   type RefetchQueryFilters,
 } from "@tanstack/react-query";
 import { retry } from "./api";
-import { begunFor, movedOnFrom, profileNow } from "./askedAs";
+import { begunFor, movedOnFrom, profileNow, savedBeforeSwitching } from "./askedAs";
 
 /** How long an answer is current. */
 export const FRESH_FOR = 60_000;
@@ -59,7 +59,9 @@ const LIVE = [
  * its turn (a `scope`) or for the network, and the page has another profile
  * by then. Failed once the page has another, what it drew ahead isn't put
  * back: that was forgotten with the profile. A page drawn again meanwhile
- * gives the change its new options, which are held to the same.
+ * gives the change its new options, which are held to the same. A switch of
+ * profile made here waits for those sent in turn (a `scope`), one still
+ * waiting its turn too.
  */
 export class Changes extends MutationCache {
   override build<TData, TError, TVariables, TOnMutateResult>(
@@ -82,6 +84,10 @@ export class Changes extends MutationCache {
     const change = super.build(client, named(options), state);
     const setOptions = change.setOptions.bind(change);
     change.setOptions = (given) => setOptions(named(given));
+    if (options.scope) {
+      const execute = change.execute.bind(change);
+      change.execute = (variables) => savedBeforeSwitching(execute(variables), () => change.state.isPaused, profile);
+    }
     return change;
   }
 }
