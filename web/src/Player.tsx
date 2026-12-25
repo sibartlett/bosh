@@ -901,7 +901,7 @@ export function PlayerPage(props: {
         : null,
     onStart: closeAll,
     onMoved: props.onMoved,
-    onAgain: (at, session) => again(at, session),
+    onAgain: again,
     onProblem: setNotice,
     say,
     onExpand: () => props.onExpand(title ?? undefined),
@@ -1030,7 +1030,7 @@ export function PlayerPage(props: {
 
   // ---- Doing what's asked ----
   const toggle = () => {
-    if (cast.keepHere()) return;
+    if (cast.play()) return;
     const video = handle?.video;
     if (!video || (blocked && !starting)) return;
     if (video.paused) void video.play()?.catch(() => undefined);
@@ -1487,7 +1487,7 @@ export function PlayerPage(props: {
               onStopped={() => void refreshWatchState(client, work)}
               onPart={(index) => setPart(index !== null && d.parts.length > 1 ? { index, of: d.parts.length } : null)}
               onEnded={(at, why, stop) => {
-                if (why === "gone" && !stop && cast.ended(d.session, at)) return;
+                if (why === "gone" && cast.ended(d.session, at, !!stop)) return;
                 endedOn.current = d.copy;
                 setEnded({ at, why, stop });
               }}
@@ -1496,9 +1496,9 @@ export function PlayerPage(props: {
                 // It plays without them, there: guessed right.
                 if (active && played && position.current() >= refused.current.guessedFrom) refused.current.guessed = [];
               }}
-              onFailed={(at, why) => (active ? failed(at, d, why) : notReady())}
+              onFailed={(at, why) => cast.failing() || (active ? failed(at, d, why) : notReady())}
               onChange={stepped}
-              onNext={(said, at) => active && setNextUp((was) => asQueued(said ?? keptNext(was, at)))}
+              onNext={(said, at) => active && (cast.heard(), setNextUp((was) => asQueued(said ?? keptNext(was, at))))}
               touched={touched}
               onReady={ready}
               waitsForPress={active && d.session === autoplayed}

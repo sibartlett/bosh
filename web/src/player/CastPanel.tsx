@@ -113,6 +113,8 @@ export function PairingCard(props: {
   target: { id: string; name: string };
   hidden?: boolean;
   behind?: boolean;
+  /** What giving it up is called, offered while the PIN is typed too. */
+  cancel?: string;
   onPaired: () => void;
   onCancel: () => void;
 }) {
@@ -124,7 +126,7 @@ export function PairingCard(props: {
   return (
     <div ref={box} className="p-overlay" hidden={props.hidden}>
       <div className="p-card">
-        <CastPin target={props.target} onPaired={props.onPaired} onCancel={props.onCancel} />
+        <CastPin target={props.target} cancel={props.cancel} onPaired={props.onPaired} onCancel={props.onCancel} />
       </div>
     </div>
   );

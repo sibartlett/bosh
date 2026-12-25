@@ -2039,3 +2039,22 @@ async fn what_moves_to_a_device_gives_way_where_a_limit_has_no_room_for_both() {
         assert_eq!(s.playback.queue(there).await.unwrap().next.len(), 1);
     }
 }
+
+/// Where neither ending is enough, what the device plays gives way too.
+#[tokio::test]
+async fn what_moves_to_a_device_and_what_plays_there_both_give_way_where_a_limit_needs_it() {
+    let s = setup().await;
+    s.conversions_at_most(8, 4).await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let here = s.in_a_browser().await.session;
+    // Lowered with both playing: the limit has room for neither.
+    s.streams_at_most(1).await;
+    let moving = Cast { start_ms: Some(60_000), queue_from: Some(here), ..s.cast(&tv) };
+    let there = s.casting.cast(SAM, moving).await.unwrap().session;
+    next(&mut sent, "LOAD").await;
+    assert_eq!(s.playback.live().iter().map(|p| p.id).collect::<Vec<_>>(), [there]);
+}

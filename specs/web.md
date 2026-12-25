@@ -2192,7 +2192,7 @@ the device name and playback protocol.
     copy, audio and subtitles, and its queue with it to a Google Cast or
     AirPlay device (another browser or app doesn't take the queue yet). The
     quality is the device's own. A device that wants a PIN asks for it over
-    the picture.
+    the picture, with Keep watching here until it's typed.
   - Once it plays there the player closes, back to the page it was opened
     from, and a screen reader hears "Playing Heat on Kitchen TV." The work's
     page says so in a line under Play while Play goes to that device.
@@ -2200,10 +2200,16 @@ the device name and playback protocol.
     on here (paused, if it was) and Play goes back to This browser. A
     failure says why. Stopped from another remote before it began, it stays
     paused here and says nothing.
+  - Its session here goes on until the device plays it, but ends as another
+    browser or app is told to play it, or where a limit has no room for both
+    ([casting.md](casting.md#casting-a-title)). To play on here it's then
+    asked for again from its place, once a cast given up has let go; paused,
+    as Play is pressed.
   - The small player has no button of its own: the cast menu moves what it
     plays, and a line in it says how that goes. It opens whole only for a PIN.
   - Closing the player, or playing something else here, while the device
-    starts stops it there. Another device chosen meanwhile takes its place.
+    starts stops it there. Another device chosen meanwhile takes its place. A channel moved to a
+    device from its remote leaves the title here.
   - A title played from its download has no button, as the server casts and
     has no part in that. Nor is there one with nothing to move to, or nothing
     the profile may use. The server is asked to look for devices as the player opens and

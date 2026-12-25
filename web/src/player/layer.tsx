@@ -356,7 +356,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const here = () => (watchGoesTo(currentRemote()) ? "?here" : "");
   /** The channel moves to `target`, which becomes where Play goes (as the cast menu's choice does). */
   const moveTo = (target: Target, opened: WatchOpened) => {
-    chooseTarget(target);
+    chooseTarget(target, true);
     if (opened.replaces) handOver(opened.replaces);
     navigate(`/live/watch/${watching.channel}?on=${target.id}`, {
       replace: full,

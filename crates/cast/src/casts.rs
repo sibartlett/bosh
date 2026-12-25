@@ -1077,16 +1077,24 @@ impl Attempt<'_> {
         if let Err(err) = playback.describe_device(who, &about).await {
             tracing::warn!("a cast device can't be named for History: {err}");
         }
-        let played = match playback.play(who, request.clone()).await {
-            // Nothing ends for one given up meanwhile.
-            Err(PlayError::LimitReached { .. }) if self.ours.is_cancelled() => return Err(Tried::Superseded),
-            Err(PlayError::LimitReached { limit, sessions })
-                if self.casting.make_room(&self.device.key(), limit, &sessions).await
-                    || self.ends_what_moves(limit, &sessions).await =>
-            {
-                playback.play(who, request).await
+        // What plays on the device gives way, then what moves there: a limit
+        // may need both, each once.
+        let (mut made_room, mut moved) = (false, false);
+        let played = loop {
+            match playback.play(who, request.clone()).await {
+                // Nothing ends for one given up meanwhile.
+                Err(PlayError::LimitReached { .. }) if self.ours.is_cancelled() => return Err(Tried::Superseded),
+                Err(PlayError::LimitReached { limit, sessions }) => {
+                    if !made_room && self.casting.make_room(&self.device.key(), limit, &sessions).await {
+                        made_room = true;
+                    } else if !moved && self.ends_what_moves(limit, &sessions).await {
+                        moved = true;
+                    } else {
+                        break Err(PlayError::LimitReached { limit, sessions });
+                    }
+                }
+                played => break played,
             }
-            played => played,
         };
         let played = played.map_err(|err| Tried::Error(play_error(err)))?;
         // Known at once, to be ended should the cast be given up.

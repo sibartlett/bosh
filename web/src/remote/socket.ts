@@ -104,6 +104,8 @@ export interface Chosen {
   id: string;
   device: string | null;
   name: string;
+  /** Chosen as a channel moved there: a title that plays here stays. */
+  channel?: boolean;
 }
 
 function loadChosen(): Chosen | null {
@@ -553,9 +555,11 @@ export function obey(run: Obeyer): () => void {
   };
 }
 
-/** Where Play goes from now on: a target, or null for this browser. */
-export function chooseTarget(target: Target | null) {
-  const chosen = target ? { id: target.id, device: target.device ?? null, name: target.name } : null;
+/** Where Play goes from now on: a target, or null for this browser. `channel`: a channel's remote moved it there. */
+export function chooseTarget(target: Target | null, channel = false) {
+  const chosen = target
+    ? { id: target.id, device: target.device ?? null, name: target.name, ...(channel ? { channel } : {}) }
+    : null;
   try {
     if (chosen) sessionStorage.setItem(CHOSEN_KEY, JSON.stringify(chosen));
     else sessionStorage.removeItem(CHOSEN_KEY);

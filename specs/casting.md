@@ -162,7 +162,8 @@ home video, track, album, artist, playlist, show or season), or a channel:
   session (`queue_from`), plays on there until the device plays it, and that
   player ends it then. Where a limit (the profile's streams, or the server's
   conversions) has no room for both, that session ends first, at the place the
-  cast starts from. No other playback ends for a cast.
+  cast starts from; so does the device's old cast where the limit needs both
+  gone. No other playback ends for a cast.
 - Stop, from the caster's profile, gives up a cast still starting on the
   device, from the moment it's asked for, and stops what the profile plays
   there meanwhile. The cast answers `cast_failed` with `reason` `stopped`,

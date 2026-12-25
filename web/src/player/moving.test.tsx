@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { held } from "../forms/testing";
 import { chooseTarget, currentRemote, type Target } from "../remote/socket";
+import { STOPPED_EVENT } from "../shell/events";
 import {
   at,
   DROPPED,
@@ -169,7 +170,13 @@ async function playing(targets: unknown[] = [kitchen, den, laptop], more: Record
   });
   const cast = () => sent.filter((s) => s.route === CAST).map((s) => s.body);
   const commands = () => socket.sent.filter((m) => m.type === "command") as { id: number; command: { type: string } }[];
-  return { sent, socket, client, cast, commands };
+  const plays = () => sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body);
+  const stops = () =>
+    sent
+      .filter((s) => s.route === "POST /api/v1/playback/s1/report")
+      .map((s) => s.body as { state: string })
+      .filter((report) => report.state === "stopped");
+  return { sent, socket, client, cast, commands, plays, stops };
 }
 
 const button = () => screen.queryByRole("button", { name: "Watch on another device" });
@@ -345,18 +352,25 @@ test("a device that wants a PIN has it typed over the picture, then plays", asyn
   expect(cast()).toHaveLength(2);
 });
 
-test("Not now leaves a device that wants a PIN as it was, and plays on here", async () => {
+test("Keep watching here leaves a device that wants a PIN as it was, before and while it's typed", async () => {
   const { commands } = await playing(undefined, {
     [CAST]: () => ({ status: 409, body: { code: "pairing_needed", message: "A PIN." } }),
+    "POST /api/v1/cast/devices/t-den/pin": () => ({ status: 204 }),
   });
   await choose(/^Den Apple TV/);
-  await userEvent.click(await screen.findByRole("button", { name: "Not now" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Keep watching here" }));
+  expect(paused).toBe(false);
+  await choose(/^Den Apple TV/);
+  await userEvent.click(await screen.findByRole("button", { name: "Show a PIN on the TV" }));
+  await screen.findByLabelText("PIN");
+  await userEvent.click(screen.getByRole("button", { name: "Keep watching here" }));
   expect(commands()).toEqual([]);
+  expect(screen.queryByLabelText("PIN")).toBeNull();
   expect(paused).toBe(false);
 });
 
 test("another browser is told to play it, and it closes here once it takes it", async () => {
-  const { cast, socket, commands } = await playing();
+  const { cast, socket, commands, stops } = await playing();
   await choose(/^Laptop/);
   await vi.waitFor(() => expect(commands()).toHaveLength(1));
   const [told] = commands();
@@ -365,6 +379,8 @@ test("another browser is told to play it, and it closes here once it takes it", 
     command: { type: "play", work: "w1", title: "Heat", start_ms: 60_000, copy: "c1", audio: 2, queue_from: "s1" },
   });
   expect(cast()).toEqual([]);
+  // It asks for a stream as it's told: this one's has ended by then, its place kept.
+  expect(stops()).toEqual([{ position_ms: 60_000, state: "stopped" }]);
   expect(at.current).toBe("/play/w1");
   socket.say({ type: "done", id: told!.id });
   await waitFor(() => expect(at.current).toBe("/works/w1"));
@@ -389,6 +405,179 @@ test("chosen in the cast menu, it moves from the small player too, which says ho
   expect(paused).toBe(false);
   expect(currentRemote().chosen).toBeNull();
   expect(at.current).toBe("/works/w1");
+});
+
+const GONE = { status: 410, body: { code: "gone", message: "The session ended." } };
+const REFUSED = { status: 503, body: { code: "cast_failed", message: "No." } };
+/** The page reports, as it does every few seconds: by a seek's end here. */
+const reports = () => act(async () => void video().dispatchEvent(new Event("seeked")));
+
+/** Plays, its session ending as `endsNow` is called. */
+async function ending(targets?: unknown[], more: Record<string, Route> = {}) {
+  let ended = false;
+  const it = await playing(targets, {
+    "POST /api/v1/playback/s1/report": () => (ended ? GONE : { status: 200, body: {} }),
+    ...more,
+  });
+  return { ...it, endsNow: () => void (ended = true) };
+}
+
+test("another browser that refuses it leaves it playing here, asked for again", async () => {
+  const { socket, commands, plays } = await playing();
+  await choose(/^Laptop/);
+  await vi.waitFor(() => expect(commands()).toHaveLength(1));
+  act(() => socket.say({ type: "error", id: commands()[0]!.id, code: "not_playable", message: "It can't." }));
+  await vi.waitFor(() => expect(plays()).toHaveLength(2));
+  expect(plays().at(-1)).toMatchObject({ start_ms: 60_000, replaces: "s1" });
+  expect(screen.getByText("Can't play on Laptop: It can't.")).toBeTruthy();
+});
+
+test("Keep watching here waits for the cast given up to let go before it asks for a stream", async () => {
+  const answer = held();
+  const { endsNow, plays, socket, commands } = await ending(undefined, { [CAST]: answer.route });
+  await choose(/^Kitchen TV/);
+  await answer.sent();
+  endsNow();
+  await reports();
+  await userEvent.click(await screen.findByRole("button", { name: "Keep watching here" }));
+  act(() => socket.say({ type: "done", id: commands().at(-1)!.id }));
+  await reports();
+  expect(plays()).toHaveLength(1);
+  await answer.answer({ status: 503, body: { ...REFUSED.body, details: { reason: "stopped" } } });
+  await vi.waitFor(() => expect(plays()).toHaveLength(2));
+});
+
+test("another device chosen while it starts on one is asked once that one let go", async () => {
+  const answer = held();
+  const { cast, socket, commands } = await playing(undefined, { [CAST]: answer.route });
+  await choose(/^Kitchen TV/);
+  await answer.sent();
+  act(() => chooseTarget(den as unknown as Target));
+  expect(await screen.findByRole("heading", { name: "Starting Heat on Den Apple TV" })).toBeTruthy();
+  expect(commands().at(-1)).toMatchObject({ target: "t-kitchen", command: { type: "stop" } });
+  act(() => socket.say({ type: "done", id: commands().at(-1)!.id }));
+  expect(cast()).toHaveLength(1);
+  await answer.answer(REFUSED);
+  await vi.waitFor(() => expect(cast()).toHaveLength(2));
+  expect(cast().at(-1)).toMatchObject({ device: "t-den", start_ms: 60_000, queue_from: "s1" });
+  expect(card()?.textContent).toBe("Starting Heat on Den Apple TV");
+});
+
+test("a Stop heard before the cast is said again, and a cast that played all the same is stopped", async () => {
+  const answer = held();
+  const { socket, commands } = await playing(undefined, { [CAST]: answer.route });
+  const nothing = () =>
+    act(async () =>
+      socket.say({ type: "error", id: commands().at(-1)!.id, code: "conflict", message: "Nothing plays." }),
+    );
+  await choose(/^Kitchen TV/);
+  await answer.sent();
+  await userEvent.click(await screen.findByRole("button", { name: "Keep watching here" }));
+  await nothing();
+  await vi.waitFor(() => expect(commands()).toHaveLength(2), { timeout: 3_000 });
+  await answer.answer({ status: 200, body: started });
+  await vi.waitFor(() => expect(commands()).toHaveLength(3));
+  expect(commands().at(-1)).toMatchObject({ target: "t-kitchen", command: { type: "stop" } });
+  await nothing();
+  expect(screen.queryByText(/Nothing plays/)).toBeNull();
+  expect(at.current).toBe("/play/w1");
+});
+
+test("the stream failing while a device starts isn't asked for again until it's to play here", async () => {
+  const answer = held();
+  const { plays } = await playing(undefined, { [CAST]: answer.route });
+  await choose(/^Kitchen TV/);
+  await answer.sent();
+  await act(async () => void video().dispatchEvent(new Event("error")));
+  await screen.findByRole("heading", { name: "Starting Heat on Kitchen TV" });
+  expect(plays()).toHaveLength(1);
+  await answer.answer(REFUSED);
+  await vi.waitFor(() => expect(plays()).toHaveLength(2));
+  expect(plays().at(-1)).toMatchObject({ start_ms: 60_000, replaces: "s1" });
+});
+
+test("one paused whose session ended for the move waits for Play", async () => {
+  const { endsNow, plays } = await ending(undefined, {
+    [CAST]: () => {
+      endsNow();
+      return REFUSED;
+    },
+  });
+  act(() => video().pause());
+  await choose(/^Kitchen TV/);
+  await screen.findByText("Can't play on Kitchen TV: No.");
+  await reports();
+  expect(plays()).toHaveLength(1);
+  expect(screen.queryByRole("heading", { name: "Playback stopped" })).toBeNull();
+  await userEvent.click(screen.getAllByRole("button", { name: "Play" }).at(-1)!);
+  await vi.waitFor(() => expect(plays()).toHaveLength(2));
+});
+
+test("a session that outlived a move ends later as any does", async () => {
+  const { endsNow, plays } = await ending(undefined, { [CAST]: () => REFUSED });
+  await choose(/^Kitchen TV/);
+  await screen.findByText("Can't play on Kitchen TV: No.");
+  await reports();
+  endsNow();
+  await reports();
+  expect(await screen.findByRole("heading", { name: "Playback stopped" })).toBeTruthy();
+  expect(plays()).toHaveLength(1);
+});
+
+test("someone else stopping it while a device starts stops it there too, and says so", async () => {
+  const { commands, plays } = await playing(undefined, { [CAST]: held().route });
+  await choose(/^Kitchen TV/);
+  act(
+    () =>
+      void globalThis.dispatchEvent(
+        new CustomEvent(STOPPED_EVENT, { detail: { session: "s1", by: "Alex", message: null } }),
+      ),
+  );
+  expect(await screen.findByRole("heading", { name: "Alex stopped this" })).toBeTruthy();
+  expect(card()).toBeNull();
+  expect(commands().at(-1)).toMatchObject({ target: "t-kitchen", command: { type: "stop" } });
+  expect(currentRemote().chosen).toBeNull();
+  expect(plays()).toHaveLength(1);
+});
+
+test("a cast whose answer is lost is stopped there, as it may play yet, and it plays on here", async () => {
+  const { commands } = await playing(undefined, { [CAST]: () => ({ status: 504, body: undefined }) });
+  await choose(/^Kitchen TV/);
+  expect(await screen.findByText(/^Can't play on Kitchen TV: /)).toBeTruthy();
+  expect(commands().at(-1)).toMatchObject({ target: "t-kitchen", command: { type: "stop" } });
+  expect(paused).toBe(false);
+});
+
+test("a device gone from the list as it fails is no longer where Play goes", async () => {
+  const answer = held();
+  const { socket } = await playing(undefined, { [CAST]: answer.route });
+  await choose(/^Kitchen TV/);
+  await answer.sent();
+  act(() => socket.say({ type: "target_gone", id: "t-kitchen" }));
+  await answer.answer(REFUSED);
+  expect(currentRemote().chosen).toBeNull();
+});
+
+test("a Stop that fails is said in the small player's line", async () => {
+  const { socket, commands } = await playing(undefined, { [CAST]: held().route });
+  await userEvent.click(screen.getByRole("button", { name: "Leave the player (it keeps playing)" }));
+  await waitFor(() => expect(at.current).toBe("/works/w1"));
+  act(() => chooseTarget(kitchen as unknown as Target));
+  const small = document.querySelector<HTMLElement>(".player.mini")!;
+  await userEvent.click(await within(small).findByRole("button", { name: "Play" }));
+  act(() => socket.say({ type: "error", id: commands().at(-1)!.id, code: "cast_failed", message: "It may play on." }));
+  expect(await within(small).findByText("It may play on.", { selector: "small" })).toBeTruthy();
+});
+
+test("a device chosen as a channel moves there leaves the film here", async () => {
+  const { cast } = await playing();
+  act(() => chooseTarget(kitchen as unknown as Target, true));
+  await act(async () => {});
+  expect(cast()).toEqual([]);
+  expect(paused).toBe(false);
+  // The player's own choice of it still moves the film.
+  await choose(/^Kitchen TV/);
+  await vi.waitFor(() => expect(cast()).toHaveLength(1));
 });
 
 test("closing the player while a device starts stops it there", async () => {
