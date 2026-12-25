@@ -16,7 +16,19 @@ import { landing } from "../account/quickConnectLink";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { meQuery, picksQuery } from "../signin/session";
 import { useSignOut } from "../signin/signOut";
-import { Button, cx, Field, Icon, Notice, Problem, Skeleton, useErrorFocus, WindowTitle, asError } from "../ui";
+import {
+  asError,
+  Button,
+  cx,
+  DialogFoot,
+  Field,
+  Icon,
+  Notice,
+  Problem,
+  Skeleton,
+  useErrorFocus,
+  WindowTitle,
+} from "../ui";
 import { AppKey } from "./AppKey";
 import { CodeField } from "./CodeField";
 import {
@@ -160,7 +172,7 @@ export function AppForm(props: {
   submit: string;
   codeHint?: string;
   /** In a dialog: Cancel beside the action. */
-  cancel?: ReactNode;
+  cancel?: string;
   className?: string;
   onSet: (answer: AppSet) => void;
   /** The secret has gone (started again elsewhere, or too long): a new one, or proving it again first. */
@@ -270,14 +282,7 @@ export function AppForm(props: {
         )}
       </div>
       {other && <Problem error={asError(other)} />}
-      {props.cancel ? (
-        <div className="flex flex-wrap justify-end gap-3">
-          {props.cancel}
-          {button}
-        </div>
-      ) : (
-        <div>{button}</div>
-      )}
+      {props.cancel ? <DialogFoot cancel={props.cancel}>{button}</DialogFoot> : <div>{button}</div>}
     </form>
   );
 }

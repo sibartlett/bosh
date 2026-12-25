@@ -10,18 +10,7 @@ import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { handOn } from "../focusNearby";
 import type { components } from "../schema";
-import {
-  BareButton,
-  BareRadio,
-  Button,
-  Dialog,
-  DialogCancel,
-  DialogFoot,
-  DialogSave,
-  Icon,
-  Problem,
-  Spinner,
-} from "../ui";
+import { BareButton, BareRadio, Button, Dialog, DialogFoot, DialogSave, Icon, Problem, Spinner } from "../ui";
 import { collectionQuery, refreshCollections, type Collection } from "./data";
 import { useSay } from "./say";
 import { lastOpened, onModals } from "../ui/modal";
@@ -511,8 +500,7 @@ export function CollectionArtworkDialog({
         </>
       )}
       {save.error && <Problem error={save.error} />}
-      <DialogFoot sticky>
-        <DialogCancel>{t("art.cancel")}</DialogCancel>
+      <DialogFoot cancel={t("art.cancel")}>
         <DialogSave
           type="button"
           ready={dirty && adding === null}

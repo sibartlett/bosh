@@ -8,7 +8,7 @@ Follow the [repository instructions](../AGENTS.md). For local setup and what the
   [design principles](../DESIGN.md#principles) and [component conventions](../DESIGN.md#components).
 - **Reuse controls.** Check [the shared exports](src/ui/index.ts) first. Use `Field` for a labeled control,
   `BareRadio` for a radio that goes off while it saves,
-  `Dialog` for a modal and `useBackOut` for unsaved changes. Posters, shelves and grids live in
+  `Dialog` for a modal, `DialogFoot` for its buttons and `useBackOut` for unsaved changes. Posters, shelves and grids live in
   [browse.tsx](src/browse.tsx). [styles.css](src/styles.css) maps the [tokens](src/tokens.css) to Tailwind.
 - **Keep words translatable.** Put copy in the relevant [English catalog](src/locales/en/). Use
   [format.ts](src/format.ts) for numbers, dates and media details. Check [which words load at startup](src/locales/en/index.ts)

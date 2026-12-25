@@ -25,6 +25,7 @@ import {
   type Route,
 } from "../testing";
 import { DROPPED_WITHIN_MS, forgetCastStops, noteCastStopped } from "./cast";
+import { playHls } from "./player/stream";
 import { LIST_WITHIN_MS } from "../player/layer";
 
 vi.mock("./player/stream", async (original) => {
@@ -316,6 +317,151 @@ test("while Play goes to a Google Cast device, Watch casts there and the player 
   expect(stop).toMatchObject({ target: "t-kitchen" });
   socket.say({ type: "done", id: stop!.id as number });
   await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
+});
+
+/** One of the account's own players, which takes no channel. */
+const mac = {
+  id: "t-mac",
+  name: "Office Mac",
+  kind: "player",
+  device: "d-mac",
+  can: ["play", "pause", "seek", "stop"],
+  reachable: true,
+  state: { playing: "idle" },
+};
+const NOT_SENT = "Channels can't be sent to Office Mac, so this one plays here.";
+const watches = (n: number): Record<string, Route> => ({
+  [`POST /api/v1/live/channels/ch${n}/watch`]: () => ({ status: 200, body: watching }),
+});
+/** The picture comes, of the stream opened last. */
+const pictureComes = async (streams: number) => {
+  await waitFor(() => expect(vi.mocked(playHls)).toHaveBeenCalledTimes(streams));
+  act(() => vi.mocked(playHls).mock.lastCall![2].onWaiting(false));
+};
+const spoken = () => document.querySelector(".lv-player > [aria-live]")!.textContent;
+
+test("Watch while Play goes to one of the account's players plays here and says why once, until Play goes elsewhere", async () => {
+  vi.mocked(playHls).mockClear();
+  const sockets = remoteSockets();
+  signedIn({ ...watches(101), ...watches(102), ...watches(103) });
+  start("/live");
+  await connected(sockets, [kitchen, mac]);
+  playGoesTo(mac);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  // Not before there's a picture: it might not play at all.
+  await waitFor(() => expect(vi.mocked(playHls)).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText(NOT_SENT)).toBeNull();
+  await pictureComes(1);
+  // Seen in the corner, and read out from the player's own live region alone.
+  const note = await screen.findByText(NOT_SENT, { selector: ".p-notice" });
+  expect(note.closest("[role=status], [aria-live]")).toBeNull();
+  expect(spoken()).toBe(NOT_SENT);
+
+  // Left small, it's still there to read.
+  await user.click(screen.getByRole("button", { name: /^Leave the player/ }));
+  expect(await screen.findByText(NOT_SENT, { selector: ".p-mini-said" })).toBeTruthy();
+
+  // The next channel doesn't say it again.
+  await user.click(await screen.findByRole("link", { name: "Watch 102 Nine" }));
+  await pictureComes(2);
+  expect(screen.queryByText(NOT_SENT)).toBeNull();
+  expect(spoken()).toBe("");
+
+  // Sent there anew, it does.
+  playGoesTo(null);
+  playGoesTo(mac);
+  await user.click(screen.getByRole("button", { name: /^Leave the player/ }));
+  await user.click(await screen.findByRole("link", { name: "Watch 103 Channel 103" }));
+  await pictureComes(3);
+  expect(await screen.findByText(NOT_SENT, { selector: ".p-notice" })).toBeTruthy();
+});
+
+test("a channel left before its picture comes says in the small player why it plays here", async () => {
+  vi.mocked(playHls).mockClear();
+  const sockets = remoteSockets();
+  signedIn(watches(101));
+  start("/live");
+  await connected(sockets, [mac]);
+  playGoesTo(mac);
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  await waitFor(() => expect(vi.mocked(playHls)).toHaveBeenCalledTimes(1));
+  await userEvent.click(screen.getByRole("button", { name: /^Leave the player/ }));
+  await pictureComes(1);
+  expect(await screen.findByText(NOT_SENT, { selector: ".p-mini-said" })).toBeTruthy();
+  expect(spoken()).toBe(NOT_SENT);
+});
+
+test("a channel that stops in the small player no longer says it plays here", async () => {
+  vi.mocked(playHls).mockClear();
+  const sockets = remoteSockets();
+  const stream = events();
+  signedIn({ ...watches(101), "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }) });
+  start("/live");
+  await connected(sockets, [mac]);
+  playGoesTo(mac);
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  await pictureComes(1);
+  act(() => at.navigate("/playlists/new"));
+  await userEvent.type(await screen.findByLabelText("Name"), "Picks");
+  expect(screen.getByText(NOT_SENT, { selector: ".p-mini-said" })).toBeTruthy();
+  // Over changes not saved it waits there, with its sign alone.
+  await waitFor(() => expect(stream.opened.some((s) => s.readyState === 1)).toBe(true));
+  stream.send("live_session_ended", { session: "s1", reason: "taken_over", by: "Sam", channel: "Sky News" });
+  expect(await screen.findByRole("button", { name: /^Open the player.*Not playing$/ })).toBeTruthy();
+  expect(screen.queryByText(NOT_SENT, { selector: ".p-mini-said" })).toBeNull();
+});
+
+test("a channel plays here with no word of where Play went before it started, and the next one stays here too", async () => {
+  vi.mocked(playHls).mockClear();
+  const sockets = remoteSockets();
+  const tuned = starting();
+  signedIn({ "POST /api/v1/live/channels/ch101/watch": tuned.handler, ...watches(102) });
+  start("/live");
+  await connected(sockets, [kitchen, mac]);
+  playGoesTo(mac);
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch101"));
+  // Sent to the kitchen before it has started, which doesn't move it: nor does channel up go there.
+  playGoesTo(kitchen);
+  await tuned.answer({ status: 200, body: watching });
+  await pictureComes(1);
+  expect(screen.queryByText(NOT_SENT)).toBeNull();
+  expect(spoken()).toBe("");
+  await userEvent.keyboard("{PageUp}");
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch102?here"));
+});
+
+test("Play sent to one of the account's players while a channel plays here is explained by the next channel", async () => {
+  vi.mocked(playHls).mockClear();
+  const sockets = remoteSockets();
+  signedIn({ ...watches(101), ...watches(102) });
+  start("/live/watch/ch101");
+  await connected(sockets, [kitchen, mac]);
+  await pictureComes(1);
+  playGoesTo(mac);
+  await userEvent.keyboard("{PageUp}");
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch102"));
+  await pictureComes(2);
+  expect(await screen.findByText(NOT_SENT, { selector: ".p-notice" })).toBeTruthy();
+});
+
+test("Watch here, chosen just this time, says nothing of where Play goes", async () => {
+  vi.mocked(playHls).mockClear();
+  const sockets = remoteSockets();
+  signedIn({ ...watches(101), ...watches(102) });
+  start("/live/watch/ch101?here");
+  await connected(sockets, [kitchen, mac]);
+  playGoesTo(mac);
+  await pictureComes(1);
+  expect(screen.queryByText(NOT_SENT)).toBeNull();
+  expect(spoken()).toBe("");
+
+  // Nor does the next channel, from the player.
+  await userEvent.keyboard("{PageUp}");
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch102?here"));
+  await pictureComes(2);
+  expect(screen.queryByText(NOT_SENT)).toBeNull();
 });
 
 test("an AirPlay device's remote has no volume, and its keys list says what the device can't do", async () => {

@@ -11,7 +11,8 @@ import { pages } from "../ahead";
 import { movedOnFrom } from "../askedAs";
 import { withWords, worded } from "../i18n";
 import { leaveThen } from "../collections/leaving";
-import { castOf, handOver, watchGoesTo } from "../live/cast";
+import { castOf, castsChannels, handOver, watchGoesTo } from "../live/cast";
+import { notSentTo } from "../live/notSent";
 import { chooseTarget, currentRemote, onRemote, playsOn, type Target } from "../remote/socket";
 import { announce, LoadBoundary, Spinner } from "../ui";
 import { OverPlayer } from "./over";
@@ -128,7 +129,9 @@ export function LiveRoute({ profile }: { profile: string }) {
     const opened = (location.state as WatchOpened | null) ?? null;
     // Asked again: the wait for the devices may have seen the page go to another profile.
     const open = () => {
-      if (opens()) openLive(channel, opened, whereToWatch(channel, search, watching));
+      if (!opens()) return;
+      const on = whereToWatch(channel, search, watching);
+      openLive(channel, opened, on, on !== null ? null : search.has("here") ? "asked" : notSentTo());
     };
     if (!waitsForList(channel, search, watching)) {
       setWaiting(false);
@@ -327,8 +330,12 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
     else navigate("/live");
   };
   const on = watching.on;
-  // Another channel, from the player, plays where this one does: here, even while Play goes to a device.
-  const here = () => (watchGoesTo(currentRemote()) ? "?here" : "");
+  // Another channel, from the player, plays where this one does: here, even while Play goes to a device,
+  // or, asked for here, to a player that takes no channel.
+  const here = () => {
+    const goesTo = playsOn(currentRemote());
+    return goesTo && (castsChannels(goesTo) || watching.whyHere === "asked") ? "?here" : "";
+  };
   /** The channel moves to `target`, which becomes where Play goes (as the cast menu's choice does). */
   const moveTo = (target: Target, opened: WatchOpened) => {
     chooseTarget(target, true);
@@ -402,6 +409,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
           key={watching.key}
           channel={watching.channel}
           opened={watching.opened}
+          notSentTo={watching.whyHere === "asked" ? null : watching.whyHere}
           mini={!full}
           onLeave={back}
           onClose={() => {

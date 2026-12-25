@@ -19,7 +19,6 @@ import {
   CheckRow,
   cx,
   Dialog,
-  DialogCancel,
   DialogFoot,
   DialogSave,
   Field,
@@ -202,8 +201,7 @@ function FirstPassword({ name, onClose, onDone }: { name: string; onClose: () =>
           <Rules id={rulesId} password={next} name={name} turnedDown={turnedDown} />
         </div>
         {other && <Problem error={asError(other)} />}
-        <DialogFoot sticky>
-          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave busy={set.isPending && t("sso.savingPassword")}>{t("sso.savePassword")}</DialogSave>
         </DialogFoot>
       </form>

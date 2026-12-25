@@ -1,18 +1,15 @@
 // Dialogs (DESIGN.md#menus-and-dialogs): a modal `<dialog>` for questions
-// and editors, with a heading, a line saying what will happen, the action
-// named for what it does, and Cancel. The browser traps focus inside it,
+// and editors, with a heading, a line saying what will happen, and at its
+// foot Cancel, then the action, named for what it does (DialogFoot.tsx). The browser traps focus inside it,
 // closes it on Escape, and gives focus back when it closes. A dialog that
 // edits (`editor`) never saves on its own, and backing out of it with
 // changes asks first (DESIGN.md#saving-in-a-dialog; backOut.tsx).
 import {
-  createContext,
-  use,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
   useId,
   useRef,
-  type ComponentProps,
   type ReactNode,
   type Ref,
   type RefObject,
@@ -20,8 +17,9 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { DiscardQuestion, useBackOut, useFormChanged } from "./backOut";
-import { Button, IconButton } from "./Button";
+import { IconButton } from "./Button";
 import { cx } from "./cx";
+import { InDialog } from "./DialogFoot";
 import { DialogHead } from "./DialogHead";
 import { focusFirst, useStayed } from "./errorFocus";
 import { Icon, type IconName } from "./Icon";
@@ -80,9 +78,6 @@ export function useModal(options: { onClose?: () => void; opened?: (element: HTM
   };
 }
 
-/** The dialog its foot is in: backing out of it, asking first if it has changes, and where its Save stands. */
-const InDialog = createContext<{ backOut: () => void; dirty: boolean; saving: boolean } | null>(null);
-
 export function Dialog(props: {
   open: boolean;
   /** Escape, Cancel, or whatever else closes it. */
@@ -92,9 +87,8 @@ export function Dialog(props: {
   description?: ReactNode;
   /** The id of what says it, drawn in the dialog's body (beside `description`, or instead). */
   describedBy?: string;
+  /** What it holds, its `DialogFoot` last. */
   children?: ReactNode;
-  /** The action, then Cancel. */
-  actions?: ReactNode;
   className?: string;
   /** Narrower, for a question with one field. */
   narrow?: boolean;
@@ -182,7 +176,7 @@ export function Dialog(props: {
       )}
     >
       {props.open && (
-        <InDialog value={{ backOut, dirty, saving }}>
+        <InDialog value={{ editing, backOut, dirty, saving }}>
           <div className="flex flex-col gap-4">
             {props.icon && (
               <span className="grid size-11 place-items-center rounded-md bg-tint-soft text-primary-soft">
@@ -214,100 +208,12 @@ export function Dialog(props: {
               </p>
             )}
             {props.children}
-            {props.actions && <DialogFoot sticky={editing}>{props.actions}</DialogFoot>}
           </div>
-          {editing && (
-            <DiscardQuestion open={out.asking} body={props.editor?.discard} onKeep={out.keep} onDiscard={out.discard} />
-          )}
         </InDialog>
       )}
+      {props.open && editing && (
+        <DiscardQuestion open={out.asking} body={props.editor?.discard} onKeep={out.keep} onDiscard={out.discard} />
+      )}
     </dialog>
-  );
-}
-
-/**
- * A dialog's foot: Cancel, then the primary button, at the right. A
- * `sticky` one stays in view while a tall dialog's body scrolls, and on
- * phones its buttons share the width.
- */
-export function DialogFoot(props: { sticky?: boolean; children: ReactNode }) {
-  return (
-    <div
-      className={[
-        "flex flex-wrap items-center justify-end gap-3",
-        props.sticky &&
-          "dialog-save sticky -bottom-6 z-[1] -mx-6 -mb-6 border-t border-line bg-raised px-6 pt-4 pb-6 max-[480px]:*:flex-1",
-      ]
-        .filter(Boolean)
-        .join(" ")}
-    >
-      {props.children}
-    </div>
-  );
-}
-
-/** Cancel, in a dialog: backs out of it, asking first if it has changes; while it saves, it waits. */
-export function DialogCancel(props: { children: ReactNode; kind?: "quiet" | "secondary"; className?: string }) {
-  const out = use(InDialog);
-  return (
-    <Button
-      kind={props.kind ?? "quiet"}
-      className={props.className}
-      disabled={out?.saving}
-      onClick={() => out?.backOut()}
-    >
-      {props.children}
-    </Button>
-  );
-}
-
-/**
- * Save, or what it does ("Save the PIN"), in a dialog that edits: grayed
- * out but still focusable until something changes, and again once it's put
- * back, or while it saves. Then neither it nor Enter in a field does
- * anything.
- */
-export function DialogSave({
-  ready,
-  busy,
-  children,
-  ...rest
-}: Omit<ComponentProps<typeof Button>, "aria-disabled" | "disabled"> & {
-  /**
-   * Whether there's something to save, where that isn't whether something
-   * changed: a dialog can open with it (a password made up for you).
-   */
-  ready?: boolean;
-}) {
-  const dialog = use(InDialog);
-  const off = !!dialog?.saving || !(ready ?? dialog?.dirty ?? true);
-  return (
-    <Button
-      kind="primary"
-      type="submit"
-      {...rest}
-      busy={busy}
-      aria-disabled={off}
-      onClick={(event) => {
-        // Enter in a field presses it too, so the form isn't sent either.
-        if (off) event.preventDefault();
-        else rest.onClick?.(event);
-      }}
-    >
-      {children}
-    </Button>
-  );
-}
-
-/** Removing what the dialog edits, at its foot's other end; on phones, under Cancel and Save. */
-export function DialogRemove(props: { onClick: () => void; children: ReactNode }) {
-  return (
-    <Button
-      kind="quiet-danger"
-      className="mr-auto max-[480px]:order-last max-[480px]:!basis-full max-[480px]:justify-start max-[480px]:px-0"
-      onClick={props.onClick}
-    >
-      {props.children}
-    </Button>
   );
 }

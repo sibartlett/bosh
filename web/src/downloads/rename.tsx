@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { announce, Dialog, DialogCancel, DialogFoot, DialogSave, Field, Problem } from "../ui";
+import { announce, Dialog, DialogFoot, DialogSave, Field, Problem } from "../ui";
 import { CHOSEN_NAME_AT_MOST, longName, renameDevice, tidyName, type AccountDevice } from "./data";
 
 /**
@@ -78,8 +78,7 @@ export function RenameDevice(props: {
           </p>
         )}
         {problem && <Problem error={problem} />}
-        <DialogFoot sticky>
-          <DialogCancel>{t("cancel")}</DialogCancel>
+        <DialogFoot cancel={t("cancel")}>
           <DialogSave busy={busy ? t("device.saving") : false}>{t("device.save")}</DialogSave>
         </DialogFoot>
       </form>

@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { Dialog, DialogSave } from "../ui/Dialog";
+import { Dialog } from "../ui/Dialog";
+import { DialogSave } from "../ui/DialogFoot";
 import { Menu } from "../ui/Menu";
 import { commandFor } from "../player/keys";
 import { REPEAT_AFTER_MS, REPEAT_MS, startGamepad, stopGamepad } from "./gamepad";

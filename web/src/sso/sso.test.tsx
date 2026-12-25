@@ -573,6 +573,20 @@ test("an administrator with no password confirms only through the provider", asy
   ).toBeTruthy();
   expect(within(dialog).queryByLabelText("Password")).toBeNull();
   expect(within(dialog).getByRole("button", { name: "Sign in again with Authentik" })).toBeTruthy();
+  // Asked again, with all that's known at once, a browser opens it on its first button: focus goes on to the provider's.
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  const modal = HTMLDialogElement.prototype as { showModal?: () => void };
+  modal.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+    this.querySelector("button")?.focus();
+  };
+  try {
+    await userEvent.click((await screen.findAllByRole("button", { name: "Try again" }))[0]!);
+    const again = await screen.findByRole("dialog", { name: "Confirm it's you" });
+    expect(document.activeElement).toBe(within(again).getByRole("button", { name: "Sign in again with Authentik" }));
+  } finally {
+    delete modal.showModal;
+  }
 });
 
 test("a group's administrator is sent to the provider when the password is refused for it", async () => {

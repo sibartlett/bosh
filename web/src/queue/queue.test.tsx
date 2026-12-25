@@ -15,6 +15,7 @@ import { closePlayer, forgetSession, noteSession } from "../player/store";
 import { forgetPageVersion, noteLost } from "../shell/serverReach";
 import { queueQuery, type Entry, type Queue } from "./data";
 import { QueueView } from "./QueueView";
+import type { components } from "../schema";
 
 vi.mock("hls.js", () => ({
   default: class {
@@ -136,13 +137,17 @@ function queueServer(next: Entry[] = [thing, alien, missiles], more: Partial<Que
   const routes: Record<string, Handler> = {
     "GET /api/v1/playback/s1/queue": () => ({ status: 200, body: queue() }),
     "POST /api/v1/playback/s1/queue": (body) => {
-      const { works: added, at } = body as { works: string[]; at: "next" | "last" };
+      const { works: added, at, place } = body as components["schemas"]["AddBody"];
       const fresh = added.map((work) => ({
         ...(works[work] ?? { work, kind: "film" as const, title: work }),
         id: `e${made++}`,
         work,
       }));
-      entries = at === "next" ? [...fresh, ...entries] : [...entries, ...fresh];
+      const after = entries.findIndex((e) => e.id === place?.after);
+      const before = entries.findIndex((e) => e.id === place?.before);
+      const last = after >= 0 ? after + 1 : before >= 0 ? before : entries.length;
+      const put = at === "next" || (place && place.after === null) ? 0 : last;
+      entries = [...entries.slice(0, put), ...fresh, ...entries.slice(put)];
       return changed();
     },
     "DELETE /api/v1/playback/s1/queue": () => {
@@ -236,13 +241,8 @@ test("a row is removed, and Undo puts it back where it was", async () => {
 
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await vi.waitFor(() => expect(server.titles).toEqual(["The Thing", "Alien", "Missiles"]));
-  expect(sent.map((s) => s.route)).toEqual([
-    "DELETE /api/v1/playback/s1/queue/e2",
-    "POST /api/v1/playback/s1/queue",
-    "POST /api/v1/playback/s1/queue/e100/move",
-  ]);
-  expect(sent[1]!.body).toEqual({ works: ["w3"], at: "last" });
-  expect(sent[2]!.body).toEqual({ after: "e1" });
+  expect(sent.map((s) => s.route)).toEqual(["DELETE /api/v1/playback/s1/queue/e2", "POST /api/v1/playback/s1/queue"]);
+  expect(sent[1]!.body).toEqual({ works: ["w3"], at: "last", place: { after: "e1", before: "e3" } });
   await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
 });
 
@@ -328,7 +328,11 @@ test("Undo puts a list's titles back as the list's, and one added by hand too as
   const added = () => sent.filter((s) => s.route === "POST /api/v1/playback/s1/queue").map((s) => s.body);
   await user.click(screen.getByRole("button", { name: "Remove The Thing from the queue" }));
   await user.click(await screen.findByRole("button", { name: "Undo" }));
-  await vi.waitFor(() => expect(added()).toEqual([{ works: ["w2"], at: "last", from_list: [0], version: 1 }]));
+  await vi.waitFor(() =>
+    expect(added()).toEqual([
+      { works: ["w2"], at: "last", from_list: [0], version: 1, place: { after: null, before: "e2" } },
+    ]),
+  );
   await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
 
   server.entries = [listed(thing), alien, listed(missiles), listed(alien, "e4")];
@@ -986,6 +990,38 @@ test("Undo of a title taken out of a queue filled since keeps Undo", async () =>
   await user.click(await screen.findByRole("button", { name: "Undo" }));
   expect(await screen.findByText("The queue holds at most 500 titles.")).toBeTruthy();
   full = false;
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await vi.waitFor(() => expect(server.titles).toEqual(["The Thing", "Alien", "Missiles"]));
+});
+
+test("Undo of a removed title is one step: it's back where it was, or not at all and Undo stays", async () => {
+  const server = queueServer();
+  const add = server.routes["POST /api/v1/playback/s1/queue"]!;
+  let refuse = false;
+  const refused = {
+    status: 503,
+    body: {
+      code: "unavailable",
+      message: "This profile's limits can't be read.",
+      details: { why: "limits_unreadable" },
+    },
+  };
+  server.routes["POST /api/v1/playback/s1/queue"] = (body, url) => (refuse ? refused : add(body, url));
+  // Each change after the title is added back is refused.
+  for (const id of ["e100", "e101"]) server.routes[`POST /api/v1/playback/s1/queue/${id}/move`] = () => refused;
+  await view(server);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Remove The Thing from the queue" }));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  await vi.waitFor(() => expect(server.titles).toEqual(["The Thing", "Alien", "Missiles"]));
+
+  await user.click(screen.getByRole("button", { name: "Remove Alien from the queue" }));
+  await vi.waitFor(() => expect(server.titles).toEqual(["The Thing", "Missiles"]));
+  refuse = true;
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("This profile's limits can't be read.")).toBeTruthy();
+  expect(server.titles).toEqual(["The Thing", "Missiles"]);
+  refuse = false;
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await vi.waitFor(() => expect(server.titles).toEqual(["The Thing", "Alien", "Missiles"]));
 });

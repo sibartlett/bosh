@@ -84,6 +84,17 @@ impl Queue {
         }
         self.with = with;
     }
+
+    /// Takes out of `titles`, put right after what it plays now, those in
+    /// the file that plays: `shuffled`, wherever they come; else the first.
+    pub(super) fn without_playing(&self, titles: &mut Vec<QueueTitle>, shuffled: bool) {
+        let mut right_after = true;
+        titles.retain(|t| {
+            let held = self.with.contains(&t.id);
+            right_after &= held;
+            !(held && (shuffled || right_after))
+        });
+    }
 }
 
 impl Playback {
@@ -118,19 +129,6 @@ impl Playback {
         }
         let mut turn = InTurn::after(Vec::new());
         Ok(titles.into_iter().filter(|t| turn.plays(&together, t.id)).collect())
-    }
-
-    /// Takes out of `titles`, put right after what `session` plays now, those
-    /// in the file it plays: `shuffled`, wherever they come; else the first.
-    pub(super) fn without_playing(&self, session: Uuid, titles: &mut Vec<QueueTitle>, shuffled: bool) {
-        if let Some(queue) = self.queues().queues.held(session) {
-            let mut right_after = true;
-            titles.retain(|t| {
-                let held = queue.with.contains(&t.id);
-                right_after &= held;
-                !(held && (shuffled || right_after))
-            });
-        }
     }
 }
 

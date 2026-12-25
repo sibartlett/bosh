@@ -8,7 +8,7 @@
 // turns on with them or an app, and with passkeys only, Add an
 // authenticator app… takes Move's place.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, isAdmin, type Me } from "../api";
@@ -17,18 +17,18 @@ import { when } from "../format";
 import { Section } from "../settings/common";
 import { meQuery } from "../signin/session";
 import {
+  asError,
   Badge,
   Button,
   Choice,
   cx,
   Dialog,
-  DialogCancel,
+  DialogFoot,
   Field,
   Notice,
   Problem,
   Skeleton,
   Spinner,
-  asError,
   useErrorFocus,
 } from "../ui";
 import { ownPasskeysQuery, provePasskey, usePasskeysWhere, working, type Passkey } from "../passkeys/data";
@@ -219,7 +219,6 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
           : doing === "codes"
             ? t("twoStep.newCodesTitle")
             : t("twoStep.turnOffTitle");
-  const cancel = <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>;
   const appStage = (shown: NewApp) => (
     <>
       <p className="text-base text-ink-soft">{t("twoStep.scan")}</p>
@@ -227,7 +226,7 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
         app={shown}
         submit={t("twoStep.check")}
         codeHint={doing === "move" && !info.stopped ? t("twoStep.oldStops") : undefined}
-        cancel={cancel}
+        cancel={t("cancel")}
         onSet={(answer) => {
           changed();
           if (answer.recovery_codes) setCodes(answer.recovery_codes);
@@ -269,7 +268,6 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
           doing={doing}
           appWorks={!info.stopped && info.app_added != null}
           passkeys={props.passkeys}
-          cancel={cancel}
           onProved={(answer) => {
             if (doing === "move" || doing === "add") setApp(answer as NewApp);
             else if (doing === "codes") {
@@ -286,7 +284,7 @@ function Change(props: { doing: Doing; info: TwoStep; passkeys: boolean; onDone:
       ) : fresh.error ? (
         <>
           <Problem error={asError(fresh.error)} retry={fresh.again} />
-          <div className="flex justify-end">{cancel}</div>
+          <DialogFoot cancel={t("cancel")} />
         </>
       ) : fresh.app ? (
         appStage(fresh.app)
@@ -329,7 +327,6 @@ function Prove(props: {
   appWorks: boolean;
   /** The account has passkeys that work, to use in place of a code. */
   passkeys: boolean;
-  cancel: ReactNode;
   onProved: (answer: unknown) => void;
 }) {
   const { t } = useTranslation(["account", "signin"]);
@@ -442,8 +439,7 @@ function Prove(props: {
         {wait !== null && <Notice tone="problem" live={false} title={lockedWords(wait)} />}
       </div>
       {other && <Problem error={asError(other)} />}
-      <div className="flex flex-wrap justify-end gap-3">
-        {props.cancel}
+      <DialogFoot cancel={t("cancel")}>
         <Button
           type="submit"
           kind={props.doing === "off" ? "danger-fill" : "primary"}
@@ -452,7 +448,7 @@ function Prove(props: {
         >
           {action}
         </Button>
-      </div>
+      </DialogFoot>
     </form>
   );
 }
@@ -491,12 +487,11 @@ function ChooseWay(props: { passkeys: Passkey[]; onChosen: (doing: Doing) => voi
             },
           ]}
         />
-        <div className="flex flex-wrap justify-end gap-3">
-          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+        <DialogFoot cancel={t("cancel")}>
           <Button type="submit" kind="primary">
             {t("twoStep.continue")}
           </Button>
-        </div>
+        </DialogFoot>
       </form>
     </Dialog>
   );
@@ -604,12 +599,11 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
             </p>
           )}
           {other && <Problem error={asError(other)} />}
-          <div className="flex flex-wrap justify-end gap-3">
-            <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+          <DialogFoot cancel={t("cancel")}>
             <Button type="submit" kind="primary" busy={busy && t("twoStep.checking")}>
               {t("twoStep.continue")}
             </Button>
-          </div>
+          </DialogFoot>
         </form>
       )}
     </Dialog>

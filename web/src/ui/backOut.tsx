@@ -9,6 +9,8 @@
 import { createContext, use, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { noteIfMovedOn, profileNow } from "../askedAs";
+import { Button } from "./Button";
+import { DialogFoot } from "./DialogFoot";
 import { closeModal, dialogSurface, isOwn, lastOpened, showModal } from "./modal";
 
 /** A link being clicked again, once leaving by it has been asked about. */
@@ -299,13 +301,14 @@ export function DiscardQuestion(props: { open: boolean; body?: string; onKeep: (
   // Its own: an editor over an editor draws two.
   const id = useId();
   const element = useRef<HTMLDialogElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const ask = element.current;
     if (!ask) return;
     if (props.open && !ask.open) {
       showModal(ask);
       // Keep editing has focus.
-      ask.querySelector<HTMLElement>("[data-keep]")?.focus();
+      keep.current?.focus();
     } else if (!props.open && ask.open) closeModal(ask);
   }, [props.open]);
   return (
@@ -331,23 +334,11 @@ export function DiscardQuestion(props: { open: boolean; body?: string; onKeep: (
           <p id={`${id}-body`} className="text-base text-ink-soft">
             {props.body ?? t("discard.body")}
           </p>
-          <div className="flex flex-wrap justify-end gap-3">
-            <button
-              type="button"
-              data-keep
-              onClick={props.onKeep}
-              className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md px-2 text-sm font-semibold text-ink-soft transition-colors duration-150 hover:text-ink"
-            >
-              {t("discard.keep")}
-            </button>
-            <button
-              type="button"
-              onClick={props.onDiscard}
-              className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md border border-danger px-4 text-sm font-semibold text-danger transition-colors duration-150 hover:bg-danger-soft"
-            >
+          <DialogFoot cancel={t("discard.keep")} cancelRef={keep} onCancel={props.onKeep}>
+            <Button kind="danger-fill" onClick={props.onDiscard}>
               {t("discard.discard")}
-            </button>
-          </div>
+            </Button>
+          </DialogFoot>
         </div>
       )}
     </dialog>

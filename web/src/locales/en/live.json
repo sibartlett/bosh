@@ -912,6 +912,7 @@
     "switching": "Switching to another feed…",
     "switchingLine": "{{name}} stopped coming. Bosh is trying another of its feeds, at the same place.",
     "switched": "Switched to another feed, at the same place.",
+    "notSentTo": "Channels can't be sent to {{name}}, so this one plays here.",
     "saidLive": "Live.",
     "saidBehind": "{{behind}} behind live.",
     "saidBackToLive": "Back to live.",

@@ -2569,6 +2569,7 @@
     LP.unseenHolds = sample === "no-connection-unseen";
     LP.smallHolds = sample === "no-connection-small";
     if (sample === "failover") LP.failedOver = true;
+    LP.notSent = sample === "not-sent";
     if (sample === "recording") S.recording[onNow(c)?.id] = "program";
     // Cinema Classics is only on Northwind IPTV, whose two connections are in use.
     if (c.id === "classics" && !sample) LP.state = "no-connection";
@@ -2577,9 +2578,10 @@
     drawPlayer();
     clearInterval(LP.timer);
     LP.timer = setInterval(tick, 1000);
-    if (sample === "failover")
+    if (sample === "failover" || sample === "not-sent")
       setTimeout(() => {
         LP.failedOver = false;
+        LP.notSent = false;
         drawNotice();
       }, 9000);
     // A card's first focus is its way on (Choose another channel, Next channel), never Take over: one press on a remote mustn't stop someone's picture.
@@ -2654,7 +2656,7 @@
         ${LP.state ? "" : `<button class="p-button" data-lv-p="stop" aria-label="Stop watching ${esc(c.name)}" title="Stop watching: frees the connection">${icon("close")}</button>`}
       </div>
       <div class="p-center"><button class="p-button p-big" data-lv-p="toggle" aria-label="${LP.paused ? "Play" : "Pause"}">${filled(LP.paused ? "play" : "pause")}</button></div>
-      <div class="p-cornered lv-cornered"><div class="p-notice lv-failover" role="status" hidden></div></div>
+      <div class="p-cornered lv-cornered"><p class="p-notice lv-notsent" hidden>${notSentLine()}</p><div class="p-notice lv-failover" role="status" hidden></div></div>
       <div class="p-bottom">
         <div class="lv-seek">
           <span class="p-time lv-buf-label" aria-hidden="true"></span>
@@ -2686,7 +2688,7 @@
       <div class="p-overlay"${LP.state && LP.panel !== "guide" ? "" : " hidden"}>${LP.state && LP.panel !== "guide" ? blockCard(c, p) : ""}</div>
       ${helpDialog()}
       <div class="p-mini-bar lv-mini-bar">
-        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong>${esc(p?.title || c.name)}</strong><small><span class="lv-mini-ch">${esc(chLabel(c))}</span><span>·</span><span class="lv-mini-state"></span></small></button>
+        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong>${esc(p?.title || c.name)}</strong><small><span class="lv-mini-ch">${esc(chLabel(c))}</span><span>·</span><span class="lv-mini-state"></span></small><small class="p-mini-said lv-notsent" hidden>${notSentLine()}</small></button>
         <button class="p-button lv-mini-tolive" data-lv-p="live" aria-label="Back to live" title="Back to live" hidden>${icon("toLive")}<span>Live</span></button>
         <button class="p-button" data-lv-p="toggle" aria-label="${LP.paused ? "Play" : "Pause"}">${filled(LP.paused ? "play" : "pause")}</button>
         <button class="p-button p-mini-expand" data-lv-p="expand" aria-label="Open the player" title="Open the player">${icon("expand")}</button>
@@ -2744,9 +2746,13 @@
     }
     lp.querySelector('[data-lv-p="fwd10"]')?.setAttribute("aria-disabled", String(!behind));
   }
+  // Play goes to one of the account's own players, which takes no channel.
+  const notSentLine = () =>
+    `Channels can’t be sent to ${esc((devices.find((d) => d[1] === "Bosh player") ?? devices[0])[0])}, so this one plays here.`;
   function drawNotice() {
     const n = lp.querySelector(".lv-failover");
     if (!n) return;
+    for (const said of lp.querySelectorAll(".lv-notsent")) said.hidden = !LP.notSent;
     n.hidden = !LP.failedOver;
     n.innerHTML = LP.failedOver
       ? `<p>${icon("swap")}<span><strong>Switched to another feed.</strong> Northwind IPTV’s stopped, so this is Seven from your HDHomeRun, at the same place.</span></p>`
@@ -4272,6 +4278,7 @@
     <p class="mock-note">Casting a channel: Kitchen TV is Google Cast, the Living Room Apple TV AirPlay.</p>
     <a href="#live" data-lv-mock-goes="1">The guide, with Play going to Kitchen TV</a>
     <a href="#live/program/seven-0-" data-lv-mock-goes="1">Watch on Kitchen TV, in a program’s detail</a>
+    <a href="#live/watch/seven/state-not-sent">Watch with Play going to a Bosh player: it plays here, and says why</a>
     <a href="#live/watch/seven/state-cast-panel">The player’s Watch on panel</a>
     <a href="#live/watch/seven/state-cast-panel-behind">The Watch on panel, 1:24 behind live</a>
     <a href="#live/watch/seven/on-1">The player as Kitchen TV’s remote</a>

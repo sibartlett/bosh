@@ -8,7 +8,7 @@ import { goThrough, oidcWay, ownSignInQuery, useArrival, waysQuery } from "../ss
 import { confirmAnswer } from "../sso/answers";
 import { codeProblem, ownTwoStepQuery, sendable, signInOptionsQuery, useCodeNowNeeded } from "../twoStep/data";
 import { SecondStepPart, usePasskeyStep } from "../twoStep/ProveStep";
-import { Button, buttonClass, Dialog, DialogCancel, DialogFoot, Field, Notice, Problem, Skeleton } from "../ui";
+import { Button, buttonClass, Dialog, DialogFoot, Field, Notice, Problem, Skeleton } from "../ui";
 import { forgetEmailLink } from "./emailLink";
 import { AccountHead, useHeldOpen } from "./parts";
 
@@ -360,8 +360,7 @@ function Confirm({
           />
         )}
         {error && !(wrongCode && needsCode) && <Problem error={error} />}
-        <DialogFoot>
-          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
+        <DialogFoot cancel={t("cancel")}>
           {(provider || withPassword) && (
             <Button kind={set ? "primary" : "danger-fill"} type="submit" disabled={busy || step.busy}>
               {set ? t("email.confirm") : remove ? t("email.removeAction") : t("email.discardAction")}

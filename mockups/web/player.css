@@ -1447,6 +1447,9 @@ body.player-full {
 .p-mini-open .p-mini-said {
   white-space: normal;
 }
+.player .p-mini-open .p-mini-said[hidden] {
+  display: none;
+}
 .p-mini-progress {
   position: absolute;
   top: 0;

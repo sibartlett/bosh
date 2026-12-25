@@ -21,10 +21,10 @@ import {
   Button,
   buttonClass,
   controlClass,
-  Dialog,
-  DialogCancel,
-  DialogSave,
   cx,
+  Dialog,
+  DialogFoot,
+  DialogSave,
   Field,
   Icon,
   Notice,
@@ -373,19 +373,6 @@ function ChangeTarget({ library, choices, onClose }: { library: Library; choices
       onClose={onClose}
       title={t("automation.changeTitle", { library: library.name })}
       editor={{ saving: save.isPending, dirty }}
-      actions={
-        <>
-          <DialogCancel kind="secondary">{t("automation.cancel")}</DialogCancel>
-          {/* With where they go now not known, any choice can be saved, no requests too. */}
-          <DialogSave
-            form={formId}
-            ready={!loading && (dirty || target === undefined)}
-            busy={save.isPending && t("automation.saving")}
-          >
-            {t("automation.save")}
-          </DialogSave>
-        </>
-      }
     >
       <form id={formId} onSubmit={submit} noValidate className="flex flex-col gap-4">
         <Field label={t("automation.sendTo")}>
@@ -431,6 +418,16 @@ function ChangeTarget({ library, choices, onClose }: { library: Library; choices
         )}
         {save.error && <Notice tone="problem" alert title={save.error.message} />}
       </form>
+      <DialogFoot cancel={t("automation.cancel")}>
+        {/* With where they go now not known, any choice can be saved, no requests too. */}
+        <DialogSave
+          form={formId}
+          ready={!loading && (dirty || target === undefined)}
+          busy={save.isPending && t("automation.saving")}
+        >
+          {t("automation.save")}
+        </DialogSave>
+      </DialogFoot>
     </Dialog>
   );
 }
