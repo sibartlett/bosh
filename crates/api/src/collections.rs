@@ -19,7 +19,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::{
     Access, CatalogError, Collection, CollectionChange, CollectionLook, CollectionOrder, CollectionPlace,
-    CollectionsAfter, MoveTo, NewCollection, RowPlace, RulePlace, RuleScope, SmartRule, SortKey, WorksAfter,
+    CollectionsAfter, MoveTo, NewCollection, RowPlace, RulePlace, SmartRule, SortKey, WorksAfter,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -228,8 +228,7 @@ async fn whole(
     if !state.catalog.collection_shown(access, profile, &collection, look.count, admin).await? {
         return Ok(None);
     }
-    let scope = RuleScope::Library(collection.library);
-    let minutes = state.catalog.run_time(access, scope, collection.rule.as_ref(), &works).await?;
+    let minutes = state.catalog.run_time(access, Some(vec![collection.library]), &works).await?;
     Ok(Some(info(collection, language, look, minutes, admin)))
 }
 

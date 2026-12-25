@@ -751,7 +751,7 @@ const keptShow = (
         title: show.title,
         season: show.season ?? null,
         number: show.number ?? null,
-        last: show.last_number ?? null,
+        last_number: show.last_number ?? null,
       }
     : null;
 

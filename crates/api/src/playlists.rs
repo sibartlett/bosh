@@ -102,8 +102,8 @@ pub(crate) struct EntriesQuery {
 async fn whole(state: &AppState, access: &Access, playlist: Playlist) -> Result<PlaylistInfo, CatalogError> {
     let entries = state.catalog.playlist_entries(access, &playlist).await?;
     let works: Vec<Uuid> = entries.iter().map(|entry| entry.work).collect();
-    let scope = catalog::RuleScope::Everywhere;
-    let minutes = state.catalog.run_time(access, scope, playlist.rule.as_ref(), &works).await?;
+    let libraries = playlist.rule.as_ref().and_then(|rule| catalog::RuleScope::Everywhere.libraries(rule));
+    let minutes = state.catalog.run_time(access, libraries, &works).await?;
     info(state, access, playlist, &entries, minutes).await
 }
 

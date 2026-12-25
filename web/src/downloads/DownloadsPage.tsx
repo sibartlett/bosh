@@ -227,13 +227,13 @@ interface RowInfo {
 }
 
 /** An episode's code ("S5 E1"), from its season and number, and the last its file holds. */
-const codeOf = (show: { season?: number | null; number?: number | null } | null, last?: number | null) =>
-  show && show.season != null && show.number != null ? episodeCode(show.season, show.number, last) : null;
+const codeOf = (show: { season?: number | null; number?: number | null; last_number?: number | null } | null) =>
+  show && show.season != null && show.number != null ? episodeCode(show.season, show.number, show.last_number) : null;
 
 /** A row's details from what's kept here, with its picture. */
 const keptInfo = (k: Kept, picture: string | null): RowInfo => ({
   title: k.title,
-  code: codeOf(k.show, k.show?.last),
+  code: codeOf(k.show),
   show: k.show?.title ?? null,
   poster: !k.show,
   picture,
@@ -246,7 +246,7 @@ function useServerInfo(d: Pick<Download, "work" | "title"> | null, enabled: bool
   const picture = (show ? work.data?.backdrop?.address : work.data?.poster?.address) ?? null;
   return {
     title: work.data?.title ?? d?.title ?? "",
-    code: codeOf(show, show?.last_number),
+    code: codeOf(show),
     show: show?.title ?? null,
     poster: !show,
     picture,

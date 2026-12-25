@@ -87,7 +87,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const library = libraries.data?.items.find((l) => l.id === collection?.library);
   useSetCurrentLibrary(collection?.library ?? null);
   const [sort, setSort] = useState<CollectionSort>("custom");
-  // An order was chosen, so Sort stays whether it loads or not.
+  // An order was chosen, so Sort stays whether it loads or not, the first one read again too.
   const [sorted, setSorted] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const [note, setNote] = useState<{ text: string; undo?: () => void; arrange?: string } | null>(null);
@@ -97,7 +97,8 @@ function Collection_({ id, me }: { id: string; me: Me }) {
     ...pagedQuery(["collection-works", id, sort], (after) => collectionWorks(id, sort, after)),
     enabled: !!collection,
     // The order before stays in sight, and Sort keeps the keyboard, until the new one has loaded.
-    placeholderData: keepPreviousData,
+    // Changing the order moves works in their own order only, so that one is waited for.
+    placeholderData: ordering ? undefined : keepPreviousData,
   });
   const waiting = works.isPlaceholderData;
   const player = usePlayList();
@@ -105,9 +106,9 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   // Ordering shows every work, so each can be moved.
   useEffect(() => {
     // A page that fails stops it: the notice above the list asks once more.
-    if (ordering && !waiting && works.hasNextPage && !works.isFetchingNextPage && !works.isFetchNextPageError)
+    if (ordering && works.hasNextPage && !works.isFetchingNextPage && !works.isFetchNextPageError)
       void works.fetchNextPage();
-  }, [ordering, waiting, works.hasNextPage, works.isFetchingNextPage, works.isFetchNextPageError]);
+  }, [ordering, works.hasNextPage, works.isFetchingNextPage, works.isFetchNextPageError]);
   const items = pagesItems(works.data, (work) => work.id);
   const total = works.data?.pages[0]?.total;
   const loadedAll = !!works.data && !works.hasNextPage;
@@ -241,7 +242,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
         </div>
       )}
       {works.error && !works.data && <Problem error={works.error} retry={() => void works.refetch()} />}
-      {((!works.data && !works.error) || (ordering && waiting)) && <GridSkeleton />}
+      {!works.data && !works.error && <GridSkeleton />}
       <UnreadableRuleArea shown={unreadable && !!empty} edit={`/collections/${id}/edit`} />
       {empty &&
         !unreadable &&
@@ -274,7 +275,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
             {admin ? t("page.emptyAdmin") : t("page.emptyMember")}
           </EmptyState>
         ))}
-      {works.data && items.length > 0 && ordering && !waiting && (
+      {works.data && items.length > 0 && ordering && (
         <>
           <Stale
             className="mb-4"

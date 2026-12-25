@@ -209,10 +209,10 @@ function Playlist_({ id }: { id: string; me: Me }) {
         cover={<PlaylistCover playlist={playlist} />}
         name={name}
         // With no rule to put in words, its line says it's smart, as its row's does.
-        facts={(playlist.smart && !words
-          ? [t("playlist.yoursSmart", { line })]
-          : [t("playlist.yours", { line }), ...(minutes ? [duration(minutes * 60_000)] : [])]
-        ).join(" · ")}
+        facts={[
+          playlist.smart && !words ? t("playlist.yoursSmart", { line }) : t("playlist.yours", { line }),
+          ...(minutes ? [duration(minutes * 60_000)] : []),
+        ].join(" · ")}
         about={words && <RuleBox words={words} />}
         play={{
           ready: entries.hasNextPage || anyPlays(works),

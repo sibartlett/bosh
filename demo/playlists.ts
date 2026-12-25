@@ -40,7 +40,6 @@ function playlistView(list: DemoPlaylist, data: ReturnType<typeof catalog>): Sch
   return {
     ...info,
     count: entries.length,
-    runtime_minutes: data.runTime(entries.map(({ work }) => work)),
     smart: false,
     rule_unreadable: false,
     covers: entries.slice(0, 4).flatMap(({ work }) => data.detail(work)?.poster ?? []),
@@ -70,17 +69,21 @@ export function playlistRequest(
   save: () => void,
 ): Response | undefined {
   const [, id, entries, entry, position] = match;
-  const view = (list: DemoPlaylist) => playlistView(list, data);
+  // One answered by itself says how long it runs.
+  const whole = (list: DemoPlaylist) => ({
+    ...playlistView(list, data),
+    runtime_minutes: data.runTime(visibleEntries(list, data).map(({ work }) => work)),
+  });
   const card = ({ id, work }: Entry) => ({ id, work: data.card(work) });
   const list = lists.find((item) => item.id === id);
   if (id && !list) return missing();
 
   if (method === "GET") {
     if (!list) {
-      const items = [...lists].sort((a, b) => a.title.localeCompare(b.title)).map(view);
-      return json({ items: items.map((item) => ({ ...item, runtime_minutes: undefined })) });
+      const items = [...lists].sort((a, b) => a.title.localeCompare(b.title)).map((item) => playlistView(item, data));
+      return json({ items });
     }
-    if (!entries) return json(view(list));
+    if (!entries) return json(whole(list));
     if (entry) return missing();
     const all = visibleEntries(list, data);
     const after = query.get("after");
@@ -106,7 +109,7 @@ export function playlistRequest(
       list.title = title;
       list.updated = Date.now();
       save();
-      return json(view(list));
+      return json(whole(list));
     }
     return createPlaylist(lists, title, body.works ?? [], data, save);
   }

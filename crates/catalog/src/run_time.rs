@@ -4,7 +4,7 @@
 
 use uuid::Uuid;
 
-use crate::{Access, Catalog, CatalogError, RuleScope, SmartRule};
+use crate::{Access, Catalog, CatalogError};
 
 impl Catalog {
     /// How long `works` run in all, in whole minutes, a title there twice
@@ -12,23 +12,22 @@ impl Catalog {
     ///
     /// Each counts as a sort by run time has it
     /// ([`WorksSort::Runtime`](crate::WorksSort::Runtime)): its longest copy
-    /// among those `access` sees where the list looks (`scope`, and `rule`
-    /// for a smart one), else what its metadata expects. A show counts for
+    /// among those `access` sees in `libraries`, where the list looks (`None`
+    /// for everywhere), else what its metadata expects. A show counts for
     /// nothing, as how much of it plays depends on who's watching, and so
     /// does a title nothing gives a length for. Two episodes in one file
     /// play as one, so the file counts once.
     pub async fn run_time(
         &self,
         access: &Access,
-        scope: RuleScope,
-        rule: Option<&SmartRule>,
+        libraries: Option<Vec<Uuid>>,
         works: &[Uuid],
     ) -> Result<Option<i64>, CatalogError> {
         if works.is_empty() {
             return Ok(None);
         }
         let works = crate::ids_json(works);
-        let libraries = access.and(&Access::new(scope.libraries(rule), Vec::new())).libraries_json();
+        let libraries = access.and(&Access::new(libraries, Vec::new())).libraries_json();
         let ms = sqlx::query_scalar!(
             r#"WITH asked AS MATERIALIZED (
                  SELECT unhex(value) AS id, COUNT(*) AS times FROM json_each(?1) GROUP BY value),

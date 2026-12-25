@@ -1407,10 +1407,6 @@
     min-height: 44px;
   }
 }
-.poster-grid[aria-busy="true"] {
-  opacity: 0.6;
-  transition: opacity 0.15s;
-}
 .cl-nothing-found {
   display: flex;
   align-items: baseline;

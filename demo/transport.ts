@@ -686,8 +686,7 @@ export function createTransport(
           return json({
             titles: query ? titles.filter((work) => foundBy(work.title, query)) : [],
             people: data.findPeople(query),
-            box_sets:
-              query && set?.listed && set.shown && foundBy(set.card.name, query) ? [set.card] : [],
+            box_sets: query && set?.listed && set.shown && foundBy(set.card.name, query) ? [set.card] : [],
           } satisfies Schema["SearchResults"]);
         }
       }

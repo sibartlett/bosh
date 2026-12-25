@@ -97,7 +97,7 @@ test("in Downloads, kept here", async () => {
     keptDownload({
       work: "e1",
       title: "Pilot",
-      show: { id: "s", title: "Harbor Lights", season: 1, number: 1, last: 2 },
+      show: { id: "s", title: "Harbor Lights", season: 1, number: 1, last_number: 2 },
     }),
   );
   await readHere(me.profile.id, me.account.id);

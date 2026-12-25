@@ -11,7 +11,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::{Access, BoxSetArt, BoxSetPart, BoxSetView, CatalogError, RuleScope};
+use catalog::{Access, BoxSetArt, BoxSetPart, BoxSetView, CatalogError};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -205,7 +205,7 @@ async fn page(
     let mut summaries = state.catalog.work_summaries(access, &works).await?;
     let ordered: Vec<catalog::WorkSummary> = works.iter().filter_map(|w| summaries.remove(w)).collect();
     let mut cards = cards(state, viewer.profile, access, ordered, false).await?;
-    let runtime_minutes = state.catalog.run_time(access, RuleScope::Everywhere, None, &works).await?;
+    let runtime_minutes = state.catalog.run_time(access, None, &works).await?;
     let backdrop =
         view.backdrop.clone().map(|b| cover_info(&format!("/api/v1/box-sets/{}", view.set.id), "backdrop", b));
     let library = match works.first() {
