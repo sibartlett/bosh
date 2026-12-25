@@ -1,6 +1,7 @@
 //! Whether a request's profile has watched all it asked for
 //! (automation.md#the-api): a film, or every episode of the seasons asked
-//! for; never a whole show or its coming episodes.
+//! for; never a whole show or its coming episodes. And which of its wants are
+//! still to air.
 
 #![allow(clippy::unwrap_used)]
 
@@ -97,4 +98,25 @@ async fn a_seasons_request_is_watched_once_every_episode_it_asked_for_is() {
     f.exec("UPDATE requests SET episodes = 'seasons', seasons = '[1, 2]' WHERE id = ?1", &[Id(&whole)]).await;
     assert_eq!(watched(whole).await.unwrap(), [ALEX]);
     assert!(f.unwatched().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_want_is_still_to_air_until_its_day_and_while_it_has_none() {
+    let f = fixture().await;
+    let episodes = f.seasons().await;
+    let mut wants = Vec::new();
+    for (n, (episode, date)) in (0..).zip(episodes.iter().zip(["2001-05-01", "", "2999-05-01"])) {
+        let want = Uuid::from_u128(80_000 + n);
+        f.exec("UPDATE works SET date = nullif(?2, '') WHERE id = ?1", &[Id(episode), Text(date)]).await;
+        f.exec(
+            "INSERT INTO wants (id, work_id, reason, library_id, state, since, seq)
+             VALUES (?1, ?2, 'request', ?3, 'wanted', 0, 0)",
+            &[Id(&want), Id(episode), Id(&OTHER)],
+        )
+        .await;
+        wants.push(want);
+    }
+    let listed = f.catalog.wants_of(&wants).await.unwrap();
+    let to_air: Vec<bool> = wants.iter().map(|want| listed[want].to_air).collect();
+    assert_eq!(to_air, [false, true, true], "out, without a date, and years away");
 }

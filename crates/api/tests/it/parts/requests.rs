@@ -1,6 +1,6 @@
 use api::Viewer;
-use api::testing::requests::{going, who_asked};
-use catalog::WantListed;
+use api::testing::requests::{going, seasons_waiting, who_asked};
+use catalog::{Asked, WantListed};
 use uuid::Uuid;
 
 fn want(state: &str, progress: Option<f64>) -> WantListed {
@@ -13,6 +13,7 @@ fn want(state: &str, progress: Option<f64>) -> WantListed {
         root_title: String::new(),
         season: Some(1),
         number: Some(1),
+        to_air: false,
         library: Uuid::nil(),
         reason: "request".into(),
         state: state.into(),
@@ -36,6 +37,16 @@ fn a_request_goes_as_its_wants_do() {
     assert_eq!((on_its_way.state, on_its_way.progress), ("downloading", Some(0.75)));
     assert_eq!(going(&[want("searching", None), want("met", None)]).state, "searching");
     assert_eq!(going(&[want("wanted", None), want("met", None)]).state, "requested");
+}
+
+#[test]
+fn a_season_asked_for_beside_coming_episodes_waits_until_what_is_out_is_here() {
+    let asked = Asked { seasons: [1].into(), ..Asked::coming() };
+    let to_air = WantListed { to_air: true, ..want("wanted", None) };
+    let another = WantListed { season: Some(2), ..want("wanted", None) };
+    assert!(seasons_waiting(&asked, &[want("met", None), want("wanted", None), to_air.clone()]), "partly here");
+    assert!(!seasons_waiting(&asked, &[want("met", None), to_air, another]), "all that's out of it is here");
+    assert!(!seasons_waiting(&Asked::coming(), &[want("wanted", None)]), "no season asked for");
 }
 
 #[test]
