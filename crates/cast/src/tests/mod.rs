@@ -221,7 +221,7 @@ impl Setup {
             subtitles: SubtitlesAsked::Unasked,
             queue_from: None,
             from: None,
-            then: Vec::new(),
+            then: None,
         }
     }
 
@@ -1055,19 +1055,11 @@ async fn an_account_marked_home_casts_within_its_profiles_limits() {
         subtitles: None,
         queue_from: None,
         from: None,
-        then: Vec::new(),
+        then: None,
     };
     let mark = async |home: i64, disabled: i64| {
-        let mut tx = s.casting.inner.db.write().await.unwrap();
-        sqlx::query("UPDATE accounts SET home = ?2, disabled = ?3 WHERE id = ?1")
-            .bind(FRIEND.account)
-            .bind(home)
-            .bind(disabled)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        home_changed.send_replace(());
+        let sql = format!("UPDATE accounts SET home = {home}, disabled = {disabled} WHERE id = ?1 AND ?2 = ?2");
+        friend_changes(&s, &home_changed, &sql).await;
     };
     assert_eq!(s.targets.send(&who(FRIEND), id, play.clone()).await, Err(targets::TargetError::NotFound));
 
@@ -1096,6 +1088,81 @@ async fn an_account_marked_home_casts_within_its_profiles_limits() {
         mark(home, disabled).await;
         reached(&s, &tv, false).await;
         assert_eq!(s.targets.send(&who(FRIEND), id, play.clone()).await, Err(targets::TargetError::NotFound));
+    }
+}
+
+/// Changes the friend's account by `sql` (its id `?1`, its profile's `?2`),
+/// and says so as the accounts do.
+async fn friend_changes(s: &Setup, changed: &tokio::sync::watch::Sender<()>, sql: &str) {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(sql)).bind(FRIEND.account).bind(FRIEND.profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    changed.send_replace(());
+}
+
+/// What ends an account's casts: disabled or deleted, or the profile that
+/// casts deleted.
+const GONE: [&str; 3] = [
+    "UPDATE accounts SET disabled = 1 WHERE id = ?1 AND ?2 = ?2",
+    "DELETE FROM accounts WHERE id = ?1 AND ?2 = ?2",
+    "DELETE FROM profiles WHERE account_id = ?1 AND id = ?2",
+];
+
+/// What an account cast stops as its own Stop would once it's disabled or
+/// gone, and what another cast plays on (#482).
+#[tokio::test]
+async fn a_cast_stops_as_its_casters_account_is_disabled_or_goes_and_anothers_stays() {
+    for gone in GONE {
+        let s = setup_with("Heat (1995).mp4", here(), 9).await;
+        let (home_changed, changes) = tokio::sync::watch::channel(());
+        s.casting.follow_home(changes);
+        let (theirs, mut sent, _say, _) = fake_device().await;
+        let (mine, mut sent_mine, _say_mine, _) = fake_device().await;
+        let theirs = cast_device(theirs, "Chromecast");
+        let mine = Found { id: "mine".into(), name: "Bedroom".into(), ..cast_device(mine, "Chromecast") };
+        s.sees(vec![theirs.clone(), mine.clone()]);
+        s.casting.cast(FRIEND, s.cast(&theirs)).await.unwrap();
+        s.casting.cast(SAM, s.cast(&mine)).await.unwrap();
+        next(&mut sent, "LOAD").await;
+
+        // No longer of the household, it casts no more, but what plays stays.
+        friend_changes(&s, &home_changed, "UPDATE accounts SET home = 0 WHERE id = ?1 AND ?2 = ?2").await;
+        reached(&s, &theirs, false).await;
+        assert_eq!(s.casting.sessions(FRIEND.account).len(), 1);
+        never_closed(&mut sent);
+
+        friend_changes(&s, &home_changed, gone).await;
+        closed(&mut sent).await;
+        s.casts_become(1).await;
+        assert_eq!(s.casting.sessions(SAM.account).len(), 1, "{gone}");
+        never_closed(&mut sent_mine);
+    }
+}
+
+/// One still starting is given up, and the one it would have replaced plays on.
+#[tokio::test]
+async fn a_cast_starting_is_given_up_as_its_casters_account_is_disabled_or_goes() {
+    for gone in GONE {
+        let setup_api = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let s = setup_with("Heat (1995).mp4", here(), setup_api.local_addr().unwrap().port()).await;
+        let (home_changed, changes) = tokio::sync::watch::channel(());
+        s.casting.follow_home(changes);
+        let (address, mut sent, _say, _) = fake_device().await;
+        let tv = cast_device(address, "Chromecast");
+        s.sees(vec![tv.clone()]);
+        let (mine, asked) = tokio::join!(s.casting.cast(SAM, s.cast(&tv)), setup_api.accept());
+        drop(asked);
+        mine.unwrap();
+        next(&mut sent, "LOAD").await;
+        s.clock.advance(crate::ASK_SETUP_AGAIN);
+        let (got, _asked) = tokio::join!(s.casting.cast(FRIEND, s.cast(&tv)), async {
+            let asked = setup_api.accept().await.unwrap();
+            friend_changes(&s, &home_changed, gone).await;
+            asked
+        });
+        assert!(matches!(got, Err(CastError::Stopped)), "{gone}: {got:?}");
+        assert_eq!(s.casting.sessions(SAM.account).len(), 1, "{gone}");
+        never_closed(&mut sent);
     }
 }
 
@@ -1135,7 +1202,7 @@ async fn play_from_a_list_sent_to_a_cast_carries_on_through_the_list() {
         subtitles: None,
         queue_from: None,
         from: Some(targets::PlayedFrom { kind: targets::FromKind::Playlist, id: list.id, at: Some(0) }),
-        then: Vec::new(),
+        then: None,
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     next(&mut sent, "LOAD").await;
@@ -1175,7 +1242,7 @@ async fn titles_sent_to_follow_a_cast_go_in_its_up_next() {
             subtitles: None,
             queue_from: None,
             from: None,
-            then,
+            then: Some(then),
         };
         s.targets.send(&who(SAM), crate::menu::target_id(&tv.key()), play).await.unwrap();
         next(&mut sent, "LOAD").await;
@@ -1215,7 +1282,7 @@ async fn a_list_that_starts_with_the_title_a_device_plays_plays_it_on() {
         then,
     };
     let from = targets::PlayedFrom { kind: targets::FromKind::Playlist, id: list.id, at: Some(0) };
-    s.targets.send(&who(SAM), id, play(Some(from), Vec::new(), 0)).await.unwrap();
+    s.targets.send(&who(SAM), id, play(Some(from), None, 0)).await.unwrap();
     next(&mut sent, "LOAD").await;
     let session = s.casting.sessions(SAM.account)[0].session;
     let sam = playback::Changer::Own { device: "Laptop".into() };
@@ -1229,9 +1296,10 @@ async fn a_list_that_starts_with_the_title_a_device_plays_plays_it_on() {
     .await
     .unwrap();
 
-    for follow in [2, 1] {
+    // With one title that can play, nothing follows it.
+    for follow in [2, 1, 0] {
         s.clock.advance(Duration::from_secs(1));
-        s.targets.send(&who(SAM), id, play(None, vec![s.work; follow], 0)).await.unwrap();
+        s.targets.send(&who(SAM), id, play(None, Some(vec![s.work; follow]), 0)).await.unwrap();
         // The next thing it's sent but asking where it is: neither loaded nor moved.
         let (_, told) = loop {
             let told = tokio::time::timeout(Duration::from_secs(15), sent.recv()).await.unwrap().unwrap();
@@ -1256,19 +1324,24 @@ async fn a_list_that_starts_with_the_title_a_device_plays_plays_it_on() {
             tokio::task::yield_now().await;
         }
     });
-    s.targets.send(&who(SAM), id, play(None, vec![s.work], 0)).await.unwrap();
+    s.targets.send(&who(SAM), id, play(None, Some(vec![s.work]), 0)).await.unwrap();
     next(&mut sent, "LOAD").await;
     let session = s.casting.sessions(SAM.account)[0].session;
 
     // Another profile's play of it, and a place chosen, are casts of their own.
-    s.targets.send(&who(SAM), id, play(None, vec![s.work], 60_000)).await.unwrap();
+    s.targets.send(&who(SAM), id, play(None, Some(vec![s.work]), 60_000)).await.unwrap();
     let (_, load) = next(&mut sent, "LOAD").await;
     assert_eq!(load["currentTime"], 60.0);
     let placed = s.casting.sessions(SAM.account)[0].session;
     assert_ne!(placed, session);
+    // One whose only title is cast anew takes that list's place too.
+    s.targets.send(&who(SAM), id, play(None, Some(Vec::new()), 60_000)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let queue = s.playback.queue(s.casting.sessions(SAM.account)[0].session).await.unwrap();
+    assert!(queue.next.iter().all(|e| !e.from_list), "{:?}", queue.next);
     let limits = limits::ProfileLimits::new(s.casting.inner.context.clone(), s.db.clone());
     limits.set(KID.profile, limits::Limits::default()).await.unwrap();
-    s.targets.send(&who(KID), id, play(None, vec![s.work], 0)).await.unwrap();
+    s.targets.send(&who(KID), id, play(None, Some(vec![s.work]), 0)).await.unwrap();
     next(&mut sent, "LOAD").await;
     let playing = s.casting.sessions(SAM.account);
     assert_eq!((playing.len(), playing[0].profile), (1, KID.profile));
@@ -1297,7 +1370,7 @@ async fn a_queue_moved_to_a_cast_stays_with_it_when_the_first_stream_is_refused(
         subtitles: None,
         queue_from,
         from,
-        then: Vec::new(),
+        then: None,
     };
     let id = crate::menu::target_id(&tv.key());
     s.targets.send(&who(SAM), id, play(None, Some(from))).await.unwrap();
@@ -1396,7 +1469,7 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
         subtitles: None,
         queue_from: None,
         from: None,
-        then: Vec::new(),
+        then: None,
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     let (_, load) = next(&mut sent, "LOAD").await;
@@ -1424,7 +1497,7 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
         subtitles: None,
         queue_from: None,
         from: None,
-        then: Vec::new(),
+        then: None,
     };
     // As one the profile may not see: not found, as over HTTP.
     assert!(matches!(
@@ -1490,7 +1563,7 @@ async fn a_device_playing_and_added_by_address_too_is_listed_once() {
         subtitles: None,
         queue_from: None,
         from: None,
-        then: Vec::new(),
+        then: None,
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     next(&mut sent, "LOAD").await;
@@ -1518,7 +1591,7 @@ async fn an_airplay_device_wanting_a_pin_says_so_to_the_menu() {
         subtitles: None,
         queue_from: None,
         from: None,
-        then: Vec::new(),
+        then: None,
     };
     assert_eq!(s.targets.send(&who(SAM), id, play).await, Err(targets::TargetError::PairingNeeded));
     // The PIN routes know it by its target id too.
@@ -1558,7 +1631,7 @@ fn play(work: Uuid) -> Command {
         subtitles: None,
         queue_from: None,
         from: None,
-        then: Vec::new(),
+        then: None,
     }
 }
 

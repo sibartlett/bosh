@@ -34,6 +34,9 @@ pub const ADD_AT_MOST: usize = 100;
 /// How soon after a session ends one naming it is still a hand-over (a
 /// cast's next try, a move), whose autoplay's run goes on.
 const HANDED_OVER_WITHIN: Duration = Duration::from_secs(30);
+/// How many of the sessions that held a queue before still lead a change
+/// to it: one takes over from another seldom, and a change is sent at once.
+const HELD_BEFORE_AT_MOST: usize = 8;
 /// Changes a profile makes to queues a second at most.
 const CHANGES_A_SECOND: usize = 10;
 /// Profiles whose changes are counted at most.
@@ -103,7 +106,7 @@ pub struct Entry {
     pub duration_ms: Option<i64>,
     pub added_by: Option<AddedBy>,
     /// Put in to follow a list's first title (shuffled, or in another order
-    /// than its own), not added by hand: the next such list takes its place.
+    /// than its own), not added by hand: the next list played takes its place.
     pub from_list: bool,
 }
 
@@ -150,6 +153,14 @@ pub enum SourceKind {
     Playlist,
     Collection,
     BoxSet,
+}
+
+impl SourceKind {
+    /// Whether it's a list of titles, as a show isn't: played, it takes the
+    /// place of the list before it.
+    fn is_list(self) -> bool {
+        self != Self::Show
+    }
 }
 
 /// What a session was started from: a show, a playlist or a collection.
@@ -229,6 +240,17 @@ pub enum At {
     Then,
 }
 
+/// Titles taken out of a queue, for [`Playback::queue_put_back`].
+#[derive(Debug, Clone, Default)]
+pub struct TakenOut {
+    /// The places, among those put back, of the ones that were a list's
+    /// ([`Entry::from_list`]).
+    pub from_list: HashSet<usize>,
+    /// The queue's version they were taken out of; `None` where it isn't
+    /// known, and a list's are put back whatever was played since.
+    pub version: Option<u64>,
+}
+
 /// Who changes a queue, as the caller worked it out: the session's own
 /// profile, or an administrator, who may only remove and clear.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -264,7 +286,8 @@ pub enum QueueError {
     /// The queue is at its limit.
     #[error("the queue is full")]
     Full,
-    /// A move after an entry that's gone: the queue as it is, to show again.
+    /// A move after an entry that's gone, or a list's titles put back once
+    /// another list has taken their place: the queue as it is, to show again.
     #[error("the queue changed")]
     Conflict(Box<QueueView>),
     /// More changes than a profile may make.
@@ -289,15 +312,20 @@ pub(crate) struct Queue {
     /// The live session holding it; `None` once it ended, while it's kept
     /// for the device.
     session: Option<Uuid>,
-    /// The session that held it last, once it ended: one that names it
-    /// (a cast's next try, a move) takes it still.
-    was: Option<Uuid>,
+    /// The sessions that held it before, the last last
+    /// ([`HELD_BEFORE_AT_MOST`]): a change sent to one just as another took
+    /// over is made here, and once its session ended, one that names the
+    /// last (a cast's next try, a move) takes it still.
+    before: Vec<Uuid>,
     /// When its session ended.
     left: Option<Duration>,
     /// Picking it up says nothing: it was made for the device's next
     /// session (a Jellyfin app's Play next to an idle player).
     quiet: bool,
     version: u64,
+    /// The version the last list played made: an entry of a list, taken out
+    /// of an earlier one, was of a list before it.
+    listed: u64,
     kind: QueueKind,
     held_by: HeldBy,
     now: Option<Entry>,
@@ -349,6 +377,19 @@ impl Queue {
         self.version += 1;
     }
 
+    /// Its session no longer holds it: it's among those that did.
+    fn let_go(&mut self) {
+        self.before.extend(self.session.take());
+        let gone = self.before.len().saturating_sub(HELD_BEFORE_AT_MOST);
+        self.before.drain(..gone);
+    }
+
+    /// Changed by a list played ([`Queue::listed`]).
+    fn list_played(&mut self) {
+        self.changed();
+        self.listed = self.version;
+    }
+
     /// Takes back a title its device went on to while a session waited for
     /// it, as had it been taken then: that one is next again, if it came
     /// from Up next. What was put in or taken out of Up next stays so.
@@ -380,7 +421,8 @@ impl Queue {
     /// Puts `entries` in Up next, `at` the front or its end; as a list's, in
     /// place of the source and the list before ([`At::Then`]); or (with
     /// `None`) in place of all of Up next and the source (Play shuffled).
-    /// Nothing to add or to replace changes nothing.
+    /// Nothing to add changes nothing, but for a list with nothing after its
+    /// first title, which still takes the place of the one before.
     fn put(&mut self, mut entries: Vec<Entry>, at: Option<At>) -> Result<Option<Change>, QueueError> {
         if entries.iter().any(|e| e.queue_kind() != self.kind) {
             return Err(QueueError::Kind);
@@ -396,10 +438,10 @@ impl Queue {
                 let carries_on = self.source.clone().filter(|_| self.session.is_none());
                 let change = self.put_list(by_hand, entries);
                 self.source = carries_on;
-                return Ok(change);
+                return Ok(Some(change));
             }
             None if entries.len() > QUEUE_AT_MOST => return Err(QueueError::Full),
-            None => return Ok(self.put_list(Vec::new(), entries)),
+            None => return Ok(Some(self.put_list(Vec::new(), entries))),
         };
         if self.next.len() + entries.len() > QUEUE_AT_MOST {
             return Err(QueueError::Full);
@@ -415,17 +457,14 @@ impl Queue {
 
     /// Makes Up next what `stays` of it, then `entries`, a list's, which
     /// take the place of the rest and of the source.
-    fn put_list(&mut self, stays: Vec<Entry>, entries: Vec<Entry>) -> Option<Change> {
-        if entries.is_empty() && self.source.is_none() && stays.len() == self.next.len() {
-            return None;
-        }
+    fn put_list(&mut self, stays: Vec<Entry>, entries: Vec<Entry>) -> Change {
         let added = entries.iter().map(|e| e.id).collect();
         let listed = entries.into_iter().map(|e| Entry { from_list: true, ..e });
         let next = std::mem::replace(&mut self.next, stays.into_iter().chain(listed).collect());
-        let source = self.source.take();
-        self.changed();
-        let replaced = Some(Replaced { next, source, version: self.version });
-        Some(Change { key: self.key, added, replaced, kept: None })
+        let (source, listed) = (self.source.take(), self.listed);
+        self.list_played();
+        let replaced = Some(Replaced { next, source, listed, version: self.version });
+        Change { key: self.key, added, replaced, kept: None }
     }
 }
 
@@ -455,6 +494,7 @@ struct Change {
 struct Replaced {
     next: Vec<Entry>,
     source: Option<Source>,
+    listed: u64,
     /// The queue's version once replaced: put back only if nothing changed
     /// it since.
     version: u64,
@@ -537,6 +577,21 @@ impl Queues {
         self.all.iter_mut().find(|q| q.session == Some(session))
     }
 
+    /// Where the queue `session` holds, or held until another took it over
+    /// (another quality, a move, the next title), is.
+    fn held_at(&self, session: Uuid) -> Option<usize> {
+        let held = |q: &Queue| q.session.is_some() && q.before.contains(&session);
+        self.all.iter().position(|q| q.session == Some(session)).or_else(|| self.all.iter().position(held))
+    }
+
+    fn held(&self, session: Uuid) -> Option<&Queue> {
+        self.held_at(session).map(|at| &self.all[at])
+    }
+
+    fn held_mut(&mut self, session: Uuid) -> Option<&mut Queue> {
+        self.held_at(session).map(|at| &mut self.all[at])
+    }
+
     fn new_key(&mut self) -> u64 {
         self.keys += 1;
         self.keys
@@ -576,10 +631,11 @@ impl Queues {
                     profile,
                     device,
                     session: None,
-                    was: None,
+                    before: Vec::new(),
                     left: Some(now),
                     quiet: true,
                     version: 0,
+                    listed: 0,
                     kind,
                     held_by: HeldBy::Server,
                     now: None,
@@ -659,6 +715,7 @@ impl Queues {
             Some(replaced) if replaced.version == queue.version => {
                 queue.next = replaced.next;
                 queue.source = replaced.source;
+                queue.listed = replaced.listed;
                 true
             }
             _ => {
@@ -690,7 +747,7 @@ impl Queues {
         takeover.from_sessions.iter().find_map(|s| {
             self.all.iter().position(|q| {
                 let kept = q.left.is_some_and(|left| now.saturating_sub(left) < KEPT_FOR);
-                let held = q.session == Some(*s) || (q.session.is_none() && q.was == Some(*s) && kept);
+                let held = q.session == Some(*s) || (q.session.is_none() && q.before.last() == Some(s) && kept);
                 held && takeover.may_take(q)
             })
         })
@@ -730,10 +787,11 @@ impl Queues {
                     profile: takeover.profile,
                     device: takeover.device,
                     session: None,
-                    was: None,
+                    before: Vec::new(),
                     left: None,
                     quiet: false,
                     version: 0,
+                    listed: 0,
                     kind: takeover.kind,
                     held_by: if takeover.app { HeldBy::App } else { HeldBy::Server },
                     now: None,
@@ -750,8 +808,15 @@ impl Queues {
                 false,
             ),
         };
+        queue.let_go();
         if let Some(was) = takeover.waited_for.take_if(|was| was.key == queue.key) {
             queue.back_to(was);
+        }
+        // Another list played takes the place of what the one before put in.
+        let list = takeover.entry.is_none() && takeover.from.as_ref().is_some_and(|(from, _)| from.kind.is_list());
+        if list {
+            queue.next.retain(|e| !e.from_list);
+            queue.list_played();
         }
         let said = Some(queue.visible(&queue.next).count()).filter(|n| picked_up && !queue.quiet && *n > 0);
         // The same title again (a step of Automatic, a track or quality
@@ -762,7 +827,6 @@ impl Queues {
         let handed_over = !picked_up && queue.left.is_none_or(|left| now.saturating_sub(left) <= HANDED_OVER_WITHIN);
         let run = if handed_over { queue.run } else { 0 };
         queue.session = Some(takeover.session);
-        queue.was = None;
         queue.device = takeover.device;
         queue.left = None;
         queue.quiet = false;
@@ -903,8 +967,7 @@ impl Queues {
     pub(crate) fn left(&mut self, session: Uuid, now: Duration) {
         self.waiting.retain(|(takeover, _)| takeover.session != session);
         if let Some(queue) = self.of_mut(session) {
-            queue.session = None;
-            queue.was = Some(session);
+            queue.let_go();
             queue.left = Some(now);
             queue.stamp = 0;
         }
@@ -951,10 +1014,11 @@ impl Queues {
         Ok(())
     }
 
-    /// The queue of `session`, if `changer` may change it this way: `own`,
-    /// a change only its own profile makes.
+    /// The queue of `session`, wherever it is by now ([`Queues::held_at`]),
+    /// if `changer` may change it this way: `own`, a change only its own
+    /// profile makes.
     fn changeable(&mut self, session: Uuid, changer: &Changer, own: bool) -> Result<&mut Queue, QueueError> {
-        let queue = self.of_mut(session).ok_or(QueueError::NotFound)?;
+        let queue = self.held_mut(session).ok_or(QueueError::NotFound)?;
         if own && matches!(changer, Changer::Admin { .. }) {
             return Err(QueueError::NotAllowed);
         }
@@ -1031,10 +1095,11 @@ impl Playback {
         self.state_lock()
     }
 
-    /// Tells the listener `session`'s queue changed.
+    /// Tells the listener the queue `session` holds, or held, changed.
     fn queue_changed(&self, session: Uuid) {
+        let holder = self.queues().queues.held(session).and_then(|q| q.session);
         if let Some(listener) = self.inner_queue_listener() {
-            listener(session);
+            listener(holder.unwrap_or(session));
         }
     }
 
@@ -1047,10 +1112,11 @@ impl Playback {
         }
     }
 
-    /// The profile of the live session `session`, whose queue it is: the
-    /// caller decides from it who may change the queue.
+    /// The profile of the live session `session`, or of the one that took
+    /// its queue over since, whose queue it is: the caller decides from it
+    /// who may change the queue.
     pub fn queue_owner(&self, session: Uuid) -> Option<Uuid> {
-        self.queues().queues.of(session).map(|q| q.profile)
+        self.queues().queues.held(session).map(|q| q.profile)
     }
 
     /// The live session the device `device` plays for `profile`, whose
@@ -1103,9 +1169,19 @@ impl Playback {
     /// sees left out, the rest as the catalog names them, and the source's
     /// next three.
     pub async fn queue(&self, session: Uuid) -> Result<QueueView, QueueError> {
+        if self.queues().queues.of(session).is_none() {
+            return Err(QueueError::NotFound);
+        }
+        self.queue_held(session).await
+    }
+
+    /// The queue `session` holds, or held until another session took it
+    /// over, as [`Playback::queue`] gives it: what a change made to it
+    /// answers.
+    pub async fn queue_held(&self, session: Uuid) -> Result<QueueView, QueueError> {
         let (profile, access, works, source) = {
             let state = self.queues();
-            let queue = state.queues.of(session).ok_or(QueueError::NotFound)?;
+            let queue = state.queues.held(session).ok_or(QueueError::NotFound)?;
             let works: Vec<Uuid> = queue.now.iter().chain(&queue.next).map(|e| e.work).collect();
             let source = queue.source.as_ref().map(|s| (s.kind, s.id, s.last, s.last_since));
             (queue.profile, queue.access.clone(), works, source)
@@ -1125,7 +1201,7 @@ impl Playback {
         };
         let autoplay = self.autoplays(profile).await;
         let mut state = self.queues();
-        let queue = state.queues.of_mut(session).ok_or(QueueError::NotFound)?;
+        let queue = state.queues.held_mut(session).ok_or(QueueError::NotFound)?;
         let seen: HashMap<Uuid, &QueueTitle> = titles.iter().map(|t| (t.id, t)).collect();
         // What it sees now: those it no longer sees are hidden from here,
         // and those it sees again shown.
@@ -1145,7 +1221,7 @@ impl Playback {
                 source.shown_at.push(*at);
             }
         }
-        Ok(view(session, queue, autoplay))
+        Ok(view(queue.session.unwrap_or(session), queue, autoplay))
     }
 
     /// The source's next titles after `last` (which began to play at
@@ -1387,19 +1463,20 @@ impl Playback {
         works: &[Uuid],
         at: At,
     ) -> Result<QueueView, QueueError> {
-        self.queue_put_back(session, changer, works, at, &HashSet::new()).await
+        self.queue_put_back(session, changer, works, at, &TakenOut::default()).await
     }
 
-    /// As [`Playback::queue_add`], of titles taken out before (Undo): those
-    /// at the places in `works` that `from_list` gives were a list's, and
-    /// are again.
+    /// As [`Playback::queue_add`], of titles taken out before (Undo): a
+    /// list's are the list's again, unless another list was played since,
+    /// which would have taken their place too. With nothing else to put
+    /// back, that answers [`QueueError::Conflict`] with the queue.
     pub async fn queue_put_back(
         &self,
         session: Uuid,
         changer: &Changer,
         works: &[Uuid],
         at: At,
-        from_list: &HashSet<usize>,
+        taken: &TakenOut,
     ) -> Result<QueueView, QueueError> {
         let (profile, access, group) = self.queue_change_start(session, changer, true)?;
         let access = self.queue_access(profile, access).await?;
@@ -1408,13 +1485,25 @@ impl Playback {
         let mut added = self.entries_of(&titles, profile, device);
         for (place, entry) in added.iter_mut().enumerate() {
             // A film or an episode, as an entry is, stands where it was named.
-            entry.from_list = from_list.contains(&place) && works.get(place) == Some(&entry.work);
+            entry.from_list = taken.from_list.contains(&place) && works.get(place) == Some(&entry.work);
         }
-        let changed = self.queues().queues.changeable(session, changer, true)?.put(added, Some(at))?.is_some();
-        if changed {
-            self.queue_changed(session);
+        let changed = {
+            let mut state = self.queues();
+            let queue = state.queues.changeable(session, changer, true)?;
+            let late = taken.version.is_some_and(|version| version < queue.listed);
+            if late && !added.is_empty() && added.iter().all(|e| e.from_list) {
+                None
+            } else {
+                added.retain(|e| !(late && e.from_list));
+                Some(queue.put(added, Some(at))?.is_some())
+            }
+        };
+        match changed {
+            Some(true) => self.queue_changed(session),
+            Some(false) => {}
+            None => return Err(QueueError::Conflict(Box::new(self.queue_held(session).await?))),
         }
-        self.queue(session).await
+        self.queue_held(session).await
     }
 
     /// The titles sent to follow one played (a list shuffled), as a queue
@@ -1453,7 +1542,9 @@ impl Playback {
     /// queue, as [`Playback::titles_then`] takes them, as many as it has
     /// room for. They're what it's played from now: a source it kept (the
     /// same title played again) goes, and so does what's left of the list
-    /// before them. What was added by hand stays, first.
+    /// before them, though none follow. What was added by hand stays, first.
+    /// Only while `session` holds its queue, else [`QueueError::NotFound`]:
+    /// another title may play where it is now.
     pub async fn queue_then(&self, session: Uuid, changer: &Changer, works: &[Uuid]) -> Result<(), QueueError> {
         let (profile, access, group) = self.queue_change_start(session, changer, true)?;
         let access = self.queue_access(profile, access).await?;
@@ -1481,7 +1572,7 @@ impl Playback {
         changer: &Changer,
         works: &[Uuid],
     ) -> Result<QueueUndo, QueueError> {
-        self.queue_beside(session, changer, works, At::Next).await
+        self.queue_beside(session, changer, works, Some(At::Next)).await
     }
 
     async fn queue_beside(
@@ -1489,12 +1580,25 @@ impl Playback {
         session: Uuid,
         changer: &Changer,
         works: &[Uuid],
-        at: At,
+        at: Option<At>,
     ) -> Result<QueueUndo, QueueError> {
         let (profile, access, group) = self.queue_change_start(session, changer, true)?;
         let access = self.queue_access(profile, access).await?;
         let titles = self.titles_to_add(profile, &access, &group, works).await?;
-        self.put_beside(session, changer, None, &titles, Some(at))
+        self.put_beside(session, changer, None, &titles, at)
+    }
+
+    /// What follows the first title of a Play shuffled (Jellyfin's
+    /// `PlayShuffle`), which `session` plays by now, `works` in the order
+    /// [`Playback::queue_shuffled`] gave: in place of its queue, as
+    /// [`Playback::queue_replace_shuffled`] has it.
+    pub async fn queue_shuffled_after(
+        &self,
+        session: Uuid,
+        changer: &Changer,
+        works: &[Uuid],
+    ) -> Result<(), QueueError> {
+        self.queue_beside(session, changer, works, None).await.map(drop)
     }
 
     /// Puts `titles` in `session`'s queue and the one of the other kind its
@@ -1513,10 +1617,13 @@ impl Playback {
         let undo = {
             let mut state = self.queues();
             let queue = state.queues.changeable(session, changer, true)?;
-            let (profile, device, access) = (queue.profile, queue.device, queue.access.clone());
+            if at == Some(At::Then) && queue.session != Some(session) {
+                return Err(QueueError::NotFound);
+            }
+            let (profile, device, access, holder) = (queue.profile, queue.device, queue.access.clone(), queue.session);
             let kind = kind.unwrap_or(queue.kind);
             let added = self.entries_of(titles, profile, name);
-            state.queues.put_by_kind(profile, Some(session), device, &access, now, kind, added, at)?
+            state.queues.put_by_kind(profile, holder, device, &access, now, kind, added, at)?
         };
         if !undo.0.is_empty() {
             self.queue_changed(session);
@@ -1566,7 +1673,7 @@ impl Playback {
         if removed {
             self.queue_changed(session);
         }
-        self.queue(session).await
+        self.queue_held(session).await
     }
 
     /// Moves the entry `entry` after the entry `after`, or first: by the
@@ -1606,10 +1713,10 @@ impl Playback {
         match moved {
             Some(true) => {
                 self.queue_changed(session);
-                self.queue(session).await
+                self.queue_held(session).await
             }
-            Some(false) => self.queue(session).await,
-            None => Err(QueueError::Conflict(Box::new(self.queue(session).await?))),
+            Some(false) => self.queue_held(session).await,
+            None => Err(QueueError::Conflict(Box::new(self.queue_held(session).await?))),
         }
     }
 
@@ -1630,7 +1737,7 @@ impl Playback {
         if cleared {
             self.queue_changed(session);
         }
-        self.queue(session).await
+        self.queue_held(session).await
     }
 
     /// Puts Up next in a random order, once: by the session's profile.
@@ -1650,7 +1757,7 @@ impl Playback {
         if shuffled {
             self.queue_changed(session);
         }
-        self.queue(session).await
+        self.queue_held(session).await
     }
 
     /// Play shuffled (Jellyfin's `PlayShuffle`): replaces `session`'s queue
@@ -1743,7 +1850,7 @@ impl Playback {
     ) -> Result<QueueUndo, QueueError> {
         if let Some(session) = self.live_session_of(profile, device) {
             let changer = Changer::Own { device: device_name.to_owned() };
-            return self.queue_beside(session, &changer, works, at).await;
+            return self.queue_beside(session, &changer, works, Some(at)).await;
         }
         {
             let now = self.now_elapsed();
@@ -2347,7 +2454,6 @@ mod tests {
         let queue = queues.of_mut(Uuid::from_u128(10)).unwrap();
         let version = queue.version;
         assert!(queue.put(Vec::new(), Some(At::Next)).unwrap().is_none());
-        assert!(queue.put(Vec::new(), None).unwrap().is_none(), "an empty queue replaced by nothing");
         assert_eq!(queue.version, version);
         assert!(matches!(queue.put(vec![entry(1, 101); QUEUE_AT_MOST + 1], Some(At::Last)), Err(QueueError::Full)));
         let track = Entry { kind: EntryKind::Track, ..entry(1, 101) };
@@ -2374,7 +2480,9 @@ mod tests {
         // Nothing after its first title: the list before goes all the same.
         assert!(queue.put(Vec::new(), Some(At::Then)).unwrap().is_some());
         assert_eq!(works(queue), [104, 103]);
-        assert!(queue.put(Vec::new(), Some(At::Then)).unwrap().is_none());
+        // With none before either, it's still the last list played.
+        assert!(queue.put(Vec::new(), Some(At::Then)).unwrap().is_some());
+        assert_eq!(queue.listed, queue.version);
         // As many as there's room for beside what was added by hand.
         drop(queue.put(vec![entry(7, 106); QUEUE_AT_MOST], Some(At::Then)).unwrap());
         assert_eq!(queue.next.len(), QUEUE_AT_MOST);

@@ -195,6 +195,12 @@ async fn a_change_of_the_household_is_told_once_saved() {
     s.accounts.delete_account(&sam, friend).await.unwrap();
     assert!(changes.has_changed().unwrap());
     changes.mark_unchanged();
+    // A profile deleted alone: what it cast stops.
+    let kid = s.accounts.add_profile(&sam, sam.account, "Kid").await.unwrap();
+    assert!(!changes.has_changed().unwrap());
+    s.accounts.delete_profile(&sam, kid.id).await.unwrap();
+    assert!(changes.has_changed().unwrap());
+    changes.mark_unchanged();
     // One who joins as home.
     let (_, code) = s.accounts.make_invitation(&sam, NewInvitation { home: true, ..member_like() }).await.unwrap();
     let profile = accounts::invitations::JoinProfile::default();

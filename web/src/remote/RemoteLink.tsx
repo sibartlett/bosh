@@ -71,8 +71,9 @@ export function RemoteLink() {
                 },
               }
             : {}),
-          // A list shuffled, or in another order: the rest go in Up next.
-          ...(command.then?.length ? { then: command.then } : {}),
+          // A list shuffled, or in another order: the rest go in Up next, in
+          // place of the list's before, though none follow.
+          ...(command.then ? { then: command.then } : {}),
         };
         playUnpressed(command.work, opened, () => void go.current(`/play/${command.work}`, { state: opened }));
       },

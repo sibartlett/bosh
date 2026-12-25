@@ -1,0 +1,27 @@
+# The source files over their limit (specs/practices.md#the-repository),
+# with the most lines each may have.
+# Each line is "<lines> <path>", in order of path. When a file gets shorter,
+# lower its number, and remove its line once it's back within the limit.
+2136 crates/api/src/libraries.rs
+2265 crates/disks/src/lib.rs
+2936 crates/jellyfin/src/items.rs
+2399 crates/jellyfin/src/live_tv.rs
+2016 crates/jellyfin/src/play.rs
+2464 crates/jellyfin/src/sessions.rs
+3149 crates/jellyfin/tests/it/swiftfin.rs
+3061 crates/live/src/tuning/mod.rs
+2008 crates/metadata/src/resize.rs
+2066 crates/moving-in/src/care.rs
+4535 crates/moving-in/tests/it/plex.rs
+2533 crates/playback/src/decide.rs
+2764 crates/playback/src/downloads.rs
+2548 crates/playback/src/queue.rs
+5022 crates/playback/src/sessions.rs
+3342 crates/playback/tests/it/play.rs
+2046 crates/scan/src/lib.rs
+2476 crates/transcoder-api/src/lib.rs
+2700 web/src/Player.tsx
+2140 web/src/collections/collections.css
+2375 web/src/live/guide/guide.css
+3783 web/src/player/player.test.tsx
+2447 web/src/work.tsx

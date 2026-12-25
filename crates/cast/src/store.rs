@@ -109,6 +109,17 @@ pub async fn profile_name(db: &Db, profile: Uuid) -> Result<(String, bool), Stor
     Ok((name, matches!(role, 1 | 2)))
 }
 
+/// The profiles that may still use the server: none of an account that's
+/// disabled or deleted, nor one deleted itself.
+pub async fn profiles_in_use(db: &Db) -> Result<Vec<Uuid>, StoreError> {
+    let rows = sqlx::query!(
+        r#"SELECT p.id AS "id: Uuid" FROM profiles p JOIN accounts a ON a.id = p.account_id WHERE a.disabled = 0"#
+    )
+    .fetch_all(db.read())
+    .await?;
+    Ok(rows.into_iter().map(|r| r.id).collect())
+}
+
 /// The profiles of the household's accounts ([`home_accounts`]).
 pub async fn household(db: &Db) -> Result<Vec<Uuid>, StoreError> {
     let rows = sqlx::query!(

@@ -6,6 +6,7 @@ import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { workQuery } from "../api";
 import { SWITCHED } from "../askedAs";
 import { at, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
 import { forgetCollecting, seeHere } from "../downloads/collector";
@@ -324,20 +325,49 @@ test("Undo puts a list's titles back as the list's, and one added by hand too as
   const added = () => sent.filter((s) => s.route === "POST /api/v1/playback/s1/queue").map((s) => s.body);
   await user.click(screen.getByRole("button", { name: "Remove The Thing from the queue" }));
   await user.click(await screen.findByRole("button", { name: "Undo" }));
-  await vi.waitFor(() => expect(added()).toEqual([{ works: ["w2"], at: "last", from_list: [0] }]));
+  await vi.waitFor(() => expect(added()).toEqual([{ works: ["w2"], at: "last", from_list: [0], version: 1 }]));
   await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
 
   server.entries = [listed(thing), alien, listed(missiles), listed(alien, "e4")];
   cleanup();
   const again = await view(server);
+  const before = server.version;
   await user.click(screen.getByRole("button", { name: "Clear" }));
   await user.click(await screen.findByRole("button", { name: "Undo" }));
   await vi.waitFor(() =>
     expect(again.sent.at(-1)).toMatchObject({
       route: "POST /api/v1/playback/s1/queue",
-      body: { works: ["w2", "w3", "w4", "w3"], at: "last", from_list: [0, 2, 3] },
+      body: { works: ["w2", "w3", "w4", "w3"], at: "last", from_list: [0, 2, 3], version: before },
     }),
   );
+});
+
+test("Undo once another list was played says the queue changed, and still puts back what was added by hand", async () => {
+  // What the server answers when every title was a list's whose place another took.
+  const late = { status: 409, body: { code: "conflict", message: "The queue changed meanwhile." } };
+  const listed = Array.from({ length: 100 }, (_, n) => ({ ...thing, id: `l${n}`, from_list: true }));
+  const server = queueServer([{ ...thing, from_list: true }, alien]);
+  const add = server.routes["POST /api/v1/playback/s1/queue"]!;
+  server.routes["POST /api/v1/playback/s1/queue"] = (body, url) =>
+    (body as { from_list?: number[]; works: string[] }).from_list?.length === (body as { works: string[] }).works.length
+      ? late
+      : add(body, url);
+  await view(server);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Remove The Thing from the queue" }));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("The queue changed on another device, so it's shown as it is now.")).toBeTruthy();
+  expect(server.titles).toEqual(["Alien"]);
+
+  // More than one request's worth: the first is refused, and what's in the second goes back.
+  server.entries = [...listed, alien];
+  cleanup();
+  await view(server);
+  await user.click(screen.getByRole("button", { name: "Clear" }));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  await vi.waitFor(() => expect(server.titles).toEqual(["Alien"]));
+  await vi.waitFor(() => expect(rowNames()).toEqual(["Alien"]));
+  expect(screen.queryByText("The queue changed on another device, so it's shown as it is now.")).toBeNull();
 });
 
 test("a row gone on another device says the queue changed, and shows it as it is", async () => {
@@ -425,8 +455,8 @@ test("autoplay plays the next episode's download kept here when Bosh can't be re
   }
 });
 
-/** Heat played to its end, The Thing next: where autoplay went. */
-async function playedOn(routes: Record<string, Handler>) {
+/** Heat played to its end, once `known` of what the page has been told, The Thing next: where autoplay went. */
+async function playedOn(routes: Record<string, Handler>, known = (_client: QueryClient) => {}) {
   const server = queueServer([thing]);
   const next = { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false };
   onTestFinished(() => {
@@ -438,10 +468,11 @@ async function playedOn(routes: Record<string, Handler>) {
     "POST /api/v1/playback/s1/report": () => ({ status: 200, body: { next } }),
     ...routes,
   });
-  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  const { client } = start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   await vi.waitFor(() => expect(video().src).not.toBe(""));
   video().dispatchEvent(new Event("playing"));
   await screen.findByRole("region", { name: "The Thing" });
+  await vi.waitFor(() => known(client));
   video().dispatchEvent(new Event("ended"));
   await vi.waitFor(() => expect(at.visited.some((path) => path.startsWith("/play/w2"))).toBe(true));
   return at.visited.find((path) => path.startsWith("/play/w2"));
@@ -465,10 +496,14 @@ test("autoplay plays the next's download kept here away from home, not asking Bo
 test("autoplay's download starts from where the server says it got to elsewhere, asked before its turn", async () => {
   storeKept(keptDownload({ work: "w2", resumeMs: 1000 }));
   const place = { position_ms: 1_500_000, duration_ms: 6_000_000 };
-  await playedOn({
-    "GET /api/v1/me": () => ({ status: 200, body: { ...me, server: { home: false } } }),
-    "GET /api/v1/works/w2": () => ({ status: 200, body: { ...heat, id: "w2", title: "The Thing", resume: place } }),
-  });
+  // Asked as it's named, half a minute before its turn: answered by then, which a busy computer's test must wait for.
+  await playedOn(
+    {
+      "GET /api/v1/me": () => ({ status: 200, body: { ...me, server: { home: false } } }),
+      "GET /api/v1/works/w2": () => ({ status: 200, body: { ...heat, id: "w2", title: "The Thing", resume: place } }),
+    },
+    (client) => expect(client.getQueryData(workQuery("w2").queryKey)).toBeTruthy(),
+  );
   await vi.waitFor(() => expect(downloaded.opened.at(-1)).toEqual({ fromMs: 1_500_000 }));
 });
 
@@ -882,6 +917,42 @@ test("Undo after Clear that the server refuses keeps Undo, to try again", async 
   refuse = false;
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await vi.waitFor(() => expect(server.titles).toEqual(["The Thing", "Alien", "Missiles"]));
+});
+
+test("Undo of a title taken out of a queue filled since keeps Undo", async () => {
+  const server = queueServer();
+  const add = server.routes["POST /api/v1/playback/s1/queue"]!;
+  let full = true;
+  server.routes["POST /api/v1/playback/s1/queue"] = (body, url) =>
+    full
+      ? { status: 409, body: { code: "queue_full", message: "The queue holds at most 500 titles." } }
+      : add(body, url);
+  await view(server);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Remove Alien from the queue" }));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("The queue holds at most 500 titles.")).toBeTruthy();
+  full = false;
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  await vi.waitFor(() => expect(server.titles).toEqual(["The Thing", "Alien", "Missiles"]));
+});
+
+test("Undo after Clear of a queue filled since keeps Undo for what had no room", async () => {
+  const many = Array.from({ length: 150 }, (_, n) => ({ ...thing, id: `h${n}` }));
+  const server = queueServer(many);
+  const add = server.routes["POST /api/v1/playback/s1/queue"]!;
+  server.routes["POST /api/v1/playback/s1/queue"] = (body, url) =>
+    server.titles.length >= 100
+      ? { status: 409, body: { code: "queue_full", message: "The queue holds at most 500 titles." } }
+      : add(body, url);
+  await view(server);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Clear" }));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("The queue holds at most 500 titles.")).toBeTruthy();
+  server.entries = [];
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  await vi.waitFor(() => expect(server.titles).toHaveLength(50));
 });
 
 test("Up next follows the queue: what's first now takes the card's place, and nothing next takes it away", async () => {

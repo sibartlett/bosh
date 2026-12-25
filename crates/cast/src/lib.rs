@@ -494,7 +494,9 @@ impl Casting {
             loop {
                 every.tick().await;
                 let Some(inner) = inner.upgrade() else { return };
-                Casting { inner }.sync_targets().await;
+                let casting = Casting { inner };
+                casting.stop_gone().await;
+                casting.sync_targets().await;
             }
         });
     }
@@ -502,8 +504,8 @@ impl Casting {
     /// Reads the household's accounts again each time `changes` says they
     /// may have changed (the accounts' `home_changes`), so an account marked
     /// home, or no longer, reaches the devices or not at once, not at the
-    /// next sync
-    /// ([`TARGETS_SYNCED_EVERY`]). A change already marked on `changes` is
+    /// next sync ([`TARGETS_SYNCED_EVERY`]), and what one that's disabled or
+    /// gone cast stops ([`Casting::stop_gone`]). A change already marked on `changes` is
     /// read at once: subscribe before [`Casting::load`] so none between
     /// is missed.
     pub fn follow_home(&self, mut changes: tokio::sync::watch::Receiver<()>) {
@@ -515,7 +517,9 @@ impl Casting {
                 }
                 changes.mark_unchanged();
                 let Some(inner) = inner.upgrade() else { return };
-                Casting { inner }.home_changed().await;
+                let casting = Casting { inner };
+                casting.stop_gone().await;
+                casting.home_changed().await;
             }
         });
     }
@@ -532,6 +536,28 @@ impl Casting {
         match store::home_accounts(&self.inner.db).await {
             Ok(home) => menu::set_home(&mut self.state(), read_at, home),
             Err(err) => tracing::warn!("the household's accounts can't be read again: {err}"),
+        }
+    }
+
+    /// Stops what was cast, or is starting, by a profile whose account is
+    /// disabled or deleted, or that was deleted itself, as its own Stop
+    /// would: the device's player closes, and what others cast there stays.
+    /// Left playing when the accounts can't be read, until the next sync
+    /// reads them.
+    async fn stop_gone(&self) {
+        // Read before the accounts: a profile that casts was there by now.
+        let casters: HashSet<Uuid> = casts::casters(&self.state());
+        if casters.is_empty() {
+            return;
+        }
+        match store::profiles_in_use(&self.inner.db).await {
+            Ok(in_use) => {
+                let gone: HashSet<Uuid> = casters.into_iter().filter(|caster| !in_use.contains(caster)).collect();
+                if !gone.is_empty() {
+                    casts::give_up_all(&self.state(), &gone);
+                }
+            }
+            Err(err) => tracing::warn!("whose casts still play can't be checked: {err}"),
         }
     }
 

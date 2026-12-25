@@ -819,9 +819,9 @@ async fn command_messages(
         Command::Play { work, start_ms, copy, audio, subtitles, from: played_from, then, .. } => {
             // An app keeps its own queue: it's sent what would go in Up
             // next here, a whole show as its next episode.
-            let then = match then.is_empty() {
-                true => then,
-                false => titles_after(jellyfin, app, &then).await,
+            let then = match then {
+                Some(then) if !then.is_empty() => titles_after(jellyfin, app, &then).await,
+                _ => Vec::new(),
             };
             let play =
                 Play { work, start_ms, copy, audio, subtitles, by, then, from: played_from, command: PlayCommand::Now };
@@ -1981,7 +1981,8 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     // that plays it takes the queue of the one it replaces, or the one of
     // its kind kept for its device. A cast device, idle, has neither: its
     // are added once it plays.
-    let queued = !rest.is_empty() && (session.is_some() || device.is_some());
+    let holds_queue = session.is_some() || device.is_some();
+    let queued = !rest.is_empty() && holds_queue;
     if queued {
         let staged = match (session, device) {
             (Some(session), _) => playback.queue_to_follow(session, &changer, &rest).await,
@@ -1997,6 +1998,7 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
             Err(err) => tracing::debug!("titles after the one played aren't queued: {err}"),
         }
     }
+    let shuffled = command == PlayCommand::Shuffle;
     let command = match play_command(&jellyfin, &caller, command, play, &q).await {
         Ok(command) => command,
         Err(err) => {
@@ -2016,14 +2018,18 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         }
         return Err(refused(err));
     }
-    if !queued
-        && !rest.is_empty()
+    // A list played shuffled is one though nothing in it follows the first.
+    if !holds_queue
+        && (shuffled || !rest.is_empty())
         && let Some(session) = jellyfin.targets().session_of(&who, id)
         && playback.queue_owner(session) == Some(caller.token.profile)
     {
-        match playback.queue_to_follow(session, &changer, &rest).await {
-            Ok(queued) => drop(queued),
-            Err(err) => tracing::debug!("titles after the one cast aren't queued: {err}"),
+        let followed = match shuffled {
+            true => playback.queue_shuffled_after(session, &changer, &rest).await,
+            false => playback.queue_to_follow(session, &changer, &rest).await.map(drop),
+        };
+        if let Err(err) = followed {
+            tracing::debug!("titles after the one cast aren't queued: {err}");
         }
     }
     Ok(StatusCode::NO_CONTENT)
@@ -2055,7 +2061,7 @@ async fn play_command(
         queue_from: None,
         from: None,
         // Queued by the caller, as added by the app that asked.
-        then: Vec::new(),
+        then: None,
     };
     Ok(command)
 }

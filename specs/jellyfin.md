@@ -1549,7 +1549,9 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
     season's aired episodes, a playlist's or collection's items), 100 at most
     and picked from them all, in a random order,
     the first playing now, replacing the queue. To a player playing
-    nothing, the rest are the queue its next session picks up. Tracks to
+    nothing, the rest are the queue its next session picks up, or on a cast
+    device the queue of the one it starts. They are a list's, not added by
+    hand, so the next list played takes their place. Tracks to
     one that plays a film, or the other way round, start a new queue.
   - Each title is checked against the session's profile; one it can't
     see answers `404` and nothing is added. A full queue answers `400`,

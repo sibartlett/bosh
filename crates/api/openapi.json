@@ -21760,7 +21760,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Play next or Add to queue: by the session's own profile, each title\nchecked against that profile's limits. A title it doesn't see answers\n`not_found`, and nothing is added, except with `then`, which leaves it\nout.",
+        "summary": "Play next or Add to queue: by the session's own profile, each title\nchecked against that profile's limits. A title it doesn't see answers\n`not_found`, and nothing is added, except with `then`, which leaves it\nout. Titles for a session another took over from (another quality, a\nmove) go in that one's queue, the answer's `session`; with `then` that's\n`not_found`.",
         "operationId": "add_to_queue",
         "parameters": [
           {
@@ -21836,7 +21836,7 @@
             }
           },
           "409": {
-            "description": "`queue_kind`: music and video don't mix; `queue_full`: at its limit",
+            "description": "`queue_kind`: music and video don't mix; `queue_full`: at its limit; `conflict`: every title was a list's whose place another took since (`version`), and `details.queue` is the queue now",
             "content": {
               "application/json": {
                 "schema": {
@@ -30765,6 +30765,15 @@
             "description": "The places in `works`, from 0, of those that were `from_list` before\nthey were taken out: an undo puts them back as they were. `then`\nmarks its own.",
             "uniqueItems": true
           },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The queue's `version` those were taken out of. Once another list was\nplayed since, they aren't put back: it took the place of their list.\nWith nothing else in `works`, that answers `conflict`.",
+            "minimum": 0
+          },
           "works": {
             "type": "array",
             "items": {
@@ -35253,12 +35262,15 @@
                 "description": "The subtitles chosen, by stream index, or null for none; left\nout, the profile's choice."
               },
               "then": {
-                "type": "array",
+                "type": [
+                  "array",
+                  "null"
+                ],
                 "items": {
                   "type": "string",
                   "format": "uuid"
                 },
-                "description": "The titles that follow it, in order, put in Up next once it\nplays: a list shuffled, or in another order than its own. 100 at\nmost; more are left out. A player that doesn't know this plays\nthe work alone.",
+                "description": "The titles that follow it, in order, put in Up next once it\nplays: a list shuffled, or in another order than its own, in\nplace of what the list before put there; empty, nothing follows.\nLeft out, it isn't played from such a list. 100 at most; more are\nleft out. A player that doesn't know this plays the work alone.",
                 "maxItems": 100
               },
               "title": {
@@ -37293,7 +37305,7 @@
           },
           "from_list": {
             "type": "boolean",
-            "description": "Put in to follow a list's first title (shuffled, or in another order\nthan its own), not added by hand: the next such list takes its place.\nLeft out when it wasn't."
+            "description": "Put in to follow a list's first title (shuffled, or in another order\nthan its own), not added by hand: the next list played takes its place.\nLeft out when it wasn't."
           },
           "id": {
             "type": "string",

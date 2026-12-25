@@ -460,6 +460,22 @@ test("a shuffled list in the browser takes the place of the list its first title
   await queued({ works: ["charge"], at: "last", from_list: [0] });
   const again = await queued({ works: ["spring", "charge"], at: "then" });
   expect(again.next.map((entry) => entry.work)).toEqual(["wing-it", "spring", "charge"]);
+
+  // Undone too late: another list has taken its place since. What was added by hand comes back alone.
+  const late = { at: "last", version: again.version - 1 };
+  await expect(queued({ ...late, works: ["charge"], from_list: [0] })).rejects.toThrow();
+  const undone = await queued({ ...late, works: ["charge", "wing-it"], from_list: [0] });
+  expect(undone.next.map((entry) => entry.work)).toEqual(["wing-it", "spring", "charge", "wing-it"]);
+
+  // Play in its own order takes the shuffled titles' place too; a film played alone leaves them.
+  const film = await change("/play", "POST", { work: "sprite-fright", device: "laptop" });
+  const kept = await queued({ works: ["agent-327"], at: "last" });
+  expect(kept.session).toBe(film.session);
+  expect(kept.next.map((entry) => entry.work)).toEqual(["wing-it", "spring", "charge", "wing-it", "agent-327"]);
+  await expect(queued({ works: ["charge"], at: "then" })).rejects.toThrow();
+  await change("/play", "POST", { work: "sintel", device: "laptop", from });
+  const played = await queued({ works: [], at: "last" });
+  expect(played.next.map((entry) => entry.work)).toEqual(["wing-it", "wing-it", "agent-327"]);
 });
 
 test("every title has an age rating and credits that link back to its work", async () => {
