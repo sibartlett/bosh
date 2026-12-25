@@ -186,13 +186,13 @@ const description = "Check what Bosh supports today and what is planned, from pl
       }
     };
 
-    // Leave the index still while the page moves or a mouse is over it, so its links don't move
-    // from under the pointer.
-    const hover = matchMedia("(hover: hover)");
+    // Leave the index still while the page moves, and while a mouse or keyboard focus is in it, so
+    // its links don't move away from the reader.
+    let mouseOver = false;
     const settle = () => {
       clearTimeout(settling);
       settling = setTimeout(() => {
-        if (current === revealed || (hover.matches && index.matches(":hover"))) return;
+        if (current === revealed || mouseOver || index.querySelector(":focus-visible")) return;
         reveal(index);
         revealed = current;
       }, 200);
@@ -239,7 +239,14 @@ const description = "Check what Bosh supports today and what is planned, from pl
       index.scrollTop = 0;
       if (layout.getBoundingClientRect().top < 0) layout.scrollIntoView({ behavior: "instant" });
     });
-    index.addEventListener("pointerleave", settle);
+    index.addEventListener("pointerover", event => {
+      mouseOver = event.pointerType === "mouse";
+    });
+    index.addEventListener("pointerleave", () => {
+      mouseOver = false;
+      settle();
+    });
+    index.addEventListener("focusout", settle);
     // The reader has gone elsewhere before the page got to the topic.
     for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
       window.addEventListener(type, () => {
