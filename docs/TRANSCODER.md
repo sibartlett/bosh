@@ -1615,7 +1615,9 @@ scale=1920:1080:flags=bicubic,tonemapx=tonemap=bt2390:desat=0:t=bt709:m=bt709:p=
 - **Its peak** is told, as it reads no HDR10 metadata: the content's
   brightest pixel (MaxCLL), else the mastering display's
   (`MediaStream.hdr10_peak`), and 1000 cd/m² at least, or without either
-  (`peak=100`, in tens of cd/m²). Told less than some 800 cd/m², it makes
+  (`peak=100`, in tens of cd/m²). Taking over from NVIDIA's GPU, it goes on
+  from the 1000 cd/m² that was told for HDR10 without a mastering display,
+  whatever its MaxCLL. Told less than some 800 cd/m², it makes
   whatever is brighter than that darker, down to black.
 - **Profile 5** it reshapes by the metadata on the frames, whose peak it
   takes, so FFmpeg's own decoder brings them (on the GPU where it can), or

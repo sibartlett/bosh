@@ -2030,15 +2030,17 @@ impl Plan {
         if plan.tonemaps_on_own_gpu()
             && let Some(v) = plan.video.as_mut()
         {
-            v.pipeline = Pipeline::Software;
-            v.tonemap = Some(Tonemapper::Zscale);
-            // The GPU took these for 1000 cd/m² whatever their light levels
-            // say ([`own_gpu_curve`]): the CPU goes on from there.
-            if let CpuTonemap::Tonemapx { peak, .. } = &mut v.cpu_tonemap
+            // NVIDIA's took these for 1000 cd/m² whatever their light levels
+            // say ([`own_gpu_curve`]): the CPU goes on from there. The Mac's
+            // reads them.
+            if v.tonemap == Some(Tonemapper::Cuda)
                 && v.unknown_peak
+                && let CpuTonemap::Tonemapx { peak, .. } = &mut v.cpu_tonemap
             {
                 *peak = None;
             }
+            v.pipeline = Pipeline::Software;
+            v.tonemap = Some(Tonemapper::Zscale);
         }
         let mut warnings = std::mem::take(&mut plan.warnings);
         self.warn_without_gpu_tonemapping(&mut warnings);
@@ -8307,6 +8309,13 @@ mod tests {
             let cpu = Plan::build(&request(), &m, &cuda, None).unwrap().without_gpu_tonemapping();
             assert!(args_string(&cpu, 0, 2).contains(&tonemapx(told, false, true)), "{}", args_string(&cpu, 0, 2));
         }
+        // The Mac's GPU reads the light levels, so the CPU is told them.
+        let mut mac = with_tonemapx(mac());
+        mac.caps.vt_tonemap = true;
+        m.streams[0].hdr10_metadata = Some(false);
+        let plan = Plan::build(&request(), &m, &mac, None).unwrap();
+        assert_eq!(plan.video.as_ref().unwrap().tonemap, Some(Tonemapper::Videotoolbox));
+        assert!(args_string(&plan.without_gpu_tonemapping(), 0, 2).contains(":peak=400:"));
         // Dolby Vision on OpenCL goes by its own metadata.
         assert!(!wants(&opencl, &ten_bit(media(DynamicRange::DolbyVision, Some(8)))));
         // Nor for what isn't HDR10, or isn't the first video, whose frames
