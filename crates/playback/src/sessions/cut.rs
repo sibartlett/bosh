@@ -12,7 +12,8 @@ use futures_util::stream::BoxStream;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use super::{Ended, Playback, Sending, Session, end, end_jobs};
+use super::ending::{Ended, end, end_jobs};
+use super::{Playback, Sending, Session};
 use crate::live::LiveChange;
 
 /// Whether a file being sent was cut off: its session was ended by its
