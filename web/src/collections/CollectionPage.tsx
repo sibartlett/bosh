@@ -122,10 +122,13 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const rule = made === "smart" && collection.made?.rule ? readRule(collection.made.rule) : null;
   const unreadable = !!collection.made?.rule_unreadable;
   const sorts = COLLECTION_SORTS;
-  const playAt = async (at: number, list = items) => {
+  const playAt = async (at: number) => {
     setNote(null);
+    const from = (list: WorkInfo[]) =>
+      player.play({ kind: "collection", id }, list, at, sort === "custom" || sort === collection.sort);
     try {
-      if (!(await player.play({ kind: "collection", id }, list, at, sort === "custom" || sort === collection.sort)))
+      // With nothing to play in what's loaded, the rest may have something.
+      if (!(await from(items)) && (loadedAll || !(await from(await allCollectionWorks(id, sort)))))
         setNote({ text: t("page.nothingToPlay") });
     } catch (error) {
       setNote({ text: (error as Error).message });
@@ -180,7 +183,11 @@ function Collection_({ id, me }: { id: string; me: Me }) {
             )
           )
         }
-        play={{ ready: anyPlays(items), loading: works.isPending, start: works.data && (() => void playAt(0)) }}
+        play={{
+          ready: works.hasNextPage || anyPlays(items),
+          loading: works.isPending,
+          start: works.data && (() => void playAt(0)),
+        }}
         shuffle={{ ready: works.hasNextPage || (items.length > 1 && anyPlays(items)), start: () => void shuffle() }}
         actions={
           admin &&

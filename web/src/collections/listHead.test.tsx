@@ -2,7 +2,7 @@
 // (ListHead.tsx), tried on each of the three.
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { me, serve, settled, start, type Answer, type Route } from "../testing";
+import { at, me, serve, settled, start, type Answer, type Route } from "../testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -33,6 +33,7 @@ const film = (id: string, title: string, year?: number) => ({
   in_my_list: false,
   listable: true,
 });
+type Film = ReturnType<typeof film>;
 const films = [film("w1", "Lantern Bay", 2021), film("w2", "Small Hours", 2021)];
 const backdrop = { address: "/api/v1/backdrop.jpg", width: 1280, height: 720 };
 const rule = {
@@ -210,4 +211,24 @@ test("a collection says one year only when all of it is from that year", async (
   await heading();
   await settled(client);
   expect(document.querySelector(".cl-facts")?.textContent).toBe("2 movies");
+});
+
+test.each([
+  ["collection", "GET /api/v1/collections/c1/works", (work: Film) => work],
+  ["playlist", "GET /api/v1/playlists/p1/entries", (work: Film) => ({ id: `e-${work.id}`, work })],
+] as const)("Play on a %s whose first page is all away plays from the rest", async (kind, route, entry) => {
+  const first = entry({ ...films[0]!, available: false });
+  serving(films, {
+    [route]: async (_body: unknown, url: URL) => {
+      // The whole list is read in larger pages than the one on screen.
+      const whole = url.searchParams.get("limit") === "200";
+      const body = whole ? { items: [first, entry(films[1]!)], total: 2 } : { items: [first], total: 2, next: "2" };
+      return { status: 200, body };
+    },
+  });
+  start(page[kind]);
+  await heading();
+  await waitFor(() => expect(play().getAttribute("aria-disabled")).toBeNull());
+  fireEvent.click(play());
+  await waitFor(() => expect(at.current).toBe("/play/w2"));
 });

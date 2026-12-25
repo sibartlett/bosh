@@ -932,7 +932,7 @@
     const first =
       document.querySelector(".home-continue .resume-card:not([aria-disabled=true])") ||
       document.querySelector(
-        ".home-feature .hero-copy:not([inert]) .detail-link, main .action, main .profile-choice",
+        ".home-feature .hero-copy:not([inert]) .detail-link, main .action:not([aria-disabled=true]), main .profile-choice",
       ) ||
       document.querySelector(".recent-list a, .library-head .section-links [aria-current=page]") ||
       // Settings and Account open on their area in the list.

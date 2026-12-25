@@ -10,7 +10,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
-import { Failure, type Me } from "../api";
+import { Failure, type Me, type WorkInfo } from "../api";
 import { NothingHere } from "../nothingHere";
 import {
   AskFirst,
@@ -184,10 +184,14 @@ function Playlist_({ id }: { id: string; me: Me }) {
   const rule = playlist.smart && playlist.rule ? readRule(playlist.rule) : null;
   const words = rule ? ruleWords(rule, libraryNames(libraries.data?.items)) : null;
   const refresh = () => Promise.all([entries.refetch(), refreshPlaylists(client)]);
+  const everything = async () => (await allEntries(id)).map((entry) => entry.work);
   const playAt = async (at: number) => {
     setNote(null);
+    const from = (list: WorkInfo[]) => player.play({ kind: "playlist", id }, list, at);
     try {
-      if (!(await player.play({ kind: "playlist", id }, works, at))) setNote({ text: t("page.nothingToPlay") });
+      // With nothing to play in what's loaded, the rest may have something.
+      if (!(await from(works)) && !(entries.hasNextPage && (await from(await everything()))))
+        setNote({ text: t("page.nothingToPlay") });
     } catch (error) {
       setNote({ text: (error as Error).message });
     }
@@ -195,7 +199,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
   // Shuffle takes the whole playlist, not only what's loaded.
   const shuffle = async () => {
     try {
-      const every = entries.hasNextPage ? (await allEntries(id)).map((entry) => entry.work) : works;
+      const every = entries.hasNextPage ? await everything() : works;
       if (!(await player.shuffle(every))) setNote({ text: t("page.nothingToPlay") });
     } catch (error) {
       setNote({ text: (error as Error).message });
@@ -216,7 +220,11 @@ function Playlist_({ id }: { id: string; me: Me }) {
         // With no rule to put in words, its line says it's smart, as its row's does.
         facts={playlist.smart && !words ? t("playlist.yoursSmart", { line }) : t("playlist.yours", { line })}
         about={words && <RuleBox words={words} />}
-        play={{ ready: anyPlays(works), loading: entries.isPending, start: entries.data && (() => void playAt(0)) }}
+        play={{
+          ready: entries.hasNextPage || anyPlays(works),
+          loading: entries.isPending,
+          start: entries.data && (() => void playAt(0)),
+        }}
         shuffle={{ ready: entries.hasNextPage || (works.length > 1 && anyPlays(works)), start: () => void shuffle() }}
         // On a TV the playlist isn't changed (DESIGN.md#states).
         actions={
