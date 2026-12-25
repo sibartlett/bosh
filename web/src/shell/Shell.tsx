@@ -246,7 +246,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
         <CheckConnection profile={me.profile.id} goOffline={collects ? goOffline : undefined} lost={reach.lose} />
       )}
       <div
-        className="shell min-h-dvh wide:grid"
+        className="shell min-h-window wide:grid"
         data-rail={collapsed ? "collapsed" : undefined}
         data-rail-moving={moving ? "" : undefined}
         onTransitionEnd={(event: TransitionEvent) => {

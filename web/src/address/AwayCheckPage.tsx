@@ -192,7 +192,7 @@ export function AwayCheckPage() {
     void run(fragment.check, fragment.key);
   }, [fragment]);
   return (
-    <main id="main" className="mx-auto flex min-h-dvh max-w-[30rem] flex-col px-4 pt-6 pb-12">
+    <main id="main" className="mx-auto flex min-h-window max-w-[30rem] flex-col px-4 pt-6 pb-12">
       <Logo className="h-auto w-[88px]" label="Bosh" />
       <Body stage={stage} name={name} onCode={(code) => void run(code, null)} />
     </main>

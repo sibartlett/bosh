@@ -41,7 +41,7 @@ export function Door(props: {
   return (
     <div
       className={cx(
-        "isolate min-h-dvh wide:grid wide:grid-cols-[clamp(170px,17vw,245px)_minmax(0,1fr)] wide:grid-rows-[1fr_auto]",
+        "isolate min-h-window wide:grid wide:grid-cols-[clamp(170px,17vw,245px)_minmax(0,1fr)] wide:grid-rows-[1fr_auto]",
         onArt && "door-on-art",
       )}
     >

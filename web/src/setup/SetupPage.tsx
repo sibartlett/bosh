@@ -289,7 +289,7 @@ export function SkipOnly({ skip }: { skip: () => void }) {
 function Waiting() {
   const { t } = useTranslation(["common", "setup"]);
   return (
-    <p className="flex min-h-dvh items-center justify-center gap-3 text-muted" aria-busy="true">
+    <p className="flex min-h-window items-center justify-center gap-3 text-muted" aria-busy="true">
       <Spinner />
       {t("setup:loading")}
     </p>

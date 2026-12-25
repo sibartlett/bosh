@@ -421,7 +421,7 @@ function SignedOut({ children }: { children: ReactNode }) {
 /** The pages before signing in: the logo in its corner, the panel centered on the window. */
 function Outside({ children }: { children: ReactNode }) {
   return (
-    <div className="grid min-h-dvh grid-rows-[auto_1fr] gap-6 px-gutter py-6">
+    <div className="grid min-h-window grid-rows-[auto_1fr] gap-6 px-gutter py-6">
       <Logo label="Bosh" />
       <main className="w-full max-w-[28rem] self-center justify-self-center rounded-lg bg-raised p-6 shadow-md wide:p-8">
         {children}
@@ -433,7 +433,7 @@ function Outside({ children }: { children: ReactNode }) {
 function Starting() {
   const { t } = useTranslation("shell");
   return (
-    <p className="flex min-h-dvh items-center justify-center gap-3 text-muted" aria-busy="true">
+    <p className="flex min-h-window items-center justify-center gap-3 text-muted" aria-busy="true">
       <Spinner />
       {t("loading")}
     </p>

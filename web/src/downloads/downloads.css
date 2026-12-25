@@ -960,7 +960,7 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 /* ---------- Opened offline: Downloads is the whole app ---------- */
 .dl-offline-app {
   display: flex;
-  min-height: 100dvh;
+  min-height: calc(100 * var(--dvh));
 }
 .dl-offline-app > main {
   flex: 1;

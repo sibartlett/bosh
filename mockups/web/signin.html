@@ -98,7 +98,7 @@
         display: grid;
         grid-template-columns: clamp(170px, 17vw, 245px) minmax(0, 1fr);
         grid-template-rows: 1fr auto;
-        min-height: 100dvh;
+        min-height: calc(100 * var(--dvh));
       }
       .side {
         grid-row: 1/3;

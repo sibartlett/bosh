@@ -116,6 +116,12 @@
   }
 }
 
+/* A page at least as tall as the window. Tailwind's min-h-dvh is half as
+   tall again on a TV, whose zoom enlarges it (shell/tv.css, --dvh). */
+@utility min-h-window {
+  min-height: calc(100 * var(--dvh));
+}
+
 @layer base {
   html {
     background: var(--color-paper);
@@ -129,7 +135,7 @@
   }
 
   body {
-    min-height: 100dvh;
+    min-height: calc(100 * var(--dvh));
     font-size: var(--text-base);
   }
 
