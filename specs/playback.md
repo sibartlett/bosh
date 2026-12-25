@@ -523,7 +523,8 @@ Without a track asked for, the server chooses, as Pley does:
   seek previews are ([scanning.md](scanning.md#seek-previews)), so that a bad
   sector isn't read at every play. They are read for once more after a week, or
   as soon as the file changes or could be read to its end for other subtitles,
-  and those kept show meanwhile. This holds for text, pictures, text burned in
+  and those kept show meanwhile. Where the file can't be read at all then, it is
+  tried again half an hour later. This holds for text, pictures, text burned in
   and subtitle files beside the copy; a download takes none that were cut short
   ([Converted downloads](#converted-downloads)).
 - A session sends any of its copy's text tracks beside its stream when
