@@ -1532,19 +1532,15 @@ pub(crate) async fn cards_with(
         (catalog.season_counts(&shows).await?, catalog.show_counts(access, profile, &shows).await?)
     };
     let episodes: Vec<Uuid> = works.iter().filter(|w| w.kind == "episode").map(|w| w.id).collect();
-    let (mut places, with, mut stills, durations) = if episodes.is_empty() {
-        (HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new())
+    let (mut places, mut stills, durations) = if episodes.is_empty() {
+        (HashMap::new(), HashMap::new(), HashMap::new())
     } else {
         (
             catalog.episode_places(access, &episodes).await?,
-            catalog.played_with(&episodes).await?,
             catalog.chosen_pictures(&episodes, "thumb").await?,
             catalog.durations(access, &episodes).await?,
         )
     };
-    // The pair's other numbers, for "E1–2".
-    let others: Vec<Uuid> = with.values().flatten().copied().collect();
-    let other_places = if others.is_empty() { HashMap::new() } else { catalog.episode_places(access, &others).await? };
     let runtimes = if episodes.is_empty() { HashMap::new() } else { catalog.runtimes(&episodes).await? };
     // An episode's pictures are its show's.
     let pictured: Vec<Uuid> = works
@@ -1573,26 +1569,15 @@ pub(crate) async fn cards_with(
                 _ if w.kind == "show" => (false, Some(0), Some(0)),
                 _ => (data.watched, None, None),
             };
-            let episode = places.remove(&w.id).map(|place| {
-                let last_number = with
-                    .get(&w.id)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|o| other_places.get(o))
-                    .filter(|o| o.season == place.season)
-                    .filter_map(|o| o.number)
-                    .max()
-                    .filter(|n| place.number.is_some_and(|own| *n > own));
-                EpisodeCard {
-                    show: place.show,
-                    show_title: place.show_title,
-                    season: place.season,
-                    number: place.number,
-                    last_number,
-                    next: next.contains(&w.id),
-                    duration_ms: durations.get(&w.id).copied().or_else(|| runtimes.get(&w.id).copied()),
-                    still: stills.remove(&w.id).map(|p| PictureInfo::new(w.id, p)),
-                }
+            let episode = places.remove(&w.id).map(|place| EpisodeCard {
+                show: place.show,
+                show_title: place.show_title,
+                season: place.season,
+                number: place.number,
+                last_number: place.last_number,
+                next: next.contains(&w.id),
+                duration_ms: durations.get(&w.id).copied().or_else(|| runtimes.get(&w.id).copied()),
+                still: stills.remove(&w.id).map(|p| PictureInfo::new(w.id, p)),
             });
             Some(WorkInfo {
                 following: (w.kind == "show").then(|| followed.contains(&w.id)),

@@ -133,8 +133,13 @@ pub(super) fn run(language: &str, episodes: &[Uuid], places: &HashMap<Uuid, Epis
 fn only_one_run_of_episodes_is_spelled_out() {
     let words = |at: &[(Option<i64>, Option<i64>)]| {
         let ids: Vec<_> = (1..=at.len() as u128).map(Uuid::from_u128).collect();
-        let place =
-            |&(season, number): &(_, _)| EpisodePlace { show: Uuid::nil(), show_title: String::new(), season, number };
+        let place = |&(season, number): &(_, _)| EpisodePlace {
+            show: Uuid::nil(),
+            show_title: String::new(),
+            season,
+            number,
+            last_number: None,
+        };
         run("en", &ids, &ids.iter().copied().zip(at.iter().map(place)).collect())
     };
     let at = |season, number| (Some(season), Some(number));

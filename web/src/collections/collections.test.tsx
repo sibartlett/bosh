@@ -1282,6 +1282,109 @@ test("a collection's works load a page at a time, and Shuffle plays from every p
   expect(asked).toEqual(["?limit=200", "?limit=200&after=2", "?limit=200&after=4"]);
 });
 
+/** Late Night's page, with Sort and the works each order lists held until `answer` is called. */
+async function sorting() {
+  const alphabetical = [card("w1", "Alien"), card("w2", "Heat")];
+  const held: ((answer: Awaited<ReturnType<Route>>) => void)[] = [];
+  signedIn({
+    "GET /api/v1/collections/c1": () => ({ status: 200, body: lateNight }),
+    "GET /api/v1/collections/c1/works": async (_, url) =>
+      url.searchParams.get("sort")
+        ? new Promise<Awaited<ReturnType<Route>>>((answer) => held.push(answer))
+        : { status: 200, body: { items: [...alphabetical].reverse(), total: 2 } },
+  });
+  const user = userEvent.setup();
+  start("/collections/c1");
+  await screen.findByRole("link", { name: /Heat/ });
+  const sort = screen.getByRole<HTMLSelectElement>("combobox", { name: "Sort" });
+  sort.focus();
+  await user.selectOptions(sort, "title");
+  await waitFor(() => expect(held).toHaveLength(1));
+  const titles = () => [...document.querySelectorAll(".poster-grid li")].map((item) => item.textContent);
+  const answer = (with_: Awaited<ReturnType<Route>>) => held.shift()!(with_);
+  return { user, sort, titles, answer, alphabetical };
+}
+
+test("a collection's Sort keeps the keyboard while the new order loads", async () => {
+  const { sort, titles, answer, alphabetical } = await sorting();
+  // The order before stays, dimmed, and can't be played as the new one.
+  expect(document.activeElement).toBe(sort);
+  expect(sort.isConnected).toBe(true);
+  expect(document.querySelector(".poster-grid")?.getAttribute("aria-busy")).toBe("true");
+  expect(titles()[0]).toContain("Heat");
+  expect(screen.getByRole("button", { name: "Play" }).getAttribute("aria-disabled")).toBe("true");
+  answer({ status: 200, body: { items: alphabetical, total: 2 } });
+  await waitFor(() => expect(titles()[0]).toContain("Alien"));
+  expect(document.querySelector(".poster-grid")?.getAttribute("aria-busy")).toBeNull();
+  expect(document.activeElement).toBe(sort);
+  expect(sort.isConnected && sort.value).toBe("title");
+});
+
+test("Shuffle takes the whole collection while another order loads", async () => {
+  const all = Array.from({ length: 5 }, (_, i) => card(`w${i + 1}`, `Film ${i + 1}`, 1990 + i));
+  const asked: string[] = [];
+  signedIn({
+    "GET /api/v1/collections/c1": () => ({ status: 200, body: { ...lateNight, count: 5 } }),
+    "GET /api/v1/collections/c1/works": async (_, url) => {
+      if (url.searchParams.get("sort")) return new Promise<never>(() => {});
+      asked.push(url.search);
+      return { status: 200, body: { ...paged(all, url, 2), total: 5 } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/collections/c1");
+  await screen.findByRole("link", { name: /Film 2/ });
+  await user.selectOptions(screen.getByRole("combobox", { name: "Sort" }), "title");
+  await waitFor(() => expect(document.querySelector(".poster-grid")?.getAttribute("aria-busy")).toBe("true"));
+  expect(screen.queryByText(/1990/, { selector: ".cl-facts" })).toBeNull();
+  asked.length = 0;
+  await user.click(screen.getByRole("button", { name: "Shuffle" }));
+  await waitFor(() => expect(at.current).toMatch(/^\/play\/w\d$/));
+  expect(asked).toEqual(["?limit=200", "?limit=200&after=2", "?limit=200&after=4"]);
+});
+
+test("a collection's order that fails to load keeps Sort, so the one before can be chosen again", async () => {
+  const { user, sort, answer } = await sorting();
+  answer({ status: 503, body: { code: "unavailable", message: "The catalog is busy." } });
+  expect(await screen.findByText("The catalog is busy.")).toBeTruthy();
+  expect(document.activeElement).toBe(sort);
+  await user.selectOptions(sort, "custom");
+  expect(await screen.findByRole("link", { name: /Heat/ })).toBeTruthy();
+  expect(screen.queryByText("The catalog is busy.")).toBeNull();
+});
+
+test("Change the order while another order loads lists the collection's own", async () => {
+  const { user } = await sorting();
+  await user.click(screen.getByRole("button", { name: "More" }));
+  await user.click(await screen.findByRole("button", { name: /Change the order/ }));
+  const rows = await screen.findAllByRole("listitem");
+  expect(rows[0]?.textContent).toContain("Heat");
+});
+
+test("a collection's and a playlist's facts say how long they run", async () => {
+  signedIn({
+    "GET /api/v1/collections/c1": () => ({ status: 200, body: { ...lateNight, runtime_minutes: 287 } }),
+    "GET /api/v1/collections/c1/works": () => ({
+      status: 200,
+      body: { items: [card("w1", "Alien", 1979), card("w2", "Heat", 1995)], total: 2 },
+    }),
+    "GET /api/v1/playlists/p1": () => ({
+      status: 200,
+      body: { id: "p1", title: "Mine", smart: false, count: 1, covers: [], runtime_minutes: 60 },
+    }),
+    "GET /api/v1/playlists/p1/entries": () => ({
+      status: 200,
+      body: { items: [{ id: "n1", work: card("w1", "Alien") }], total: 1 },
+    }),
+  });
+  start("/collections/c1");
+  await waitFor(() =>
+    expect(document.querySelector(".cl-facts")?.textContent).toBe("2 movies · 1979–1995 · 4 hr 47 min"),
+  );
+  act(() => at.navigate("/playlists/p1"));
+  await waitFor(() => expect(document.querySelector(".cl-facts")?.textContent).toBe("Your playlist · 1 title · 1 hr"));
+});
+
 test("a collection played in another order puts its shows in Up next, for their next episodes", async () => {
   const show = (id: string, title: string) => ({ ...card(id, title), kind: "show" });
   const order = [card("w1", "Alien"), show("s1", "Bluey"), card("w2", "Heat"), show("s2", "Severance")];

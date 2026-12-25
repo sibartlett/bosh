@@ -226,9 +226,9 @@ interface RowInfo {
   picture: string | null;
 }
 
-/** An episode's code ("S5 E1"), from its season and number. */
-const codeOf = (show: { season?: number | null; number?: number | null } | null) =>
-  show && show.season != null && show.number != null ? episodeCode(show.season, show.number) : null;
+/** An episode's code ("S5 E1"), from its season and number, and the last its file holds. */
+const codeOf = (show: { season?: number | null; number?: number | null; last_number?: number | null } | null) =>
+  show && show.season != null && show.number != null ? episodeCode(show.season, show.number, show.last_number) : null;
 
 /** A row's details from what's kept here, with its picture. */
 const keptInfo = (k: Kept, picture: string | null): RowInfo => ({

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use crate::{Catalog, CatalogError};
+use crate::{Access, Catalog, CatalogError};
 
 /// A work as an Activity card names it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +20,8 @@ pub struct ActivityWork {
     pub index: Option<i64>,
     /// Its parent's number: an episode's season.
     pub parent_index: Option<i64>,
+    /// The last episode its file holds, for two episodes in one file.
+    pub last_index: Option<i64>,
     /// The top of its tree, when it isn't itself: an episode's show.
     pub root: Option<(Uuid, String)>,
     /// The first library it's in, in the shared order.
@@ -30,6 +32,7 @@ impl Catalog {
     /// Each of `works` that's there, as Activity names it.
     pub async fn activity_works(&self, works: &[Uuid]) -> Result<HashMap<Uuid, ActivityWork>, CatalogError> {
         let wanted = crate::ids_json(works);
+        let last = self.last_numbers(&Access::everything(), works).await?;
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year, w."index" AS "idx: i64",
                       p."index" AS "parent_index: i64",
@@ -56,6 +59,7 @@ impl Catalog {
                     year: r.year,
                     index: r.idx,
                     parent_index: r.parent_index,
+                    last_index: last.get(&r.id).copied(),
                     root: r.root_id.zip(r.root_title),
                     library: r.library_id.zip(r.library_name),
                 };

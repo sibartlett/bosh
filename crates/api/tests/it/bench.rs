@@ -694,6 +694,20 @@ async fn lists(dir: &Path, lib: &Library) {
         };
         ok(&api, &call).await;
     }
+    // The longest lists there are: every film, a playlist chosen by hand, and every episode.
+    let everything =
+        |kind: &str| json!({ "version": 1, "kind": kind, "match": { "all": [] }, "sort": { "by": "title" } });
+    let hand: Vec<Uuid> = lib.movies.iter().take(1000).map(|(w, _)| *w).collect();
+    for (uri, body) in [
+        (
+            format!("/api/v1/libraries/{}/collections", lib.films),
+            json!({ "title": "Every Film", "rule": everything("movie") }),
+        ),
+        ("/api/v1/playlists".into(), json!({ "title": "By Hand", "works": hand })),
+        ("/api/v1/playlists".into(), json!({ "title": "Every Episode", "rule": everything("episode") })),
+    ] {
+        ok(&api, &Call { method: Method::POST, body: Some(body), ..Call::get("long list", uri) }).await;
+    }
     db.close().await;
 }
 
@@ -727,13 +741,12 @@ async fn calls(api: &Router, lib: &Library) -> Vec<Call> {
         .await
         .unwrap();
     let pinned = ok(api, &Call::get("collections", format!("/api/v1/libraries/{}/collections", lib.films))).await;
-    let picks = pinned["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["title"] == "Top Dramas")
-        .map(|c| c["id"].as_str().unwrap().to_owned())
-        .unwrap();
+    let playlists = ok(api, &Call::get("playlists", "/api/v1/playlists".into())).await;
+    let id_of = |lists: &Value, title: &str| {
+        let mut lists = lists["items"].as_array().unwrap().iter();
+        lists.find(|c| c["title"] == title).map(|c| c["id"].as_str().unwrap().to_owned()).unwrap()
+    };
+    let picks = id_of(&pinned, "Top Dramas");
     let hour = 3_600_000;
     let from = now_ms(&lib.context) / hour * hour;
     let to = from + 3 * hour;
@@ -814,6 +827,10 @@ async fn calls(api: &Router, lib: &Library) -> Vec<Call> {
             ..Call::get("Movies in a library (rule)", "/api/v1/rules/count".into())
         },
         Call::get("Collection's works", format!("/api/v1/collections/{picks}/works")),
+        Call::get("Collection: 50 films", format!("/api/v1/collections/{picks}")),
+        Call::get("Collection: every film", format!("/api/v1/collections/{}", id_of(&pinned, "Every Film"))),
+        Call::get("Playlist: by hand", format!("/api/v1/playlists/{}", id_of(&playlists, "By Hand"))),
+        Call::get("Playlist: every episode", format!("/api/v1/playlists/{}", id_of(&playlists, "Every Episode"))),
         Call::get("Movie details", format!("/api/v1/works/{movie}")),
         Call::get("Show details", format!("/api/v1/shows/{show}")),
         Call::get("Season", format!("/api/v1/shows/{show}/seasons/2")),

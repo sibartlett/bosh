@@ -18,8 +18,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::{
-    Access, CatalogError, Collection, CollectionChange, CollectionOrder, CollectionPlace, CollectionsAfter, MoveTo,
-    NewCollection, RowPlace, RulePlace, SmartRule, SortKey, WorksAfter,
+    Access, CatalogError, Collection, CollectionChange, CollectionLook, CollectionOrder, CollectionPlace,
+    CollectionsAfter, MoveTo, NewCollection, RowPlace, RulePlace, SmartRule, SortKey, WorksAfter,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -93,6 +93,10 @@ pub(crate) struct CollectionInfo {
     summary: Option<String>,
     /// How many works it holds that the profile may see.
     count: i64,
+    /// How long those run, whole, a show's episodes left out. Only for a
+    /// collection answered by itself, not in lists; none when nothing says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    runtime_minutes: Option<i64>,
     /// Its cover as the profile sees it: the poster chosen, else one
     /// composed from its first works' posters; none when it holds nothing
     /// for the profile (the client draws its empty cover).
@@ -162,8 +166,9 @@ pub(crate) struct CollectionsQuery {
     /// `title` (A to Z, the default), `added` (newest first) or `updated`
     /// (last changed first).
     sort: Option<String>,
-    /// Only those whose name holds these words, as typed; accents and case
-    /// don't count.
+    /// Only those whose name has this in it, whatever its case, or has a word
+    /// starting with each of its words, in any order and whatever their
+    /// accents.
     q: Option<String>,
     /// 1 to 200; 50 unless asked.
     limit: Option<i64>,
@@ -206,23 +211,39 @@ pub(crate) async fn infos(
 ) -> Result<Vec<CollectionInfo>, CatalogError> {
     let collections: Vec<Collection> = collections.into_iter().filter(|c| access.sees_library(c.library)).collect();
     let shown = state.catalog.collections_shown(access, profile, collections, admin).await?;
-    let shown = shown.into_iter().map(|(collection, look)| {
-        let owner = format!("/api/v1/collections/{}", collection.id);
-        let poster = look.shown_poster().cloned().map(|p| cover_info(&owner, "poster", p));
-        let backdrop = look.backdrop.map(|b| cover_info(&owner, "backdrop", b));
-        info(collection, language, look.count, poster, backdrop, admin)
-    });
-    Ok(shown.collect())
+    Ok(shown.into_iter().map(|(collection, look)| info(collection, language, look, None, admin)).collect())
+}
+
+/// One collection by itself, as `profile` sees it through `access`, with how
+/// long it runs; `None` when it isn't shown to it (every one is to an
+/// `admin`).
+async fn whole(
+    state: &AppState,
+    language: Lang,
+    profile: Uuid,
+    access: &Access,
+    collection: Collection,
+    admin: bool,
+) -> Result<Option<CollectionInfo>, CatalogError> {
+    let (look, works) = state.catalog.collection_whole(access, profile, &collection).await?;
+    if !state.catalog.collection_shown(access, profile, &collection, look.count, admin).await? {
+        return Ok(None);
+    }
+    let minutes = state.catalog.run_time(access, Some(vec![collection.library]), &works).await?;
+    Ok(Some(info(collection, language, look, minutes, admin)))
 }
 
 fn info(
     collection: Collection,
     language: Lang,
-    count: i64,
-    poster: Option<PictureInfo>,
-    backdrop: Option<PictureInfo>,
+    look: CollectionLook,
+    runtime_minutes: Option<i64>,
     admin: bool,
 ) -> CollectionInfo {
+    let owner = format!("/api/v1/collections/{}", collection.id);
+    let count = look.count;
+    let poster = look.shown_poster().cloned().map(|p| cover_info(&owner, "poster", p));
+    let backdrop = look.backdrop.map(|b| cover_info(&owner, "backdrop", b));
     let title = title_of(&collection, language);
     let viewer = collection.rule.as_ref().is_some_and(SmartRule::for_the_viewer);
     let made = admin.then(|| MadeInfo {
@@ -241,6 +262,7 @@ fn info(
         title,
         summary: collection.summary,
         count,
+        runtime_minutes,
         poster,
         backdrop,
         for_whoever_is_looking: viewer,
@@ -323,10 +345,6 @@ pub(crate) async fn list(
     if wanted.chars().count() > catalog::QUERY_AT_MOST {
         return ApiError::invalid("q", "catalog.collections.queryTooLong").into_response();
     }
-    // A search with nothing a name could hold (only punctuation) finds
-    // nothing, rather than everything.
-    let searching = !wanted.is_empty();
-    let wanted = catalog::fold(wanted).join(" ");
     if !access.sees_library(library) {
         return ApiError::not_found().into_response();
     }
@@ -338,9 +356,8 @@ pub(crate) async fn list(
     let answer = async {
         let collections = state.catalog.library_collections_after(library, order, after.as_ref()).await?;
         // By the name people read: a built-in one's in their language.
-        let mut found = collections.into_iter().filter(|c| {
-            !searching || (!wanted.is_empty() && catalog::fold(&title_of(c, language)).join(" ").contains(&wanted))
-        });
+        let mut found =
+            collections.into_iter().filter(|c| wanted.is_empty() || catalog::found_by(&title_of(c, language), wanted));
         // What each holds for the profile is read a few at a time, to one
         // more than the page, so one left with nothing is passed over.
         let mut read: HashMap<Uuid, Collection> = HashMap::new();
@@ -392,21 +409,15 @@ pub(crate) async fn get(
 ) -> Response {
     let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
-    let found = match visible(&state, &viewer, &access, id).await {
-        Ok(Some((collection, _))) => collection,
-        Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return internal(&err),
+    let answer = async {
+        let Some(found) = state.catalog.collection(id).await?.filter(|c| access.sees_library(c.library)) else {
+            return Ok(None);
+        };
+        whole(&state, language, viewer.profile, &access, found, viewer.admin).await
     };
-    match infos(&state, language, viewer.profile, &access, vec![found], true).await {
-        Ok(mut infos) => match infos.pop() {
-            Some(mut info) => {
-                if !viewer.admin {
-                    info.made = None;
-                }
-                Json(info).into_response()
-            }
-            None => ApiError::not_found().into_response(),
-        },
+    match answer.await {
+        Ok(Some(info)) => Json(info).into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
         Err(err) => internal(&err),
     }
 }
@@ -666,11 +677,9 @@ async fn answer_one(state: &AppState, language: Lang, viewer: &Viewer, id: Uuid,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
-    match infos(state, language, viewer.profile, &Access::everything(), vec![found], true).await {
-        Ok(mut infos) => match infos.pop() {
-            Some(info) => (status, Json(info)).into_response(),
-            None => ApiError::not_found().into_response(),
-        },
+    match whole(state, language, viewer.profile, &Access::everything(), found, true).await {
+        Ok(Some(info)) => (status, Json(info)).into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
         Err(err) => internal(&err),
     }
 }

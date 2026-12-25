@@ -868,9 +868,20 @@ async function fillIn(k: Kept, told: Told | null = null) {
 
 /** An episode's show, as kept beside it. */
 const keptShow = (
-  show: { id: string; title: string; season?: number | null; number?: number | null } | null | undefined,
+  show:
+    | { id: string; title: string; season?: number | null; number?: number | null; last_number?: number | null }
+    | null
+    | undefined,
 ): Kept["show"] =>
-  show ? { id: show.id, title: show.title, season: show.season ?? null, number: show.number ?? null } : null;
+  show
+    ? {
+        id: show.id,
+        title: show.title,
+        season: show.season ?? null,
+        number: show.number ?? null,
+        last_number: show.last_number ?? null,
+      }
+    : null;
 
 async function keepPicture(id: string, name: string, address: string | null): Promise<boolean> {
   if (!address) return false;

@@ -5,12 +5,13 @@
 // a quiet box under the summary; a watcher of one that's different for
 // each person reads one line, "Made for whoever is looking". Change the
 // order turns the grid into the ordered list.
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { Failure, isAdmin, type Me, type WorkInfo } from "../api";
 import { GridSkeleton, PosterGrid } from "../browse";
+import { duration } from "../format";
 import { NothingHere } from "../nothingHere";
 import { librariesQuery, useSetCurrentLibrary } from "../shell";
 import {
@@ -56,7 +57,7 @@ export function CollectionPage({ me }: { me: Me }) {
   return <Collection_ key={id} id={id} me={me} />;
 }
 
-/** The facts line: how many, and the years they span. */
+/** The facts line: how many, the years they span and how long they run. */
 function facts(
   collection: Collection,
   works: WorkInfo[] | undefined,
@@ -70,6 +71,7 @@ function facts(
     // One year is all of them only when none is without one.
     if (first !== last || years.length === works?.length) out.push(yearSpan(first, last));
   }
+  if (collection.runtime_minutes) out.push(duration(collection.runtime_minutes * 60_000));
   return out;
 }
 
@@ -85,6 +87,8 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const library = libraries.data?.items.find((l) => l.id === collection?.library);
   useSetCurrentLibrary(collection?.library ?? null);
   const [sort, setSort] = useState<CollectionSort>("custom");
+  // An order was chosen, so Sort stays whether it loads or not, the first one read again too.
+  const [sorted, setSorted] = useState(false);
   const [ordering, setOrdering] = useState(false);
   const [note, setNote] = useState<{ text: string; undo?: () => void; arrange?: string } | null>(null);
   const { say, live } = useSay();
@@ -92,7 +96,11 @@ function Collection_({ id, me }: { id: string; me: Me }) {
     // A page's `next` is good for its own order only: each order is its own list.
     ...pagedQuery(["collection-works", id, sort], (after) => collectionWorks(id, sort, after)),
     enabled: !!collection,
+    // The order before stays in sight, and Sort keeps the keyboard, until the new one has loaded.
+    // Changing the order moves works in their own order only, so that one is waited for.
+    placeholderData: ordering ? undefined : keepPreviousData,
   });
+  const waiting = works.isPlaceholderData;
   const player = usePlayList();
   const starts = useStarts(setNote, t("page.nothingToPlay"));
   // Ordering shows every work, so each can be moved.
@@ -103,7 +111,9 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   }, [ordering, works.hasNextPage, works.isFetchingNextPage, works.isFetchNextPageError]);
   const items = pagesItems(works.data, (work) => work.id);
   const total = works.data?.pages[0]?.total;
-  const loadedAll = !!works.data && !works.hasNextPage;
+  // By what's shown: `hasNextPage` is the new order's, which says nothing while it loads.
+  const more = !!works.data?.pages.at(-1)?.next;
+  const loadedAll = !!works.data && !more;
 
   if (
     (info.error instanceof Failure && info.error.status === 404) ||
@@ -140,6 +150,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
     setOrdering(true);
   };
   const empty = works.data && items.length === 0;
+  const sorting = !ordering && !empty && (!!works.data || sorted);
   const name = collection.title;
   return (
     <div className="cl-page">
@@ -173,11 +184,11 @@ function Collection_({ id, me }: { id: string; me: Me }) {
           )
         }
         play={{
-          ready: works.hasNextPage || anyPlays(items),
-          loading: works.isPending,
-          start: works.data && (() => void playAt(0)),
+          ready: !waiting && (more || anyPlays(items)),
+          loading: works.isPending || waiting,
+          start: works.data && !waiting ? () => void playAt(0) : undefined,
         }}
-        shuffle={{ ready: works.hasNextPage || (items.length > 1 && anyPlays(items)), start: () => void shuffle() }}
+        shuffle={{ ready: more || (items.length > 1 && anyPlays(items)), start: () => void shuffle() }}
         actions={
           admin &&
           !onTv() && (
@@ -205,6 +216,33 @@ function Collection_({ id, me }: { id: string; me: Me }) {
           )
         }
       />
+      {sorting && (
+        <div className="cl-sort">
+          <label>
+            {t("page.sort")}
+            <select
+              value={sort}
+              onChange={(event) => {
+                setSort(event.target.value as CollectionSort);
+                setSorted(true);
+              }}
+            >
+              {sorts.map((s) => (
+                <option key={s} value={s}>
+                  {s === "custom"
+                    ? made === "smart"
+                      ? t("page.sorts.rule")
+                      : t("page.sorts.custom")
+                    : t(`page.sorts.${s}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span role="status" aria-busy={waiting || undefined}>
+            {total !== undefined && worksWord(library?.kind, total)}
+          </span>
+        </div>
+      )}
       {works.error && !works.data && <Problem error={works.error} retry={() => void works.refetch()} />}
       {!works.data && !works.error && <GridSkeleton />}
       <UnreadableRuleArea shown={unreadable && !!empty} edit={`/collections/${id}/edit`} />
@@ -315,25 +353,8 @@ function Collection_({ id, me }: { id: string; me: Me }) {
       )}
       {works.data && items.length > 0 && !ordering && (
         <>
-          <div className="cl-sort">
-            <label>
-              {t("page.sort")}
-              <select value={sort} onChange={(event) => setSort(event.target.value as CollectionSort)}>
-                {sorts.map((s) => (
-                  <option key={s} value={s}>
-                    {s === "custom"
-                      ? made === "smart"
-                        ? t("page.sorts.rule")
-                        : t("page.sorts.custom")
-                      : t(`page.sorts.${s}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <span role="status">{total !== undefined && worksWord(library?.kind, total)}</span>
-          </div>
-          <PosterGrid works={items} place={`collection:${id}:${sort}`} />
-          <LoadMore list={works} />
+          <PosterGrid works={items} place={`collection:${id}:${sort}`} waiting={waiting} />
+          {!waiting && <LoadMore list={works} />}
         </>
       )}
     </div>

@@ -966,8 +966,9 @@ places, show orders, Next up or Continue Watching is checked against it.
   `collection_works`, `playlists`, `playlist_entries`),
   in backups as every table is; a removed profile's playlists go with
   it. Routes: `/api/v1/libraries/{id}/collections` (`sort`: `title`, the
-  default, `added` or `updated`; `q`: the words a name holds, accents and
-  case aside),
+  default, `added` or `updated`; `q`: what a name has in it, case aside,
+  or words that each start one of its own, in any order and accents aside
+  too, as search reads [a title](#search)),
   `/api/v1/collections/{id}` (and `/works`, `/works/{work}`,
   `/works/{work}/position`: a move in one listed in another order, by
   title say, is from the order it's listed in, which becomes its own
@@ -980,6 +981,31 @@ places, show orders, Next up or Continue Watching is checked against it.
   whole show in a playlist is one entry, playing on from the profile's
   next episode. Playing a collection or a playlist, or queueing one,
   takes its id as the queue's source.
+
+### How long a list runs
+
+The top of a collection's, a playlist's and a box set's page says how long
+what it holds runs, in whole minutes:
+
+- **Only what the profile sees** in the list counts, as its count does, so
+  the length tells nothing of the rest.
+- **Each title** counts for its longest copy, among those the profile sees
+  where the list looks: its library for a collection, the libraries its
+  rule names for a smart playlist, every one the profile sees for any other
+  playlist and a box set. That's the length a list sorted by run time goes
+  by. Without a copy's length it's the runtime the metadata gives, and a
+  title with neither is left out.
+- **A show** counts for nothing: how much of it plays depends on who's
+  watching. An episode counts as any title does, and two episodes in one
+  file count once, as they're one file.
+- **A title in a playlist twice** counts twice, as it does in its count.
+- **A smart one** is as long as what its rule finds now. A long list is
+  added up whole: there's no size past which it says nothing.
+- With nothing to add up, nothing is said.
+
+It's worked out when one list is asked for by itself, not for the listings
+of many: the length DESIGN.md gives each of the Playlists page's rows isn't
+there yet.
 
 
 ### A collection's cover
@@ -1240,8 +1266,8 @@ listed, so its works follow the library:
 - **A list a smart one is made from** stays a list. A *collection*
   condition reads only collections chosen by hand, so making one smart would
   leave every smart collection and playlist that names it empty. It's
-  refused, naming the smart collections and the asker's own playlists that
-  use it; other people's playlists are private, so they're only counted. A
+  refused, telling what uses it as the question before deleting does
+  (below), or in general words where that names and counts nothing. A
   rule naming a smart collection, or the collection it's for, is refused
   too. Both are checked as the change is saved, so two made at the same
   moment can't get past them. A move from Plex leaves such a collection a

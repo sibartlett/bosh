@@ -46,6 +46,12 @@ function playlistView(list: DemoPlaylist, data: ReturnType<typeof catalog>): Sch
   };
 }
 
+/** One answered by itself says how long it runs. */
+const whole = (list: DemoPlaylist, data: ReturnType<typeof catalog>) => ({
+  ...playlistView(list, data),
+  runtime_minutes: data.runTime(visibleEntries(list, data).map(({ work }) => work)),
+});
+
 export const playlistPath = /^\/api\/v1\/playlists(?:\/([^/]+)(\/entries(?:\/([^/]+)(\/position)?)?)?)?$/;
 const missing = () => notFound("There’s no such playlist or entry.");
 const nameRefused = "Choose a unique playlist name of up to 200 characters.";
@@ -69,14 +75,16 @@ export function playlistRequest(
   save: () => void,
 ): Response | undefined {
   const [, id, entries, entry, position] = match;
-  const view = (list: DemoPlaylist) => playlistView(list, data);
   const card = ({ id, work }: Entry) => ({ id, work: data.card(work) });
   const list = lists.find((item) => item.id === id);
   if (id && !list) return missing();
 
   if (method === "GET") {
-    if (!list) return json({ items: [...lists].sort((a, b) => a.title.localeCompare(b.title)).map(view) });
-    if (!entries) return json(view(list));
+    if (!list) {
+      const items = [...lists].sort((a, b) => a.title.localeCompare(b.title)).map((item) => playlistView(item, data));
+      return json({ items });
+    }
+    if (!entries) return json(whole(list, data));
     if (entry) return missing();
     const all = visibleEntries(list, data);
     const after = query.get("after");
@@ -102,7 +110,7 @@ export function playlistRequest(
       list.title = title;
       list.updated = Date.now();
       save();
-      return json(view(list));
+      return json(whole(list, data));
     }
     return createPlaylist(lists, title, body.works ?? [], data, save);
   }
@@ -167,5 +175,5 @@ export function createPlaylist(
   const made = { id: newUuid(), title: name, entries: added, created: now, updated: now };
   lists.push(made);
   save();
-  return json(playlistView(made, data), { status: 201 });
+  return json(whole(made, data), { status: 201 });
 }

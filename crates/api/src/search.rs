@@ -93,11 +93,21 @@ pub(crate) struct EpisodeShow {
     season: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     number: Option<i64>,
+    /// The last episode its file holds, for two episodes in one file
+    /// ("S1 E1–2").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_number: Option<i64>,
 }
 
 impl From<catalog::EpisodePlace> for EpisodeShow {
     fn from(place: catalog::EpisodePlace) -> Self {
-        Self { id: place.show, title: place.show_title, season: place.season, number: place.number }
+        Self {
+            id: place.show,
+            title: place.show_title,
+            season: place.season,
+            number: place.number,
+            last_number: place.last_number,
+        }
     }
 }
 

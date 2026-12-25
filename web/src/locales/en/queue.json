@@ -20,7 +20,6 @@
   "shuffle": "Shuffle",
   "clear": "Clear",
   "addedOn": "Added on {{device}}",
-  "episode": "S{{season, number}} E{{episode, number}}",
   "codeTitle": "{{code}} · {{title}}",
   "showLine": "{{show}} · {{line}}",
   "inOrder": "These play in order.",

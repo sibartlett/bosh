@@ -33,11 +33,12 @@ export function lastOf(episode: EpisodeInfo): number | null {
 
 /**
  * An episode's code wherever it's written (Play, cards, the player):
- * "S5 E4"; "S1 E1–2" for two in one file; "Special 1" for a special.
+ * "S5 E4"; "S1 E1–2" for two in one file; "Special 1", "Specials 1–2".
  */
 export function episodeCode(season: number, number: number | null | undefined, last?: number | null): string {
   if (number == null) return season === SPECIALS ? t("shows:code.specials") : t("shows:code.season", { season });
-  if (season === SPECIALS) return t("shows:code.special", { number });
+  if (season === SPECIALS)
+    return last != null ? t("shows:code.specialPair", { number, last }) : t("shows:code.special", { number });
   return last != null ? t("shows:code.pair", { season, number, last }) : t("shows:code.episode", { season, number });
 }
 
