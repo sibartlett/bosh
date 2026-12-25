@@ -34076,7 +34076,7 @@
           },
           "device": {
             "type": "string",
-            "description": "The device's id, as the device list gives it."
+            "description": "The device's id, as the device list gives it, or its id as a target\nof the device menu."
           },
           "queue_from": {
             "type": [
@@ -34084,7 +34084,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The playback session whose queue goes with the cast: what plays\nhere moving to the device (playback.md#the-queue). The profile's own\nonly."
+            "description": "The playback session whose queue goes with the cast: what plays\nhere moving to the device (playback.md#the-queue). The profile's own\nonly. Where a limit has no room for both, it ends for the cast to\nstart."
           },
           "start_ms": {
             "type": [
