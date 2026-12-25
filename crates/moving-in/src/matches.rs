@@ -39,8 +39,9 @@ const APART: &str = "apart";
 const TOGETHER: &str = "together";
 /// TMDB couldn't be asked.
 const NOT_ASKED: &str = "not_asked";
-/// Of a title someone here had chosen the match of as the move began: kept
-/// with those tried, as another title's match may join its work since.
+/// Of a title in a work someone here had chosen the match of as the move
+/// began: kept with those tried, by both ([`chosen_key`]), as another
+/// title's match may join the work since.
 const CHOSEN: &str = "chosen";
 
 /// How a look at the matches ended.
@@ -64,6 +65,9 @@ struct Record {
     run: Uuid,
     /// The work was matched to something else.
     changed: bool,
+    /// A movie's copies it was put on, marked as the owner's by it.
+    #[serde(default)]
+    copies: Vec<Uuid>,
 }
 
 /// What's kept of one that couldn't be brought.
@@ -153,6 +157,12 @@ fn share(a: &Ids, b: &Ids) -> bool {
     a.iter().any(|id| b.contains(id))
 }
 
+/// What's kept as [`CHOSEN`] is by this key: another work `title` is in
+/// may take its match still.
+fn chosen_key(title: &Title) -> String {
+    format!("{}/{}", title.key, title.work)
+}
+
 /// The titles, with what their works are matched to and what earlier
 /// looks, and moves, kept.
 struct Look {
@@ -180,12 +190,11 @@ impl Look {
         if share(&now.ids, &title.ids) && !lacks {
             return Some(Verdict::Same);
         }
-        let tried = self.tried_of(title).map(|tried| tried.why.as_str());
-        if tried == Some(CHOSEN) || self.chosen(title, now) {
+        if self.kept_chosen(title) || self.chosen(title, now) {
             return Some(Verdict::KeptHere);
         }
-        if let Some(why) = tried {
-            return Some(Verdict::NotKept(why.to_owned()));
+        if let Some(tried) = self.tried_of(title) {
+            return Some(Verdict::NotKept(tried.why.clone()));
         }
         // Brought by this move, and it isn't there any more: TMDB didn't
         // know the ids, and it was matched by its name.
@@ -225,7 +234,7 @@ impl Look {
             }
             let mut rest = now.copies.iter().filter(|(copy, _)| !title.copies.contains(copy)).peekable();
             let others_there = rest.peek().is_some() && others().any(|other| !same_file(&other));
-            if others_there || (!self.ours(title, now) && rest.any(|(_, by_owner)| *by_owner)) {
+            if others_there || rest.any(|(copy, by_owner)| *by_owner && !self.put_on(title, now, copy)) {
                 return Some(Verdict::Put(Some(title.copies.clone())));
             }
         }
@@ -238,13 +247,44 @@ impl Look {
         self.tried.get(&title.key).filter(|tried| tried.run == self.run)
     }
 
-    /// Whether what `title`'s work is matched to was brought by a move,
-    /// this title's or, in this run, another's on the same work: an owner's
-    /// mark on it is the move's own then.
+    /// Whether this run found that someone here had chosen the match of
+    /// `title`'s work.
+    fn kept_chosen(&self, title: &Title) -> bool {
+        self.tried.get(&chosen_key(title)).is_some_and(|tried| tried.run == self.run)
+    }
+
+    /// What was brought to `title`'s work that it still has, by the keys of
+    /// the titles it was brought for.
+    fn stands(&self, title: &Title, now: &MatchNow) -> impl Iterator<Item = (&String, &Record)> {
+        let on_work = self.on_work.get(&title.work).into_iter().flatten();
+        let records = on_work.filter_map(|key| Some((key, &self.brought.get(key)?.1)));
+        records.filter(|(_, record)| share(&now.ids, &record.ids))
+    }
+
+    /// Whether the owner's mark on `copy`, in `title`'s work, is a move's.
+    fn put_on(&self, title: &Title, now: &MatchNow, copy: &Uuid) -> bool {
+        self.stands(title, now).any(|(_, record)| record.copies.contains(copy))
+    }
+
+    /// Whether what `title`'s work is matched to was brought by a move, for
+    /// this title or for another on the same work: an owner's mark on it is
+    /// the move's own then. One brought for another by an earlier move is
+    /// only on the copies it was put on, as someone here may have matched
+    /// others to the same since; a show's is while that other is still here,
+    /// when neither takes a match of its own.
     fn ours(&self, title: &Title, now: &MatchNow) -> bool {
-        let has = |key: &String| self.brought.get(key).filter(|(_, record)| share(&now.ids, &record.ids));
-        let mut on_work = self.on_work.get(&title.work).into_iter().flatten();
-        has(&title.key).is_some() || on_work.any(|key| has(key).is_some_and(|(_, r)| r.run == self.run))
+        let own = self.brought.get(&title.key).is_some_and(|(_, record)| share(&now.ids, &record.ids));
+        if own || self.stands(title, now).any(|(_, record)| record.run == self.run) {
+            return true;
+        }
+        if title.show {
+            let here = self.by_work.get(&title.work).into_iter().flatten();
+            let mut here = here.filter_map(|at| self.titles.get(*at));
+            return here.any(|other| self.stands(title, now).any(|(key, _)| *key == other.key));
+        }
+        let mut marked =
+            now.copies.iter().filter(|(copy, by_owner)| *by_owner && title.copies.contains(copy)).peekable();
+        marked.peek().is_some() && marked.all(|(copy, _)| self.put_on(title, now, copy))
     }
 
     /// Whether someone here chose what `title`'s work is matched to.
@@ -261,7 +301,7 @@ impl Look {
     /// [`CHOSEN`].
     fn newly_chosen(&self) -> Vec<&Title> {
         let chosen = |t: &&Title| self.now.get(&t.work).is_some_and(|now| self.chosen(t, now));
-        self.titles.iter().filter(|t| !t.ids.is_empty() && self.tried_of(t).is_none()).filter(chosen).collect()
+        self.titles.iter().filter(|t| !t.ids.is_empty() && !self.kept_chosen(t)).filter(chosen).collect()
     }
 
     /// The titles matched as on Plex by what this run brought for another
@@ -269,7 +309,7 @@ impl Look {
     /// one someone here had matched so.
     fn settled(&self, verdicts: &[Option<Verdict>]) -> Vec<(&Title, bool)> {
         let same = self.titles.iter().zip(verdicts).filter(|(_, v)| **v == Some(Verdict::Same)).map(|(t, _)| t);
-        same.filter(|t| self.tried_of(t).is_none_or(|tried| tried.why != CHOSEN))
+        same.filter(|t| !self.kept_chosen(t))
             .filter(|t| self.brought.get(&t.key).is_none_or(|(_, record)| !share(&record.ids, &t.ids)))
             .filter_map(|t| {
                 let mut there = self.on_work.get(&t.work)?.iter().filter_map(|key| self.brought.get(key));
@@ -355,32 +395,34 @@ impl Look {
         if !free.is_empty() {
             return Next { titles: free, together: false };
         }
-        // Each with all it waits for, however far.
-        let circle = |from: usize| {
-            let mut circle = vec![from];
+        // All that one waits for, however far, and itself.
+        let waits_for = |from: usize| {
+            let mut all = vec![from];
             let mut seen = HashSet::from([from]);
             let mut at = 0;
-            while let Some(title) = circle.get(at) {
-                let waits_for = holders(*title).into_iter().filter_map(|work| in_work.get(&work)).flatten();
-                circle.extend(waits_for.copied().filter(|other| seen.insert(*other)).collect::<Vec<_>>());
+            while let Some(title) = all.get(at) {
+                let next = holders(*title).into_iter().filter_map(|work| in_work.get(&work)).flatten();
+                all.extend(next.copied().filter(|other| seen.insert(*other)).collect::<Vec<_>>());
                 at += 1;
             }
-            // Of titles matched alike in one work, one brings it for all.
-            let mut works = HashSet::new();
-            circle.retain(|at| works.insert(self.titles[*at].work));
-            circle
+            all
         };
         let splits = |at: &usize| matches!(verdict(*at), Some(Verdict::Put(Some(_))));
-        for from in all {
-            let circle = circle(from);
+        for from in all.into_iter().filter(|at| !holders(*at).is_empty()) {
+            let mut circle = waits_for(from);
+            // One that waits for what doesn't wait for it comes after.
+            if (away && circle.iter().any(needs_tmdb)) || !circle.iter().all(|at| waits_for(*at).contains(&from)) {
+                continue;
+            }
             // Copies leaving a work others leave too join the work that has
             // their match, as it can't be emptied and matched at once.
             if let Some(split) = circle.iter().copied().find(splits) {
                 return Next { titles: vec![split], together: false };
             }
-            if !(away && circle.iter().any(needs_tmdb)) {
-                return Next { titles: circle, together: true };
-            }
+            // Of titles matched alike in one work, one brings it for all.
+            let mut works = HashSet::new();
+            circle.retain(|at| works.insert(self.titles[*at].work));
+            return Next { titles: circle, together: true };
         }
         Next::default()
     }
@@ -504,11 +546,11 @@ impl MovingIn {
         if titles.is_empty() {
             return Ok(false);
         }
-        let chosen = json(&Tried { run: run.id, why: CHOSEN.to_owned() });
+        let kept = json(&Tried { run: run.id, why: CHOSEN.to_owned() });
         let write = async {
             let mut tx = self.inner.store.db().write().await.map_err(failed)?;
             for title in titles {
-                Store::set_brought_in(&mut tx, &run.server_id, TRIED, &title.key, None, Some(&chosen))
+                Store::set_brought_in(&mut tx, &run.server_id, TRIED, &chosen_key(title), None, Some(&kept))
                     .await
                     .map_err(failed)?;
             }
@@ -527,7 +569,7 @@ impl MovingIn {
         let write = async {
             let mut tx = self.inner.store.db().write().await.map_err(failed)?;
             for (title, changed) in titles {
-                self.record(&mut tx, run, title, title.work, *changed).await?;
+                self.record(&mut tx, run, title, title.work, *changed, &title.copies).await?;
             }
             tx.commit().await.map_err(failed)
         };
@@ -709,8 +751,14 @@ impl MovingIn {
                     MatchPut::Stale => return Ok(Err(None)),
                 };
                 // One in several works here changed if any did.
-                let before = look.brought.get(&title.key).is_some_and(|(_, r)| r.run == run.id && r.changed);
-                self.record(&mut tx, run, title, work, before || now.origin == "provider").await?;
+                let before = look.brought.get(&title.key).map(|(_, record)| record).filter(|r| r.run == run.id);
+                let mut copies = match way {
+                    Way::Put(Some(copies)) => copies.clone(),
+                    _ => now.copies.iter().map(|(copy, _)| *copy).collect(),
+                };
+                copies.extend(before.iter().flat_map(|r| &r.copies));
+                let changed = now.origin == "provider" || before.is_some_and(|r| r.changed);
+                self.record(&mut tx, run, title, work, changed, &copies).await?;
                 on.push(work);
             }
             tx.commit().await.map_err(failed)?;
@@ -744,9 +792,18 @@ impl MovingIn {
         Ok(Did::Brought(on))
     }
 
-    /// Records in `tx` that `title`'s match was brought, to `work`.
-    async fn record(&self, tx: &mut Tx, run: &Run, title: &Title, work: Uuid, changed: bool) -> Result<(), JobError> {
-        let record = json(&Record { ids: title.ids.clone(), run: run.id, changed });
+    /// Records in `tx` that `title`'s match was brought, to `work`, on
+    /// these `copies` of a movie.
+    async fn record(
+        &self,
+        tx: &mut Tx,
+        run: &Run,
+        title: &Title,
+        work: Uuid,
+        changed: bool,
+        copies: &[Uuid],
+    ) -> Result<(), JobError> {
+        let record = json(&Record { ids: title.ids.clone(), run: run.id, changed, copies: copies.to_vec() });
         Store::set_brought_in(tx, &run.server_id, BROUGHT, &title.key, Some(work), Some(&record)).await.map_err(failed)
     }
 

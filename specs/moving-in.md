@@ -243,10 +243,10 @@ left to this server's own matching.
   TMDB couldn't be asked (`not_asked`). A movie known by TheTVDB's id alone
   is `unknown`: TMDB doesn't look movies up by it.
 - **What's kept** of each match brought, by the title's Plex key: the ids,
-  the work and the move, written with the match. The owner's mark counts
-  as the move's own only while the work still has what was brought, so a
-  match changed here since stays, and one changed on Plex since comes when
-  moving in again.
+  the work, a movie's copies and the move, written with the match. The
+  owner's mark counts as the move's own only while the work still has what
+  was brought, and on those copies, so a match changed here since stays,
+  and one changed on Plex since comes when moving in again.
 
 ## People and limits
 

@@ -871,8 +871,10 @@ impl Store {
                FROM moving_in_titles t CROSS JOIN moving_in_states s
                  ON t.run_id = s.run_id AND t.rating_key = s.rating_key
                WHERE s.run_id = ?1 AND s.brought = 0 AND t.found = 'found' AND t.work_id IS NOT NULL
-                 AND (?3 = '[]' OR NOT EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id
-                                               AND w.root_id IN (SELECT unhex(value) FROM json_each(?3))))
+                 AND (?3 = '[]' OR NOT EXISTS (SELECT 1 FROM works w
+                                               WHERE w.id = IFNULL((SELECT id FROM works WHERE id = t.work_id),
+                                                                   (SELECT work_id FROM copies WHERE id = t.copy_id))
+                                                 AND w.root_id IN (SELECT unhex(value) FROM json_each(?3))))
                ORDER BY s.person, NOT EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id) LIMIT ?2"#,
             run,
             limit,

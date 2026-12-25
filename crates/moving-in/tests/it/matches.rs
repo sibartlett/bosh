@@ -69,6 +69,13 @@ fn film(key: &str, name: &str, guids: &[&str], file: &str, size: i64) -> FakeTit
     }
 }
 
+/// What Plex says of a film in several `files` in Films, each with its size.
+fn files(files: &[(&str, i64)]) -> Value {
+    let file =
+        |(file, size): &(&str, i64)| json!({ "Part": [{ "file": format!("/plex/media/Films/{file}"), "size": size }] });
+    json!({ "Media": files.iter().map(file).collect::<Vec<_>>() })
+}
+
 /// The library TV with the first episode of Severance, whose show Plex
 /// matched as `guids` say.
 fn severance(fake: &FakePlex, guids: &[&str]) {
@@ -94,6 +101,7 @@ fn rematched(fake: &FakePlex, guid: &str) {
 }
 
 const ARRIVAL: &str = "Arrival (2016).mkv";
+const ARRIVAL_AT: (&str, i64) = ("Arrival (2016)/Arrival (2016).mkv", 7);
 const EPISODE: &str = "S01E01.mkv";
 
 impl Server {
@@ -546,10 +554,7 @@ async fn a_film_that_is_two_here_joins() {
         fake.add_section("1", "movie", "Films", "/plex/media/Films");
         let other = "Wang/Wang.mkv";
         if one {
-            let file =
-                |file: &str, size| json!({ "Part": [{ "file": format!("/plex/media/Films/{file}"), "size": size }] });
-            let extra = json!({ "Media": [file("Arrival (2016)/Arrival (2016).mkv", 7), file(other, 4)] });
-            fake.add_title(FakeTitle { extra, ..arrival(&["tmdb://7001"]) });
+            fake.add_title(FakeTitle { extra: files(&[ARRIVAL_AT, (other, 4)]), ..arrival(&["tmdb://7001"]) });
         } else {
             fake.add_title(arrival(&["tmdb://7001"]));
             fake.add_title(film("102", "Wang", &["imdb://tt7001001", "tmdb://7001"], other, 4));
@@ -659,6 +664,69 @@ async fn a_choice_made_here_stays_as_another_film_joins_it() {
         let (first, second) = (s.matched(ARRIVAL).await, s.matched("Dune (2021).mkv").await);
         assert_eq!((first.0, first.2.as_deref()), (second.0, Some(ON_PLEX)), "{again}");
     }
+}
+
+/// One of Plex's films that's two here, one of them matched by hand: the
+/// other takes Plex's match.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_choice_made_here_is_for_its_own_work() {
+    let (fake, tmdb) = (FakePlex::start().await, tmdb().await);
+    fake.add_section("1", "movie", "Films", "/plex/media/Films");
+    let other = "Wang/Wang.mkv";
+    fake.add_title(FakeTitle { extra: files(&[ARRIVAL_AT, (other, 4)]), ..arrival(&["tmdb://7001"]) });
+    let s = server_with(&fake, None, Some(&tmdb)).await;
+    s.films(&[(other, "wang")]).await;
+    s.connect().await;
+    s.match_all().await;
+    s.fix(s.arrival, "7002").await;
+    let matches = s.moved(&fake).await;
+    assert_eq!(s.matched(ARRIVAL).await.2.as_deref(), Some("7002"), "{matches}");
+    assert_eq!(s.matched("Wang.mkv").await.2.as_deref(), Some(ON_PLEX), "{matches}");
+}
+
+/// A film split in two on Plex since the last move is split here too: the
+/// mark on its copy is that move's, not someone's here.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_film_split_on_plex_since_parts_here() {
+    let (fake, tmdb) = (FakePlex::start().await, tmdb().await);
+    fake.add_section("1", "movie", "Films", "/plex/media/Films");
+    let second = "Arrival (2016)/Arrival (2016) - Second.mkv";
+    fake.add_title(FakeTitle { extra: files(&[ARRIVAL_AT, (second, 6)]), ..arrival(&["tmdb://7001"]) });
+    let s = server_with(&fake, None, Some(&tmdb)).await;
+    s.films(&[(second, "second")]).await;
+    s.connect().await;
+    s.match_all().await;
+    s.moved(&fake).await;
+    assert_eq!(s.matched("Second.mkv").await.2.as_deref(), Some(ON_PLEX));
+    let mut alone = files(&[ARRIVAL_AT]);
+    alone["Guid"] = json!([{ "id": "tmdb://7001" }]);
+    fake.set_extra("101", alone);
+    fake.add_title(film("102", "Arrival II", &["tmdb://7002"], second, 6));
+    let matches = s.again(&fake).await;
+    assert_eq!((&matches["matched"], &matches["kept_here"]), (&json!(2), &json!(0)), "{matches}");
+    assert_eq!(s.matched(ARRIVAL).await.2.as_deref(), Some(ON_PLEX));
+    assert_eq!(s.matched("Second.mkv").await.2.as_deref(), Some("7002"));
+}
+
+/// A film that's one with another here, whose match is on a third TMDB
+/// can't be asked about, stays where it is, and so does the third.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_film_waits_for_the_one_that_has_its_match() {
+    let (fake, tmdb) = (plex_with(&["tmdb://329865"]).await, tmdb().await);
+    let (dune, second) = ("Dune (2021)/Dune (2021).mkv", "Arrival (2016)/Arrival (2016) - Second.mkv");
+    fake.add_title(film("102", "Dune", &["tmdb://438631"], second, 6));
+    fake.add_title(film("103", "Dune", &["tmdb://841"], dune, 4));
+    let s = server_with(&fake, None, Some(&tmdb)).await;
+    s.films(&[(dune, "dune"), (second, "second")]).await;
+    s.connect().await;
+    s.match_all().await;
+    let now = async || (s.matched("Second.mkv").await, s.matched("Dune (2021).mkv").await);
+    let before = now().await;
+    assert_eq!((before.0.0, before.1.2.as_deref()), (s.arrival, Some("438631")));
+    tmdb.fail("841");
+    let matches = s.moved(&fake).await;
+    assert_eq!((&matches["matched"], &matches["not_kept"][0]["count"]), (&json!(1), &json!(2)), "{matches}");
+    assert_eq!(now().await, before);
 }
 
 /// A copy someone here matched stays with its match, as the film it was one
