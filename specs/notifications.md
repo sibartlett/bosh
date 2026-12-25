@@ -227,9 +227,9 @@ Later arrivals stay unread. Leave the current surface open.
     pair. Subscribing again on a device replaces its subscription. Forgetting
     a device drops its subscriptions and queued deliveries. Each ends with the session it was made with, or the
     profile last checked in with there: signed out there or from
-    Account → Sessions, or expired, the subscription goes too, so a
-    browser no one is signed in on is told nothing, nor holds a place
-    among the profile's. Subscriptions are never in a backup, as the devices
+    Account → Sessions, replaced by another account's sign-in there, or
+    expired, the subscription goes too, so a browser no one is signed in on
+    is told nothing, nor holds a place among the profile's. Subscriptions are never in a backup, as the devices
     aren't; the key is, so the
     browsers' subscriptions still hold after a restore.
   - **Push services**: an endpoint must be `https`, on the usual port, at

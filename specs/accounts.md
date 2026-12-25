@@ -1461,6 +1461,29 @@ The web client's sign-ins:
   change; a sign-in on HTTPS clears it, and signing out there clears
   both. The two-step cookie is named the same way.
 - A session lasts 30 days from its last use, and a year at most.
+- **A new sign-in in a browser ends the one it replaces**, as signing out
+  does, with [what it plays](#what-ends-with-a-sign-in), its event streams and
+  its push subscriptions. That's every way of signing a browser in:
+  a password, a passkey, the provider, Tailscale, their second step, and an
+  invitation accepted. The one it replaces is the session in the cookie the
+  new one's is written over, never one named another way; a request that
+  isn't taken by its cookie (one with an `Authorization` header) ends none.
+  The provider that signed it in isn't signed out: the person has just
+  signed in, perhaps through it.
+  - It ends once the new sign-in is made. One that's refused, or waits for its
+    second step, ends nothing. The answer waits for it 2 seconds at most:
+    with the database busy, it ends a little after. If the session before
+    can't be ended, the new sign-in stands and the other stays in its
+    account's Sessions.
+  - When the same account signs in again, its profiles' push subscriptions in
+    that browser go on with the new session.
+  - The browser's other tabs are told a second later, with the new cookie in
+    the browser by then: they find who's signed in now. What they play stops,
+    the same account's too. A tab that asks while the answer is still on its
+    way goes to the sign-in page, and a browser the answer never reaches signs
+    in again.
+  - Switching profile, confirming, linking and trying a provider's sign-in
+    keep the session they're made in.
 - Each session is one device: its browser and system, its address,
   whether it signed in at home (`home_network`, as
   [playback](playback.md#automatic) tells it), and
@@ -1799,10 +1822,10 @@ alone ([Sessions](#sessions)).
 ## What ends with a sign-in
 
 What a device plays ends when it's signed out, however that comes about:
-signing out there, ending it from Sessions or Apps and devices, signing out
-everywhere, a password change that signs others out, unlinking a provider's
-sign-in with its sessions, an app password ended, and an account disabled or
-deleted, or a profile deleted.
+signing out there, a new sign-in replacing it in its browser, ending it from
+Sessions or Apps and devices, signing out everywhere, a password change that
+signs others out, unlinking a provider's sign-in with its sessions, an app
+password ended, and an account disabled or deleted, or a profile deleted.
 
 - **Everything it plays, at once**: films and episodes, converted or sent as
   a file, downloads being sent, and Live TV, whose tuner is free for another
