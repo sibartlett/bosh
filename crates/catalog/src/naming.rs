@@ -121,10 +121,9 @@ pub(crate) async fn is_named(tx: &mut Tx, id: Uuid) -> Result<bool, CatalogError
 /// profiles', which nobody else sees. Nothing for one that none use.
 pub(crate) fn in_use(naming: Vec<Naming>, by: Uuid) -> Option<CatalogError> {
     let CollectionUses { collections, playlists, others } = CollectionUses::told(naming, &Access::everything(), by);
-    let named = |key, titles: Vec<String>| titles.into_iter().map(move |title| Text::new(key).with("name", title));
-    let mut users: Vec<Text> = named("catalog.collections.usedBy", collections)
-        .chain(named("catalog.collections.usedByPlaylist", playlists))
-        .collect();
+    let collections = collections.into_iter().map(|n| Text::new("catalog.collections.usedBy").with("name", n));
+    let playlists = playlists.into_iter().map(|n| Text::new("catalog.collections.usedByPlaylist").with("name", n));
+    let mut users: Vec<Text> = collections.chain(playlists).collect();
     if users.len() > USERS_NAMED {
         let more = users.split_off(USERS_NAMED - 1).len();
         users.push(Text::new("catalog.collections.usedByMore").count(more as u64));
