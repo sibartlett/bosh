@@ -1,7 +1,7 @@
 // The browser's device profile (specs/playback.md#device-profiles): asked of
 // the browser, as Safari answers and as Media Source browsers do.
 import { afterEach, expect, test, vi } from "vitest";
-import { deviceProfile } from "./profile";
+import { deviceProfile, whyNoStreams } from "./profile";
 
 /** A `<video>` that claims what `plays` lists; Safari's has AirPlay's picker. */
 function element(plays: string[], airPlay = false): HTMLVideoElement {
@@ -84,4 +84,18 @@ test("MP3 is copied into fMP4 only where the browser takes it there, and into MP
     expect(sends(native, "audio/mpeg", claimed)).toMatchObject({ audio: ["mp3", "aac"], fmp4_audio: ["aac"] });
     expect(sends(native, "audio/mpeg", taken)).toMatchObject({ audio: ["mp3", "aac"], fmp4_audio: ["mp3", "aac"] });
   }
+});
+
+test("why no stream plays: no Media Source Extensions, or none of the formats, and nothing where either way plays them", () => {
+  const streamed = 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"';
+  vi.stubGlobal("MediaSource", undefined);
+  expect(whyNoStreams(element([h264]))).toBe("mse");
+  expect(deviceProfile(element([h264])).hls).toBeNull();
+  // One that plays HLS itself needs neither.
+  expect(whyNoStreams(element([h264, hls]))).toBeNull();
+  mse(['video/webm; codecs="vp9"']);
+  expect(whyNoStreams(element([h264]))).toBe("formats");
+  mse([streamed]);
+  expect(whyNoStreams(element([h264]))).toBeNull();
+  expect(deviceProfile(element([h264])).hls).not.toBeNull();
 });

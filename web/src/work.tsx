@@ -869,7 +869,7 @@ export function PlaybackLine(props: {
             </fieldset>
           )}
         </div>
-        {(copy.audio_tracks.length > 0 || copy.subtitle_tracks.length > 0) && (
+        {copy.subtitle_tracks.length > 0 && (
           <p className="picker-note">{work.kind === "show" ? t("plays.remembersShow") : t("plays.remembersMovie")}</p>
         )}
       </MenuButton>

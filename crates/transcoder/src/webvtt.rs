@@ -4,13 +4,16 @@
 //! Text subtitles as WebVTT, cue for cue as FFmpeg writes them with
 //! `-c:s webvtt -f webvtt`: subtitles read straight out of a Matroska file
 //! ([`crate::matroska::text_tracks`]) come out exactly as an extraction by
-//! FFmpeg would have made them, quirks included, so it never matters which
-//! way a file's subtitles were extracted.
+//! FFmpeg would have made them, quirks included.
 //!
 //! But for what an ASS script draws (`{\p1}m 0 0 l 100 0…{\p0}`) and its notes
 //! (`{a note}`): FFmpeg writes a shape's coordinates and a note out as words, and
 //! here they are left out, as libass leaves them. So where FFmpeg reads a script,
 //! it hands it on as one ([`script_to_webvtt`]).
+//!
+//! And but for where a subtitle goes: FFmpeg drops it, and here it is the cue's
+//! settings ([`settings`]), from an ASS script or SubRip's `{\an8}`. SubRip that
+//! FFmpeg reads out of a film goes without.
 //!
 //! FFmpeg decodes each subtitle to an ASS event (the SubRip decoder turns
 //! HTML-like markup into ASS override codes, the WebVTT decoder its tags),
@@ -59,6 +62,17 @@ pub fn to_webvtt(
     codec: TextCodec,
     header: &[u8],
     events: &[Event],
+    go_on: impl FnMut(usize) -> Result<(), String>,
+) -> Result<String, String> {
+    encode_all(codec, codec, header, events, go_on)
+}
+
+/// [`to_webvtt`], for events in `codec` made of subtitles in `written`.
+fn encode_all(
+    codec: TextCodec,
+    written: TextCodec,
+    header: &[u8],
+    events: &[Event],
     mut go_on: impl FnMut(usize) -> Result<(), String>,
 ) -> Result<String, String> {
     let styles = match codec {
@@ -67,7 +81,8 @@ pub fn to_webvtt(
         // is neither bold, italic nor underlined.
         _ => Styles::default(),
     };
-    let mut encoder = Encoder { styles, stack: Vec::new(), script: codec == TextCodec::Ass };
+    let mut encoder =
+        Encoder { styles, stack: Vec::new(), script: written == TextCodec::Ass, aligned: None, pinned: false };
     let mut out = String::from("WEBVTT\n");
     for event in events {
         go_on(out.capacity())?;
@@ -81,6 +96,7 @@ pub fn to_webvtt(
         push_time(&mut out, event.start_ms);
         out.push_str(" --> ");
         push_time(&mut out, event.start_ms.saturating_add(event.duration_ms));
+        out.push_str(&encoder.aligned.map(settings).unwrap_or_default());
         out.push('\n');
         out.push_str(&String::from_utf8_lossy(&text));
         out.push('\n');
@@ -92,13 +108,14 @@ pub fn to_webvtt(
 /// An ASS script as FFmpeg writes one (`-c:s ass -f ass`), as WebVTT. One still
 /// being written gives the cues it has so far, without the line that isn't whole.
 /// `None` past `most` bytes, as its codes can come to many times their length in
-/// tags; an event past [`MAX_SCRIPT_EVENT`] is left out.
-pub fn script_to_webvtt(script: &str, most: usize) -> Option<String> {
+/// tags; an event past [`MAX_SCRIPT_EVENT`] is left out. FFmpeg made it of
+/// subtitles in `written`: SubRip has no notes, and its braces say something.
+pub fn script_to_webvtt(script: &str, written: TextCodec, most: usize) -> Option<String> {
     let (mut header, mut events) = (String::new(), Vec::<Option<Event>>::new());
-    let written = script.rfind('\n').map_or("", |end| &script[..=end]);
-    let last = written.rfind("\nDialogue: ").map_or(0, |at| at + 1);
+    let whole = script.rfind('\n').map_or("", |end| &script[..=end]);
+    let last = whole.rfind("\nDialogue: ").map_or(0, |at| at + 1);
     let (mut at, mut after_blank) = (0, false);
-    for line in written.split_inclusive('\n') {
+    for line in whole.split_inclusive('\n') {
         let said = line.trim_end_matches(['\r', '\n']);
         if let Some(event) = said.strip_prefix("Dialogue: ") {
             events.push(script_event(event));
@@ -126,7 +143,7 @@ pub fn script_to_webvtt(script: &str, most: usize) -> Option<String> {
             too_long.set(len > most);
             if too_long.get() { Err("too long".to_owned()) } else { Ok(()) }
         };
-        to_webvtt(TextCodec::Ass, header.as_bytes(), &events, go_on)
+        encode_all(TextCodec::Ass, written, header.as_bytes(), &events, go_on)
     };
     match convert(&header) {
         Ok(text) => Some(text),
@@ -467,7 +484,7 @@ fn webvtt_to_ass(input: &[u8]) -> Vec<u8> {
 // ------------------------------------------------------------------ styles
 
 /// The styles of an ASS script header, as FFmpeg reads them (only whether
-/// each is bold, italic or underlined matters here).
+/// each is bold, italic or underlined matters here, and where it goes).
 #[derive(Debug, Default)]
 struct Styles {
     styles: Vec<Style>,
@@ -481,6 +498,8 @@ struct Style {
     bold: i64,
     italic: i64,
     underline: i64,
+    /// Where on the picture it goes, as [`settings`] takes it.
+    alignment: Option<i64>,
 }
 
 /// Where a style field goes.
@@ -490,6 +509,7 @@ enum Field {
     Bold,
     Italic,
     Underline,
+    Alignment,
     Other,
 }
 
@@ -546,6 +566,7 @@ fn field_kind(name: &str) -> Field {
         "Bold" => Field::Bold,
         "Italic" => Field::Italic,
         "Underline" => Field::Underline,
+        "Alignment" => Field::Alignment,
         _ => Field::Other,
     }
 }
@@ -636,7 +657,6 @@ fn scan_int(s: &[u8]) -> Option<i64> {
     if len == 0 {
         return None;
     }
-    // Only whether it's 0 matters here.
     let value = digits[..len].iter().fold(0i64, |v, d| v.saturating_mul(10).saturating_add((d - b'0') as i64));
     Some(if negative { -value } else { value })
 }
@@ -694,7 +714,10 @@ impl Styles {
                     *order = Some(parse_format(&buf[7..], section.fields()));
                 } else if let Some(key) = entry {
                     let order = order.get_or_insert_with(|| (0..section.fields().len()).map(Some).collect());
-                    let (style, rest) = parse_entry(&buf[key.len() + 1..], order, section.fields());
+                    let (mut style, rest) = parse_entry(&buf[key.len() + 1..], order, section.fields());
+                    if section == Section::V4 {
+                        style.alignment = style.alignment.and_then(from_legacy);
+                    }
                     if matches!(section, Section::V4Plus | Section::V4) {
                         if self.styles.len() == MAX_STYLES {
                             return Err(format!("the ASS header has more than {MAX_STYLES} styles"));
@@ -763,6 +786,7 @@ fn parse_entry<'a>(mut buf: &'a [u8], order: &[Option<usize>], fields: &[&str]) 
             Some(Field::Bold) => style.bold = scan_int(value).unwrap_or(style.bold),
             Some(Field::Italic) => style.italic = scan_int(value).unwrap_or(style.italic),
             Some(Field::Underline) => style.underline = scan_int(value).unwrap_or(style.underline),
+            Some(Field::Alignment) => style.alignment = scan_int(value),
             _ => {}
         }
         buf = &buf[len..];
@@ -785,6 +809,11 @@ struct Encoder {
     /// Whether it is an ASS script's: its `\p` codes draw, and braces with no code
     /// hold a note.
     script: bool,
+    /// Where the event's own codes put it, as [`settings`] takes it: the first
+    /// says, as in libass.
+    aligned: Option<i64>,
+    /// The event is put at a point of the script's own picture (`\pos`, `\move`).
+    pinned: bool,
 }
 
 const STACK_SIZE: usize = 64;
@@ -795,8 +824,29 @@ impl Encoder {
     fn encode(&mut self, dialog: &[u8]) -> Option<Vec<u8>> {
         let (style, text) = split_dialog(dialog);
         let mut out = Vec::new();
+        (self.aligned, self.pinned) = (None, false);
         self.apply_style(&mut out, style);
-        if self.override_codes(&mut out, text) { beside_what_is_hidden(&out) } else { Some(out) }
+        let hidden = self.override_codes(&mut out, text);
+        // One in a style there isn't goes where the default's do, as in libass.
+        let styled = || self.styles.get(style).or_else(|| self.styles.get(b"Default"))?.alignment;
+        self.aligned = self.aligned.or_else(styled).filter(|_| !self.pinned);
+        if hidden { beside_what_is_hidden(&out) } else { Some(out) }
+    }
+
+    /// Takes in a code that says where the event goes.
+    fn put(&mut self, code: &[u8]) {
+        if code.starts_with(b"pos(") || code.starts_with(b"move(") {
+            self.pinned = true;
+        } else if self.aligned.is_none() {
+            self.aligned = match code.strip_prefix(b"an") {
+                Some(at) => scan_int(at).filter(|at| (1..=9).contains(at)),
+                None => code
+                    .strip_prefix(b"a")
+                    .filter(|at| at.first().is_some_and(u8::is_ascii_digit))
+                    .and_then(scan_int)
+                    .and_then(from_legacy),
+            };
+        }
     }
 
     fn push(&mut self, tag: u8) {
@@ -890,6 +940,7 @@ impl Encoder {
                     } else {
                         let code = &text[(i + 1).min(text.len())..];
                         let code = &code[..span_until(code, b"\\}")];
+                        self.put(code);
                         if self.script
                             && let Some(draws) = drawing_code(code)
                         {
@@ -918,6 +969,34 @@ impl Encoder {
         }
         self.close(out, None);
         hid
+    }
+}
+
+/// Where on the picture `at` is, as a WebVTT cue's settings: the keys of a number
+/// pad, from 1 at the bottom left to 9 at the top right. Nothing for the bottom's
+/// middle, where cues go by themselves.
+fn settings(at: i64) -> String {
+    let line = match at {
+        4..=6 => " line:50%,center",
+        7..=9 => " line:0",
+        _ => "",
+    };
+    let align = match at {
+        1 | 4 | 7 => " align:left",
+        3 | 6 | 9 => " align:right",
+        _ => "",
+    };
+    format!("{line}{align}")
+}
+
+/// An alignment as SSA's styles and `\a` have it, as [`settings`] takes it: 1 to 3
+/// at the bottom, and from there 4 more at the top, 8 more in the middle.
+fn from_legacy(at: i64) -> Option<i64> {
+    match at {
+        1..=3 => Some(at),
+        5..=7 => Some(at + 2),
+        9..=11 => Some(at - 5),
+        _ => None,
     }
 }
 
@@ -1011,7 +1090,81 @@ mod tests {
     fn check(codec: TextCodec, header: &str, cases: &[Case]) {
         let input: Vec<(i64, i64, &str)> = cases.iter().map(|(s, e, data, _)| (*s, *e, *data)).collect();
         let expected: Vec<(i64, i64, &str)> = cases.iter().map(|(s, e, _, out)| (*s, *e, *out)).collect();
-        assert_eq!(convert(codec, header, &input), ffmpeg_file(&expected));
+        assert_eq!(placeless(&convert(codec, header, &input)), ffmpeg_file(&expected));
+    }
+
+    /// `vtt` without its cues' settings, which FFmpeg leaves out.
+    fn placeless(vtt: &str) -> String {
+        let time = |line: &str| match line.split_once(" --> ") {
+            Some((from, rest)) => format!("{from} --> {}", rest.split(' ').next().unwrap_or_default()),
+            None => line.to_owned(),
+        };
+        vtt.split('\n').map(time).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The settings of a cue of each of `texts`.
+    fn settings_of(codec: TextCodec, header: &str, texts: &[&str]) -> Vec<String> {
+        let cues: Vec<_> = texts.iter().zip(0..).map(|(text, at)| (at, at + 1, *text)).collect();
+        let vtt = convert(codec, header, &cues);
+        let of = |line: &str| line.split_once(" --> ").map(|(_, end)| end[9..].trim_start().to_owned());
+        vtt.lines().filter_map(of).collect()
+    }
+
+    #[test]
+    fn a_cue_says_where_an_ass_event_goes() {
+        let event = |style: &str, text: &str| format!("0,0,{style},,0,0,0,,{text}");
+        let of = |header: &str, events: &[(&str, &str)]| {
+            let events: Vec<String> = events.iter().map(|(style, text)| event(style, text)).collect();
+            settings_of(TextCodec::Ass, header, &events.iter().map(String::as_str).collect::<Vec<_>>())
+        };
+        let by_codes: Vec<String> = (1..=9).map(|at| format!("{{\\an{at}}}x")).collect();
+        let by_codes: Vec<(&str, &str)> = by_codes.iter().map(|text| ("Default", text.as_str())).collect();
+        let all = [
+            "align:left",
+            "",
+            "align:right",
+            "line:50%,center align:left",
+            "line:50%,center",
+            "line:50%,center align:right",
+            "line:0 align:left",
+            "line:0",
+            "line:0 align:right",
+        ];
+        assert_eq!(of(HEADER, &by_codes), all);
+        let cases = [
+            // The style's, unless the event says; an event's first says.
+            ("Signs", "SIGN", "line:0"),
+            ("Signs", "{\\an2}said", ""),
+            ("Default", "{\\i1\\an8\\an2}SIGN", "line:0"),
+            ("Missing", "x", ""),
+            // SSA's own numbers, and codes that only start alike.
+            ("Default", "{\\a6}SIGN", "line:0"),
+            ("Default", "{\\a10}SIGN", "line:50%,center"),
+            ("Default", "{\\alpha&H80&\\a0\\an0\\an}x", ""),
+            // Put at a point, wherever its style is.
+            ("Signs", "{\\pos(960,1000)}SIGN", ""),
+            ("Default", "{\\an8\\move(1,2,3,4)}SIGN", ""),
+            // And the next says for itself.
+            ("Default", "x", ""),
+        ];
+        let events: Vec<(&str, &str)> = cases.iter().map(|(style, text, _)| (*style, *text)).collect();
+        assert_eq!(of(HEADER, &events), cases.map(|(.., settings)| settings));
+        // An older script's styles have SSA's numbers.
+        let ssa =
+            "[V4 Styles]\nFormat: Name, Alignment\nStyle: Default,2\nStyle: Top,6\nStyle: Middle,10\n\n[Events]\n";
+        assert_eq!(of(ssa, &[("Default", "x"), ("Top", "x"), ("Middle", "x")]), ["", "line:0", "line:50%,center"]);
+        // A style there isn't: the default's.
+        let top = "[V4+ Styles]\nFormat: Name, Alignment\nStyle: Default,8\n";
+        assert_eq!(of(top, &[("Missing", "x")]), ["line:0"]);
+    }
+
+    #[test]
+    fn a_cue_says_where_subrip_puts_it() {
+        let texts = ["{\\an8}SIGN", "said", "<i>{\\an7}SIGN</i>", "{\\an1}{\\an8}x"];
+        assert_eq!(settings_of(TextCodec::Subrip, "", &texts), ["line:0", "", "line:0 align:left", "align:left"]);
+        // Other plain text has no codes.
+        assert_eq!(settings_of(TextCodec::Text, "", &["{\\an8}x"]), [""]);
+        assert_eq!(settings_of(TextCodec::Webvtt, "", &["{\\an8}x"]), [""]);
     }
 
     #[test]
@@ -1264,14 +1417,14 @@ mod tests {
             .filter(|((_, out), _)| !out.is_empty())
             .map(|((_, out), at)| (at, at + 1, *out))
             .collect();
-        assert_eq!(convert(TextCodec::Ass, HEADER, &cues), ffmpeg_file(&words));
+        assert_eq!(placeless(&convert(TextCodec::Ass, HEADER, &cues)), ffmpeg_file(&words));
         // Other formats draw nothing.
         for codec in [TextCodec::Subrip, TextCodec::Text, TextCodec::Webvtt] {
             assert_eq!(convert(codec, "", &[(0, 1, shape)]), ffmpeg_file(&[(0, 1, shape)]));
         }
         // Not even with a script's codes, which SubRip may have.
         let coded = format!("{{\\an8}}{{\\p1}}{shape}");
-        assert_eq!(convert(TextCodec::Subrip, "", &[(0, 1, &coded)]), ffmpeg_file(&[(0, 1, shape)]));
+        assert_eq!(placeless(&convert(TextCodec::Subrip, "", &[(0, 1, &coded)])), ffmpeg_file(&[(0, 1, shape)]));
         assert!(convert(TextCodec::Subrip, "", &[(0, 1, "{a note}Said")]).contains("{a note}Said"));
         let noted = format!("{{=0\\p1}}{shape}");
         assert!(convert(TextCodec::Subrip, "", &[(0, 1, &noted)]).contains(shape));
@@ -1309,7 +1462,7 @@ mod tests {
             (3_000, 4_050, "One line\n[door slams]\nand another\nComment: as said"),
             (5_000, 6_000, "Last\n[a sigh]"),
         ];
-        assert_eq!(script_to_webvtt(script, 1 << 20).unwrap(), ffmpeg_file(&words));
+        assert_eq!(script_to_webvtt(script, TextCodec::Ass, 1 << 20).unwrap(), ffmpeg_file(&words));
     }
 
     /// A script whose codes would make far more WebVTT than it is long is given
@@ -1319,10 +1472,10 @@ mod tests {
         let head = "[V4+ Styles]\nFormat: Name, Bold, Italic, Underline\nStyle: Default,-1,-1,-1\n\n[Events]\n";
         let event = |text: &str| format!("Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{text}\n");
         let long = event(&"x".repeat(MAX_SCRIPT_EVENT));
-        let said = script_to_webvtt(&format!("{head}{long}{}", event("Said")), 1 << 20).unwrap();
+        let said = script_to_webvtt(&format!("{head}{long}{}", event("Said")), TextCodec::Ass, 1 << 20).unwrap();
         assert_eq!(said, ffmpeg_file(&[(1_000, 2_000, "<b><i><u>Said</u></i></b>")]));
         let codes = event(&format!("{{{}}}Said", r"\r".repeat(1 << 10)));
-        assert!(script_to_webvtt(&format!("{head}{}", codes.repeat(100)), 1 << 20).is_none());
+        assert!(script_to_webvtt(&format!("{head}{}", codes.repeat(100)), TextCodec::Ass, 1 << 20).is_none());
     }
 
     #[test]

@@ -347,6 +347,9 @@ export function lineBefore(select: HTMLSelectElement): number {
   );
 }
 
+/** Makes this a browser that plays the streams Bosh makes, which jsdom isn't. */
+export const playsStreams = () => vi.stubGlobal("MediaSource", { isTypeSupported: () => true });
+
 /** jsdom has no text tracks: one that keeps what it's given, until the test ends. */
 export function textTracks() {
   const cues: { text: string; startTime: number; endTime: number }[] = [];

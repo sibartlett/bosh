@@ -372,7 +372,7 @@
           )
           .join("")}</div></fieldset>
         ${pr.subs !== "off" ? select("ap-sublang", "Subtitle language", [yours(pr), ...ownLanguages], asShown(pr, pr.subLang), undefined, 1) : ""}
-        <p class="hint">A film remembers what you choose in How it plays, for that film.</p>
+        <p class="hint">A film remembers the subtitles you choose in How it plays, for that film.</p>
       </section>
       <section class="pb-section" aria-labelledby="ap-play-h">
         <div class="pb-head"><h2 id="ap-play-h">Playing</h2>${saved("play")}</div>

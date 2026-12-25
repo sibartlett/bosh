@@ -217,6 +217,7 @@
     "video_bitrate": "The video's bitrate is higher than the player plays.",
     "dynamic_range": "The screen doesn't show the video's HDR, so it's converted to SDR.",
     "audio_codec": "The player doesn't play the audio's codec.",
+    "audio_channels": "The audio has more channels than the player plays.",
     "audio_track": "The audio chosen isn't the file's first, and the player doesn't switch tracks.",
     "not_probed": "The file hasn't been read yet.",
     "several_parts": "It's in several files, joined into one stream.",
@@ -229,7 +230,9 @@
     "started_network": "Started lower, as this network was slow last time.",
     "subtitle_pictures": "The subtitles are pictures and are drawn into the video.",
     "subtitle_format": "The player doesn't show the subtitles' format, so they're drawn into the video.",
-    "subtitles_left_out": "The subtitles chosen can't be shown on the player."
+    "subtitles_left_out": "The subtitles chosen can't be shown on the player.",
+    "copy_unreachable": "The copy asked for is out of reach, so another plays.",
+    "other": "The server gave a reason this page doesn't know yet. Reloading it may help."
   },
   "stop": {
     "title": "Stop {{name, possessive}} {{title}}?",

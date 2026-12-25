@@ -6,6 +6,7 @@ import { t } from "./i18n";
 import type { components } from "./schema";
 import { markWords } from "./format";
 import { languageName } from "./names";
+import { readPlace, withoutTags, type CuePlace } from "./player/cuePlace";
 
 export type SubtitleTrack = components["schemas"]["SubtitleTrackInfo"];
 
@@ -63,18 +64,19 @@ export async function fetchSubtitles(url: string, signal: AbortSignal): Promise<
   };
 }
 
-/** A cue of WebVTT: when it shows, in seconds, and its text. */
+/** A cue of WebVTT: when it shows, in seconds, its text, and where its file puts it, where it says. */
 export interface Cue {
   start: number;
   end: number;
   text: string;
+  place?: CuePlace;
 }
 
 /** The most cues shown at a time, the first of them: more fill the picture, and a file can have thousands at once, which hold up the browser. */
 export const AT_ONCE = 50;
 
 /** A text track's cues as added, by when they show: those that show at exactly the same time in the file's order. */
-export type Shown<C> = Map<string, { text: string; cue: C }[]>;
+export type Shown<C> = Map<string, { said: string; cue: C }[]>;
 
 /**
  * Adds `cues` read again to `track`: those already there left as they are,
@@ -94,16 +96,18 @@ export function addCues<C>(
     if (!together) read.set(key, [cue]);
     else if (together.length < AT_ONCE) together.push(cue);
   }
+  // Moved, it's put in again as one whose text changed is.
+  const says = ({ text, place }: Cue) => (place ? JSON.stringify([text, place]) : text);
   for (const [key, now] of read) {
     const before = shown.get(key) ?? [];
     let same = 0;
-    while (same < now.length && now[same]!.text === before[same]?.text) same++;
+    while (same < now.length && says(now[same]!) === before[same]?.said) same++;
     if (same === now.length && same === before.length) continue;
     // The browser stacks them in the order they're added: from the first that changed, all are added again.
     for (const { cue } of before.splice(same)) track.removeCue(cue);
     for (const cue of now.slice(same)) {
       const made = make(cue);
-      before.push({ text: cue.text, cue: made });
+      before.push({ said: says(cue), cue: made });
       track.addCue(made);
     }
     shown.set(key, before);
@@ -125,7 +129,7 @@ const DRAWING = /^[mn] ?-?[\d.]+ -?[\d.][\d .mnlbspc-]*$/;
  * The cues of a WebVTT file, as the transcoder writes them. Left out:
  * blocks that aren't cues (the header, notes, styles) or have no words,
  * and what an ASS script draws a line or a sign with beside its text, at
- * the same time: its shapes, and its copies in other styles.
+ * the same time: its shapes, and its copies in other styles, in the same place.
  */
 export function parseCues(vtt: string): Cue[] {
   const cues: Cue[] = [];
@@ -139,17 +143,17 @@ export function parseCues(vtt: string): Cue[] {
     if (at < 0) continue;
     const [from, rest = ""] = lines[at]!.split("-->");
     const start = seconds(from ?? "");
-    const end = seconds(rest.trim().split(/\s+/)[0] ?? "");
+    const [until = "", ...settings] = rest.trim().split(/\s+/);
+    const end = seconds(until);
     const text = lines.slice(at + 1).join("\n");
     if (start === null || end === null || end < start || !text) continue;
-    const plain = text
-      .replace(/<[^<>]*>/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-    const key = `${start} ${end} ${plain}`;
+    const plain = withoutTags(text).replace(/\s+/g, " ").trim();
+    const place = readPlace(settings.join(" "));
+    // The same words elsewhere on the picture are a sign of their own.
+    const key = `${start} ${end} ${JSON.stringify(place)} ${plain}`;
     if (!plain || DRAWING.test(plain) || said.has(key)) continue;
     said.add(key);
-    cues.push({ start, end, text });
+    cues.push({ start, end, text, ...(place && { place }) });
   }
   return cues;
 }

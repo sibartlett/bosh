@@ -204,10 +204,10 @@ function containerName(container: string | null | undefined): string {
   return /^[a-z0-9]+$/.test(first) && i18n.exists(key) ? t(key as "activity:containers.matroska") : first.toUpperCase();
 }
 
-/** Why it plays as it does, in Activity's words (about the player, not this browser). */
-export function reasonWords(reason: string): string {
-  const key = `activity:reasons.${reason}`;
-  return i18n.exists(key) ? t(key as "activity:reasons.container") : reason;
+/** Why it plays as it does, in Activity's words (about the player, not this browser); something general, once, for those a newer server gives. */
+export function reasonWords(reasons: string[]): string[] {
+  const said = (reason: string) => (i18n.exists(`activity:reasons.${reason}`) ? (reason as "container") : "other");
+  return [...new Set(reasons.map(said))].map((reason) => t(`activity:reasons.${reason}`));
 }
 
 /** What a job is for: its library and folder, as far as they're known. */

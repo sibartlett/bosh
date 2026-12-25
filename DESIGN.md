@@ -741,8 +741,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   are for administrators, a long folder kept to its column, broken after
   its slashes (on phones and TVs too). An offline copy can't be chosen and says why in
   `caution` ("Offline: its folder can't be reached"). Then Audio and
-  Subtitles as radio groups, and "Bosh remembers these for this film."
-  Focus opens on the checked choice; a change says so to screen readers and rewrites the line. While the title
+  Subtitles as radio groups, and, where the copy has subtitles, "Bosh
+  remembers the subtitles you choose for this movie." (the copy and the
+  audio are for this play). Focus opens on the checked choice; a change says so to screen readers and rewrites the line. While the title
   plays on a device, a line under Play says so (the cast icon in
   `accent`, "Playing on **Kitchen TV**", and Stop); casting from the
   work's page doesn't open the cast menu. While the device Play goes to
@@ -2422,7 +2423,10 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   appears only in Settings, beside How it plays. A downloaded copy still
   shows its quality in the bar.
 - **Center**: the big play button, and the starting, buffering and error
-  cards.
+  cards. The starting card covers the controls, so while a stream gets ready it
+  has **Pause** (the card's main button, with the icon) before Cancel and go
+  back. Pause takes the focus from the card or a control it covers, not from a
+  panel.
 - Controls hide after 3 s of playing with nothing touched, and come back
   on movement, a tap or a key.
 - Menus are panels on `night-raised` with views that drill in (Quality,
@@ -2432,7 +2436,11 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   the person's size, color and background through `::cue` (kept in the
   browser, as the volume is); a browser that ignores `::cue` draws its own.
   While the controls show, subtitles the file doesn't place itself rise
-  above the seek bar, and go back down as the controls hide.
+  above the seek bar, and go back down as the controls hide. One the file
+  places shows there, 5 % of the picture in from its edges, and moves only as
+  far as it must: below the title, above the seek bar, round the buttons in the
+  middle and what's at the bottom right while they show, and clear of another
+  cue.
 
 ### The queue
 

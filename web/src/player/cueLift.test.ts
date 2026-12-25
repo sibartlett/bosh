@@ -70,7 +70,7 @@ describe("subtitles clear of the controls (#97)", () => {
     const cues = [one!, two!, three!];
     const track = Object.assign(new EventTarget(), { cues, activeCues: [] as object[], mode: "showing" });
     Object.defineProperty(video, "textTracks", { value: Object.assign(new EventTarget(), { 0: track, length: 1 }) });
-    const undo = keepCuesClear(video, controls, true, true);
+    const undo = keepCuesClear(video, controls, true, null, true);
     // 128 px clear, then its own height; the second over the first; the third, once that has gone, in its place.
     const lines = () => cues.map((c) => c.line);
     expect(lines()).toEqual([83.2, 75.1, 83.2]);
@@ -102,7 +102,7 @@ describe("subtitles clear of the controls (#97)", () => {
     Object.defineProperty(video, "textTracks", { value: Object.assign(new EventTarget(), { 0: track, length: 1 }) });
     let now = 0;
     Object.defineProperty(video, "currentTime", { get: () => now });
-    const undo = keepCuesClear(video, controls, true, true);
+    const undo = keepCuesClear(video, controls, true, null, true);
     for (; now < 60; now += 0.25) video.dispatchEvent(new Event("timeupdate"));
     expect(new Set(cues.map((c) => c.line))).toEqual(new Set([83.2, 79.1]));
     undo();
@@ -114,26 +114,26 @@ describe("subtitles clear of the controls (#97)", () => {
     const cues = Array.from({ length: 3000 }, () => ({ ...cue(), startTime: 0, endTime: 9 }));
     const track = Object.assign(new EventTarget(), { cues, activeCues: cues, mode: "showing" });
     Object.defineProperty(video, "textTracks", { value: Object.assign(new EventTarget(), { 0: track, length: 1 }) });
-    const undo = keepCuesClear(video, controls, true, true);
+    const undo = keepCuesClear(video, controls, true, null, true);
     expect(cues.filter((c) => c.line !== "auto")).toHaveLength(50);
     undo();
-    keepCuesClear(video, controls, false, true)();
+    keepCuesClear(video, controls, false, null, true)();
     expect(cues.every((c) => c.line === "auto")).toBe(true);
   });
 
   it("where there's a text-track box, moves it up whole by the controls' height, in px", () => {
     const { video, controls } = stage(1000, 880);
-    const undo = keepCuesClear(video, controls, true, false);
+    const undo = keepCuesClear(video, controls, true, null, false);
     expect(video.style.getPropertyValue("--p-cue-lift")).toBe("128px");
     undo();
     expect(video.style.getPropertyValue("--p-cue-lift")).toBe("");
-    keepCuesClear(video, controls, false, false);
+    keepCuesClear(video, controls, false, null, false);
     expect(video.style.getPropertyValue("--p-cue-lift")).toBe("0px");
   });
 
   it("moves it as far on a TV, whose older browser measures the zoomed controls in larger px than the video", () => {
     const { video, controls } = stage(1080, 945, 1.5);
-    const undo = keepCuesClear(video, controls, true, false);
+    const undo = keepCuesClear(video, controls, true, null, false);
     expect(parseFloat(video.style.getPropertyValue("--p-cue-lift"))).toBeCloseTo(147);
     undo();
   });
@@ -148,7 +148,7 @@ describe("subtitles clear of the controls (#97)", () => {
     const lifted = () => cues.filter((c) => c.line !== "auto");
     const at = (time: number) => cues[time / 4]!;
 
-    let undo = keepCuesClear(video, controls, true, true);
+    let undo = keepCuesClear(video, controls, true, null, true);
     expect(at(2000).line).toBe(87.2);
     expect(at(2008).line).toBe(87.2);
     expect(lifted().length).toBeLessThan(15);
@@ -168,7 +168,7 @@ describe("subtitles clear of the controls (#97)", () => {
     undo();
 
     // The controls hide: those here go down; those left raised, before they show again.
-    undo = keepCuesClear(video, controls, false, true);
+    undo = keepCuesClear(video, controls, false, null, true);
     expect(at(5000).line).toBe("auto");
     expect(at(2000).line).toBe(87.2);
     now = 2000;

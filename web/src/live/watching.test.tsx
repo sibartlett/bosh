@@ -9,7 +9,7 @@ import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
 import { playHls } from "./player/stream";
 import { byRegion, regionName, regionNames } from "./region";
-import { at, DROPPED, events, me, serve, start, twoTabs, type Handler } from "../testing";
+import { at, DROPPED, events, me, playsStreams, serve, start, twoTabs, type Handler } from "../testing";
 
 // The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await Promise.all([pages.live(), import("./player/LivePlayer")]);
@@ -123,6 +123,7 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
 
 beforeEach(() => {
   vi.stubGlobal("scrollTo", vi.fn());
+  playsStreams();
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
 });
@@ -667,6 +668,19 @@ test("a channel off air says so; another 503 says what the server said", async (
   await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
   expect(await screen.findByRole("heading", { name: "Seven can't play here" })).toBeTruthy();
   expect(screen.getByText(/The server is stopping\./)).toBeTruthy();
+});
+
+test("a browser that plays none of Bosh's streams says why, and takes no connection", async () => {
+  const sent = signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
+  vi.stubGlobal("MediaSource", undefined);
+  start("/live/watch/ch101");
+  expect(await screen.findByRole("heading", { name: "Seven can't play here" })).toBeTruthy();
+  expect(screen.getByText(/^This browser's Media Source Extensions, .* are turned off or missing\./)).toBeTruthy();
+  // Another that has them, but not the formats.
+  vi.stubGlobal("MediaSource", { isTypeSupported: () => false });
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText(/^This browser takes none of the formats Bosh streams in\./)).toBeTruthy();
+  expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(false);
 });
 
 test("leaving while a channel tunes keeps it, small", async () => {

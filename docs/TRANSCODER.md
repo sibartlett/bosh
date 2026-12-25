@@ -2339,8 +2339,10 @@ block by block: one disk seek per subtitle instead of reading the whole file.
   (`{TL: a pun}`) hold a note. Both are left out, and so is an event that says
   nothing beside them. As in libass, what a tag has before its first
   backslash (`{=0\p1}`) is passed over, and a brace that is written out (`\{`) or
-  never closed is text. An ignored test checks it against FFmpeg on real
-  files whose scripts draw nothing and have no notes:
+  never closed is text. And where a subtitle goes, which FFmpeg drops, is its
+  cue's settings ([Where a cue goes](#where-a-cue-goes)). An ignored test checks
+  it against FFmpeg on real files whose scripts draw nothing, have no notes and
+  put nothing anywhere:
 
   ```
   BOSH_TEST_MKV=<file> cargo test -p bosh-transcoder cues_match_ffmpeg -- --ignored --nocapture
@@ -2401,10 +2403,33 @@ FFmpeg's passes:
   - A text track asked for without `partial` (a download's) is never said to be whole
     (`X-Bosh-Complete: 0`), and has the file read again half an hour after the last read.
 
+#### Where a cue goes
+
+A cue has WebVTT settings where its subtitle says where on the picture it goes:
+`line:0` at the top, `line:50%,center` in the middle, `align:left` or
+`align:right` at a side, and none at the bottom's middle, where cues go by
+themselves.
+
+- **ASS and SSA**: the event's first `\an` or `\a`, else its style's
+  `Alignment` (the `Default` style's for a style there isn't). Two get no settings:
+  - an event put at a point (`\pos`, `\move`), which was drawn for that place in
+    the script's own size: in a person's own, such signs would cover each other
+    and the picture
+  - one of a film that FFmpeg reads whole and that is 10 hours or longer, or of
+    unknown length, as FFmpeg can't write its times in a script
+- **SubRip**: `{\an8}` and its like, alone in their braces, in a subtitle file,
+  and in Matroska read through the Cues. With other codes beside it
+  (`{\an8\i1}`), FFmpeg's SubRip decoder leaves it out. Where FFmpeg reads the whole film instead, they are left out:
+  it drops them.
+- **WebVTT**: a subtitle file in UTF-8 is served as it is, its settings with it.
+  A track inside a film loses them, through the Cues as by FFmpeg.
+
 #### Subtitle files
 
 - Charset detected from the first megabyte: UTF-8, UTF-16 with BOM, or
   Windows-1252 as a fallback.
+- A SubRip file that says where a line goes is converted through an ASS script, as
+  FFmpeg's WebVTT leaves that out: its cues' times are to 10 ms.
 - A file over 64 MB is refused (`400`) before it is read.
 - One whose read is cut short is served as far as it was read, and read again for the
   next request. The third time it is kept as far as it goes, for a week,

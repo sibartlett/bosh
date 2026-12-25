@@ -136,6 +136,25 @@ test("Now playing shows each session: who, on what, how it plays and what it sen
   expect(within(card).getByText("100.84.12.7")).toBeTruthy();
 });
 
+test("How it plays says a step counts the sound, and why in words for a reason of any server", async () => {
+  const quality = { chosen: "8m", playing: "8m" };
+  const reasons = ["audio_channels", "something_new"];
+  signedIn({
+    "GET /api/v1/activity/sessions": () => ({
+      status: 200,
+      body: { items: [{ ...priya, quality, reasons }], totals: { ...totals, playing: 1 } },
+    }),
+  });
+  start("/activity");
+  const card = await screen.findByRole("listitem", { name: "Slow Horses: Priya on Living Room Apple TV" });
+  await userEvent.click(within(card).getByRole("button", { name: "How it plays" }));
+  expect(within(card).getByText("Playing").nextElementSibling?.textContent).toMatch(/^8 Mbps \w+, sound included$/);
+  expect(within(card).getByText("The audio has more channels than the player plays.")).toBeTruthy();
+  expect(
+    within(card).getByText("The server gave a reason this page doesn't know yet. Reloading it may help."),
+  ).toBeTruthy();
+});
+
 test("nothing playing is an empty state", async () => {
   signedIn({
     "GET /api/v1/activity/sessions": () => ({
