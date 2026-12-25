@@ -847,6 +847,11 @@ test.each([
     "Radarr answered, but it’s having trouble. Requests for films wait until it’s working.",
   ],
   ["cant_connect", "Can’t reach it", /Nothing answered at that address.* Requests for films wait until it answers\.$/],
+  [
+    "secrets_unreadable",
+    "Can’t reach it",
+    /^Bosh can't read the key or password it saved for Radarr\. Enter it again\. Requests for films wait/,
+  ],
 ])("a Radarr that's %s says so in its row", async (reason, pill, why) => {
   const down = { ...radarr("c0", "Radarr"), health: { state: "offline", reason } };
   signedIn({ "GET /api/v1/connections": () => ({ status: 200, body: { items: [down] } }) });

@@ -17,10 +17,6 @@
     "saving": "Saving…",
     "cancel": "Cancel",
     "notWorking": "{{name}} isn’t working.",
-    "reasons": {
-      "dns_down": "This server’s DNS isn’t answering. Check its network settings.",
-      "name_not_found": "This server couldn’t find the address for {{name}}. Check whether your network blocks it."
-    },
     "change": "Change the ntfy server?",
     "reset": "This removes everyone’s saved topics and access tokens, including the shared topic. Everyone will need to set up ntfy again.",
     "manage": "Notification settings"
@@ -92,6 +88,7 @@
   "mail": {
     "title": "Mail server",
     "line": "Connect an SMTP server for outgoing email.",
+    "named": "the mail server",
     "manage": "Manage mail server",
     "setup": "Set up email",
     "replacing": "Replace mail server",
@@ -152,6 +149,18 @@
     "noKeyMore": "Until you add one, movies aren't matched: they play under the titles their files' names give, and wait for a match.",
     "notWorking": "TMDB isn't working.",
     "triesAgain": "Bosh tries again by itself.",
+    "reasons": {
+      "dns_down": "This server's DNS isn't answering. Check its network settings.",
+      "name_not_found": "This server couldn't find the address for {{name}}. Check whether your network blocks it.",
+      "cant_connect": "This server can't reach {{name}}, or it's having trouble. Check this server's network.",
+      "not_answering": "{{name}} took too long to answer.",
+      "rate_limited": "{{name}} asked Bosh to slow down.",
+      "address_not_found": "The address saved for {{name}} can't be used. Check it and save it again.",
+      "settings_invalid": "The settings saved for {{name}} can't be used. Check them and save them again.",
+      "secrets_unreadable": "Bosh can't read the key or password it saved for {{name}}. Enter it again.",
+      "not_readable": "Bosh couldn't read the settings it saved for {{name}}. Check that the disk with Bosh's data is working and has room.",
+      "integration_missing": "This version of Bosh can't use {{name}}. Update Bosh to use it again."
+    },
     "key": "Key",
     "yoursEnding": "Yours, ending in <ending/>",
     "yours": "Yours",

@@ -2412,9 +2412,9 @@ proxy to trust, every minute, and the DNS notice's, every 30 seconds,
 never open it. The
 profile's own settings and the account's pages never ask this. Each
 area says what it does in a line, and
-its forms are drawn from the server's schemas where it has them (a
-connection's settings from its integration's schema;
-[integrations.md](integrations.md#the-traits)). The areas are listed in
+draws its own forms: a connection's too, each integration's written for it
+rather than made from its schema
+([integrations.md](integrations.md#the-traits)). The areas are listed in
 four groups: Media (Libraries, Moving in, Playback, Live TV, and
 Automation once a Radarr or Sonarr connection exists, or while the first
 is added from Connections), People (Users), This server (Server, Network,

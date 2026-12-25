@@ -6,6 +6,7 @@ import { api, call } from "../api";
 import { AskFirst, Badge, Button, buttonClass, Field, fieldsOf, Icon, Notice, Problem, Skeleton } from "../ui";
 import { areaName } from "./areas";
 import { AreaHead, callWithReason, reasonOf, Section, useSay } from "./common";
+import { connectionReason } from "./connectionReasons";
 import { SetByEnvironment } from "./setBy";
 import { connectionsQuery, type Connection } from "./tmdb";
 
@@ -63,10 +64,13 @@ const messages = {
  */
 function useWords() {
   const { t } = useTranslation("settings");
-  return (reason?: string | null) =>
-    !reason
-      ? t("connections.triesAgain")
-      : t(Object.hasOwn(messages, reason) ? messages[reason as keyof typeof messages] : "mail.failed");
+  return (reason?: string | null) => {
+    if (!reason) return t("connections.triesAgain");
+    if (Object.hasOwn(messages, reason)) return t(messages[reason as keyof typeof messages]);
+    // Why Bosh can't start the connection itself, whatever it connects to.
+    const ours = reason === "not_readable" || reason === "integration_missing";
+    return (ours && connectionReason(reason, t("mail.named"))) || t("mail.failed");
+  };
 }
 
 function Failure({ error, reason }: { error?: Error; reason?: string | null }) {

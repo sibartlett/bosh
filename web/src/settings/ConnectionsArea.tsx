@@ -21,6 +21,7 @@ import {
 } from "../ui";
 import { Link } from "react-router";
 import { andList } from "../format";
+import { whyOffline } from "./connectionReasons";
 import { AddServices } from "./NotifierArea";
 import { MailSection } from "./MailServer";
 import { fulfillers, SERVICE_NAME, SERVICES } from "./AutomationArea";
@@ -32,9 +33,9 @@ import {
   integrationsQuery,
   KEY,
   notKept,
+  ownReason,
   TmdbCredit,
   tmdbOf,
-  tmdbReason,
   useSaveTmdbKey,
   type Connection,
 } from "./tmdb";
@@ -71,12 +72,9 @@ export function ConnectionsArea() {
             .filter((c) => c.health?.state === "offline")
             .map((c) => {
               const name = t(`notifiers.name.${c.integration}`, { defaultValue: c.integration });
-              const reason = c.health?.reason;
               return (
                 <Notice key={c.id} tone="problem" title={t("notifiers.notWorking", { name })}>
-                  {reason === "dns_down" || reason === "name_not_found"
-                    ? t(`notifiers.reasons.${reason}`, { name })
-                    : t("connections.triesAgain")}
+                  {whyOffline(c.health?.reason, name)}
                 </Notice>
               );
             })}
@@ -221,7 +219,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
       )}
       {health?.state === "offline" && (
         <Notice tone="problem" title={t("connections.notWorking")}>
-          {(health.reason && tmdbReason(health.reason)) || t("connections.triesAgain")}
+          {(health.reason && ownReason(health.reason)) || whyOffline(health.reason, t("connections.tmdb"))}
         </Notice>
       )}
       <dl className="flex flex-col gap-1">
