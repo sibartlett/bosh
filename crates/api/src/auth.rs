@@ -401,9 +401,10 @@ pub(crate) fn asked_over_https(headers: &HeaderMap) -> bool {
     page_is_https(headers) && headers.get("sec-fetch-site").is_some_and(|site| site == "same-origin")
 }
 
-/// How long a finished sign-in's answer waits for the session it replaces to
-/// end. It ends all the same, a little after, when the database is busy.
-const REPLACED_WAIT: Duration = Duration::from_secs(2);
+/// How long the answer to a browser signed in anew, or signed out, waits for
+/// the sessions it held to end. They end all the same, a little after, when
+/// the database is busy.
+const ENDED_WAIT: Duration = Duration::from_secs(2);
 
 /// How long after a new sign-in ended the session before what that one keeps
 /// open is told: the answer has brought the browser its new cookie by then, so
@@ -428,30 +429,34 @@ pub(crate) async fn sign_browser_in(
 }
 
 /// Ends the session `token`'s replaces in this browser, as signing out does
-/// (accounts.md#sessions). The sign-in stands whatever happens here, and is
-/// answered within [`REPLACED_WAIT`].
+/// (accounts.md#sessions). The sign-in stands whatever happens here.
 async fn end_replaced(state: &AppState, headers: &HeaderMap, token: &accounts::SessionToken, https: bool) {
     if session_token(headers).is_none() {
         return;
     }
-    let replaced: Vec<String> = SESSION.written_over(headers, https).map(str::to_owned).collect();
-    let (accounts, now) = (state.accounts.clone(), token.expose().to_owned());
+    let replaced = SESSION.written_over(headers, https).map(str::to_owned).collect();
+    end_held(state, replaced, Some(token.expose().to_owned()), REPLACED_TOLD_AFTER).await;
+}
+
+/// Ends the sessions the tokens in `held` open, which a browser held in its
+/// cookies: signed in anew with `now`, or signed out. What they keep open is
+/// told `told_after` later. Done within [`ENDED_WAIT`], whatever comes of it.
+async fn end_held(state: &AppState, held: Vec<String>, now: Option<String>, told_after: Duration) {
+    let accounts = state.accounts.clone();
     let ending = tokio::spawn(async move {
-        match accounts.replace_sessions(&replaced, &now).await {
-            Ok(false) => {}
-            Ok(true) => {
-                tokio::spawn(async move {
-                    tokio::time::sleep(REPLACED_TOLD_AFTER).await;
-                    accounts.sign_ins_may_have_ended();
-                });
-            }
-            Err(err) => {
-                tracing::warn!("a new sign-in's browser was signed in already, and that session can't be ended: {err}");
-            }
+        if !accounts.end_sessions(&held, now.as_deref()).await {
+            return;
         }
+        if told_after.is_zero() {
+            return accounts.sign_ins_may_have_ended();
+        }
+        tokio::spawn(async move {
+            tokio::time::sleep(told_after).await;
+            accounts.sign_ins_may_have_ended();
+        });
     });
-    if tokio::time::timeout(REPLACED_WAIT, ending).await.is_err() {
-        tracing::info!("the session a new sign-in replaces is still to end: the database is busy");
+    if tokio::time::timeout(ENDED_WAIT, ending).await.is_err() {
+        tracing::info!("the sessions a browser held are still to end: the database is busy");
     }
 }
 
@@ -1127,7 +1132,7 @@ pub(crate) struct SignOutRequest {
 /// How long signing out waits to learn where to sign out at the provider.
 const SIGN_OUT_THERE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
-/// Ends this session, and clears its cookie.
+/// Ends the session in each of the browser's cookies, and clears them.
 #[utoipa::path(
     post,
     path = "/auth/sign-out",
@@ -1146,32 +1151,40 @@ pub(crate) async fn sign_out(State(state): State<AppState>, headers: HeaderMap, 
     if let Some(viewer) = state.auth.viewer(&headers).await {
         crate::play::stop_at(&state, viewer.profile, request.playback).await;
     }
-    let mut at_provider = None;
-    if let Some(token) = session_token(&headers) {
-        // Asked before the session ends: what signed it in. Reading the
-        // provider's address for it may call the provider: signing out
-        // here waits on that a few seconds at most.
-        let asked = tokio::time::timeout(SIGN_OUT_THERE_WAIT, state.accounts.sso_sign_out_address(token)).await;
-        at_provider = match asked {
-            Ok(Ok(address)) => address,
-            Ok(Err(err)) => {
-                tracing::warn!("can't read where to sign out at the provider: {err}");
-                None
-            }
-            Err(_) => {
-                tracing::info!("the provider took too long to say where to sign out there");
-                None
-            }
-        };
-        if let Err(err) = state.accounts.sign_out(token).await {
-            return error(err);
-        }
-    }
+    // In each of its cookies, the one the page is taken by first.
+    let held: Vec<String> = match session_token(&headers) {
+        Some(_) => SESSION.written_over(&headers, true).map(str::to_owned).collect(),
+        None => Vec::new(),
+    };
+    let at_provider = sign_out_there(&state, &held).await;
+    end_held(&state, held, None, Duration::ZERO).await;
     let response = match at_provider {
         Some(address) => Json(SignedOut { sign_out_at: address }).into_response(),
         None => StatusCode::NO_CONTENT.into_response(),
     };
     with_cookies(response, session_cookie(&headers, "", 0))
+}
+
+/// Where to sign out at the provider that signed in the first of the sessions
+/// `held` opens that has one to go to: asked before they end. Reading the
+/// provider's address for it may call the provider: signing out here waits on
+/// that a few seconds at most.
+async fn sign_out_there(state: &AppState, held: &[String]) -> Option<String> {
+    let first = async {
+        for token in held {
+            match state.accounts.sso_sign_out_address(token).await {
+                Ok(None) => {}
+                Ok(address) => return address,
+                Err(err) => tracing::warn!("can't read where to sign out at the provider: {err}"),
+            }
+        }
+        None
+    };
+    let asked = tokio::time::timeout(SIGN_OUT_THERE_WAIT, first).await;
+    asked.unwrap_or_else(|_| {
+        tracing::info!("the provider took too long to say where to sign out there");
+        None
+    })
 }
 
 /// Signed out here, and where to go to sign out at the single sign-on

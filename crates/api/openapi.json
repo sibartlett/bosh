@@ -4513,7 +4513,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Ends this session, and clears its cookie.",
+        "summary": "Ends the session in each of the browser's cookies, and clears them.",
         "operationId": "sign_out",
         "requestBody": {
           "description": "Optional: what was playing, and where it stopped",

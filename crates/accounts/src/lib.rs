@@ -1562,40 +1562,37 @@ impl Accounts {
         Ok(())
     }
 
-    /// Ends the session with `token`, if there is one.
-    pub async fn sign_out(&self, token: &str) -> Result<(), AccountsError> {
-        let hash = hash_token(token);
-        let mut tx = self.inner.db.write().await?;
-        let ended = sqlx::query!("DELETE FROM sessions WHERE token_hash = ?1", hash).execute(&mut *tx).await?;
-        tx.commit().await?;
-        if ended.rows_affected() > 0 {
-            self.sign_ins_may_have_ended();
+    /// Ends the sessions the tokens in `tokens` open, if any: a browser's,
+    /// as it's signed out, or signed in anew with the token `now`
+    /// (accounts.md#sessions). One that can't be ended is logged, and the
+    /// others end. Whether any ended: the caller then tells
+    /// ([`Accounts::sign_ins_may_have_ended`]).
+    pub async fn end_sessions(&self, tokens: &[String], now: Option<&str>) -> bool {
+        let now = now.map(hash_token);
+        let mut any = false;
+        for hash in tokens.iter().filter_map(|token| session_hash(token)) {
+            match self.end_session_kept_by(&hash, now.as_deref()).await {
+                Ok(ended) => any |= ended,
+                Err(err) => tracing::warn!("a session a browser held can't be ended: {err}"),
+            }
         }
-        Ok(())
+        any
     }
 
-    /// Ends the sessions the tokens in `replaced` open, if any, for the new
-    /// one `now` opens in their browser (accounts.md#sessions). Those of
-    /// `now`'s account leave it their push subscriptions: the client sends the
-    /// signed-in profile's again as it opens, but not those of the account's
-    /// other profiles there. All at once, so a subscription is never left with
-    /// a session on its way out. Whether any ended: the caller then tells
-    /// ([`Accounts::sign_ins_may_have_ended`]), once the browser has the new one.
-    pub async fn replace_sessions(&self, replaced: &[String], now: &str) -> Result<bool, AccountsError> {
-        let mut before = Vec::new();
-        for hash in replaced.iter().filter_map(|token| session_hash(token)) {
-            let found = sqlx::query_scalar!(r#"SELECT id AS "id: Uuid" FROM sessions WHERE token_hash = ?1"#, hash)
-                .fetch_optional(self.inner.db.read())
-                .await?;
-            before.extend(found);
-        }
+    /// Ends the session whose token's hash is `hash`, if it's there still.
+    /// Its push subscriptions go on with the one `now` is the hash of, when
+    /// that's of the same account: the client sends the signed-in profile's
+    /// again as it opens, but not those of the account's other profiles there.
+    /// Both at once, so a subscription is never left with a session on its way
+    /// out.
+    async fn end_session_kept_by(&self, hash: &[u8], now: Option<&[u8]>) -> Result<bool, AccountsError> {
+        let found = sqlx::query_scalar!(r#"SELECT id AS "id: Uuid" FROM sessions WHERE token_hash = ?1"#, hash)
+            .fetch_optional(self.inner.db.read())
+            .await?;
         // A cookie left from a session gone already takes no write.
-        if before.is_empty() {
-            return Ok(false);
-        }
-        let now = hash_token(now);
+        let Some(id) = found else { return Ok(false) };
         let mut tx = self.inner.db.write().await?;
-        for id in before {
+        if let Some(now) = now {
             sqlx::query!(
                 "UPDATE push_subscriptions SET session_id = n.id FROM sessions n, sessions b
                  WHERE push_subscriptions.session_id = b.id AND b.id = ?1 AND n.token_hash = ?2
@@ -1605,8 +1602,8 @@ impl Accounts {
             )
             .execute(&mut *tx)
             .await?;
-            sqlx::query!("DELETE FROM sessions WHERE id = ?1", id).execute(&mut *tx).await?;
         }
+        sqlx::query!("DELETE FROM sessions WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(true)
     }

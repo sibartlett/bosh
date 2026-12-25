@@ -1460,6 +1460,12 @@ The web client's sign-ins:
   before the prefix, still signs in, so nobody was signed out by the
   change; a sign-in on HTTPS clears it, and signing out there clears
   both. The two-step cookie is named the same way.
+- **Signing out** ends the session in each cookie it clears. One already
+  gone, or one that can't be ended, stops neither the others ending nor the
+  cookies being cleared: the browser is signed out, and one that can't be
+  ended stays in its account's Sessions. The answer waits 2 seconds at most
+  for them, as a new sign-in's does. Where the browser goes to sign out at the
+  provider is asked of the session the page uses, then of the other's.
 - A session lasts 30 days from its last use, and a year at most.
 - **A new sign-in in a browser ends the one it replaces**, as signing out
   does, with [what it plays](#what-ends-with-a-sign-in), its event streams and
