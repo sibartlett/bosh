@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, isAdmin, type Me } from "../api";
-import { noteIfMovedOn } from "../askedAs";
+import { noteIfMovedOn, sentAfter } from "../askedAs";
 import { meQuery } from "../signin/session";
 import { count, timeOfDay } from "../format";
 import { locale } from "../i18n";
@@ -355,21 +355,23 @@ function GuidePage({
         client.invalidateQueries({ queryKey: ["live", "groups"] }),
       ]);
     };
-    q.chain = q.chain.then(async () => {
+    const send = async () => {
       if (switched()) {
         noteIfMovedOn(profile);
-        return done(false);
+        return false;
       }
       const next = pinned(q.taken ?? pinsOf(client.getQueryData<Start>(startQuery.queryKey)), asked);
-      try {
-        await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
-        q.taken = next;
-        setSaid(on ? t("picker.pinned", { name }) : t("picker.unpinned", { name }));
-      } catch (failed) {
+      await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
+      q.taken = next;
+      setSaid(on ? t("picker.pinned", { name }) : t("picker.unpinned", { name }));
+      return true;
+    };
+    q.chain = sentAfter(q.chain, send)
+      .catch((failed: unknown) => {
         setSaid(failed instanceof Error ? failed.message : String(failed));
-      }
-      await done(!switched());
-    });
+        return true;
+      })
+      .then((asked) => done(asked && !switched()));
   };
   const startShown = useMemo((): Start | undefined => {
     if (!start.data || pending.length === 0) return start.data;

@@ -1804,37 +1804,10 @@
         profile: view.querySelector("#rq-profile")?.value ?? RQ.adding?.profile,
         root: view.querySelector("#rq-root")?.value ?? RQ.adding?.root,
         test: !address ? "unreachable" : !key ? "refused" : "ok",
-        made: RQ.adding?.made,
       };
-      // Test keeps a new connection, as it's what answers for its folders and
-      // profiles; Cancel takes it back.
-      const form = RQ.adding.form;
-      if (RQ.adding.made) Object.assign(conn(RQ.adding.made) || {}, { address, key: key.slice(-4) });
-      if (form.startsWith("new-") && RQ.adding.test === "ok" && !RQ.adding.made) {
-        const kind = form.slice(4);
-        const id = freeId(kind);
-        RQ.connections.push({
-          id,
-          kind,
-          name: RQ.adding.name || freeName(kind),
-          address,
-          key: key.slice(-4),
-          root: rootsOf(kind)[0][0],
-          roots: rootsOf(kind),
-          profile: "HD-1080p",
-          profiles: PROFILES,
-          version: "5.14",
-          health: "ok",
-          hook: hookKey(),
-        });
-        RQ.adding.made = id;
-      }
       redraw();
       view.querySelector(".rq-conn-form [aria-invalid], [data-rq-test]")?.focus({ preventScroll: true });
     } else if (t.dataset.rqCancel) {
-      // A new connection that Test kept goes again.
-      const made = RQ.adding?.made && conn(RQ.adding.made);
-      if (made) RQ.connections.splice(RQ.connections.indexOf(made), 1);
       RQ.adding = null;
       location.hash = connected() ? "#settings/automation" : "#settings/connections";
     } else if (t.dataset.rqHookCopy) {
@@ -1935,13 +1908,21 @@
       const name = view.querySelector("#rq-name").value.trim();
       if (id.startsWith("new-")) {
         const kind = id.slice(4);
-        const c = conn(RQ.adding.made);
-        Object.assign(c, {
-          name: name || c.name,
+        const c = {
+          id: freeId(kind),
+          kind,
+          name: name || freeName(kind),
           address: view.querySelector("#rq-address").value.trim(),
+          key: view.querySelector("#rq-key").value.trim().slice(-4),
           root: view.querySelector("#rq-root").value,
+          roots: rootsOf(kind),
           profile: view.querySelector("#rq-profile").value,
-        });
+          profiles: PROFILES,
+          version: "5.14",
+          health: "ok",
+          hook: hookKey(),
+        };
+        RQ.connections.push(c);
         // It takes the requests of each library of its kind that has nowhere to send them.
         serverSample.libraries
           .filter((l) => l.kind === (kind === "sonarr" ? "shows" : "movies") && !RQ.targets[l.id])
@@ -2019,15 +2000,12 @@
     if (r0 === "my-list") myListExtra();
     if (r0 === "search") searchEverywhere(parts);
     if (r0 === "settings" && id === "connections" && !sub) connectionsExtra();
-    // Leaving Automation's forms drops an unsaved draft, and a new connection
-    // Test kept goes with it, as Cancel takes it; Settings' list is drawn
-    // again without it (the first connection's Automation goes with it).
+    // Leaving Automation's forms drops an unsaved draft; Settings' list is drawn
+    // again, as the first connection's Automation goes with it.
     const onForm =
       r0 === "settings" && id === "automation" && parts.slice(2).join("/") === RQ.adding?.form.replace(/^new-/, "new/");
     if (RQ.adding && !onForm) {
       const was = automationListed();
-      const made = RQ.adding.form.startsWith("new-") && RQ.adding.made && conn(RQ.adding.made);
-      if (made) RQ.connections.splice(RQ.connections.indexOf(made), 1);
       RQ.adding = null;
       if (r0 === "settings" && automationListed() !== was) route();
     }

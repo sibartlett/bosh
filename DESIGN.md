@@ -2171,11 +2171,11 @@ request sees its Request.
     answered, but it's having trouble. Try again in a moment.", which marks
     no field); only then
     do Quality and Root folder appear, as selects filled from Radarr, and
-    **Add Radarr** is enabled. A test that answers keeps the new
-    connection, as it's what lists those folders and profiles; **Cancel**,
-    or leaving the page any other way without **Add Radarr**, takes it back. Added, it takes the requests of each library of its
-    kind that has nowhere to send them, and Automation says "Added
-    Radarr." Editing adds **Remove Radarr…** (quiet danger), which [asks
+    **Add Radarr** is enabled. Test keeps nothing: only **Add Radarr**
+    makes the connection, so **Cancel**, or leaving the page any other
+    way, leaves nothing behind. Added, it takes the requests of each
+    library of its kind that has nowhere to send them, and Automation says
+    "Added Radarr." Editing adds **Remove Radarr…** (quiet danger), which [asks
     first](#confirming-before-what-cant-be-undone): "Requests for films
     sent to it stay there; new ones can't be made until another takes
     its place."

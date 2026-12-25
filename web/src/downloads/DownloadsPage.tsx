@@ -1249,7 +1249,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
   const { t } = useTranslation("downloads");
   const { server, everyone } = props;
   const here = useHere();
-  const [gone, setGone] = useGone();
+  const [gone, setGone, fixed] = useGone();
   const [renaming, setRenaming] = useState<AccountDevice | null>(null);
   const [removing, setRemoving] = useState<AccountDevice | null>(null);
   const toHeading = useToHeading(removing !== null);
@@ -1318,6 +1318,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
                       me={everyone ? me : null}
                       gone={gone.has(s.download.id)}
                       onGone={(on) => setGone(s.download.id, on)}
+                      fixed={fixed}
                     />
                   ))}
                 </ul>
@@ -1445,6 +1446,8 @@ function ElsewhereRow(props: {
   me: { id: string; name: string } | null;
   gone: boolean;
   onGone: (on: boolean) => void;
+  /** It can't be removed or put back now. */
+  fixed: boolean;
 }) {
   const { t } = useTranslation("downloads");
   const s = props.seen;
@@ -1487,7 +1490,9 @@ function ElsewhereRow(props: {
             type="button"
             className="dl-small-button"
             aria-label={under ? t("end.undoCancel", { title: name }) : t("end.undoRemove", { title: name })}
+            aria-disabled={props.fixed || undefined}
             onClick={() => {
+              if (props.fixed) return;
               put(false);
               announce(t("said.undone", { title: name }));
             }}
@@ -1498,6 +1503,7 @@ function ElsewhereRow(props: {
       />
     );
   const said = () => {
+    if (props.fixed) return;
     forget();
     put(true);
     announce(endedWords(ends, name, props.device));
@@ -1530,6 +1536,7 @@ function ElsewhereRow(props: {
             <EndButton
               icon="close"
               busy={retrying}
+              ending={props.fixed}
               label={t("end.clear", { title: name })}
               title={t("row.clear")}
               onClick={said}
@@ -1538,6 +1545,7 @@ function ElsewhereRow(props: {
         ) : under ? (
           <EndButton
             icon="close"
+            ending={props.fixed}
             label={t("end.cancelFor", { title: name, device: props.device })}
             title={t("row.cancel")}
             onClick={said}
@@ -1546,6 +1554,7 @@ function ElsewhereRow(props: {
         s.shown === "removing" ? null : (
           <EndButton
             icon="trash"
+            ending={props.fixed}
             label={t("end.removeFrom", { title: name, device: props.device })}
             title={t("row.remove")}
             onClick={said}

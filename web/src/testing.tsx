@@ -48,6 +48,8 @@ export function serve(routes: Record<string, Route>) {
 export const at: {
   current: string;
   state: unknown;
+  /** The history entry's own key. */
+  key: string;
   visited: string[];
   navigate: (to: string, options?: NavigateOptions) => void;
   /** Back (-1) or Forward (1) through the history, as the browser's buttons go. */
@@ -55,6 +57,7 @@ export const at: {
 } = {
   current: "",
   state: null,
+  key: "",
   visited: [],
   navigate: () => {},
   go: () => {},
@@ -69,6 +72,7 @@ function Where() {
   const path = location.pathname + location.search;
   at.current = path;
   at.state = location.state;
+  at.key = location.key;
   // Once shown: a render React drops isn't somewhere the client went.
   useLayoutEffect(() => {
     if (at.visited.at(-1) !== path) at.visited.push(path);
@@ -78,14 +82,18 @@ function Where() {
 
 /**
  * The client at `path`, with `state` as a link would leave it; `strict`
- * runs it in StrictMode, as `bun run dev` does, effects twice on mount.
+ * runs it in StrictMode, as `bun run dev` does, effects twice on mount;
+ * `reloaded` is the page loaded again at the history's entry with that key.
  */
-export function start(path = "/", { strict = false, state }: { strict?: boolean; state?: unknown } = {}) {
+export function start(
+  path = "/",
+  { strict = false, state, reloaded }: { strict?: boolean; state?: unknown; reloaded?: string } = {},
+) {
   // A page newly loaded: no socket from a test before, and a stand-in for
   // one unless the test set its own (`remoteSockets`).
   forgetRemote();
   forgetTakenUp();
-  forgetPage();
+  forgetPage(reloaded !== undefined);
   forgetPins();
   if (!(globalThis.WebSocket as unknown as { fake?: boolean } | undefined)?.fake) remoteSockets({ answers: true });
   const url = new URL(path, "http://x");
@@ -98,7 +106,9 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
   render(
     <Wrap>
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[{ pathname: url.pathname, search: url.search, hash: url.hash, state }]}>
+        <MemoryRouter
+          initialEntries={[{ pathname: url.pathname, search: url.search, hash: url.hash, state, key: reloaded }]}
+        >
           <App />
           <Where />
         </MemoryRouter>
@@ -142,6 +152,8 @@ export const alex = { ...me, profile: { id: "alex", name: "Alex", role: "adminis
 
 /** What's said of a change another tab's switch of profile dropped (specs/web.md#two-tabs-one-session). */
 export const DROPPED = "Bosh switched to another profile in another tab, so this wasn't saved.";
+/** What's said of one a switch made here didn't wait out. */
+export const LEFT_BEHIND = "You switched profile before this was done, so some of it wasn't saved.";
 
 /**
  * The session this tab shares with another, over the server `serve` stood

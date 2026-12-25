@@ -7,11 +7,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Me } from "../api";
-import { forgetTakenUp, isDropped, takeUp } from "../askedAs";
+import { forgetTakenUp, isDropped, noteDropped, takeUp } from "../askedAs";
 import { forgetLook, savingFor } from "../shell/look";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
-import { at, events, serve, start, type Handler } from "../testing";
+import { nowWatching } from "../signin/session";
+import { at, DROPPED, events, nextFrame, serve, start, type Handler } from "../testing";
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
 const SIMON = "p0000000-0000-4000-8000-000000000001";
@@ -409,6 +410,25 @@ test("a theme still settling as another tab switches profile is said not to be s
   forgetTakenUp();
 });
 
+test("what a switch of profile dropped is said at the top, which Appearance opened by itself doesn't scroll past", async () => {
+  household("simon", { simon: bosh, kids: bosh });
+  const { client } = start("/account/profile/appearance");
+  await waitFor(() => expect(scrolled).toHaveBeenCalled());
+  const simons = await screen.findByRole("region", { name: "Appearance" });
+  scrolled.mockClear();
+  const kids = client.getQueryData<Me>(["me"])!;
+  await act(async () => {
+    nowWatching(client, { ...kids, profile: { ...kids.profile, id: KIDS, name: "Kids" } }, true);
+    noteDropped();
+  });
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("region", { name: "Appearance" })).not.toBe(simons));
+  await nextFrame();
+  await nextFrame();
+  expect(scrolled).not.toHaveBeenCalled();
+  forgetTakenUp();
+});
+
 test("a choice the server refuses draws the page as it was", async () => {
   household(
     "simon",
@@ -489,7 +509,7 @@ test("quick choices, answered late, draw the latest, whatever the earlier answer
   expect(drawn()).toEqual({ palette: "tide", fonts: "clear", size: undefined });
 });
 
-test("a choice answered after switching profile leaves the new profile's look alone", async () => {
+test("a choice answered after another tab switches profile leaves the new profile's look alone", async () => {
   household("simon", { simon: bosh, kids: { theme: "plum", fonts: "clear", size: "larger" } });
   const stream = events();
   // Simon's choice is answered only after the switch, with what the server answered when it was sent.
@@ -501,12 +521,19 @@ test("a choice answered after switching profile leaves the new profile's look al
     return new Promise<void>((go) => waiting.push(go)).then(() => answer);
   });
   const user = userEvent.setup();
-  start("/account/profile");
+  const { client } = start("/account/profile");
   const section = await screen.findByRole("region", { name: "Appearance" });
   await user.click(within(section).getByRole("radio", { name: /^Cocoa/ }));
   await waitFor(() => expect(waiting).toHaveLength(1));
-  await user.click(screen.getByRole("button", { name: "User menu for Simon" }));
-  await user.click(await screen.findByRole("button", { name: "Switch to Kids" }));
+  // One made here would wait for it.
+  await served(
+    new Request(new URL("/api/v1/auth/switch", location.origin), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ profile: KIDS }),
+    }),
+  );
+  await act(() => client.invalidateQueries({ queryKey: ["me"] }));
   await waitFor(() => expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" }));
   // Kids' own look, changed on another screen meanwhile, is drawn: Simon's wait holds only Simon's.
   await waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));

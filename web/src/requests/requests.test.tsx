@@ -704,11 +704,11 @@ test("Search everywhere leads when nothing here matches, and a title found is re
   expect(await screen.findByRole("link", { name: "Ronin 1998 Requested" })).toBeTruthy();
 });
 
-test("adding Radarr tests it first, says why a test failed, and Cancel takes back what Test kept", async () => {
+test("adding Radarr tests it first, and says why a test failed", async () => {
   let attempt = 0;
-  const sent = signedIn({
+  signedIn({
     "GET /api/v1/connections": () => ({ status: 200, body: { items: [] } }),
-    "POST /api/v1/connections": () => {
+    "POST /api/v1/connections/fulfiller/test": () => {
       attempt += 1;
       if (attempt === 1)
         return {
@@ -720,16 +720,14 @@ test("adding Radarr tests it first, says why a test failed, and Cancel takes bac
           },
         };
       return {
-        status: 201,
+        status: 200,
         body: {
-          connection: {
-            id: "c1",
-            integration: "radarr",
-            name: "Radarr",
-            config: { address: "http://radarr:7878" },
-            roles: ["fulfiller"],
-            secret_endings: {},
-            secrets_set: ["api_key"],
+          choices: {
+            root_folders: [{ path: "/movies", accessible: true, free_bytes: 4_200_000_000_000 }],
+            quality_profiles: [
+              { id: 1, name: "Any" },
+              { id: 4, name: "HD-1080p" },
+            ],
           },
           facts: [
             { key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } },
@@ -739,17 +737,6 @@ test("adding Radarr tests it first, says why a test failed, and Cancel takes bac
         },
       };
     },
-    "GET /api/v1/connections/c1/fulfiller": () => ({
-      status: 200,
-      body: {
-        root_folders: [{ path: "/movies", accessible: true, free_bytes: 4_200_000_000_000 }],
-        quality_profiles: [
-          { id: 1, name: "Any" },
-          { id: 4, name: "HD-1080p" },
-        ],
-      },
-    }),
-    "DELETE /api/v1/connections/c1": () => ({ status: 204 }),
   });
   start("/settings/automation/new/radarr");
   await userEvent.type(await screen.findByLabelText("Address"), "http://radarr:7878");
@@ -763,8 +750,6 @@ test("adding Radarr tests it first, says why a test failed, and Cancel takes bac
   await waitFor(() => expect(quality.value).toBe("4"));
   expect((screen.getByLabelText("Root folder") as HTMLSelectElement).value).toBe("/movies");
   expect(screen.getByRole("option", { name: /^\/movies · 4\.2.TB free$/ })).toBeTruthy();
-  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/connections/c1")).toBe(true));
 });
 
 test("a test that reaches another service names it, and one that can't tell says to check the address", async () => {
@@ -775,7 +760,7 @@ test("a test that reaches another service names it, and one that can't tell says
   let attempt = 0;
   signedIn({
     "GET /api/v1/connections": () => ({ status: 200, body: { items: [] } }),
-    "POST /api/v1/connections": () => ({
+    "POST /api/v1/connections/fulfiller/test": () => ({
       status: 422,
       body: { code: "invalid", message: "It didn't open.", details: failures[attempt++] },
     }),
@@ -791,7 +776,7 @@ test("a test that reaches another service names it, and one that can't tell says
   expect(await screen.findByText(unnamed)).toBeTruthy();
 });
 
-test("a connection Test kept goes when its page is left without Add, and a new one is named apart", async () => {
+test("a new connection is named apart from those there, and a refused key is said in its own words", async () => {
   const radarr = {
     id: "c0",
     integration: "radarr",
@@ -802,32 +787,12 @@ test("a connection Test kept goes when its page is left without Add, and a new o
     secrets_set: ["api_key"],
     health: { state: "offline", reason: "fulfiller.key_refused" },
   };
-  const sent = signedIn({
+  signedIn({
     "GET /api/v1/connections": () => ({ status: 200, body: { items: [radarr] } }),
-    "POST /api/v1/connections": () => ({
-      status: 201,
-      body: {
-        connection: { ...radarr, id: "c1", name: "Radarr 2", health: undefined },
-        facts: [{ key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } }],
-      },
-    }),
-    "GET /api/v1/connections/c1/fulfiller": () => ({
-      status: 200,
-      body: { root_folders: [{ path: "/movies", accessible: true }], quality_profiles: [{ id: 4, name: "HD-1080p" }] },
-    }),
-    "DELETE /api/v1/connections/c1": () => ({ status: 204 }),
   });
   start("/settings/automation/new/radarr");
   await waitFor(() => expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Radarr 2"));
-  await userEvent.type(screen.getByLabelText("Address"), "http://radarr2:7878");
-  await userEvent.type(screen.getByLabelText("API key"), "0123456789abcdef");
-  await userEvent.click(screen.getByRole("button", { name: "Test" }));
-  expect(await screen.findByText("Radarr 5.14 answered.")).toBeTruthy();
-  const posted = sent.find((s) => s.route === "POST /api/v1/connections");
-  expect((posted?.body as { name: string }).name).toBe("Radarr 2");
-  // Left by the way back, not Cancel.
   await userEvent.click(screen.getAllByRole("link", { name: "Automation" })[0]!);
-  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/connections/c1")).toBe(true));
   // A refused key in its own words.
   expect(await screen.findByText("Key refused")).toBeTruthy();
   expect(screen.queryByText("Can’t reach it")).toBeNull();
@@ -862,43 +827,6 @@ test.each([
   start("/settings/automation");
   expect(await screen.findByText(why)).toBeTruthy();
   expect(screen.getByText(pill)).toBeTruthy();
-});
-
-test("a Test still asking when its page is left takes back what it kept once it answers", async () => {
-  let answer: () => void = () => undefined;
-  const asked = new Promise<void>((resolve) => (answer = resolve));
-  const sent = signedIn({
-    "GET /api/v1/connections": () => ({ status: 200, body: { items: [] } }),
-    "POST /api/v1/connections": async () => {
-      await asked;
-      return {
-        status: 201,
-        body: {
-          connection: {
-            id: "c1",
-            integration: "radarr",
-            name: "Radarr",
-            config: { address: "http://radarr:7878" },
-            roles: ["fulfiller"],
-            secret_endings: {},
-            secrets_set: ["api_key"],
-          },
-          facts: [{ key: "fulfiller.found", values: { service: "Radarr", version: "5.14" } }],
-        },
-      };
-    },
-    "DELETE /api/v1/connections/c1": () => ({ status: 204 }),
-  });
-  start("/settings/automation/new/radarr");
-  await userEvent.type(await screen.findByLabelText("Address"), "http://radarr:7878");
-  await userEvent.type(screen.getByLabelText("API key"), "0123456789abcdef");
-  await userEvent.click(screen.getByRole("button", { name: "Test" }));
-  await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/connections")).toBe(true));
-  await userEvent.click(screen.getAllByRole("link", { name: "Automation" })[0]!);
-  await screen.findByRole("heading", { level: 1, name: "Automation" });
-  expect(sent.some((s) => s.route === "DELETE /api/v1/connections/c1")).toBe(false);
-  answer();
-  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/connections/c1")).toBe(true));
 });
 
 test("a connection's page gives its webhook's address to copy, and makes a new one", async () => {

@@ -81,6 +81,7 @@
     "unreachable": "Can't reach the server. Check that it's running, then try again.",
     "answered": "The server answered {{status}}.",
     "switched": "Bosh switched to another profile in another tab, so this wasn't saved.",
+    "leftBehind": "You switched profile before this was done, so some of it wasn't saved.",
     "withWait": "{{message}} {{wait}}",
     "tryAgainSeconds_one": "Try again in {{count, number}} second.",
     "tryAgainSeconds_other": "Try again in {{count, number}} seconds.",

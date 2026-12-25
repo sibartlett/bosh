@@ -8,7 +8,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, workQuery, type CopyInfo, type WorkDetail } from "../api";
-import { movedOnFrom, noteIfMovedOn, profileNow } from "../askedAs";
+import { inTurn, movedOnFrom, noteIfMovedOn, profileNow, savedBeforeSwitching } from "../askedAs";
 import { size as bytesWords, resolution } from "../format";
 import { t } from "../i18n";
 import { languageCode, languageName } from "../names";
@@ -913,24 +913,26 @@ function Chooser(props: {
     setBusy(true);
     setProblem(null);
     try {
-      await call(
-        api.POST("/api/v1/conversions", {
-          body: {
-            works: subject.works,
-            ...(stayed && { copy: stayed.id }),
-            size: chosen,
-            // Those picked; else left to the server, which follows the
-            // profile work by work, as the first's usual are for it.
-            audio: audio || null,
-            // Off shown because the server couldn't say is Off too.
-            ...(subs === null && (usualSubs || !others.isError) ? {} : { subtitles: subs ? [subs] : [] }),
-            device,
-            from: me,
-          },
-        }),
-      );
-      setSentTo(device);
-      if (device === me) await clearReplaced(props.cleared ?? []);
+      const send = async () => {
+        await call(
+          api.POST("/api/v1/conversions", {
+            body: {
+              works: subject.works,
+              ...(stayed && { copy: stayed.id }),
+              size: chosen,
+              // Those picked; else left to the server, which follows the
+              // profile work by work, as the first's usual are for it.
+              audio: audio || null,
+              // Off shown because the server couldn't say is Off too.
+              ...(subs === null && (usualSubs || !others.isError) ? {} : { subtitles: subs ? [subs] : [] }),
+              device,
+              from: me,
+            },
+          }),
+        );
+        setSentTo(device);
+      };
+      await inTurn([send, ...(device === me ? clearReplaced(props.cleared ?? []) : [])]);
       await client.invalidateQueries({ queryKey: ["downloads"] });
       if (device === me) void checkIn();
       const whom = device === me ? t("forThis") : shortName(device, props.devices);
@@ -1410,7 +1412,7 @@ export function EndButton(props: {
   label: string;
   title: string;
   busy?: boolean;
-  /** Pressed, till its row goes: it keeps focus. */
+  /** Pressed, till its row goes, or a switch of profile is answered: it does nothing, and keeps focus. */
   ending?: boolean;
   onClick: () => void;
 }) {
@@ -1421,7 +1423,7 @@ export function EndButton(props: {
       aria-label={props.label}
       title={props.title}
       disabled={props.busy}
-      aria-disabled={props.ending}
+      aria-disabled={props.ending || undefined}
       onClick={props.onClick}
     >
       <Icon name={props.icon} />
@@ -1626,9 +1628,13 @@ function SeasonStatus(props: {
   );
 }
 
-/** The profile's downloads the browser cleared here, now that new ones are asked for in their place: they're cleared on the server too. */
+/**
+ * Clears on the server the profile's downloads the browser cleared here, now
+ * that new ones are asked for in their place: what's left to do (`inTurn`),
+ * nothing where there are none, so nothing is said to be unsaved then.
+ */
 const clearReplaced = (cleared: Download[]) =>
-  Promise.all(cleared.map((d) => cancelDownload(d).catch(() => undefined)));
+  cleared.length ? [() => Promise.all(cleared.map((d) => cancelDownload(d).catch(() => undefined)))] : [];
 
 /**
  * One device's share of a season: how much is there, the rest offered
@@ -1682,27 +1688,38 @@ function SeasonEntry(props: {
       ? sizeWords(size)
       : t("season.atSize", { size: bytesWords(restBytes), quality: sizeWords(size) });
   const downloadRest = async () => {
-    await call(
-      api.POST("/api/v1/conversions", {
-        // Their audio and subtitles as the profile has them, episode by episode.
-        body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId() },
-      }),
-    );
-    await clearReplaced(share.cleared);
+    await inTurn([
+      () =>
+        call(
+          api.POST("/api/v1/conversions", {
+            // Their audio and subtitles as the profile has them, episode by episode.
+            body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId() },
+          }),
+        ),
+      ...clearReplaced(share.cleared),
+    ]);
     if (share.device === deviceId()) void checkIn();
   };
   // Each by itself, as on the Downloads page: one refused stays as it was, and why is said, the others going on.
   const eachFailed = async (what: (d: Download) => Promise<unknown>) => {
     const by = profileNow();
     const refused: unknown[] = [];
-    for (const d of failed) {
-      if (movedOnFrom(by)) return noteIfMovedOn(by);
-      await what(d).catch((error: unknown) => refused.push(error));
+    let left = failed.length;
+    const all = async () => {
+      for (const d of failed) {
+        if (movedOnFrom(by)) return noteIfMovedOn(by);
+        left -= 1;
+        await what(d).catch((error: unknown) => refused.push(error));
+      }
+      if (refused.length) throw refused[0];
+    };
+    try {
+      await savedBeforeSwitching(all(), () => left > 0, by);
+    } catch (error) {
+      // Those that went through show.
+      if (!movedOnFrom(by)) await client.invalidateQueries({ queryKey: ["downloads"] });
+      throw error;
     }
-    if (!refused.length) return;
-    // Those that went through show.
-    await client.invalidateQueries({ queryKey: ["downloads"] });
-    throw refused[0];
   };
   // They go on with the menu shut: opened again, its buttons wait for them.
   const mutationKey = ["season-failed", share.device, subject.works[0]];

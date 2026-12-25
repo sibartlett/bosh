@@ -1,21 +1,24 @@
 //! Radarr's and Sonarr's connections
 //! ([automation.md](../../../specs/automation.md#the-api)): the webhook
 //! they call, by the connection's own key and without a token; and, for
-//! administrators, a connection's webhook address (made again on asking)
-//! and the root folders and quality profiles it can add titles in.
+//! administrators, a connection's webhook address (made again on asking),
+//! the root folders and quality profiles it can add titles in, and trying
+//! one before it's added.
 //!
 //! A webhook's body is never read: a call with the right key only marks
 //! the connection due a read of its API ([`automation::Hooks`]). An unknown
 //! connection or key, or one not as the server makes them, answers 404,
 //! the same as no such route.
 
+use std::sync::Arc;
+
 use axum::Json;
-use axum::extract::rejection::PathRejection;
+use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use integrations::Role;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -218,26 +221,109 @@ pub(crate) async fn choices(
     let Some(fulfiller) = state.connections.get(id).as_deref().and_then(automation_api::fulfiller_of) else {
         return ApiError::new(ErrorCode::Unavailable, "connections.fulfiller.notOpen").into_response();
     };
-    let unreachable = |err: automation_api::FulfillerError| {
-        tracing::info!(connection = %id, "a fulfiller's choices can't be read: {err}");
-        let message = match err {
-            automation_api::FulfillerError::Refused => "connections.fulfiller.keyRefused",
-            automation_api::FulfillerError::Failing(_) => "connections.fulfiller.failing",
-            _ => "connections.fulfiller.unavailable",
-        };
-        ApiError::new(ErrorCode::Unavailable, message).into_response()
-    };
+    match choices_of(fulfiller.as_ref()).await {
+        Ok(choices) => Json(choices).into_response(),
+        Err(err) => {
+            tracing::info!(connection = %id, "a fulfiller's choices can't be read: {err}");
+            unreadable(&err)
+        }
+    }
+}
+
+async fn choices_of(
+    fulfiller: &dyn automation_api::Fulfiller,
+) -> Result<FulfillerChoices, automation_api::FulfillerError> {
     let (folders, profiles) =
-        match futures_util::future::try_join(fulfiller.root_folders(), fulfiller.quality_profiles()).await {
-            Ok(both) => both,
-            Err(err) => return unreachable(err),
-        };
-    Json(FulfillerChoices {
+        futures_util::future::try_join(fulfiller.root_folders(), fulfiller.quality_profiles()).await?;
+    Ok(FulfillerChoices {
         root_folders: folders
             .into_iter()
             .map(|f| RootFolderView { path: f.path, accessible: f.accessible, free_bytes: f.free_bytes })
             .collect(),
         quality_profiles: profiles.into_iter().map(|p| QualityProfileView { id: p.id, name: p.name }).collect(),
     })
-    .into_response()
+}
+
+/// Why a service's choices can't be read, by its message's key.
+fn why_unreadable(err: &automation_api::FulfillerError) -> &'static str {
+    match err {
+        automation_api::FulfillerError::Refused => "connections.fulfiller.keyRefused",
+        automation_api::FulfillerError::Failing(_) => "connections.fulfiller.failing",
+        _ => "connections.fulfiller.unavailable",
+    }
+}
+
+fn unreadable(err: &automation_api::FulfillerError) -> Response {
+    ApiError::new(ErrorCode::Unavailable, why_unreadable(err)).into_response()
+}
+
+/// A Radarr or Sonarr to try, as typed.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FulfillerTest {
+    /// `radarr` or `sonarr`.
+    integration: String,
+    /// Its settings, as adding it takes them.
+    #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
+    settings: serde_json::Value,
+}
+
+/// What a Radarr or Sonarr that answered has.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct TestedFulfiller {
+    /// What opening it found, as adding it answers.
+    #[schema(value_type = Vec<Object>)]
+    facts: Vec<integrations::Fact>,
+    choices: FulfillerChoices,
+}
+
+/// "Test" before a Radarr or Sonarr is added: opens it with these settings
+/// without keeping anything, and says what it found and what titles can be
+/// added in.
+#[utoipa::path(
+    post,
+    path = "/connections/fulfiller/test",
+    operation_id = "test_fulfiller",
+    tag = "connections",
+    request_body = FulfillerTest,
+    responses(
+        (status = 200, description = "It opened", body = TestedFulfiller),
+        (status = 400, description = "The body isn't a test", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`", body = ApiError),
+        (status = 503, description = "It opened, but what titles can be added in couldn't be read", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn test(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Result<Json<FulfillerTest>, JsonRejection>,
+) -> Response {
+    take!(crate::libraries::admin(&state, &headers).await);
+    let Ok(Json(FulfillerTest { integration, settings })) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "connections.notAConnection").into_response();
+    };
+    if !state.connections.registry().get(&integration).is_some_and(|i| i.roles().contains(&Role::Fulfiller)) {
+        return ApiError::invalid("integration", "connections.noSuchIntegration").into_response();
+    }
+    let read = |connection: Arc<dyn integrations::Connection>| async move {
+        match automation_api::fulfiller_of(connection.as_ref()) {
+            Some(fulfiller) => choices_of(fulfiller.as_ref()).await,
+            None => Err(automation_api::FulfillerError::Unavailable("it takes no requests".to_owned())),
+        }
+    };
+    match state.connections.test_reading(&integration, None, settings, read).await {
+        Ok((summary, Ok(choices))) => Json(TestedFulfiller { facts: summary.facts, choices }).into_response(),
+        Ok((_, Err(err))) => {
+            // Not in its own words, which could repeat the key.
+            tracing::info!(integration, "a tested fulfiller's choices can't be read: {}", why_unreadable(&err));
+            unreadable(&err)
+        }
+        Err(err) => {
+            tracing::info!(integration, "a tested connection didn't open: {err}");
+            crate::connections::not_opened(&err)
+        }
+    }
 }

@@ -98,8 +98,6 @@ pub enum StoreError {
     Integration,
     #[error("there's no such connection")]
     NotFound,
-    #[error("the connection was saved since")]
-    SavedSince,
     #[error("the server's environment sets the {0} connection")]
     Configured(String),
     #[error(transparent)]
@@ -424,24 +422,10 @@ impl Store {
 
     /// Removes a connection and its secrets. False if there was none.
     pub async fn delete(&self, id: Uuid) -> Result<bool, StoreError> {
-        self.delete_as_saved(id, None).await
-    }
-
-    /// Removes a connection as `delete` does, though not one saved at
-    /// another time than `updated`, where that's given.
-    pub async fn delete_as_saved(&self, id: Uuid, updated: Option<i64>) -> Result<bool, StoreError> {
         if let Some(configured) = self.configured_by_id(id) {
             return Err(StoreError::Configured(configured.info.integration.clone()));
         }
         let mut tx = self.db.write().await?;
-        if let Some(updated) = updated {
-            let saved = sqlx::query_scalar!("SELECT updated FROM connections WHERE id = ?1", id)
-                .fetch_optional(&mut *tx)
-                .await?;
-            if saved.is_some_and(|saved| saved != updated) {
-                return Err(StoreError::SavedSince);
-            }
-        }
         sqlx::query!("DELETE FROM connection_secrets WHERE connection_id = ?1", id).execute(&mut *tx).await?;
         let done = sqlx::query!("DELETE FROM connections WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;

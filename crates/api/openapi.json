@@ -7360,6 +7360,88 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/connections/fulfiller/test": {
+      "post": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "\"Test\" before a Radarr or Sonarr is added: opens it with these settings\nwithout keeping anything, and says what it found and what titles can be\nadded in.",
+        "operationId": "test_fulfiller",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FulfillerTest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "It opened",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestedFulfiller"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a test",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "It opened, but what titles can be added in couldn't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/connections/{id}": {
       "delete": {
         "tags": [
@@ -7376,16 +7458,6 @@
             "schema": {
               "type": "string",
               "format": "uuid"
-            }
-          },
-          {
-            "name": "updated",
-            "in": "query",
-            "description": "The connection's `updated`, to remove it only if nobody saved it\nsince and no library sends its requests to it.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
             }
           }
         ],
@@ -7424,7 +7496,7 @@
             }
           },
           "409": {
-            "description": "It's this computer's, which stays, the server's environment sets it, or it was saved since `updated` or a library sends its requests to it",
+            "description": "It's this computer's, which stays, or the server's environment sets it",
             "content": {
               "application/json": {
                 "schema": {
@@ -35822,8 +35894,7 @@
           "roles",
           "config",
           "secrets_set",
-          "secret_endings",
-          "updated"
+          "secret_endings"
         ],
         "properties": {
           "config": {
@@ -35885,11 +35956,6 @@
                 "type": "null"
               }
             ]
-          },
-          "updated": {
-            "type": "integer",
-            "format": "int64",
-            "description": "When its name or settings were last saved, though as they were:\nmilliseconds since 1970. The same as before, nobody saved it since.\n0 for one the server's environment sets."
           }
         }
       },
@@ -38587,6 +38653,29 @@
             }
           }
         }
+      },
+      "FulfillerTest": {
+        "type": "object",
+        "description": "A Radarr or Sonarr to try, as typed.",
+        "required": [
+          "integration",
+          "settings"
+        ],
+        "properties": {
+          "integration": {
+            "type": "string",
+            "description": "`radarr` or `sonarr`."
+          },
+          "settings": {
+            "type": "object",
+            "description": "Its settings, as adding it takes them.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
       },
       "GenreInfo": {
         "type": "object",
@@ -53767,6 +53856,26 @@
             ],
             "format": "uuid",
             "description": "The work playing; left out when nothing does."
+          }
+        }
+      },
+      "TestedFulfiller": {
+        "type": "object",
+        "description": "What a Radarr or Sonarr that answered has.",
+        "required": [
+          "facts",
+          "choices"
+        ],
+        "properties": {
+          "choices": {
+            "$ref": "#/components/schemas/FulfillerChoices"
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "What opening it found, as adding it answers."
           }
         }
       },

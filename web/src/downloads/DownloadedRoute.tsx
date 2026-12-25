@@ -13,6 +13,7 @@ import { within } from "../offline/keep";
 import { reachable, useAnswers } from "../offline/reach";
 import type { DownloadedChoice } from "../play";
 import { closeLive, closePlayer, type Opened } from "../player/store";
+import { useTheirs } from "../player/whose";
 import { playable, seasonQuery } from "../shows/progress";
 import { beginsInTurn, toldOf } from "./inTurn";
 import type { Kept } from "./kept";
@@ -74,6 +75,11 @@ const tellOf = (client: QueryClient, work: string) =>
   ).then(toldOf);
 
 export function DownloadedRoute({ profile }: { profile: string }) {
+  // Another profile's, come back to: not even what it's called is shown.
+  return useTheirs(profile) && <Downloaded profile={profile} />;
+}
+
+function Downloaded({ profile }: { profile: string }) {
   const { work = "" } = useParams();
   const location = useLocation();
   const navigate = useNavigate();

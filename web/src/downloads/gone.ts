@@ -5,7 +5,7 @@
 // them, as they can't be sent as that profile any more.
 import { useSyncExternalStore } from "react";
 import { fetchApi } from "../api";
-import { begunFor, profileNow } from "../askedAs";
+import { begunFor, isSwitching, onSwitching, profileNow } from "../askedAs";
 
 /** Each download removed, and by which profile. A new map on each change. */
 let goneNow: ReadonlyMap<string, string | null> = new Map();
@@ -51,9 +51,15 @@ export function forgetGone(): boolean {
   return true;
 }
 
-/** What's removed by download id, and how one is removed or, on Undo, put back. */
-export function useGone(): [typeof goneNow, (id: string, on: boolean) => void] {
+/**
+ * What's removed by download id; how one is removed or, on Undo, put back;
+ * and whether neither can be now (`fixed`). While a switch made here is asked
+ * for, the server has been told what to remove and may have the next profile
+ * already, so nothing's removed or put back until it's answered.
+ */
+export function useGone(): [typeof goneNow, (id: string, on: boolean) => void, boolean] {
   const gone = useSyncExternalStore(watch, () => goneNow);
+  const fixed = useSyncExternalStore(onSwitching, isSwitching);
   return [
     gone,
     (id, on) => {
@@ -62,5 +68,6 @@ export function useGone(): [typeof goneNow, (id: string, on: boolean) => void] {
       else next.delete(id);
       setGoneNow(next);
     },
+    fixed,
   ];
 }

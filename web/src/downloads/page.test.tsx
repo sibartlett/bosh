@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest"
 import * as api from "../api";
 import { deviceId } from "../profile";
 import { forgetShellShown } from "../shell/Shell";
-import { at, serve, start, type Handler } from "../testing";
+import { at, serve, start, type Route } from "../testing";
 
 const ALEX = "pa";
 const RILEY = "pr";
@@ -49,7 +49,7 @@ const device = (id: string, name: string, seen: number, downloads: object[], mor
   ...more,
 });
 
-function signedIn(who: typeof alexMe, more: Record<string, Handler> = {}) {
+function signedIn(who: typeof alexMe, more: Record<string, Route> = {}) {
   const manages = who === alexMe;
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
@@ -176,6 +176,60 @@ test("why Try again was refused shows in another device's row until the row is c
   await userEvent.click(screen.getByRole("button", { name: "Clear Charge" }));
   await userEvent.click(screen.getByRole("button", { name: /^Undo/ }));
   expect(screen.getByText("The server couldn’t convert it.")).toBeTruthy();
+});
+
+test("while a switch is being answered, nothing on Other devices is removed or put back, and nothing says it was", async () => {
+  let answer = (_: { status: number; body: object }) => {};
+  const asked: unknown[] = [];
+  let who = alexMe;
+  signedIn(alexMe, {
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      body: { downloads: ["x1", "x2"].map((id) => download(id, IPAD, `Film ${id}`, "on_device")), others: [] },
+    }),
+    "GET /api/v1/account/profiles": () => ({
+      status: 200,
+      body: [
+        { id: ALEX, name: "Alex", main: true, current: true, pin_needed: false },
+        { id: RILEY, name: "Riley", main: false, current: false, pin_needed: false },
+      ],
+    }),
+    "POST /api/v1/auth/switch": (body) => {
+      asked.push((body as { removed?: string[] }).removed);
+      return new Promise<{ status: number; body: object }>((resolve) => (answer = resolve));
+    },
+  });
+  start("/downloads");
+  const heard = () => document.getElementById("announce")!.textContent;
+  const button = (name: string) => screen.getByRole("button", { name });
+  await userEvent.click(await screen.findByRole("button", { name: "Remove Film x1 from iPad" }));
+  await waitFor(() => expect(heard()).toMatch(/^Film x1 goes/));
+  const before = heard();
+  await userEvent.click(button("User menu for Alex"));
+  await userEvent.click(await screen.findByRole("button", { name: "Switch to Riley" }));
+  await waitFor(() => expect(asked).toEqual([["x1"]]));
+  // Pressed while the server has the switch: neither is done, or said.
+  const [remove, undo] = [button("Remove Film x2 from iPad"), button("Undo removing Film x1")];
+  for (const each of [remove, undo]) {
+    expect(each.getAttribute("aria-disabled")).toBe("true");
+    await userEvent.click(each);
+  }
+  expect(screen.queryByRole("button", { name: "Undo removing Film x2" })).toBeNull();
+  expect(button("Undo removing Film x1")).toBeTruthy();
+  expect(heard()).toBe(before);
+  // Not made: they do again.
+  await act(async () => answer({ status: 500, body: { code: "internal", message: "It broke." } }));
+  await waitFor(() => expect(button("Remove Film x2 from iPad").getAttribute("aria-disabled")).toBeNull());
+  await userEvent.click(button("Remove Film x2 from iPad"));
+  expect(button("Undo removing Film x2")).toBeTruthy();
+  // Asked for again, it takes both with it.
+  if (!screen.queryByRole("button", { name: "Switch to Riley" })) await userEvent.click(button("User menu for Alex"));
+  await userEvent.click(await screen.findByRole("button", { name: "Switch to Riley" }));
+  await waitFor(() => expect(asked[1]).toEqual(["x1", "x2"]));
+  who = rileyMe;
+  await act(async () => answer({ status: 200, body: rileyMe }));
+  expect(await screen.findByRole("button", { name: "User menu for Riley" })).toBeTruthy();
 });
 
 test("a failed one whose copy is still there, cleared, says when it goes, before and after leaving the page", async () => {

@@ -16,7 +16,8 @@ import { HomePage } from "./home";
 import { currentLanguage, i18n, shownLanguage, useLanguage, withWords, type Language } from "./i18n";
 import { AwayCheckPage } from "./address/AwayCheckPage";
 import { DownloadedRoute } from "./downloads/DownloadedRoute";
-import { isPlayer, leftOnSwitch, LiveRoute, PlayerLayer, PlayerRoute, useSentTo } from "./player/layer";
+import { isPlayer, LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
+import { openedFor, useSentTo } from "./player/whose";
 import { LibraryPage } from "./library";
 import { BoxSetPage, EditBoxSetPage } from "./boxSets/BoxSets";
 import { CollectionPage } from "./collections/CollectionPage";
@@ -101,25 +102,25 @@ function useAnswersFollowLanguage() {
 }
 
 /**
- * Another profile has the page, switched to in another tab: the player
- * closed (`nowWatching`), and its page with nothing playing is blank, or
- * would start what the last one watched as this one. Home instead, in its
- * place, before the page is drawn.
+ * Another profile has the page: the player closed (`nowWatching`), and its
+ * page with nothing playing is blank, or would start what the last one
+ * watched as this one. Home instead, in its place, before the page is
+ * drawn. The last one's is the address drawn, and the one it was sent to.
  */
 function usePlayerLeftOnSwitch(profile: string | undefined) {
   const navigate = useNavigate();
-  const { key } = useLocation();
+  const { key, pathname } = useLocation();
   const sentTo = useSentTo();
   const was = useRef(profile);
   useLayoutEffect(() => {
     if (!profile || profile === was.current) return;
-    const switched = was.current !== undefined;
+    const last = was.current;
     was.current = profile;
-    if (!switched) return;
+    if (last === undefined) return;
     const sent = sentTo();
-    leftOnSwitch(key, sent.key);
+    for (const at of [{ key, pathname }, sent]) if (isPlayer(at.pathname)) openedFor(at.key, last);
     if (isPlayer(sent.pathname)) void navigate("/", { replace: true });
-  }, [profile, key, sentTo, navigate]);
+  }, [profile, key, pathname, sentTo, navigate]);
 }
 
 /** The pages before a profile is chosen, or with no one signed in: no event stream there. */

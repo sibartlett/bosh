@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
+import { settleSaves } from "../askedAs";
 import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
 import { playHls } from "./player/stream";
@@ -851,6 +852,37 @@ test("pins still to send are sent after the guide goes", async () => {
     { groups: ["g3"] },
     { groups: ["g3", "g5"] },
   ]);
+});
+
+test("a switch of profile waits for every pin still to send", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 10));
+  const sent = signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "PUT /api/v1/live/pins": () => ({ status: 204 }),
+  });
+  // Each pin answered only when the test says.
+  const waiting: (() => void)[] = [];
+  const answer = () => waiting.shift()?.();
+  const fetched = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.method === "PUT" && new URL(request.url).pathname === "/api/v1/live/pins")
+      await new Promise<void>((done) => waiting.push(done));
+    return fetched(request);
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("button", { name: /Groups/ }));
+  const picker = await screen.findByRole("dialog", { name: "Groups" });
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 3" }));
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 5" }));
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  let settled = false;
+  const settling = settleSaves().then(() => (settled = true));
+  act(() => answer());
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  expect(settled).toBe(false);
+  act(() => answer());
+  await settling;
+  expect(sent.filter((s) => s.route === "PUT /api/v1/live/pins")).toHaveLength(2);
 });
 
 test("a guide opened again while a pin is still sent pins after it", async () => {

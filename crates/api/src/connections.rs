@@ -7,8 +7,8 @@
 //! connections.
 
 use axum::Json;
-use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::extract::{Path, Query, State};
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use std::collections::BTreeMap;
@@ -17,7 +17,7 @@ use std::sync::Arc;
 use i18n::Text;
 use integrations::{ConnectionInfo, Connections, Health, Integration, OpenFailed, Role, SettingsError, StoreError};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
@@ -47,10 +47,6 @@ pub(crate) struct ConnectionView {
     /// What sets it outside Settings, which then can't change or remove
     /// it; none when Settings does.
     set_by: Option<SetBy>,
-    /// When its name or settings were last saved, though as they were:
-    /// milliseconds since 1970. The same as before, nobody saved it since.
-    /// 0 for one the server's environment sets.
-    updated: i64,
 }
 
 /// How a connection is.
@@ -145,7 +141,6 @@ async fn view(state: &AppState, language: Lang, info: ConnectionInfo) -> Connect
         config: info.config,
         secrets_set: info.secrets_set,
         set_by: info.configured.then_some(SetBy::Environment),
-        updated: info.updated,
     }
 }
 
@@ -315,7 +310,6 @@ pub(crate) async fn add_and_open(
     match connections.open(info.id).await {
         Ok(summary) => Ok((info, summary)),
         Err(err) => {
-            let reason = why_not_open(&err);
             tracing::info!(connection = %info.id, integration = info.integration, "a new connection didn't open: {err}");
             // Gone from the store first, so no open that starts after can
             // find it; closing then lets go of any still opening.
@@ -329,9 +323,17 @@ pub(crate) async fn add_and_open(
                     tracing::error!(connection = %info.id, "a connection that didn't open can't be removed: {err}");
                 }
             }
-            Err(Box::new(
-                ApiError::new(ErrorCode::Invalid, "connections.didntOpen").with_details(reason).into_response(),
-            ))
+            Err(Box::new(not_opened(&err)))
+        }
+    }
+}
+
+/// Why a new connection, tested or added, didn't open.
+pub(crate) fn not_opened(err: &OpenFailed) -> Response {
+    match err {
+        OpenFailed::Store(StoreError::Settings(err)) => invalid("settings", settings_refused(err)),
+        err => {
+            ApiError::new(ErrorCode::Invalid, "connections.didntOpen").with_details(why_not_open(err)).into_response()
         }
     }
 }
@@ -522,14 +524,6 @@ pub fn worded(schema: serde_json::Value, language: Lang) -> serde_json::Value {
     }
 }
 
-#[derive(Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct RemoveQuery {
-    /// The connection's `updated`, to remove it only if nobody saved it
-    /// since and no library sends its requests to it.
-    updated: Option<i64>,
-}
-
 /// Removes a connection and its secrets. This computer's connection is the
 /// server's own, and stays.
 #[utoipa::path(
@@ -537,13 +531,13 @@ pub(crate) struct RemoveQuery {
     path = "/connections/{id}",
     operation_id = "remove_connection",
     tag = "connections",
-    params(("id" = Uuid, Path, description = "The connection's id"), RemoveQuery),
+    params(("id" = Uuid, Path, description = "The connection's id")),
     responses(
         (status = 204, description = "Removed"),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such connection", body = ApiError),
-        (status = 409, description = "It's this computer's, which stays, the server's environment sets it, or it was saved since `updated` or a library sends its requests to it", body = ApiError),
+        (status = 409, description = "It's this computer's, which stays, or the server's environment sets it", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
@@ -551,16 +545,12 @@ pub(crate) async fn remove(
     State(state): State<AppState>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
-    query: Result<Query<RemoveQuery>, QueryRejection>,
 ) -> Response {
     if let Err(response) = admin(&state, &headers).await {
         return *response;
     }
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
-    };
-    let Ok(Query(RemoveQuery { updated })) = query else {
-        return crate::paging::bad_query();
     };
     match state.connections.store().get(id).await {
         Ok(Some(info)) if notifications::notifier::Service::from_id(&info.integration).is_some() => {
@@ -570,7 +560,6 @@ pub(crate) async fn remove(
             return ApiError::new(ErrorCode::Conflict, "connections.thisComputersStays").into_response();
         }
         Ok(Some(info)) if info.configured => return set_by_environment(),
-        Ok(Some(info)) if updated.is_some_and(|updated| updated != info.updated) => return saved_since(),
         Ok(Some(info)) if info.integration == smtp::ID => {
             return match tokio::spawn(async move { state.mail.disconnect(id).await }).await {
                 Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
@@ -584,19 +573,10 @@ pub(crate) async fn remove(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    if updated.is_some() {
-        match state.catalog.import_targets().await {
-            Ok(targets) if targets.iter().any(|(_, target)| target.connection == id) => return saved_since(),
-            Ok(_) => {}
-            Err(err) => {
-                return internal_error!("connections.unreadable", "the libraries' import targets can't be read: {err}");
-            }
-        }
-    }
     // Gone from the store first, so no open that starts after can find it;
     // closing then lets go of any still opening.
     // One that can't be deleted stays open.
-    match state.connections.store().delete_as_saved(id, updated).await {
+    match state.connections.store().delete(id).await {
         Ok(true) => {
             state.connections.close(id).await;
             state.connections.remove_cache(id).await;
@@ -606,14 +586,8 @@ pub(crate) async fn remove(
             state.connections.close(id).await;
             ApiError::not_found().into_response()
         }
-        Err(StoreError::SavedSince) => saved_since(),
         Err(err) => internal(&err),
     }
-}
-
-/// Not removed, as it isn't as it was: saved, or sent requests, since.
-fn saved_since() -> Response {
-    ApiError::new(ErrorCode::Conflict, "connections.notChanged").into_response()
 }
 
 // Finish the store write and live connection swap together even if the browser leaves.

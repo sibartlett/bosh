@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { api, workQuery, type Me, type WorkInfo } from "../api";
-import { noteIfMovedOn } from "../askedAs";
+import { isDropped, noteIfMovedOn } from "../askedAs";
 import { duration } from "../format";
 import { newUuid } from "../profile";
 import { homeQuery } from "../home";
@@ -455,7 +455,10 @@ function useArrivedAt() {
   const { pathname, key } = useLocation();
   useEffect(() => {
     if (!pathname.endsWith(`/${appearanceId}`)) return;
-    const frame = requestAnimationFrame(() => ref.current?.closest("section")?.scrollIntoView({ block: "start" }));
+    const frame = requestAnimationFrame(() => {
+      // Drawn afresh after a switch of profile, what that dropped is said at the top.
+      if (!isDropped()) ref.current?.closest("section")?.scrollIntoView({ block: "start" });
+    });
     return () => cancelAnimationFrame(frame);
   }, [pathname, key]);
   return ref;

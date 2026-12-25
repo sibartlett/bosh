@@ -1382,7 +1382,7 @@ not served yet.
 | The phone's check from away | `/away-check/start`, `/away-check/{id}/download`, `/away-check/{id}/report`: no sign-in, the check's id or code its key; `result` is `through_proxy` or `proxy_silent`, with nothing about the proxy, when the server can't tell where the phone is; 404 for one the server doesn't know, 410 once it ran out, 429 past 10 a minute per address | [remote.md](remote.md#from-away) |
 | Live TV | `/live/…` | [live.md](live.md) |
 | Requests and wants | `/wanted`, `/requests`, `/requests/…`, `/search/everywhere`, `/not-here/…`, `/libraries/{id}/import-target` | [automation.md](automation.md#the-api) |
-| Radarr and Sonarr | `/automation/hooks/{connection}/{key}` (webhooks by key), `/connections/{id}/webhook` and `/connections/{id}/fulfiller` (administrators) | [automation.md](automation.md#the-api) |
+| Radarr and Sonarr | `/automation/hooks/{connection}/{key}` (webhooks by key), `/connections/{id}/webhook`, `/connections/{id}/fulfiller` and `/connections/fulfiller/test` (administrators) | [automation.md](automation.md#the-api) |
 | Following and calendar | `/works/{id}/follow`; planned: `/calendar`, `/calendar/feed`, `/calendar/feed/{key}.ics` | [automation.md](automation.md#the-api) |
 | Integrations and connections | `/integrations` (the kinds), `/connections/…` | [integrations.md](integrations.md) |
 | Moving in | `/moving-in/plex/…` | [moving-in.md](moving-in.md) |

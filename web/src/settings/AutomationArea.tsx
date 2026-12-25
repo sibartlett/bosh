@@ -1,19 +1,19 @@
 // Settings → Automation (specs/web.md#administration, DESIGN.md#requests):
 // the Radarr and Sonarr connections, each with its health and why, to add,
 // test and edit; and where each movies or shows library's requests go.
-// Test opens the connection with what's typed: adding, the first Test
-// keeps it (the server keeps only one that opens), and Cancel, or leaving
-// the page without Add, removes it again (tested.ts); editing, Test and Save
-// change it, and one that doesn't open goes back to what it had.
+// Adding, Test asks the Radarr or Sonarr typed and keeps nothing: Add makes
+// the connection. Editing, Test and Save change it, and one that doesn't
+// open goes back to what it had.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router";
-import { api, call, Failure, type Library } from "../api";
-import { inTurn, movedOnFrom, profileNow } from "../askedAs";
+import { api, call, Failure, mayBeDone, type Library } from "../api";
+import { inTurn } from "../askedAs";
 import { size } from "../format";
 import { t } from "../i18n";
 import { REQUESTS } from "../requests/data";
+import type { components } from "../schema";
 import { librariesQuery } from "../shell";
 import {
   AskFirst,
@@ -36,7 +36,6 @@ import {
 import { AreaHead, fieldError, Section, useFlash, useSay } from "./common";
 import { connectionReason } from "./connectionReasons";
 import { FAILING, isService, type Service } from "./tasks";
-import { takeBack, targetQuery, useTakeBackLeft, type Tested } from "./tested";
 import { connectionsQuery, type Connection } from "./tmdb";
 
 /** The services, by their integrations' ids. */
@@ -137,7 +136,6 @@ export function AutomationArea() {
 function Overview() {
   const { t } = useTranslation("settings");
   const flash = useFlash();
-  useTakeBackLeft();
   const connections = useQuery(connectionsQuery);
   const libraries = useQuery(librariesQuery);
   const error = connections.error ?? libraries.error;
@@ -316,11 +314,11 @@ function Targets({ connections, libraries }: { connections: Connection[]; librar
 }
 
 /** The root folders and quality profiles a connection's service has. */
-function choicesQuery(connection: string, enabled = true) {
+function choicesQuery(connection: string) {
   return {
     queryKey: ["settings", "fulfiller", connection],
     queryFn: () => call(api.GET("/api/v1/connections/{id}/fulfiller", { params: { path: { id: connection } } })),
-    enabled: enabled && connection !== "",
+    enabled: connection !== "",
     retry: false,
   };
 }
@@ -439,7 +437,6 @@ function ChangeTarget({ library, choices, onClose }: { library: Library; choices
 
 function NewConnection() {
   const { service } = useParams();
-  useTakeBackLeft();
   if (!isService(service)) return <Navigate to="/settings/automation" replace />;
   return <ConnectionForm key={service} service={service} />;
 }
@@ -469,8 +466,12 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const [typed, setTyped] = useState(saved?.name ?? null);
   const [address, setAddress] = useState(setting(saved, "address"));
   const [key, setKey] = useState("");
-  // The connection this form made or edits, once one is kept.
+  // The connection this form edits, or added without giving it the libraries.
   const [id, setId] = useState(saved?.id ?? "");
+  // The connections there just before it was asked to be added.
+  const before = useRef<string[]>([]);
+  // One asked to be added, whose answer was lost: what it's told from those by.
+  const unheard = useRef<{ name: string; address: string } | null>(null);
   // Its name: typed, or one no other connection has ("Radarr", then "Radarr 2").
   const free = freeName(
     name,
@@ -497,55 +498,19 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const [profile, setProfile] = useState(setting(saved, "quality_profile"));
   const [root, setRoot] = useState(setting(saved, "root_folder"));
   const [removing, setRemoving] = useState(false);
-  const tested = found !== null && id !== "";
-  // A new one Test kept, until Add: taken back if the page is left without
-  // it, or once a Test still asking when it was left answers. Left within
-  // Bosh, or the browser, while Add is asking, it stays unless Add fails.
-  const unfinished = useRef<Tested | null>(null);
-  const left = useRef(false);
-  const adding = useRef(false);
-  // Whose form it is, so what it kept is never removed as another profile.
-  const [by] = useState(profileNow);
+  // What a new one has to pick from, as the last Test found it.
+  const [offered, setOffered] = useState<components["schemas"]["FulfillerChoices"] | null>(null);
+  const tested = found !== null;
   // Left: a change answering later doesn't take the page back to Automation.
+  const left = useRef(false);
   useEffect(() => {
     left.current = false;
     return () => {
       left.current = true;
     };
   }, []);
-  useEffect(() => {
-    if (saved) return;
-    const leave = (keepalive: boolean) => {
-      const made = unfinished.current;
-      if (!made || adding.current) return false;
-      unfinished.current = null;
-      void takeBack(client, by, made, keepalive);
-      return true;
-    };
-    // Closing the tab or the browser too, as far as it lets the call go. A
-    // page kept to come Back to starts again from the Test.
-    let hidden = false;
-    const hide = () => {
-      left.current = true;
-      hidden = leave(true);
-    };
-    const show = (event: PageTransitionEvent) => {
-      if (!event.persisted) return;
-      left.current = false;
-      if (!hidden) return;
-      hidden = false;
-      setId("");
-      setFound(null);
-    };
-    window.addEventListener("pagehide", hide);
-    window.addEventListener("pageshow", show);
-    return () => {
-      window.removeEventListener("pagehide", hide);
-      window.removeEventListener("pageshow", show);
-      leave(false);
-    };
-  }, [saved, client, by]);
-  const choices = useQuery(choicesQuery(id, tested));
+  const kept = useQuery(choicesQuery(saved?.id ?? ""));
+  const choices = saved ? kept.data : offered;
   const back = "/settings/automation";
 
   const settings = () => ({
@@ -561,45 +526,66 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   };
   const test = useMutation({
     mutationFn: async () => {
-      const asked =
-        id === ""
-          ? api.POST("/api/v1/connections", {
-              body: { integration: service, name: named, settings: settings() },
-            })
-          : api.PATCH("/api/v1/connections/{id}", {
-              params: { path: { id } },
-              body: { name: named, settings: settings() },
-            });
-      // Kept, though the profile was switched before it answered, which `call` drops.
-      if (!saved)
-        void asked.then(
-          ({ data }) => {
-            if (data && movedOnFrom(by)) void takeBack(client, by, data.connection);
-          },
-          () => undefined,
+      if (saved) {
+        const answer = await call(
+          api.PATCH("/api/v1/connections/{id}", {
+            params: { path: { id } },
+            body: { name: named, settings: settings() },
+          }),
         );
-      return call(asked);
+        return { facts: answer.facts, choices: null };
+      }
+      return call(
+        api.POST("/api/v1/connections/fulfiller/test", { body: { integration: service, settings: settings() } }),
+      );
     },
     onMutate: asking,
     onSuccess: (answer) => {
-      if (!saved && left.current) {
-        void takeBack(client, by, answer.connection);
-        return;
+      if (saved) {
+        afterChange();
+        if (!sent.changed("key")) setKey("");
+      } else {
+        setOffered(answer.choices);
       }
-      setId(answer.connection.id);
-      if (!saved) unfinished.current = answer.connection;
-      afterChange();
-      if (!sent.changed("key")) setKey("");
       // What answered isn't what's there now: that's still to be tested.
       if (changed()) return setFound(saved ? [] : null);
       const facts = factsOf(answer);
       setFound(facts);
-      // What it chose for itself, until another is picked.
-      const folder = facts.find((f) => f.key === "fulfiller.root_folder")?.values.path;
-      if (!root && folder) setRoot(folder);
+      // What it chose for itself, until another is picked; one picked before that this one hasn't is let go.
+      const folder = facts.find((f) => f.key === "fulfiller.root_folder")?.values.path ?? "";
+      const has = answer.choices;
+      if (!root || (has && !has.root_folders.some((f) => f.path === root))) setRoot(folder);
+      if (has && !has.quality_profiles.some((p) => String(p.id) === profile)) setProfile("");
     },
     onError: setRefused,
   });
+  // The new one's id: "" until it's added. After a lost answer, as the server has it.
+  const added = async () => {
+    if (id !== "") return id;
+    const { items } = await connectionsQuery.queryFn();
+    const asked = unheard.current;
+    if (!asked) {
+      before.current = items.map((c) => c.id);
+      return "";
+    }
+    const made = fulfillers(items).find(
+      (c) =>
+        c.integration === service &&
+        c.name === asked.name &&
+        setting(c, "address") === asked.address &&
+        !before.current.includes(c.id),
+    );
+    if (made) setId(made.id);
+    return made?.id ?? "";
+  };
+  // Removed elsewhere since it was added: the next Add adds it afresh, and there's nothing for Cancel to remove.
+  const goneSince = (error: unknown): never => {
+    if (error instanceof Failure && error.status === 404) {
+      setId("");
+      unheard.current = null;
+    }
+    throw error;
+  };
   const save = useMutation({
     onMutate: asking,
     mutationFn: () => {
@@ -608,30 +594,36 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         ...(root ? { root_folder: root } : {}),
         ...(profile ? { quality_profile: Number(profile) } : {}),
       };
-      const made = unfinished.current;
-      const change = async () => {
-        adding.current = true;
+      const change = (id: string) =>
+        call(
+          api.PATCH("/api/v1/connections/{id}", {
+            params: { path: { id } },
+            // None picked is none kept: one added with a pick another server hadn't lets go of it.
+            body: { name: named, settings: { root_folder: null, quality_profile: null, ...chosen } },
+          }),
+        );
+      if (saved) return change(id);
+      // The name it's asked for by is its name now, though the answer is lost and one of that name is there.
+      setTyped(named);
+      const add = async () => {
         try {
-          await call(
-            api.PATCH("/api/v1/connections/{id}", {
-              params: { path: { id } },
-              body: { name: named, settings: chosen },
-            }),
+          return await call(
+            api.POST("/api/v1/connections", { body: { integration: service, name: named, settings: chosen } }),
           );
         } catch (error) {
-          if (made && left.current && unfinished.current === made) {
-            unfinished.current = null;
-            void takeBack(client, by, made);
-          }
+          // It may have been added all the same: the next Add, or Cancel, looks.
+          if (mayBeDone(error)) unheard.current = { name: named, address: address.trim() };
           throw error;
-        } finally {
-          adding.current = false;
         }
-        // Added: it stays when the page is left.
-        unfinished.current = null;
       };
-      // A new one takes the requests of each library of its kind that has nowhere to send them.
-      return saved ? change() : inTurn([change, () => adoptLibraries(client, id, service)]);
+      // Added before, only the libraries are left.
+      const put = async (made: string) => {
+        const { connection } = await (made ? change(made).catch(goneSince) : add());
+        setId(connection.id);
+        return connection.id;
+      };
+      // It takes the requests of each library of its kind that has nowhere to send them.
+      return inTurn([() => inTurn([added, put]), (made: string) => adoptLibraries(client, made, service)]);
     },
     onSuccess: () => {
       afterChange();
@@ -641,7 +633,11 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
         state: { flash: saved ? t("automation.saved", { name: named }) : t("automation.added", { name: named }) },
       });
     },
-    onError: setRefused,
+    onError: (error) => {
+      setRefused(error);
+      // It may be there all the same.
+      if (!saved) afterChange();
+    },
   });
   // Why it failed is said under Test: the field it's about is marked, and described by it.
   const whyId = useId();
@@ -662,32 +658,43 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
     void client.invalidateQueries({ queryKey: ["settings", "import-target"] });
   };
   const drop = useMutation({
-    mutationFn: () => call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id } } })),
+    mutationFn: (id: string) => call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id } } })),
     onSuccess: removed,
   });
-  const undo = useMutation({ mutationFn: (made: Tested) => takeBack(client, by, made), onSuccess: removed });
-  const cancel = async () => {
-    // A new one kept by Test goes again.
-    const made = unfinished.current;
-    if (made) {
-      unfinished.current = null;
-      await undo.mutateAsync(made);
-    } else if (!saved && id !== "") {
-      // Added, though it couldn't be given the libraries: gone too.
-      await drop.mutateAsync().catch(() => undefined);
-    }
-    // The page is another's by now, or was left for another.
-    if (!left.current) navigate(back);
+  // Added, though it couldn't be given the libraries or the answer was lost: gone again. Else it says why it isn't.
+  const undo = useMutation({
+    onMutate: () => setRefused(null),
+    mutationFn: () =>
+      inTurn([
+        added,
+        async (made) => {
+          if (!made) return;
+          await drop.mutateAsync(made).catch((error: unknown) => {
+            // Gone already, as where only the answer to the last Cancel was lost.
+            if (!(error instanceof Failure && error.status === 404)) throw error;
+            removed();
+          });
+        },
+      ]),
+    onSuccess: () => {
+      // The page is another's by now, or was left for another.
+      if (!left.current) navigate(back);
+    },
+    onError: setRefused,
+  });
+  const cancel = () => {
+    if (!saved && (id !== "" || unheard.current)) undo.mutate();
+    else navigate(back);
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    // One at a time: a second Test would keep a second connection.
-    if (test.isPending || save.isPending) return;
+    // One at a time: a second Add would add a second connection.
+    if (test.isPending || save.isPending || undo.isPending) return;
     if (!tested) test.mutate();
     else save.mutate();
   };
   const version = found?.find((f) => f.key === "fulfiller.found")?.values;
-  const profiles = choices.data?.quality_profiles ?? [];
+  const profiles = choices?.quality_profiles ?? [];
   // A profile it chose for itself, by name, until one is picked.
   const profileName = found?.find((f) => f.key === "fulfiller.quality_profile")?.values.name;
   const shownProfile = profile || String(profiles.find((p) => p.name === profileName)?.id ?? profiles[0]?.id ?? "");
@@ -742,7 +749,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           <Button
             kind="secondary"
             busy={test.isPending && t("automation.testing")}
-            disabled={address.trim() === "" || (!saved && id === "" && key.trim() === "") || save.isPending}
+            disabled={address.trim() === "" || (!saved && key.trim() === "") || save.isPending || undo.isPending}
             onClick={() => test.mutate()}
           >
             {t("automation.test")}
@@ -780,10 +787,10 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
             <Field label={t("automation.rootFolder")} hint={t("automation.rootFolderHint", { name })}>
               {(control) => (
                 <select {...control} className={controlClass} value={root} onChange={(e) => setRoot(e.target.value)}>
-                  {root && !(choices.data?.root_folders ?? []).some((f) => f.path === root) && (
+                  {root && !(choices?.root_folders ?? []).some((f) => f.path === root) && (
                     <option value={root}>{root}</option>
                   )}
-                  {(choices.data?.root_folders ?? []).map((f) => (
+                  {(choices?.root_folders ?? []).map((f) => (
                     <option key={f.path} value={f.path} disabled={!f.accessible}>
                       {folderLabel(f)}
                     </option>
@@ -798,15 +805,16 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           <Button
             type="submit"
             kind="primary"
-            disabled={!tested || test.isPending}
+            disabled={!tested || test.isPending || undo.isPending}
             busy={save.isPending && t("automation.saving")}
           >
             {saved ? t("automation.save") : t("automation.add", { name })}
           </Button>
           <Button
             kind="quiet"
-            onClick={() => void cancel()}
-            disabled={undo.isPending || drop.isPending || save.isPending}
+            onClick={cancel}
+            disabled={drop.isPending || save.isPending}
+            busy={undo.isPending && t("automation.removing")}
           >
             {t("automation.cancel")}
           </Button>
@@ -825,7 +833,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
           busy={drop.isPending && t("automation.removing")}
           error={drop.error}
           onConfirm={() =>
-            drop.mutate(undefined, {
+            drop.mutate(id, {
               onSuccess: () => navigate(back, { state: { flash: t("automation.removed", { name: saved.name }) } }),
             })
           }
@@ -910,6 +918,18 @@ function freeName(name: string, taken: Connection[]): string {
   let n = 2;
   while (names.has(`${name} ${n}`.toLowerCase())) n += 1;
   return `${name} ${n}`;
+}
+
+/** A library's import target, as the server has it. */
+type Target = { connection: string; root_folder?: string | null } | null;
+
+function targetQuery(library: string) {
+  return {
+    queryKey: ["settings", "import-target", library],
+    queryFn: async (): Promise<Target> =>
+      (await call(api.GET("/api/v1/libraries/{id}/import-target", { params: { path: { id: library } } })))
+        .import_target ?? null,
+  };
 }
 
 /** Each library of the service's kind with nowhere to send requests sends them to `connection`. */

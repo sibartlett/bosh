@@ -39,7 +39,9 @@ const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_
 const MEMBER: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
 
 struct Server {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
+    db: db::Db,
+    connections: integrations::Connections,
     fake: FakeServarr,
     hooks: automation::Hooks,
     api: Served,
@@ -74,10 +76,11 @@ async fn server(viewer: Option<Viewer>) -> Server {
     let catalog = catalog::Catalog::new(context.clone(), db.clone());
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
     let hooks = automation::Hooks::new(context.clone(), db.clone());
-    let api = Api::new(context, db, accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)))
-        .with_hooks(hooks.clone())
-        .with_listening(LISTENING.parse().unwrap());
-    Server { _dir: dir, fake, hooks, api: api.into(), jobs }
+    let api =
+        Api::new(context, db.clone(), accounts, catalog, connections.clone(), jobs.clone(), Arc::new(Signed(viewer)))
+            .with_hooks(hooks.clone())
+            .with_listening(LISTENING.parse().unwrap());
+    Server { dir, db, connections, fake, hooks, api: api.into(), jobs }
 }
 
 impl Server {
@@ -186,27 +189,6 @@ async fn a_webhook_by_its_key_prompts_a_read_and_nothing_else_does() {
     assert_eq!(s.hook(&renewed).await, StatusCode::NOT_FOUND);
 }
 
-/// What tells a connection only tested from one somebody saved since.
-#[tokio::test]
-async fn a_connection_says_when_it_was_last_saved() {
-    let s = server(Some(OWNER)).await;
-    let id = s.add().await;
-    let updated = async || {
-        let list = json(s.send(Method::GET, "/api/v1/connections", None).await).await;
-        list["items"].as_array().unwrap().iter().find(|c| c["id"] == id.as_str()).unwrap()["updated"].as_i64().unwrap()
-    };
-    let tested = updated().await;
-    // The clock must have moved on for a save to show.
-    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    assert_eq!(updated().await, tested, "reading it saves nothing");
-    let as_it_was = Some(json!({ "name": "radarr", "settings": {} }));
-    let saved = s.send(Method::PATCH, &format!("/api/v1/connections/{id}"), as_it_was).await;
-    assert_eq!(saved.status(), StatusCode::OK);
-    let saved = json(saved).await["connection"]["updated"].as_i64().unwrap();
-    assert!(saved > tested, "saved as it was, it's still saved");
-    assert_eq!(updated().await, saved);
-}
-
 #[tokio::test]
 async fn an_administrator_sees_where_titles_can_go() {
     let s = server(Some(OWNER)).await;
@@ -242,6 +224,55 @@ async fn an_administrator_sees_where_titles_can_go() {
     assert_eq!(tmdb_like.status(), StatusCode::NOT_FOUND);
 }
 
+/// "Test" for a new one: what it has is said, and nothing of it is kept.
+#[tokio::test]
+async fn one_is_tried_before_its_added_and_nothing_is_kept() {
+    let s = server(Some(OWNER)).await;
+    let test = |integration: &str, address: &str, key: &str| {
+        let settings = json!({ "address": address, "api_key": key });
+        let body = json!({ "integration": integration, "settings": settings });
+        s.send(Method::POST, "/api/v1/connections/fulfiller/test", Some(body))
+    };
+    let address = s.fake.address().to_string();
+    let answered = test("radarr", &address, KEY).await;
+    assert_eq!(answered.status(), StatusCode::OK);
+    let answered = json(answered).await;
+    assert!(!answered.to_string().contains(KEY), "{answered}");
+    assert_eq!(answered["facts"][0]["key"], "fulfiller.found");
+    assert_eq!(answered["choices"]["root_folders"][1]["path"], "/media/two");
+    assert_eq!(answered["choices"]["quality_profiles"][1], json!({ "id": 4, "name": "HD-1080p" }));
+
+    // Why it didn't answer is as adding it would say.
+    let why = async |integration: &str, address: &str, key: &str| {
+        let refused = test(integration, address, key).await;
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let refused = json(refused).await;
+        assert!(key.is_empty() || !refused.to_string().contains(key), "{refused}");
+        refused["details"].clone()
+    };
+    let wrong = "fedcba9876543210fedcba9876543210";
+    assert_eq!(why("radarr", &address, wrong).await["reason"], "fulfiller.key_refused");
+    assert_eq!(why("radarr", "ftp://nas", KEY).await["reason"], "fulfiller.address_not_web");
+    assert!(why("local", &address, KEY).await["fields"]["integration"].is_string());
+
+    // Its key alone, sent by mistake without an address, is no reason to say it back.
+    let half = json!({ "integration": "radarr", "settings": { "api_key": KEY } });
+    let half = s.send(Method::POST, "/api/v1/connections/fulfiller/test", Some(half)).await;
+    assert_eq!(half.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(json(half).await["details"]["fields"]["settings"].is_string());
+
+    let list = json(s.send(Method::GET, "/api/v1/connections", None).await).await;
+    assert_eq!(list["items"], json!([]));
+    assert!(s.connections.health().all().is_empty());
+    let saved: i64 =
+        sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM connections) + (SELECT COUNT(*) FROM connection_secrets)")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(saved, 0);
+    assert!(!s.dir.path().join("cache/connections").exists());
+}
+
 #[tokio::test]
 async fn members_see_neither_the_webhook_nor_the_choices() {
     let s = server(Some(MEMBER)).await;
@@ -249,8 +280,7 @@ async fn members_see_neither_the_webhook_nor_the_choices() {
     for uri in [format!("/api/v1/connections/{id}/webhook"), format!("/api/v1/connections/{id}/fulfiller")] {
         assert_eq!(s.send(Method::GET, &uri, None).await.status(), StatusCode::FORBIDDEN);
     }
-    assert_eq!(
-        s.send(Method::POST, &format!("/api/v1/connections/{id}/webhook"), None).await.status(),
-        StatusCode::FORBIDDEN
-    );
+    for uri in [format!("/api/v1/connections/{id}/webhook"), "/api/v1/connections/fulfiller/test".to_owned()] {
+        assert_eq!(s.send(Method::POST, &uri, None).await.status(), StatusCode::FORBIDDEN);
+    }
 }
