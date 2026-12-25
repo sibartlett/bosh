@@ -25,8 +25,8 @@ above Billy’s dedication. Everything works by keyboard and meets the
 
 The [homepage](src/pages/index.astro) opens with a hero that introduces
 movies, shows, live TV and downloads for the whole family. Its primary action
-opens the live demo, with the scroll tour as a secondary link. A development
-note links to GitHub below both actions. The tour
+opens the live demo, with the scroll tour as a secondary link. Below both actions,
+a note says Bosh is free and open source and still in development, and links to GitHub. The tour
 ends with a link to Features, which links to the checklist at both ends.
 The tour covers
 Offline, Live TV, and Devices. On phones, Offline shows a season in
