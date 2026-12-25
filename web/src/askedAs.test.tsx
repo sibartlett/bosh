@@ -883,6 +883,48 @@ describe("a switch here partway through a change of several requests", () => {
     expect(done).toEqual([`Sam: ${LIST}`]);
   });
 
+  test("is the one chosen last, where one made here before it is answered as it waits", async () => {
+    const asked: string[] = [];
+    const { press, session, client } = await partway({
+      [SWITCH]: (body) => {
+        const { profile } = body as { profile: string };
+        asked.push(profile);
+        return { status: 200, body: (session.who = profile === "kid" ? kid : alex) };
+      },
+    });
+    const { result } = renderHook(() => useSwitchProfile(), {
+      wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    await act(async () => {
+      const first = press();
+      await vi.advanceTimersByTimeAsync(3_000);
+      const second = result.current.mutateAsync({ profile: "alex" });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await first).toBe("switched");
+      await second;
+    });
+    expect(asked).toEqual(["kid", "alex"]);
+    expect(profileTakenUp()).toBe("alex");
+  });
+
+  test("isn't held by what another tab's switch dropped, though a switch is never made without it", async () => {
+    const { client, press, session } = await partway({
+      [SWITCH]: () => ({ status: 200, body: (session.who = kid) }),
+    });
+    void savedBeforeSwitching(new Promise(() => undefined));
+    session.who = alex;
+    await act(() => askWho(client));
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    await act(async () => {
+      const pressed = press();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await pressed).toBe("switched");
+    });
+  });
+
   test("is made after one in another tab before it, though what that dropped fails meanwhile", async () => {
     const { client, first, press, session } = await partway({
       [SWITCH]: () => ({ status: 200, body: (session.who = kid) }),

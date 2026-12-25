@@ -14,6 +14,7 @@ import {
   stopWaiting,
   switchedInAnotherTab,
   SWITCHED,
+  takenUpElsewhere,
   takeUp,
   takingUp,
 } from "../askedAs";
@@ -167,10 +168,11 @@ export function useSwitchProfile(done?: (me: Me) => void) {
   return useMutation({
     onMutate: takingUp,
     mutationFn: async ({ profile, pin }: { profile: string; pin?: string }) => {
-      const by = profileTakenUp();
+      const [by, heard] = [profileTakenUp(), takenUpElsewhere()];
       await Promise.all([settleWatching(), saved()]);
       // Another tab switched to someone else as it waited: whoever asked for this one has left the page.
-      if (movedOnFrom(by) && movedOnFrom(profile)) throw new Error(t("server.switched"));
+      if (takenUpElsewhere() !== heard && movedOnFrom(by) && movedOnFrom(profile))
+        throw new Error(t("server.switched"));
       unanswered = null;
       goingHere(profile);
       return switchTo(profile, pin);

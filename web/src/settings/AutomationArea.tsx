@@ -468,8 +468,8 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   const [key, setKey] = useState("");
   // The connection this form edits, or added without giving it the libraries.
   const [id, setId] = useState(saved?.id ?? "");
-  // The connections there before the first Add.
-  const before = useRef<string[] | null>(null);
+  // The connections there just before it was asked to be added.
+  const before = useRef<string[]>([]);
   // One asked to be added, whose answer was lost: what it's told from those by.
   const unheard = useRef<{ name: string; address: string } | null>(null);
   // Its name: typed, or one no other connection has ("Radarr", then "Radarr 2").
@@ -562,17 +562,29 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   // The new one's id: "" until it's added. After a lost answer, as the server has it.
   const added = async () => {
     if (id !== "") return id;
+    const { items } = await connectionsQuery.queryFn();
     const asked = unheard.current;
-    const items = (!asked && connections.data?.items) || (await connectionsQuery.queryFn()).items;
-    const there = (before.current ??= items.map((c) => c.id));
+    if (!asked) {
+      before.current = items.map((c) => c.id);
+      return "";
+    }
     const made = fulfillers(items).find(
       (c) =>
         c.integration === service &&
-        c.name === asked?.name &&
+        c.name === asked.name &&
         setting(c, "address") === asked.address &&
-        !there.includes(c.id),
+        !before.current.includes(c.id),
     );
+    if (made) setId(made.id);
     return made?.id ?? "";
+  };
+  // Removed elsewhere since it was added: the next Add adds it afresh, and there's nothing for Cancel to remove.
+  const goneSince = (error: unknown): never => {
+    if (error instanceof Failure && error.status === 404) {
+      setId("");
+      unheard.current = null;
+    }
+    throw error;
   };
   const save = useMutation({
     onMutate: asking,
@@ -606,7 +618,7 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
       };
       // Added before, only the libraries are left.
       const put = async (made: string) => {
-        const { connection } = await (made ? change(made) : add());
+        const { connection } = await (made ? change(made).catch(goneSince) : add());
         setId(connection.id);
         return connection.id;
       };
@@ -652,7 +664,18 @@ function ConnectionForm({ service, saved }: { service: Service; saved?: Connecti
   // Added, though it couldn't be given the libraries or the answer was lost: gone again. Else it says why it isn't.
   const undo = useMutation({
     onMutate: () => setRefused(null),
-    mutationFn: () => inTurn([added, async (made) => made && (await drop.mutateAsync(made))]),
+    mutationFn: () =>
+      inTurn([
+        added,
+        async (made) => {
+          if (!made) return;
+          await drop.mutateAsync(made).catch((error: unknown) => {
+            // Gone already, as where only the answer to the last Cancel was lost.
+            if (!(error instanceof Failure && error.status === 404)) throw error;
+            removed();
+          });
+        },
+      ]),
     onSuccess: () => {
       // The page is another's by now, or was left for another.
       if (!left.current) navigate(back);

@@ -249,6 +249,94 @@ test("added though the answer was lost, Cancel removes it, and none that was the
   expect([...kept.keys()]).toEqual(["c0"]);
 });
 
+const NONE = { status: 404, body: { code: "not_found", message: "There's nothing here." } };
+
+test("Cancel leaves where what was added is gone already", async () => {
+  let answered = false;
+  const { kept } = household({
+    [TARGET]: () => BROKE,
+    [REMOVE]: () => {
+      // The first is done, and its answer lost.
+      if (!kept.delete("c1")) return NONE;
+      answered = true;
+      return { status: 500, body: { code: "internal", message: "Lost." } };
+    },
+  });
+  await tested();
+  await press("Add Radarr");
+  expect(await screen.findByText("It broke.")).toBeTruthy();
+  await press("Cancel");
+  expect(await screen.findByText("Lost.")).toBeTruthy();
+  expect(answered).toBe(true);
+  await press("Cancel");
+  expect(await screen.findByText("Where requests go")).toBeTruthy();
+});
+
+test("added, then removed elsewhere, Add adds it afresh", async () => {
+  let broken = true;
+  const { done, kept } = household({
+    [TARGET]: () => (broken ? BROKE : { status: 200, body: { import_target: { connection: "c1" } } }),
+    [CHANGE]: () => NONE,
+  });
+  await tested();
+  await press("Add Radarr");
+  expect(await screen.findByText("It broke.")).toBeTruthy();
+  kept.clear();
+  broken = false;
+  await press("Add Radarr");
+  expect(await screen.findByText("There's nothing here.")).toBeTruthy();
+  await press("Add Radarr");
+  expect(await screen.findByText("Where requests go")).toBeTruthy();
+  expect(done.filter((d) => d.endsWith(ADD))).toHaveLength(2);
+  expect(kept.size).toBe(1);
+});
+
+test("answers lost twice over, under another name the second time, there's still only the one", async () => {
+  const names: string[] = [];
+  const { kept } = household({
+    [ADD]: (body) => {
+      const { name, settings } = body as { name: string; settings: object };
+      kept.set("c1", { id: "c1", name, config: settings });
+      return BROKE;
+    },
+    [CHANGE]: (body) => {
+      const { name } = body as { name: string };
+      names.push(name);
+      kept.set("c1", { ...kept.get("c1")!, name });
+      return BROKE;
+    },
+  });
+  await tested();
+  await press("Add Radarr");
+  expect(await screen.findByText("It broke.")).toBeTruthy();
+  await userEvent.type(screen.getByLabelText("Name"), " 4K");
+  await press("Add Radarr");
+  await waitFor(() => expect(names).toEqual(["Radarr 4K"]));
+  expect(await screen.findByText("It broke.")).toBeTruthy();
+  await press("Cancel");
+  expect(await screen.findByText("Where requests go")).toBeTruthy();
+  expect(kept.size).toBe(0);
+});
+
+test("one of the same name added elsewhere before the Add whose answer was lost isn't taken for it", async () => {
+  let adds = 0;
+  const { kept } = household({
+    [ADD]: () => {
+      adds += 1;
+      return adds === 1 ? { status: 422, body: { code: "invalid", message: "Not yet." } } : BROKE;
+    },
+  });
+  await tested();
+  await press("Add Radarr");
+  expect(await screen.findByText("Not yet.")).toBeTruthy();
+  kept.set("c5", { id: "c5", name: "Radarr", config: { address: "http://radarr:7878" } });
+  await press("Add Radarr");
+  expect(await screen.findByText("It broke.")).toBeTruthy();
+  await press("Cancel");
+  expect(await screen.findByText("Where requests go")).toBeTruthy();
+  expect([...kept.keys()]).toEqual(["c5"]);
+});
+
 test("Cancel that can't remove what was added stays, and says why", async () => {
   let broken = true;
   const { kept } = household({

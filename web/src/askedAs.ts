@@ -20,6 +20,8 @@ export const SWITCHED = "profile_switched";
 let takenUp: string | null = null;
 /** Moves on each time one is taken up, the same one again too. */
 let round = 0;
+/** Moves on each time one is taken up as another tab switched to it. */
+let elsewhere = 0;
 /**
  * Where the switch was made that the page has its profile from, once it may
  * have dropped a change and nothing of that was said yet: in another tab, or
@@ -43,10 +45,16 @@ export function takingUp(): number {
   return round;
 }
 
+/** Which switch made in another tab the page has heard of last: to tell whether one came while something was waited for. */
+export function takenUpElsewhere(): number {
+  return elsewhere;
+}
+
 /** The page has `profile` now; `inAnotherTab`: found switched to it in another tab. */
 export function takeUp(profile: string, inAnotherTab = false) {
   takenUp = profile;
   round += 1;
+  if (inAnotherTab) elsewhere += 1;
   unsaid = inAnotherTab ? "elsewhere" : null;
   goneHere(profile);
   // Chosen here, or signed in: whoever did has nothing of theirs dropped.
@@ -235,7 +243,8 @@ export async function settleSaves(): Promise<void> {
 export function stopWaiting(): boolean {
   const waitedFor = [...saves.values()].filter(({ waited }) => !waited);
   for (const save of waitedFor) save.waited = true;
-  return waitedFor.every(({ left }) => left !== null);
+  // What another tab's switch dropped holds up nobody.
+  return waitedFor.every(({ left, whose }) => left !== null || movedOnFrom(whose));
 }
 
 /** The page went to another profile by a switch made here: what those before were still changing is said not to be saved, now or once it's refused. */
