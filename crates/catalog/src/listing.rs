@@ -118,11 +118,10 @@ impl Catalog {
                          ORDER BY c.added DESC LIMIT 1) AS "duration?: i64",
                       coalesce(w.date > ?7, 0) AS "to_air!: bool",
                       (SELECT m.work_id FROM visible_copies f JOIN copies m ON m.id = f.part_of
-                        WHERE f.work_id = w.id
+                        WHERE f.work_id = w.id AND f.part_of IS NOT NULL
                           AND (?2 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
                                JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = f.id
                                AND l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                          -- By `f`, so that it's asked only of an episode in another's file.
                           AND NOT EXISTS (SELECT 1 FROM visible_copies o WHERE o.work_id = f.work_id AND o.part_of IS NULL
                                AND (?2 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
                                     JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
@@ -219,12 +218,12 @@ impl Catalog {
                found AS MATERIALIZED (
                  SELECT x.place, x.own, w.id, w.kind, w.parent_id, s."index" AS season, w."index" AS number, w.date, w.title
                  FROM within x CROSS JOIN works w ON w.id = x.id LEFT JOIN works s ON s.id = w.parent_id
-                 WHERE (x.own OR (s."index" IS NOT NULL AND (SELECT CASE MIN(c.part_of IS NULL) WHEN 0 THEN EXISTS (
+                 WHERE (x.own OR (s."index" IS NOT NULL AND (SELECT MIN(c.part_of IS NULL) OR EXISTS (
                      SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
                        AND (?2 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
                             JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
                             AND l.library_id IN (SELECT unhex(value) FROM json_each(?2)))))
-                   ELSE MIN(c.part_of IS NULL) END FROM copies c WHERE c.work_id = w.id)))
+                   FROM copies c WHERE c.work_id = w.id)))
                    AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND (x.own OR v.copies > 0)
                                AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (

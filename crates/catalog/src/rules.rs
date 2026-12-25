@@ -1128,12 +1128,12 @@ impl Catalog {
             r#"SELECT w.id AS "id!: Uuid" FROM library_works v JOIN works w ON w.id = v.work_id
                WHERE v.library_id = ?1 AND v.kind = ?2
                  -- An episode with a copy of its own: a double file's second is its first's.
-                 AND (w.kind <> 'episode' OR (v.copies > 0 AND (SELECT CASE MIN(c.part_of IS NULL) WHEN 0 THEN EXISTS (
+                 AND (w.kind <> 'episode' OR (v.copies > 0 AND (SELECT MIN(c.part_of IS NULL) OR EXISTS (
                      SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
                        AND (?4 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
                             JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
                             AND l.library_id IN (SELECT unhex(value) FROM json_each(?4)))))
-                   ELSE MIN(c.part_of IS NULL) END FROM copies c WHERE c.work_id = w.id)))
+                   FROM copies c WHERE c.work_id = w.id)))
                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))

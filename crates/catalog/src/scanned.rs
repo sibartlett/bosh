@@ -1574,9 +1574,9 @@ async fn availability_of(
     .await?;
     none_left(tx, work, &rows.iter().map(|row| row.library).collect::<Vec<_>>()).await?;
     if tree.kind == "episode" {
-        // A double file's is counted by which of its copies each library has
-        // (double_files.rs): one may move, go or come back while the library
-        // still has another, which no trigger on its rows tells of.
+        // Whether a double file's episode is on its own goes by which of its
+        // copies each library has (double_files.rs). One may move, go or come
+        // back while the library keeps another, which no trigger sees.
         sqlx::query!(
             "DELETE FROM show_watch WHERE show_id = ?2
                AND EXISTS (SELECT 1 FROM copies WHERE work_id = ?1 AND part_of IS NOT NULL)",

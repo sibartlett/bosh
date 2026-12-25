@@ -85,12 +85,12 @@ pub const WATCH_SQL: &str = r#"watch_kept AS MATERIALIZED (
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?T) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
-           (SELECT CASE MIN(c.part_of IS NULL) WHEN 0 THEN EXISTS (
+           (SELECT MIN(c.part_of IS NULL) OR EXISTS (
                SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
                  AND (?L IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
                       JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
                       AND l.library_id IN (SELECT unhex(value) FROM json_each(?L)))))
-             ELSE MIN(c.part_of IS NULL) END FROM copies c WHERE c.work_id = w.id) AS file,
+             FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?P AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
@@ -335,12 +335,12 @@ watch_kept AS MATERIALIZED (
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?3) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
-           (SELECT CASE MIN(c.part_of IS NULL) WHEN 0 THEN EXISTS (
+           (SELECT MIN(c.part_of IS NULL) OR EXISTS (
                SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
                  AND (?4 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
                       JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
                       AND l.library_id IN (SELECT unhex(value) FROM json_each(?4)))))
-             ELSE MIN(c.part_of IS NULL) END FROM copies c WHERE c.work_id = w.id) AS file,
+             FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?2 AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
@@ -564,12 +564,12 @@ watch_kept AS MATERIALIZED (
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?3) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
-           (SELECT CASE MIN(c.part_of IS NULL) WHEN 0 THEN EXISTS (
+           (SELECT MIN(c.part_of IS NULL) OR EXISTS (
                SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
                  AND (?4 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
                       JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
                       AND l.library_id IN (SELECT unhex(value) FROM json_each(?4)))))
-             ELSE MIN(c.part_of IS NULL) END FROM copies c WHERE c.work_id = w.id) AS file,
+             FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?2 AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
@@ -743,7 +743,7 @@ fn from_checkpoint(bytes: &[u8]) -> Option<(Uuid, Option<Uuid>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sql_copies::squashed;
+    use crate::sql_copies::{alike, squashed};
 
     #[test]
     fn a_runs_summary_counts_in_words() {
@@ -757,36 +757,6 @@ mod tests {
         assert_eq!(from_checkpoint(&checkpoint(profile, Some(show))), Some((profile, Some(show))));
         assert_eq!(from_checkpoint(&checkpoint(profile, None)), Some((profile, None)));
         assert_eq!(from_checkpoint(&[1, 2, 3]), None, "garbled: from the start");
-    }
-
-    /// Whether `source` starts with `canonical`, each `?P`, `?T`, `?L` and
-    /// `?R` there one parameter of `source`'s (`?10`), the same each time and
-    /// a different one for each letter: which, by letter.
-    fn alike(canonical: &str, source: &str) -> Option<HashMap<char, String>> {
-        let (mut c, mut s) = (canonical.chars().peekable(), source.chars().peekable());
-        let mut roles: HashMap<char, String> = HashMap::new();
-        while let Some(want) = c.next() {
-            let got = s.next()?;
-            if want == '?' && c.peek().is_some_and(char::is_ascii_uppercase) {
-                let role = c.next()?;
-                if got != '?' {
-                    return None;
-                }
-                let mut number = String::new();
-                while let Some(d) = s.next_if(char::is_ascii_digit) {
-                    number.push(d);
-                }
-                if roles.entry(role).or_insert_with(|| number.clone()) != &number || number.is_empty() {
-                    return None;
-                }
-            } else if want != got {
-                return None;
-            }
-        }
-        let mut numbers: Vec<&String> = roles.values().collect();
-        numbers.sort();
-        numbers.dedup();
-        (numbers.len() == roles.len()).then_some(roles)
     }
 
     #[test]

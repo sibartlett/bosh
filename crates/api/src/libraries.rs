@@ -1537,7 +1537,7 @@ pub(crate) async fn cards_with(
     } else {
         (
             catalog.episode_places(access, &episodes).await?,
-            catalog.played_with(&episodes).await?,
+            catalog.played_with(access, &episodes).await?,
             catalog.chosen_pictures(&episodes, "thumb").await?,
             catalog.durations(access, &episodes).await?,
         )

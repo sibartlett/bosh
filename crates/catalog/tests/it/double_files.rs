@@ -74,10 +74,15 @@ async fn fixture(library: Uuid) -> Fixture {
             blob(SHOW)
         );
     }
-    let files =
-        [(301, DOUBLE, FIRST), (302, APART, FIRST), (303, library, SECOND), (304, DOUBLE, THIRD), (305, APART, THIRD)];
-    for (n, library, work) in files {
-        let id = blob(Uuid::from_u128(n));
+    let files = [
+        (BOTH_FILE, DOUBLE, FIRST),
+        (Uuid::from_u128(302), APART, FIRST),
+        (SECOND_FILE, library, SECOND),
+        (Uuid::from_u128(304), DOUBLE, THIRD),
+        (Uuid::from_u128(305), APART, THIRD),
+    ];
+    for (file, library, work) in files {
+        let (n, id) = (file.as_u128(), blob(file));
         sql += &format!(
             "INSERT INTO files (id, location_id, path, size, change_seq, added, missing_since)
              VALUES ({id}, {}, '{n}.mkv', 1, 0, 0, 1);
@@ -97,7 +102,7 @@ async fn fixture(library: Uuid) -> Fixture {
     sqlx::raw_sql(sqlx::AssertSqlSafe(sql)).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     // Found again, which counts them in their libraries.
-    catalog.files_returned(&files.map(|(n, ..)| Uuid::from_u128(n))).await.unwrap();
+    catalog.files_returned(&files.map(|(file, ..)| file)).await.unwrap();
     Fixture { _dir: dir, db, catalog }
 }
 
@@ -232,8 +237,14 @@ async fn next_up_goes_on_by_the_copies_a_profile_sees() {
         let next = if *apart { SECOND } else { THIRD };
         let episodes = f.catalog.show_episodes(access, PROFILE, SHOW).await.unwrap();
         assert_eq!(catalog::next_up(&episodes).map(|at| episodes[at].id), Some(next));
-        let cards = f.catalog.continue_watching(access, PROFILE, 10).await.unwrap();
+        let cards = f.catalog.continue_watching(access, access, PROFILE, 10).await.unwrap();
         assert_eq!(cards.iter().map(|c| (c.work, c.next)).collect::<Vec<_>>(), [(next, true)]);
+        // A row of one library's goes on as the show's page does.
+        for library in [DOUBLE, APART].into_iter().filter(|id| access.sees_library(*id)) {
+            let here = Access::new(Some(vec![library]), Vec::new());
+            let cards = f.catalog.continue_watching(&here, access, PROFILE, 10).await.unwrap();
+            assert_eq!(cards.iter().map(|c| c.work).collect::<Vec<_>>(), [next], "{library}'s");
+        }
     }
 }
 

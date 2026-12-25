@@ -109,12 +109,12 @@ watch_kept AS MATERIALIZED (
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?8) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
-           (SELECT CASE MIN(c.part_of IS NULL) WHEN 0 THEN EXISTS (
+           (SELECT MIN(c.part_of IS NULL) OR EXISTS (
                SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
                       JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
                       AND l.library_id IN (SELECT unhex(value) FROM json_each(?2)))))
-             ELSE MIN(c.part_of IS NULL) END FROM copies c WHERE c.work_id = w.id) AS file,
+             FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?7 AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'

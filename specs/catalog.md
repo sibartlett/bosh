@@ -266,10 +266,10 @@ Parts cover the cases one file per copy doesn't:
   finishing it marks both episodes watched. Built: the first episode's
   copy holds the file, and each other's is its follower
   (`copies.part_of`), with the same parts, going when it goes. Such a
-  double file goes by the copies the profile sees, everywhere it's listed
-  (those in its libraries, their files not gone): the second episode is in
-  the first's row, unless the profile sees a file of its own of it, which
-  makes it an item of its own. So a season's list, a library, a collection,
+  double file goes by the copies the profile sees (in its libraries, their
+  files not gone), everywhere it's listed: the second episode is in the
+  first's row, or an item of its own when the profile also sees a separate
+  file of it. So a season's list, a library, a collection,
   a search, a smart rule, Next up, a show's play queue and its watch counts
   have the same episodes for one profile, whichever library is browsed
   (`catalog::OWN_FILE_SQL`, `catalog::FOLLOWS_SQL`).
@@ -878,9 +878,9 @@ times watched and last watched, and the Jellyfin-compatible API's
 - **Its run**: the counted episodes of its own seasons, or its specials
   when none of its own are counted (a show with only specials here is
   watched by them).
-- **Watched**: every episode of the run with a file of its own the person
-  sees watched (a double episode's second is in its first's file), and at
-  least one.
+- **Watched**: every episode of the run with a file of its own, among
+  those the person sees, watched (a double episode's second is in its
+  first's file), and at least one.
   **Started**: not watched, and one of those watched, or a place kept in
   an episode of the run. **Not started**: neither.
 - **Times watched**: the run's files' times watched, added up. **Last
@@ -1595,8 +1595,9 @@ From Pley's rules:
   next up after the show's own episodes, and a special played doesn't move
   the show's place; an episode with no copy the person may play (not in
   the library, or hidden by their limits) is passed over, so a gap never
-  stops a show. Two episodes in one copy are one step, unless the person
-  sees a file of the second's own: next up is the one after both.
+  stops a show. Two episodes in one copy are one step: next up is the one
+  after both. With a separate file of the second that the person sees, they
+  are two.
 - **A show with only specials here** (none of its own episodes aired with
   a copy the person may play) has its specials as its order: they're
   next up, counted and marked with the show as its own episodes would be.

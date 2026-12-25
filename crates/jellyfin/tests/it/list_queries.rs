@@ -364,14 +364,9 @@ async fn a_search_inside_a_list_finds_seasons_as_it_finds_titles() {
     finds(&s, &token, &[(seen, &["Kier"])]).await;
 }
 
-/// A search by an episode of a double file: the file's item answers for both,
-/// in the libraries searched.
-#[tokio::test]
-async fn a_double_files_item_is_found_by_either_episode() {
-    let s = server().await;
-    let (token, user) = s.sign_in().await;
-    let first = work(&s.db, "episode", "Good News About Hell").await;
-    // Severance's fifth, in a file with its first, in a library of its own.
+/// A library of its own with one file, of Severance's first episode and
+/// `second`: its id.
+async fn double_file(s: &Server, second: &str) -> Uuid {
     let two = Uuid::from_u128(0x7702);
     let mut tx = s.db.write().await.unwrap();
     for sql in [
@@ -383,19 +378,37 @@ async fn a_double_files_item_is_found_by_either_episode() {
         "INSERT INTO copies (id, work_id, origin, added, seq)
          SELECT ?1, id, 'scanned', 0, 0 FROM works WHERE title = 'Good News About Hell'",
         "INSERT INTO copies (id, work_id, origin, added, seq, part_of)
-         SELECT id, id, 'scanned', 0, 0, ?1 FROM works WHERE title = 'The Grim Barbarity'",
+         SELECT id, id, 'scanned', 0, 0, ?1 FROM works WHERE title = ?2",
         "INSERT INTO copy_parts (copy_id, position, file_id)
          SELECT id, 1, ?1 FROM copies WHERE id = ?1 OR part_of = ?1",
         "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
          SELECT ?1, id, parent_id, root_id, kind, 1, 1, 0 FROM works
-         WHERE title IN ('Severance', 'Good News About Hell', 'The Grim Barbarity')",
+         WHERE title IN ('Severance', 'Good News About Hell', ?2)",
+    ] {
+        let query = sqlx::query(sql).bind(two);
+        let query = if sql.contains("?2") { query.bind(second) } else { query };
+        query.execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    two
+}
+
+/// A search by an episode of a double file: the file's item answers for both,
+/// in the libraries searched.
+#[tokio::test]
+async fn a_double_files_item_is_found_by_either_episode() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    // Severance's fifth, in a file with its first, in a library of its own.
+    let two = double_file(&s, "The Grim Barbarity").await;
+    for sql in [
         "INSERT INTO people (id, name, sort_name, language, seq) VALUES (?1, 'Guest Star', 'star', 'en', 0)",
         "INSERT INTO credits (work_id, person_id, role, character, position, source)
          SELECT id, ?1, 'actor', 'Guest', 0, 'provider' FROM works WHERE title = 'The Grim Barbarity'",
     ] {
-        sqlx::query(sql).bind(two).execute(&mut *tx).await.unwrap();
+        run(&s.db, sql, two).await;
     }
-    tx.commit().await.unwrap();
     let playlist = made(&s, &token, &format!("/Playlists?name=Mine&ids={}", hex(first))).await;
     let season_1 = hex(season(&s.db, work(&s.db, "show", "Severance").await, 1).await);
     let everywhere = "/Items?Recursive=true";
@@ -440,25 +453,7 @@ async fn a_double_files_second_is_an_item_by_the_copies_a_profile_sees() {
     let season_1 = hex(season(&s.db, severance, 1).await);
     // Severance's first two, each in a file of its own in the first library,
     // in one file in a library of its own.
-    let two = Uuid::from_u128(0x7702);
-    for sql in [
-        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
-         VALUES (?1, 'More TV', 'shows', 9, 'en', 'US', 0, 0)",
-        "INSERT INTO locations (id, library_id, connection_id, root, position)
-         SELECT ?1, ?1, connection_id, '/more', 1 FROM locations LIMIT 1",
-        "INSERT INTO files (id, location_id, path, size, change_seq, added) VALUES (?1, ?1, 'both.mkv', 1, 0, 0)",
-        "INSERT INTO copies (id, work_id, origin, added, seq)
-         SELECT ?1, id, 'scanned', 0, 0 FROM works WHERE title = 'Good News About Hell'",
-        "INSERT INTO copies (id, work_id, origin, added, seq, part_of)
-         SELECT id, id, 'scanned', 0, 0, ?1 FROM works WHERE title = 'Half Loop'",
-        "INSERT INTO copy_parts (copy_id, position, file_id)
-         SELECT id, 1, ?1 FROM copies WHERE id = ?1 OR part_of = ?1",
-        "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
-         SELECT ?1, id, parent_id, root_id, kind, 1, 1, 0 FROM works
-         WHERE title IN ('Severance', 'Good News About Hell', 'Half Loop')",
-    ] {
-        run(&s.db, sql, two).await;
-    }
+    let two = double_file(&s, "Half Loop").await;
     s.catalog.mark_watched(Uuid::parse_str(&user).unwrap(), first, catalog::Mark::Watched).await.unwrap();
 
     let apart = &["Good News About Hell", "Half Loop", "In Perpetuity"][..];

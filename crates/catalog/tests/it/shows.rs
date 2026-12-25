@@ -109,7 +109,8 @@ async fn a_show_in_progress_has_its_card_behind_many_caught_up_shows() {
     }
     tx.commit().await.unwrap();
 
-    let cards = catalog.continue_watching(&Access::new(None, Vec::new()), SAM, 1).await.unwrap();
+    let all = Access::new(None, Vec::new());
+    let cards = catalog.continue_watching(&all, &all, SAM, 1).await.unwrap();
     assert_eq!(cards.iter().map(|c| (c.work, c.next)).collect::<Vec<_>>(), [(begun.1, true)]);
 }
 
