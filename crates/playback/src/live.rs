@@ -32,6 +32,10 @@ pub struct Client {
     pub user_agent: Option<String>,
     /// For a cast, the profile who cast it.
     pub cast_by: Option<Uuid>,
+    /// The browser's session or the app's token it's asked with, which it
+    /// ends with (accounts.md#what-ends-with-a-sign-in); none for a cast, whose own rule
+    /// says when it ends (casting.md#who-may-cast).
+    pub sign_in: Option<Uuid>,
 }
 
 impl Client {

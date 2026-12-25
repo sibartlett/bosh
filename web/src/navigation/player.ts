@@ -1,3 +1,4 @@
+import { modalOpen } from "../ui/modal";
 import { controlDirection } from "./controls";
 import { across } from "./direction";
 
@@ -8,7 +9,8 @@ export type PlayerButton = "y" | "lb" | "rb" | "lt" | "rt";
 const PLAYER: Partial<Record<PlayerButton, string>> = { lb: "j", rb: "l", lt: "N", rt: "n", y: "s" };
 const LIVE: Partial<Record<PlayerButton, string>> = { lb: "j", rb: "l", lt: "ChannelDown", rt: "ChannelUp" };
 
-export const openPlayer = () => document.querySelector<HTMLElement>("section.player:not(.mini)");
+/** The player over the window, unless a dialog open over it has the keys. */
+export const openPlayer = () => (modalOpen() ? null : document.querySelector<HTMLElement>("section.player:not(.mini)"));
 export const playerQueue = () => openPlayer()?.querySelector(".p-queue");
 
 export function playerCommand(button: string) {
@@ -18,10 +20,9 @@ export function playerCommand(button: string) {
 }
 
 // A click on the seek bar would seek to a nonexistent pointer position.
-// The select dialog lives outside the player and takes OK itself.
 export function playOnOK(here: Element | null) {
   const open = openPlayer();
-  return open && !here?.closest(".tv-select") && (here === open || !open.contains(here) || here?.matches(".p-bar"));
+  return open && (here === open || !open.contains(here) || here?.matches(".p-bar"));
 }
 
 function reveal(open: HTMLElement) {

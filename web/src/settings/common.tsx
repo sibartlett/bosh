@@ -101,7 +101,7 @@ export function useSaving<Answer, Sent>(
       say(words);
     },
   });
-  return { ...mutation, saved: saved && !mutation.isPending };
+  return { ...mutation, saved: saved && !mutation.isPending && !mutation.error };
 }
 
 /** "Saved" (or other words), quietly, beside what saved; the live region reads it out. */

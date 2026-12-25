@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
-import { me, serve, settled, start, type Handler } from "../testing";
+import { broken, held } from "../forms/testing";
+import { me, serve, settled, start, type Route } from "../testing";
 
 type Kind = components["schemas"]["BackgroundKind"];
 
@@ -50,7 +51,7 @@ const kind = (more: Partial<Kind> = {}): Kind => ({
   ...more,
 });
 
-function signedIn(more: Record<string, Handler> = {}) {
+function signedIn(more: Record<string, Route> = {}) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
@@ -136,6 +137,72 @@ test("quiet hours are in Settings → Server: learned or these hours, each savin
       { learned: false, from: 1, to: 6 },
     ]),
   );
+});
+
+test("quiet hours keep the focus as they save, and send a choice made meanwhile after it", async () => {
+  let set = { ...hours, learned: false };
+  const save = held();
+  const sent = signedIn({
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: {
+        name: "Home",
+        language: "en",
+        country: "US",
+        time_zone: "America/New_York",
+        time_zone_set: true,
+        host_time_zone: "America/New_York",
+      },
+    }),
+    "GET /api/v1/server/history": () => ({ status: 200, body: { keep: "1y" } }),
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: set, kinds: [kind()] } }),
+    "PUT /api/v1/libraries/background/hours": async (body, url) => {
+      const answer = await save.route(body, url);
+      if (answer.status === 204) set = { ...hours, ...(body as object) };
+      return answer;
+    },
+  });
+  const puts = () => sent.filter((s) => s.route === "PUT /api/v1/libraries/background/hours").map((s) => s.body);
+  const reads = () => sent.filter((s) => s.route === "GET /api/v1/libraries/background").length;
+  start("/settings/server");
+  const from = await screen.findByRole<HTMLSelectElement>("combobox", { name: "From" });
+  const to = screen.getByRole<HTMLSelectElement>("combobox", { name: "to" });
+  const learn = screen.getByRole<HTMLInputElement>("radio", { name: /Learn/ });
+
+  // Neither goes off, which would take the focus; the second builds on the first, and waits for it.
+  await userEvent.selectOptions(from, "1");
+  await waitFor(() => expect(puts()).toEqual([{ learned: false, from: 1, to: 6 }]));
+  expect([from, to, learn].some((control) => control.disabled)).toBe(false);
+  expect(document.activeElement).toBe(from);
+  await userEvent.selectOptions(to, "7");
+  expect([from.value, to.value]).toEqual(["1", "7"]);
+  expect(puts()).toHaveLength(1);
+  const before = reads();
+  await save.answer({ status: 204 });
+  await waitFor(() =>
+    expect(puts()).toEqual([
+      { learned: false, from: 1, to: 6 },
+      { learned: false, from: 1, to: 7 },
+    ]),
+  );
+  expect(reads()).toBe(before);
+  expect(screen.queryByText("Saved")).toBeNull();
+  await save.answer({ status: 204 });
+  // Read back once, after the last.
+  await waitFor(() => expect(reads()).toBe(before + 1));
+  expect([from.value, to.value]).toEqual(["1", "7"]);
+  expect(document.activeElement).toBe(to);
+  expect(await screen.findByText("Saved")).toBeTruthy();
+
+  // Refused, it's said, and what's saved is shown again.
+  await userEvent.click(learn);
+  expect(learn.checked).toBe(true);
+  await save.answer(broken);
+  expect(await screen.findByText(/Something went wrong/)).toBeTruthy();
+  expect(learn.checked).toBe(false);
+  expect(document.activeElement).toBe(learn);
+  expect(screen.queryByText("Saved")).toBeNull();
+  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "to" }).value).toBe("7");
 });
 
 test("a server without background work has no quiet hours to set", async () => {

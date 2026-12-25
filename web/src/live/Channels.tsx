@@ -51,7 +51,7 @@ import {
   type Provider,
 } from "./data";
 import { ChannelLogo, Chevron, kindIcon, LiveTabs, Pill, Sent, useTyped } from "./parts";
-import { byRegion, RegionTag, regionName, regionedName, sameRegion } from "./region";
+import { byRegion, RegionTag, regionName, regionedName, sameRegion, tagsWhereAlike, taggedName } from "./region";
 import { NoProvider } from "./Providers";
 
 type State = Filter["state"];
@@ -183,6 +183,7 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
     filter.region === NO_REGION ? !r.region : sameRegion(r.region, filter.region),
   );
   const groupChoices = large ? (region?.groups ?? []) : (groups.data?.items ?? []);
+  const groupTag = tagsWhereAlike(groupChoices);
   const tooMany = pickedCount > MERGE_AT_MOST;
   const error = bulk.error ?? apart.error;
   if (providers.length === 0) {
@@ -224,7 +225,7 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
                 <option value="">{t("channels.filter.everyRegion")}</option>
                 {regions.map((r) => (
                   <option key={r.region} value={r.region}>
-                    {t("channels.filter.regionOption", { name: regionName(r.region), code: r.region })}
+                    {taggedName(regionName(r.region), r.region)}
                   </option>
                 ))}
                 <option value={NO_REGION}>{regionName(null)}</option>
@@ -247,7 +248,7 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
               <option value="">{t("channels.filter.everyGroup")}</option>
               {groupChoices.map((g) => (
                 <option key={g.id} value={g.id}>
-                  {g.name}
+                  {taggedName(g.name, groupTag(g))}
                 </option>
               ))}
             </select>

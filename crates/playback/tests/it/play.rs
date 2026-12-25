@@ -25,7 +25,7 @@ use reqwest::Url;
 use transcoder_api::OutputRange;
 use uuid::Uuid;
 
-const TOKEN: &str = "a-token-long-enough-to-take";
+pub(crate) const TOKEN: &str = "a-token-long-enough-to-take";
 const SAM: Uuid = Uuid::from_u128(1);
 const ALEX: Uuid = Uuid::from_u128(2);
 const TV: Uuid = Uuid::from_u128(10);
@@ -34,13 +34,13 @@ const LAPTOP: Uuid = Uuid::from_u128(12);
 /// The fake's probe: an hour.
 const HOUR: i64 = 3_600_000;
 
-struct Setup {
+pub(crate) struct Setup {
     _dir: tempfile::TempDir,
     media: tempfile::TempDir,
     clock: Arc<ManualClock>,
     db: db::Db,
     catalog: Catalog,
-    playback: Playback,
+    pub(crate) playback: Playback,
     transcoders: Transcoders,
     fake: Option<Fake>,
     work: Uuid,
@@ -49,7 +49,7 @@ struct Setup {
 
 /// A movie, scanned and probed (an hour of HEVC and AAC in Matroska), and
 /// playback with the fake transcoder, or none.
-async fn setup(transcoder: Option<Fake>) -> Setup {
+pub(crate) async fn setup(transcoder: Option<Fake>) -> Setup {
     setup_with(transcoder, &[]).await
 }
 
@@ -143,7 +143,7 @@ fn plays_it_all() -> DeviceProfile {
 }
 
 /// A browser: MP4 and H.264 only, so the HEVC is converted.
-fn browser() -> DeviceProfile {
+pub(crate) fn browser() -> DeviceProfile {
     DeviceProfile {
         containers: vec!["mp4".into()],
         video: vec![VideoDecoder { codec: "h264".into(), ..VideoDecoder::default() }],
@@ -161,7 +161,7 @@ fn browser() -> DeviceProfile {
 }
 
 impl Setup {
-    fn request(&self, profile: DeviceProfile) -> PlayRequest {
+    pub(crate) fn request(&self, profile: DeviceProfile) -> PlayRequest {
         PlayRequest {
             no_copy: playback::NoCopy::default(),
             work: self.work,
@@ -208,7 +208,7 @@ impl Setup {
         self.catalog.progress(profile, self.work, "").await.unwrap().map(|p| p.position)
     }
 
-    async fn body(&self, played: &Played, file: &str) -> Result<String, StreamError> {
+    pub(crate) async fn body(&self, played: &Played, file: &str) -> Result<String, StreamError> {
         match self.playback.stream(&played.key, file).await? {
             StreamAnswer::Hls { body, .. } => {
                 let chunks: Vec<bytes::Bytes> = body.try_collect().await.unwrap();
@@ -268,7 +268,7 @@ impl Setup {
     }
 }
 
-fn sam_on(device: Uuid) -> Who {
+pub(crate) fn sam_on(device: Uuid) -> Who {
     Who { profile: SAM, device }
 }
 

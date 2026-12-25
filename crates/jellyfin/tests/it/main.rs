@@ -13,6 +13,7 @@ mod live_tv;
 mod remote;
 mod rewatch;
 mod shapes;
+mod signed_out;
 mod swiftfin;
 mod transcoder;
 mod trusted_proxies;

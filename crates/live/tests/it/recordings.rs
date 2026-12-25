@@ -6,7 +6,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,12 +23,14 @@ use live::recordings::{
     Asker, Keep, NewRule, Priority, RULE_EXISTS, RecordTimings, RecordingChange, RecordingState, RecordingView,
     Recordings, RuleChange, RuleKind, RuleReason,
 };
-use live::tuning::{Timings, Tuning};
+use live::tuning::{Timings, Tuning, Watch};
 use live::{Filter, Live, ProviderChange, Seeing};
 use live_api::ts::fake;
+use playback::Client;
 use uuid::Uuid;
 
 use crate::common::{Home, connect, serve, until};
+use crate::tuning::{viewer, watch};
 
 /// The clock's start: 2027-01-15 08:00 UTC.
 const T0: i64 = 1_800_000_000_000;
@@ -706,6 +708,36 @@ async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
     let [owners_then, sams_then, kims_then] = generations();
     assert!(owners_then > owners_now && sams_then > sams_now, "deleted: moved on again");
     assert_eq!(kims_then, kims);
+}
+
+#[tokio::test]
+async fn a_recording_under_way_goes_on_as_who_watches_its_channel_is_signed_out() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk"), ("Kids", "kids.uk")], 1).await;
+    s.guide(&[P("news.uk", 10, 30, "Evening News", "<category>News</category>")]).await;
+    let news = s.channel("News").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
+    let id = s.schedule(&sam()).await[0].id;
+    s.at(10).await;
+    s.until_written(id, 0).await;
+    // Sam watches it too, on two devices.
+    let [signed_out, stays] = [71, 72].map(Uuid::from_u128);
+    for (device, sign_in) in [(1, signed_out), (2, stays)] {
+        let client = Client { sign_in: Some(sign_in), ..Client::default() };
+        let watch = Watch { client, ..watch(&viewer(2, false, "Sam"), news, device) };
+        s.tuning.watch(watch).await.unwrap();
+    }
+    assert_eq!(s.tuning.sign_ins(), HashSet::from([signed_out, stays]));
+    for (over, left) in [(signed_out, HashSet::from([stays])), (stays, HashSet::new())] {
+        assert_eq!(s.tuning.end_signed_out(&HashSet::from([over])), 1);
+        assert_eq!(s.tuning.sign_ins(), left);
+        // Written on, by the one tuner.
+        s.until_written(id, s.written(id)).await;
+    }
+    assert_eq!(s.asked("aNews"), 1);
+    s.at(40).await;
+    s.until_state(id, RecordingState::Recorded).await;
+    assert!(!s.recordings.recording(&sam(), id).await.unwrap().incomplete);
 }
 
 #[tokio::test]

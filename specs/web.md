@@ -1414,12 +1414,21 @@ changes asks as the browser does. A dialog that keeps its values in its
 controls is changed when a control the person used differs from its
 value when it showed.
 
+While one has changes, or is being saved, Autoplay's next title, Play from
+another device and the system's Next (its media keys, or the lock screen's
+button) play in the small player, and the dialog stays as it is
+(`web/src/player/unpressed.ts`). A recording rule opened over Live TV's
+player stays too, over whatever another device plays there
+(`web/src/player/over.tsx`). With nothing changed, what plays opens over the
+window and the dialog goes with its page.
+
 Its foot stays in view as it scrolls. Save (`DialogSave`) is off, still
 focusable, until something changes, except where the dialog opens with
 something to save already: a password made up for someone, a new recording,
 raising logging, a playlist with no connection limit set yet (Save sets the
 one shown). It waits while what a dialog starts from loads. A number counts
-as it's typed. Refused, by the form's own check or by the server, focus
+as it's typed. A recording rule being stopped can't be saved, nor one being
+saved stopped. Refused, by the form's own check or by the server, focus
 goes to the first field in error.
 
 Any dialog, editing or not, gives focus back to what opened it as it
@@ -1439,7 +1448,8 @@ they ask **Leave without saving?** before they're left
   Cancel and the way back don't. Closing or reloading the tab asks as the browser does.
 - What nobody here pressed doesn't ask: Autoplay's next title, and Play from
   another device, start in the small player and the editor stays as it is
-  (`web/src/player/unpressed.ts`). Opening that player asks. If it was asked
+  (`web/src/player/unpressed.ts`). Opening that player asks. Under a dialog
+  with changes of its own, the system's Next doesn't ask either. If it was asked
   before Autoplay moved on, Leave opens what plays now.
 - Leave does what was asked for; Back goes where it would have, however
   many pages back that is. In a tab that began at the editor it takes the
@@ -2769,7 +2779,8 @@ confirmed web-client session:
   For administrators, an error of the server's own (a 5xx) has **See it
   in the log**, which opens that request's lines in Settings → Logs.
 - **Signed out elsewhere** (a password change, an administrator):
-  back to the sign-in page, saying why.
+  back to the sign-in page at once, saying why, from a film or a channel
+  playing too.
 - **A newer server**: when the server's version changes while the page is
   open, a note offers to reload.
 - **An unavailable work**: Play can't start; the page says why (with the

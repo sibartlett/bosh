@@ -860,7 +860,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   libraries, its sessions; administrators also server events.
 - Event types are `EventType` in the [OpenAPI document](../crates/api/openapi.json),
   a list that grows; a client ignores types it doesn't know.
-- A comment line every 30 seconds keeps proxies from closing the stream.
+- A comment line every 30 seconds keeps proxies from closing the stream. It
+  ends at once with its sign-in.
 
 The profile's [notification event](notifications.md#the-api) asks it to
 refresh history and unread counts after arrivals or changes to read state.
@@ -1051,8 +1052,8 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   only (a browser's `Origin` must match the address it asked: `Host`, or
   behind a named proxy the host it forwards, `X-Forwarded-Host`'s first or
   `Forwarded`'s); the
-  socket checks the sign-in every 30 seconds (without counting as the
-  session being used) and before each `hello` and `command` (which do
+  socket checks the sign-in every 30 seconds and at once when sign-ins may
+  have ended (without counting as the session being used), and before each `hello` and `command` (which do
   count, as a request does), and closes
   with code 4401 when it ends, and 1001 when the server stops. The
   forwarded headers are believed only from proxies the owner named

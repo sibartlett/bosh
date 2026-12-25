@@ -1460,7 +1460,11 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   sign-in ended is no target from then on, as signing out in the app
   (`/Sessions/Logout`) takes it off the targets at once; a token whose
   account is disabled or holds for its password can still sign out,
-  though it can do nothing else. An app may send 5 messages a second (bursts of 20), and is closed (1008) past 100 refused. A socket
+  though it can do nothing else. An app that signs in again with its app
+  password goes on with its sign-in by a new token: the old one's socket
+  closes (4401), and the app is the same target again once it says what it
+  can do and opens a socket with the new one, showing nothing playing until
+  it reports. An app may send 5 messages a second (bursts of 20), and is closed (1008) past 100 refused. A socket
   the server closes waits for the app's close in answer, a second at
   most, as the server's own do ([api.md](api.md#remote-control)).
 - **What an app can do** is what it last said in `/Sessions/Capabilities`

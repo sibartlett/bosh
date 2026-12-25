@@ -13,6 +13,7 @@ import { leaveThen } from "../collections/leaving";
 import { castOf, handOver, watchGoesTo } from "../live/cast";
 import { chooseTarget, currentRemote, onRemote, playsOn, type Target } from "../remote/socket";
 import { LoadBoundary, Spinner } from "../ui";
+import { OverPlayer } from "./over";
 import {
   closeLive,
   closePlayer,
@@ -204,7 +205,9 @@ export function PlayerLayer() {
   // One plays at a time (the store sees to it): a film, or a channel.
   return (
     <>
-      <LiveLayer cameFrom={liveFrom} />
+      <OverPlayer>
+        <LiveLayer cameFrom={liveFrom} />
+      </OverPlayer>
       <FilmLayer cameFrom={filmFrom} />
     </>
   );

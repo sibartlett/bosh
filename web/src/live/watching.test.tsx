@@ -985,6 +985,45 @@ test("the picker has one row for a country written two ways, with both's groups"
   expect(canada.textContent).toBe("CACanada2 groups · 20 channels");
 });
 
+test("a group in a country's row of the picker has its tag where another there has its name", async () => {
+  const canada = [
+    groupView("g-ca", "Sport", 10, { region: "CA" }),
+    groupView("g-can", "SPORT", 20, { region: "CAN" }),
+    groupView("g-news", "News", 30, { region: "CAN" }),
+  ];
+  // Another country's group of that name is in a row of its own.
+  const more = Array.from({ length: 12 }, (_, i) =>
+    groupView(`g${i}`, i ? `Group ${i}` : "Sport", 10, { region: "UK" }),
+  );
+  signedIn(
+    {
+      "GET /api/v1/live/groups": () => ({
+        status: 200,
+        body: { favorites: 0, recent: 0, items: [...canada, ...more] },
+      }),
+    },
+    member,
+  );
+  start("/live");
+  await userEvent.click(await screen.findByRole("button", { name: /^Groups/ }));
+  const picker = await screen.findByRole("dialog", { name: "Groups" });
+  const rowsOf = async (region: string) => {
+    const row = within(picker).getByText(region).closest("details")!;
+    await userEvent.click(row.querySelector("summary")!);
+    return (await within(row).findAllByRole("listitem")).map((li) =>
+      within(li)
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-label") ?? b.textContent),
+    );
+  };
+  expect(await rowsOf("Canada")).toEqual([
+    ["CASport10 channels", "Pin Sport (CA)"],
+    ["CANSPORT20 channels", "Pin SPORT (CAN)"],
+    ["News30 channels", "Pin News"],
+  ]);
+  expect((await rowsOf("United Kingdom"))[0]).toEqual(["Sport10 channels", "Pin Sport"]);
+});
+
 test.each([
   ["CAN", "CA", false],
   ["CA", "CAN", false],

@@ -144,7 +144,7 @@
                 .slice(0, 200)
                 .map(
                   (g) =>
-                    `<li><label><input type="checkbox" data-lim-group="${esc(g)}"${chosenSet.has(g) ? " checked" : ""}><span>${esc(window.boshLive?.groupLabel?.(g) ?? g)}<small>${nf(groupChannels(g))} channels</small></span></label></li>`,
+                    `<li><label><input type="checkbox" data-lim-group="${esc(g)}"${chosenSet.has(g) ? " checked" : ""}><span>${L.groupAlike(g, gs) ? L.groupTag(g) : esc(L.groupLabel(g))}<small>${nf(groupChannels(g))} channels</small></span></label></li>`,
                 )
                 .join("")
             : ""
@@ -154,7 +154,7 @@
       .join("");
     return `<div class="lim-gpick">
       <p class="lim-gcount" id="lim-gcount"><strong>${chosen.length} ${chosen.length === 1 ? "group" : "groups"}, ${nf(chCount)} ${chCount === 1 ? "channel" : "channels"}</strong></p>
-      <ul class="lbl-chips lim-gchips" aria-labelledby="lim-gcount">${chips.map((g) => `<li class="lbl-chip show">${svg("tv")}<span>${window.boshLive?.groupTag?.(g) ?? esc(g)}</span><button type="button" class="lbl-x" data-lim-ungroup="${esc(g)}" aria-label="Take ${esc(g)} out">${svg("close")}</button></li>`).join("")}${chosen.length > chips.length ? `<li><button type="button" class="link-btn" data-lim-gmore>Show all ${chosen.length}</button></li>` : ""}</ul>
+      <ul class="lbl-chips lim-gchips" aria-labelledby="lim-gcount">${chips.map((g) => `<li class="lbl-chip show">${svg("tv")}<span>${window.boshLive?.groupTag?.(g) ?? esc(g)}</span><button type="button" class="lbl-x" data-lim-ungroup="${esc(g)}" aria-label="Take ${esc(L.groupAlike(g, chips) ? L.groupPlain(g) : L.groupLabel(g))} out">${svg("close")}</button></li>`).join("")}${chosen.length > chips.length ? `<li><button type="button" class="link-btn" data-lim-gmore>Show all ${chosen.length}</button></li>` : ""}</ul>
       <div class="field lim-gfind"><label for="lim-gfind">Find a group</label><input id="lim-gfind" type="search" data-lim-gfind value="${esc(gpick.find)}" autocomplete="off" placeholder="A country, its two letters, or Sport…"></div>
       ${rows ? `<ul class="lim-regions" aria-label="Groups, by region">${rows}</ul>` : `<p class="hint">No group called “${esc(gpick.find)}”.</p>`}
       <p class="hint">${nf(uni.length)} groups are shown on this server${topGroups ? `, within ${esc(possessive(owner.name))} groups` : ""}. Hidden ones aren’t listed: they’re nobody’s.</p>

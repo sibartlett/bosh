@@ -1189,7 +1189,7 @@ async fn file(
         HttpBody::empty()
     } else {
         match source.read(path, read).await {
-            // Stopped short once the profile's limits end the session.
+            // Stopped short once its session is cut off.
             Ok(bytes) => HttpBody::from_stream(cut.guard(bytes.map_err(io::Error::other))),
             Err(SourceError::NotFound) => return Err(JfError::NotFound),
             Err(err) => {

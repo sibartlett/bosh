@@ -32,6 +32,7 @@ pub mod reset;
 mod server_name;
 mod server_zone;
 mod setup_progress;
+mod sign_ins;
 pub mod sso;
 pub mod two_step;
 
@@ -632,11 +633,12 @@ struct Inner {
     /// Told when the accounts that live here may have changed
     /// ([`Accounts::home_changes`]).
     home_changed: tokio::sync::watch::Sender<()>,
-    /// Told when Jellyfin sign-ins may have ended: whenever a Jellyfin
-    /// token is deleted (signed out, ended in Apps and devices, signed out
-    /// everywhere, an account disabled or deleted, a Quick Connect approval
-    /// undone, a device's sign-in replaced, a profile's least recently
-    /// used past the most it holds).
+    /// Told when sign-ins may have ended: whenever a session or a Jellyfin
+    /// token is deleted (signed out, ended in Sessions or Apps and devices,
+    /// signed out everywhere, an account disabled or deleted, a profile
+    /// deleted, a provider unlinked, a Quick Connect approval undone, a
+    /// device's sign-in replaced, a profile's least recently used past the
+    /// most it holds). Not for those swept away long unused.
     sign_ins_ended: tokio::sync::watch::Sender<()>,
     /// Uses of sessions and Jellyfin tokens not written yet, by their ids:
     /// recording a use waits for the database's writer, which a request
@@ -781,10 +783,10 @@ impl Accounts {
         self.inner.home_changed.send_replace(());
     }
 
-    /// Each time Jellyfin sign-ins may have ended from now on, once it's
-    /// saved: what holds one open (an app's socket) checks it again at
-    /// once, rather than at its next timed check. It doesn't say whose, so
-    /// every one checks; sign-ins end seldom.
+    /// Each time sign-ins may have ended from now on, browsers' and apps',
+    /// once it's saved: what one holds open (a socket, what it plays)
+    /// checks it again at once, rather than at its next timed check. It
+    /// doesn't say whose, so every one checks; sign-ins end seldom.
     pub fn sign_ins_ended(&self) -> tokio::sync::watch::Receiver<()> {
         self.inner.sign_ins_ended.subscribe()
     }
@@ -1518,7 +1520,7 @@ impl Accounts {
     async fn remove_ended_session(&self, id: Uuid, now: i64) -> Result<(), AccountsError> {
         let (idle_since, began_after) = (now - ms(SESSION_IDLE), now - ms(SESSION_AT_MOST));
         let mut tx = self.inner.db.write().await?;
-        sqlx::query!(
+        let ended = sqlx::query!(
             "DELETE FROM sessions WHERE id = ?1 AND (last_used < ?2 OR created < ?3)",
             id,
             idle_since,
@@ -1527,6 +1529,9 @@ impl Accounts {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        if ended.rows_affected() > 0 {
+            self.sign_ins_may_have_ended();
+        }
         Ok(())
     }
 
@@ -1561,8 +1566,11 @@ impl Accounts {
     pub async fn sign_out(&self, token: &str) -> Result<(), AccountsError> {
         let hash = hash_token(token);
         let mut tx = self.inner.db.write().await?;
-        sqlx::query!("DELETE FROM sessions WHERE token_hash = ?1", hash).execute(&mut *tx).await?;
+        let ended = sqlx::query!("DELETE FROM sessions WHERE token_hash = ?1", hash).execute(&mut *tx).await?;
         tx.commit().await?;
+        if ended.rows_affected() > 0 {
+            self.sign_ins_may_have_ended();
+        }
         Ok(())
     }
 

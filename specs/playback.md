@@ -629,8 +629,13 @@ Without a track asked for, the server chooses, as Pley does:
   the GPU, and Quick Sync on Windows tone maps HDR10 on
   OpenCL ([TRANSCODER.md](../docs/TRANSCODER.md#on-nvidias-gpu-and-the-macs)).
   A Mac running Bosh from launchd gets that only where `BOSH_FFMPEG` and
-  `BOSH_FFPROBE` name Pley's FFmpeg for macOS; with Homebrew's, the
-  processor tone maps.
+  `BOSH_FFPROBE` name Pley's FFmpeg for macOS; with Homebrew's
+  `ffmpeg-full` the processor tone maps, and plain `ffmpeg` can't.
+- **On the processor**, Pley's FFmpeg (the Docker image's) tone maps HDR10
+  in 4K in about half the time the usual filters take, near the GPU's
+  brightness, and gives Dolby Vision profile 5 its colors. On a Mac
+  the processor taking over from the GPU makes the same picture
+  ([TRANSCODER.md](../docs/TRANSCODER.md#on-the-cpu)).
 - **Dolby Vision**: profile 5 only on devices that decode Dolby Vision,
   else converted; profiles 7 and 8 play as their base layer (HDR10 or HLG)
   where Dolby Vision isn't shown, and as Dolby Vision where it is and the
@@ -793,8 +798,11 @@ them:
   a remote or by an administrator (with an optional message of 200
   characters at most, which the report's `stop` carries and the player
   shows; a Jellyfin app gets it as a message where it shows them;
-  [web.md](web.md#activity)), or 90 seconds without a report (its
-  conversion stops; segments answer `gone`). Forgotten after 15 minutes.
+  [web.md](web.md#activity)), with the sign-in that plays it
+  ([accounts.md](accounts.md#what-ends-with-a-sign-in)), or 90 seconds
+  without a report (its conversion stops; segments answer `gone`; a file
+  being sent is cut off when it's stopped or signed out). Forgotten after 15
+  minutes.
 - **Seen by**: the profile's account's remotes
   ([api.md](api.md#remote-control), as each target reports its state) and
   administrators' activity view ([web.md](web.md#activity)): who,
@@ -1825,8 +1833,9 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   ([api.md](api.md#media-addresses)): a random key, stored only as its
   hash, a new one at each check-in, each lasting 24 hours, the last 32
   good at once (so a fetch under way goes on), taking `Range`, and named for the work and
-  its size ("Heat (1995) - 720p.mp4"). It fetches in ranges, checks each
-  chunk against its hash, and reports the download `on_device`; then the
+  its size ("Heat (1995) - 720p.mp4"). They end with the sign-in that
+  checked in ([accounts.md](accounts.md#what-ends-with-a-sign-in)). It
+  fetches in ranges, checks each chunk against its hash, and reports the download `on_device`; then the
   key opens nothing. A download on a device stays there until it's
   removed: by the person, with its device, by a change in access, or
   once watched where its device says so, each carried out at the

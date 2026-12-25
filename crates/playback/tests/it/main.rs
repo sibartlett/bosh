@@ -7,3 +7,4 @@ mod onboarding;
 mod play;
 mod previews;
 mod probe;
+mod signed_out;

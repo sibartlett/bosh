@@ -172,7 +172,7 @@ export function RuleDialog(props: {
   const unchanged = !isNew && !dirty;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!library || save.isPending || unchanged) return;
+    if (!library || busy || unchanged) return;
     save.mutate();
   };
 
@@ -416,17 +416,13 @@ export function RuleDialog(props: {
         <div className="lv-rule-foot">
           {!isNew &&
             (stopping ? (
-              <BareButton
-                className="lv-btn danger lv-rule-stop"
-                disabled={stop.isPending}
-                onClick={() => stop.mutate()}
-              >
+              <BareButton className="lv-btn danger lv-rule-stop" disabled={busy} onClick={() => stop.mutate()}>
                 {stop.isPending ? <Spinner /> : null}
                 {t("rule.stopYes")}
               </BareButton>
             ) : (
               // The same button to React, which keeps focus as it asks.
-              <BareButton className="lv-btn danger lv-rule-stop" onClick={() => setStopping(true)}>
+              <BareButton className="lv-btn danger lv-rule-stop" disabled={busy} onClick={() => setStopping(true)}>
                 {rule!.kind === "series" || rule!.kind === "new" ? t("rule.stopSeries") : t("rule.stop")}
               </BareButton>
             ))}
@@ -434,12 +430,7 @@ export function RuleDialog(props: {
           <BareButton className="lv-btn quiet" onClick={out.backOut} disabled={busy}>
             {t("cancel")}
           </BareButton>
-          <BareButton
-            type="submit"
-            className="lv-btn primary"
-            disabled={!library || save.isPending}
-            aria-disabled={unchanged}
-          >
+          <BareButton type="submit" className="lv-btn primary" disabled={!library || busy} aria-disabled={unchanged}>
             {save.isPending ? <Spinner /> : null}
             {isNew ? (series ? t("rule.recordSeries") : t("rule.recordOne")) : t("rule.save")}
           </BareButton>

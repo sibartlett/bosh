@@ -2,7 +2,7 @@
 // From Pley's apps/transcoder/src/plan.rs (https://github.com/pley-media-server/pley, commit
 // 58a033afd; Rockchip from commit f1abe05b7, #361; the automatic preset's rework from commit
 // b1699ddf1, #301; Rockchip's Dolby Vision, turning and 8-bit HDR from commit 20334b9a7, #498;
-// CUDA and Metal from commit 280997b26, #468; seeks in MPEG-TS from commit e9f60de69, #567), Copyright (c) 2026 the Pley authors.
+// CUDA, Metal and the CPU's tone mappers from commit 280997b26, #468; seeks in MPEG-TS from commit e9f60de69, #567), Copyright (c) 2026 the Pley authors.
 //! Turns a [`JobRequest`] plus [`MediaInfo`] into a concrete plan (segment
 //! layout, encoder, filters, tone mapping) and renders ffmpeg command lines for
 //! any window of segments.
@@ -67,6 +67,142 @@ pub const ZSCALE_TONEMAP: &str = "zscale=t=linear:npl=100,format=gbrpf32le,zscal
 /// 1080p: a quarter of them).
 pub fn zscale_tonemap(w: i64, h: i64) -> String {
     ZSCALE_TONEMAP.replacen("zscale=t=linear", &format!("zscale=w={w}:h={h}:t=linear"), 1)
+}
+
+/// The CPU's tone mapping where FFmpeg has `tonemapx`
+/// ([`Capabilities::tonemapx`]): BT.2390's curve on the brightest of the
+/// three colors, which is what OpenCL's and NVIDIA's are told
+/// ([`OPENCL_BT2390`], [`own_gpu_curve`]), so the picture is the GPU's. It
+/// works on 10-bit 4:2:0 frames in loops for the CPU's own instructions, on
+/// every filter thread, where zimg's chain makes each pixel 32-bit floats.
+const TONEMAPX: &str = "tonemapx=tonemap=bt2390:desat=0:t=bt709:m=bt709:p=bt709:r=tv";
+
+/// The least peak [`TONEMAPX`] is told, in cd/m²: what libplacebo takes for
+/// HDR10 that says none ([`PLACEBO_FALLBACK_PEAK`]).
+const TONEMAPX_LEAST_PEAK: u32 = 1000;
+
+/// [`TONEMAPX`] for frames whose HDR10 metadata gives `peak` (cd/m²,
+/// [`MediaStream::hdr10_peak`]), from P010 frames into NV12 (`p010`) or from
+/// planar ones into planar ones, Dolby Vision reshaped by its metadata
+/// (`reshape`).
+///
+/// - It takes the peak in tens of cd/m². Told one under some 800 cd/m², it
+///   makes whatever is brighter darker the brighter it is, down to black,
+///   and titles have pixels brighter than their metadata says: it is told
+///   [`TONEMAPX_LEAST_PEAK`] at least, and always one, so that nothing else
+///   picks it.
+/// - Dolby Vision's metadata is read to reshape profile 5 alone, whose peak
+///   is in it too. Read, it gives other profiles a peak of their own, so a
+///   process whose frames come another way (a decoder fallen back) would
+///   tone map them otherwise.
+/// - Reshaping stops the process on P010 frames: they are converted for it.
+pub fn tonemapx(peak: Option<u32>, reshape: bool, p010: bool) -> String {
+    let told = if reshape {
+        String::new()
+    } else {
+        let nits = peak.unwrap_or(TONEMAPX_LEAST_PEAK).clamp(TONEMAPX_LEAST_PEAK, 10_000);
+        format!(":peak={}:apply_dovi=0", f64::from(nits) / 10.0)
+    };
+    let format = if p010 && !reshape { "nv12" } else { "yuv420p" };
+    format!("{TONEMAPX}{told}:format={format}")
+}
+
+/// The CPU's tone mapping where Pley's FFmpeg has `tonemap_lut`
+/// ([`Capabilities::tonemap_lut`]): libplacebo's picture (BT.2390 in IPT,
+/// its gamut mapping) from the table the Mac's GPU reads ([`VT_LUT`]), at
+/// `size` where given, scaled in the same pass, from P010 into NV12
+/// (`p010`) or from planar frames into planar ones. It reads the peak from
+/// the frames as libplacebo does; Dolby Vision's metadata is left unread, as
+/// on the GPU.
+pub fn tonemap_lut(size: Option<(i64, i64)>, p010: bool) -> String {
+    let size = size.map(|(w, h)| format!("w={w}:h={h}:")).unwrap_or_default();
+    let format = if p010 { "nv12" } else { "yuv420p" };
+    format!("tonemap_lut={size}apply_dovi=0:format={format}")
+}
+
+/// The filter that tone maps a video on the CPU ([`Tonemapper::Zscale`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CpuTonemap {
+    /// zimg's chain ([`ZSCALE_TONEMAP`]).
+    Zimg,
+    /// [`tonemapx`], told the peak HDR10's metadata gives, or reshaping
+    /// Dolby Vision by its own.
+    Tonemapx { peak: Option<u32>, reshape: bool },
+    /// [`tonemap_lut`].
+    Lut,
+}
+
+impl CpuTonemap {
+    /// What tone maps `video` with an FFmpeg of `caps`:
+    /// - tonemapx where it reshapes a picture that has no other (profile 5);
+    /// - the table where the Mac's GPU tone maps, by the same one, so that
+    ///   the CPU taking over makes the same picture. Not elsewhere: it takes
+    ///   about zimg's time, twice tonemapx's;
+    /// - tonemapx for the rest of PQ;
+    /// - zimg's chain for HLG, which tonemapx makes far too dark, and for
+    ///   frames tagged neither (profile 8.2, over an SDR base layer), which
+    ///   the table refuses and tonemapx brightens, or unknown (no `video`,
+    ///   its probe failed).
+    pub fn of(video: Option<&MediaStream>, caps: &Capabilities) -> Self {
+        let reshape = video.is_some_and(|v| v.is_dolby_vision_only() && !has_full_enhancement_layer(v));
+        if reshape && crate::ffmpeg::reshapes_on_the_cpu(caps) {
+            return Self::Tonemapx { peak: None, reshape: true };
+        }
+        let Some(video) = video.filter(|v| hdr_transfer(v)) else { return Self::Zimg };
+        // By the frames' own tag too, whatever Dolby Vision's record says.
+        let hlg = hlg_source(video) || video.color_transfer.as_deref() == Some("arib-std-b67");
+        if caps.tonemap_lut {
+            Self::Lut
+        } else if caps.tonemapx && !hlg {
+            Self::Tonemapx { peak: video.hdr10_peak, reshape: false }
+        } else {
+            Self::Zimg
+        }
+    }
+
+    /// Whether Dolby Vision is reshaped by its metadata, which the frames
+    /// must then bring.
+    pub fn reshapes(self) -> bool {
+        matches!(self, Self::Tonemapx { reshape: true, .. })
+    }
+
+    /// Whether P010 frames come out as NV12, never converted.
+    fn keeps_nv12(self) -> bool {
+        self != Self::Zimg && !self.reshapes()
+    }
+
+    /// The filters, scaled to `size` where given, from P010 frames (`p010`)
+    /// or planar ones.
+    pub fn filters(self, size: Option<(i64, i64)>, p010: bool) -> String {
+        match (self, size) {
+            (Self::Zimg, None) => ZSCALE_TONEMAP.to_owned(),
+            (Self::Zimg, Some((w, h))) => zscale_tonemap(w, h),
+            (Self::Lut, size) => tonemap_lut(size, p010),
+            (Self::Tonemapx { peak, reshape }, None) => tonemapx(peak, reshape, p010),
+            (Self::Tonemapx { peak, reshape }, Some((w, h))) => {
+                format!("scale={w}:{h}:flags=bicubic,{}", tonemapx(peak, reshape, p010))
+            }
+        }
+    }
+
+    /// As a job's [`VideoPlan::tonemap`] names it.
+    fn tonemapper(self) -> Tonemapper {
+        match self {
+            Self::Zimg => Tonemapper::Zscale,
+            Self::Tonemapx { .. } => Tonemapper::Tonemapx,
+            Self::Lut => Tonemapper::TonemapLut,
+        }
+    }
+}
+
+/// Whether libplacebo may make a still of `video` where the CPU's tone
+/// mappers could: on a GPU, or on a CPU's Vulkan (several times slower than
+/// they are) only where they can't, by [`crate::ffmpeg::Ffmpeg::pick_tonemapper`]'s
+/// order.
+pub fn placebo_makes_stills(video: Option<&MediaStream>, caps: &Capabilities) -> bool {
+    let on_cpu = caps.tonemappers.contains(&Tonemapper::Zscale)
+        && (!video.is_some_and(MediaStream::is_dolby_vision_only) || CpuTonemap::of(video, caps).reshapes());
+    caps.tonemappers.contains(&Tonemapper::Libplacebo) && !(caps.placebo_software && on_cpu)
 }
 
 /// libplacebo tone maps by the stream's own metadata (HDR10's mastering
@@ -337,7 +473,7 @@ pub const OPENCL_BT2390: &str = "tonemap=bt2390:tonemap_mode=max:desat=0";
 /// at 1.5, which none measured shows.
 pub const OPENCL_BT2390_HDR10: &str = "tonemap=bt2390:tonemap_mode=itp:param=2.0:desat=0";
 
-/// The peak BT.2390's `tonemap_opencl` takes for HDR10 that says nothing of
+/// The peak `tonemap_opencl` takes for HDR10 that says nothing of
 /// its brightness (no mastering display), in 100 cd/m²: the 1000 cd/m² that
 /// libplacebo takes there ([`PLACEBO_FALLBACK_PEAK`]), rather than PQ's
 /// own peak, which made a 1000 cd/m² ramp's white 218 rather than 253.
@@ -345,13 +481,14 @@ const OPENCL_FALLBACK_PEAK: &str = "peak=10";
 
 /// OpenCL's curve for `v`: BT.2390 where the filter has it, by the stream's
 /// metadata (Dolby Vision's left unread for profile 7 made from its base
-/// layer, 1000 cd/m² for HDR10 that says nothing of its brightness), else
-/// Hable.
+/// layer), else Hable; HDR10 that says nothing of its brightness from
+/// 1000 cd/m² either way.
 fn opencl_curve(v: &VideoOut) -> String {
     match (v.opencl_bt2390, v.base_layer_only) {
         (true, true) => format!("{OPENCL_BT2390}:apply_dovi=0"),
         (true, false) if v.unknown_peak => format!("{OPENCL_BT2390}:{OPENCL_FALLBACK_PEAK}"),
         (true, false) => OPENCL_BT2390.to_owned(),
+        (false, _) if v.unknown_peak => format!("{OPENCL_HABLE}:{OPENCL_FALLBACK_PEAK}"),
         (false, _) => OPENCL_HABLE.to_owned(),
     }
 }
@@ -378,7 +515,7 @@ fn qsv_opencl_curve(v: &VideoOut) -> String {
 /// brightness, that layer included, from 1000 cd/m², as libplacebo does
 /// it. Their peak is in tens of cd/m². By the brightest channel: their
 /// default (ICtCp's intensity, `itp`) came out several code values brighter
-/// than BT.2390 on the CPU in Pley's measurements, saturated colors shifted.
+/// than [`tonemapx`] in Pley's measurements, saturated colors shifted.
 fn own_gpu_curve(v: &VideoOut) -> String {
     // Profile 7 made from its base layer alone is that layer's HDR10.
     match (v.dolby_vision_only && !v.base_layer_only, v.unknown_peak) {
@@ -390,11 +527,10 @@ fn own_gpu_curve(v: &VideoOut) -> String {
 
 /// The curve the Mac's GPU gets: the table Pley's patch 1006 reads,
 /// libplacebo's picture (BT.2390 in IPT, its gamut mapping), the peak read
-/// from the frames as libplacebo reads it. Profile 5, which has no picture
-/// without its reshaping, gets the curve NVIDIA's GPU gets
-/// ([`own_gpu_curve`]): the table reads Dolby Vision's metadata only where
-/// Pley's FFmpeg's `tonemap_lut` is used on the CPU too, which Bosh doesn't
-/// yet.
+/// from the frames as libplacebo reads it, and what the CPU taking over
+/// makes ([`tonemap_lut`]). Profile 5, which has no picture without its
+/// reshaping, gets the curve NVIDIA's GPU gets ([`own_gpu_curve`]), as the
+/// CPU makes it with [`tonemapx`].
 fn vt_curve(v: &VideoOut) -> String {
     if v.dolby_vision_only && !v.base_layer_only { own_gpu_curve(v) } else { VT_LUT.to_owned() }
 }
@@ -608,6 +744,10 @@ pub struct VideoOut {
     pub dolby_vision_only: bool,
     /// OpenCL's tone mapper has BT.2390 ([`Capabilities::opencl_bt2390`]).
     pub opencl_bt2390: bool,
+    /// The CPU's tone mapping of this video: what runs where `tonemap` is
+    /// [`Tonemapper::Zscale`], and takes over from a GPU's own
+    /// ([`Plan::without_gpu_tonemapping`]).
+    pub cpu_tonemap: CpuTonemap,
     /// HDR10 alone (not HDR10+, whose scene metadata libplacebo reads), with
     /// the tone mapper left to Bosh: OpenCL tone maps it on the GPU from a
     /// job's start ([`VideoOut::opencl_hdr10`], [`Plan::opencl_first`]), by
@@ -685,6 +825,11 @@ pub struct HdrOut {
 }
 
 impl VideoOut {
+    /// What tone maps, the CPU's by the filter that does ([`CpuTonemap`]).
+    pub fn tonemapper(&self) -> Option<Tonemapper> {
+        self.tonemap.map(|t| if t == Tonemapper::Zscale { self.cpu_tonemap.tonemapper() } else { t })
+    }
+
     /// The GPU that scales the frames it decoded, when `pipeline` brings them
     /// to memory (the CPU's filters, a software encoder) and their size
     /// changes: only the output's pixels are copied and scaled no more on the
@@ -1029,6 +1174,7 @@ impl Plan {
                         base_layer_only: false,
                         dolby_vision_only: false,
                         opencl_bt2390: false,
+                        cpu_tonemap: CpuTonemap::Zimg,
                         opencl_first: false,
                         unknown_peak: false,
                         placebo_fallback_peak: false,
@@ -1102,8 +1248,9 @@ impl Plan {
                             // (no tone mapping, or Dolby Vision 5's colors),
                             // the software encoder takes them instead.
                             let (any, any_w) = ff.pick_tonemapper(mode, dv5, false);
-                            let lost = (choice.is_none() && any.is_some())
-                                || (dv5 && any == Some(Tonemapper::Libplacebo) && choice != any);
+                            let reshapes = |t: Option<Tonemapper>| t.is_some_and(|t| ff.reshapes_dolby_vision(t));
+                            let lost =
+                                (choice.is_none() && any.is_some()) || (dv5 && reshapes(any) && !reshapes(choice));
                             if let Some(software) = ff.software_encoder_for(vreq.codec, false).filter(|_| vaapi && lost)
                             {
                                 let mapper = any.map_or("", |m| m.as_str());
@@ -1119,6 +1266,7 @@ impl Plan {
                         }
                         None => None,
                     };
+                    let cpu_tonemap = CpuTonemap::of(Some(src), &ff.caps);
                     let vaapi = encoder.accel == HwAccel::Vaapi;
                     let deinterlace = src.interlaced == Some(true);
                     let key = src.decode_key();
@@ -1225,8 +1373,9 @@ impl Plan {
                     // video kept at its size: Quick Sync's copy to memory
                     // costs the CPU more than Direct3D's.
                     // Nor Dolby Vision that libplacebo or OpenCL tone maps,
-                    // nor HDR10+ that libplacebo does: Quick Sync's decoder
-                    // reads none of that metadata. OpenCL reads no HDR10+,
+                    // nor profile 5 that `tonemapx` reshapes, nor HDR10+
+                    // that libplacebo does: Quick Sync's decoder reads none
+                    // of that metadata. OpenCL reads no HDR10+,
                     // only the static HDR10 metadata that Quick Sync's and
                     // Rockchip's decoders bring too: HDR10+ is HDR10 to it.
                     let resized = (width, height) != (src_width, src_height);
@@ -1234,8 +1383,9 @@ impl Plan {
                     let has_scene_metadata =
                         dolby_vision_metadata || range == DynamicRange::Hdr10plus || src.hdr10plus == Some(true);
                     let scene_metadata = has_scene_metadata && tonemap == Some(Tonemapper::Libplacebo);
-                    let metadata_read =
-                        scene_metadata || (dolby_vision_metadata && tonemap == Some(Tonemapper::Opencl));
+                    let metadata_read = scene_metadata
+                        || (dolby_vision_metadata && tonemap == Some(Tonemapper::Opencl))
+                        || (tonemap == Some(Tonemapper::Zscale) && cpu_tonemap.reshapes());
                     let qsv_first = qsv_decodes(encoder.accel)
                         && !deinterlace
                         && !turned
@@ -1258,7 +1408,7 @@ impl Plan {
                     // where RGA makes P010 (RGA3), never in its own packed
                     // 10-bit format: where its tests didn't pass for the
                     // video, or RGA can't take its size, the CPU decodes.
-                    // Dolby Vision that OpenCL tone maps by its metadata
+                    // Dolby Vision tone mapped by its metadata, as above,
                     // only where its start-up test saw RGA bring the
                     // metadata it reads from 10-bit HEVC to memory with
                     // every frame (`rkmpp_dovi`), from files whose packets
@@ -1491,6 +1641,7 @@ impl Plan {
                         base_layer_only: fel_base,
                         dolby_vision_only: src.is_dolby_vision_only(),
                         opencl_bt2390: ff.caps.opencl_bt2390,
+                        cpu_tonemap,
                         // HDR10+ keeps libplacebo, which reads its scene
                         // metadata, until libplacebo can't keep up.
                         opencl_first: opencl_hdr10
@@ -1680,7 +1831,7 @@ impl Plan {
             dynamic_range_out: (!v.copy).then(|| v.hdr.map_or(DynamicRange::Sdr, |h| h.range)),
             dv_profile: src.and_then(|s| s.dv_profile),
             dv_bl_compat: src.and_then(|s| s.dv_bl_compat),
-            tonemap: v.tonemap,
+            tonemap: v.tonemapper(),
             tonemap_quality: (v.tonemap == Some(Tonemapper::Libplacebo)).then_some(v.tonemap_quality),
             encoder: if v.copy { None } else { encoder_override.or(v.encoder.as_ref()).map(|e| e.name.clone()) },
             decoder: Some(if v.copy { "copy".into() } else { v.hw_decode.clone().unwrap_or_else(|| "cpu".into()) }),
@@ -1868,7 +2019,7 @@ impl Plan {
             .is_some_and(|v| !v.copy && matches!(v.tonemap, Some(Tonemapper::Cuda | Tonemapper::Videotoolbox)))
     }
 
-    /// This plan with the CPU's tone mapping (zimg) in place of a GPU's own
+    /// This plan with the CPU's tone mapping in place of a GPU's own
     /// ([`Plan::tonemaps_on_own_gpu`]), which runs only between that GPU's
     /// decoder and encoder: where a software encoder stands in for the
     /// encoder, or the CPU decodes in the decoder's place. The frames come
@@ -1879,6 +2030,15 @@ impl Plan {
         if plan.tonemaps_on_own_gpu()
             && let Some(v) = plan.video.as_mut()
         {
+            // NVIDIA's took these for 1000 cd/m² whatever their light levels
+            // say ([`own_gpu_curve`]): the CPU goes on from there. The Mac's
+            // reads them.
+            if v.tonemap == Some(Tonemapper::Cuda)
+                && v.unknown_peak
+                && let CpuTonemap::Tonemapx { peak, .. } = &mut v.cpu_tonemap
+            {
+                *peak = None;
+            }
             v.pipeline = Pipeline::Software;
             v.tonemap = Some(Tonemapper::Zscale);
         }
@@ -1889,13 +2049,38 @@ impl Plan {
     }
 
     /// Adds to `warnings` what [`Plan::without_gpu_tonemapping`] warns of:
-    /// profile 5's colors are off again, as zimg doesn't reshape it.
+    /// profile 5's colors are off again where the CPU doesn't reshape it.
     pub fn warn_without_gpu_tonemapping(&self, warnings: &mut Vec<String>) {
-        let p5 = self.video.as_ref().is_some_and(|v| v.dolby_vision_only && !v.base_layer_only);
+        let p5 =
+            self.video.as_ref().is_some_and(|v| v.dolby_vision_only && !v.base_layer_only && !v.cpu_tonemap.reshapes());
         let off = crate::ffmpeg::DOLBY_VISION_P5_OFF_COLORS;
         if self.tonemaps_on_own_gpu() && p5 && !warnings.iter().any(|w| w == off) {
             warnings.push(off.into());
         }
+    }
+
+    /// Whether HDR10's static metadata is read from the first frames of
+    /// `media`'s video for this plan's tone mapper, `media` being from before
+    /// probes read all of it: whether there is any, for the GPUs' tone
+    /// mappers told a peak where there is none ([`VideoOut::unknown_peak`]),
+    /// and the peak it gives for [`tonemapx`], which reads none itself.
+    pub fn wants_hdr10_metadata(&self, media: &MediaInfo) -> bool {
+        let Some(v) = self.video.as_ref().filter(|v| !v.copy) else { return false };
+        // The first frames read are the file's first video's.
+        let Some(src) = media.video().filter(|s| s.index == v.stream_index && s.has_hdr10_base()) else {
+            return false;
+        };
+        let range = src.dynamic_range();
+        let unknown = src.hdr10_metadata.is_none()
+            && match v.tonemap {
+                Some(Tonemapper::Opencl) => matches!(range, DynamicRange::Hdr10 | DynamicRange::Hdr10plus),
+                Some(Tonemapper::Cuda) => true,
+                _ => false,
+            };
+        // On the CPU from the start, or where it takes over.
+        let told = matches!(v.cpu_tonemap, CpuTonemap::Tonemapx { reshape: false, .. })
+            && matches!(v.tonemap, Some(Tonemapper::Zscale | Tonemapper::Cuda | Tonemapper::Videotoolbox));
+        unknown || (told && crate::probe::hdr10_peak_unread(src))
     }
 
     /// Whether NVIDIA's GPU or the Mac's lays this plan's subtitles on with
@@ -1980,7 +2165,7 @@ impl Plan {
             v.height,
             v.hw_decode,
             v.gpu_scale,
-            v.tonemap,
+            v.tonemapper(),
             if v.hdr.is_some() { "HDR " } else { "" },
             if v.deinterlace { "deinterlaced " } else { "" },
             if self.burn.is_some() { "subtitles" } else { "" },
@@ -2702,6 +2887,8 @@ impl Plan {
             None => scale_needed,
         };
         let hardware = encoder.is_some_and(|e| e.hardware);
+        // Whether hardware encoders get the tone mapper's NV12 as it is.
+        let mut nv12 = v.tonemap == Some(Tonemapper::Libplacebo);
         match v.tonemap {
             Some(Tonemapper::Libplacebo) => {
                 let vulkan = matches!(pipeline, Pipeline::Vulkan { .. });
@@ -2744,23 +2931,17 @@ impl Plan {
             Some(Tonemapper::Opencl) if v.maps_to_opencl() => {}
             Some(Tonemapper::Opencl) => {
                 pre.extend(v.tonemap_input.clone());
-                // With BT.2390 it reads Dolby Vision's metadata, which the
-                // base layer alone leaves unread (as libplacebo is told).
-                // HDR10 without its brightness from 1000 cd/m², as libplacebo.
-                let curve = match (v.opencl_bt2390, v.base_layer_only) {
-                    (true, true) => format!("{OPENCL_BT2390}:apply_dovi=0"),
-                    (true, false) if v.unknown_peak => format!("{OPENCL_BT2390}:{OPENCL_FALLBACK_PEAK}"),
-                    (true, false) => OPENCL_BT2390.to_owned(),
-                    (false, _) => OPENCL_HABLE.to_owned(),
-                };
-                pre.push(opencl_tonemap(&curve));
+                pre.push(opencl_tonemap(&opencl_curve(v)));
                 if scale_needed {
                     pre.push(format!("scale={}:{}:flags=bicubic", v.width, v.height));
                 }
             }
-            Some(Tonemapper::Zscale) => {
+            Some(Tonemapper::Zscale | Tonemapper::Tonemapx | Tonemapper::TonemapLut) => {
                 pre.extend(v.tonemap_input.clone());
-                pre.push(if scale_needed { zscale_tonemap(v.width, v.height) } else { ZSCALE_TONEMAP.into() });
+                // The GPU that scaled the frames brings them in P010.
+                let p010 = v.scales_on_gpu(pipeline).is_some();
+                nv12 |= p010 && v.cpu_tonemap.keeps_nv12();
+                pre.push(v.cpu_tonemap.filters(scale_needed.then_some((v.width, v.height)), p010));
             }
             // Done as Quick Sync scaled (only it decodes for it), or on
             // NVIDIA's GPU or the Mac's, between its decoder and encoder
@@ -2797,7 +2978,7 @@ impl Plan {
             Some("p010le") if vulkan => {}
             Some(format) => post.push(format!("format={format}")),
             None if encoder.is_some_and(|e| e.accel == HwAccel::Rkmpp) => post.push("format=nv12".into()),
-            None if hardware && v.tonemap == Some(Tonemapper::Libplacebo) => post.push("format=nv12".into()),
+            None if hardware && nv12 => post.push("format=nv12".into()),
             None => post.push("format=yuv420p".into()),
         }
 
@@ -4155,6 +4336,16 @@ mod tests {
             );
             assert!(!args(Some(true)).contains("peak=10"));
             assert!(!args(None).contains("peak=10"));
+        }
+        // FFmpeg's own, without BT.2390, is told it too.
+        let own = ffmpeg_with(vec![x264()], vec![Tonemapper::Opencl]);
+        let mut m = ten_bit(media(DynamicRange::Hdr10, None));
+        for (has, curve) in
+            [(Some(false), "tonemap=hable:desat=0:peak=10:t="), (Some(true), "tonemap=hable:desat=0:t=")]
+        {
+            m.streams[0].hdr10_metadata = has;
+            let args = args_string(&Plan::build(&request(), &m, &own, None).unwrap(), 0, 2);
+            assert!(args.contains(curve), "{args}");
         }
     }
 
@@ -7686,12 +7877,17 @@ mod tests {
         hdr10.streams[0].hdr10_metadata = Some(true);
 
         // Profile 5 reshaped by its metadata, without a word of off colors;
-        // zimg taking over, which doesn't reshape it, says so again.
+        // zimg taking over, which doesn't reshape it, says so again; Pley's
+        // tonemapx does, and says nothing.
         let p5 = ten_bit(media(DynamicRange::DolbyVision, Some(5)));
         let plan = Plan::build(&request(), &p5, &ff, None).unwrap();
         assert!(plan.tonemaps_on_own_gpu());
         let off = |p: &Plan| p.warnings.iter().filter(|w| *w == crate::ffmpeg::DOLBY_VISION_P5_OFF_COLORS).count();
         assert_eq!((off(&plan), off(&plan.without_gpu_tonemapping())), (0, 1));
+        let mut pley = with_tonemapx(nvidia());
+        pley.caps.cuda_tonemap = true;
+        let on_cpu = Plan::build(&request(), &p5, &pley, None).unwrap().without_gpu_tonemapping();
+        assert_eq!((off(&on_cpu), on_cpu.video.unwrap().cpu_tonemap.reshapes()), (0, true));
         let args = args_string(&plan, 0, 2);
         assert!(args.contains("tonemap_cuda=tonemap=bt2390:tonemap_mode=max:desat=0:t=bt709"), "{args}");
 
@@ -7835,6 +8031,27 @@ mod tests {
         // The CPU decoding: zimg, from frames that came whole.
         let v = plan.without_gpu_decoding().video.unwrap();
         assert_eq!((v.tonemap, v.gpu_scale), (Some(Tonemapper::Zscale), None));
+        // With tonemap_lut, the table the GPU reads, for HLG too; profile 5
+        // by the GPU's curve for it, reshaped.
+        let mut table = with_tonemapx(mac());
+        (table.caps.vt_tonemap, table.caps.tonemap_lut) = (true, true);
+        let mut hlg = ten_bit(media(DynamicRange::Hlg, None));
+        hlg.streams[0].color_transfer = Some("arib-std-b67".into());
+        for source in [&hdr10, &hlg] {
+            let plan = Plan::build(&request(), source, &table, None).unwrap();
+            assert!(plan.tonemaps_on_own_gpu());
+            let on_cpu = plan.without_gpu_decoding();
+            let args = args_string(&on_cpu, 0, 2);
+            assert!(
+                args.contains("tonemap_lut=w=1920:h=1080:apply_dovi=0:format=yuv420p,format=yuv420p[vout]"),
+                "{args}"
+            );
+            assert_eq!(on_cpu.video_plan(source, None).unwrap().tonemap, Some(Tonemapper::TonemapLut));
+        }
+        let p5 = ten_bit(media(DynamicRange::DolbyVision, Some(5)));
+        let on_cpu = Plan::build(&request(), &p5, &table, None).unwrap().without_gpu_decoding();
+        assert!(on_cpu.warnings.is_empty(), "{:?}", on_cpu.warnings);
+        assert!(args_string(&on_cpu, 0, 2).contains(&tonemapx(None, true, false)));
         // Profile 5: BT.2390 on the GPU, reshaped.
         let p5 = ten_bit(media(DynamicRange::DolbyVision, Some(5)));
         let plan = Plan::build(&request(), &p5, &ff, None).unwrap();
@@ -7914,5 +8131,196 @@ mod tests {
         p82.streams[0].dv_bl_compat = Some(2);
         p82.streams[0].color_transfer = Some("bt709".into());
         assert!(!Plan::build(&request(), &p82, &ff, None).unwrap().tonemaps_on_own_gpu());
+    }
+
+    /// `ff` whose CPU tone maps with Pley's FFmpeg's tonemapx.
+    fn with_tonemapx(mut ff: Ffmpeg) -> Ffmpeg {
+        ff.caps.tonemapx = true;
+        ff.caps.ffmpeg_version = Some("9.1-pley".into());
+        ff
+    }
+
+    /// `m` tagged PQ and BT.2020, with HDR10 metadata giving `peak`.
+    fn mastered(mut m: MediaInfo, peak: Option<u32>) -> MediaInfo {
+        let v = &mut m.streams[0];
+        (v.hdr10_metadata, v.hdr10_peak, v.bit_depth) = (Some(peak.is_some()), peak, Some(10));
+        (v.color_transfer, v.color_primaries) = (Some("smpte2084".into()), Some("bt2020".into()));
+        v.color_space = Some("bt2020nc".into());
+        m
+    }
+
+    #[test]
+    fn tonemapx_is_never_told_a_peak_that_turns_highlights_dark() {
+        for (peak, told) in [
+            (None, 100.0),
+            (Some(0), 100.0),
+            (Some(250), 100.0),
+            (Some(1000), 100.0),
+            (Some(1234), 123.4),
+            (Some(4000), 400.0),
+            (Some(65_535), 1000.0),
+        ] {
+            assert_eq!(tonemapx(peak, false, false), format!("{TONEMAPX}:peak={told}:apply_dovi=0:format=yuv420p"));
+        }
+        // Profile 5's own is in the metadata it is reshaped by, which stops
+        // the process on P010 frames made NV12.
+        assert_eq!(tonemapx(None, true, false), format!("{TONEMAPX}:format=yuv420p"));
+        assert_eq!(tonemapx(None, true, true), format!("{TONEMAPX}:format=yuv420p"));
+        assert_eq!(tonemapx(None, false, true), format!("{TONEMAPX}:peak=100:apply_dovi=0:format=nv12"));
+    }
+
+    /// The CPU tone maps with tonemapx where FFmpeg has it, at the output's
+    /// size: HDR10, HDR10+ and Dolby Vision over an HDR10 base layer, by the
+    /// peak their HDR10 metadata gives. HLG and frames tagged SDR stay with
+    /// zimg's chain. A job's status names the filter.
+    #[test]
+    fn the_cpu_tone_maps_pq_with_tonemapx() {
+        let ff = with_tonemapx(ffmpeg_with(vec![x264()], vec![Tonemapper::Zscale]));
+        let mut p7 = media(DynamicRange::DolbyVision, Some(7));
+        p7.streams[0].dv_el = Some(DolbyVisionLayer::Fel);
+        for source in [
+            media(DynamicRange::Hdr10, None),
+            media(DynamicRange::Hdr10plus, None),
+            media(DynamicRange::DolbyVision, Some(8)),
+            p7,
+        ] {
+            let source = mastered(source, Some(4000));
+            let plan = Plan::build(&request(), &source, &ff, None).unwrap();
+            let args = args_string(&plan, 0, 2);
+            let curve = tonemapx(Some(4000), false, false);
+            assert!(
+                args.contains(&format!("[0:0]scale=1920:1080:flags=bicubic,{curve},format=yuv420p[vout]")),
+                "{args}"
+            );
+            let shown = plan.video_plan(&source, None).unwrap();
+            assert_eq!(shown.tonemap, Some(Tonemapper::Tonemapx));
+            assert!(serde_json::to_string(&shown).unwrap().contains(r#""tonemap":"tonemapx""#));
+        }
+        // Kept at its size: nothing scales.
+        let hdr10 = mastered(media(DynamicRange::Hdr10, None), None);
+        let mut whole = request();
+        whole.video.as_mut().unwrap().max_height = None;
+        let args = args_string(&Plan::build(&whole, &hdr10, &ff, None).unwrap(), 0, 2);
+        assert!(args.contains(&format!("[0:0]{},format=yuv420p[vout]", tonemapx(None, false, false))), "{args}");
+
+        let mut hlg = mastered(media(DynamicRange::Hlg, None), None);
+        hlg.streams[0].color_transfer = Some("arib-std-b67".into());
+        let mut p84 = mastered(media(DynamicRange::DolbyVision, Some(8)), None);
+        (p84.streams[0].dv_bl_compat, p84.streams[0].color_transfer) = (Some(4), Some("arib-std-b67".into()));
+        let mut p82 = mastered(media(DynamicRange::DolbyVision, Some(8)), None);
+        (p82.streams[0].dv_bl_compat, p82.streams[0].color_transfer) = (Some(2), Some("bt709".into()));
+        // Tagged HLG by its frames, whatever Dolby Vision's record says.
+        let mut misnamed = p84.clone();
+        misnamed.streams[0].dv_bl_compat = None;
+        for source in [&hlg, &p84, &misnamed, &p82] {
+            let plan = Plan::build(&request(), source, &ff, None).unwrap();
+            let args = args_string(&plan, 0, 2);
+            assert!(args.contains(&format!("[0:0]{},format=yuv420p[vout]", zscale_tonemap(1920, 1080))), "{args}");
+            assert_eq!(plan.video_plan(source, None).unwrap().tonemap, Some(Tonemapper::Zscale));
+        }
+    }
+
+    /// Frames a GPU decoded and scaled come in P010, and go on in NV12 as
+    /// tonemapx makes them, except profile 5's, which it reshapes from
+    /// planar ones.
+    #[test]
+    fn tonemapx_takes_the_gpus_frames_as_they_come() {
+        let ff = with_tonemapx(nvidia());
+        let hdr10 = mastered(media(DynamicRange::Hdr10, None), Some(1000));
+        let args = args_string(&Plan::build(&request(), &hdr10, &ff, None).unwrap(), 0, 2);
+        let scaled = "scale_cuda=w=1920:h=1080:format=p010le,hwdownload,format=p010le";
+        let curve = tonemapx(Some(1000), false, true);
+        assert!(args.contains(&format!("[0:0]{scaled},{curve},format=nv12[vout]")), "{args}");
+        let p5 = ten_bit(media(DynamicRange::DolbyVision, Some(5)));
+        let plan = Plan::build(&request(), &p5, &ff, None).unwrap();
+        let tags = untagged_hdr_fix(&p5.streams[0]).unwrap();
+        let args = args_string(&plan, 0, 2);
+        let curve = tonemapx(None, true, true);
+        assert!(args.contains(&format!("[0:0]{scaled},{tags},{curve},format=yuv420p[vout]")), "{args}");
+    }
+
+    /// Profile 5 is reshaped by Pley's tonemapx, from a decoder that brings
+    /// its metadata: not Quick Sync's, and Rockchip's where its start-up
+    /// test saw it. libplacebo on a CPU's Vulkan gives it up. No other
+    /// tonemapx is given it, and it is then decoded as before.
+    #[test]
+    fn tonemapx_reshapes_profile_5_where_its_metadata_comes() {
+        let p5 = ten_bit(media(DynamicRange::DolbyVision, Some(5)));
+        let ff = with_tonemapx(ffmpeg_with(vec![x264()], vec![Tonemapper::Zscale, Tonemapper::Libplacebo]));
+        let plan = Plan::build(&request(), &p5, &ff, None).unwrap();
+        assert!(plan.warnings.is_empty(), "{:?}", plan.warnings);
+        assert_eq!(plan.video_plan(&p5, None).unwrap().tonemap, Some(Tonemapper::Tonemapx));
+        let curve = tonemapx(None, true, false);
+        assert!(args_string(&plan, 0, 2).contains(&format!("scale=1920:1080:flags=bicubic,{curve}")));
+
+        let mut qsv = with_tonemapx(intel(HwAccel::Qsv, false));
+        qsv.caps.tonemappers = vec![Tonemapper::Zscale];
+        assert!(!Plan::build(&request(), &p5, &qsv, None).unwrap().decodes_on_quick_sync());
+        let hdr10 = mastered(media(DynamicRange::Hdr10, None), Some(1000));
+        assert!(Plan::build(&request(), &hdr10, &qsv, None).unwrap().decodes_on_quick_sync());
+
+        let mut rk = with_tonemapx(rockchip(&["hevc", "hevc10"], &["hevc10"]));
+        let decoder = |ff: &Ffmpeg| Plan::build(&request(), &p5, ff, None).unwrap().video.unwrap().hw_decode;
+        assert_eq!(decoder(&rk), None);
+        rk.caps.rkmpp_dovi = true;
+        assert_eq!(decoder(&rk).as_deref(), Some("rkmpp"));
+
+        rk.caps.rkmpp_dovi = false;
+        rk.caps.ffmpeg_version = Some("7.1.3-Jellyfin".into());
+        let plan = Plan::build(&request(), &p5, &rk, None).unwrap();
+        assert_eq!(plan.video.as_ref().unwrap().hw_decode.as_deref(), Some("rkmpp"));
+        assert!(plan.warnings.iter().any(|w| w == crate::ffmpeg::DOLBY_VISION_P5_OFF_COLORS));
+        assert!(args_string(&plan, 0, 2).contains(&tonemapx(None, false, true)));
+    }
+
+    /// Media info from before probes read HDR10's peak, or its metadata, has
+    /// the first frames read again only for a tone mapper told either.
+    #[test]
+    fn hdr10_metadata_is_wanted_only_where_a_tone_mapper_is_told_it() {
+        let cpu = with_tonemapx(ffmpeg_with(vec![x264()], vec![Tonemapper::Zscale]));
+        let zimg = ffmpeg_with(vec![x264()], vec![Tonemapper::Zscale]);
+        let opencl = ffmpeg_with(vec![x264()], vec![Tonemapper::Opencl]);
+        let placebo = with_tonemapx(ffmpeg_with(vec![x264()], vec![Tonemapper::Libplacebo]));
+        let wants = |ff: &Ffmpeg, m: &MediaInfo| Plan::build(&request(), m, ff, None).unwrap().wants_hdr10_metadata(m);
+        let mut m = ten_bit(media(DynamicRange::Hdr10, None));
+        for (metadata, peak, on_cpu, on_opencl) in [
+            (None, None, true, true),
+            (Some(true), None, true, false),
+            (Some(true), Some(1000), false, false),
+            (Some(false), None, true, false),
+            (Some(false), Some(1500), false, false),
+        ] {
+            (m.streams[0].hdr10_metadata, m.streams[0].hdr10_peak) = (metadata, peak);
+            assert_eq!((wants(&cpu, &m), wants(&opencl, &m)), (on_cpu, on_opencl), "{metadata:?} {peak:?}");
+            assert!(!wants(&zimg, &m) && !wants(&placebo, &m), "{metadata:?} {peak:?}");
+        }
+        // NVIDIA's reads the peak itself; the CPU taking over is told it.
+        let mut cuda = nvidia();
+        cuda.caps.cuda_tonemap = true;
+        (m.streams[0].hdr10_metadata, m.streams[0].hdr10_peak) = (Some(true), None);
+        assert_eq!(Plan::build(&request(), &m, &cuda, None).unwrap().video.unwrap().tonemap, Some(Tonemapper::Cuda));
+        assert!(!wants(&cuda, &m) && wants(&with_tonemapx(cuda), &m));
+        // Taking over, it goes on from the GPU's 1000 cd/m² where there is
+        // no mastering display, and by the peak where there is.
+        let mut cuda = with_tonemapx(nvidia());
+        cuda.caps.cuda_tonemap = true;
+        for (metadata, told) in [(false, None), (true, Some(4000))] {
+            (m.streams[0].hdr10_metadata, m.streams[0].hdr10_peak) = (Some(metadata), Some(4000));
+            let cpu = Plan::build(&request(), &m, &cuda, None).unwrap().without_gpu_tonemapping();
+            assert!(args_string(&cpu, 0, 2).contains(&tonemapx(told, false, true)), "{}", args_string(&cpu, 0, 2));
+        }
+        // The Mac's GPU reads the light levels, so the CPU is told them.
+        let mut mac = with_tonemapx(mac());
+        mac.caps.vt_tonemap = true;
+        m.streams[0].hdr10_metadata = Some(false);
+        let plan = Plan::build(&request(), &m, &mac, None).unwrap();
+        assert_eq!(plan.video.as_ref().unwrap().tonemap, Some(Tonemapper::Videotoolbox));
+        assert!(args_string(&plan.without_gpu_tonemapping(), 0, 2).contains(":peak=400:"));
+        // Dolby Vision on OpenCL goes by its own metadata.
+        assert!(!wants(&opencl, &ten_bit(media(DynamicRange::DolbyVision, Some(8)))));
+        // Nor for what isn't HDR10, or isn't the first video, whose frames
+        // are the ones read.
+        assert!(!wants(&cpu, &ten_bit(media(DynamicRange::DolbyVision, Some(5)))));
+        assert!(!wants(&cpu, &ten_bit(media(DynamicRange::Hlg, None))));
     }
 }

@@ -199,8 +199,9 @@ struct Inner {
     downloads: OnceLock<playback::Downloads>,
     /// When each app's device was last said to be heard from, so its
     /// requests write it at most every [`APP_DEVICE_SEEN_EVERY`]. By the
-    /// app's token, so that signing in again records a device removed since
-    /// at once.
+    /// app's sign-in, and let go as it signs in again
+    /// ([`Jellyfin::app_signed_in`]), which records a device removed since at
+    /// once.
     app_devices_seen: Mutex<std::collections::HashMap<uuid::Uuid, i64>>,
     /// The profile's settings, as each token's app last read or sent them.
     settings_told: Mutex<std::collections::HashMap<uuid::Uuid, users::AppSettings>>,
@@ -623,6 +624,16 @@ impl Jellyfin {
 
     fn app_devices_seen(&self) -> MutexGuard<'_, std::collections::HashMap<uuid::Uuid, i64>> {
         self.inner.app_devices_seen.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// An app signed in, its sign-in `id` new or going on by a new token. What
+    /// it plays goes on with the sign-in, but the app starts anew, as it may
+    /// have been started again: what it can do and shows as a target is
+    /// forgotten until it says so, and its device is recorded at its next
+    /// request, however lately it was.
+    pub(crate) fn app_signed_in(&self, id: uuid::Uuid) {
+        self.forget_app(id);
+        self.app_devices_seen().remove(&id);
     }
 
     /// Says `token`'s app's device was heard from, at most every

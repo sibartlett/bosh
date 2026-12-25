@@ -258,6 +258,20 @@ A Debian VM on Proxmox, the server run by the systemd unit in
 - Covers: [accounts.md: getting back in](accounts.md#getting-back-in),
   [ops.md: the command line](ops.md#the-command-line).
 
+**LIN-6 · HDR on the processor**
+- Set up: the Docker image on the VM, with no GPU passed to it and
+  `BOSH_LOG=info,transcoder=debug`. A library with an HDR10 movie, an HLG
+  clip and a Dolby Vision profile 5 movie.
+- Do: read the transcoder's `detected` line. Play each in a browser that
+  shows no HDR, at 720p, and read each job's log line.
+- Pass: the `detected` line's tone mappers include `tonemapx`. The HDR10
+  and profile 5 jobs say `tonemap tonemapx`, the HLG one `tonemap
+  zscale`. The HDR10 picture is neither washed out nor too dark, with
+  detail in its highlights; profile 5 has its own colors, not purple and
+  green. Note the processor and the frame rates the log gives.
+- Covers: [playback.md: HDR and Dolby Vision](playback.md#hdr-and-dolby-vision),
+  [TRANSCODER.md: on the CPU](../docs/TRANSCODER.md#on-the-cpu).
+
 ## Windows
 
 A Windows VM, on x86-64 and on ARM64, with the release archive run from a
@@ -355,10 +369,10 @@ runner with none of a Mac's own folders, disks or sleep.
   quality that needs converting to H.264, then the HDR10 one again with
   each subtitle track burned in. Read each job's status in Activity and
   its FFmpeg command (logged at debug). Then point `BOSH_FFMPEG` and
-  `BOSH_FFPROBE` back at Homebrew's FFmpeg, restart, and play the HDR10
-  movie again.
-- Pass: the `detected` line's tone mappers include
-  `tonemap_videotoolbox`. Each HDR movie's job says `tonemap:
+  `BOSH_FFPROBE` back at Homebrew's `ffmpeg-full`, restart, and play the
+  HDR10 movie again.
+- Pass: the `detected` line's tone mappers include `tonemap_lut`,
+  `tonemapx` and `tonemap_videotoolbox`. Each HDR movie's job says `tonemap:
   tonemap_videotoolbox` and `pipeline: gpu`; its command decodes with
   `-hwaccel videotoolbox`, tone maps with `tonemap_videotoolbox=w=…:h=…`
   (`lut=1` but for profile 5) and encodes with `h264_videotoolbox`, with
@@ -366,9 +380,9 @@ runner with none of a Mac's own folders, disks or sleep.
   elsewhere: not washed out or too dark, profile 5 not purple and green.
   The PGS track is laid on with `overlay_videotoolbox`, the SRT one with
   `subtitles_videotoolbox`, both still `pipeline: gpu`, the subtitles
-  where the processor puts them. Seeks keep playing. With Homebrew's
-  FFmpeg the HDR10 movie plays tone mapped on the processor (`tonemap:
-  zscale`). Note the Mac and the frame rates the log gives.
+  where the processor puts them. Seeks keep playing. With
+  `ffmpeg-full` the HDR10 movie plays tone mapped on the processor
+  (`tonemap: zscale`). Note the Mac and the frame rates the log gives.
 - Covers: [playback.md: HDR and Dolby Vision](playback.md#hdr-and-dolby-vision),
   [TRANSCODER.md: on NVIDIA's GPU and the
   Mac's](../docs/TRANSCODER.md#on-nvidias-gpu-and-the-macs).
@@ -1324,6 +1338,7 @@ diagnose problems before the reference run.
   for an RK3588 board.
 - **HDR and subtitles on the GPU with Pley's FFmpeg 9.1**: MAC-2, and
   NVD-1, which also waits for a machine with an NVIDIA GPU.
+- **HDR on the processor with Pley's FFmpeg**: LIN-6.
 - **Moving in from Plex**: PLX-1, and CLI-17 and CLI-26 for its markers.
 - **Built ahead for phase 1c**: CLI-17 (markers), CLI-18 (collections, box sets, playlists and
   favorites), CLI-19 (resized pictures) and SYN-8 (seek previews on

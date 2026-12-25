@@ -60,9 +60,20 @@ pub(crate) struct SignIn {
     pub(crate) headers: HeaderMap,
     pub(crate) context: Context,
     pub(crate) unchecked: Unchecked,
+    /// Told as sign-ins end ([`accounts::Accounts::sign_ins_ended`]).
+    pub(crate) ended: watch::Receiver<()>,
 }
 
 impl SignIn {
+    /// Waits until it's to be checked: every [`CHECK_EVERY`] on `check`, and
+    /// as sign-ins end.
+    async fn due(&mut self, check: &mut tokio::time::Interval) {
+        tokio::select! {
+            _ = check.tick() => {}
+            Ok(()) = self.ended.changed() => {}
+        }
+    }
+
     /// Whether it's still `viewer`'s; yes when it can't be told now,
     /// until it's gone unchecked [`crate::auth::UNCHECKED_AT_MOST`].
     async fn holds(&mut self, viewer: &Viewer) -> bool {
@@ -879,6 +890,8 @@ pub(crate) async fn stream(
     query: Result<Query<EventsQuery>, QueryRejection>,
     headers: HeaderMap,
 ) -> Response {
+    // Told from before it's checked: a sign-in ending meanwhile isn't missed.
+    let ended = state.accounts.sign_ins_ended();
     // Who's asking comes first, so a stranger learns nothing from the query.
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
@@ -897,6 +910,7 @@ pub(crate) async fn stream(
         headers: headers.clone(),
         context: state.context.clone(),
         unchecked: Unchecked::default(),
+        ended,
     };
     let events = events_within(
         state.hub.clone(),
@@ -924,7 +938,8 @@ struct Reader {
     stopping: watch::Receiver<bool>,
     /// Whether this stream has sent `server_stopping`.
     told_stopping: bool,
-    /// Checked every [`CHECK_EVERY`]; none in tests that don't.
+    /// Checked every [`CHECK_EVERY`], and as sign-ins end; none in tests
+    /// that don't.
     sign_in: Option<SignIn>,
     check: tokio::time::Interval,
 }
@@ -1002,7 +1017,7 @@ fn events_within(
             // Checked when due even while events keep coming, so a busy
             // stream ends as soon as an idle one.
             if let Some(sign_in) = &mut r.sign_in
-                && r.check.tick().now_or_never().is_some()
+                && sign_in.due(&mut r.check).now_or_never().is_some()
                 && !sign_in.holds(&r.viewer).await
             {
                 return None;
@@ -1043,7 +1058,12 @@ fn events_within(
             tokio::select! {
                 changed = r.latest.changed() => if changed.is_err() { return None },
                 changed = r.stopping.changed() => if changed.is_err() { return None },
-                _ = r.check.tick(), if r.sign_in.is_some() => {
+                () = async {
+                    match &mut r.sign_in {
+                        Some(sign_in) => sign_in.due(&mut r.check).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
                     if let Some(sign_in) = &mut r.sign_in && !sign_in.holds(&r.viewer).await {
                         return None;
                     }
@@ -1346,7 +1366,8 @@ mod tests {
 
     fn sign_in(auth: Arc<dyn Auth>, clock: Arc<ManualClock>) -> SignIn {
         let context = Context::new(clock, Arc::new(SeededRandom::new(2)));
-        SignIn { auth, headers: HeaderMap::new(), context, unchecked: Unchecked::default() }
+        let ended = watch::channel(()).1;
+        SignIn { auth, headers: HeaderMap::new(), context, unchecked: Unchecked::default(), ended }
     }
 
     /// A sign-in that can't be checked.
@@ -1404,6 +1425,29 @@ mod tests {
         tokio::time::advance(CHECK_EVERY).await;
         hub.publish(event(Audience::Everyone));
         assert!(next(&mut stream).await.is_none(), "it ends within a check");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_ends_as_its_sign_in_does() {
+        let (clock, hub) = hub();
+        let (_stop, stopping) = stopping();
+        let now = Arc::new(Mutex::new(Some(viewer(true))));
+        let (tell, ended) = watch::channel(());
+        let sign_in = SignIn { ended, ..sign_in(Arc::new(Ending(now.clone())), clock) };
+        let mut stream = Box::pin(events(hub.clone(), viewer(true), None, stopping, Some(sign_in)));
+        let first = hub.publish(event(Audience::Everyone));
+        assert!(next(&mut stream).await.unwrap_or_default().contains(&first.to_string()));
+
+        // Another's sign-in ended: it carries on, waiting and told of more.
+        tell.send_replace(());
+        assert!(next(&mut stream).now_or_never().is_none());
+        let second = hub.publish(event(Audience::Everyone));
+        assert!(next(&mut stream).await.unwrap_or_default().contains(&second.to_string()));
+
+        // Its own: at once, with no check due.
+        *now.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        tell.send_replace(());
+        assert_eq!(next(&mut stream).now_or_never(), Some(None), "it ends at once");
     }
 
     #[tokio::test]

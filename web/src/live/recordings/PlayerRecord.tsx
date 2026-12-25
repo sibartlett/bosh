@@ -8,8 +8,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
+import { movedOnFrom } from "../../askedAs";
 import { meQuery } from "../../signin/session";
-import { AskFirst, BareButton, Problem } from "../../ui";
+import { useOverPlayer } from "../../player/over";
+import { announce, AskFirst, BareButton, Problem } from "../../ui";
 import { lost } from "../../focusNearby";
 import { asError } from "../../settings/common";
 import type { ChannelView, ProgramView } from "../watch";
@@ -60,8 +62,19 @@ export function PlayerRecord(props: {
   onAsking: (asking: boolean) => void;
 }) {
   const who = useRecorder();
+  // Here, not in Record: that goes between programs, with the player still there.
+  const over = useOverPlayer();
+  const [questioned, setQuestioned] = useState(false);
+  const { onAsking } = props;
+  const asking = over[0] !== null || questioned;
+  useEffect(() => {
+    onAsking(asking);
+    return () => onAsking(false);
+  }, [asking, onAsking]);
   if (!props.channel || !props.program || !who.records) return null;
-  return <Record {...props} channel={props.channel} program={props.program} who={who} />;
+  return (
+    <Record {...props} onAsking={setQuestioned} channel={props.channel} program={props.program} who={who} over={over} />
+  );
 }
 
 function Record(props: {
@@ -69,24 +82,28 @@ function Record(props: {
   program: ProgramView;
   open: boolean;
   onOpen: (open: boolean) => void;
+  /** A question is open. */
   onAsking: (asking: boolean) => void;
   who: { profile: string; admin: boolean };
+  over: ReturnType<typeof useOverPlayer>;
 }) {
   const { t } = useTranslation(["live", "player"]);
   const { channel, program } = props;
   const recording = useRecording(channel, program, true, props.who.profile);
-  const [rule, setRule] = useState<RuleOpening | null>(null);
+  // The rule dialog is drawn over the player, not in it: another device's Play may take the player away.
+  const [ruling, setRuling] = props.over;
   const [said, setSaid] = useState("");
   // The recording a Stop question is about: the program on now moves on.
   const [stopping, setStopping] = useState<Recording | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const { onAsking } = props;
-  const asking = !!rule || !!stopping;
+  const questioned = !!stopping;
+  const asking = ruling !== null || questioned;
   useEffect(() => {
-    onAsking(asking);
-  }, [asking, onAsking]);
-  useEffect(() => () => onAsking(false), [onAsking]);
+    onAsking(questioned);
+    return () => onAsking(false);
+  }, [questioned, onAsking]);
   const { mark } = recording;
   const busy = recording.record.isPending || recording.unrecord.isPending;
   const elapsed = Math.floor((Date.now() - program.start) / 60000);
@@ -116,6 +133,22 @@ function Record(props: {
     }
   }, [stopping, stillRecording, recording.unrecord]);
   const close = () => props.onOpen(false);
+  const openRule = (opening: RuleOpening) => {
+    close();
+    setRuling(
+      <RuleDialog
+        opening={opening}
+        me={props.who}
+        onClose={() => setRuling(null)}
+        onDone={(words) => {
+          // Saved as another tab switched profile: what's here is the next one's.
+          if (movedOnFrom(props.who.profile)) return;
+          setRuling(null);
+          announce(words);
+        }}
+      />,
+    );
+  };
   return (
     <span className="lv-recwrap">
       <button
@@ -142,10 +175,7 @@ function Record(props: {
                 <button
                   type="button"
                   className="lv-recrow"
-                  onClick={() => {
-                    close();
-                    setRule({ kind: "edit", rule: recording.rule!, channel });
-                  }}
+                  onClick={() => openRule({ kind: "edit", rule: recording.rule!, channel })}
                 >
                   <PIcon name="guide" />
                   <span>{recording.series ? t("program.changeRule") : t("program.options")}</span>
@@ -221,10 +251,7 @@ function Record(props: {
               <BareButton
                 className="lv-recrow"
                 disabled={busy || !recording.library}
-                onClick={() => {
-                  close();
-                  setRule({ kind: "new", channel, program, record: "program" });
-                }}
+                onClick={() => openRule({ kind: "new", channel, program, record: "program" })}
               >
                 <PIcon name="guide" />
                 <span>
@@ -262,17 +289,6 @@ function Record(props: {
         >
           <p>{t("rec.stopLine")}</p>
         </AskFirst>
-      )}
-      {rule && (
-        <RuleDialog
-          opening={rule}
-          me={props.who}
-          onClose={() => setRule(null)}
-          onDone={(words) => {
-            setRule(null);
-            setSaid(words);
-          }}
-        />
       )}
     </span>
   );

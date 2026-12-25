@@ -380,7 +380,7 @@ impl Setup {
     }
 }
 
-fn watch(who: &Viewer, channel: Uuid, device: u128) -> Watch {
+pub(crate) fn watch(who: &Viewer, channel: Uuid, device: u128) -> Watch {
     Watch {
         viewer: who.clone(),
         channel,
@@ -402,7 +402,7 @@ fn watch(who: &Viewer, channel: Uuid, device: u128) -> Watch {
     }
 }
 
-fn viewer(n: u128, admin: bool, name: &str) -> Viewer {
+pub(crate) fn viewer(n: u128, admin: bool, name: &str) -> Viewer {
     Viewer { account: Uuid::from_u128(n), profile: Uuid::from_u128(100 + n), admin, name: name.into() }
 }
 

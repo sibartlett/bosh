@@ -565,6 +565,67 @@ test("a country written two ways is one row of a large provider's groups, and on
   await waitFor(() => expect(sent.some((s) => JSON.stringify(s.body ?? "").includes('["g-can","g-ca"]'))).toBe(true));
 });
 
+test("groups with one name in a country's row have their tags wherever they're listed", async () => {
+  const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, channels: 25_000, groups: 200 });
+  const listed: [id: string, name: string, region: string][] = [
+    ["g-ca", "Sport", "CA"],
+    ["g-can", "Sport", "CAN"],
+    ["g-news", "News", "CAN"],
+    ["g-uk", "Sport", "UK"],
+  ];
+  const groups = listed.map(([id, name, region]) =>
+    group(id, name, { region, providers: ["c-globe"], channels: 5, start_here: region !== "UK" }),
+  );
+  signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [globe] } }),
+    "GET /api/v1/live/admin/groups": () => ({ status: 200, body: { items: groups } }),
+    "GET /api/v1/live/lineup": lineupRoute(),
+    "GET /api/v1/live/providers/c-globe/choice": () => ({
+      status: 200,
+      body: {
+        regions: [["CA", "CAN"], ["UK"]].map((tags) => ({
+          region: tags[0],
+          channels: 10,
+          groups: listed
+            .filter(([, , region]) => tags.includes(region))
+            .map(([id, name, region]) => ({ id, name, region, channels: 5, chosen: true, suggested: false })),
+        })),
+      },
+    }),
+  });
+  // The filter by group.
+  start("/settings/live-tv/channels");
+  await userEvent.selectOptions(await screen.findByLabelText("Region"), "Canada (CA)");
+  const options = within(screen.getByLabelText("Group")).getAllByRole("option");
+  expect(options.map((o) => o.textContent)).toEqual(["Every group", "Sport (CA)", "Sport (CAN)", "News"]);
+  cleanup();
+
+  // A large provider's groups, and where profiles start.
+  start("/settings/live-tv/groups");
+  const rows = await screen.findByRole("list", { name: /^Globe IPTV.s regions$/ });
+  for (const country of ["Canada", "United Kingdom"])
+    await userEvent.click(within(rows).getByRole("button", { name: new RegExp(`^${country}`) }));
+  const switches = within(rows).getAllByRole("switch");
+  expect(switches.map((s) => s.getAttribute("aria-label") ?? (s as HTMLInputElement).labels?.[0]?.textContent)).toEqual(
+    ["Show Sport (CA)", "Show Sport (CAN)", "Show News", "Show Sport"],
+  );
+  const tags = (of: HTMLElement) => [...of.querySelectorAll("abbr")].map((tag) => tag.textContent);
+  expect(tags(rows)).toEqual(["CA", "CAN"]);
+  const starts = screen.getByRole("list", { name: "Start here" });
+  expect([...starts.children].map((li) => li.textContent)).toEqual(["CASport", "CANSport", "News"]);
+  cleanup();
+
+  // What to bring in.
+  start("/settings/live-tv/providers/c-globe/choose");
+  await userEvent.click(await screen.findByRole("button", { name: /^Canada/ }));
+  const boxes = screen.getAllByRole("checkbox").map((box) => (box as HTMLInputElement).labels?.[0]?.textContent);
+  expect(boxes.filter((words) => /Sport|News/.test(words ?? ""))).toEqual([
+    "CASport5 channels",
+    "CANSport5 channels",
+    "News5 channels",
+  ]);
+});
+
 test("No region lists the channels whose group has no region, with those groups to choose from", async () => {
   const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, channels: 25_000, groups: 200 });
   const groups = [
@@ -926,10 +987,10 @@ const profile = (id: string, name: string, more: Record<string, unknown> = {}) =
   ...more,
 });
 
-function editingMila(start: Record<string, unknown>) {
-  const server = limitsServer(MILA, start, {
-    within: { profile: PRIYA, name: "Priya", limits: { live_groups: ["g-kids", "g-news"] } },
-  });
+/** Mila's limits, within Priya's groups; or, given `groups`, within none and with those on the server. */
+function editingMila(start: Record<string, unknown>, groups?: unknown[]) {
+  const within = { profile: PRIYA, name: "Priya", limits: { live_groups: ["g-kids", "g-news"] } };
+  const server = limitsServer(MILA, start, groups ? {} : { within });
   const mila = profile(MILA, "Mila");
   const sent = signedIn(
     {
@@ -952,7 +1013,7 @@ function editingMila(start: Record<string, unknown>) {
       "GET /api/v1/live/groups": () => ({
         status: 200,
         body: {
-          items: [
+          items: groups ?? [
             { id: "g-kids", name: "Kids", region: null, channels: 8, pinned: false, start_here: false },
             { id: "g-news", name: "News", region: null, channels: 14, pinned: false, start_here: false },
           ],
@@ -980,6 +1041,32 @@ test("Live TV on a profile's limits: only these groups, and the summary names th
   expect(await screen.findByText("Live TV: Kids only.")).toBeTruthy();
   await userEvent.click(screen.getByRole("switch", { name: "Record programs" }));
   expect(await screen.findByText("Live TV: Kids only, without recording.")).toBeTruthy();
+});
+
+test("groups with one name have their tags in a profile's limits", async () => {
+  const canada = (id: string, name: string, region: string) => ({ ...group(id, name, { region }), pinned: false });
+  const more = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ ...group(`g${i}`, `Group ${i}`, { region: "UK" }), pinned: false }));
+  const groups = [canada("g-ca", "Sport", "CA"), canada("g-can", "Sport", "CAN"), canada("g-news", "News", "CAN")];
+  // A short list, and one long enough to go by region.
+  for (const items of [groups, [...groups, ...more(30)]]) {
+    editingMila({ live_groups: ["g-ca", "g-can", "g-news"] }, items);
+    start(`/account/profiles/${MILA}/can-do`);
+    const live = within((await screen.findByRole("heading", { name: "Live TV" })).closest("section") as HTMLElement);
+    if (items.length > 3) await userEvent.click(await live.findByRole("button", { name: /^Canada/ }));
+    const boxes = await live.findAllByRole("checkbox", { name: /Sport|News/ });
+    expect(boxes.map((box) => (box as HTMLInputElement).labels?.[0]?.textContent?.replace(/\d.*/, ""))).toEqual([
+      "CASport",
+      "CANSport",
+      "News",
+    ]);
+    expect(await screen.findByText("Live TV: Sport (CA), Sport (CAN), and News only.")).toBeTruthy();
+    if (items.length > 3) {
+      const out = live.getAllByRole("button", { name: /^Take/ }).map((b) => b.getAttribute("aria-label"));
+      expect(out).toEqual(["Take Sport (CA) out", "Take Sport (CAN) out", "Take News out"]);
+    }
+    cleanup();
+  }
 });
 
 test("a profile whose groups share none with its main profile's is told it has no Live TV", async () => {

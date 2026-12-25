@@ -35,7 +35,7 @@ import { BusyCard, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton, CastPanel } from "./CastPanel";
 import { GuideBand } from "./GuideBand";
 import { usePageTitle } from "../../ui";
-import { giveBack } from "../../ui/modal";
+import { giveBack, modalOpen } from "../../ui/modal";
 import { LiveHelp } from "./LiveHelp";
 import { useNotice } from "./notice";
 import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRecord";
@@ -542,10 +542,9 @@ export default function LivePlayer(props: {
   // ---- Keys, while the player covers the window ----
   const onKey = useRef<(event: KeyboardEvent) => void>(() => {});
   onKey.current = (event) => {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || modalOpen()) return;
     const target = event.target instanceof Element ? event.target : null;
-    // The rule dialog, opened over the player, takes its own keys.
-    if (target?.closest("input, select, textarea, dialog")) return;
+    if (target?.closest("input, select, textarea")) return;
     if (event.key === "Escape") {
       if (help) setHelp(false);
       else if (recording) setRecording(false);

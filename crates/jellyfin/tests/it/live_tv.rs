@@ -125,7 +125,7 @@ async fn logo() -> Response {
 }
 
 /// A feed: a picture's packets every 20 ms, for as long as it's read.
-async fn feed(Path(_name): Path<String>) -> Response {
+pub(crate) async fn feed(Path(_name): Path<String>) -> Response {
     let body = futures_util::stream::unfold(0u8, |n| async move {
         tokio::time::sleep(Duration::from_millis(20)).await;
         let chunk = live_api::ts::fake::gop(n, 3);

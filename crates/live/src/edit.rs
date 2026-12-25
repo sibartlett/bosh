@@ -180,6 +180,8 @@ pub struct GroupChange {
 pub struct ChoiceGroup {
     pub id: Uuid,
     pub name: String,
+    /// Its region as its own name gives it: `CAN` in the region `CA`.
+    pub region: Option<String>,
     /// The provider's channels in it.
     pub channels: i64,
     /// Shown now.
@@ -1033,6 +1035,7 @@ impl Live {
             let group = ChoiceGroup {
                 id: row.id,
                 name: row.name,
+                region: row.region.clone(),
                 channels: row.channels,
                 chosen: row.hidden == 0 && row.left_out == 0,
                 suggested,

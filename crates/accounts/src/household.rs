@@ -1326,6 +1326,7 @@ impl Accounts {
         .ok_or(AccountsError::NotFound)?;
         crate::alerts::forget_devices(&mut tx, account, [device]).await?;
         tx.commit().await?;
+        self.sign_ins_may_have_ended();
         Ok(())
     }
 

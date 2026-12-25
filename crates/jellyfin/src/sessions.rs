@@ -1000,9 +1000,8 @@ async fn play_message(jellyfin: &Jellyfin, app: &AppTarget, play: Play) -> Resul
 }
 
 impl Jellyfin {
-    /// What plays for `token`'s app, for Activity: its device and app as it
-    /// last said them, or as it signed in while it hasn't said them since a
-    /// restart.
+    /// What plays for `token`'s app, with its device and app as it last said
+    /// them, or as it signed in until it says them after a restart.
     pub(crate) fn client_of(&self, token: &accounts::TokenViewer, path_home: Option<bool>) -> playback::Client {
         let name = self.apps().target(token.id).map(|t| t.app_name());
         let name = name.unwrap_or_else(|| AppName::signed_in(token));
@@ -1014,6 +1013,7 @@ impl Jellyfin {
             user_agent: None,
             path_home,
             cast_by: None,
+            sign_in: Some(token.id),
         }
     }
 

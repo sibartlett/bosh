@@ -44,7 +44,9 @@ Xtream can tell Bosh the connection limit and supply program listings.
 2. Choose **Add**. If you see **Next: choose what to bring in** instead,
    choose it. Bosh asks if the list exceeds 2,000 channels or
    100 groups. Use **Find a region or group** to pick a few groups you
-   watch. Review the selection, then choose **Bring in** with the
+   watch. If two groups under one country share a name, each has a tag
+   showing how your provider writes the country, such as `CA` and `CAN`.
+   Review the selection, then choose **Bring in** with the
    channel count. If the list loads after you leave this screen,
    return to **Providers → Choose what to bring in**.
 3. Allow a minute or two for the list to load. Stay on your administrator

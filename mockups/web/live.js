@@ -502,6 +502,8 @@
     groups.forEach((g) => {
       g.region ||= "";
     });
+    // One group writes its country another way: the United States' list then has two called Sport, told apart by tag.
+    groups.find((g) => g.name === "US| Local: North").name = "USA| Sport";
     const byName = new Map(groups.map((g) => [g.name, g]));
     const regionOf = (code) => REGIONS.find((r) => r.code === code);
     for (const r of REGIONS) {
@@ -1217,12 +1219,16 @@
   // Past a dozen groups the row of pills gives way to Groups, a picker: 2,000 groups don't fit in a row.
   const manyGroups = () => visibleGroups().length > 12;
   // A provider's region prefix ("UK| Sport") is shown as a tag beside the group's own name.
-  const regionCode = (g) => (/^([A-Z]{2})\| /.exec(g) || [])[1] || "";
-  const groupLabel = (g) => g.replace(/^[A-Z]{2}\| /, "");
+  // A country written two ways ("US| Sport", "USA| Sport") is one region, by the shortest; a group's tag is its own.
+  const groupCode = (g) => (/^([A-Z]{2,3})\| /.exec(g) || [])[1] || "";
+  const regionCode = (g) => (groupCode(g) === "USA" ? "US" : groupCode(g));
+  const groupLabel = (g) => g.replace(/^[A-Z]{2,3}\| /, "");
+  // Whether another of `list` has `g`'s own name.
+  const groupAlike = (g, list) => list.filter((x) => groupLabel(x) === groupLabel(g)).length > 1;
   const regionName = (code) => BIG.regionOf(code)?.name || "";
-  const groupPlain = (g) => (regionCode(g) ? `${regionCode(g)} ${groupLabel(g)}` : g);
+  const groupPlain = (g) => (groupCode(g) ? `${groupLabel(g)} (${groupCode(g)})` : g);
   const groupTag = (g) =>
-    `${regionCode(g) ? `<span class="lv-region" title="${esc(regionName(regionCode(g)))}">${regionCode(g)}</span>` : ""}${esc(groupLabel(g))}`;
+    `${regionCode(g) ? `<span class="lv-region" title="${esc(regionName(regionCode(g)))}">${groupCode(g)}</span>` : ""}${esc(groupLabel(g))}`;
   // Where a profile starts: the groups it pinned, else the ones its administrators picked.
   const PIN_MAX = 8;
   const startGroups = () => {
@@ -1408,7 +1414,8 @@
     for (const c of visibleChannels()) m.set(c.group, (m.get(c.group) || 0) + 1);
     return m;
   };
-  // In a region's list the region goes without saying; in search results it's named, so thirty "Sport: Football" rows tell apart.
+  // In a region's list the region goes without saying, but where two groups in it have one name ("US| Sport" and
+  // "USA| Sport"); in search results it's named, so thirty "Sport: Football" rows tell apart.
   function pickRow(g, count, where) {
     const on = S.pinned.includes(g),
       n = count.get(g) || 0,
@@ -1466,10 +1473,8 @@
     if (list.children.length) return;
     const code = d.dataset.lvRegion,
       count = channelCounts();
-    list.innerHTML = visibleGroups()
-      .filter((g) => regionCode(g) === code)
-      .map((g) => pickRow(g, count, "region"))
-      .join("");
+    const own = visibleGroups().filter((g) => regionCode(g) === code);
+    list.innerHTML = own.map((g) => pickRow(g, count, groupAlike(g, own) ? "tagged" : "region")).join("");
   }
   // Pinning redraws the picker in place (its open countries, its scroll, the same button) and the page under it.
   function repick(focusPin, inRegion) {
@@ -4169,6 +4174,7 @@
     groupTag,
     groupLabel,
     groupPlain,
+    groupAlike,
     PROVIDERS,
     GROUPS,
     CH,

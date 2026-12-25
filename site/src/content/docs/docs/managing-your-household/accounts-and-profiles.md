@@ -140,5 +140,6 @@ It doesn’t mean they got in.
 From your main profile, open **Account → Sessions** to check browsers
 and **Account → Apps and devices** to check apps. If you don’t recognize
 a browser, choose **Sign out** beside it and check that it disappears.
+Anything it was playing stops.
 If someone else may know your password, change it in **Account → Sign-in**
 and [set up two-step sign-in](/docs/managing-your-household/two-step-sign-in/).
