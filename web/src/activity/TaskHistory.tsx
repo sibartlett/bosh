@@ -487,17 +487,27 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
         : gave.length === 1
           ? t("tasks.history.nightGaveOnce", { time: timeOfDay(new Date(gave[0]!.ended), zone) })
           : t("tasks.history.nightGave", { count: gave.length });
+    // A night that made none says only what failed, or how its last run ended.
+    const latest = row.runs.reduce((a, b) => (b.ended > a.ended ? b : a));
+    const failing = { count: fails, shown: count(fails) };
+    const outcome = done
+      ? fails
+        ? t("tasks.history.nightFails", { made, ...failing })
+        : made
+      : fails
+        ? t("tasks.fails.previews", failing)
+        : runWords(latest);
     const listId = `tk-${row.key.replace(/\W/g, "-")}`;
     return (
       <li className="tk-row" data-row={row.key} tabIndex={-1}>
         <time dateTime={row.started.toISOString()}>{timeWords(row, zone)}</time>
         <span className="tk-what">
           <strong>{workName("previews")}</strong>
-          <span>{t("tasks.history.videos", { count: done, shown: count(done) })}</span>
+          {done > 0 && <span>{t("tasks.history.videos", { count: done, shown: count(done) })}</span>}
         </span>
         <span className={outClass(done > 0)}>
           <Icon name={fails ? "alert" : "check"} className={fails ? "tk-caution" : undefined} />
-          <span>{fails ? t("tasks.history.nightFails", { made, count: fails, shown: count(fails) }) : made}</span>
+          <span>{outcome}</span>
         </span>
         {done > 0 && (
           <span className="tk-act">

@@ -1030,7 +1030,8 @@
   ];
 
   // A row: the kind with its state's icon | what it's doing now, with a thin bar
-  // when there's a count | its last run, muted | its actions at the right.
+  // when there's a count | its last run, muted | its actions at the right, or
+  // under the rest with more than two.
   // Failures sit under it, across the last three columns.
   function row(id, name, s) {
     const fails = s.fails || [];

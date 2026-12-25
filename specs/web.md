@@ -2713,7 +2713,8 @@ as an unknown one does.
     each run keeps; a run still going is matched once it ends), Which opening
     the videos the row counts, 10 at first, then 50 more (10 with a remote
     or arrow keys) with each Show more, from the server a page at a time,
-    with "And 122 more" under them. Show more keeps focus while it reads and
+    with "And 122 more" under them. One that made none says only how many
+    couldn't be made. Show more keeps focus while it reads and
     when it can't, then gives it to the first video it brought; one that
     two pages name shows once. Failed
     leaves out a run whose failures a later run of the night all named

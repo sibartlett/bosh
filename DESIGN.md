@@ -4492,7 +4492,9 @@ fails, and someone starting to play.
   AM–7:00 AM"), the kind in semibold with its subject, what came of it
   with a `primary` check ("Read 2 new files", "418 MB, checked"), and an
   action at the right. A night's seek previews fold into one row ("132
-  videos · Made, giving way once at 4:10 AM") with **Which** opening the
+  videos · Made, giving way once at 4:10 AM"; with some that couldn't be
+  made, "Made. 2 couldn't be made"; with none made, just "2 videos
+  couldn't be made", and no count or Which) with **Which** opening the
   first 10 videos and, under "And 122 more", **Show more** (50 at a time, 10
   with a remote; focus goes to the first that came); runs that found
   nothing (scans, ordering) fold into a `muted` line at each day's foot ("And 118 checks that found nothing new.").
@@ -4573,9 +4575,9 @@ fails, and someone starting to play.
   one to a row, those up to date folded to a line each, Coming up above The
   last 24 hours.
 - **TV**: two cards to a row, The server after them, the card holding focus
-  ringed as a poster is; Tasks' cards three to a row, the small ones
-  four, a card holding focus ringed the same way; text at the
-  TV's sizes.
+  ringed as a poster is; Tasks' row holding focus ringed the same way,
+  its last run [under what it's doing](#a-row-per-kind-of-work); text at
+  the TV's sizes.
 - Owner or not: Jordan's view (the mock's switch) simply has fewer cards,
   totals and history rows, with nothing marking what's left out. The
   server's numbers are the same for both.
@@ -4764,7 +4766,11 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   ("**979** of 7,162 videos · 6,183 to go, about 46 nights", the nights
   at the pace of the last week's) | its **last run**, `muted` `text-sm`
   ("Last ran 8:31 PM: matched 2 episodes of The X-Files") | its
-  **actions**, at the right. The state names a scan's library only
+  **actions**, at the right. More than two actions (seek previews waiting
+  for quiet hours have four) go on a line of their own under the rest,
+  across the last three columns and still at the right, as failures do
+  under them: they stay on one line, and every row's words keep their
+  room. The state names a scan's library only
   ("Working on TV Shows"); its folder is the state's tooltip, and in Past
   runs. Moving in from Plex says its step and where that is ("Finding
   titles here: step 5 of 13"), with the bar, and **Open**.
@@ -4780,6 +4786,8 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   same order: the icon and name, then what it's doing with its bar, then
   its last run, then its actions, under the name. Actions are 44px tall
   on touch.
+- **On a TV**, whose type is larger, a row has three columns: the last run
+  goes under what the kind is doing, so each keeps to a line.
 - **States, in words** (each with its icon; color never alone):
   - *Working*: a small spinner and what it's on, with how far that video
     has got after it in `muted` at weight 400, tabular: "Working on The
@@ -4791,7 +4799,8 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   - *Up to date*: a `primary` check, for kinds that work through what
     arrives (seek previews, scans, reading files, identifying, artwork).
     For seek previews once all are made, "All 7,162 videos have them."
-    (with one, "The one video has them.") and no bar.
+    (with one, "The one video has them.") and no bar. With some that
+    couldn't be made, that line is left out: the state says how many.
   - *Next at a time*: a `primary` clock, with the day when it isn't
     plain: "Next tonight, 3:00 AM", "Next tomorrow, 6:00 AM", "Next on
     Dec 3", or "Next at 6:00 AM" when that's later today. It's for kinds

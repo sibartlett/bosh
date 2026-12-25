@@ -525,7 +525,8 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
               shown: count(failed + retrying.length),
             })
           : tr("tasks.state.upToDate"),
-      line: tr("tasks.previews.all", { count: b.files, shown: count(b.files) }),
+      // Not with some that couldn't be made: the state says how many.
+      line: b.done >= b.files ? tr("tasks.previews.all", { count: b.files, shown: count(b.files) }) : undefined,
       // Made longer ago than runs are kept, say.
       last: run ? last : undefined,
       fails,

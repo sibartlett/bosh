@@ -336,6 +336,30 @@ test("a library of one video says so once its preview is made", async () => {
   expect(within(await card("Seek previews")).getByText("The one video has them.")).toBeTruthy();
 });
 
+test.each([
+  { say: "one failed", files: 64, done: 63, more: { failed: 1 }, state: "Up to date, but for 1 file" },
+  { say: "some failed", files: 64, done: 62, more: { failed: 2 }, state: "Up to date, but for 2 files" },
+  { say: "the one video failed", files: 1, done: 0, more: { failed: 1 }, state: "Up to date, but for 1 file" },
+  {
+    say: "one is being tried again",
+    files: 64,
+    done: 63,
+    more: { retrying: [{ file: "a", title: "Heat (1995)", making: false, progress: null }] },
+    state: "Up to date, but for 1 file",
+  },
+])("seek previews don't say every video has them when $say", async ({ files, done, more, state }) => {
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [previews({ state: "done", waiting: null, files, done, to_go: 0, ...more })] },
+    }),
+  });
+  start("/activity/tasks");
+  const seek = await card("Seek previews");
+  expect(within(seek).getByText(state)).toBeTruthy();
+  expect(within(seek).queryByText(/ha(s|ve) them\.$/)).toBeNull();
+});
+
 test("a run waiting to try again is scheduled, previews turned off are set aside, a lost Plex sign-in needs attention", async () => {
   signedIn({
     "GET /api/v1/jobs/kinds": () => ({
@@ -451,7 +475,7 @@ test("failures put an up-to-date kind under Needs attention, with Try them again
   const sent = signedIn({
     "GET /api/v1/libraries/background": () => ({
       status: 200,
-      body: { quiet_hours: hours, kinds: [previews({ state: "done", to_go: 0, done: 7162, failed: 2 })] },
+      body: { quiet_hours: hours, kinds: [previews({ state: "done", to_go: 0, done: 7160, failed: 2 })] },
     }),
     "GET /api/v1/libraries/background/previews/failed": () => ({
       status: 200,
@@ -853,6 +877,24 @@ test("History: a row per run by day, a night of seek previews as one row, failur
   expect(asked).toContain("?kind=scan.walks");
   await userEvent.click(within(history).getByRole("radio", { name: /^Failed/ }));
   await waitFor(() => expect(asked).toContain("?kind=scan.location&failures=true"));
+});
+
+test.each([
+  { did: { done: 0, failed: 2 }, says: "2 videos couldn't be made", icon: "alert" },
+  { did: { done: 0, failed: 1 }, says: "1 video couldn't be made", icon: "alert" },
+  { did: { done: 0, failed: 0, skipped: 3 }, says: "nothing new", icon: "check" },
+  { did: { done: 0, skipped: 3, outcome: "stopped", stopped_for: "playback" }, says: "stopped partway", icon: "check" },
+] as const)("Past runs: a night that made none doesn't say it made any: $says", async ({ did, says, icon }) => {
+  signedIn({
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [run("playback.previews", did)] } }),
+  });
+  start("/activity/tasks");
+  const words = await screen.findByText(says, { selector: ".tk-out span" });
+  const row = words.closest("li") as HTMLElement;
+  expect(within(row).queryByText(/\d+ videos?$/)).toBeNull();
+  expect(within(row).queryByText(/^Made/)).toBeNull();
+  expect(within(row).queryByRole("button")).toBeNull();
+  expect(!!row.querySelector(".tk-caution")).toBe(icon === "alert");
 });
 
 test("History: checks that found nothing at a day's foot; a run's failed files open, and try again", async () => {
@@ -1886,7 +1928,7 @@ test("Past runs: Try again on a file refused stays on its button, and moved on f
 });
 
 test("Try them again with only some accepted keeps its place: See which, or the button when none were", async () => {
-  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 2 });
+  let answer = previews({ state: "done", to_go: 0, done: 7160, failed: 2 });
   const refused = { status: 503, body: { code: "unavailable", message: "The transcoder isn't answering." } };
   let takes = false;
   const busy = held();
@@ -1922,7 +1964,7 @@ test("Try them again with only some accepted keeps its place: See which, or the 
 });
 
 test("Try them again goes to See which though its button went before every answer came", async () => {
-  let answer = previews({ state: "done", to_go: 0, done: 7162, failed: 2 });
+  let answer = previews({ state: "done", to_go: 0, done: 7160, failed: 2 });
   let last = () => {};
   const held = new Promise<void>((resolve) => (last = resolve));
   signedIn({

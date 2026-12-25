@@ -963,14 +963,15 @@
 
 /* One list of the kinds of work, a row each, grouped by state: the kind
    with its state's icon | what it's doing now, with a thin bar when
-   there's a count | its last run, muted | its actions at the right. The
-   columns line up across every group (subgrid); narrower, a row stacks. */
+   there's a count | its last run, muted | its actions at the right, or
+   under the rest with more than two. The columns line up across every
+   group (subgrid); narrower, a row stacks. */
 .wl-wrap {
   container-type: inline-size;
 }
 .wl-list {
   display: grid;
-  grid-template-columns: minmax(9rem, 12rem) minmax(14rem, 1.4fr) minmax(9rem, 1fr) fit-content(17rem);
+  grid-template-columns: minmax(9rem, 12rem) minmax(14rem, 1.4fr) minmax(9rem, 1fr) fit-content(22rem);
   column-gap: 24px;
   padding: 0 18px;
   background: var(--color-raised);
@@ -1083,6 +1084,11 @@
 }
 .wl-acts:empty {
   display: none;
+}
+/* More than two take a line of their own, as failures do, so they stay on
+   one line and don't narrow every row's words. */
+.wl-acts:has(> :nth-child(3)) {
+  grid-column: 2 / -1;
 }
 .wl-row.is-paused .wl-who,
 .wl-row.is-paused .wl-state {
@@ -1692,6 +1698,32 @@
 /* Room for the longest span at TV's type, "10:44 AM–10:48 AM". */
 .tv .tk-row {
   --tk-time: 16ch;
+}
+/* At TV's type the last run goes under what it's doing, so each keeps to
+   one line. */
+@supports (grid-template-columns: subgrid) {
+  @container (min-width: 760.02px) {
+    .tv .wl-list {
+      grid-template-columns: minmax(9rem, 12rem) minmax(0, 1fr) fit-content(22rem);
+    }
+    .tv .wl-row {
+      row-gap: 4px;
+    }
+    .tv .wl-last {
+      grid-column: 2;
+    }
+    .tv .wl-last:empty {
+      display: none;
+    }
+    .tv .wl-acts:not(:has(> :nth-child(3))) {
+      grid-column: 3;
+      grid-row: 1;
+    }
+    /* Clear of the ring on the actions over it. */
+    .tv .wl-fail {
+      margin-top: 8px;
+    }
+  }
 }
 .tv .wl-row:focus-within {
   box-shadow:
