@@ -1,10 +1,11 @@
 // Live TV's dialogs that edit (DESIGN.md#saving-in-a-dialog): Save waits for
 // a change, and a guide's opens on where it comes from now.
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { forgetShellShown } from "../shell/Shell";
+import { setTvMode } from "../shell/tv";
 import { DROPPED, kid, me, serve, settled, start, twoTabs, type Route } from "../testing";
 
 // The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
@@ -119,7 +120,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  setTvMode(false);
   forgetShellShown();
 });
 
@@ -188,6 +191,30 @@ test("a playlist with no limit set yet can be saved with the one shown, and a nu
   expect(off(within(set).getByRole("button", { name: "Save" }))).toBe(true);
   await userEvent.type(within(set).getAllByRole("spinbutton")[0]!, "4");
   expect(off(within(set).getByRole("button", { name: "Save" }))).toBe(false);
+});
+
+test("a remote goes through a recording rule's choices row by row, none passed under its buttons", async () => {
+  setTvMode(true);
+  signedIn();
+  start("/live/recordings/rules");
+  await userEvent.click(await screen.findByRole("button", { name: /Silo/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Recording rule" });
+  // Drawn one above another, with the buttons in view over the last of them.
+  const controls = [...dialog.querySelectorAll<HTMLElement>("input, select, button")];
+  const foot = within(dialog).getByRole("button", { name: "Save" }).parentElement!;
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const n = controls.indexOf(this);
+    if (n < 0) return new DOMRect();
+    if (!foot.contains(this)) return new DOMRect(0, n * 60, 100, 40);
+    return new DOMRect([...foot.children].indexOf(this) * 120, (controls.length - 6) * 60, 100, 40);
+  });
+  const high = within(dialog).getByRole("radio", { name: "High" });
+  high.focus();
+  fireEvent.keyDown(high, { key: "ArrowDown" });
+  const library = within(dialog).getByRole("combobox", { name: /^Goes into/ });
+  expect(document.activeElement).toBe(library);
+  fireEvent.keyDown(library, { key: "ArrowDown" });
+  expect(foot.contains(document.activeElement)).toBe(true);
 });
 
 test("a guide's dialog opened before its connection loads waits, then shows the file it comes from", async () => {

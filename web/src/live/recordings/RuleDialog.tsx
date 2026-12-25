@@ -241,6 +241,7 @@ export function RuleDialog(props: {
   return (
     <dialog
       ref={dialog}
+      data-nav-rows=""
       className="lv-dialog"
       aria-labelledby={`${id}-title`}
       onCancel={out.handlers.onCancel}
@@ -424,7 +425,8 @@ export function RuleDialog(props: {
         </label>
         {save.error != null && <Problem error={asError(save.error)} />}
         {stop.error != null && <Problem error={asError(stop.error)} />}
-        <div className="lv-rule-foot">
+        {/* Its last row for a remote, wherever the choices have scrolled (navigation/rows.ts). */}
+        <div className="dialog-save lv-rule-foot">
           {!isNew &&
             (stopping ? (
               <BareButton className="lv-btn danger lv-rule-stop" disabled={busy} onClick={() => stop.mutate()}>
