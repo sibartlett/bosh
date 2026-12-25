@@ -2,7 +2,7 @@
 // Record series from a program's detail, the mark in the guide, the rule
 // dialog, Recordings with its conflicts, what was recorded and the rules,
 // what a member sees beside an administrator, and the event stream.
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { closeLive } from "../player/store";
@@ -566,6 +566,43 @@ test("a rule is changed from the rules list, and stopped after asking in place",
   expect(document.activeElement).toBe(yes);
   await userEvent.click(yes);
   await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(true));
+});
+
+test("a rule being stopped can't be saved, nor one being saved stopped", async () => {
+  const held: (() => void)[] = [];
+  const answer = (status: number) => () =>
+    new Promise<{ status: number; body?: unknown }>((done) =>
+      held.push(() => done(status === 204 ? { status } : { status, body: { code: "internal", message: "Not now." } })),
+    );
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ kind: "series", channel: null })] } }),
+    "PATCH /api/v1/live/rules/r1": answer(500),
+    "DELETE /api/v1/live/rules/r1": answer(204),
+  });
+  const changes = () => sent.map((s) => s.route).filter((route) => route.endsWith("/live/rules/r1"));
+  start("/live/recordings/rules");
+  await userEvent.click(await screen.findByRole("button", { name: /Silo.*Every episode · Any channel/ }));
+  const editor = await screen.findByRole("dialog", { name: "Recording rule" });
+  const button = (name: string) => within(editor).getByRole<HTMLButtonElement>("button", { name });
+  await userEvent.click(within(editor).getByRole("radio", { name: "High" }));
+
+  // Saving: the stop waits.
+  await userEvent.click(button("Save"));
+  await waitFor(() => expect(changes()).toEqual(["PATCH /api/v1/live/rules/r1"]));
+  expect(button("Stop recording this series…").disabled).toBe(true);
+  await act(async () => held.shift()!());
+  await waitFor(() => expect(button("Stop recording this series…").disabled).toBe(false));
+
+  // Stopping: neither Save nor Enter in a field sends the changes.
+  await userEvent.click(button("Stop recording this series…"));
+  await userEvent.click(button("Yes, stop it: what it recorded stays"));
+  await waitFor(() => expect(changes()).toHaveLength(2));
+  expect(button("Save").disabled).toBe(true);
+  fireEvent.submit(editor.querySelector("form")!);
+  await userEvent.click(button("Save"));
+  expect(changes()).toEqual(["PATCH /api/v1/live/rules/r1", "DELETE /api/v1/live/rules/r1"]);
+  await act(async () => held.shift()!());
+  await waitFor(() => expect(editor.isConnected).toBe(false));
 });
 
 test("a rule changed and backed out of asks first; unchanged, it closes at once", async () => {
