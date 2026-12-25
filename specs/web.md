@@ -2062,7 +2062,10 @@ version 1.
   Built: on a film's or show's page the button gives way to the request's
   state, with a bar while it downloads, who asked and Remove request; a
   missing season says how many episodes aren't here, with Request season
-  N, and its tab is marked; a box set's films that aren't here, a
+  N, and its tab is marked; once asked for, its tab shows the request's
+  state, what the request covers when that's more than the season ("Every
+  season, with specials"), as Remove request there takes all of it, and who
+  asked; a box set's films that aren't here, a
   person's other work, More like this, My List and Home's My List row
   show cards that aren't here, each with Request and its state after.
   An administrator lets a member's profile request with Requests in its

@@ -1131,6 +1131,69 @@ test("specials are requested from their own tab, though the whole show is asked 
   expect(screen.queryByRole("button", { name: /Request specials/ })).toBeNull();
 });
 
+const whole = { episodes: "all", seasons: [0] };
+const someSeasons = { episodes: "seasons", seasons: [0, 1, 2], state: "downloading", progress: 0.4 };
+const alexs = { profile: "p9", by: ["p9"], names: ["Alex"] };
+// The state and Remove request in a season's tab are the whole request's.
+test.each([
+  [
+    "the whole show's, in Specials",
+    0,
+    whole,
+    me,
+    "Waiting for a copy · Every season, with specials · Requested by you",
+  ],
+  ["a member's own", 1, whole, member, "Waiting for a copy · Every season, with specials · Requested by you"],
+  ["someone else's", 2, { ...someSeasons, ...alexs }, me, "Seasons 1 and 2, with specials · Requested by Alex"],
+  // The tab names the season already.
+  ["that season's alone", 2, { episodes: "seasons", seasons: [2] }, me, "Waiting for a copy · Requested by you"],
+  ["the specials' alone", 0, { episodes: "seasons", seasons: [0] }, me, "Waiting for a copy · Requested by you"],
+])("a season's tab says what its request covers beyond it: %s", async (_, number, asked, who, line) => {
+  signedIn(
+    {
+      "GET /api/v1/shows/s1": () => ({
+        status: 200,
+        body: { ...show, seasons: [1, 2, 0].map((n) => season(n, { missing: 1 })) },
+      }),
+      "GET /api/v1/requests/options": () => ({
+        status: 200,
+        body: {
+          may: true,
+          not_here: "on",
+          libraries: [{ library: tv.id, name: tv.name, kind: "shows" }],
+          requests: true,
+        },
+      }),
+      "GET /api/v1/requests": () => ({
+        status: 200,
+        body: {
+          requests: [
+            {
+              id: "r1",
+              work: "s1",
+              kind: "show",
+              title: "Slow Horses",
+              library: tv.id,
+              profile: me.profile.id,
+              by: [me.profile.id],
+              names: [me.profile.name],
+              made: Date.now() - 60_000,
+              state: "requested",
+              wanted: 3,
+              here: 0,
+              ...asked,
+            },
+          ],
+        },
+      }),
+    },
+    who,
+  );
+  start(`/works/s1/season-${number}`);
+  expect((await screen.findByText(/Requested by/)).textContent).toBe(line);
+  expect(screen.getByRole("button", { name: /Remove request/ })).toBeTruthy();
+});
+
 /** A show whose follow choice and place in My List are kept, as the server keeps them. */
 function followedShow(
   kept: { following: boolean | null; listed: boolean },

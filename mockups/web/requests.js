@@ -1102,9 +1102,11 @@
         : r?.state === "importing" || r?.state === "searching"
           ? `<span class="rq-busy" aria-hidden="true"></span>`
           : "";
+    // The state and Remove are the whole request's: say what it covers, unless that's this season alone.
+    const covers = r && r.what !== seasonWhat(n) && r.what;
     const count = missingCount(show, n);
     const html = r
-      ? `<div class="rq-season btn-set is-${st.tone}">${ic(st.icon)}<p><strong>${esc(st.head)}</strong>${bar}<span>${[st.sub, whoAsked(r)].filter(Boolean).map(esc).join(" · ")}</span></p>${r.state === "failed" && canAgain(r) ? `<button type="button" class="btn primary" data-rq-again="${r.id}">${ic("again")}Request again</button>` : ""}${canRemove(r) ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">${ic("remove")}Remove request</button>` : ""}</div>`
+      ? `<div class="rq-season btn-set is-${st.tone}">${ic(st.icon)}<p><strong>${esc(st.head)}</strong>${bar}<span>${[st.sub, covers, whoAsked(r)].filter(Boolean).map(esc).join(" · ")}</span></p>${r.state === "failed" && canAgain(r) ? `<button type="button" class="btn primary" data-rq-again="${r.id}">${ic("again")}Request again</button>` : ""}${canRemove(r) ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">${ic("remove")}Remove request</button>` : ""}</div>`
       : `<div class="rq-season btn-set">${ic("request")}<p><strong>${count === 1 ? "1 episode isn’t here" : `${count} episodes aren’t here`}</strong></p><button type="button" class="btn primary" data-rq-season="${id}/${n}">${ic("request")}${n === 0 ? "Request specials" : `Request season ${n}`}</button></div>`;
     if (!view.querySelector(".rq-season")) view.querySelector(".season-bar")?.insertAdjacentHTML("afterend", html);
     // The box says how many aren't here, so the season's line doesn't say it again.
