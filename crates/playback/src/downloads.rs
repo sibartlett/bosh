@@ -1453,16 +1453,15 @@ impl Downloads {
                 theirs.push((row.id, row.profile, row.work, row.copy, size));
             }
             let lost = !holder.allowed || !sees.contains(&row.work) || out_of_reach.contains(&row.copy);
-            // One to be removed already goes, not failing for it too.
-            let action = if lost && state != State::Failed && !row.remove {
+            let action = if row.remove {
+                Action::Remove
+            } else if lost && state != State::Failed {
                 // On the device, or on its way there: it's to go.
                 let remove = matches!(state, State::OnDevice | State::Collecting);
                 self.fail(row.id, why::NOT_ALLOWED, remove).await?;
                 released.extend(row.file);
                 changed.entry(row.profile).or_default().push(row.id);
                 if remove { Action::Remove } else { Action::None }
-            } else if row.remove {
-                Action::Remove
             } else {
                 match state {
                     State::Queued | State::Converting => Action::Wait,

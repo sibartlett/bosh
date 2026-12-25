@@ -1,7 +1,6 @@
 //! Cancelling a download, removing one from its device and clearing a
 //! failed one (playback.md#converted-downloads).
 
-use db::DbError;
 use uuid::Uuid;
 
 use super::{DownloadError, Downloads, State, forget_keys};
@@ -33,29 +32,27 @@ impl Downloads {
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(DownloadError::NotFound)?;
-        match State::of(&row.state) {
+        // On its device, or failed with its device still to remove what it
+        // has: the failure is done with, the copy only to be removed.
+        let there = match State::of(&row.state) {
+            Some(State::OnDevice) => true,
+            Some(State::Failed) => row.remove,
+            _ => false,
+        };
+        if there && row.live {
+            sqlx::query!(
+                "UPDATE downloads SET state = 'on_device', remove = 1, error = NULL, ended = NULL WHERE id = ?1",
+                download
+            )
+            .execute(&mut *tx)
+            .await?;
+            forget_keys(&mut tx, download).await?;
+        } else if !row.remove {
             // One being collected simply goes: its device drops what it
-            // fetched of one its check-in no longer names.
-            Some(State::OnDevice) if row.live => {
-                sqlx::query!("UPDATE downloads SET remove = 1 WHERE id = ?1", download).execute(&mut *tx).await?;
-                forget_keys(&mut tx, download).await?;
-            }
-            // Failed, its device still to remove what it has: the failure
-            // is done with, the copy only to be removed.
-            Some(State::Failed) if row.remove && row.live => {
-                sqlx::query!(
-                    "UPDATE downloads SET state = 'on_device', error = NULL, ended = NULL WHERE id = ?1",
-                    download
-                )
-                .execute(&mut *tx)
-                .await?;
-            }
-            // Its device is still to be told to remove it: a device
-            // removed, too, until it checks in again or is forgotten.
-            _ if row.remove => {}
-            _ => {
-                sqlx::query!("DELETE FROM downloads WHERE id = ?1", download).execute(&mut *tx).await?;
-            }
+            // fetched of one its check-in no longer names. One to be removed
+            // from a device removed stays until that checks in again or is
+            // forgotten.
+            sqlx::query!("DELETE FROM downloads WHERE id = ?1", download).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         if let Some(file) = row.file {
