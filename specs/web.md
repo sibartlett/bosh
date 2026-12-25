@@ -1492,7 +1492,8 @@ raising logging, a playlist with no connection limit set yet (Save sets the
 one shown). It waits while what a dialog starts from loads. A number counts
 as it's typed. A recording rule being stopped can't be saved, nor one being
 saved stopped. Refused, by the form's own check or by the server, focus
-goes to the first field in error.
+goes to the first field in error, but stays with someone who moved to another
+field while the server was asked.
 
 "Stop recording?" over Live TV's player, or a cast's remote, stays until it's
 answered: through the end of the program, a change of channel and whatever
@@ -2443,11 +2444,13 @@ The forms that add a library or a Live TV source, make an invitation, set
 up an address, trust a reverse proxy, connect Radarr or Sonarr, or sign in
 to Schedules Direct or Plex take focus to the first field in error once
 the error is drawn. So do TMDB's key when TMDB refuses it, a cast device's address, the backup,
-places and recordings files and folders, a passkey's name, and the PINs
-typed when moving in. When the server refuses one, focus stays with someone
+places and recordings files and folders, a passkey's name, the PINs
+typed when moving in, changing a password, and the password and code asked for
+by two-step sign-in and before a passkey is added. When the server refuses one, focus stays with someone
 who has gone on to something else meanwhile, and a failure of no field
 moves nothing: TMDB that can't be reached or found is said below its form,
-since the key may be fine.
+since the key may be fine. The sign-in page's second step empties the code
+then too, so focus goes back to it, for someone still there.
 
 An answer is about what was sent. In Radarr's and Sonarr's forms, a
 passkey's name, and a Plex server's address and token, what is typed while

@@ -16,10 +16,11 @@ import { landing } from "../account/quickConnectLink";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { meQuery, picksQuery } from "../signin/session";
 import { useSignOut } from "../signin/signOut";
-import { Button, cx, Field, Icon, Notice, Problem, Skeleton, WindowTitle, asError } from "../ui";
+import { Button, cx, Field, Icon, Notice, Problem, Skeleton, useErrorFocus, WindowTitle, asError } from "../ui";
 import { AppKey } from "./AppKey";
 import { CodeField } from "./CodeField";
 import {
+  aboutProof,
   codeProblem,
   useLockedFor,
   lockedWords,
@@ -169,7 +170,6 @@ export function AppForm(props: {
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [problems, setProblems] = useState<{ code?: string; password?: string }>({});
-  const field = useRef<HTMLInputElement>(null);
   const finish = useMutation({
     mutationFn: (body: { code: string; password?: string }) => call(api.PUT("/api/v1/account/two-step/app", { body })),
     onSuccess: props.onSet,
@@ -179,15 +179,17 @@ export function AppForm(props: {
       if (wrong) {
         setCode("");
         setProblems({ code: wrong });
-        requestAnimationFrame(() => field.current?.focus());
       }
     },
   });
+  // Without `reset`: a wait for too many wrong codes goes on.
+  const [form, toError] = useErrorFocus({ error: finish.error, isPending: finish.isPending });
   const failure = finish.error instanceof Failure ? finish.error : null;
   const wait = useLockedFor(failure, finish.reset);
   const gone = failure?.reason === "setup_gone";
   const said = wait !== null ? lockedWords(wait) : gone ? failure.message : null;
-  const other = finish.error && !said && !problems.code && !problems.password ? finish.error : null;
+  const other =
+    finish.error && !said && !problems.code && !problems.password && !aboutProof(finish.error) ? finish.error : null;
   const needed = props.app.password_needed;
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -197,7 +199,7 @@ export function AppForm(props: {
       code: sixDigits(code) ? undefined : t("twoStep.sixDigits"),
     };
     setProblems(now);
-    if (now.password || now.code) return;
+    if (now.password || now.code) return toError();
     finish.mutate({ code: sendable(code), ...(needed ? { password } : {}) });
   };
   const button = (
@@ -213,6 +215,7 @@ export function AppForm(props: {
   );
   return (
     <form
+      ref={form}
       noValidate
       onSubmit={submit}
       aria-busy={finish.isPending || undefined}
@@ -234,7 +237,6 @@ export function AppForm(props: {
         />
       )}
       <CodeField
-        ref={field}
         label={t("twoStep.appShows")}
         hint={props.codeHint}
         // On the way in, a TV's remote starts here, not at the aside below the fold.

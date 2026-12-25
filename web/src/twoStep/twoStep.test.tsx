@@ -1,8 +1,10 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { broken, describedAs, focused, held, press, type, wrongCode, wrongPassword } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
-import { at, serve, start, type Handler, type Route } from "../testing";
+import { at, framesAtOnce, serve, settled, start, type Handler, type Route } from "../testing";
 
 beforeEach(() => forgetDoorShown());
 
@@ -39,7 +41,7 @@ const options = (more: Record<string, unknown> = {}) => ({
 });
 
 /** Signed out, with the sign-in page's reads and `more`; signed in once `signedIn()` says so. */
-function signInServer(more: Record<string, Handler> = {}, who: () => unknown = () => meWith()) {
+function signInServer(more: Record<string, Route> = {}, who: () => unknown = () => meWith()) {
   let inNow = false;
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
@@ -494,4 +496,129 @@ test("the sign-in page with password sign-in off: the provider, and the owner's 
   expect(await screen.findByRole("button", { name: "Sign in with the owner's password" })).toBeTruthy();
   expect(screen.queryByLabelText("Password")).toBeNull();
   expect(screen.queryByText(/Forgot/)).toBeNull();
+});
+
+describe("a refused field takes focus with its reason, whenever a frame comes, unless the person moved on", () => {
+  /** What takes focus, with what's wrong said of it. */
+  const expectFocus = (field: HTMLElement, words: RegExp) => {
+    expect(focused()).toBe(field);
+    expect(describedAs()).toMatch(words);
+  };
+  /** Sent and answered, or answered only once the person has gone on to `elsewhere`. */
+  async function send(
+    it: ReturnType<typeof held>,
+    client: QueryClient,
+    [button, answer]: [string, Parameters<typeof it.answer>[0]],
+    elsewhere?: HTMLElement,
+  ) {
+    await press(button);
+    await it.sent();
+    if (elsewhere) act(() => elsewhere.focus());
+    await it.answer(answer);
+    await settled(client);
+  }
+  /** At once: a key at a time would draw the whole page for each. */
+  const paste = async (field: HTMLElement, text: string) => {
+    await userEvent.click(field);
+    await userEvent.paste(text);
+  };
+  /** The password and then the code, each missing and then refused. */
+  async function both(it: ReturnType<typeof held>, client: QueryClient, button: string, code: HTMLElement) {
+    const dialog = screen.getByRole("dialog");
+    const password = within(dialog).getByLabelText(/^(Your p|P)assword$/);
+    framesAtOnce();
+    await press(button);
+    expectFocus(password, /Enter your password\./);
+    await paste(password, "a long password");
+    await press(button);
+    expectFocus(code, /digits/);
+    await paste(code, "111111");
+    await send(it, client, [button, wrongPassword]);
+    expectFocus(password, /That isn't your password\./);
+    // Once it's being put right, it's said nowhere.
+    await userEvent.paste("!");
+    expect(within(dialog).queryByText("That isn't your password.")).toBeNull();
+    await send(it, client, [button, wrongCode]);
+    expectFocus(code, /Codes change every 30 seconds/);
+    await paste(code, "111111");
+    const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+    await send(it, client, [button, wrongCode], cancel);
+    expect(code.getAttribute("aria-invalid")).toBe("true");
+    expect(focused()).toBe(cancel);
+  }
+
+  test("turning it off", async () => {
+    const it = held();
+    accountServer({ on: true }, { "POST /api/v1/account/two-step/off": it.route }, meWith({ second_step: true }));
+    const { client } = start("/account/sign-in");
+    await press("Turn off…");
+    const dialog = await screen.findByRole("dialog", { name: "Turn off two-step sign-in?" });
+    await both(it, client, "Turn it off", within(dialog).getByLabelText("Code from your app"));
+  });
+
+  test("turning it off, too many wrong codes: the wait outlasts what the form finds missing", async () => {
+    const it = held();
+    accountServer({ on: true }, { "POST /api/v1/account/two-step/off": it.route }, meWith({ second_step: true }));
+    const { client } = start("/account/sign-in");
+    await press("Turn off…");
+    const dialog = await screen.findByRole("dialog", { name: "Turn off two-step sign-in?" });
+    const password = within(dialog).getByLabelText("Your password");
+    await paste(password, "a long password");
+    await paste(within(dialog).getByLabelText("Code from your app"), "111111");
+    const locked = {
+      status: 429,
+      body: {
+        code: "too_many_requests",
+        message: "Too many wrong codes.",
+        details: { reason: "two_step_locked", retry_after: 900 },
+      },
+    };
+    await send(it, client, ["Turn it off", locked]);
+    await userEvent.clear(password);
+    await press("Turn it off");
+    expectFocus(password, /Enter your password\./);
+    expect(within(dialog).getByRole("alert").textContent).toContain("15 minutes");
+  });
+
+  test("turning it on with an app", async () => {
+    const it = held();
+    accountServer(
+      { app_added: null },
+      {
+        "POST /api/v1/account/two-step/app": () => ({ status: 200, body: { ...newApp, password_needed: true } }),
+        "PUT /api/v1/account/two-step/app": it.route,
+      },
+    );
+    const { client } = start("/account/sign-in");
+    await press("Turn on…");
+    await both(it, client, "Check the code", await screen.findByLabelText("The code your app shows"));
+  });
+
+  test("signing in", async () => {
+    const it = held();
+    signInServer({ "POST /api/v1/auth/two-step": it.route });
+    const { client } = start("/sign-in");
+    await signInWithPassword();
+    const code = await screen.findByLabelText("Code from your app");
+    framesAtOnce();
+    await press("Continue");
+    expectFocus(code, /Type the 6 digits the app shows\./);
+    await type("Code from your app", "111111");
+    await send(it, client, ["Continue", wrongCode]);
+    expectFocus(code, /Codes change every 30 seconds/);
+    await type("Code from your app", "111111");
+    const other = screen.getByRole("button", { name: "Use a recovery code" });
+    await send(it, client, ["Continue", wrongCode], other);
+    expect(code.getAttribute("aria-invalid")).toBe("true");
+    expect(focused()).toBe(other);
+    // Failed for something else, the code is gone all the same, and is typed again.
+    await type("Code from your app", "111111");
+    await send(it, client, ["Continue", broken]);
+    expect(screen.getByText("Something went wrong.")).toBeTruthy();
+    expect(focused()).toBe(code);
+    expect(code.getAttribute("aria-invalid")).toBeNull();
+    await type("Code from your app", "111111");
+    await send(it, client, ["Continue", broken], other);
+    expect(focused()).toBe(other);
+  });
 });

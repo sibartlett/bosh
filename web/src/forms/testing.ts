@@ -22,6 +22,15 @@ export const refused = (fields: Record<string, string>): Answer => ({
 });
 /** A refusal that's of no field. */
 export const broken: Answer = { status: 500, body: { code: "internal", message: "Something went wrong." } };
+/** The password given to confirm it's them isn't theirs, and the second step's code isn't right. */
+export const wrongPassword: Answer = {
+  status: 422,
+  body: { code: "wrong_password", message: "That isn't your password." },
+};
+export const wrongCode: Answer = {
+  status: 422,
+  body: { code: "wrong_code", message: "Wrong.", details: { reason: "wrong" } },
+};
 
 const settings = {
   name: "Home",

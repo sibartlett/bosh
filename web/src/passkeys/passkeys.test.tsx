@@ -1,11 +1,11 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { forgetTakenUp, isDropped, takeUp } from "../askedAs";
-import { broken, describedAs, focused, held, press, refused, type } from "../forms/testing";
+import { broken, describedAs, focused, held, press, refused, type, wrongCode, wrongPassword } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
-import { at, serve, settled, start, twoTabs, type Handler, type Route } from "../testing";
+import { at, framesAtOnce, serve, settled, start, twoTabs, type Handler, type Route } from "../testing";
 
 beforeEach(() => forgetDoorShown());
 
@@ -492,4 +492,107 @@ describe("a passkey's name that's missing or refused takes focus, read with what
     await screen.findByLabelText("Name");
     await named("Add the passkey", it, client);
   });
+});
+
+describe("the password before a passkey takes focus when it's missing or refused, whenever a frame comes", () => {
+  /** Asked for, then refused; and left alone once the person has moved to Cancel. */
+  async function asked(send: string, it: ReturnType<typeof held>, client: QueryClient) {
+    const field = await screen.findByLabelText("Your password");
+    framesAtOnce();
+    await press(send);
+    expect(focused()).toBe(field);
+    expect(describedAs()).toMatch(/Enter your password\./);
+    await type("Your password", "not this one");
+    await press(send);
+    await it.answer(wrongPassword);
+    await settled(client);
+    expect(focused()).toBe(field);
+    expect(describedAs()).toMatch(/That isn't your password\./);
+    await press(send);
+    await it.sent();
+    const cancel = within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" });
+    act(() => cancel.focus());
+    await it.answer(wrongPassword);
+    await settled(client);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(focused()).toBe(cancel);
+  }
+
+  test("adding one", async () => {
+    authenticator();
+    const it = held();
+    accountServer({}, [], { "POST /api/v1/account/passkeys/options": it.route });
+    const { client } = start("/account/sign-in");
+    await press("Add a passkey…");
+    await asked("Continue", it, client);
+  });
+
+  test("turning two-step on with one", async () => {
+    authenticator();
+    const it = held();
+    accountServer({}, [macBook], {
+      "POST /api/v1/account/passkeys/challenge": () => ({ status: 200, body: challenge }),
+      "POST /api/v1/account/two-step/passkeys": it.route,
+    });
+    const { client } = start("/account/sign-in");
+    await press("Turn on…");
+    await userEvent.click(await screen.findByRole("radio", { name: /^Your passkeys/ }));
+    await press("Continue");
+    await screen.findByRole("dialog", { name: "Use your passkeys?" });
+    await asked("Continue", it, client);
+  });
+});
+
+test("a passkey asked for again doesn't say what was refused the time before", async () => {
+  authenticator();
+  const challenges = held();
+  accountServer({}, [macBook], {
+    "POST /api/v1/account/passkeys/challenge": challenges.route,
+    "POST /api/v1/account/two-step/passkeys": () => wrongPassword,
+  });
+  const { client } = start("/account/sign-in");
+  await press("Turn on…");
+  await userEvent.click(await screen.findByRole("radio", { name: /^Your passkeys/ }));
+  await press("Continue");
+  const dialog = await screen.findByRole("dialog", { name: "Use your passkeys?" });
+  await type("Your password", "not this one");
+  await press("Continue", dialog);
+  await challenges.answer({ status: 200, body: challenge });
+  await settled(client);
+  expect(await within(dialog).findByText("That isn't your password.")).toBeTruthy();
+  await press("Continue", dialog);
+  await challenges.sent();
+  expect(within(dialog).queryByText("That isn't your password.")).toBeNull();
+  await challenges.answer({ status: 200, body: challenge });
+});
+
+test("a passkey used after a wrong code says why it failed, and the code isn't blamed again", async () => {
+  authenticator();
+  const it = held();
+  accountServer(
+    { on: true, app_added: "2026-10-02T09:20:00Z", recovery_codes_left: 10 },
+    [macBook],
+    {
+      "POST /api/v1/account/passkeys/challenge": () => ({ status: 200, body: challenge }),
+      "POST /api/v1/account/passkeys/options": it.route,
+    },
+    meWith({ two_step: true, second_step: true, passkeys: true }),
+  );
+  const { client } = start("/account/sign-in");
+  await press("Add a passkey…");
+  const dialog = await screen.findByRole("dialog", { name: "Add a passkey?" });
+  await type("Your password", "a long password");
+  const code = within(dialog).getByLabelText("Code from your app");
+  await userEvent.click(code);
+  await userEvent.paste("111111");
+  await press("Continue", dialog);
+  await it.answer(wrongCode);
+  await settled(client);
+  expect(focused()).toBe(code);
+  expect(code.getAttribute("aria-invalid")).toBe("true");
+  await press("Use a passkey instead", dialog);
+  await it.answer(broken);
+  await settled(client);
+  expect(within(dialog).getByText("Something went wrong.")).toBeTruthy();
+  expect(code.getAttribute("aria-invalid")).toBeNull();
 });

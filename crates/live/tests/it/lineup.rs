@@ -1094,3 +1094,36 @@ async fn a_provider_sorted_a_to_z_sorts_its_groups_by_their_letters() {
         "accents beside their letters"
     );
 }
+
+/// Two administrators saving Live TV's settings at once keep each other's
+/// change: one that waited for the other's reads what it left.
+#[tokio::test]
+async fn settings_saved_at_once_keep_each_others_change() {
+    let Setup { _home: home, live, .. } = setup().await;
+    let mut others = home.db.write().await.unwrap();
+    let mine = tokio::spawn({
+        let live = live.clone();
+        async move { live.set_settings(live::SettingsChange { days_ahead: Some(3), ..Default::default() }).await }
+    });
+    while home.db.waiting_to_write() < 1 {
+        tokio::task::yield_now().await;
+    }
+    sqlx::query(
+        "UPDATE live_settings SET buffer_minutes = 9, buffer_megabytes = 512, recordings_folder = '/tv',
+             jellyfin_channels = 'favorites_and_pins' WHERE id = 1",
+    )
+    .execute(&mut *others)
+    .await
+    .unwrap();
+    others.commit().await.unwrap();
+    let kept = live::Settings {
+        days_ahead: 3,
+        buffer_minutes: 9,
+        buffer_megabytes: 512,
+        jellyfin_channels: live::AppChannels::FavoritesAndPins,
+        recordings_folder: "/tv".to_owned(),
+        recordings_folder_set: true,
+    };
+    assert_eq!(mine.await.unwrap().unwrap(), kept);
+    assert_eq!(live.settings().await.unwrap(), kept);
+}

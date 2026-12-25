@@ -120,6 +120,11 @@ export function wrongPassword(error: unknown): boolean {
   return error instanceof Failure && error.code === "wrong_password";
 }
 
+/** Whether a refusal is of what was given to confirm it's them, said by its field and nowhere else. */
+export function aboutProof(error: unknown): boolean {
+  return error instanceof Failure && ["wrong_password", "wrong_code", "passkey_refused"].includes(error.code ?? "");
+}
+
 /** Too many wrong codes: how long to wait, in seconds, where the server said. */
 export function lockedFor(error: unknown): number | null {
   if (!(error instanceof Failure) || error.status !== 429 || error.reason !== "two_step_locked") return null;

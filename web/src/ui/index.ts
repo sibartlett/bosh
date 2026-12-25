@@ -13,7 +13,7 @@ export { showModal } from "./modal";
 export { NamesIn } from "./NamesIn";
 export { inDragOrder, useDragOrder } from "./dragOrder";
 export { EmptyState } from "./EmptyState";
-export { focusFirst, useErrorFocus } from "./errorFocus";
+export { focusFirst, useErrorFocus, useStayed } from "./errorFocus";
 export { useSent } from "./sent";
 export { controlClass, Field, fieldsOf } from "./Field";
 export { FolderPicker } from "./FolderPicker";

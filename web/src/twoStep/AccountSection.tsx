@@ -8,7 +8,7 @@
 // turns on with them or an app, and with passkeys only, Add an
 // authenticator app… takes Move's place.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, isAdmin, type Me } from "../api";
@@ -29,10 +29,12 @@ import {
   Skeleton,
   Spinner,
   asError,
+  useErrorFocus,
 } from "../ui";
 import { ownPasskeysQuery, provePasskey, usePasskeysWhere, working, type Passkey } from "../passkeys/data";
 import { canceled } from "../passkeys/webauthn";
 import {
+  aboutProof,
   codeProblem,
   useLockedFor,
   lockedWords,
@@ -331,7 +333,6 @@ function Prove(props: {
   onProved: (answer: unknown) => void;
 }) {
   const { t } = useTranslation(["account", "signin"]);
-  const form = useRef<HTMLFormElement>(null);
   const step = usePasskeyStep(props.passkeys);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -357,11 +358,15 @@ function Prove(props: {
         setCode("");
         setProblems({ code: wrong });
       }
-      requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
     },
   });
+  // Without `reset`: a wait for too many wrong codes goes on.
+  const [form, toError] = useErrorFocus({ error: prove.error, isPending: prove.isPending });
   const wait = useLockedFor(prove.error, prove.reset);
-  const other = prove.error && wait === null && !problems.password && !problems.code ? prove.error : null;
+  const other =
+    prove.error && wait === null && !problems.password && !problems.code && !aboutProof(prove.error)
+      ? prove.error
+      : null;
   const missing = (withCode: boolean) => {
     const now = {
       password: password ? undefined : t("twoStep.enterPassword"),
@@ -374,7 +379,7 @@ function Prove(props: {
     };
     setProblems(now);
     if (!now.password && !now.code) return false;
-    requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
+    toError();
     return true;
   };
   const submit = (event: FormEvent) => {
@@ -527,11 +532,17 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
       else setSaid(passkeyProblem(error) ?? null);
     },
   });
-  const held = useHeldOpen(waiting || turnOn.isPending, () => onDone(codes ? t("twoStep.onNow") : undefined));
+  const busy = waiting || turnOn.isPending;
+  const [form, toError] = useErrorFocus({ error: turnOn.error, isPending: busy, reset: turnOn.reset });
+  const held = useHeldOpen(busy, () => onDone(codes ? t("twoStep.onNow") : undefined));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (waiting || turnOn.isPending) return;
-    if (!password) return setProblem(t("twoStep.enterPassword"));
+    if (busy) return;
+    if (!password) {
+      setProblem(t("twoStep.enterPassword"));
+      return toError();
+    }
+    setProblem(undefined);
     setSaid(null);
     setWaiting(true);
     try {
@@ -545,7 +556,7 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
       setWaiting(false);
     }
   };
-  const other = turnOn.error && !problem && !said ? turnOn.error : null;
+  const other = turnOn.error && !problem && !said && !aboutProof(turnOn.error) ? turnOn.error : null;
   return (
     <Dialog
       key={held.key}
@@ -566,7 +577,7 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
           />
         </>
       ) : (
-        <form noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+        <form ref={form} noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
           <p className="text-base text-ink-soft">{t("twoStep.usePasskeysLine")}</p>
           <Field
             label={t("twoStep.yourPassword")}
@@ -595,7 +606,7 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
           {other && <Problem error={asError(other)} />}
           <div className="flex flex-wrap justify-end gap-3">
             <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
-            <Button type="submit" kind="primary" busy={(waiting || turnOn.isPending) && t("twoStep.checking")}>
+            <Button type="submit" kind="primary" busy={busy && t("twoStep.checking")}>
               {t("twoStep.continue")}
             </Button>
           </div>

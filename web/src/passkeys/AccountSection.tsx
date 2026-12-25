@@ -274,7 +274,6 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
 /** The password, and the second step where two-step is on, before the browser makes a passkey. */
 function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown) => void }) {
   const { t } = useTranslation(["account", "signin"]);
-  const form = useRef<HTMLFormElement>(null);
   const second = props.me.account.two_step;
   const appWorks = props.info.app_added != null && !props.info.stopped;
   const step = usePasskeyStep(props.me.account.passkeys);
@@ -293,9 +292,10 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
         setCode("");
         setProblems({ code: wrong });
       }
-      requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
     },
   });
+  // Without `reset`: a wait for too many wrong codes goes on.
+  const [form, toError] = useErrorFocus({ error: ask.error, isPending: ask.isPending });
   const wait = useLockedFor(ask.error, ask.reset);
   const other =
     ask.error &&
@@ -305,29 +305,29 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
     !(ask.error instanceof Failure && ask.error.status === 422)
       ? ask.error
       : null;
-  const passwordGiven = () => {
-    if (password) return true;
-    setProblems({ password: t("twoStep.enterPassword") });
-    requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
-    return false;
-  };
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (ask.isPending || step.busy) return;
+  /** What's missing before it's sent: the second step only when it's a code. */
+  const missing = (withCode: boolean) => {
     const now = {
       password: password ? undefined : t("twoStep.enterPassword"),
       code:
-        !second || sendable(code) ? undefined : appWorks ? t("signin:twoStep.sixDigits") : t("twoStep.enterRecovery"),
+        !withCode || !second || sendable(code)
+          ? undefined
+          : appWorks
+            ? t("signin:twoStep.sixDigits")
+            : t("twoStep.enterRecovery"),
     };
     setProblems(now);
-    if (now.password || now.code) {
-      requestAnimationFrame(() => form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
-      return;
-    }
+    if (!now.password && !now.code) return false;
+    toError();
+    return true;
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (ask.isPending || step.busy || missing(true)) return;
     ask.mutate({ password, ...(second ? { code: sendable(code) } : {}) });
   };
   const usePasskey = async () => {
-    if (ask.isPending || step.busy || !passwordGiven()) return;
+    if (ask.isPending || step.busy || missing(false)) return;
     const passkey = await step.ask();
     if (passkey) ask.mutate({ password, passkey });
   };

@@ -2,7 +2,7 @@
 // a work's fields as a draft, each with where its value came from, and an
 // age rating with the country it's for.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { providerName } from "./aboutWork";
 import { api, call, Failure, type WorkDetail } from "./api";
@@ -21,6 +21,7 @@ import {
   Icon,
   Problem,
   Spinner,
+  useErrorFocus,
 } from "./ui";
 import { refreshWatchState } from "./watchState";
 import { fieldLabel, fieldSaid, sourceName, valueOf, valueText } from "./workFields";
@@ -61,7 +62,6 @@ export function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () =>
   // What's typed in each field, where it differs from what's saved.
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const form = useRef<HTMLFormElement>(null);
   const loaded = fields.data;
   const textOf = (info: FieldInfo) => draft[info.field] ?? valueText(info.value);
   const changes = (loaded?.fields ?? [])
@@ -98,6 +98,7 @@ export function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () =>
       if (error instanceof Failure && Object.keys(error.fields).length > 0) setErrors(error.fields);
     },
   });
+  const [form, toError] = useErrorFocus(save);
   const press = () => {
     if (changes.length === 0 || save.isPending || !loaded) return;
     // Checked first: a work keeps a title.
@@ -105,10 +106,9 @@ export function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () =>
     if (title && !textOf(title).trim()) {
       const from = title.replaced?.source === "provider" ? providerName(provider) : null;
       setErrors({ title: from ? t("edit.needsTitleFrom", { provider: from }) : t("edit.needsTitle") });
-      requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
-      return;
+      return toError();
     }
-    save.reset();
+    setErrors({});
     save.mutate(changes);
   };
   const type = (field: string, text: string) => {
