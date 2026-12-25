@@ -476,16 +476,16 @@ function EditProvider({
     limit: own ? 0 : limit,
     reserve,
     hours,
-    // A playlist's is shown before it's set: Save sets it.
-    unset: !own && p.connection_limit == null,
   }));
+  // A playlist's is shown before it's set: Save sets it.
+  const unset = p.integration === "m3u" && p.connection_limit == null;
   // At least one connection left for anyone; the provider's own limit isn't
   // known here, so only the server's bound holds then.
   const most = own ? 1001 : limit;
   const kept = Math.min(reserve, Math.max(0, most - 1));
   const limitSet = own ? 0 : limit;
   const limitChanged = limitSet !== opened.limit;
-  const setsLimit = limitChanged || opened.unset;
+  const setsLimit = limitChanged || unset;
   const reserveChanged = reserve !== opened.reserve && kept !== opened.reserve;
   const limitsChanged = limitChanged || reserveChanged || hours !== opened.hours;
   const save = useMutation({
@@ -516,7 +516,7 @@ function EditProvider({
         );
       const connects = name.trim() !== opened.name || Object.keys(typed).length > 0;
       // Not sent as they were after the rest: dropped, there'd be nothing of the change left to lose.
-      return inTurn([...(connects ? [connection] : []), ...(opened.unset || limitsChanged ? [limits] : [])]);
+      return inTurn([...(connects ? [connection] : []), ...(unset || limitsChanged ? [limits] : [])]);
     },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: liveKey });
@@ -641,7 +641,7 @@ function EditProvider({
         </div>
         {save.error != null && <OpenProblem error={save.error} />}
         <DialogFoot cancel={t("cancel")} remove={{ label: t("providers.remove"), onClick: () => setRemoving(true) }}>
-          <DialogSave ready={dirty || opened.unset} busy={save.isPending && t("saving")}>
+          <DialogSave ready={dirty || unset} busy={save.isPending && t("saving")}>
             {t("save")}
           </DialogSave>
         </DialogFoot>

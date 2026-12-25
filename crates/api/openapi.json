@@ -47029,7 +47029,8 @@
               "integer",
               "null"
             ],
-            "format": "int64"
+            "format": "int64",
+            "description": "Connections kept for this home, held under the limit."
           },
           "sort_groups": {
             "type": [
