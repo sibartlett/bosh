@@ -1672,6 +1672,7 @@ describe("Home with nothing on it, though its libraries have titles", () => {
   test.each<[string, Record<string, number>, number | null, Record<string, [number, number]>]>([
     ["one title that plays isn't watched", { l1: 2, l2: 2 }, 3, { l2: [3, 2] }],
     ["nothing plays, or was watched", { l1: 0, l2: 0 }, 3, { l1: [0, 0], l2: [0, 0] }],
+    ["nothing plays, though one that can't was watched", { l1: 1, l2: 0 }, 3, { l1: [0, 0], l2: [0, 0] }],
     ["a library's titles couldn't be counted", { l1: 2, l2: 3 }, null, {}],
   ])("says what it did where %s", async (_, watched, works, plays) => {
     of(
