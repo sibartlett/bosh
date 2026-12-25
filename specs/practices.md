@@ -85,13 +85,14 @@ as `cargo fmt` (`bun run format` at the root; CI runs
 
 **File sizes**: a Rust, TypeScript, JavaScript or CSS file has at most 2,000
 lines, or 3,000 for a test (under `tests/`, or `*.test.*`), so that it can be
-read whole and two branches seldom change the same one. Every line counts, a Rust file's
-own tests included. The files already longer are in
-[`scripts/long-files.txt`](../scripts/long-files.txt) and can't grow. When a
-change takes a file over, first consider moving out a part that does one job.
-If the file truly has to be longer, raise its number in that list, or add it,
-and give the reason in the pull request. `crates/transcoder`, which mirrors
-Pley's layout, and the mockups are exempt.
+read whole and two branches seldom change the same one. Every line counts, a
+Rust file's own tests included. The files already longer are in
+[`scripts/long-files.txt`](../scripts/long-files.txt), and can't grow past the
+number there. A shorter one passes, with a reminder to lower its number. When
+a change takes a file over, first consider moving out a part that does one
+job. If the file truly has to be longer, raise its number in that list, or add
+it, and give the reason in the pull request. `crates/transcoder`, which
+mirrors Pley's layout, and the mockups are exempt.
 [`check-file-sizes.mjs`](../scripts/check-file-sizes.mjs) says what's covered.
 
 ## Rust

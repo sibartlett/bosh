@@ -25,7 +25,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - id: bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
       - run: bun test ./scripts
@@ -33,5 +34,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       # One run lists what both find.
-      - if: ${{ !cancelled() }}
+      - if: ${{ !cancelled() && steps.bun.outcome == 'success' }}
         run: bun scripts/check-file-sizes.mjs
