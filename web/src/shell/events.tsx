@@ -184,7 +184,7 @@ function refreshLibrary(client: QueryClient, library: string) {
 
 /** `library`'s folders in Settings, with their files, and the files with problems, are read again. */
 function refreshFolders(client: QueryClient, library: string) {
-  void client.invalidateQueries({ queryKey: ["settings", "library", library] });
+  void readAgain(client, ["settings", "library", library]);
   void client.invalidateQueries({ queryKey: ["settings", "problems"] });
 }
 
@@ -235,9 +235,12 @@ function worksChanged(client: QueryClient, libraries: readonly string[] | undefi
   });
 }
 
-/** Anything may have changed: a scan's end too, since its status was first asked for ({@link readAgain}). */
+/** Anything may have changed: a scan's end too, since its status or its folder was first asked for ({@link readAgain}). */
 function everythingChanged(client: QueryClient) {
-  void client.cancelQueries({ queryKey: ["scan"] }).then(() => client.invalidateQueries());
+  void Promise.all([
+    client.cancelQueries({ queryKey: ["scan"] }),
+    client.cancelQueries({ queryKey: ["settings", "library"] }),
+  ]).then(() => client.invalidateQueries());
 }
 
 /**
@@ -328,7 +331,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           if (typeof library !== "string") return;
           onceAnswered(client, [library], () => {
             void readAgain(client, ["scan", library]);
-            void client.invalidateQueries({ queryKey: ["settings", "library", library] });
+            void readAgain(client, ["settings", "library", library]);
           });
           return;
         case "scan_finished":
