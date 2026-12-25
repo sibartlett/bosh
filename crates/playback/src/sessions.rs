@@ -67,6 +67,7 @@ use crate::subtitles::{self, Wanted};
 use crate::transcoder::{Transcoder, TranscoderError, Transcoders};
 
 mod cut;
+mod starting;
 mod viewing;
 pub use cut::{Cut, SentTo};
 
@@ -526,7 +527,8 @@ pub struct PlayRequest {
     /// Left out: the server chooses (playback.md#choosing-a-copy).
     pub copy: Option<Uuid>,
     pub profile: DeviceProfile,
-    /// Left out: the resume point.
+    /// Left out: the resume point. A queue's entry whose place is an old
+    /// rewatch's starts from 0.
     pub start_ms: Option<i64>,
     /// The audio track, by stream index; left out: the server chooses.
     pub audio: Option<i64>,
@@ -1620,6 +1622,9 @@ impl Playback {
             candidates = direct;
         }
         self.check_streams(who, request.replaces, request.limits.streams)?;
+        if self.begins_in_turn(who, &work, &request).await? {
+            request.start_ms = Some(0);
+        }
         let from = match request.queued.from {
             Some(from) => self.source_title(who.profile, &request.limits.access, from).await,
             None => None,
@@ -2555,32 +2560,6 @@ impl Playback {
                 Err(NotStarted::NoStream(PlayError::Unavailable(Unplayable::TranscoderBusy)))
             }
         }
-    }
-
-    /// Where the session starts: where asked, else the resume point in
-    /// this copy's edition; never past the end.
-    async fn start_at(
-        &self,
-        who: Who,
-        work: &WorkToPlay,
-        copy: &CopyToPlay,
-        duration: Option<i64>,
-        asked: Option<i64>,
-    ) -> Result<i64, PlayError> {
-        let start = match asked {
-            Some(start) => start,
-            None => self
-                .inner
-                .catalog
-                .progress(who.profile, work.id, &copy.edition_key)
-                .await?
-                .map_or(0, |p| p.position_in(copy.id, duration)),
-        };
-        let start = start.max(0);
-        Ok(match duration {
-            Some(duration) if start >= duration => 0,
-            _ => start,
-        })
     }
 
     /// A new key for a keyed address: random, in hex.

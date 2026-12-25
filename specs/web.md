@@ -3166,7 +3166,8 @@ confirmed web-client session:
   related titles, people's pages, and its folders and files with problems
   in Settings). A change to My
   List is put right into a library's grid where the card shows, rather
-  than asking again for its pages, which may be many.
+  than asking again for its pages, which may be many; and into the answer
+  of a refresh or a next page on its way, which may be from before it.
 - What changes while a page's first answer is on its way, the page's
   language among it, is asked for once more when that answer comes, since
   it may be from before the change. The page shows the first answer

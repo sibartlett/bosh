@@ -27,6 +27,9 @@ use uuid::Uuid;
 
 use crate::sessions::{FORGOTTEN_AFTER, LimitsUnread, Playback};
 
+mod found;
+pub(crate) use found::Turn;
+
 /// Entries Up next holds at most.
 pub const QUEUE_AT_MOST: usize = 500;
 /// Titles one add puts in at most: a list past that adds its first ones.
@@ -575,21 +578,6 @@ impl Queues {
 
     fn of_mut(&mut self, session: Uuid) -> Option<&mut Queue> {
         self.all.iter_mut().find(|q| q.session == Some(session))
-    }
-
-    /// Where the queue `session` holds, or held until another took it over
-    /// (another quality, a move, the next title), is.
-    fn held_at(&self, session: Uuid) -> Option<usize> {
-        let held = |q: &Queue| q.session.is_some() && q.before.contains(&session);
-        self.all.iter().position(|q| q.session == Some(session)).or_else(|| self.all.iter().position(held))
-    }
-
-    fn held(&self, session: Uuid) -> Option<&Queue> {
-        self.held_at(session).map(|at| &self.all[at])
-    }
-
-    fn held_mut(&mut self, session: Uuid) -> Option<&mut Queue> {
-        self.held_at(session).map(|at| &mut self.all[at])
     }
 
     fn new_key(&mut self) -> u64 {

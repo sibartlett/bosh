@@ -1,6 +1,6 @@
 import { InfiniteQueryObserver, notifyManager, onlineManager, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { FRESH_FOR, newQueryClient, pagedQuery } from "./queries";
+import { FRESH_FOR, newQueryClient, pagedQuery, putRight } from "./queries";
 
 describe("the query client", () => {
   it("takes browsing's answers as current for a minute, and asks again for what must stay live", () => {
@@ -295,5 +295,61 @@ describe("what changes while its read is on its way", () => {
     await answered(0, "old");
     await answered(1, "new");
     expect(said.filter((one, i) => one !== said[i - 1])).toEqual(["none, asking", "old", "old, asking", "new"]);
+  });
+
+  /** What's put right in a list: `name` said to be changed, where it's there. */
+  const right = (name: string) => (data: unknown) => {
+    const was = data as { pages: { items: string[] }[] };
+    if (!was.pages.some((page) => page.items.includes(name))) return data;
+    const items = (from: string[]) => from.map((item) => (item === name ? `${name}, changed` : item));
+    return { ...was, pages: was.pages.map((page) => ({ ...page, items: items(page.items) })) };
+  };
+
+  it("stays put right as a refresh under way answers from before the change", async () => {
+    const { client, shown, reads, answered, items } = pages();
+    await answered("", "one");
+    void shown.refetch();
+    putRight(client, ["paged"], right("one"));
+    void client.invalidateQueries({ queryKey: ["paged"], refetchType: "none" });
+    expect(items()).toEqual(["one, changed"]);
+    await answered("", "one");
+    expect(items()).toEqual(["one, changed"]);
+    // Still asked for as it's next shown.
+    expect(client.getQueryState(["paged"])).toMatchObject({ isInvalidated: true, fetchStatus: "idle" });
+    // That read is from after the change: what it says stands.
+    void shown.refetch();
+    await answered("", "one");
+    expect(items()).toEqual(["one"]);
+    expect(reads).toHaveLength(3);
+  });
+
+  it("stays put right in the pages kept, and in the next one, as that page comes", async () => {
+    onTestFinished(() => onlineManager.setOnline(true));
+    const { client, shown, answered, reads, items } = pages();
+    client.mount();
+    onTestFinished(() => client.unmount());
+    await answered("", "one");
+    // Waiting for the network, it holds the first page as it was asked for.
+    onlineManager.setOnline(false);
+    void shown.fetchNextPage();
+    putRight(client, ["paged"], right("one"));
+    putRight(client, ["paged"], right("two"));
+    onlineManager.setOnline(true);
+    await vi.waitFor(() => expect(reads).toHaveLength(2));
+    await answered("2", "two");
+    expect(items()).toEqual(["one, changed", "two, changed"]);
+  });
+
+  it("is put right in what's shown alone where nothing is on its way, as old as it was", async () => {
+    const { client, shown, answered, items } = pages();
+    await answered("", "one");
+    const { dataUpdatedAt } = client.getQueryState(["paged"])!;
+    await new Promise((done) => setTimeout(done, 2));
+    putRight(client, ["paged"], right("one"));
+    expect(items()).toEqual(["one, changed"]);
+    expect(client.getQueryState(["paged"])).toMatchObject({ dataUpdatedAt });
+    void shown.refetch();
+    await answered("", "one");
+    expect(items()).toEqual(["one"]);
   });
 });

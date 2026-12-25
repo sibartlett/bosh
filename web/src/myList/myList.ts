@@ -9,6 +9,7 @@ import { api, call, workQuery, type WorkDetail } from "../api";
 import { count } from "../format";
 import { t } from "../i18n";
 import { episodeAlerts } from "../notices";
+import { putRight } from "../queries";
 import type { components } from "../schema";
 
 export type ListState = components["schemas"]["ListState"];
@@ -40,21 +41,22 @@ export function patchWork(
   client.setQueryData<WorkDetail>(["work", work], (was) => was && { ...was, ...patch });
 }
 
-/** A library grid's pages (`["works", …]`), with `work` put in or taken out of My List where it shows. */
+interface Cards {
+  items?: { id: string; in_my_list?: boolean }[];
+}
+
+/** A page of a library's grid, with `work` put in or taken out of My List where it shows. */
+function pageListed<Page extends Cards>(page: Page, work: string, listed: boolean): Page {
+  if (!page.items?.some((item) => item.id === work)) return page;
+  return { ...page, items: page.items.map((item) => (item.id === work ? { ...item, in_my_list: listed } : item)) };
+}
+
+/** What a library's grid asked for (`["works", …]`), its pages or its first alone, as {@link pageListed}. */
 function withListed(data: unknown, work: string, listed: boolean): unknown {
-  const pages = (data as { pages?: { items?: { id: string; in_my_list?: boolean }[] }[] } | undefined)?.pages;
-  if (!Array.isArray(pages) || !pages.some((page) => page.items?.some((item) => item.id === work))) return data;
-  return {
-    ...(data as object),
-    pages: pages.map((page) =>
-      page.items?.some((item) => item.id === work)
-        ? {
-            ...page,
-            items: page.items.map((item) => (item.id === work ? { ...item, in_my_list: listed } : item)),
-          }
-        : page,
-    ),
-  };
+  const was = data as (Cards & { pages?: Cards[] }) | undefined;
+  if (!was?.pages) return was && pageListed(was, work, listed);
+  const pages = was.pages.map((page) => pageListed(page, work, listed));
+  return pages.some((page, i) => page !== was.pages![i]) ? { ...was, pages } : was;
 }
 
 /**
@@ -63,28 +65,33 @@ function withListed(data: unknown, work: string, listed: boolean): unknown {
  * specs/web.md#caching, would otherwise offer the old choice). A library's
  * grid, perhaps many pages deep, isn't asked for again: the work is put
  * right in it, by `listed` where it's known (a change made here), else by
- * its page asked for afresh (one from another tab or app), and the grid is
- * asked for when next shown.
+ * its page asked for afresh (one from another tab or app), in an answer on
+ * its way too, and the grid is asked for when next shown.
  */
 export async function refreshList(client: QueryClient, work: string, listed?: boolean): Promise<unknown> {
-  const inGrid = client
-    .getQueriesData({ queryKey: ["works"] })
-    .some(([, data]) => withListed(data, work, true) !== data);
-  if (inGrid) {
-    const now =
-      listed ??
-      (await client
-        .fetchQuery({ ...workQuery(work), staleTime: 0 })
-        .then((detail) => detail.in_my_list)
-        .catch(() => undefined));
-    if (now !== undefined) client.setQueriesData({ queryKey: ["works"] }, (data) => withListed(data, work, now));
-  }
+  const grids = { queryKey: ["works"] };
+  // One on its way may show it.
+  const inGrid = () =>
+    client.isFetching(grids) > 0 ||
+    client.getQueriesData(grids).some(([, data]) => withListed(data, work, true) !== data);
+  // Apart from the page's own read, and any for a change before this one: they may be from before it.
+  const asked = () => {
+    const queryKey = ["listed", work];
+    // One for an earlier change fails, and no older answer is left for it to give.
+    client.removeQueries({ queryKey });
+    return client
+      .fetchQuery({ ...workQuery(work), queryKey, staleTime: 0 })
+      .then((detail) => detail.in_my_list)
+      .catch(() => undefined);
+  };
+  const now = listed ?? (inGrid() ? await asked() : undefined);
+  if (now !== undefined) putRight(client, grids.queryKey, (data) => withListed(data, work, now));
   return Promise.all([
     client.invalidateQueries({ queryKey: myListKey }),
     client.invalidateQueries({ queryKey: ["home"] }),
     client.invalidateQueries({ queryKey: ["work", work] }),
     client.invalidateQueries({ queryKey: ["library-home"] }),
-    client.invalidateQueries({ queryKey: ["works"], refetchType: "none" }),
+    client.invalidateQueries({ ...grids, refetchType: "none" }),
     client.invalidateQueries({ queryKey: ["collection-works"] }),
     client.invalidateQueries({ queryKey: ["playlists"] }),
     client.invalidateQueries({ queryKey: ["search"] }),

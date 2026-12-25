@@ -1380,7 +1380,8 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         Some(play) => Some(play.copy),
         None => version_named(jellyfin, token, item, source).await?,
     };
-    let last = play.as_ref().map(|p| Last { viewing: &p.viewing, position: p.position_ms, named: order.is_some() });
+    let last =
+        play.as_ref().map(|p| Last { viewing: p.viewing.clone(), position: p.position_ms, named: order.is_some() });
     match keep(jellyfin, caller, work, copy, position, last).await {
         // Written: the play is where it was written to.
         Ok(true) => {
