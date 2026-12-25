@@ -31,7 +31,6 @@ use axum::Json;
 use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::routing::{get, post};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use targets::{
@@ -42,6 +41,7 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::client::{Body, Q, field};
+use crate::erased::{erased, get, post};
 use crate::ids::{hex, parse};
 use crate::items::{TICKS_PER_MS, tag};
 use crate::{Caller, Client, Inner, Jellyfin, JfError, JfResult};
@@ -75,7 +75,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/sessions/{id}/message", post(message))
         .route("/sessions/{id}/viewing", post(accepted))
         .route("/sessions/{id}/system/{command}", post(not_supported))
-        .route("/sessions/{id}/user/{user}", post(not_supported).delete(not_supported))
+        .route("/sessions/{id}/user/{user}", post(not_supported).delete(erased(not_supported)))
 }
 
 /// What an app said it can do (`ClientCapabilitiesDto`). Kept with its

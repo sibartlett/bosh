@@ -31,7 +31,6 @@ use axum::body::Body as HttpBody;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use bytes::Bytes;
 use futures_util::{StreamExt, TryStreamExt};
@@ -46,6 +45,7 @@ use sources_api::{Source, SourceError, SourcePath};
 use uuid::Uuid;
 
 use crate::client::{Body, Q};
+use crate::erased::{delete, erased, get, post};
 use crate::ids::{hex, parse, same};
 use crate::items::{MediaSource, TICKS_PER_MS, media_source};
 use crate::profile::{self, device_profile};
@@ -99,13 +99,16 @@ pub(crate) fn quick_routes() -> Router<Jellyfin> {
 /// as long as they take.
 pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
-        .route("/items/{id}/playbackinfo", get(playback_info).post(playback_info))
+        .route("/items/{id}/playbackinfo", get(playback_info).post(erased(playback_info)))
         .route("/playback/bitratetest", get(bitrate_test))
         .route("/videos/{id}/hls1/{key}/{file}", get(hls))
-        .route("/videos/{id}/{file}", get(video_file).head(video_file))
-        .route("/videos/{id}/{source}/subtitles/{index}/{file}", get(subtitles).head(subtitles))
-        .route("/videos/{id}/{source}/subtitles/{index}/{ticks}/{file}", get(subtitles_from).head(subtitles_from))
-        .route("/items/{id}/download", get(download).head(download))
+        .route("/videos/{id}/{file}", get(video_file).head(erased(video_file)))
+        .route("/videos/{id}/{source}/subtitles/{index}/{file}", get(subtitles).head(erased(subtitles)))
+        .route(
+            "/videos/{id}/{source}/subtitles/{index}/{ticks}/{file}",
+            get(subtitles_from).head(erased(subtitles_from)),
+        )
+        .route("/items/{id}/download", get(download).head(erased(download)))
 }
 
 /// A play started through this API: what its `PlaySessionId` names.

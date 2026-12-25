@@ -113,7 +113,9 @@ mirrors Pley's layout, and the mockups are exempt.
   edges.
 - **API handlers** are registered with the `api` crate's own `routes!`,
   never `utoipa_axum`'s, which makes the crate take far longer to compile
-  ([why](../crates/api/src/erased.rs)).
+  ([why](../crates/api/src/erased.rs)). The `jellyfin` crate's are
+  registered with its own `get`, `post` and `delete`, not axum's, and those
+  chained after them with `erased` ([how](../crates/jellyfin/src/erased.rs)).
 - **Queries** checked against the schema at build time (`sqlx`, with its
   offline data committed, so builds need no database).
 - **Logging** with `tracing`, never a secret, token, address with a key in

@@ -25,7 +25,6 @@ use axum::body::Body as HttpBody;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
 use axum::{Json, Router};
 use catalog::{Having, PeopleData};
 use i18n::Text;
@@ -42,6 +41,7 @@ use uuid::Uuid;
 
 use crate::browse;
 use crate::client::{Body, Q};
+use crate::erased::{erased, get, post};
 use crate::ids::{hex, parse, same};
 use crate::items::{self, QueryResult, TICKS_PER_MS, Traits, check_user};
 use crate::profile::{self, AUDIO_CODECS, VIDEO_CODECS, device_profile};
@@ -74,7 +74,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
 
 fn program_routes() -> Router<Jellyfin> {
     Router::new()
-        .route("/livetv/programs", get(programs).post(posted_programs))
+        .route("/livetv/programs", get(programs).post(erased(posted_programs)))
         .route("/livetv/programs/recommended", get(recommended))
         .route("/livetv/programs/{id}", get(program))
 }
@@ -83,7 +83,7 @@ fn stream_routes() -> Router<Jellyfin> {
     Router::new()
         .route("/livestreams/open", post(open_stream))
         .route("/livestreams/close", post(close_stream))
-        .route("/videos/{id}/live/{key}/{file}", get(hls).head(hls))
+        .route("/videos/{id}/live/{key}/{file}", get(hls).head(erased(hls)))
 }
 
 /// A live stream opened through this API: what its `LiveStreamId` (also

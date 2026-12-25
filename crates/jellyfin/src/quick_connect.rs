@@ -13,18 +13,18 @@ use accounts::{AccountsError, AppDevice, Clash, Forbid};
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Serialize;
 
 use crate::client::{Body, Q};
+use crate::erased::{erased, get, post};
 use crate::users::{iso, signed_in_answer};
 use crate::{Client, Jellyfin, JfError, JfResult};
 
 pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
         .route("/quickconnect/enabled", get(enabled))
-        .route("/quickconnect/initiate", post(initiate).get(initiate))
+        .route("/quickconnect/initiate", post(initiate).get(erased(initiate)))
         .route("/quickconnect/connect", get(connect))
         .route("/quickconnect/authorize", post(authorize))
         .route("/users/authenticatewithquickconnect", post(authenticate))

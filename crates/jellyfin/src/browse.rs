@@ -21,13 +21,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
 use axum::{Json, Router};
 use catalog::{Having, Library, PictureSize, Queried, SortKey, WorksQuery, WorksSort};
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::client::Q;
+use crate::erased::get;
 use crate::ids::{hex, parse};
 use crate::items::{self, Fields, Item, Listed, Listing, QueryResult, check_user, page_limit};
 use crate::live_tv::{self, Asks};

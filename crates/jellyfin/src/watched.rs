@@ -11,10 +11,10 @@ use std::collections::HashMap;
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, State};
-use axum::routing::post;
 use catalog::{Mark, PeopleData};
 
 use crate::client::Q;
+use crate::erased::{erased, post};
 use crate::ids::hex;
 use crate::items::{UserData, check_user, folder_data, user_data};
 use crate::shows;
@@ -22,8 +22,8 @@ use crate::{Caller, Jellyfin, JfError, JfResult};
 
 pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
-        .route("/userplayeditems/{id}", post(played).delete(unplayed))
-        .route("/users/{user}/playeditems/{id}", post(user_played).delete(user_unplayed))
+        .route("/userplayeditems/{id}", post(played).delete(erased(unplayed)))
+        .route("/users/{user}/playeditems/{id}", post(user_played).delete(erased(user_unplayed)))
 }
 
 async fn played(

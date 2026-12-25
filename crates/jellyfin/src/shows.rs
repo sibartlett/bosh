@@ -17,12 +17,12 @@
 use std::collections::{HashMap, HashSet};
 
 use axum::extract::{Path, State};
-use axum::routing::get;
 use axum::{Json, Router};
 use catalog::{EpisodeRow, EpisodesOf, PeopleData, SeasonListed, ShowEpisode, WorkSummary};
 use uuid::Uuid;
 
 use crate::client::Q;
+use crate::erased::get;
 use crate::ids::parse;
 use crate::items::{Fields, Item, Listed, QueryResult, build, check_user, page_limit, start_index};
 use crate::{Caller, Jellyfin, JfError, JfResult};

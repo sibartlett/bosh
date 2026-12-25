@@ -13,12 +13,12 @@ use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
 use axum::{Json, Router};
 use catalog::{AudioSetting, SubtitlesShow, TracksWanted};
 use serde::Serialize;
 
 use crate::client::{Body, Q};
+use crate::erased::{erased, get, post};
 use crate::ids::{hex, parse};
 use crate::languages;
 use crate::{Caller, Client, Jellyfin, JfError, JfResult, MaybeCaller, PRODUCT, Presented, SERVER_NAME, VERSION};
@@ -27,7 +27,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
         .route("/system/info/public", get(public_info))
         .route("/system/info", get(info))
-        .route("/system/ping", get(ping).post(ping))
+        .route("/system/ping", get(ping).post(erased(ping)))
         .route("/system/endpoint", get(endpoint))
         .route("/branding/configuration", get(branding))
         .route("/branding/css", get(css))
@@ -42,7 +42,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/users", get(users))
         .route("/users/{id}", get(user))
         .route("/sessions/logout", post(logout))
-        .route("/displaypreferences/{id}", get(display_preferences).post(accepted))
+        .route("/displaypreferences/{id}", get(display_preferences).post(erased(accepted)))
         .merge(own_routes())
 }
 
