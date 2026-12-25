@@ -30,6 +30,7 @@ import {
   type Watching,
   type WatchOpened,
 } from "./store";
+import { openUnpressed } from "./unpressed";
 import { forgetWhose, isAnothers, openedFor, useHomeInstead } from "./whose";
 
 // Loaded ahead once a title's page shows (ahead.ts).
@@ -373,7 +374,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
               if (full) back();
             }}
             onExpand={() => expand(watching.key, `/live/watch/${watching.channel}?on=${on}`)}
-            onCard={() => navigate(`/live/watch/${watching.channel}?on=${on}`)}
+            onCard={() => openUnpressed(() => navigate(`/live/watch/${watching.channel}?on=${on}`))}
             // The device plays another channel: the remote follows it, small or whole where it is.
             onSwitch={(channel, opened) => {
               if (full) navigate(`/live/watch/${channel}?on=${on}`, { replace: true, state: opened });
@@ -416,7 +417,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
             if (full) back();
           }}
           onExpand={() => expand(watching.key, `/live/watch/${watching.channel}`)}
-          onCard={() => navigate(`/live/watch/${watching.channel}`)}
+          onCard={() => openUnpressed(() => navigate(`/live/watch/${watching.channel}`))}
           // Another channel, from the player: its address, in place of this one's.
           onSwitch={(channel, opened) => navigate(`/live/watch/${channel}${here()}`, { replace: true, state: opened })}
           // Chosen in the cast menu, small over a page that may ask before it's left:

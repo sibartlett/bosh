@@ -937,8 +937,6 @@ h2.bone-caption > .bone {
 /* Just found: Bosh's ticket mark, as if the work had just been let in,
    tilted as in the logo, on the same missing art. */
 .missing-icon.ticket {
-  width: clamp(18px, 18cqi, 38px);
-  height: clamp(18px, 18cqi, 38px);
   rotate: -9deg;
   stroke-width: 1.3;
 }

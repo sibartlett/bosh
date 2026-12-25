@@ -106,7 +106,7 @@ function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[
     if (out) return here === "page" ? [of("page", "list", "rail")] : [of("rail")];
     return here === "rail" ? [of("list", "page", "panel")] : [of("page", "panel")];
   }
-  if (here === "rail" || here === "panel") return [of(here)];
+  if (here === "panel") return [of(here)];
   // The server's own bar under the top bar (a newer version, out of reach) is the bar's too.
   if (here === "bar") return key === "ArrowUp" ? [of("bar")] : [of("bar"), of("page"), of("list")];
   if (key !== "ArrowUp") return [of(here)];
@@ -183,6 +183,12 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
     if (list && !strip && all.includes(list)) return list;
   }
   const vertical = key === "ArrowUp" || key === "ArrowDown";
+  // The sidebar is one column. Its list scrolls under the foot, so what's drawn nearest isn't always what's next.
+  if (vertical && part(from) === "rail") {
+    const way = key === "ArrowDown" ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+    const ahead = all.filter((el) => part(el) === "rail" && from.compareDocumentPosition(el) & way);
+    return ahead.at(key === "ArrowDown" ? 0 : -1) ?? null;
+  }
   for (const set of reachable(from, key, all)) {
     let found = closest(from, key, set);
     // Never onto what a shelf or a list has scrolled out of view.
@@ -299,6 +305,8 @@ function move(el: HTMLElement, key: string) {
   if (rail) {
     if (previous instanceof HTMLElement && !rail.contains(previous)) railReturn = previous;
     // Scrolling the whole page moves the content behind this sticky rail.
+    const list = el.closest<HTMLElement>(".rail-nav");
+    if (list) scrollBox(list, el);
     scrollBox(rail, el);
     return;
   }

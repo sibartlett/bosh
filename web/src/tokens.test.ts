@@ -69,12 +69,17 @@ test.each(["tokens.css", "shell/tv.css"])("no script's tokens in %s are looked f
   }
 });
 
-/** A hex color's relative luminance (WCAG). */
-function luminance(hex: string): number {
-  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((at) => {
+type Triple = [number, number, number];
+/** A color in light's own amounts, for sums. */
+const linear = (hex: string) =>
+  [1, 3, 5].map((at) => {
     const part = parseInt(hex.slice(at, at + 2), 16) / 255;
     return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
-  });
+  }) as Triple;
+
+/** A hex color's relative luminance (WCAG). */
+function luminance(hex: string): number {
+  const [r, g, b] = linear(hex);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
@@ -92,22 +97,31 @@ function whitened(hex: string, percent: number): string {
   return `#${parts.map((part) => part.toString(16).padStart(2, "0")).join("")}`;
 }
 
-test("the scrollbars' color is at 3:1 or more on what they sit on, in every theme, light and dark", () => {
-  const themes = new Map<string, Map<string, string>>();
+/** Each theme's colors, by name, light and dark. */
+function themes(): Map<string, (name: string) => { light: string; dark: string }> {
+  const sets = new Map<string, Map<string, string>>();
   for (const { within, property, value } of declarations(tokens)) {
     const theme = /^(?::root, )?\[data-palette="(\w+)"\]/.exec(within.at(-1)!)?.[1];
-    if (theme) themes.set(theme, (themes.get(theme) ?? new Map<string, string>()).set(property, value));
+    if (theme) sets.set(theme, (sets.get(theme) ?? new Map<string, string>()).set(property, value));
   }
-  expect([...themes.keys()]).toEqual(palettes);
+  expect([...sets.keys()]).toEqual(palettes);
+  return new Map(
+    [...sets].map(([theme, set]) => [
+      theme,
+      (name) => {
+        const hexes = set.get(`--color-${name}`)?.match(/#[0-9a-f]{6}/g) ?? [];
+        // A night color is one value, the same in both.
+        return { light: hexes[0] ?? "", dark: hexes.at(-1) ?? "" };
+      },
+    ]),
+  );
+}
+
+test("the scrollbars' color is at 3:1 or more on what they sit on, in every theme, light and dark", () => {
   const onNight = Number(
     /--color-scrollbar-on-night: color-mix\(in srgb, var\(--color-on-night\) (\d+)%/.exec(tokens)?.[1],
   );
-  for (const [theme, set] of themes) {
-    const color = (name: string) => {
-      const hexes = set.get(`--color-${name}`)?.match(/#[0-9a-f]{6}/g) ?? [];
-      // A night color is one value, the same in both.
-      return { light: hexes[0] ?? "", dark: hexes.at(-1) ?? "" };
-    };
+  for (const [theme, color] of themes()) {
     // Chosen rows count too: a bar that floats over a list crosses them.
     for (const surface of ["paper", "sunken", "well", "raised", "tint-soft", "tint", "night"])
       for (const mode of ["light", "dark"] as const)
@@ -124,6 +138,93 @@ test("the scrollbars' color is at 3:1 or more on what they sit on, in every them
       ).toBeGreaterThanOrEqual(3);
     }
   }
+});
+
+test("the accent reads as text, at 4.5:1 or more, on every surface, in every theme, light and dark", () => {
+  for (const [theme, color] of themes())
+    for (const surface of ["paper", "sunken", "well", "raised", "tint-soft", "tint"])
+      for (const mode of ["light", "dark"] as const)
+        expect(
+          contrast(color("accent")[mode], color(surface)[mode]),
+          `${theme}, ${mode}, on ${surface}`,
+        ).toBeGreaterThanOrEqual(4.5);
+});
+
+const times = (rows: Triple[], [x, y, z]: Triple) => rows.map(([a, b, c]) => a * x + b * y + c * z) as Triple;
+const oklab = (light: Triple) =>
+  times(
+    [
+      [0.2104542553, 0.793617785, -0.0040720468],
+      [1.9779984951, -2.428592205, 0.4505937099],
+      [0.0259040371, 0.7827717662, -0.808675766],
+    ],
+    times(
+      [
+        [0.4122214708, 0.5363325363, 0.0514459929],
+        [0.2119034982, 0.6806995451, 0.1073969566],
+        [0.0883024619, 0.2817188376, 0.6299787005],
+      ],
+      light,
+    ).map(Math.cbrt) as Triple,
+  );
+const fromOklab = (lab: Triple) =>
+  times(
+    [
+      [4.0767416621, -3.3077115913, 0.2309699292],
+      [-1.2684380046, 2.6097574011, -0.3413193965],
+      [-0.0041960863, -0.7034186147, 1.707614701],
+    ],
+    times(
+      [
+        [1, 0.3963377774, 0.2158037573],
+        [1, -0.1055613458, -0.0638541728],
+        [1, -0.0894841775, -1.291485548],
+      ],
+      lab,
+    ).map((part) => part ** 3) as Triple,
+  );
+/** What each kind of eye makes of light: everyone's, then those without red, green or blue cones (Machado, 2009). */
+const eyes: Record<string, Triple[]> = {
+  "full color": [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ],
+  protanopia: [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  deuteranopia: [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+  tritanopia: [
+    [1.255528, -0.076749, -0.178779],
+    [-0.078411, 0.930809, 0.147602],
+    [0.004733, 0.691367, 0.3039],
+  ],
+};
+
+test("the charts' neighboring steps are told apart in every theme, light and dark, by color-blind eyes too", () => {
+  const value = (name: string) => declarations(tokens).find((d) => d.property === `--color-${name}`)?.value ?? "";
+  const share = (from: string) => Number(/var\(--color-accent\) (\d+)%, var\(--color-paper\)/.exec(from)?.[1]) / 100;
+  const [first, second] = [share(value("chart-1")), share(value("chart-2"))];
+  expect(value("chart-2").replace(/\s+/g, " ")).toMatch(/^light-dark\( ?var\(--color-accent\), color-mix/);
+  for (const [theme, color] of themes())
+    for (const mode of ["light", "dark"] as const) {
+      const [accent, paper] = [color("accent"), color("paper")].map((c) => oklab(linear(c[mode]))) as [Triple, Triple];
+      const mixed = (part: number) => fromOklab(accent.map((a, at) => a * part + paper[at]! * (1 - part)) as Triple);
+      const steps = [mixed(first), mixed(mode === "light" ? 1 : second), linear(color("primary-strong")[mode])];
+      for (const [eye, seen] of Object.entries(eyes)) {
+        const [a, b, c] = steps.map((step) =>
+          oklab(times(seen, step).map((part) => Math.min(1, Math.max(0, part))) as Triple),
+        ) as [Triple, Triple, Triple];
+        const apart = (x: Triple, y: Triple) => 100 * Math.hypot(...x.map((part, at) => part - y[at]!));
+        expect(Math.min(apart(a, b), apart(b, c)), `${theme}, ${mode}, ${eye}`).toBeGreaterThanOrEqual(15);
+      }
+    }
 });
 
 test("scrollbars take their color from the root, or on the player's panels, from one rule", () => {

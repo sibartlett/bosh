@@ -35,6 +35,7 @@ import {
 } from "../watch";
 import { BusyCard, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton } from "../../player/CastPanel";
+import { sayOver } from "../../player/unpressed";
 import { ChannelCastPanel } from "./CastPanel";
 import { GuideBand } from "./GuideBand";
 import { usePageTitle } from "../../ui";
@@ -92,8 +93,11 @@ export default function LivePlayer(props: {
   onClose: () => void;
   /** Brings the small player back over the window. */
   onExpand: () => void;
-  /** A card arrived in the small player, which has no room to say why: opens it, though nobody pressed. */
-  onCard: () => void;
+  /**
+   * A card arrived in the small player, which has no room to say why: opens
+   * it, though nobody pressed. False over changes not saved, where it waits.
+   */
+  onCard: () => boolean;
   /** Another channel, from the player: it opens afresh, in place of this one. */
   onSwitch: (channel: string, opened: WatchOpened) => void;
   /** The whole guide: the player shrinks, and the guide page opens. */
@@ -110,6 +114,7 @@ export default function LivePlayer(props: {
   const client = useQueryClient();
   const [watching, setWatching] = useState<Watching | null>(null);
   const [card, setCard] = useState<Card | null>({ kind: "starting" });
+  const carded = card !== null && card.kind !== "starting";
   const [state, setState] = useState<SessionState | null>(null);
   // What's known of the channel: the guide's row (its logo, group, now and next).
   const brief = state?.channel.id === channel ? state.channel : null;
@@ -352,10 +357,12 @@ export default function LivePlayer(props: {
 
   // A card arriving in the small player (the session ended, the channel
   // went off air) opens the player, so the card says why: the small bar
-  // has no room for it.
+  // has no room for it. Over changes not saved it waits there, a sign in the
+  // bar, until it's opened.
   // Only a card that arrives: leaving one stops the channel (below).
   useEffect(() => {
-    if (miniRef.current && card && card.kind !== "starting") props.onCard();
+    if (miniRef.current && carded && !props.onCard())
+      sayOver(t(name ? "watch.saidNotPlaying" : "watch.saidNotPlayingUnnamed", { name }));
   }, [card?.kind]);
 
   // ---- Reports: every 10 s, and as it pauses or plays on ----
@@ -404,6 +411,12 @@ export default function LivePlayer(props: {
     setWhyHere(why);
     say(why);
   }, [plays]);
+  // Not once it has stopped: nothing plays here, nor while it's tuned again.
+  useEffect(() => {
+    if (!carded || !whyHere) return;
+    setWhyHere(null);
+    setSaid((before) => (before.text === whyHere ? { ...before, text: "" } : before));
+  }, [carded]);
 
   // ---- Doing what's asked ----
   const blocked = card !== null || !watching;
@@ -614,7 +627,7 @@ export default function LivePlayer(props: {
 
   // ---- Leaving, and the small player ----
   // A card has nothing playing, so leaving it stops the channel.
-  const leave = () => (card && card.kind !== "starting" ? props.onClose() : props.onLeave());
+  const leave = () => (carded ? props.onClose() : props.onLeave());
   useEffect(() => {
     if (!mini) return;
     setPanel(null);
@@ -623,7 +636,7 @@ export default function LivePlayer(props: {
     if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
     // Leaving a card: nothing plays, so the channel stops. (A card that
     // arrives in the small player opens the player instead, above.)
-    if (card && card.kind !== "starting") props.onClose();
+    if (carded) props.onClose();
   }, [mini]);
   // Over the window, the focus goes to Play unless a card holds it.
   useEffect(() => {
@@ -1096,7 +1109,12 @@ export default function LivePlayer(props: {
               <span className="lv-mini-ch">{label}</span>
               <span aria-hidden="true">·</span>
               <span className="lv-mini-state">
-                {!watching ? (
+                {carded ? (
+                  <span className="lv-mini-not">
+                    <PIcon name="alert" />
+                    <span>{t("watch.notPlaying")}</span>
+                  </span>
+                ) : !watching ? (
                   <span className="lv-behind">{t("watch.starting")}</span>
                 ) : isBehind ? (
                   <span className="lv-behind">{t("watch.behind", { time: behindWords(shown.behind) })}</span>
@@ -1149,7 +1167,7 @@ export default function LivePlayer(props: {
           >
             <PIcon name="close" />
           </button>
-          {progress !== null && (
+          {!carded && progress !== null && (
             <span className="p-mini-progress" aria-hidden="true">
               <span style={{ width: `${progress * 100}%` }} />
             </span>

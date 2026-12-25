@@ -114,7 +114,7 @@ Three choices shape how Bosh looks, kept in two places:
 | Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
 | Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the filled notifications bell, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
 | Recording | `record`, `record-on-night` | A crimson, apart from `danger`'s rust. Live TV's recording mark only: a red 8px dot beside a program or channel that records (filled while it records, a ring when it's to come), as on every remote's red button. Never a fill, a problem or a button; the word beside it says what the dot means ([Live TV](#live-tv)) |
-| Charts | `chart-1`, `chart-2`, `chart-3`, `chart-grid` | Activity's sparklines, meters and charts: one hue in three steps, from the theme's `accent` mixed into the page, `accent` and `primary-strong`; gridlines (`line`). Never text ([Charts](#sparklines-and-charts)) |
+| Charts | `chart-1`, `chart-2`, `chart-3`, `chart-grid` | Activity's sparklines, meters and charts: one hue in three steps, from the theme's `accent` mixed into the page, `accent` (in dark a little of the page in it) and `primary-strong`; gridlines (`line`). Never text ([Charts](#sparklines-and-charts)) |
 | Night (dark in both modes; a theme tints them) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow`, `plate-light` | Behind art while it loads; overlays and shadows; the player's menus (and a white channel logo's plate); text on night; secondary text on night; progress on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice; the light plate under a dark channel logo (the theme's lightest surface, light in both modes) |
 
 Rules:
@@ -124,9 +124,8 @@ Rules:
   new one. Every text token is measured on every surface it can meet,
   not only where the mockup draws them together. The closest on `tint`
   in Bosh's palette: `muted` 4.52:1 in light and 4.54:1 in dark (#9bac9f),
-  `media-meta` 4.54:1 in light (#5c615c). `accent` doesn't pass on
-  `tint` in light, in Bosh's palette (4.12:1) or in Tide, Plum and
-  Cocoa, nor on Bosh's `tint-soft` (4.46:1), and isn't drawn on either.
+  `media-meta` 4.54:1 in light (#5c615c), `accent` 4.56:1 in light, and
+  4.55:1 or more there in the other themes (`tokens.test.ts` holds it).
 - A scrollbar keeps the browser's own width, or `thin`, and looks as the
   browser makes it under the pointer. Shelves, season tabs and a closed
   sidebar hide theirs.
@@ -368,7 +367,14 @@ and balance; numbers that change in place (times, counts) are tabular.
     each destination a 44px square with its 20px icon, current ones
     `tint` as before; "Libraries" becomes a hairline (`line`); a library
     whose icon another shares adds its initial (a 15px `primary` badge
-    at its corner, as on the TV); Settings at the foot.
+    at its corner; on the TV, 20px), and where they start alike, the letters
+    where their names part: "M" and "M4" for Movies and Movies 4K, "Mo" and
+    "Mu" for Movies and Musicals, "M" and "M2" for two called Movies;
+    Settings at the foot.
+  - *A short window*: the destinations scroll between the logo and the
+    foot, which stay in sight, whether it's open or collapsed. A 10px shade
+    at the list's edge says there's more past it. The arrow keys go through
+    the whole list, then the foot.
   - *The control*: a 36px icon button beside the logo in the open sidebar
     and a 44px button below the app icon in the collapsed rail. The icon
     is a panel with a chevron
@@ -505,7 +511,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 | 681 to 1023px | With a mouse or trackpad, the sidebar starts collapsed until someone chooses ([Collapsing the sidebar](#the-shell)) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
-| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch), and browsers after the first game controller input (for the tab, unless TV mode is disabled): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); casting follows the available destinations on every layout, including TV (From the start is a separate button); Home opens on the first playable Continue Watching card, with its title and time left in view, or on the arrival’s Details when the row is empty; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch), and browsers after the first game controller input (for the tab, unless TV mode is disabled): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, or the letters that tell the two apart, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); casting follows the available destinations on every layout, including TV (From the start is a separate button); Home opens on the first playable Continue Watching card, with its title and time left in view, or on the arrival’s Details when the row is empty; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
 | Up to 500px tall, from 681px wide | A phone on its side: the sidebar keeps to its icons whatever was chosen (its control goes until the window is tall again), and Live TV's guide takes the height ([On phones and short windows](#live-tv)) |
 | Container queries | Components that sit in narrow places (Light or dark in the setup foot, the scan status) reflow by their own width |
 
@@ -540,8 +546,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   picture in. Without artwork: the missing art, the
   empty collection's surface (`forest` toward `night`, grain, a low glow of
   `spring`; see Collections, item 3) with the kind's icon (film, show)
-  small and faint, a little above the middle so it stays clear of the
-  glow, and no title or year: they're under the card, or beside it on a
+  faint, 24% of its width (at most 56px; a still's 9%, at most 28px), a
+  little above the middle so it stays clear of the glow, and no title or year: they're under the card, or beside it on a
   page (`index.html#title/raw-sinners`). Every missing picture is one
   family, and none is taken for the loading card (`#covers` shows them
   side by side). A work the first scan has just found carries Bosh's
@@ -699,7 +705,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   alone, with the episode and time beneath; on a TV,
   the bar and the time beneath; the same on the hero. Its fill follows the
   surface: `spring-soft` on art, `primary` on paper.
-  The filled button is split: its ▾ (a hairline apart, "More ways to
+  The filled button is split: its ▾ (a hairline apart; the half with
+  focus rounds its corners there, `radius-sm`, so the ring says which half
+  and has no square corners; "More ways to
   play") holds the other ways to play this title, **just this time**:
   actions, not a setting, so no checks. Under "Just this time": first
   **From the start** (when there's a place; "Here", or "On Kitchen TV"
@@ -710,6 +718,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   Casting from its own button in the top bar, focus on the chosen
   device). Choosing one plays this title there at once and
   changes nothing else. On a TV, From the start is a quiet button of its own after Play.
+  When the title can't play, why stands under the whole row, never between its buttons.
   Show ▾ there when a remote destination or a local download offers another way to play.
   **A download kept here** (`?state=offline#title/film-1538251548`, with
   Heat downloaded to this device in the mockup's Downloads; States →
@@ -1523,6 +1532,8 @@ has the room it needs and a phone gets the whole screen. Its title at
   and **Leave without saving** in filled danger. Closing or reloading the
   tab asks as the browser does. Autoplay's next title and Play from another
   device ask nothing: they start in the small player, over the page as it is.
+  A channel that stops in the small player waits there too, with
+  [its sign](#live-tv), until it's opened.
 - **Errors**: Save checks first: a missing name on its field; a condition
   with nothing chosen on its row ("Choose a genre, or remove this
   condition."), focus on the first. Then the server checks the rule; what
@@ -2317,7 +2328,10 @@ that all 27 fit.
   [its buttons](#a-dialogs-buttons), the action named for what it does
   ("Remove the library"). A dialog that
   edits never saves on its own: nothing is written until its Save
-  ([Saving in a dialog](#saving-in-a-dialog)). None is taller than the
+  ([Saving in a dialog](#saving-in-a-dialog)). The card is `raised` with
+  `shadow-lg` and a `dialog-line` edge (`line`, or `line-strong` in dark,
+  where a shadow doesn't show), over the page dimmed with `dialog-dim`
+  (`night` at 68%), so its words don't compete with the dialog's. None is taller than the
   screen: what's in it scrolls. A TV's zoom enlarges `vh` and `dvh`, so a
   height set by the screen is said in `--dvh`, which leaves the zoom out: a
   page's too (`min-h-window`), so a short one doesn't scroll. On a TV its
@@ -4668,12 +4682,14 @@ figure.
 Drawn from the dataviz method: one hue, ordered, validated.
 
 - **Color**: `chart-1` to `chart-3` are one ordinal ramp per theme (the
-  accent mixed 60% into the page, the accent, `primary-strong`), so a
-  theme's charts are its own color. In light they darken and in dark they
+  accent mixed 60% into the page, the accent, `primary-strong`; in dark
+  the second is the accent at 88%, which keeps it as far from the third as
+  from the first), so a theme's charts are its own color. In light they darken and in dark they
   brighten, so more is always further from the page. Measured in all
   five themes, light and dark: lightness rises (or falls) step by step,
-  the hue holds, and `chart-1` is 2.5:1 or more against the page (2.49 in
-  Bosh's light). Streams use them in order of how much the server does
+  the hue holds, `chart-1` is 2.6:1 or more against the page, and
+  neighbors are 15 or more apart (ΔE in OKLab, ×100), as color-blind
+  people see them too (`tokens.test.ts`). Streams use them in order of how much the server does
   (as it is, streamed, video converted). Counts are whole numbers, so
   their ticks step by 1, 2 or 5. Text never takes them; a swatch
   or a line key beside the text carries the series.
@@ -5477,7 +5493,10 @@ Family".
   (it keeps playing) at the left; Keyboard shortcuts and Stop at the
   right. A card has nothing playing, so leaving one stops the channel;
   a card that arrives in the small player (taken over, off air) opens the
-  player, as the bar has no room to say why.
+  player, as the bar has no room to say why. Over changes not saved it
+  waits instead: the alert icon and **Not playing**, in `danger`, stand
+  where Live does, said once ("Seven isn't playing. Open the player to see
+  why."), until the player is opened, which asks about the changes first.
   A film starting stops the channel, and a channel starting stops a
   film's small player.
 - **A small player holds a connection**, so "No connection free" names it
@@ -5695,7 +5714,9 @@ the device plays from live with no pause or seek. The mock's **Live TV
   for Cinema Classics, so Kitchen TV stays on Cinema One." with **Who's
   using them**, which opens that card.
 - **Stopped, and why.** A cast that stops opens its remote with a card
-  (a small remote opens to say it), headed "Was on Kitchen TV", its first
+  (a small remote opens to say it, or over changes not saved waits, as the
+  small player does: the channel the card is about, "Not playing on Kitchen
+  TV", and × to close it, which leaves the device what it plays), headed "Was on Kitchen TV", its first
   focus its way on:
   - **taken over**: by whoever may take it, which, from an administrator,
     is only themselves elsewhere: "You took over the connection on the

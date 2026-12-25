@@ -128,14 +128,14 @@ html.tv .tv-select {
   overflow-y: auto;
   scroll-padding-block: 8px;
   padding: 8px;
-  border: 1px solid var(--color-line);
+  border: 1px solid var(--color-dialog-line);
   border-radius: var(--radius-lg);
   background: var(--color-raised);
   color: var(--color-ink);
   box-shadow: var(--shadow-lg);
 }
 .tv-select::backdrop {
-  background: color-mix(in srgb, var(--color-night) 60%, transparent);
+  background: var(--color-dialog-dim);
 }
 .tv-select :is(h2, button) {
   display: block;
@@ -351,15 +351,15 @@ html:is(.tv, .pad) .film-banner .back.on-art {
   .tv .rail:not(:focus-within) nav a[data-initial]::after {
     content: attr(data-initial);
     position: absolute;
-    right: 8px;
-    bottom: 5px;
-    min-width: 16px;
-    height: 16px;
+    right: 3px;
+    bottom: 3px;
+    min-width: 20px;
+    height: 20px;
     padding: 0 3px;
     border-radius: var(--radius-full);
     background: var(--color-primary);
     color: var(--color-on-night);
-    font: 700 11px/16px var(--font-sans);
+    font: 700 var(--text-2xs) / 20px var(--font-sans);
     text-align: center;
   }
 }

@@ -4,6 +4,7 @@
 // (DESIGN.md#long-names). The sentence is whole text, worded here or by the
 // server; the names are looked for in it.
 import { Fragment } from "react";
+import { lettersIn } from "../initial";
 
 /** The characters a name in a sentence shows, the "…" among them. */
 export const NAME_SHOWS = 40;
@@ -14,17 +15,10 @@ const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 /** What a word is made of, in a pattern. */
 const LETTER = "[\\p{L}\\p{M}\\p{N}]";
 
-/** A name's characters as they're seen, so a cut never splits one. */
-function characters(name: string): string[] {
-  // Firefox has had Intl.Segmenter only since 125.
-  if (typeof Intl.Segmenter !== "function") return [...name];
-  return Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(name), (s) => s.segment);
-}
-
 /** `name`, its end cut where it's long: "Family films for the holidays, seen and…". */
 export function shortName(name: string): string {
   if (name.length <= NAME_SHOWS) return name;
-  const all = characters(name);
+  const all = lettersIn(name);
   if (all.length <= NAME_SHOWS) return name;
   return `${all
     .slice(0, NAME_SHOWS - 1)
