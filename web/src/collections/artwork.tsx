@@ -5,7 +5,7 @@
 // films' pictures, a picture added from this computer or from a link.
 // Pictures added are kept by the server and chosen by their hash.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { handOn } from "../focusNearby";
@@ -23,6 +23,7 @@ import {
   Spinner,
 } from "../ui";
 import { collectionQuery, refreshCollections, type Collection } from "./data";
+import { useSay } from "./say";
 import "../work.css";
 
 export type ArtworkPick = components["schemas"]["ArtworkPick"];
@@ -86,6 +87,19 @@ export function addPictureFromLink(url: string): Promise<AddedPicture> {
 /** A picture added in this dialog: a tile of its own, checked. */
 export type Added = AddedPicture & { link: boolean };
 
+/** The choice an added picture is. */
+export const pickOf = ({ hash, link }: Added): ArtworkPick => ({
+  kind: "picture",
+  picture: hash,
+  ...(link && { link }),
+});
+
+/** With one more: the same picture again keeps its one tile, which says how it came last. */
+export const withAdded = (added: Added[], picture: Added): Added[] =>
+  added.some((a) => a.hash === picture.hash)
+    ? added.map((a) => (a.hash === picture.hash ? picture : a))
+    : [...added, picture];
+
 /**
  * One side's tiles. `chosen` is the draft's pick; `added` the pictures
  * added since the tiles opened, each a tile.
@@ -96,6 +110,7 @@ export function ArtTiles({
   chosen,
   added,
   busy,
+  adding,
   plex,
   onChoose,
   onAdd,
@@ -105,8 +120,10 @@ export function ArtTiles({
   side: ArtworkSide;
   chosen: ArtworkPick;
   added: Added[];
-  /** While a choice saves, or a picture is added on either side: one at a time, as the last to finish would win. */
+  /** While a choice saves. */
   busy: boolean;
+  /** The side a picture is on its way to, if any: one at a time for both, as the last to finish would win. */
+  adding: ArtworkKind | null;
   /** Collections only: the Plex tile when a move brought one. */
   plex?: boolean;
   onChoose: (pick: ArtworkPick) => void;
@@ -119,31 +136,44 @@ export function ArtTiles({
   const file = useRef<HTMLInputElement>(null);
   const linkTile = useRef<HTMLButtonElement>(null);
   const linkField = useRef<HTMLDivElement>(null);
+  const linkInput = useRef<HTMLInputElement>(null);
   const [linking, setLinking] = useState(false);
   const [link, setLink] = useState("");
   const poster = kind === "poster";
-  const going = { onMutate: () => onAdding(true), onSettled: () => onAdding(false) };
+  const came = (picture: Added) => {
+    onAdd(picture);
+    onChoose(pickOf(picture));
+  };
+  // Each forgets what was wrong with the other's last one, as with its own.
   const upload = useMutation({
     mutationFn: addPicture,
-    ...going,
-    onSuccess: (picture) => {
-      onAdd({ ...picture, link: false });
-      onChoose({ kind: "picture", picture: picture.hash });
+    onMutate: () => {
+      onAdding(true);
+      if (fetchLink.isError) fetchLink.reset();
     },
+    onSettled: () => onAdding(false),
+    onSuccess: (picture) => came({ ...picture, link: false }),
   });
   const fetchLink = useMutation({
     mutationFn: addPictureFromLink,
-    ...going,
+    onMutate: () => {
+      onAdding(true);
+      if (upload.isError) upload.reset();
+    },
+    onSettled: () => onAdding(false),
     onSuccess: (picture) => {
       if (linkField.current && linkTile.current) handOn(linkField.current, linkTile.current);
-      onAdd({ ...picture, link: true });
-      onChoose({ kind: "picture", picture: picture.hash, link: true });
+      came({ ...picture, link: true });
       setLinking(false);
       setLink("");
     },
   });
+  // A link refused: to its field, once it says what's wrong.
+  useEffect(() => {
+    if (fetchLink.error && linkField.current && linkInput.current) handOn(linkField.current, linkInput.current);
+  }, [fetchLink.error]);
   // Each goes off by itself, not with their fieldset, which would take focus from the one that has it.
-  const off = busy || upload.isPending || fetchLink.isPending;
+  const off = busy || adding !== null || upload.isPending || fetchLink.isPending;
   const fetchNow = () => {
     if (link.trim() && !off) fetchLink.mutate(link.trim());
   };
@@ -220,13 +250,7 @@ export function ArtTiles({
           ),
         )}
         {added.map((a) =>
-          tile(
-            `added-${a.hash}`,
-            { kind: "picture", picture: a.hash, link: a.link },
-            a,
-            a.link ? t("art.fromALink") : t("art.uploaded"),
-            size(a),
-          ),
+          tile(`added-${a.hash}`, pickOf(a), a, a.link ? t("art.fromALink") : t("art.uploaded"), size(a)),
         )}
         <BareButton
           className="art-opt art-add"
@@ -237,7 +261,13 @@ export function ArtTiles({
           <span className="art-auto">{upload.isPending ? <Spinner /> : <Icon name="upload" />}</span>
           <span>
             <strong>{t("art.addPicture")}</strong>
-            <small>{t("art.addPictureHint")}</small>
+            <small>
+              {adding === null || adding === kind
+                ? t("art.addPictureHint")
+                : adding === "poster"
+                  ? t("art.waitsForPoster")
+                  : t("art.waitsForBackdrop")}
+            </small>
           </span>
         </BareButton>
         <BareButton
@@ -279,6 +309,7 @@ export function ArtTiles({
           <label htmlFor={`${name}-link`}>{t("art.linkLabel")}</label>
           <div className="art-link-row">
             <input
+              ref={linkInput}
               id={`${name}-link`}
               type="url"
               inputMode="url"
@@ -357,7 +388,8 @@ export function CollectionArtworkDialog({
   const [tab, setTab] = useState<ArtworkKind>("poster");
   const [draft, setDraft] = useState<ArtworkDraft>(initial ?? {});
   const [added, setAdded] = useState<Record<ArtworkKind, Added[]>>({ poster: [], backdrop: [] });
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<ArtworkKind | null>(null);
+  const { say, live } = useSay();
   const ids = useId();
   const kinds: ArtworkKind[] = ["poster", "backdrop"];
   const changed = art.data
@@ -387,6 +419,17 @@ export function CollectionArtworkDialog({
       onClose(savedWords(t as (key: string) => string, body, noBackdropLeft));
     },
   });
+  /** Says a picture added is here, and what's left to do. */
+  const sayCame = (kind: ArtworkKind, picture: Added) => {
+    const before = initial?.[kind] ?? (art.data && savedPick(art.data[kind]));
+    const next = onUse ? t("art.chosenUse") : t("art.chosenSave");
+    say(
+      [
+        picture.link ? t("art.fetched") : t("art.added"),
+        before && samePick(before, pickOf(picture)) ? t("art.chosenAlready") : next,
+      ].join(" "),
+    );
+  };
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const by = event.key === "ArrowRight" || event.key === "ArrowLeft" ? 1 : 0;
     if (!by) return;
@@ -408,11 +451,13 @@ export function CollectionArtworkDialog({
       description={t("art.description", { name: collection.title })}
       closeButton
       editor={{
-        dirty,
+        // One on its way would be chosen.
+        dirty: dirty || adding !== null,
         saving: save.isPending,
         discard: t("art.discard", { name: collection.title }),
       }}
     >
+      {live}
       {art.error && !art.data ? (
         <Problem error={art.error} retry={() => void art.refetch()} />
       ) : !art.data ? (
@@ -449,10 +494,14 @@ export function CollectionArtworkDialog({
                 plex
                 chosen={draft[k] ?? savedPick(art.data[k])}
                 added={added[k]}
-                busy={save.isPending || adding}
+                busy={save.isPending}
+                adding={adding}
                 onChoose={(pick) => setDraft((now) => ({ ...now, [k]: pick }))}
-                onAdd={(picture) => setAdded((now) => ({ ...now, [k]: [...now[k], picture] }))}
-                onAdding={setAdding}
+                onAdd={(picture) => {
+                  setAdded((now) => ({ ...now, [k]: withAdded(now[k], picture) }));
+                  sayCame(k, picture);
+                }}
+                onAdding={(on) => setAdding(on ? k : null)}
               />
             </div>
           ))}
@@ -463,7 +512,7 @@ export function CollectionArtworkDialog({
         <DialogCancel>{t("art.cancel")}</DialogCancel>
         <DialogSave
           type="button"
-          ready={dirty && !adding}
+          ready={dirty && adding === null}
           busy={save.isPending && t("art.saving")}
           onClick={() => (onUse ? use() : save.mutate())}
         >

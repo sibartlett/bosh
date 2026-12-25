@@ -288,3 +288,154 @@ test("a picture fetched doesn't bring back someone who has scrolled the dialog a
   await link.answer({ status: 201, body: picture("/fetched.png") });
   expect(focus).toHaveBeenCalledWith({ preventScroll: true });
 });
+
+const refusal = { status: 400, body: { code: "invalid", message: "That isn't a picture." } };
+/** What the page's quiet regions say: in the dialog, or on the page. */
+const said = (part: HTMLElement) =>
+  within(part)
+    .queryAllByRole("status")
+    .map((region) => region.textContent);
+
+test("a link refused after pressing Fetch it takes focus to its field, once it says what's wrong", async () => {
+  const link = held();
+  const { part } = await collectionDialog({ "POST /api/v1/artwork/pictures/link": link.route });
+  const field = await typeLink(part);
+  await userEvent.click(fetchIt(part));
+  let described: string | null | undefined;
+  field.addEventListener("focus", () => {
+    described = document.getElementById(field.getAttribute("aria-describedby")!)?.textContent;
+  });
+  await link.answer(refusal);
+  expect(focused()).toBe(field);
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  expect(described).toBe("That isn't a picture.");
+});
+
+test("a link refused leaves focus where someone moved it meanwhile", async () => {
+  const link = held();
+  const { part } = await collectionDialog({ "POST /api/v1/artwork/pictures/link": link.route });
+  await typeLink(part);
+  await userEvent.click(fetchIt(part));
+  await link.sent();
+  const cancel = within(part).getByRole("button", { name: "Cancel" });
+  act(() => cancel.focus());
+  await link.answer(refusal);
+  expect(await within(part).findByText("That isn't a picture.")).toBeTruthy();
+  expect(focused()).toBe(cancel);
+});
+
+test("a link refused while Discard changes? is asked takes focus to its field once it's answered", async () => {
+  const link = held();
+  const { part } = await collectionDialog({ "POST /api/v1/artwork/pictures/link": link.route });
+  await userEvent.click(within(part).getByRole("radio", { name: /^Tenet/ }));
+  const field = await typeLink(part);
+  await userEvent.click(fetchIt(part));
+  await link.sent();
+  fireEvent(part, new Event("cancel", { cancelable: true }));
+  const keep = await screen.findByRole("button", { name: "Keep editing" });
+  await link.answer(refusal);
+  expect(focused()).toBe(keep);
+  await userEvent.click(keep);
+  await waitFor(() => expect(focused()).toBe(field));
+});
+
+test.each([
+  ["fetched", "POST /api/v1/artwork/pictures/link", "Fetched. It’s chosen; Save to use it."],
+  ["uploaded", "POST /api/v1/artwork/pictures", "Added. It’s chosen; Save to use it."],
+])("Choose artwork says that a picture %s is chosen", async (_, route, words) => {
+  const { part } = await collectionDialog({ [route]: () => ({ status: 201, body: picture("/new.png") }) });
+  // Said from a region that's there before it has words.
+  expect(said(part)).toEqual([""]);
+  if (route.endsWith("link")) {
+    await typeLink(part);
+    await userEvent.click(fetchIt(part));
+  } else upload(part);
+  await waitFor(() => expect(said(part)).toEqual([words]));
+});
+
+test("a picture that's the one shown already is said to be, as there's nothing to save", async () => {
+  const own = { ...side, chosen: "own", own: picture("/mine.png") };
+  const { part } = await collectionDialog({
+    "GET /api/v1/collections/c1/artwork": () => ({ status: 200, body: { poster: own, backdrop: side } }),
+    "POST /api/v1/artwork/pictures": () => ({ status: 201, body: picture("/mine.png") }),
+  });
+  upload(part);
+  await waitFor(() => expect(said(part)).toEqual(["Added. It’s the one chosen already."]));
+  expect(off(within(part).getByRole("button", { name: "Save" }))).toBe(true);
+});
+
+test("a box set's editor says a picture came and is being saved, then that it's saved", async () => {
+  const save = held();
+  const { part } = await boxSetPoster({
+    "POST /api/v1/artwork/pictures": () => ({ status: 201, body: picture("/new.png") }),
+    "PATCH /api/v1/box-sets/b1": save.route,
+  });
+  upload(part);
+  await save.sent();
+  await waitFor(() => expect(said(document.body)).toContain("Added. It’s chosen, and being saved."));
+  await save.answer({ status: 200, body: boxSet });
+  await waitFor(() => expect(said(document.body)).toContain("Poster saved."));
+});
+
+test("while a poster is on its way, the Backdrop tab says what it waits for", async () => {
+  const adding = held();
+  const { part } = await collectionDialog({ "POST /api/v1/artwork/pictures": adding.route });
+  upload(part);
+  await adding.sent();
+  // Its own tile has the spinner.
+  await waitFor(() => expect(addTile(part).getAttribute("aria-busy")).toBe("true"));
+  expect(addTile(part).textContent).not.toContain("Waiting");
+  await userEvent.click(within(part).getByRole("tab", { name: "Backdrop" }));
+  expect(addTile(part).textContent).toContain("Waiting for the poster you’re adding");
+  await adding.answer({ status: 201, body: picture("/new.png") });
+  await waitFor(() => expect(addTile(part).textContent).toContain("From this computer"));
+});
+
+test("closing Choose artwork while a picture is on its way asks first", async () => {
+  const adding = held();
+  const { part } = await collectionDialog({ "POST /api/v1/artwork/pictures": adding.route });
+  upload(part);
+  await adding.sent();
+  await waitFor(() => expect(off(addTile(part))).toBe(true));
+  await userEvent.click(within(part).getByRole("button", { name: "Cancel" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Keep editing" }));
+  await adding.answer(refusal);
+  // Refused, there's nothing to lose.
+  await waitFor(() => expect(off(addTile(part))).toBe(false));
+  await userEvent.click(within(part).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(part.isConnected).toBe(false));
+});
+
+test("the same picture added twice has one tile, chosen, that says how it came last", async () => {
+  const { part } = await collectionDialog({
+    "POST /api/v1/artwork/pictures": () => ({ status: 201, body: picture("/same.png") }),
+    "POST /api/v1/artwork/pictures/link": () => ({ status: 201, body: picture("/same.png") }),
+  });
+  upload(part);
+  await within(part).findByRole("radio", { name: "Added from this computer, 600 × 900" });
+  await userEvent.click(within(part).getByRole("radio", { name: /^Tenet/ }));
+  await typeLink(part);
+  await userEvent.click(fetchIt(part));
+  const tile = await within(part).findByRole<HTMLInputElement>("radio", { name: "Fetched from a link, 600 × 900" });
+  expect(tile.checked).toBe(true);
+  // Automatic, Tenet and the one added.
+  expect(within(part).getAllByRole("radio")).toHaveLength(3);
+});
+
+test("a refused picture's error goes as another is added, whichever way", async () => {
+  const link = held();
+  const { part } = await collectionDialog({
+    "POST /api/v1/artwork/pictures": () => refusal,
+    "POST /api/v1/artwork/pictures/link": link.route,
+  });
+  upload(part);
+  expect(await within(part).findByText("That isn't a picture.")).toBeTruthy();
+  const field = await typeLink(part);
+  await userEvent.click(fetchIt(part));
+  await link.sent();
+  await waitFor(() => expect(within(part).queryByText("That isn't a picture.")).toBeNull());
+  await link.answer(refusal);
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  upload(part);
+  await waitFor(() => expect(field.getAttribute("aria-invalid")).toBeNull());
+});

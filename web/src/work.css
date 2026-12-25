@@ -1094,6 +1094,10 @@
   text-align: left;
   font: inherit;
 }
+.art-add:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.6;
+  cursor: default;
+}
 .art-add:focus-visible {
   outline: 0;
 }

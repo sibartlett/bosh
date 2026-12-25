@@ -40,7 +40,16 @@ import {
   type CardNote,
 } from "../collections/CardMenu";
 import { useSay } from "../collections/say";
-import { ArtTiles, savedPick, samePick, type Added, type ArtworkKind, type ArtworkPick } from "../collections/artwork";
+import {
+  ArtTiles,
+  pickOf,
+  savedPick,
+  samePick,
+  withAdded,
+  type Added,
+  type ArtworkKind,
+  type ArtworkPick,
+} from "../collections/artwork";
 import { CoverArt, yearSpan } from "../collections/covers";
 import { ListHead, ListHeadSkeleton, QuietBox } from "../collections/ListHead";
 import {
@@ -416,7 +425,7 @@ function Editor({ id }: { id: string }) {
   const { say, live } = useSay();
   const [saved, setSaved] = useState<{ poster?: boolean; backdrop?: boolean; show?: boolean }>({});
   const [added, setAdded] = useState<Record<ArtworkKind, Added[]>>({ poster: [], backdrop: [] });
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<ArtworkKind | null>(null);
   const change = useMutation({
     // The artwork read again before the pick stops pending, so the tile
     // checked doesn't step back meanwhile.
@@ -469,13 +478,23 @@ function Editor({ id }: { id: string }) {
           side={art.data[kind]}
           chosen={pending?.[kind] ?? savedPick(art.data[kind])}
           added={added[kind]}
-          busy={change.isPending || adding}
+          busy={change.isPending}
+          adding={adding}
           onChoose={(pick) => {
             if (art.data && samePick(pick, savedPick(art.data[kind]))) return;
             change.mutate(kind === "poster" ? { poster: pick } : { backdrop: pick });
           }}
-          onAdd={(picture) => setAdded((now) => ({ ...now, [kind]: [...now[kind], picture] }))}
-          onAdding={setAdding}
+          onAdd={(picture) => {
+            setAdded((now) => ({ ...now, [kind]: withAdded(now[kind], picture) }));
+            const already = samePick(pickOf(picture), savedPick(art.data[kind]));
+            say(
+              [
+                picture.link ? t("art.fetched") : t("art.added"),
+                already ? t("art.chosenAlready") : t("boxSets.editor.savingSaid"),
+              ].join(" "),
+            );
+          }}
+          onAdding={(on) => setAdding(on ? kind : null)}
         />
       )}
     </section>
@@ -502,7 +521,7 @@ function Editor({ id }: { id: string }) {
             label={t("boxSets.editor.show")}
             hint={t("boxSets.editor.showHint")}
             checked={!set.hidden}
-            disabled={change.isPending || adding}
+            disabled={change.isPending || adding !== null}
             onChange={(on) => change.mutate({ hidden: !on })}
           />
         </section>
