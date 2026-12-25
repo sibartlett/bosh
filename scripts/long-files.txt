@@ -3,7 +3,6 @@
 # Each line is "<lines> <path>", in order of path. When a file gets shorter,
 # lower its number, and remove its line once it's back within the limit.
 2265 crates/disks/src/lib.rs
-2819 crates/jellyfin/src/items.rs
 2399 crates/jellyfin/src/live_tv.rs
 2466 crates/jellyfin/src/sessions.rs
 3149 crates/jellyfin/tests/it/swiftfin.rs

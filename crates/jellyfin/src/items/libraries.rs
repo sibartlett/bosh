@@ -8,7 +8,8 @@ use axum::extract::{Path, State};
 use catalog::{Access, Cover, Library};
 use uuid::Uuid;
 
-use super::{Item, NameId, QueryResult, aspect, check_user};
+use super::images::aspect;
+use super::{Item, NameId, QueryResult, check_user};
 use crate::client::Q;
 use crate::ids::hex;
 use crate::lists::{cover_tag, narrowed};

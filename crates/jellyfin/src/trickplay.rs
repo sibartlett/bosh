@@ -1,6 +1,6 @@
 //! Seek previews as Jellyfin 10.9 and later give them
 //! ([jellyfin.md](../../../specs/jellyfin.md#trickplay)): `Trickplay` on
-//! items (in `items.rs`), and their sheets and image playlist here, as
+//! items (in `items/sources.rs`), and their sheets and image playlist here, as
 //! Jellyfin's `TrickplayController` answers them. Swiftfin fetches the
 //! sheets by index; jellyfin-web and Jellyfin Media Player too; the
 //! playlist is for players that read HLS image playlists.
