@@ -132,6 +132,18 @@ pub(crate) async fn seen(state: &AppState, viewer: &Viewer, work: Uuid) -> Resul
     }
 }
 
+/// [`seen`], for putting a mark back: a work whose files have gone since is
+/// still the viewer's to undo a mark on, where a library it sees had them
+/// ([`catalog::Catalog::keeps_all`]).
+pub(crate) async fn kept(state: &AppState, viewer: &Viewer, work: Uuid) -> Result<Effective, Box<Response>> {
+    let effective = effective(state, viewer).await?;
+    match state.catalog.keeps_all(&effective.access, &[work]).await {
+        Ok(kept) if kept.contains(&work) => Ok(effective),
+        Ok(_) => Err(Box::new(ApiError::not_found().into_response())),
+        Err(err) => Err(Box::new(unreadable(err))),
+    }
+}
+
 pub(crate) fn unreadable(err: impl std::fmt::Display) -> Response {
     internal_error!("limits.unreadable", "limits or the household can't be read: {err}")
 }

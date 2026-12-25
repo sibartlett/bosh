@@ -144,10 +144,13 @@ async fn mark(
     };
     let effective = take!(crate::profile_limits::effective(state, &viewer).await);
     let access = &effective.access;
-    match covered(state, access, viewer.profile, show, season).await {
-        Ok(Some(_)) => {}
-        Ok(None) => return ApiError::not_found().into_response(),
+    let covers = match covered(state, access, viewer.profile, show, season).await {
+        Ok(covered) => covered.is_some(),
         Err(err) => return internal(&err),
+    };
+    // An Undo may be of a show whose files have all gone since.
+    if !covers && request.restore.is_none() {
+        return ApiError::not_found().into_response();
     }
     let marks: Vec<(Uuid, Mark)> = match request.restore.as_deref() {
         None => {
@@ -170,13 +173,24 @@ async fn mark(
                 return undo_unreadable();
             };
             // Only episodes of the show (and season) it sees.
-            let seen: HashSet<Uuid> = match state.catalog.show_episodes(access, viewer.profile, show).await {
+            let mut seen: HashSet<Uuid> = match state.catalog.show_episodes(access, viewer.profile, show).await {
                 Ok(episodes) => {
                     episodes.into_iter().filter(|e| season.is_none_or(|n| e.season == n)).map(|e| e.id).collect()
                 }
                 Err(err) => return internal(&err),
             };
-            // One gone, or hidden since, is left out: the rest go back.
+            // Of a show in no library it sees now, only those whose files
+            // were in one.
+            if !covers {
+                let named: Vec<Uuid> = restores.iter().map(|(e, _)| *e).filter(|e| seen.contains(e)).collect();
+                seen = match state.catalog.keeps_all(access, &named).await {
+                    Ok(kept) if !kept.is_empty() => kept,
+                    Ok(_) => return ApiError::not_found().into_response(),
+                    Err(err) => return internal(&err),
+                };
+            }
+            // One gone for good, or hidden since, is left out: the rest go
+            // back.
             restores.into_iter().filter(|(e, _)| seen.contains(e)).collect()
         }
     };
