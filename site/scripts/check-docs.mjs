@@ -164,7 +164,9 @@ try {
     const from = box.scrollTop;
     let least = from;
     link.click();
+    const deadline = performance.now() + 8000;
     while (!link.hasAttribute("aria-current")) {
+      if (performance.now() > deadline) throw Error("The clicked topic never became current");
       await new Promise(requestAnimationFrame);
       least = Math.min(least, box.scrollTop);
     }
