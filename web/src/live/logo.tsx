@@ -1,7 +1,7 @@
 // A channel's logo on its plate, shared by Settings → Live TV, the guide
 // and the player; apart from the rest of parts.tsx so the player, loaded on
 // demand, doesn't bring Settings' words with it.
-import { useContext, useState } from "react";
+import { useContext, useReducer, useState, type CSSProperties } from "react";
 import type { components } from "../schema";
 import { cx } from "../ui";
 import { initials } from "./data";
@@ -18,6 +18,42 @@ export type LogoPlate = components["schemas"]["LogoPlate"];
 const plates = new Map<string, LogoPlate>();
 
 /**
+ * Each logo's `boxRatio`, by channel, read the first time it loads: a guide
+ * scrolled back draws its corners at once and doesn't read them again.
+ */
+const boxes = new Map<string, number | undefined>();
+
+let corners: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * The width over the height of a picture filled to all four corners (a box
+ * of its own, as every JPEG is); undefined for any other, and where its
+ * pixels can't be read.
+ */
+function boxRatio(img: HTMLImageElement): number | undefined {
+  const { naturalWidth: w, naturalHeight: h } = img;
+  if (!w || !h) return undefined;
+  corners ??= Object.assign(document.createElement("canvas"), { width: 4, height: 1 }).getContext("2d", {
+    willReadFrequently: true,
+  });
+  if (!corners) return undefined;
+  corners.clearRect(0, 0, 4, 1);
+  try {
+    [
+      [0, 0],
+      [w - 1, 0],
+      [0, h - 1],
+      [w - 1, h - 1],
+    ].forEach(([x, y], i) => corners!.drawImage(img, x!, y!, 1, 1, i, 0, 1, 1));
+    const { data } = corners.getImageData(0, 0, 4, 1);
+    return [3, 7, 11, 15].every((alpha) => data[alpha]! >= 250) ? w / h : undefined;
+  } catch {
+    // Another site's picture (ChannelLogoUrl's), which a page may not read.
+    return undefined;
+  }
+}
+
+/**
  * A channel's logo, fetched when it's first shown and fitted whole in an
  * 8:5 plate (DESIGN.md#live-tv, "Channel logos"): the picture placed with
  * both its width and height set, inset by 7% of the plate, so it's never
@@ -25,8 +61,10 @@ const plates = new Map<string, LogoPlate>();
  * read it from the logo's edge: the theme's night surface for a white
  * logo, its light plate for dark ink, its panel for colors, the mid gray
  * for one edged in both (and until it's known). Its initials on `tint`
- * while there's none. Gray when the channel is offline. Its width is the
- * `--logo-w` its place sets (48px when none does).
+ * while there's none. A logo filled to its corners has them rounded as the
+ * plate's are, so it reads as a badge, not as a picture cut off. Gray when
+ * the channel is offline. Its width is the `--logo-w` its place sets (48px
+ * when none does).
  */
 export function ChannelLogo(props: {
   id: string;
@@ -46,6 +84,8 @@ export function ChannelLogo(props: {
   // keeps its old plate here only while its old picture is cached too (a day).
   if (props.plate) plates.set(props.id, props.plate);
   const plate = props.plate ?? plates.get(props.id) ?? "mid";
+  const box = boxes.get(props.id);
+  const [, redraw] = useReducer((times: number) => times + 1, 0);
   return (
     <span
       aria-hidden="true"
@@ -62,6 +102,17 @@ export function ChannelLogo(props: {
           alt=""
           loading="lazy"
           decoding="async"
+          className={box ? "is-box" : undefined}
+          style={box ? ({ "--box": box } as CSSProperties) : undefined}
+          onLoad={(event) => {
+            if (!boxes.has(props.id)) {
+              // Edged in white or in dark ink, the server says: it's no box.
+              const edged = plate === "dark" || plate === "light";
+              boxes.set(props.id, edged ? undefined : boxRatio(event.currentTarget));
+            }
+            // Read now, or by the same channel's logo in another place since this was drawn.
+            if (boxes.get(props.id) !== box) redraw();
+          }}
           onError={() => setFailed(props.id)}
         />
       ) : (

@@ -5120,8 +5120,12 @@ See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
   (2px at least), so a wide wordmark, a tall crest and an emblem over its
   name all show whole. The picture is placed in the plate's box with
   both sides set, not sized by max-width and max-height, which a grid or
-  flex box can leave unresolved, cropping it. Without a picture, the
-  channel's initials on a `tint` or profile tone, in the same box.
+  flex box can leave unresolved, cropping it. A logo filled to all four
+  of its own corners (a box: every JPEG, many squares) has them rounded to
+  the plate's `radius-xs` (a quarter of its height at most, for a thin
+  strip), so it reads as a badge on the plate, not as a
+  picture cut off; every other logo is drawn as it came. Without a
+  picture, the channel's initials on a `tint` or profile tone, in the same box.
   Grayscale at 60% when the channel is offline; where nothing else says
   so (the player's guide band, Watched most, recording a program), the
   channel's name is followed by "Offline" for a screen reader. Sizes, by the plate's

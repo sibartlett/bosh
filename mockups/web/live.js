@@ -181,9 +181,9 @@
     ),
     // Dark, two lines: drawn for light screens.
     ledger: svg(
-      170,
+      180,
       70,
-      `<text x="2" y="40" font-size="44" font-weight="900" fill="#14202b" letter-spacing="-2">LEDGER</text><rect x="2" y="48" width="166" height="3" fill="#c8102e"/><text x="3" y="68" font-size="15" font-weight="700" fill="#14202b" letter-spacing="7">BUSINESS</text>`,
+      `<text x="2" y="40" font-size="44" font-weight="900" fill="#14202b" letter-spacing="-2">LEDGER</text><rect x="2" y="48" width="174" height="3" fill="#c8102e"/><text x="3" y="68" font-size="15" font-weight="700" fill="#14202b" letter-spacing="7">BUSINESS</text>`,
     ),
     // A tall crest.
     seven: svg(
@@ -203,13 +203,13 @@
       104,
       `<g transform="translate(55 52)"><path d="M0 0L-38-18A42 42 0 0 1-22-38z" fill="#f59e0b"/><path d="M0 0L-22-38A42 42 0 0 1 0-44z" fill="#ef4444"/><path d="M0 0L0-44A42 42 0 0 1 22-38z" fill="#8b5cf6"/><path d="M0 0L22-38A42 42 0 0 1 38-18z" fill="#0ea5e9"/></g><text x="55" y="98" font-size="34" font-weight="900" fill="#fff" text-anchor="middle" letter-spacing="1">PILOT</text>`,
     ),
-    // A very wide wordmark.
+    // A very wide wordmark, drawn right to its own edge.
     planet: svg(
-      260,
+      300,
       40,
-      `<circle cx="20" cy="20" r="16" fill="#16a34a"/><ellipse cx="20" cy="20" rx="24" ry="6" fill="none" stroke="#bbf7d0" stroke-width="3" transform="rotate(-18 20 20)"/><text x="52" y="32" font-size="32" font-weight="800" fill="#f0fdf4" letter-spacing="1">PLANET DOCS</text>`,
+      `<circle cx="26" cy="20" r="16" fill="#16a34a"/><ellipse cx="26" cy="20" rx="24" ry="6" fill="none" stroke="#bbf7d0" stroke-width="3" transform="rotate(-18 26 20)"/><text x="58" y="32" font-size="32" font-weight="800" fill="#f0fdf4" letter-spacing="1">PLANET DOCS</text>`,
     ),
-    // Two lines in a box.
+    // Two lines in a box, filled to its corners.
     cin1: svg(
       130,
       62,
@@ -241,6 +241,9 @@
     ledger: "light",
     laugh: "mid",
   };
+  // The logos filled to their own corners, by width over height: their corners are rounded as the plate's are. The
+  // client sees which are as they load; here it's given.
+  const BOX = { cin1: 130 / 62 };
 
   /* ---------- A large lineup ---------- */
 
@@ -1249,7 +1252,7 @@
   // The logo fitted whole on the neutral plate, whatever its shape; the initials on a tone where there's none.
   const logo = (c, cls = "") =>
     LOGOS[c.id]
-      ? `<span class="lv-logo has-art${PLATE[c.id] ? " plate-" + PLATE[c.id] : ""}${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true"><img src="${LOGOS[c.id]}" alt=""></span>`
+      ? `<span class="lv-logo has-art${PLATE[c.id] ? " plate-" + PLATE[c.id] : ""}${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true"><img${BOX[c.id] ? ` class="is-box" style="--box:${BOX[c.id]}"` : ""} src="${LOGOS[c.id]}" alt=""></span>`
       : `<span class="lv-logo tone-${c.tone}${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true">${esc(c.mono)}</span>`;
   // Twins: the names shown in more than one region (no region counts as one), over what this profile
   // sees; worked out again only when that changes (the lineup, the profile, its groups).
