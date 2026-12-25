@@ -63,8 +63,17 @@ export function PlayerRecord(props: {
   const who = useRecorder();
   // Here, not in Record: that goes between programs, with the player still there.
   const over = useOverPlayer();
+  const [questioned, setQuestioned] = useState(false);
+  const { onAsking } = props;
+  const asking = over[0] !== null || questioned;
+  useEffect(() => {
+    onAsking(asking);
+    return () => onAsking(false);
+  }, [asking, onAsking]);
   if (!props.channel || !props.program || !who.records) return null;
-  return <Record {...props} channel={props.channel} program={props.program} who={who} over={over} />;
+  return (
+    <Record {...props} onAsking={setQuestioned} channel={props.channel} program={props.program} who={who} over={over} />
+  );
 }
 
 function Record(props: {
@@ -72,6 +81,7 @@ function Record(props: {
   program: ProgramView;
   open: boolean;
   onOpen: (open: boolean) => void;
+  /** A question is open. */
   onAsking: (asking: boolean) => void;
   who: { profile: string; admin: boolean };
   over: ReturnType<typeof useOverPlayer>;
@@ -87,11 +97,12 @@ function Record(props: {
   const panel = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const { onAsking } = props;
-  const asking = ruling !== null || !!stopping;
+  const questioned = !!stopping;
+  const asking = ruling !== null || questioned;
   useEffect(() => {
-    onAsking(asking);
-  }, [asking, onAsking]);
-  useEffect(() => () => onAsking(false), [onAsking]);
+    onAsking(questioned);
+    return () => onAsking(false);
+  }, [questioned, onAsking]);
   const { mark } = recording;
   const busy = recording.record.isPending || recording.unrecord.isPending;
   const elapsed = Math.floor((Date.now() - program.start) / 60000);

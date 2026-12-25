@@ -60,6 +60,8 @@ export function HistoryKept() {
     if (!isKeep(value) || !saving) return;
     last.current = value;
     ask.reset();
+    // One refused before is read by now.
+    if (save.error) save.reset();
     if (value === saving) return;
     if (shortens(saving, value)) ask.mutate(value);
     else save.mutate(value);

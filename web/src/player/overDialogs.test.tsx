@@ -307,6 +307,7 @@ async function optionsOverLive() {
 
 test("a recording's options stay as the program ends with none after it", async () => {
   let programs = [news];
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
   signedIn({
     "GET /api/v1/live/guide": () => ({ status: 200, body: { rows: [{ channel, programs }], total: 1, next: null } }),
   });
@@ -315,6 +316,13 @@ test("a recording's options stay as the program ends with none after it", async 
   await act(() => client.invalidateQueries());
   await waitFor(() => expect(document.querySelector(".lv-recbtn")).toBeNull());
   expect(editor.isConnected).toBe(true);
+  // The player's controls stay under it, which nothing else keeps there.
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(document.querySelector("section.player")!.classList.contains("p-idle")).toBe(false);
+  await userEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(document.querySelector("section.player")!.classList.contains("p-idle")).toBe(true);
+  vi.useRealTimers();
 });
 
 test("Play from another device over Live TV takes a recording's options with nothing changed with it", async () => {

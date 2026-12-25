@@ -447,6 +447,10 @@ test("a shorter time asked about while another is saved isn't shown as confirmed
   await act(async () => waiting.shift()!());
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(sent.filter((s) => s.route === "PUT /api/v1/server/history")).toHaveLength(1);
+  // Until another's chosen.
+  await userEvent.selectOptions(select, "3m");
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  expect(screen.queryByText(/Something went wrong/)).toBeNull();
 });
 
 test("another administrator shortening how long plays are kept is told every account's go, with no count", async () => {
