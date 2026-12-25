@@ -1954,19 +1954,15 @@
     }
   }
   extraPages.downloads = { title: () => "Downloads", active: "downloads", render: renderPage };
-  // Leaving Downloads carries out what was removed there, before the next page is drawn.
-  addEventListener(
-    "hashchange",
-    () => {
-      if (location.hash.startsWith("#downloads")) return;
-      for (let i = downloads.length - 1; i >= 0; i--)
-        if (downloads[i].gone) {
-          delete downloads[i].gone;
-          drop(downloads[i]);
-        }
-    },
-    true,
-  );
+  // Leaving Downloads carries out what was removed there (popstate comes before the next page is drawn).
+  addEventListener("popstate", () => {
+    if (location.hash.startsWith("#downloads")) return;
+    for (let i = downloads.length - 1; i >= 0; i--)
+      if (downloads[i].gone) {
+        delete downloads[i].gone;
+        drop(downloads[i]);
+      }
+  });
 
   /* ---------- The navigation, and the app opened offline ---------- */
   // The shell drew its destinations before this script ran: again, with Downloads.
