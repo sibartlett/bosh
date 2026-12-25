@@ -42,7 +42,7 @@ import { PlaylistCardMenu } from "./listMenus";
 import { OrderedList } from "./OrderedList";
 import { librariesQuery } from "../shell";
 import { onTv } from "../shell/tv";
-import { usePlayList } from "./playing";
+import { anyPlays, usePlayList } from "./playing";
 import { libraryNames, readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
 import { UnreadableRuleArea } from "./UnreadableRule";
@@ -216,8 +216,8 @@ function Playlist_({ id }: { id: string; me: Me }) {
         // With no rule to put in words, its line says it's smart, as its row's does.
         facts={playlist.smart && !words ? t("playlist.yoursSmart", { line }) : t("playlist.yours", { line })}
         about={words && <RuleBox words={words} />}
-        play={{ ready: works.length > 0, loading: entries.isPending, start: () => void playAt(0) }}
-        shuffle={{ ready: works.length > 1 || entries.hasNextPage, start: () => void shuffle() }}
+        play={{ ready: anyPlays(works), loading: entries.isPending, start: entries.data && (() => void playAt(0)) }}
+        shuffle={{ ready: entries.hasNextPage || (works.length > 1 && anyPlays(works)), start: () => void shuffle() }}
         // On a TV the playlist isn't changed (DESIGN.md#states).
         actions={
           !onTv() && (

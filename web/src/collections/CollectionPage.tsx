@@ -44,7 +44,7 @@ import { ListHead, ListHeadSkeleton, QuietBox, RuleBox } from "./ListHead";
 import { useCollectionManage, type CollectionNote } from "./manage";
 import { OrderedList } from "./OrderedList";
 import { onTv } from "../shell/tv";
-import { usePlayList } from "./playing";
+import { anyPlays, usePlayList } from "./playing";
 import { readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
 import { UnreadableRuleArea } from "./UnreadableRule";
@@ -65,7 +65,11 @@ function facts(
 ): string[] {
   const out = [worksWord(libraryKind, collection.count)];
   const years = (works ?? []).map((w) => w.year).filter((y): y is number => typeof y === "number");
-  if (all && years.length > 0) out.push(yearSpan(Math.min(...years), Math.max(...years)));
+  if (all && years.length > 0) {
+    const [first, last] = [Math.min(...years), Math.max(...years)];
+    // One year is all of them only when none is without one.
+    if (first !== last || years.length === works?.length) out.push(yearSpan(first, last));
+  }
   return out;
 }
 
@@ -176,8 +180,8 @@ function Collection_({ id, me }: { id: string; me: Me }) {
             )
           )
         }
-        play={{ ready: items.length > 0, loading: works.isPending, start: () => void playAt(0) }}
-        shuffle={{ ready: items.length > 1 || works.hasNextPage, start: () => void shuffle() }}
+        play={{ ready: anyPlays(items), loading: works.isPending, start: works.data && (() => void playAt(0)) }}
+        shuffle={{ ready: works.hasNextPage || (items.length > 1 && anyPlays(items)), start: () => void shuffle() }}
         actions={
           admin &&
           !onTv() && (

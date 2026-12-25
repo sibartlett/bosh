@@ -1354,12 +1354,14 @@
   // they just did. Each page gives what is its own.
   const meta = (text) => `<span class="media-meta">${text}</span>`;
   function listHead({ back, backdrop, cover, name, facts, summary, about = "", actions, note = "" }) {
-    return `${backdrop ? `<div class="film-banner cl-banner"><img src="${backdrop}" alt="">${back}</div>` : back}
+    return `${outOfDate()}${backdrop ? `<div class="film-banner cl-banner"><img src="${backdrop}" alt="">${back}</div>` : back}
   <div class="cl-head">${cover}<div class="cl-head-text">
     <h1>${esc(name)}</h1>
     <p class="cl-facts">${facts.filter(Boolean).join(' <span aria-hidden="true">·</span> ')}</p>
     ${summary ? `<p class="cl-summary">${esc(summary)}</p>` : ""}${about}${actions}<p class="cl-note" role="status">${note || ""}</p></div></div>`;
   }
+  // With nothing to play, Play is dimmed, and pressing it says why.
+  const playNothing = `<button type="button" class="action cl-play" aria-disabled="true" data-cl-nothing>${ic("play")}Play</button>`;
   window.boshListHead = listHead;
   window.boshMeta = meta;
 
@@ -1396,9 +1398,7 @@
         : "";
     const actions = ids.length
       ? `<div class="cl-actions"><a class="action cl-play" href="#play/${(sortedIds || ids)[0]}/start" data-cl-play="${c.id}">${ic("play")}Play</a><a class="sheet-secondary cl-shuffle" href="#play/${ids[Math.floor(ids.length / 2)]}/start">${ic("shuffle")}Shuffle</a>${mock.admin && !isTV() ? collectionMore(c) : ""}</div>`
-      : mock.admin && !isTV()
-        ? `<div class="cl-actions">${collectionMore(c)}</div>`
-        : "";
+      : `<div class="cl-actions">${playNothing}${mock.admin && !isTV() ? collectionMore(c) : ""}</div>`;
 
     // The backdrop behind the head, fitted as a work's: the one chosen, else
     // its first film's; without one (or with None chosen), the plain back link.
@@ -1541,7 +1541,7 @@
         view.innerHTML = skeletonPage();
         return;
       }
-      view.innerHTML = outOfDate() + collectionView(c);
+      view.innerHTML = collectionView(c);
     },
   };
 
@@ -1678,6 +1678,10 @@
       say("Done. The new order is saved.");
       return;
     }
+    if (t.closest("[data-cl-nothing]")) {
+      view.querySelector(".cl-note").textContent = "Nothing here can be played right now.";
+      return;
+    }
     if (t.closest("[data-cl-retry]")) {
       const u = new URL(location.href);
       u.searchParams.delete("cl");
@@ -1811,7 +1815,7 @@
         : "";
     const actions = items.length
       ? `<div class="cl-actions"><a class="action cl-play" href="${infos[0].play}${p.kind === "manual" && infos.every((i) => i.kind === "film") ? `/pl-${p.id}` : ""}">${ic("play")}Play</a>${items.length > 1 ? `<a class="sheet-secondary cl-shuffle" href="${infos[Math.min(2, infos.length - 1)].play}">${ic("shuffle")}Shuffle</a>` : ""}${more}</div>`
-      : `<div class="cl-actions">${more}</div>`;
+      : `<div class="cl-actions">${playNothing}${more}</div>`;
     const body = p.unreadable
       ? unreadableArea(`#playlists/${p.id}/edit`)
       : !items.length
@@ -1831,7 +1835,6 @@
           ? `<ol class="ord fixed">${infos.map((it, i) => `<li class="ord-row"><span class="ord-n" aria-hidden="true">${i + 1}</span><a class="ord-main" href="${it.play}">${unseen("Play", true)}<span class="ord-art${it.still ? " still" : ""}"><img src="${it.art}" alt=""></span><span class="ord-text"><strong>${esc(it.title)}</strong> <small>${esc(it.line)} · ${runtime(it.minutes)}</small></span></a></li>`).join("")}</ol>`
           : orderList(infos);
     view.innerHTML =
-      outOfDate() +
       listHead({
         back: '<a class="back" href="#playlists">← Playlists</a>',
         cover: mosaic(items, "cl-head-art", p.name, p.id),
@@ -1846,8 +1849,7 @@
         about: rule,
         actions,
         note,
-      }) +
-      body;
+      }) + body;
   }
   extraPages.playlists = {
     title: (parts) =>

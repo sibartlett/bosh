@@ -5,7 +5,7 @@
 /* Its width set, so a short window crops the picture and doesn't narrow it. */
 .cl-banner {
   width: 100%;
-  max-height: 44vh;
+  max-height: calc(44vh / var(--tv-zoom, 1));
 }
 /* The head sits inset under it, the cover over its foot. */
 .cl-banner + .cl-head {
@@ -40,7 +40,7 @@
 .cl-head-art {
   width: 100%;
 }
-.cl-head :is(.collection-cover, .pl-cover) {
+.cl-head :is(.collection-cover, .pl-cover):not([data-skeleton]) {
   box-shadow: var(--shadow-md);
 }
 .cl-head h1 {

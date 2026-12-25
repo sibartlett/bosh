@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 const movies = { id: "l1", name: "Movies", kind: "movies" };
-const film = (id: string, title: string, year: number) => ({
+const film = (id: string, title: string, year?: number) => ({
   id,
   kind: "movie",
   title,
@@ -152,8 +152,12 @@ test.each(["collection", "box set"] as const)("a %s whose backdrop fails gets th
   await heading();
   const banner = document.querySelector(".cl-banner")!;
   expect(banner.querySelector("a.on-art")).toBeTruthy();
+  const back = banner.querySelector<HTMLElement>("a.on-art")!;
+  back.focus();
   fireEvent.error(banner.querySelector("img")!);
   expect(document.querySelector(".cl-banner")).toBeNull();
+  // Someone on it stays on it.
+  expect(document.activeElement).toBe(back);
   expect(document.querySelector("main a.cl-back")?.textContent).toMatch(/in Movies$/);
 });
 
@@ -177,4 +181,33 @@ test.each(kinds)("Play on a %s with nothing to play says so", async (kind) => {
   await waitFor(() => expect(document.querySelector("[data-start-wait]")).toBeNull());
   fireEvent.click(play());
   expect(await screen.findByText(/can be played right now\.$/)).toBeTruthy();
+});
+
+test.each(kinds)("Play on a %s whose titles are all away is dimmed", async (kind) => {
+  serving(films.map((work) => ({ ...work, available: false })));
+  const { client } = start(page[kind]);
+  await heading();
+  await settled(client);
+  expect(play().getAttribute("aria-disabled")).toBe("true");
+});
+
+test.each([
+  ["collection", "GET /api/v1/collections/c1/works"],
+  ["playlist", "GET /api/v1/playlists/p1/entries"],
+] as const)("Play on a %s that couldn't be read doesn't say it holds nothing", async (kind, route) => {
+  serving(films, { [route]: () => ({ status: 503, body: { code: "busy", message: "Busy." } }) });
+  start(page[kind]);
+  await heading();
+  await screen.findByText("Busy.");
+  fireEvent.click(play());
+  await act(async () => {});
+  expect(screen.queryByText(/can be played right now/)).toBeNull();
+});
+
+test("a collection says one year only when all of it is from that year", async () => {
+  serving([film("w1", "Lantern Bay", 2021), film("w2", "Small Hours")]);
+  const { client } = start(page.collection);
+  await heading();
+  await settled(client);
+  expect(document.querySelector(".cl-facts")?.textContent).toBe("2 movies");
 });

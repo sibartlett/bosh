@@ -43,7 +43,7 @@
   margin-top: 10px;
 }
 /* Bones in a cover's, the hero's or a banner's shape keep the shimmer. */
-[data-skeleton]:is(.cover, .hero, .film-banner) {
+[data-skeleton]:is(.cover, .pl-cover, .hero, .film-banner) {
   background: linear-gradient(90deg, var(--color-well), var(--color-sunken), var(--color-well)) 0 0 / 200% 100%;
   box-shadow: none;
 }

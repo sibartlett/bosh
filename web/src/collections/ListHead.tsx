@@ -32,7 +32,8 @@ export function ListHead(props: {
     ready: boolean;
     /** While what the list holds isn't known yet. */
     loading?: boolean;
-    start: () => void;
+    /** None until it's known what the list holds: a press does nothing. */
+    start?: () => void;
   };
   shuffle?: { ready: boolean; start: () => void };
   /** After Play and Shuffle: More, or Edit. */
@@ -59,8 +60,9 @@ export function ListHead(props: {
   return (
     <>
       <Stale className="cl-stale" error={stale.error} retry={stale.retry} />
-      {backdrop ? (
-        <div className="film-banner cl-banner">
+      {/* One element either way, so the way back keeps focus when the backdrop fails. */}
+      <div className={backdrop ? "film-banner cl-banner" : undefined}>
+        {backdrop && (
           <Picture
             key={backdrop.address}
             src={backdrop.address}
@@ -71,11 +73,9 @@ export function ListHead(props: {
             eager
             onError={() => setFailed(backdrop.address)}
           />
-          {back}
-        </div>
-      ) : (
-        back
-      )}
+        )}
+        {back}
+      </div>
       <div className="cl-head">
         <div className="cl-head-art">{props.cover}</div>
         <div className="cl-head-text">
@@ -97,7 +97,7 @@ export function ListHead(props: {
               type="button"
               className="cl-play"
               aria-disabled={!play.ready || undefined}
-              onClick={() => !play.loading && play.start()}
+              onClick={play.start}
             >
               <PlayMark />
               {play.label ?? t("page.play")}

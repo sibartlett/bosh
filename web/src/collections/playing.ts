@@ -46,6 +46,11 @@ function queueable(works: WorkInfo[]): string[] {
     .slice(0, THEN_AT_MOST);
 }
 
+/** Whether a list holds anything to play. A show counts: whether it has an episode left is asked for when it's played. */
+export function anyPlays(works: WorkInfo[]): boolean {
+  return works.some((work) => work.kind === "show" || work.available);
+}
+
 /** Plays a list from a place in it, or shuffled; says false when there's nothing it can play. */
 export function usePlayList() {
   const navigate = useNavigate();
