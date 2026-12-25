@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM jellyfin_tokens\n                   WHERE app_password_id = ?1 AND device_id = '' AND app = ?2 AND device = ?3 AND address = ?4\n                   RETURNING id AS \"id!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "jellyfin_tokens",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9d8f4ee51673e1d57c868609304cac1edc3345288a54424d9b7ae073a29d8fb8"
+}

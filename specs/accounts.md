@@ -1481,7 +1481,8 @@ The web client's sign-ins:
   does.
 - A session that ends, whose account is disabled, or that a password change
   signs out, stops working at once, even one being checked at that moment.
-  Its event stream and remote connection close within 30 seconds. While
+  Its event stream and remote connection close at once too, and
+  [what it plays ends with it](#what-ends-with-a-sign-in). While
   the sign-in can't be checked (the database not answering) they stay
   open, for 5 minutes at most; then they close as if it had ended.
 - A restore signs everyone out ([ops.md](ops.md#restoring)). The server
@@ -1795,16 +1796,44 @@ Administrators see members' accounts' in the account's settings, and end
 them there; the owner's and administrators' accounts' are the owner's
 alone ([Sessions](#sessions)).
 
+## What ends with a sign-in
+
+What a device plays ends when it's signed out, however that comes about:
+signing out there, ending it from Sessions or Apps and devices, signing out
+everywhere, a password change that signs others out, unlinking a provider's
+sign-in with its sessions, an app password ended, and an account disabled or
+deleted, or a profile deleted.
+
+- **Everything it plays, at once**: films and episodes, converted or sent as
+  a file, downloads being sent, and Live TV, whose tuner is free for another
+  channel when nobody else watches it. A file cut off so ends in an error, never
+  as if it were complete, and a download's key opens nothing from then on.
+- **By the sign-in, not the profile**: the account's other devices, and
+  others watching the same channel, play on, and a recording under way isn't
+  touched. Tabs of one browser share its sign-in, so signing out in one ends
+  all of them.
+- **A sign-in that goes on** ends nothing: switching profiles, a session used
+  again, and an app that signs in again with its app password: its sign-in
+  goes on by a new token, which it asks with from then on.
+- **One signal** tells of every such end once it's saved
+  (`Accounts::sign_ins_ended`); one follower then asks which of the sign-ins
+  something plays for are over, and ends that. What starts at the same
+  moment is checked too, and everything playing every 30 seconds. Sign-ins
+  that can't be read leave things playing and are asked about again after 5
+  seconds.
+- Casts have [their own rule](casting.md#who-may-cast).
+
 ## Disabling and deleting
 
 - An administrator can **disable** an account (not the owner's): its
-  sessions and tokens stop at once, with what it cast
+  sessions and tokens stop at once, with [what they
+  play](#what-ends-with-a-sign-in) and what it cast
   ([casting.md](casting.md#who-may-cast)), and it can't sign in until enabled.
 - **Deleting** an account deletes its profiles and their data: progress,
   ratings, lists, history, playlists, tokens. Requests it made stay, without
   its name.
 - **Deleting a profile** deletes its data; the main profile can't be deleted
-  without the account. Its sessions and what it cast end with it (moved to another
+  without the account. Its sessions, what they play and what it cast end with it (moved to another
   profile, a child's device would be its parent's without the PIN); a
   profile doesn't delete itself.
 - The person can download their profiles' data (history, ratings, lists) as

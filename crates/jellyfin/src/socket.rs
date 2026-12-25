@@ -15,7 +15,8 @@
 //! The sign-in is checked every [`SESSION_CHECKED_EVERY`], and at once
 //! when the accounts say a Jellyfin token was deleted: the socket closes
 //! with [`CLOSE_SIGNED_OUT`] when it ended, and the app is no target from
-//! then; or when it couldn't be checked for [`UNCHECKED_AT_MOST`], as the
+//! then; when the app signed in again, its sign-in going on by a new token,
+//! whose socket keeps it one; or when it couldn't be checked for [`UNCHECKED_AT_MOST`], as the
 //! server's own events stream does. The check doesn't count as using the sign-in, so an app left open
 //! doesn't keep it from ending when idle.
 
@@ -719,8 +720,12 @@ impl Socket {
                 Next::Carry
             }
             Ok(_) => {
-                // No target from now, whichever of its sockets sees it first.
-                self.jellyfin.forget_app(self.token.id);
+                // No target from now, whichever of its sockets sees it first;
+                // unless its sign-in goes on by a new token, or can't be
+                // read: closing takes this socket alone away.
+                if matches!(self.jellyfin.inner.accounts.jellyfin_token_by_id(self.token.id).await, Ok(None)) {
+                    self.jellyfin.forget_app(self.token.id);
+                }
                 Next::Close(CLOSE_SIGNED_OUT, "Signed out.")
             }
             Err(err) => {

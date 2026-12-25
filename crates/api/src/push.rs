@@ -191,7 +191,10 @@ pub(crate) async fn subscribe(
     headers: HeaderMap,
     body: Result<Json<PushBody>, JsonRejection>,
 ) -> Response {
-    let viewer = take!(viewer(&state, &headers).await);
+    // It ends with this sign-in (notifications.md#downloads-by-web-push).
+    let Some((viewer, session)) = state.auth.signed_in(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "notifications.notASubscription").into_response();
     };
@@ -203,11 +206,6 @@ pub(crate) async fn subscribe(
         p256dh: body.subscription.keys.p256dh,
         auth: body.subscription.keys.auth,
     };
-    // It ends with this sign-in (notifications.md#downloads-by-web-push).
-    let session = state.auth.session(&headers).await;
-    if session.is_none() && crate::auth::session_token(&headers).is_some() {
-        return ApiError::unauthorized().into_response();
-    }
     match push.subscribe_browser(viewer.profile, body.device, session, &devices, &subscription, downloads).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(&err),

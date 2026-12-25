@@ -19,6 +19,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use playback::Cut;
 use playback::downloads::{
     Action, Ask, Asker, CheckIn, Collect, Device, DeviceChange, DeviceRemoved, Download, DownloadError, Downloads,
     Holder, Keyed, Naming, OnDevice, PlayedOffline, Reported, Size, State as Kept,
@@ -1406,7 +1407,9 @@ pub(crate) async fn check_in(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let viewer = take!(viewer(&state, &headers).await);
+    let Some((viewer, session)) = state.auth.signed_in(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
     let Ok(Path(device)) = id else { return ApiError::not_found().into_response() };
     let downloads = take!(downloads_of(&state));
     // Each profile's downloads under its own limits, whoever checks in.
@@ -1427,7 +1430,7 @@ pub(crate) async fn check_in(
         );
         holders.insert(other, holder(effective, &apps));
     }
-    match downloads.check_in(viewer.account, viewer.profile, device, &holders).await {
+    match downloads.check_in(session, viewer.account, viewer.profile, device, &holders).await {
         Ok(check_in) => {
             // What was waiting here is told no more, to whichever of the
             // account's profiles is subscribed: the device collects for each
@@ -1439,7 +1442,6 @@ pub(crate) async fn check_in(
                 });
                 // The profile's own subscription here ends with the sign-in
                 // it checked in with.
-                let session = state.auth.session(&headers).await;
                 for profile in profiles {
                     let session = session.filter(|_| profile == viewer.profile);
                     if let Err(err) = push.checked_in(profile, device, session).await {
@@ -1618,14 +1620,23 @@ pub(crate) async fn played(
 
 /// The download a key opens, once the profile's limits allow it still:
 /// one they don't is refused, and its device told to remove the copy at
-/// its next check-in.
-async fn keyed(state: &AppState, key: &str) -> Result<(Downloads, Keyed), Box<Response>> {
+/// its next check-in. A key whose sign-in ended opens nothing: its device
+/// is given another as it checks in signed in again. With what cuts its
+/// file off as the sign-in ends.
+async fn keyed(state: &AppState, key: &str) -> Result<(Downloads, Keyed, Cut), Box<Response>> {
     let downloads = downloads_of(state)?.clone();
     let keyed = match downloads.by_key(key).await {
         Ok(Some(keyed)) => keyed,
         Ok(None) => return Err(Box::new(ApiError::not_found().into_response())),
         Err(err) => return Err(Box::new(unreadable(err))),
     };
+    // Held before its sign-in is checked, so its end meanwhile isn't missed.
+    let cut = keyed.sign_in.map_or_else(Cut::never, |sign_in| state.sent_to.to(sign_in));
+    if let Some(sign_in) = keyed.sign_in
+        && !state.accounts.sign_in_holds(sign_in).await.map_err(|err| Box::new(crate::auth::error(err)))?
+    {
+        return Err(Box::new(ApiError::not_found().into_response()));
+    }
     let effective = state.seer.effective(keyed.profile, false).await.map_err(|err| Box::new(unreadable(err)))?;
     // As check-in judges it: a copy hidden for its day is kept.
     let sees = state
@@ -1648,7 +1659,7 @@ async fn keyed(state: &AppState, key: &str) -> Result<(Downloads, Keyed), Box<Re
         }
         return Err(Box::new(ApiError::not_found().into_response()));
     }
-    Ok((downloads, keyed))
+    Ok((downloads, keyed, cut))
 }
 
 /// A download's file, with ranges, at its keyed address: fetched in chunks
@@ -1688,7 +1699,7 @@ pub(crate) async fn file(
 }
 
 async fn serve_file(state: &AppState, method: &Method, headers: &HeaderMap, key: &str) -> Response {
-    let (downloads, keyed) = take!(keyed(state, key).await);
+    let (downloads, keyed, cut) = take!(keyed(state, key).await);
     let size = keyed.bytes;
     let part = match wanted(headers, size) {
         Ok(part) => part,
@@ -1712,7 +1723,7 @@ async fn serve_file(state: &AppState, method: &Method, headers: &HeaderMap, key:
         if let Err(err) = downloads.fetching(&keyed, start, start + length).await {
             tracing::warn!("a download being collected can't be marked so: {err}");
         }
-        Body::from_stream(ReaderStream::with_capacity(file.take(length), 256 * 1024))
+        Body::from_stream(cut.guard(ReaderStream::with_capacity(file.take(length), 256 * 1024)))
     };
     let mut response = file_answer(body, size, part.as_ref(), "video/mp4");
     let response_headers = response.headers_mut();
@@ -1757,7 +1768,7 @@ pub(crate) async fn subtitles(
 }
 
 async fn serve_subtitles(state: &AppState, method: &Method, key: &str, track: i64) -> Response {
-    let (downloads, keyed) = take!(keyed(state, key).await);
+    let (downloads, keyed, _) = take!(keyed(state, key).await);
     let Some(path) = keyed.subtitle_path(&downloads, track) else { return ApiError::not_found().into_response() };
     let text = match tokio::fs::read(&path).await {
         Ok(text) => text,

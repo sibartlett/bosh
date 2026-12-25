@@ -2,8 +2,7 @@
 //! the channel's running tuner, or starts one on the best feed with a
 //! connection free; every viewer of a channel shares its tuner, its one
 //! connection and its pause buffer. A feed that fails gives way to the
-//! next; a feed that gives nothing is offline until it plays, tried again
-//! in the background.
+//! next; one that gives nothing is offline, tried again until it plays.
 //!
 //! A session lives while its stream is read or its player reports: one
 //! that goes quiet for [`Timings::linger`] ends. A tuner with no viewers
@@ -13,6 +12,7 @@
 mod buffer;
 pub mod connections;
 mod feeds;
+mod sign_ins;
 mod tuner;
 
 use std::collections::{HashMap, VecDeque};
@@ -1218,16 +1218,7 @@ impl Tuning {
     /// Stops `profile`'s sessions on `device` on purpose, as its player
     /// would: a switch of profile on the device, once it's made. How many.
     pub fn leave_device(&self, profile: Uuid, device: Uuid) -> usize {
-        let ids: Vec<Uuid> = {
-            let state = self.0.state();
-            state
-                .sessions
-                .values()
-                .filter(|s| s.viewer.profile == profile && s.device == device)
-                .map(|s| s.id)
-                .collect()
-        };
-        ids.into_iter().filter(|id| self.leave(profile, *id, true).is_ok()).count()
+        self.leave_where(|s| s.viewer.profile == profile && s.device == device)
     }
 
     /// Ends what `profile` watches on `device`: a film started there.

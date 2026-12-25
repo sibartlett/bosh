@@ -1042,6 +1042,7 @@ impl Attempt<'_> {
                 user_agent: None,
                 path_home: None,
                 cast_by: Some(self.caster.profile),
+                sign_in: None,
             },
             // The queue moved here, else the one of what the caster's
             // profile plays on the device: each try is a device of its own

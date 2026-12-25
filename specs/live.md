@@ -937,6 +937,10 @@ Wave 2 settled these:
   profile's Live TV access and groups as they are now: one it may no
   longer watch ends (`not_allowed`), whether or not its player reports.
   Limits that can't be read leave sessions playing.
+- **Signed out.** A session ends with the sign-in that watches
+  ([accounts.md](accounts.md#what-ends-with-a-sign-in)), as when its viewer
+  leaves (`left`): its raw stream stops, and the tuner with it when nobody
+  else watches.
 - **Starting.** Buffers a stop left behind in `cache/live/` are taken away
   in the background, so the server doesn't wait on them to start.
 

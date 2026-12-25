@@ -15,6 +15,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+use crate::live_tv::feed;
 use crate::shapes;
 
 use std::fmt::Write as _;
@@ -23,7 +24,6 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
-use axum::extract::Path;
 use axum::http::{Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -86,16 +86,6 @@ async fn playlist(axum::extract::State(base): axum::extract::State<String>) -> S
 
 async fn guide() -> Response {
     ([("content-type", "application/xml")], GUIDE).into_response()
-}
-
-/// A feed: a picture's packets every 20 ms, for as long as it's read.
-async fn feed(Path(_name): Path<String>) -> Response {
-    let body = futures_util::stream::unfold(0u8, |n| async move {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        let chunk = live_api::ts::fake::gop(n, 3);
-        Some((Ok::<_, std::io::Error>(axum::body::Bytes::from(chunk)), n.wrapping_add(1)))
-    });
-    ([("content-type", "video/mp2t")], Body::from_stream(body)).into_response()
 }
 
 struct Server {

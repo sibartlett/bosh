@@ -783,6 +783,9 @@ impl Accounts {
             return Err(AccountsError::Conflict(Clash::OnlyWayInWhileOff));
         }
         tx.commit().await?;
+        if ended > 0 {
+            self.sign_ins_may_have_ended();
+        }
         let by = if viewer.account == account { "by the person" } else { "by an administrator" };
         audit(provider, Some(account), &format!("unlinked {by}, signing out {ended} sessions"));
         Ok(ended)

@@ -433,6 +433,7 @@ impl Casting {
             user_agent: None,
             path_home: None,
             cast_by: Some(caster.profile),
+            sign_in: None,
         };
         let watch = Watch {
             viewer: Viewer {
