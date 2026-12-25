@@ -19,6 +19,7 @@ import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
 import { sizeWords } from "./downloads/data";
+import type { Turn } from "./downloads/inTurn";
 import type { Kept } from "./downloads/kept";
 import { downloadedPath, playsFrom, useAway, useKeptHere, useReachable, type PlaysFrom } from "./downloads/playHere";
 import { readAhead } from "./player/ahead";
@@ -45,7 +46,7 @@ export interface PlayChoice {
 /** The address and state that open the player on `work`: its stream, or the download kept here. */
 export function usePlay(work: string) {
   const navigate = useNavigate();
-  return (choice: PlayChoice, downloaded = false, plays = work) => {
+  return (choice: PlayChoice, downloaded = false, plays = work, turn?: Turn) => {
     // One plays at a time: what streams stops first, rather than drawing small over the download.
     if (downloaded) closePlayer();
     return downloaded
@@ -53,6 +54,7 @@ export function usePlay(work: string) {
           state: {
             fromStart: choice.start_ms === 0,
             ...(choice.start_ms ? { fromMs: choice.start_ms } : {}),
+            ...(turn ? { turn } : {}),
             back: true,
           } satisfies DownloadedChoice,
         })
@@ -69,6 +71,8 @@ export interface DownloadedChoice {
    * from there where that's later than where it got to on this device.
    */
   fromMs?: number;
+  /** Come to after another title, or by its show's Play: from the start where that place is an old rewatch's. */
+  turn?: Turn;
   /** Opened from a page here: leaving goes back there, else to the work's page. */
   back?: boolean;
 }
@@ -89,9 +93,10 @@ export function usePlayWhere(props: {
   /**
    * Plays a download kept here while Bosh can't be reached or away from
    * home (`away`, as the server says): Play on a work's page, which says
-   * so. `resumeMs`: where the page says it got to.
+   * so. `resumeMs`: where the page says it got to. `inTurn`: it's a show's
+   * Play, which passes by an old rewatch's place.
    */
-  downloads?: { away: boolean; resumeMs?: number };
+  downloads?: { away: boolean; resumeMs?: number; inTurn?: boolean };
 }) {
   // Drawn again as the language changes: what's said is worded as it's drawn.
   const { t } = useTranslation("player");
@@ -131,7 +136,9 @@ export function usePlayWhere(props: {
     if (way === "downloaded" && kept) {
       setSaid(null);
       const at = start_ms ?? downloads?.resumeMs;
-      play({ title: props.title, ...(at === undefined ? {} : { start_ms: at }) }, true);
+      // With no place on the page, whether one kept here is passed by is as the last check-in said.
+      const turn = at === undefined && downloads?.inTurn ? { finished: false } : undefined;
+      play({ title: props.title, ...(at === undefined ? {} : { start_ms: at }) }, true, props.work, turn);
       return;
     }
     if (way !== from) here = true;
@@ -258,6 +265,8 @@ export function PlayButton(props: {
    * and its time, "“Missiles” · 14 min left" (DESIGN.md#hero-and-banner).
    */
   note?: ReactNode;
+  /** A show's Play: `work` is come to in turn, not chosen itself. */
+  inTurn?: boolean;
   /** What an administrator's Forget takes when it can't play: a show, for its next episode's Play; else the work. */
   forgets?: { work: string; title: string };
 }) {
@@ -267,7 +276,7 @@ export function PlayButton(props: {
   const away = useAway();
   const { start, where, status, there, kept, from, reachable } = usePlayWhere({
     ...props,
-    downloads: { away, resumeMs: props.resume?.position_ms },
+    downloads: { away, resumeMs: props.resume?.position_ms, inTurn: props.inTurn },
   });
   const downloaded = from === "downloaded";
   // Playable: a copy on the server, or the download Play plays; the ▾ also offers a download kept here.

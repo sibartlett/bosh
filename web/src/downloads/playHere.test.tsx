@@ -121,6 +121,15 @@ describe("Play on a work's page", () => {
     expect(opened()).toBe('/play/w1/downloaded {"fromStart":false,"fromMs":30000,"back":true}');
   });
 
+  it("offline, says the place Play passed by to the download of a show's next episode", async () => {
+    onLine = false;
+    seeHere([kept("w1", { show: slowHorses(1, 2) })]);
+    draw({ code: "S1 E2", inTurn: true });
+    expect(play().textContent).toBe("Play S1 E2 · downloaded");
+    await userEvent.click(play());
+    expect(opened()).toBe('/play/w1/downloaded {"fromStart":false,"turn":{"finished":false},"back":true}');
+  });
+
   it("offline, plays the download, saying so, and its ▾ offers no stream", async () => {
     onLine = false;
     seeHere([kept("w1")]);
@@ -386,7 +395,7 @@ describe("what plays after an episode played from its download", () => {
     const whatNext = vi.fn(async () => ({ stream: "e2" }));
     const { video, onStreamNext } = await player([one], { online: true, whatNext });
     fireEvent(video, new Event("ended"));
-    await waitFor(() => expect(onStreamNext).toHaveBeenCalledWith("e2"));
+    await waitFor(() => expect(onStreamNext).toHaveBeenCalledWith("e2", { finished: true }));
     expect(whatNext).toHaveBeenCalledWith(one, null);
   });
 

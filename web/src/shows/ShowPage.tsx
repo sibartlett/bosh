@@ -162,7 +162,9 @@ function Loaded({
   const code = plays ? episodeCode(plays.season, plays.number, plays.last_number) : undefined;
   const resume = plays?.resume ?? null;
   const title = plays?.title ?? "";
-  const playNote = going ? (
+  // Caught up, its first is named too where it resumes.
+  const named = going || !!resume;
+  const playNote = named ? (
     <>
       <bdi>{t("next.titleOnly", { title })}</bdi>
       {resume?.duration_ms
@@ -225,8 +227,9 @@ function Loaded({
             resume={resume}
             available={playsNow}
             choice={choice}
-            code={going ? code : undefined}
+            code={named ? code : undefined}
             note={playNote}
+            inTurn
             forgets={{ work: show.id, title: show.title }}
           />
         ) : count.here === 0 && !caughtUp ? (

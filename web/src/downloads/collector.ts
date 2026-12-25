@@ -16,6 +16,7 @@ import { sayWhatItIs, type Download } from "./data";
 import { FILED, handOver, inBackground, stopBackground } from "./background";
 import { collectChunks, Mismatch } from "./chunks";
 import { lastHere, noteLastHere } from "./device";
+import { finishedAt } from "./inTurn";
 import { OPEN, pathOf } from "./nudges";
 import { onWorkerMessage } from "./workerMessages";
 import { askPushAfresh, keepSubscribed, leavePush } from "./push";
@@ -351,7 +352,7 @@ async function checkInOnce() {
           limit,
           watchedFrom: entry.watched_from ?? null,
           own: true,
-          told: { title: entry.download.title, about: entry.about ?? null },
+          told: { title: entry.download.title, about: entry.about ?? null, viewing: entry.viewing ?? null },
         });
         break;
       case "keep":
@@ -362,6 +363,7 @@ async function checkInOnce() {
           mineHere.watchedFrom = entry.watched_from ?? null;
           // Collected for it from another profile's session, which isn't told its title or copy: told now.
           if (!mineHere.title || !mineHere.copy) await describeAgain(mineHere, entry.download);
+          if (entry.viewing) note(mineHere, entry.viewing);
           await keepStill(mineHere);
         } else if (!mineHere && !removedHere.has(id)) {
           // The server thinks it's here, but it isn't (the browser cleared the storage).
@@ -460,10 +462,22 @@ interface Collecting {
   told: Told | null;
 }
 
+/** What its profile has seen of a download, as the server says at a check-in. */
+type Viewing = components["schemas"]["OfflineViewingView"];
+
+/** Keeps `viewing` with `k`: where its play starts with Bosh out of reach (inTurn.ts). */
+function note(k: Kept, viewing: Viewing) {
+  k.resumeMs = viewing.resume_ms ?? null;
+  k.finishedFrom = viewing.watched_from_ms ?? null;
+  k.watched = viewing.watched;
+  k.oldRewatch = viewing.begins_in_turn;
+}
+
 /** What the server tells of a download of the profile's own about to be collected. */
 interface Told {
   title: string;
   about: components["schemas"]["OfflineAboutView"] | null;
+  viewing: Viewing | null;
 }
 
 /** Another profile's download, as collecting needs it: no title, which this profile isn't told. */
@@ -504,11 +518,19 @@ async function sendPlayed(profile: string) {
     }),
   );
   if (!response.ok) throw new Error(`what was played offline answered ${response.status}`);
-  // Where each got to stays with its download, so the player starts there once the play's sent.
+  // Where each got to stays with its download, so the player starts there once the play's sent,
+  // till the check-in says what the server makes of it.
   const last = new Map(plays.map((p) => [p.work, p.positionMs]));
   for (const k of await keptOf(profile)) {
     const at = last.get(k.work);
-    if (at !== undefined && k.resumeMs !== at) await keepStill({ ...k, resumeMs: at });
+    if (at === undefined) continue;
+    const finished = finishedAt(k, at);
+    await keepStill({
+      ...k,
+      resumeMs: finished ? null : at,
+      watched: finished || k.watched,
+      oldRewatch: false,
+    });
   }
   await sentPlayed(plays);
 }
@@ -711,6 +733,10 @@ async function collect(mine: Who, entry: Collecting, known: Kept | undefined) {
     } catch {
       return;
     }
+  } else if (entry.told?.viewing) {
+    // Some of it here already: what's been seen of it since.
+    note(k, entry.told.viewing);
+    await keepStill(k);
   }
   if (who !== mine) return;
   show({ collecting: d.id });
@@ -834,7 +860,7 @@ async function fillIn(k: Kept, told: Told | null = null) {
     k.title = told.title;
     k.show = keptShow(about.show);
     k.durationMs = about.duration_ms ?? null;
-    k.resumeMs = about.resume_ms ?? null;
+    if (told?.viewing) note(k, told.viewing);
     [k.art, k.showArt] = await Promise.all([
       keepPicture(k.id, ART, about.picture ?? null),
       keepPicture(k.id, SHOW_ART, about.show_poster ?? null),
@@ -849,6 +875,8 @@ async function fillIn(k: Kept, told: Told | null = null) {
   k.show = keptShow(show);
   k.durationMs = work.duration_ms ?? null;
   k.resumeMs = work.resume?.position_ms ?? null;
+  k.watched = work.watched;
+  k.oldRewatch = work.begins_in_turn;
   // The pictures the page shows: a film's poster; an episode's still, and its show's poster.
   let still = show ? null : (work.poster?.address ?? null);
   let showPoster: string | null = null;
@@ -955,12 +983,17 @@ export async function removeHere(k: Kept, reachable: boolean, by = profileNow() 
  * Played here past where this device counts a download as watched (its
  * `watchedFrom`, given only where it removes downloads once watched):
  * removed, and the server told at the next check-in. The next
- * episode's is left alone.
+ * episode's is left alone. Finished and not removed, it's kept as watched
+ * (inTurn.ts).
  */
 export async function watchedHere(profile: string, work: string, positionMs: number): Promise<boolean> {
   const kept = await keptOf(profile).catch(() => [] as Kept[]);
   const k = kept.find((x) => x.work === work && x.state === "on_device");
-  if (!k || k.watchedFrom == null || positionMs < k.watchedFrom) return false;
+  if (!k || !finishedAt(k, positionMs)) return false;
+  if (k.watchedFrom == null) {
+    if (!k.watched) await keepStill({ ...k, watched: true });
+    return false;
+  }
   // Played offline: Bosh can't be reached, so it's told at the next check-in.
   await removeHere(k, false);
   return true;

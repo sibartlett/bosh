@@ -5,10 +5,11 @@
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use catalog::{
-    Access, Catalog, EpisodesOf, Mark, NewCollection, RuleScope, SmartRule, SortKey, WatchStatus, WorksFilter,
-    WorksQuery, WorksSort,
+    Access, Catalog, EpisodesOf, Mark, NewCollection, PlayedTo, RuleScope, SmartRule, SortKey, WatchStatus,
+    WorksFilter, WorksQuery, WorksSort,
 };
 use context::{Context, ManualClock, SeededRandom};
 use serde_json::json;
@@ -28,10 +29,16 @@ const SECOND: Uuid = Uuid::from_u128(212);
 const THIRD: Uuid = Uuid::from_u128(213);
 /// The files, and the copies of the same ids.
 const BOTH_FILE: Uuid = Uuid::from_u128(301);
+const FIRST_FILE: Uuid = Uuid::from_u128(302);
 const SECOND_FILE: Uuid = Uuid::from_u128(303);
+const THIRD_FILE: Uuid = Uuid::from_u128(304);
+/// How long each file runs, and a place part way through it.
+const HOUR: i64 = 3_600_000;
+const PART_WAY: i64 = 600_000;
 
 struct Fixture {
     _dir: tempfile::TempDir,
+    clock: Arc<ManualClock>,
     db: db::Db,
     catalog: Catalog,
 }
@@ -45,7 +52,7 @@ async fn fixture(library: Uuid) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
-    let catalog = Catalog::new(Context::new(clock, Arc::new(SeededRandom::new(7))), db.clone());
+    let catalog = Catalog::new(Context::new(clock.clone(), Arc::new(SeededRandom::new(7))), db.clone());
     let mut sql = format!(
         "INSERT INTO accounts (id, name, created) VALUES (x'01', 'household', 0);
          INSERT INTO profiles (id, account_id, name, role, main, created) VALUES ({}, x'01', 'P', 3, 1, 0);",
@@ -76,9 +83,9 @@ async fn fixture(library: Uuid) -> Fixture {
     }
     let files = [
         (BOTH_FILE, DOUBLE, FIRST),
-        (Uuid::from_u128(302), APART, FIRST),
+        (FIRST_FILE, APART, FIRST),
         (SECOND_FILE, library, SECOND),
-        (Uuid::from_u128(304), DOUBLE, THIRD),
+        (THIRD_FILE, DOUBLE, THIRD),
         (Uuid::from_u128(305), APART, THIRD),
     ];
     for (file, library, work) in files {
@@ -103,7 +110,7 @@ async fn fixture(library: Uuid) -> Fixture {
     tx.commit().await.unwrap();
     // Found again, which counts them in their libraries.
     catalog.files_returned(&files.map(|(file, ..)| file)).await.unwrap();
-    Fixture { _dir: dir, db, catalog }
+    Fixture { _dir: dir, clock, db, catalog }
 }
 
 impl Fixture {
@@ -202,6 +209,42 @@ impl Fixture {
         self.catalog.mark_watched(PROFILE, episode, Mark::Watched).await.unwrap();
     }
 
+    /// Played `episode`, from `copy`, to `position` of its hour, a minute
+    /// after the last.
+    async fn play(&self, episode: Uuid, copy: Uuid, position: i64) {
+        self.clock.advance(Duration::from_secs(60));
+        let played = PlayedTo {
+            profile: PROFILE,
+            work: episode,
+            copy,
+            edition_key: String::new(),
+            position,
+            duration: Some(HOUR),
+            credits: None,
+        };
+        self.catalog.played_to(&played).await.unwrap();
+    }
+
+    /// Continue Watching's card (the episode, and whether it's begun rather
+    /// than resumed), on Home and in each library's row, where the second is
+    /// on its own (`apart`) and where it's in its first's row (`joined`); and
+    /// which of the two begin when come to in turn, which is the same for all.
+    async fn goes_on(&self, apart: Option<(Uuid, bool)>, joined: Option<(Uuid, bool)>, begin: &[Uuid]) {
+        for (access, own) in &profiles() {
+            let card = if *own { apart } else { joined };
+            let libraries = [DOUBLE, APART].into_iter().filter(|id| access.sees_library(*id));
+            let rows = libraries.map(|id| Access::new(Some(vec![id]), Vec::new()));
+            for here in std::iter::once(access.clone()).chain(rows) {
+                let cards = self.catalog.continue_watching(&here, access, PROFILE, 10).await.unwrap();
+                let cards: Vec<_> = cards.iter().map(|c| (c.work, c.next)).collect();
+                assert_eq!(cards, card.into_iter().collect::<Vec<_>>(), "{:?} of {access:?}", here.libraries());
+            }
+            let data = self.catalog.people_data(PROFILE, &[FIRST, SECOND]).await.unwrap();
+            let found = self.catalog.begin_in_turn(access, PROFILE, &data).await.unwrap();
+            assert_eq!(found, begin.iter().copied().collect(), "{access:?}");
+        }
+    }
+
     async fn keep(&self, access: &Access) {
         self.catalog.keep_watch_states(PROFILE, access, false, None, &|| false).await.unwrap();
         let kept = self.catalog.kept_watch_states(access, PROFILE).await.unwrap();
@@ -255,6 +298,59 @@ async fn next_up_goes_on_by_the_copies_a_profile_sees() {
             assert_eq!(cards.iter().map(|c| c.work).collect::<Vec<_>>(), [next], "{library}'s");
         }
     }
+}
+
+/// A place in a double file, come to in turn: the first time through it's
+/// gone back to, and an old rewatch's is passed by, on the episode that's
+/// next by the copies the profile sees.
+#[tokio::test]
+async fn a_double_files_place_is_gone_back_to_by_the_copies_a_profile_sees() {
+    // The double file left part way, then the one before it finished, which
+    // has no copy here.
+    let f = fixture(APART).await;
+    let before = Uuid::from_u128(210);
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query(
+        r#"INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, "index", origin, seq)
+           VALUES (?1, 'episode', ?2, ?3, 'en', 'Before', 'before', 0, 'provider', 0)"#,
+    )
+    .bind(before)
+    .bind(SEASON)
+    .bind(SHOW)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    f.play(FIRST, BOTH_FILE, PART_WAY).await;
+    f.clock.advance(Duration::from_secs(60));
+    f.mark(before).await;
+    f.goes_on(Some((FIRST, false)), Some((FIRST, false)), &[]).await;
+
+    // The second left part way in its own file, then the first finished in
+    // its own: in its first's row, the second is passed over with it.
+    let f = fixture(APART).await;
+    f.play(SECOND, SECOND_FILE, PART_WAY).await;
+    f.goes_on(Some((SECOND, false)), Some((SECOND, false)), &[]).await;
+    f.play(FIRST, FIRST_FILE, HOUR).await;
+    f.goes_on(Some((SECOND, false)), Some((THIRD, true)), &[]).await;
+
+    // All seen, then the double file left part way again: resumed while it's
+    // the last played, and begun once another's finished since.
+    let f = fixture(APART).await;
+    f.play(FIRST, BOTH_FILE, HOUR).await;
+    f.play(THIRD, THIRD_FILE, HOUR).await;
+    f.goes_on(None, None, &[]).await;
+    f.play(FIRST, BOTH_FILE, PART_WAY).await;
+    f.goes_on(Some((FIRST, false)), Some((FIRST, false)), &[]).await;
+    f.play(THIRD, THIRD_FILE, HOUR).await;
+    f.goes_on(None, None, &[FIRST]).await;
+
+    // The same of the second, which the first seen again goes on to only
+    // where it's on its own.
+    f.play(SECOND, SECOND_FILE, PART_WAY).await;
+    f.goes_on(Some((SECOND, false)), Some((SECOND, false)), &[FIRST]).await;
+    f.play(FIRST, FIRST_FILE, HOUR).await;
+    f.goes_on(Some((SECOND, true)), Some((THIRD, true)), &[SECOND]).await;
 }
 
 /// Marked together only by a file the profile sees.

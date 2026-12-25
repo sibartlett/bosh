@@ -309,7 +309,7 @@ const serveMe = (routes: Parameters<typeof serve>[0]) =>
 
 describe("checking in", () => {
   it("sends what was played offline first, renews what's kept, and removes what the server says", async () => {
-    store.kept.set("d1", kept());
+    store.kept.set("d1", kept({ watched: true, oldRewatch: true, resumeMs: 5_000 }));
     store.kept.set("d2", kept({ id: "d2", work: "w2" }));
     store.played.set("p1/w1", { profile: "p1", work: "w1", copy: "c1", positionMs: 5_000, playedMs: 4_000, at: 10 });
     const until = Date.now() + 40 * DAY;
@@ -345,8 +345,64 @@ describe("checking in", () => {
     expect(store.kept.get("d1")?.keepUntil).toBe(until);
     // The days the limit gives at a time, as the server says them.
     expect(store.kept.get("d1")?.limitDays).toBe(30);
+    // Where it got to here isn't an old rewatch's place, though it's the same one.
+    expect(store.kept.get("d1")).toMatchObject({ resumeMs: 5_000, watched: true, oldRewatch: false });
     expect(store.kept.has("d2")).toBe(false);
     expect(sent.find((s) => s.route.endsWith("/downloads/d2"))?.body).toEqual({ state: "removed" });
+  });
+
+  it("keeps with a download whether it was watched, and whether its place is an old rewatch's", async () => {
+    const file = { bytes: 4, chunk_bytes: 4, chunks: ["00"], url: "/api/v1/downloads/key/file", subtitles: [] };
+    const about = { duration_ms: 60_000 };
+    const viewing = { resume_ms: 20_000, watched_from_ms: 50_000, watched: true, begins_in_turn: true };
+    const answer = { download: download({ state: "ready" }), action: "collect", file, about, viewing };
+    serveMe({
+      ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
+      ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
+        status: 200,
+        body: { downloads: [answer], others: [] },
+      }),
+      "GET /api/v1/downloads/key/file": () => new Promise(() => {}),
+    });
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(store.kept.has("d1")).toBe(true));
+    stop();
+    const noted = { resumeMs: 20_000, finishedFrom: 50_000, watched: true, oldRewatch: true };
+    expect(store.kept.get("d1")).toMatchObject(noted);
+  });
+
+  it.each([
+    ["kept here", "keep", "on_device"],
+    ["still coming in", "collect", "ready"],
+  ] as const)("%s, follows what was played elsewhere since, at every check-in", async (_, action, state) => {
+    store.kept.set("d1", kept({ resumeMs: 5_000, watched: false, state: action === "keep" ? state : "collecting" }));
+    const file = { bytes: 10, chunk_bytes: 4, chunks: [], url: "/api/v1/downloads/key/file", subtitles: [] };
+    const viewing = { resume_ms: null, watched_from_ms: 50_000, watched: true, begins_in_turn: false };
+    serveMe({
+      ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
+      ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
+        status: 200,
+        body: { downloads: [{ download: download({ state }), action, file, viewing }], others: [] },
+      }),
+      "GET /api/v1/downloads/key/file": () => new Promise(() => {}),
+    });
+    const stop = startCollecting(me);
+    const noted = { resumeMs: null, finishedFrom: 50_000, watched: true, oldRewatch: false };
+    await vi.waitFor(() => expect(store.kept.get("d1")).toMatchObject(noted));
+    stop();
+  });
+
+  it("keeps one finished offline as watched once its play's sent, though the player was closed from", async () => {
+    store.kept.set("d1", kept({ durationMs: 60_000, resumeMs: 5_000 }));
+    store.played.set("p1/w1", { profile: "p1", work: "w1", copy: "c1", positionMs: 55_000, playedMs: 4_000, at: 10 });
+    serveMe({
+      ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
+      ["POST /api/v1/devices/" + deviceId() + "/played"]: () => ({ status: 204 }),
+    });
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(store.played.size).toBe(0));
+    stop();
+    expect(store.kept.get("d1")).toMatchObject({ resumeMs: null, watched: true });
   });
 
   it("tells the server a removal made offline: canceled, then gone from here", async () => {

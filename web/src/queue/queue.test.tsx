@@ -507,7 +507,56 @@ test("autoplay's download starts from where the server says it got to elsewhere,
     },
     (client) => expect(client.getQueryData(workQuery("w2").queryKey)).toBeTruthy(),
   );
-  await vi.waitFor(() => expect(downloaded.opened.at(-1)).toEqual({ fromMs: 1_500_000 }));
+  await vi.waitFor(() => expect(downloaded.opened.at(-1)).toMatchObject({ fromMs: 1_500_000 }));
+});
+
+test("autoplay's download doesn't go by what the server said of it before it was named", async () => {
+  storeKept(keptDownload({ work: "w2", resumeMs: 1000 }));
+  const before = { ...heat, id: "w2", title: "The Thing", watched: false, begins_in_turn: false };
+  await playedOn(
+    {
+      "GET /api/v1/me": () => ({ status: 200, body: { ...me, server: { home: false } } }),
+      "GET /api/v1/works/w2": () => ({ status: 404, body: { code: "not_found", message: "" } }),
+    },
+    (client) => void client.setQueryData(workQuery("w2").queryKey, before as never),
+  );
+  await vi.waitFor(() => expect(downloaded.opened.at(-1)).toEqual({ turn: { finished: false } }));
+});
+
+test("autoplay's download of an episode is told whether the one before it was of its show, and what the server says", async () => {
+  storeKept(keptDownload({ work: "w4" }));
+  const fourth = { ...missiles, id: "e4", show_id: "s", episode: 4 };
+  const place = { position_ms: 1_500_000, duration_ms: 6_000_000 };
+  for (const show of [{ id: "s", title: "Slow Horses", season: missiles.season, number: 3 }, undefined]) {
+    const server = queueServer([fourth]);
+    const next = { entry: fourth, from_source: false, autoplay: true, count_s: 10, still_watching: false };
+    signedIn({
+      ...server.routes,
+      "GET /api/v1/me": () => ({ status: 200, body: { ...me, server: { home: false } } }),
+      "POST /api/v1/playback/s1/report": () => ({ status: 200, body: { next } }),
+      "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heat, show } }),
+      "GET /api/v1/works/w4": () => ({
+        status: 200,
+        body: { ...heat, id: "w4", watched: true, begins_in_turn: false, resume: place },
+      }),
+    });
+    onTestFinished(() => {
+      forgetCollecting();
+      forgetStored();
+    });
+    const { client } = start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+    await vi.waitFor(() => expect(video().src).not.toBe(""));
+    video().dispatchEvent(new Event("playing"));
+    await vi.waitFor(() => expect(client.getQueryData(workQuery("w4").queryKey)).toBeTruthy());
+    video().dispatchEvent(new Event("ended"));
+    await vi.waitFor(() =>
+      expect(downloaded.opened.at(-1)).toEqual({
+        fromMs: 1_500_000,
+        turn: { finished: !!show, told: { watched: true, begins: false } },
+      }),
+    );
+    cleanup();
+  }
 });
 
 test("autoplay streams at home though the pages behind the player last found Bosh lost", async () => {

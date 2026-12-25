@@ -787,7 +787,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   next episode not begun, the episode and its length, "“Circus” · 44 min",
   with no bar. Only when there's nothing next does a line sit after the
   playback line instead: "You're caught up. S2 E5, “Go Time!”, airs
-  tomorrow." or "You've watched every episode." On a TV, a show part
+  tomorrow." or "You've watched every episode." Play then begins the first again, or,
+  where it was left part way the first time, resumes it with its place, and
+  the line stays. On a TV, a show part
   way through an episode gets From the start after Play, as a film does.
   A show's facts keep **Watched** ("27 of 36 episodes") in every
   state, since the bar under Play is one episode's; and, when the library

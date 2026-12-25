@@ -712,6 +712,10 @@ pub(crate) struct WorkDetail {
     /// Where the profile may resume it, if anywhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     resume: Option<ResumeInfo>,
+    /// Whether what comes to it in turn (a queue, its show's Play) begins it
+    /// though it has a `resume`: an episode seen before and part way through
+    /// again, another of its show finished since.
+    begins_in_turn: bool,
     /// Its place from before it was marked watched, held: marking it
     /// unwatched makes it `resume` again.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1098,7 +1102,9 @@ async fn detail(
         return Ok(None);
     };
     let page = catalog.page_facts(id).await?.unwrap_or_default();
-    let data = catalog.people_data(profile, &[id]).await?.remove(&id).unwrap_or_default();
+    let mut data = catalog.people_data(profile, &[id]).await?;
+    let begins_in_turn = catalog.begin_in_turn(access, profile, &data).await?.contains(&id);
+    let data = data.remove(&id).unwrap_or_default();
     let settings = catalog.tracks_wanted(profile).await;
     let subtitles = playback::subtitles::wanted(catalog, profile, id, settings.subtitles).await;
     let audio_languages = settings.audio.languages(work.original_language.as_deref());
@@ -1187,6 +1193,7 @@ async fn detail(
         library: library.map(WorkLibrary::from),
         show,
         watched: data.watched,
+        begins_in_turn,
         resume: data.resume.map(ResumeInfo::from),
         held: data.held.map(ResumeInfo::from),
         duration_ms: work.copies.iter().find_map(|c| c.duration),

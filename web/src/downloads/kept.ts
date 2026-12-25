@@ -60,6 +60,8 @@ export interface Kept {
   limitDays?: number | null;
   /** Where this device removes downloads once watched: the position, in ms, past which it's watched. */
   watchedFrom?: number | null;
+  /** Where it counts as watched, in ms, whether or not it's removed then. */
+  finishedFrom?: number | null;
   subtitles: KeptSubtitle[];
   /** The audio's language, as asked for. */
   audio: string | null;
@@ -70,6 +72,10 @@ export interface Kept {
   durationMs: number | null;
   /** Where the profile had got to, in ms. */
   resumeMs: number | null;
+  /** Whether it was watched before, as the server last said, or here since. */
+  watched?: boolean;
+  /** Whether that place is an old rewatch's, as the server last said, which an episode come to in turn doesn't go on from (inTurn.ts). */
+  oldRewatch?: boolean;
   /** Whether a picture is kept: a film's poster, an episode's still. */
   art: boolean;
   /** For an episode, whether its show's poster is kept. */

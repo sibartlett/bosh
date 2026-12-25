@@ -7,11 +7,14 @@
 import { lazy, Suspense, useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { workQuery } from "../api";
 import { withWords } from "../i18n";
+import { within } from "../offline/keep";
 import { reachable, useAnswers } from "../offline/reach";
 import type { DownloadedChoice } from "../play";
 import { closeLive, closePlayer, type Opened } from "../player/store";
 import { playable, seasonQuery } from "../shows/progress";
+import { beginsInTurn, toldOf } from "./inTurn";
 import type { Kept } from "./kept";
 import { downloadedPath, type NextPlay } from "./playHere";
 
@@ -60,6 +63,16 @@ export function nextToPlay(keptNext: Kept | null, next: Episode | null): NextPla
   return next ? { stream: next.id } : null;
 }
 
+/** How long what plays next waits for Bosh's word of where it starts, in ms. */
+const TELL_WITHIN_MS = 2_000;
+
+/** What Bosh says of `work` as it's come to, asked afresh; nothing where it doesn't answer in time, though the browser may say it's offline. */
+const tellOf = (client: QueryClient, work: string) =>
+  within(
+    client.fetchQuery({ ...workQuery(work), staleTime: 0, retry: false, networkMode: "always" }),
+    TELL_WITHIN_MS,
+  ).then(toldOf);
+
 export function DownloadedRoute({ profile }: { profile: string }) {
   const { work = "" } = useParams();
   const location = useLocation();
@@ -90,7 +103,8 @@ export function DownloadedRoute({ profile }: { profile: string }) {
           // Asked afresh: the answer every 10 seconds may be out of date by the end.
           (await reachable()) ? nextToPlay(keptNext, await episodeAfter(client, kept)) : "unreached"
         }
-        onStreamNext={(next) => stream(next, { resume: true })}
+        tell={(next) => tellOf(client, next)}
+        onStreamNext={(next, turn) => stream(next, beginsInTurn(turn) ? { start_ms: 0 } : { resume: true })}
       />
     </Suspense>
   );

@@ -34635,6 +34635,17 @@
               }
             ]
           },
+          "viewing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OfflineViewingView",
+                "description": "For `collect` and `keep`: what the profile has seen of it, for where\nit starts offline."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "watched_from": {
             "type": [
               "integer",
@@ -42962,14 +42973,6 @@
             ],
             "description": "The picture kept with it, to fetch: a film's poster; an episode's\nstill, else its backdrop."
           },
-          "resume_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64",
-            "description": "Where the profile had got to, in milliseconds."
-          },
           "show": {
             "oneOf": [
               {
@@ -43094,6 +43097,40 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "OfflineViewingView": {
+        "type": "object",
+        "description": "What a profile has seen of a download, kept with it on its device.",
+        "required": [
+          "watched",
+          "begins_in_turn"
+        ],
+        "properties": {
+          "begins_in_turn": {
+            "type": "boolean",
+            "description": "Whether a queue begins it though it has that place, as the title's\npage says it (`begins_in_turn`)."
+          },
+          "resume_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Where the profile has got to, in milliseconds."
+          },
+          "watched": {
+            "type": "boolean",
+            "description": "Whether the profile has watched it."
+          },
+          "watched_from_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The position past which it counts as watched, in milliseconds (the\ncredits, or most of its length)."
           }
         }
       },
@@ -52145,7 +52182,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ResumeInfo",
-                "description": "Where it resumes, for `resume`."
+                "description": "Where it resumes: for `resume`, and for `caught_up` when its first was\nleft part way the first time. Without it, it begins."
               },
               {
                 "type": "null"
@@ -54979,6 +55016,7 @@
               "origin",
               "available",
               "watched",
+              "begins_in_turn",
               "in_my_list",
               "listable",
               "copies",
@@ -55000,6 +55038,10 @@
                     "type": "null"
                   }
                 ]
+              },
+              "begins_in_turn": {
+                "type": "boolean",
+                "description": "Whether what comes to it in turn (a queue, its show's Play) begins it\nthough it has a `resume`: an episode seen before and part way through\nagain, another of its show finished since."
               },
               "content_rating": {
                 "type": [
