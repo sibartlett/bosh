@@ -261,11 +261,19 @@ Parts cover the cases one file per copy doesn't:
 - **A movie on two files** (CD1, CD2): one copy, two parts.
 - **An audiobook in one file per chapter**: one copy, many parts.
 - **A double episode in one file**: two copies (one per episode), each a
-  part of the same file, with start and end times where chapters say. With
-  no chapters, both copies are the whole file: playing either plays it, and
-  finishing it marks both episodes watched. Built: the first episode's
-  copy holds the file, and each other's is its follower
-  (`copies.part_of`), with the same parts, going when it goes.
+  part of the same file, with start and end times where chapters say.
+  With no chapters, both copies are the whole file: playing either plays
+  it, and finishing it marks both episodes watched. Built: the first
+  episode's copy holds the file, and each other's is its follower
+  (`copies.part_of`), with the same parts, going when it goes. Such a
+  double file goes by the copies the profile sees (in its libraries,
+  their files not gone), everywhere it's listed: the second episode is
+  in the first's row, or an item of its own when the profile also sees a
+  separate file of it. So a season's list, a library, a collection, the
+  Jellyfin-compatible API's searches, a smart rule, Next up, a show's
+  play queue and its watch counts have the same episodes for one
+  profile, whichever library is browsed (`catalog::OWN_FILE_SQL`,
+  `catalog::FOLLOWS_SQL`).
 - **An album as one file with a cue sheet**: one copy per track, each a
   part of that file with its times.
 
@@ -373,8 +381,8 @@ sees, those aired with no copy there (missing), those that play now
 and those it has watched; a season's episodes are each here (a copy in
 a library the profile sees), missing (aired, or without a date, with
 none) or to air (after today), and a double episode's second is listed
-in its first's row when its only copies are that file's, in a library the
-profile sees. A season or
+in its first's row when the only copies of it the profile sees are that
+file's. A season or
 an episode the profile may not see (a label on it, its season or its
 show) is left out of all of it: the show's seasons and their counts,
 its episodes, and, for a limited profile, a show's count of episodes
@@ -871,8 +879,9 @@ times watched and last watched, and the Jellyfin-compatible API's
 - **Its run**: the counted episodes of its own seasons, or its specials
   when none of its own are counted (a show with only specials here is
   watched by them).
-- **Watched**: every episode of the run with a file of its own watched
-  (a double episode's second is in its first's file), and at least one.
+- **Watched**: every episode of the run with a file of its own, among
+  those the person sees, watched (a double episode's second is in its
+  first's file), and at least one.
   **Started**: not watched, and one of those watched, or a place kept in
   an episode of the run. **Not started**: neither.
 - **Times watched**: the run's files' times watched, added up. **Last
@@ -888,7 +897,9 @@ times watched and last watched, and the Jellyfin-compatible API's
   with none kept, the query works the show out as it reads. Triggers
   remove a show's kept state when anything it's worked out from changes:
   a play, a place kept or a mark, history brought in, an episode's copies
-  added or gone in any library (a library removed too), an episode
+  added or gone in any library (a library removed too), a file of a
+  double file's episode gone or back (`availability_of`, as no trigger
+  sees that), an episode
   added, dated, rated, labeled, moved to another show or gone, a season
   renumbered, a profile removed. So a kept state, when read, is always
   what would be worked out. The `background.watch_states` upkeep job keeps
@@ -1612,7 +1623,8 @@ From Pley's rules:
   the show's place; an episode with no copy the person may play (not in
   the library, or hidden by their limits) is passed over, so a gap never
   stops a show. Two episodes in one copy are one step: next up is the one
-  after both.
+  after both. With a separate file of the second that the person sees, they
+  are two.
 - **A show with only specials here** (none of its own episodes aired with
   a copy the person may play) has its specials as its order: they're
   next up, counted and marked with the show as its own episodes would be.
@@ -1631,8 +1643,7 @@ From Pley's rules:
   again** is when it was seen more than once and so was the one before
   it in order, watched just before it (or it's the show's first); a
   single episode seen again, the one before it not, is a favorite (a
-  double episode is one step here too, when that file is in a library the profile
-  sees).
+  double episode is one step here too, where its two are one row).
 - **Where an episode reached in turn starts** (by its show's Play or by a
   queue): one left part way the first time through at its place, however
   many were finished since, so no place someone left is passed by. One seen
@@ -1650,9 +1661,9 @@ From Pley's rules:
   a next episode. A show never started has no card.
 - **Two episodes in one file** play as one: finishing the file marks
   both watched, and its place is kept on the episode played. Marking
-  either watched or unwatched marks both (a half the person may not see
-  apart), and its Undo puts both back, or neither once either's mark
-  has changed since.
+  either watched or unwatched marks both, where the person sees that file
+  (a half the person may not see apart), and its Undo puts both back, or
+  neither once either's mark has changed since.
   Its row's runtime is the two added up.
 - **A show's Play** plays its card's episode; never started, its first
   episode (its first special if it has only specials); caught up, its

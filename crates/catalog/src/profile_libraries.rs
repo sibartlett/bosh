@@ -98,7 +98,7 @@ impl Catalog {
         {
             return Ok(sample.hints.clone());
         }
-        let cards = self.continue_watching(access, profile, limit).await?;
+        let cards = self.continue_watching(access, access, profile, limit).await?;
         let ids = crate::ids_json(&cards.iter().map(|c| c.work).collect::<Vec<_>>());
         let rows = sqlx::query!(
             r#"SELECT l.id AS "id!: Uuid", EXISTS (

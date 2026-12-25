@@ -253,7 +253,7 @@ impl Continued {
         profile: Uuid,
         access: &RowAccess,
     ) -> Result<&[catalog::Continuing], CatalogError> {
-        let read = || state.catalog.continue_watching(&access.here, profile, CONTINUE_AT_MOST);
+        let read = || state.catalog.continue_watching(&access.here, &access.all, profile, CONTINUE_AT_MOST);
         Ok(self.0.get_or_try_init(read).await?)
     }
 }
@@ -616,7 +616,7 @@ async fn library_rows(
         if !matches!(library.kind.as_str(), "movies" | "shows" | "videos") {
             return Ok(None);
         }
-        let continuing = state.catalog.continue_watching(&access.here, profile, CONTINUE_AT_MOST).await?;
+        let continuing = state.catalog.continue_watching(&access.here, &access.all, profile, CONTINUE_AT_MOST).await?;
         let row = continue_watching(state, language, profile, access, &continuing).await?;
         Ok(row.map(|row| HomeRow { library: Some(library.id), ..row }))
     };
