@@ -102,6 +102,11 @@ html.tv .adm-dialog:not(.ask-discard) > h2 {
   margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) -8px;
   padding: var(--pad) calc(var(--pad) + 40px) 8px var(--pad);
 }
+/* Under an icon, which scrolls away */
+html.tv .adm-dialog > .confirm-chip ~ h2 {
+  margin-top: -8px;
+  padding-top: 8px;
+}
 html.tv .adm-dialog .dialog-x {
   z-index: 4;
 }

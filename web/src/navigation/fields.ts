@@ -64,8 +64,9 @@ function stopEditing() {
   editing = null;
 }
 
-const typedIn = (e: KeyboardEvent) => {
-  if (editing?.step && e.key !== "Enter") stopEditing();
+/** The browser changing its own part ends a controller's edit, whose mark is on another. */
+const browsersPart = (e: Event) => {
+  if (editing?.step && !(e instanceof KeyboardEvent && e.key === "Enter")) stopEditing();
 };
 
 /**
@@ -82,10 +83,10 @@ export function editParts(el: Element | null, repeat: boolean, pad: boolean) {
   stopEditing();
   if (!start) return true;
   editing = { el, step: pad ? stepParts(el) : undefined };
-  // A click in it is on a part of the browser's own.
-  for (const type of ["blur", "pointerdown"]) el.addEventListener(type, stopEditing, { once: true });
-  // So is what's typed: only the arrows a controller's part takes don't get here.
-  el.addEventListener("keydown", typedIn);
+  el.addEventListener("blur", stopEditing);
+  // A click is on a part of the browser's own, and so is what's typed: only
+  // the arrows a controller's part takes don't get here.
+  for (const type of ["pointerdown", "keydown"] as const) el.addEventListener(type, browsersPart);
   return true;
 }
 

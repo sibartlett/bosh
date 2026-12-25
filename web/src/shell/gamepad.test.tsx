@@ -2541,8 +2541,9 @@ test("on a TV the arrows leave a date until OK starts editing it, and leave a nu
   fireEvent.keyDown(since, { key: "ArrowRight" });
   expect(focused()).toBe("5");
   since.focus();
-  // OK: every arrow is the browser's, for the parts, until OK again.
+  // OK: every arrow is the browser's, for the parts, until OK again. A click goes to another part.
   expect(fireEvent.keyDown(since, { key: "Enter" })).toBe(false);
+  fireEvent.pointerDown(since);
   for (const key of ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"])
     expect(fireEvent.keyDown(since, { key })).toBe(true);
   expect(focused()).toBe("4");

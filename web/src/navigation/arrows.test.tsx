@@ -8,6 +8,7 @@ import { padPress, setTvMode, startTv, stopTv } from "../shell/tv";
 import { serve } from "../testing";
 import { FolderPicker } from "../ui/FolderPicker";
 import { showModal } from "../ui/modal";
+import { outOfSight } from "./scroll";
 
 // What a test lays out: data-at="x y width height". jsdom lays nothing out.
 beforeEach(() => {
@@ -886,5 +887,23 @@ test("a long dialog's title and foot are its first row and its last, wherever it
     "Second",
     "First",
     "Close",
+  ]);
+});
+
+test("what's under a dialog's title or its foot is out of sight", () => {
+  render(
+    <dialog open>
+      <div className="dialog-head" data-at="0 0 400 100" />
+      <input aria-label="Under the title" data-at="0 80 80 40" />
+      <input aria-label="Between" data-at="0 200 80 40" />
+      <input aria-label="Under the foot" data-at="0 480 80 40" />
+      <div className="dialog-save" data-at="0 500 400 100" />
+    </dialog>,
+  );
+  const out = (name: string) => [false, true].map((down) => outOfSight(screen.getByLabelText(name), down));
+  expect([out("Under the title"), out("Between"), out("Under the foot")]).toEqual([
+    [true, false],
+    [false, false],
+    [false, true],
   ]);
 });

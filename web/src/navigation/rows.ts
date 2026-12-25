@@ -59,7 +59,7 @@ export function scrolledAway(from: Element, el: Element, boxes = new Map<Element
 type Box = { el: HTMLElement; r: DOMRect; drawn: Element | null; stays: number };
 
 /** A dialog's title and its foot stay in view, over what scrolls: its first row and its last, wherever it has scrolled. */
-const stays = (el: Element) => (el.closest(".dialog-head") ? -1 : el.closest(".dialog-save, .lv-rule-foot") ? 1 : 0);
+const stays = (el: Element) => (el.closest(".dialog-head") ? -1 : el.closest(".dialog-save") ? 1 : 0);
 
 function rowsOf(area: Element, from: Element): Box[][] {
   const clipping = new Map<Element, DOMRect | null>();
