@@ -242,11 +242,15 @@ impl Live {
 
     /// Live TV's settings.
     pub async fn settings(&self) -> Result<Settings, LiveError> {
+        self.settings_in(self.0.db.read()).await
+    }
+
+    async fn settings_in(&self, from: impl sqlx::SqliteExecutor<'_>) -> Result<Settings, LiveError> {
         let row = sqlx::query!(
             "SELECT days_ahead, buffer_minutes, buffer_megabytes, jellyfin_channels, recordings_folder
              FROM live_settings WHERE id = 1"
         )
-        .fetch_optional(self.0.db.read())
+        .fetch_optional(from)
         .await?;
         let default = self.recordings_default();
         let Some(row) = row else { return Ok(Settings { recordings_folder: default, ..Settings::default() }) };
@@ -268,7 +272,6 @@ impl Live {
 
     /// Changes Live TV's settings: what the change leaves out stays.
     pub async fn set_settings(&self, change: SettingsChange) -> Result<Settings, LiveError> {
-        let current = self.settings().await?;
         // A folder set: absolute, made if it isn't there. Empty: the default.
         let folder: Option<Option<String>> = match change.recordings_folder.as_deref().map(str::trim) {
             None => None,
@@ -281,6 +284,28 @@ impl Live {
                 Some(Some(set.to_owned()))
             }
         };
+        if change.days_ahead.is_some_and(|days| !(1..=DAYS_AHEAD_AT_MOST).contains(&days)) {
+            return Err(invalid("days_ahead", "liveTv.invalid.daysAhead"));
+        }
+        if change.buffer_minutes.is_some_and(|minutes| !(1..=BUFFER_MINUTES_AT_MOST).contains(&minutes)) {
+            return Err(invalid("buffer_minutes", "liveTv.invalid.bufferMinutes"));
+        }
+        if change
+            .buffer_megabytes
+            .is_some_and(|megabytes| !(BUFFER_MEGABYTES_AT_LEAST..=BUFFER_MEGABYTES_AT_MOST).contains(&megabytes))
+        {
+            return Err(invalid("buffer_megabytes", "liveTv.invalid.bufferMegabytes"));
+        }
+        // Made once the rest is known good.
+        if let Some(Some(set)) = &folder
+            && tokio::fs::create_dir_all(set).await.is_err()
+        {
+            return Err(invalid("recordings_folder", "liveTv.invalid.recordingsFolderUnwritable"));
+        }
+        // Read holding the writer, so what another administrator saves
+        // meanwhile isn't undone.
+        let mut tx = self.0.db.write().await?;
+        let current = self.settings_in(&mut *tx).await?;
         let settings = Settings {
             days_ahead: change.days_ahead.unwrap_or(current.days_ahead),
             buffer_minutes: change.buffer_minutes.unwrap_or(current.buffer_minutes),
@@ -293,25 +318,9 @@ impl Live {
             },
             recordings_folder_set: folder.as_ref().map_or(current.recordings_folder_set, Option::is_some),
         };
-        if !(1..=DAYS_AHEAD_AT_MOST).contains(&settings.days_ahead) {
-            return Err(invalid("days_ahead", "liveTv.invalid.daysAhead"));
-        }
-        if !(1..=BUFFER_MINUTES_AT_MOST).contains(&settings.buffer_minutes) {
-            return Err(invalid("buffer_minutes", "liveTv.invalid.bufferMinutes"));
-        }
-        if !(BUFFER_MEGABYTES_AT_LEAST..=BUFFER_MEGABYTES_AT_MOST).contains(&settings.buffer_megabytes) {
-            return Err(invalid("buffer_megabytes", "liveTv.invalid.bufferMegabytes"));
-        }
-        // Made once the rest is known good.
-        if let Some(Some(set)) = &folder
-            && tokio::fs::create_dir_all(set).await.is_err()
-        {
-            return Err(invalid("recordings_folder", "liveTv.invalid.recordingsFolderUnwritable"));
-        }
         let (days, minutes, megabytes) =
             (i64::from(settings.days_ahead), i64::from(settings.buffer_minutes), i64::from(settings.buffer_megabytes));
         let jellyfin_channels = settings.jellyfin_channels.as_str();
-        let mut tx = self.0.db.write().await?;
         sqlx::query!(
             "UPDATE live_settings SET days_ahead = ?1, buffer_minutes = ?2, buffer_megabytes = ?3, jellyfin_channels = ?4
              WHERE id = 1",
