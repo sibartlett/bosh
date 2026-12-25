@@ -149,4 +149,4 @@ under **Your library**. Each person makes their own choices.
   For a missing verification link, choose **Send another link** and
   use only the newest one.
 - **Only alerts are missing.** Check who can receive email, the main
-  profile’s verified address and [quiet hours and delivery errors](/docs/using-bosh/manage-notifications/#if-an-alert-is-missing).
+  profile’s verified address and [daily pause and delivery errors](/docs/using-bosh/manage-notifications/#if-an-alert-is-missing).

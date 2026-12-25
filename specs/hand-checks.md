@@ -887,12 +887,12 @@ Against the Synology unless the results say otherwise.
   Background Fetch progress takes over, and the app can be closed). The
   phone left alone is reminded once, replacing the first. Note the
   phones, their systems and browsers.
-- Also set quiet hours around the current time in Account →
-  Notifications. Queue another download. Check it appears in the bell,
+- Also turn on Pause notifications every day, around the current time, in
+  Account → Notifications. Queue another download. Check it appears in the bell,
   then change the account password without ending this session. The
   security notice should arrive at once and open Sessions. The download
-  reminder should wait until quiet hours end.
-- During quiet hours, sign in from a fresh browser. Check both phones
+  reminder should wait until the pause ends.
+- During the pause, sign in from a fresh browser. Check both phones
   get the browser, place and time and open Sessions. Sign out and back
   in there without clearing cookies. No second notice should arrive.
   Try five wrong passwords for that account from one address. Both
@@ -1207,7 +1207,7 @@ whose low speed would confuse the result)
   a mail server, an ntfy topic and a Discord webhook in a private test channel.
 - Enable all three services for everyone. Send a test from Account →
   Notifications. Try shared administrator destinations separately. Change
-  the account password during quiet hours, then turn the services off.
+  the account password while notifications are paused, then turn the services off.
 - Pass when the test reaches the selected destinations, the second profile
   has no email option, only the verified mailbox and private Bosh and push
   channels receive the password notice, and paused destinations stay silent.

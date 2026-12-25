@@ -101,19 +101,19 @@ Anyone who can read the topic or channel can see your alerts.
 - **Discord** — [Choose a channel, create a webhook and test it](/docs/integrations/discord/).
   If you already have the address, [set up personal alerts](/docs/integrations/discord/#get-personal-alerts).
 
-## Set quiet hours
+## Pause notifications every day
 
-In **Account → Notifications → Timing**, turn on **Quiet hours**.
-Set **From** and **Until**, then check **Time zone**. Bosh uses the
-server’s time zone unless you choose another one.
+In **Account → Notifications → Timing**, turn on
+**Pause notifications every day**. Set **From** and **Until**, then check
+**Time zone**. Bosh uses the server’s time zone unless you choose another one.
 
-The bell still fills during quiet hours. Bosh holds routine alerts
-outside the app until quiet hours end, then sends them together.
+The bell still fills during the pause. Bosh holds routine alerts
+outside the app until the pause ends, then sends them together.
 
 ## Check security alerts
 
 Your main profile always gets sign-in and security alerts in Bosh,
-even during quiet hours. They also go to browsers with push enabled
+even during a daily pause. They also go to browsers with push enabled
 for that profile and to your verified email address if email alerts
 are available. They never go to ntfy or Discord.
 
@@ -138,9 +138,9 @@ and look for **Notifications are working**.
   **Bosh** box for that alert. For a new episode, you need to follow
   the show when it arrives and still follow it when Bosh sends the
   alert. Bosh only shows episodes your profile can play.
-- **In the bell but missing elsewhere?** Check **Quiet hours** and
-  the box for that destination. Look for a delivery error on the
-  alert, then test the destination.
+- **In the bell but missing elsewhere?** Check **Pause notifications
+  every day** and the box for that destination. Look for a delivery error
+  on the alert, then test the destination.
 - **No push?** Allow notifications for Bosh in your browser settings
   and check your device’s notification settings. Reopen Bosh and
   check **Push notifications on this browser**. If Bosh couldn’t turn
