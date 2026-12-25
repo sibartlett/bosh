@@ -20,6 +20,7 @@ import { Button, cx, Field, Icon, Notice, Problem, Skeleton, useErrorFocus, Wind
 import { AppKey } from "./AppKey";
 import { CodeField } from "./CodeField";
 import {
+  aboutProof,
   codeProblem,
   useLockedFor,
   lockedWords,
@@ -187,7 +188,8 @@ export function AppForm(props: {
   const wait = useLockedFor(failure, finish.reset);
   const gone = failure?.reason === "setup_gone";
   const said = wait !== null ? lockedWords(wait) : gone ? failure.message : null;
-  const other = finish.error && !said && !problems.code && !problems.password ? finish.error : null;
+  const other =
+    finish.error && !said && !problems.code && !problems.password && !aboutProof(finish.error) ? finish.error : null;
   const needed = props.app.password_needed;
   const submit = (event: FormEvent) => {
     event.preventDefault();

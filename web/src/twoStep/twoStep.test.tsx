@@ -535,6 +535,9 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     await paste(code, "111111");
     await send(it, client, [button, wrongPassword]);
     expectFocus(password, /That isn't your password\./);
+    // Once it's being put right, it's said nowhere.
+    await userEvent.paste("!");
+    expect(within(dialog).queryByText("That isn't your password.")).toBeNull();
     await send(it, client, [button, wrongCode]);
     expectFocus(code, /Codes change every 30 seconds/);
     await paste(code, "111111");

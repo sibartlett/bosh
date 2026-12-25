@@ -34,6 +34,7 @@ import {
 import { ownPasskeysQuery, provePasskey, usePasskeysWhere, working, type Passkey } from "../passkeys/data";
 import { canceled } from "../passkeys/webauthn";
 import {
+  aboutProof,
   codeProblem,
   useLockedFor,
   lockedWords,
@@ -362,7 +363,10 @@ function Prove(props: {
   // Without `reset`: a wait for too many wrong codes goes on.
   const [form, toError] = useErrorFocus({ error: prove.error, isPending: prove.isPending });
   const wait = useLockedFor(prove.error, prove.reset);
-  const other = prove.error && wait === null && !problems.password && !problems.code ? prove.error : null;
+  const other =
+    prove.error && wait === null && !problems.password && !problems.code && !aboutProof(prove.error)
+      ? prove.error
+      : null;
   const missing = (withCode: boolean) => {
     const now = {
       password: password ? undefined : t("twoStep.enterPassword"),
@@ -385,8 +389,6 @@ function Prove(props: {
   };
   const usePasskey = async () => {
     if (prove.isPending || step.busy || missing(false)) return;
-    // What went wrong before isn't this try's.
-    if (wait === null) prove.reset();
     const passkey = await step.ask();
     if (passkey) prove.mutate({ password, passkey });
   };
@@ -541,7 +543,6 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
       return toError();
     }
     setProblem(undefined);
-    turnOn.reset();
     setSaid(null);
     setWaiting(true);
     try {
@@ -555,7 +556,7 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
       setWaiting(false);
     }
   };
-  const other = turnOn.error && !problem && !said ? turnOn.error : null;
+  const other = turnOn.error && !problem && !said && !aboutProof(turnOn.error) ? turnOn.error : null;
   return (
     <Dialog
       key={held.key}

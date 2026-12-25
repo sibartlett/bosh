@@ -2,7 +2,7 @@
 // a work's fields as a draft, each with where its value came from, and an
 // age rating with the country it's for.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { providerName } from "./aboutWork";
 import { api, call, Failure, type WorkDetail } from "./api";

@@ -2438,8 +2438,8 @@ typed when moving in, changing a password, and the password and code asked for
 by two-step sign-in and before a passkey is added. When the server refuses one, focus stays with someone
 who has gone on to something else meanwhile, and a failure of no field
 moves nothing: TMDB that can't be reached or found is said below its form,
-since the key may be fine. Only the sign-in page's second step, which empties
-the code whatever went wrong, goes back to it.
+since the key may be fine. The sign-in page's second step empties the code
+then too, so focus goes back to it, for someone still there.
 
 An answer is about what was sent. In Radarr's and Sonarr's forms, a
 passkey's name, and a Plex server's address and token, what is typed while
