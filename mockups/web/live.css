@@ -3888,11 +3888,13 @@ html.tv .lv-jump {
 .lv-logo.has-art img.is-box {
   inset: 0;
   margin: auto;
-  width: min(100% - 2 * var(--logo-pad), (var(--logo-w) * 5 / 8 - 2 * var(--logo-pad)) * var(--ratio));
+  --room-w: (var(--logo-w) - 2 * var(--logo-pad));
+  --room-h: (var(--logo-w) * 5 / 8 - 2 * var(--logo-pad));
+  width: min(var(--room-w), var(--room-h) * var(--ratio));
   height: auto;
   aspect-ratio: var(--ratio);
-  /* Less on a thin strip, which would be a pill. */
-  border-radius: min(var(--radius-xs), (var(--logo-w) - 2 * var(--logo-pad)) / var(--ratio) / 4);
+  /* Less on a thin strip, wide or tall, which would be a pill. */
+  border-radius: min(var(--radius-xs), var(--room-w) / var(--ratio) / 4, var(--room-h) * var(--ratio) / 4);
 }
 :root {
   /* About midway between white and black, the same in both themes (#272): for a logo edged in both. */

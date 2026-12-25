@@ -1,7 +1,7 @@
 // Programs too short for words (DESIGN.md#live-tv, "Too short for words"),
 // and a logo's plate.
 import { fireEvent, render } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { ChannelLogo } from "../logo";
 import type { ProgramView } from "../watch";
 import { clockCenter, unitsOf } from "./Guide";
@@ -78,6 +78,7 @@ test("a logo filled to its corners has them rounded, in every place it's drawn; 
     box: [255, 255, 255, 255],
     badge: [0, 0, 0, 0],
     slanted: [0, 255, 255, 0],
+    white: [255, 255, 255, 255],
   };
   let drawn = "";
   const read = vi.fn(() => ({ data: corners[drawn]!.flatMap((alpha) => [9, 9, 9, alpha]) }));
@@ -86,24 +87,33 @@ test("a logo filled to its corners has them rounded, in every place it's drawn; 
     drawImage: (img: HTMLImageElement) => (drawn = /channels\/(\w+)\/logo/.exec(img.src)![1]!),
     getImageData: read,
   } as unknown as CanvasRenderingContext2D & ImageBitmapRenderingContext & GPUCanvasContext);
+  onTestFinished(() => canvas.mockRestore());
+  const loaded = (img: HTMLImageElement, w: number, h: number) => {
+    Object.defineProperties(img, {
+      naturalWidth: { value: w, configurable: true },
+      naturalHeight: { value: h, configurable: true },
+    });
+    fireEvent.load(img);
+  };
   const { container } = render(
     <>
       <ChannelLogo id="box" name="Box" logo plate="panel" />
       <ChannelLogo id="box" name="Box" logo plate="panel" />
       <ChannelLogo id="badge" name="Badge" logo plate="panel" />
       <ChannelLogo id="slanted" name="Slanted" logo plate="panel" />
+      <ChannelLogo id="white" name="White" logo plate="dark" />
     </>,
   );
   const images = [...container.querySelectorAll("img")];
-  for (const img of images) {
-    Object.defineProperties(img, { naturalWidth: { value: 160 }, naturalHeight: { value: 100 } });
-    fireEvent.load(img);
-  }
-  expect(images.map((img) => img.className)).toEqual(["is-box", "is-box", "", ""]);
+  for (const img of images) loaded(img, 160, 100);
+  expect(images.map((img) => img.className)).toEqual(["is-box", "is-box", "", "", ""]);
   expect(images[0]!.style.getPropertyValue("--ratio")).toBe("1.6");
-  // Once for each channel.
+  // Once for each channel, and never where the server read an edge in white.
   expect(read).toHaveBeenCalledTimes(3);
   // Drawn again, it's rounded before it loads.
   expect(render(<ChannelLogo id="box" name="Box" logo />).container.querySelector("img")?.className).toBe("is-box");
-  canvas.mockRestore();
+  // A new logo of another shape for the channel is read as its own.
+  corners.box = [0, 0, 0, 0];
+  loaded(images[0]!, 500, 100);
+  expect(images[0]!.className).toBe("");
 });

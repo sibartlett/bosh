@@ -18,25 +18,23 @@ export type LogoPlate = components["schemas"]["LogoPlate"];
 const plates = new Map<string, LogoPlate>();
 
 /**
- * Each logo's `boxRatio`, by channel, read the first time it loads: a guide
- * scrolled back draws its corners at once and doesn't read them again.
+ * Whether each channel's logo is filled to its corners, with its size, as
+ * read the first time it loaded: a guide scrolled back draws its corners at
+ * once and doesn't read them again. One of another size is another logo.
  */
-const boxes = new Map<string, number | undefined>();
+const read = new Map<string, { w: number; h: number; box: boolean }>();
 
 let corners: CanvasRenderingContext2D | null | undefined;
 
 /**
- * The width over the height of a picture filled to all four corners (a box
- * of its own, as every JPEG is); undefined for any other, and where its
- * pixels can't be read.
+ * Whether a picture is filled to all four corners (a box of its own, as
+ * every JPEG is); not where its pixels can't be read.
  */
-function boxRatio(img: HTMLImageElement): number | undefined {
-  const { naturalWidth: w, naturalHeight: h } = img;
-  if (!w || !h) return undefined;
+function filled(img: HTMLImageElement, w: number, h: number): boolean {
   corners ??= Object.assign(document.createElement("canvas"), { width: 4, height: 1 }).getContext("2d", {
     willReadFrequently: true,
   });
-  if (!corners) return undefined;
+  if (!corners) return false;
   corners.clearRect(0, 0, 4, 1);
   try {
     [
@@ -46,10 +44,11 @@ function boxRatio(img: HTMLImageElement): number | undefined {
       [w - 1, h - 1],
     ].forEach(([x, y], i) => corners!.drawImage(img, x!, y!, 1, 1, i, 0, 1, 1));
     const { data } = corners.getImageData(0, 0, 4, 1);
-    return [3, 7, 11, 15].every((alpha) => data[alpha]! >= 250) ? w / h : undefined;
+    return [3, 7, 11, 15].every((alpha) => data[alpha]! >= 250);
   } catch {
-    // Another site's picture (ChannelLogoUrl's), which a page may not read.
-    return undefined;
+    // Another site's picture (ChannelLogoUrl's), which a page may not read, nor this canvas again.
+    corners = undefined;
+    return false;
   }
 }
 
@@ -84,7 +83,7 @@ export function ChannelLogo(props: {
   // keeps its old plate here only while its old picture is cached too (a day).
   if (props.plate) plates.set(props.id, props.plate);
   const plate = props.plate ?? plates.get(props.id) ?? "mid";
-  const box = boxes.get(props.id);
+  const known = read.get(props.id);
   const [, redraw] = useReducer((times: number) => times + 1, 0);
   return (
     <span
@@ -102,12 +101,20 @@ export function ChannelLogo(props: {
           alt=""
           loading="lazy"
           decoding="async"
-          className={box ? "is-box" : undefined}
-          style={box ? ({ "--ratio": box } as CSSProperties) : undefined}
+          className={known?.box ? "is-box" : undefined}
+          style={known?.box ? ({ "--ratio": known.w / known.h } as CSSProperties) : undefined}
           onLoad={(event) => {
-            if (!boxes.has(props.id)) boxes.set(props.id, boxRatio(event.currentTarget));
+            const img = event.currentTarget;
+            const { naturalWidth: w, naturalHeight: h } = img;
+            let now = read.get(props.id);
+            if (now?.w !== w || now.h !== h) {
+              // One edged in white or in dark ink, as the server read it, is no box: its pixels aren't read again.
+              const edged = plate === "dark" || plate === "light";
+              now = { w, h, box: !edged && filled(img, w, h) };
+              read.set(props.id, now);
+            }
             // Read now, or by the same channel's logo in another place since this was drawn.
-            if (boxes.get(props.id) !== box) redraw();
+            if (now !== known && (now.box || known?.box)) redraw();
           }}
           onError={() => setFailed(props.id)}
         />

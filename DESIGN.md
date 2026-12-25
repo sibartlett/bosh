@@ -5122,8 +5122,8 @@ See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
   both sides set, not sized by max-width and max-height, which a grid or
   flex box can leave unresolved, cropping it. A logo filled to all four
   of its own corners (a box: every JPEG, many squares) has them rounded to
-  the plate's `radius-xs` (a quarter of its height at most, for a thin
-  strip), so it reads as a badge on the plate, not as a
+  the plate's `radius-xs` (a quarter of its shorter side at most, for
+  a thin strip), so it reads as a badge on the plate, not as a
   picture cut off; every other logo is drawn as it came. Without a
   picture, the channel's initials on a `tint` or profile tone, in the same box.
   Grayscale at 60% when the channel is offline; where nothing else says
