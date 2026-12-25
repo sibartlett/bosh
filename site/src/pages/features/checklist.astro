@@ -142,42 +142,63 @@ const description = "Check what Bosh supports today and what is planned, from pl
     // Where a topic link leaves its topic, below the top of the window.
     const landing = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
     let current: HTMLElement | undefined;
+    let revealed: HTMLElement | undefined;
+    let followed = "";
+    let arrived = false;
+    let settling: ReturnType<typeof setTimeout>;
 
-    // Scroll only the boxes around the links: scrollIntoView could move the page too.
-    const reveal = () => {
-      for (const box of [index, list]) {
-        const link = box.querySelector("[aria-current]")!;
-        const { top, bottom, height } = link.getBoundingClientRect();
-        const edges = box.getBoundingClientRect();
-        // Leave room for the topic on either side, and show what's above the first one.
-        if (link === box.querySelector("li:not([hidden]) a")) box.scrollTop = 0;
-        else if (top - height < edges.top) box.scrollTop += top - height - edges.top;
-        else if (bottom + height > edges.bottom) box.scrollTop += bottom + height - edges.bottom;
-      }
+    // Scroll only the box around the links: scrollIntoView could move the page too.
+    const reveal = (box: HTMLElement) => {
+      const link = box.querySelector("[aria-current]")!;
+      const { top, bottom, height } = link.getBoundingClientRect();
+      const edges = box.getBoundingClientRect();
+      // Leave room for the topic on either side, and show what's above the first one.
+      if (link === box.querySelector("li:not([hidden]) a")) box.scrollTop = 0;
+      else if (top - height < edges.top) box.scrollTop += top - height - edges.top;
+      else if (bottom + height > edges.bottom) box.scrollTop += bottom + height - edges.bottom;
     };
 
     // The current topic is the last to reach the line where topic links land. In a tall window
-    // the last topics can't scroll that far, so the line moves down the page to meet them.
+    // the last topics can't scroll that far, so the line moves down to them as the page ends.
     const mark = () => {
       const shown = [...sections].filter(section => !section.hidden);
       // How far down the page is when a topic reaches the line.
       const reached = (section: HTMLElement) => section.getBoundingClientRect().top + scrollY - landing;
-      const start = reached(shown[0]);
       const end = document.documentElement.scrollHeight - innerHeight;
       const short = Math.max(0, reached(shown.at(-1)!) - end);
-      const drop = end > start ? short * Math.max(0, (scrollY - start) / (end - start)) : 0;
+      const start = reached(shown[0]);
+      const stretch = Math.min(short, start < end ? end - start : end);
+      const drop = stretch > 0 ? short * Math.max(0, 1 - (end - scrollY) / stretch) : 0;
       let next = shown.findLast(section => reached(section) <= scrollY + drop + 2) ?? shown[0];
 
-      // Several topics can land at the end of the page. There, keep the one in the address.
-      const linked = shown.find(section => `#${section.id}` === location.hash);
-      if (linked && Math.abs(Math.min(reached(linked), end) - scrollY) <= 2) next = linked;
+      // Several topics can land at the end of the page. Keep the one whose link was followed
+      // until the page scrolls away from it.
+      const target = shown.find(section => `#${section.id}` === followed);
+      if (target && Math.abs(Math.min(reached(target), end) - scrollY) <= 2) {
+        arrived = true;
+        next = target;
+      } else if (arrived) followed = "";
       if (next === current) return;
       current = next;
       for (const link of links) {
         if (link.hash === `#${next.id}`) link.setAttribute("aria-current", "location");
         else link.removeAttribute("aria-current");
       }
-      reveal();
+    };
+
+    // Leave the index still while the page moves, so a link just clicked stays under the pointer.
+    const settle = () => {
+      clearTimeout(settling);
+      settling = setTimeout(() => {
+        if (current !== revealed) reveal(index);
+        revealed = current;
+      }, 200);
+    };
+    const follow = (hash: string) => {
+      followed = hash;
+      arrived = false;
+      mark();
+      settle();
     };
 
     const update = () => {
@@ -196,8 +217,6 @@ const description = "Check what Bosh supports today and what is planned, from pl
       for (const link of links) {
         link.closest("li")!.hidden = document.getElementById(link.hash.slice(1))!.hidden;
       }
-      mark();
-      reveal();
     };
 
     const restore = () => {
@@ -205,6 +224,7 @@ const description = "Check what Bosh supports today and what is planned, from pl
       if (target?.hasAttribute("data-roadmap")) filter.value = "planned";
       else if (target?.hasAttribute("data-topic") && filter.value === "planned") filter.value = "all";
       update();
+      follow(location.hash);
     };
     index.classList.add("enhanced");
     filter.parentElement!.hidden = false;
@@ -212,10 +232,13 @@ const description = "Check what Bosh supports today and what is planned, from pl
     filter.addEventListener("change", () => {
       history.replaceState(null, "", location.pathname + location.search);
       update();
+      follow("");
       index.scrollTop = 0;
       if (layout.getBoundingClientRect().top < 0) layout.scrollIntoView({ behavior: "instant" });
     });
-    menu.addEventListener("toggle", reveal);
+    // Following the link already in the address fires no hashchange.
+    for (const link of links) link.addEventListener("click", () => follow(link.hash));
+    menu.addEventListener("toggle", () => reveal(list));
     document.addEventListener("click", event => {
       if (menu.open && event.target instanceof Element && (!menu.contains(event.target) || event.target.closest("a"))) {
         menu.open = false;
@@ -230,10 +253,13 @@ const description = "Check what Bosh supports today and what is planned, from pl
         summary.focus();
       }
     });
-    window.addEventListener("scroll", mark, { passive: true });
+    window.addEventListener("scroll", () => {
+      mark();
+      settle();
+    }, { passive: true });
     window.addEventListener("resize", () => {
       mark();
-      reveal();
+      reveal(index);
     });
     window.addEventListener("pageshow", restore);
     window.addEventListener("hashchange", restore);
