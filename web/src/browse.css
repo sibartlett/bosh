@@ -496,19 +496,22 @@
 .action[aria-disabled="true"] {
   opacity: 0.55;
 }
-.split-play .action:first-child {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
-}
-.split-play .action:focus-visible {
+/* The half holding focus, of Play's or of Watch's (guide.css), rounds where they join, so its ring has no square corners. */
+:is(.split-play .action, .lv-split > .lv-btn):focus-visible,
+html:is(.tv, [data-pad-focus]) :is(.split-play .action, .lv-split > .lv-btn):focus {
+  --join: var(--radius-sm);
   z-index: 1;
+}
+.split-play .action:first-child {
+  border-start-end-radius: var(--join, 0);
+  border-end-end-radius: var(--join, 0);
 }
 .split-play .play-where {
   display: grid;
   place-items: center;
   padding: 0 12px 0 10px;
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
+  border-start-start-radius: var(--join, 0);
+  border-end-start-radius: var(--join, 0);
   box-shadow: inset 1px 0 0 color-mix(in srgb, currentColor 26%, transparent);
 }
 .play-mark {

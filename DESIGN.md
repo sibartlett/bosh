@@ -698,7 +698,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   alone, with the episode and time beneath; on a TV,
   the bar and the time beneath; the same on the hero. Its fill follows the
   surface: `spring-soft` on art, `primary` on paper.
-  The filled button is split: its ▾ (a hairline apart, "More ways to
+  The filled button is split: its ▾ (a hairline apart; the half with
+  focus rounds its corners there, `radius-sm`, so the ring says which half
+  and has no square corners; "More ways to
   play") holds the other ways to play this title, **just this time**:
   actions, not a setting, so no checks. Under "Just this time": first
   **From the start** (when there's a place; "Here", or "On Kitchen TV"

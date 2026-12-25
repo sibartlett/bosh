@@ -3674,14 +3674,20 @@ html.tv .lv-jump {
 .lv-split {
   display: inline-flex;
 }
+/* The half holding focus rounds where they join, as Play's does (index.html). */
+.lv-split > .lv-btn:focus-visible,
+html.tv .lv-split > .lv-btn:focus {
+  --join: var(--radius-sm);
+  z-index: 1;
+}
 .lv-split > .lv-btn:first-child {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
+  border-start-end-radius: var(--join, 0);
+  border-end-end-radius: var(--join, 0);
 }
 .lv-split-more {
   padding-inline: 10px !important;
-  border-start-start-radius: 0 !important;
-  border-end-start-radius: 0 !important;
+  border-start-start-radius: var(--join, 0) !important;
+  border-end-start-radius: var(--join, 0) !important;
   box-shadow: inset 1px 0 0 color-mix(in srgb, currentColor 26%, transparent);
 }
 .lv-where {
