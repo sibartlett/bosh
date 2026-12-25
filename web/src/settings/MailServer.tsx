@@ -95,6 +95,7 @@ export function MailPage({ edit = false }: { edit?: boolean }) {
   // Adding one stays at this address, so the shell doesn't move focus.
   const [adding, setAdding] = useState(false);
   const save = useMailSave(saved);
+  const remove = useMailRemove();
   const { state } = useLocation();
   // Replacing one goes back to its page, which still knows where the person came from.
   const back: Back = replacing
@@ -111,7 +112,7 @@ export function MailPage({ edit = false }: { edit?: boolean }) {
       ) : !connections.data ? (
         <Skeleton className="h-56" />
       ) : saved && !replacing ? (
-        <Saved key={saved.id} saved={saved} focused={adding} state={state} />
+        <Saved key={saved.id} saved={saved} remove={remove} focused={adding} state={state} />
       ) : (
         <MailForm key={saved?.id ?? "new"} saved={saved} back={back} save={save} setAdding={setAdding} />
       )}
@@ -152,6 +153,16 @@ function useMailSave(saved?: Connection) {
         : callWithReason(api.POST("/api/v1/connections", { body: { integration: "smtp", settings } }));
     },
     onSuccess: (answer) => changed(answer.connection),
+  });
+}
+
+/** Disconnects it. The page's too: what it's asked on goes once the connection isn't listed. */
+function useMailRemove() {
+  const changed = useMailChange();
+  return useMutation({
+    gcTime: 0,
+    mutationFn: (id: string) => call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id } } })),
+    onSuccess: () => changed(),
   });
 }
 
@@ -259,7 +270,13 @@ function MailForm(props: {
 }
 
 /** `state` goes along to the form that replaces it, so Back still leads where the person came from. */
-function Saved({ saved, focused, state }: { saved: Connection; focused: boolean; state: unknown }) {
+function Saved(props: {
+  saved: Connection;
+  remove: ReturnType<typeof useMailRemove>;
+  focused: boolean;
+  state: unknown;
+}) {
+  const { saved, remove, focused, state } = props;
   const { t } = useTranslation("settings");
   const navigate = useNavigate();
   const say = useSay();
@@ -274,13 +291,6 @@ function Saved({ saved, focused, state }: { saved: Connection; focused: boolean;
     onSuccess: (answer) => {
       say(t("mail.success"));
       return changed(answer.connection);
-    },
-  });
-  const remove = useMutation({
-    mutationFn: () => call(api.DELETE("/api/v1/connections/{id}", { params })),
-    onSuccess: () => {
-      void navigate(hub, { replace: true, state: { said: t("mail.disconnected") } });
-      return changed();
     },
   });
   const { host, port, encryption, from } = saved.config;
@@ -328,7 +338,12 @@ function Saved({ saved, focused, state }: { saved: Connection; focused: boolean;
           confirm={t("mail.confirm")}
           busy={remove.isPending && t("mail.removing")}
           error={remove.error}
-          onConfirm={() => remove.mutate()}
+          onConfirm={() =>
+            remove.mutate(saved.id, {
+              // Not once the page has been left.
+              onSuccess: () => void navigate(hub, { replace: true, state: { said: t("mail.disconnected") } }),
+            })
+          }
           onCancel={() => {
             setAsking(false);
             remove.reset();
