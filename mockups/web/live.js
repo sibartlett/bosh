@@ -1822,8 +1822,9 @@
         past = d === 0 && b <= NOW;
       const names = ps.map((p) => esc(p.title)).join(", ");
       const rec = !past && ps.some(isRecorded),
-        clash = ps.includes(clashP);
-      return `<button type="button" class="lv-cell lv-cell-run${now ? " is-now" : ""}${now && on !== null ? " is-cast" : ""}${past ? " is-past" : ""}${clash ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-run="${ps.map((p) => p.id).join(" ")}" tabindex="-1" aria-label="+${ps.length} ${clock(a)}, ${ps.length} short programs, ${span(a, b)}: ${names}${now ? ", on now" : ""}${rec ? ", one records" : ""}${now && on !== null ? `, playing on ${esc(devName(on))}` : ""}" aria-haspopup="dialog" role="gridcell"><span class="lv-cell-words"><span class="lv-cell-text"><strong>${rec ? '<i class="lv-dot"></i>' : ""}${now && on !== null ? icon("cast", "lv-cell-cast") : ""}+${ps.length}</strong> <small>${clock(a)}</small></span></span>${now ? `<span class="lv-cell-progress" style="width:${Math.round(((NOW - a) / (b - a)) * 100)}%"></span>` : ""}</button>`;
+        clash = ps.includes(clashP),
+        cast = now && on !== null;
+      return `<button type="button" class="lv-cell lv-cell-run${now ? " is-now" : ""}${cast ? " is-cast" : ""}${past ? " is-past" : ""}${clash ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-run="${ps.map((p) => p.id).join(" ")}" tabindex="-1" aria-label="+${ps.length} ${clock(a)}, ${ps.length} short programs, ${span(a, b)}: ${names}${now ? ", on now" : ""}${rec ? ", one records" : ""}${cast ? `, playing on ${esc(devName(on))}` : ""}" aria-haspopup="dialog" role="gridcell"><span class="lv-cell-words"><span class="lv-cell-text"><strong>${rec ? '<i class="lv-dot"></i>' : ""}${cast ? icon("cast", "lv-cell-cast") : ""}+${ps.length}</strong> <small>${clock(a)}</small></span></span>${now ? `<span class="lv-cell-progress" style="width:${Math.round(((NOW - a) / (b - a)) * 100)}%"></span>` : ""}</button>`;
     };
     const inView = list.filter((p) => p.at + p.len > FROM && p.at < TO);
     const short = (p) => (Math.min(p.at + p.len, TO) - Math.max(p.at, FROM)) * ppm < SHORT_PX;

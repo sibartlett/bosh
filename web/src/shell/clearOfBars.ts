@@ -10,36 +10,36 @@ const STILL = 6;
 /** Keeps what focus goes to, by a key or as a dialog gives it back, clear of the bars. Returns how to stop. */
 export function keepClearOfBars(): () => void {
   let frame = 0;
-  let tabbed = false;
-  let arrowed = false;
-  let pressed = false;
+  /** What the person did last. */
+  let last: "press" | "tab" | "arrow" | null = null;
   let left: Element | null = null;
   const stop = () => cancelAnimationFrame(frame);
   const onPress = () => {
     stop();
-    pressed = true;
-    tabbed = arrowed = false;
+    last = "press";
   };
   const onKey = (event: KeyboardEvent) => {
-    pressed = false;
-    tabbed = event.key === "Tab";
-    arrowed = event.key.startsWith("Arrow");
+    last = event.key === "Tab" ? "tab" : event.key.startsWith("Arrow") ? "arrow" : null;
   };
   // A controller's A is a click alone.
-  const onClick = () => (arrowed = false);
+  const onClick = () => {
+    if (last === "arrow") last = null;
+  };
   const onLeave = () => (left = document.activeElement);
   const onFocus = (event: FocusEvent) => {
     stop();
-    const now = tabbed;
-    tabbed = false;
+    const now = last === "tab";
+    if (now) last = null;
     // The window has focus again, which nothing on the page moved.
     const back = event.target === left;
     left = null;
     // A TV keeps focus in sight its own way, and arrows bring what they reach into sight themselves (tv.ts).
-    if (back || onTv() || (arrowed && directional())) return;
+    if (back || onTv() || (last === "arrow" && directional())) return;
     // Nothing moves under a mouse or a finger. A controller used since has no press of its own.
-    if (pressed && !remote()) return;
+    if (last === "press" && !remote()) return;
     const el = drawnOf(event.target as HTMLElement);
+    // Nothing in a bar or a dialog scrolls with the page.
+    if (!el.closest("main") || el.closest(OVER_PAGE)) return;
     let top = NaN;
     let still = 0;
     let done = 0;
@@ -79,7 +79,7 @@ const drawnOf = (el: HTMLElement) =>
 function clear(el: HTMLElement) {
   const at = document.activeElement;
   // Only where focus is drawn.
-  if (!el.contains(at) || !at?.matches("main :is(:focus-visible, [data-pad-focus] *)") || el.closest(OVER_PAGE)) return;
+  if (!el.contains(at) || !at?.matches("main :is(:focus-visible, [data-pad-focus] *)")) return;
   const ring = ringOf(el);
   let foot = true;
   // Clear of one bar, it can be behind another above it.

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { held } from "../forms/testing";
 import { at, events, me, serve, settled, start, type Route } from "../testing";
 import { forgetAnnounced } from "../ui/backOut";
 
@@ -373,11 +374,11 @@ test("the editor chooses a poster and a backdrop and hides the box set, saying e
 test("Add a picture keeps focus while it uploads, when it's refused and once it's chosen", async () => {
   const picture = (address: string) => ({ address, hash: address, width: 600, height: 900 });
   const side = { chosen: "tmdb", tmdb: picture("/tmdb.jpg"), automatic: picture("/auto.jpg"), works: [] };
-  let answer = (_: { status: number; body: unknown }) => {};
-  const sent = signedIn({
+  const upload = held();
+  signedIn({
     "GET /api/v1/box-sets/b1": () => ({ status: 200, body: hungerGames }),
     "GET /api/v1/box-sets/b1/artwork": () => ({ status: 200, body: { poster: side, backdrop: side } }),
-    "POST /api/v1/artwork/pictures": () => new Promise((resolve) => (answer = resolve)),
+    "POST /api/v1/artwork/pictures": upload.route,
     "PATCH /api/v1/box-sets/b1": () => ({ status: 200, body: hungerGames }),
   });
   start("/box-sets/b1/edit");
@@ -385,13 +386,12 @@ test("Add a picture keeps focus while it uploads, when it's refused and once it'
   const add = await within(poster).findByRole("button", { name: /^Add a picture/ });
   const link = within(poster).getByRole("button", { name: /^From a link/ });
   const file = poster.querySelector<HTMLInputElement>("input[type=file]")!;
-  const uploads = () => sent.filter((s) => s.route === "POST /api/v1/artwork/pictures").length;
   add.focus();
   // As the browser's own picker hands it over: focus never leaves the button.
-  const upload = () =>
+  const pick = () =>
     fireEvent.change(file, { target: { files: [new File(["x"], "poster.png", { type: "image/png" })] } });
-  upload();
-  await waitFor(() => expect(uploads()).toBe(1));
+  pick();
+  await upload.sent();
   // Off, but a browser takes focus only from what's really disabled.
   await waitFor(() => expect(add.getAttribute("aria-busy")).toBe("true"));
   expect(add.matches(":disabled")).toBe(false);
@@ -400,13 +400,12 @@ test("Add a picture keeps focus while it uploads, when it's refused and once it'
   const picker = vi.spyOn(file, "click");
   await userEvent.keyboard("{Enter}");
   expect(picker).not.toHaveBeenCalled();
-  answer({ status: 400, body: { error: "bad_request", message: "That isn't a picture." } });
+  await upload.answer({ status: 400, body: { error: "bad_request", message: "That isn't a picture." } });
   expect(await within(poster).findByText("That isn't a picture.")).toBeTruthy();
   expect(add.getAttribute("aria-busy")).toBeNull();
   expect(document.activeElement).toBe(add);
-  upload();
-  await waitFor(() => expect(uploads()).toBe(2));
-  answer({ status: 201, body: picture("/added.png") });
+  pick();
+  await upload.answer({ status: 201, body: picture("/added.png") });
   expect(await within(poster).findByRole("radio", { name: "Added from this computer, 600 × 900" })).toBeTruthy();
   await waitFor(() => expect(link.matches(":disabled")).toBe(false));
   expect(document.activeElement).toBe(add);
