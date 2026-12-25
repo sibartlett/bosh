@@ -372,3 +372,7 @@ export function textTracks() {
   );
   return { cues, track };
 }
+
+/** A frame comes at once, before what it was asked for with is on the page: focus must not count on one. */
+export const framesAtOnce = () =>
+  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => (frame(0), 0));

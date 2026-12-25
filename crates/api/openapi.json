@@ -52401,6 +52401,10 @@
           "waiting": {
             "type": "boolean",
             "description": "A new sign-in with Plex's window waits to be allowed: a sign-in\nbefore still holds meanwhile, so `signed_in` alone isn't the new one."
+          },
+          "wrong_account": {
+            "type": "boolean",
+            "description": "The account doesn't own the server the move under way is from: the\nmove doesn't go on with it, and keeps the owner's sign-in if it has\none."
           }
         }
       },

@@ -157,7 +157,7 @@ impl Api {
                 let zone = who.preferences.zone(state.context.zone());
                 let (show, run) = told
                     .map_or((None, None), |(show, ids, places)| (Some(show), episodes::run(language, &ids, &places)));
-                let notice = render(state, story, language, &zone, show.as_deref(), run);
+                let notice = render(state, story, language, &zone, show.as_deref(), run).await;
                 (notice.title, notice.body, notice.link)
             } else {
                 (

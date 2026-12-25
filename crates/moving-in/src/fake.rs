@@ -200,6 +200,8 @@ struct Inner {
     owner: Mutex<&'static str>,
     /// While set, plex.tv doesn't list an account's servers.
     lists_down: AtomicBool,
+    /// Whether Plex refuses every token.
+    tokens_refused: AtomicBool,
     /// Whether the server has other tokens than it had.
     tokens_changed: AtomicBool,
     /// The path whose answers wait ([`FakePlex::hold_path`]).
@@ -243,6 +245,7 @@ impl FakePlex {
                 allowed: Mutex::new(None),
                 owner: Mutex::new("1"),
                 lists_down: AtomicBool::new(false),
+                tokens_refused: AtomicBool::new(false),
                 tokens_changed: AtomicBool::new(false),
                 path_held: tokio::sync::watch::Sender::new(None),
                 path_waiting: AtomicU32::new(0),
@@ -288,6 +291,12 @@ impl FakePlex {
     /// Gives the server to `person`, a Home id: it's shared with "1" then.
     pub fn give_server_to(&self, person: &'static str) {
         *self.inner.owner.lock().unwrap() = person;
+    }
+
+    /// While `refused`, Plex refuses every sign-in's token, as one signed
+    /// out on its site (a 401).
+    pub fn set_tokens_refused(&self, refused: bool) {
+        self.inner.tokens_refused.store(refused, Ordering::SeqCst);
     }
 
     /// While `down`, plex.tv doesn't say which servers an account has.
@@ -514,7 +523,7 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
         let _ = held.wait_for(|held| held.as_deref() != Some(path.as_str())).await;
     }
     let changed = fake.inner.tokens_changed.load(Ordering::SeqCst);
-    let who = whose(&headers, changed);
+    let who = whose(&headers, changed).filter(|_| !fake.inner.tokens_refused.load(Ordering::SeqCst));
     let parts: Vec<&str> = path.split('/').collect();
     match (method.clone(), parts.as_slice()) {
         // plex.tv ----------------------------------------------------------------
