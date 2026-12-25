@@ -107,6 +107,7 @@ import { loadAhead } from "./ahead";
 import { drawnLogo, TitleBox } from "./titleLogo";
 import { useMe } from "./requests/data";
 import { awaitedKey } from "./queries";
+import { useRetryPreviews } from "./retryPreviews";
 import { fieldLabel, fieldSaid, valueOf, valueText } from "./workFields";
 export { useMe };
 import { useFilmRequest } from "./requests/WorkRequest";
@@ -1124,19 +1125,17 @@ function CopyPreviews({ work, state: p }: { work: string; state: CopyPreviewsVie
   const client = useQueryClient();
   // Asked here: what comes of it is said when it ends.
   const asked = useRef(false);
-  const retry = useMutation({
-    mutationFn: () =>
-      call(
-        api.POST("/api/v1/libraries/background/{kind}/failed/{file}/retry", {
-          params: { path: { kind: "previews", file: p.file } },
-        }),
-      ),
+  const readAgain = () => void client.invalidateQueries({ queryKey: ["work", work, "previews"] });
+  const retry = useRetryPreviews(p.file, `${p.state} ${p.ended ?? ""}`, {
     onSuccess: () => {
       asked.current = true;
       say(t("files.previewsTryingSaid"));
-      void client.invalidateQueries({ queryKey: ["work", work, "previews"] });
+      readAgain();
     },
-    onError: (error) => say(error.message),
+    onError: (error) => {
+      say(error.message);
+      readAgain();
+    },
   });
   const ended = p.state === "made" || p.state === "failed";
   useEffect(() => {
@@ -1167,7 +1166,7 @@ function CopyPreviews({ work, state: p }: { work: string; state: CopyPreviewsVie
       onClick={(event) => {
         // Focus goes to the copy, as the button gives way to how it's going.
         event.currentTarget.closest("details")?.querySelector("summary")?.focus();
-        retry.mutate();
+        retry.retry();
       }}
     >
       {t("files.previewsTryAgain")}
@@ -1267,6 +1266,7 @@ function CopyPreviews({ work, state: p }: { work: string; state: CopyPreviewsVie
                   { why },
                 )
               : t("files.previewsFailed", { why })}
+            {retry.error && <> {retry.error.message}</>}
           </span>
           {tryAgain}
         </>

@@ -2,8 +2,8 @@
   "title": "Activity",
   "window": "{{tab}} · Activity",
   "notAdmin": {
-    "line": "Activity is for the server's administrators: what's playing, what the server is doing and what was watched. Ask the owner if you need something from it.",
-    "lineNamed": "Activity is for the server's administrators: what's playing, what the server is doing and what was watched. Ask {{owner}}, who runs this server, if you need something from it.",
+    "line": "Activity is for the server's administrators. Ask the owner if you need something from it.",
+    "lineNamed": "Activity is for the server's administrators. Ask {{owner}}, who runs this server, if you need something from it.",
     "home": "Go to Home"
   },
   "tabs": {
@@ -387,7 +387,7 @@
       "retryOne": "Try it again",
       "retryLabel": "{{kind}}: try the failures again",
       "trying": "Trying again…",
-      "tryingSaid_one": "Trying {{shown}} again. Those that fail the same way stay listed.",
+      "tryingSaid_one": "Trying {{shown}} again. If it fails the same way, it stays listed.",
       "tryingSaid_other": "Trying {{shown}} again. Those that fail the same way stay listed.",
       "which": "See which",
       "whichLabel": "{{kind}}: see which failed",
@@ -464,6 +464,18 @@
     "guideSaid": "Updating the guide now.",
     "transcoderSettings": "Transcoder settings",
     "open": "Open",
+    "notTried": {
+      "noTranscoder_one": "{{shown}} couldn't be tried without the transcoder.",
+      "noTranscoder_other": "{{shown}} couldn't be tried without the transcoder.",
+      "offline_one": "{{shown}} couldn't be tried: its folder is offline.",
+      "offline_other": "{{shown}} couldn't be tried: their folders are offline.",
+      "off_one": "{{shown}} couldn't be tried: seek previews are off for its library.",
+      "off_other": "{{shown}} couldn't be tried: seek previews are off for their libraries.",
+      "unread_one": "{{shown}} couldn't be tried: Bosh hasn't read it yet, or can't.",
+      "unread_other": "{{shown}} couldn't be tried: Bosh hasn't read them yet, or can't.",
+      "settled_one": "{{shown}} is done or gone since: nothing to try again.",
+      "settled_other": "{{shown}} are done or gone since: nothing to try again."
+    },
     "history": {
       "title": "Past runs",
       "filters": "Filter history",
@@ -501,7 +513,6 @@
       "tryThemAgainLabel": "Try the files that failed again: {{what}}",
       "tryingItemsSaid_one": "Trying {{shown}} file again.",
       "tryingItemsSaid_other": "Trying {{shown}} files again.",
-      "nothingToTry": "Those files are done or gone since: nothing to try again.",
       "checks_one": "And {{shown}} check that found nothing new.",
       "checks_other": "And {{shown}} checks that found nothing new.",
       "failedPlain": "It failed.",

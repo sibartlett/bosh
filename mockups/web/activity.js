@@ -675,6 +675,9 @@
     failedOnly: false,
     more: false,
     open: {}, // Past runs' folded runs, opened
+    named: {}, // how many more of a run's videos Show more has brought
+    offline: false, // the failures' folder is offline: they can't be tried again
+    untried: {}, // failures asked to be tried again that couldn't be
   };
   const num = (n) => n.toLocaleString("en-US");
   const quiet = () => A.quietHours?.() || { from: "3:00 AM", to: "7:00 AM" };
@@ -744,6 +747,9 @@
       why: "The disk reported an error while reading it.",
     },
   ];
+  // Why failures asked to be tried again couldn't be.
+  const untriedWords = (list) =>
+    `${list.length} couldn’t be tried: ${list.length === 1 ? "its folder is" : "their folders are"} offline.`;
   // When the mock's Try again finishes.
   const RETRY_AT = "2026-11-24T21:02";
   const failsOf = (kind) =>
@@ -1038,7 +1044,8 @@
       : fails.length
         ? `<div class="wl-fail">${svg("alert")}<p>${id === "previews" ? `${plural(fails.length, "video")} couldn’t be made` : `${plural(fails.length, "file")} couldn’t be read`}</p>
         <button type="button" class="btn quiet small" data-tk-retry-all="${id}" aria-label="${esc(name)}: try the failures again">Try ${fails.length === 1 ? "it" : "them"} again</button>
-        <button type="button" class="btn quiet small" data-tk-history="${id}" data-tk-failed aria-label="${esc(name)}: see which failed">See which</button></div>`
+        <button type="button" class="btn quiet small" data-tk-history="${id}" data-tk-failed aria-label="${esc(name)}: see which failed">See which</button>
+        ${fails.every((f) => TK.untried[f.id]) ? `<p class="wl-why">${untriedWords(fails)}</p>` : ""}</div>`
         : "";
     const stateWords =
       fails.length && s.state === "Up to date" ? `Up to date, but for ${plural(fails.length, "file")}` : s.state;
@@ -1458,16 +1465,24 @@
         return `<li class="tk-row is-failed" id="tk-${r.id}">
           <time datetime="${r.at}">${t(r.at)}</time>
           <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span><small class="path">${esc(r.path)}</small></span>
-          <span class="tk-out">${svg("alert")}<span>${TK.retried[r.id] === "again" ? `Failed again at ${t(RETRY_AT)}, the same way. ` : ""}${esc(r.why)}</span></span>
+          <span class="tk-out">${svg("alert")}<span>${TK.retried[r.id] === "again" ? `Failed again at ${t(RETRY_AT)}, the same way. ` : ""}${esc(r.why)}${TK.untried[r.id] ? "<small>It can’t be tried now: the folder it’s in is offline.</small>" : ""}</span></span>
           <span class="tk-act"><button type="button" class="btn quiet small" data-tk-retry="${r.id}" aria-label="Try ${esc(r.subject)} again">Try again</button></span>
         </li>`;
       const open = !!TK.open[r.id];
+      const all = parseInt(r.subject);
+      // The first few, then 50 at a time.
+      const names = [...(r.items || [])];
+      for (let n = 1; names.length < Math.min(all, (r.items || []).length + (TK.named[r.id] || 0)); n++)
+        names.push(
+          `Seinfeld S${String(Math.ceil(n / 22)).padStart(2, "0")}E${String(((n - 1) % 22) + 1).padStart(2, "0")}`,
+        );
+      const left = all - names.length;
       return `<li class="tk-row" id="tk-${r.id}">
           <time datetime="${r.at}">${t(r.at)}${r.end ? `<span>–${t(r.end)}</span>` : ""}</time>
           <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span></span>
           <span class="tk-out${r.items ? "" : " is-wide"}">${svg("check")}<span>${esc(r.sum)}</span></span>
           ${r.items ? `<span class="tk-act"><button type="button" class="btn quiet small" data-tk-open="${r.id}" aria-expanded="${open}" aria-controls="tk-${r.id}-items">Which${svg("chevdown", "chev")}</button></span>` : ""}
-          ${r.items ? `<ul class="tk-items" id="tk-${r.id}-items"${open ? "" : " hidden"}>${r.items.map((x) => `<li>${esc(x)}</li>`).join("")}<li class="tk-items-more">And ${num(parseInt(r.subject) - r.items.length)} more</li></ul>` : ""}
+          ${r.items ? `<ul class="tk-items" id="tk-${r.id}-items"${open ? "" : " hidden"}>${names.map((x) => `<li tabindex="-1">${esc(x)}</li>`).join("")}${left ? `<li class="tk-items-more">And ${num(left)} more</li><li><button type="button" class="btn quiet small tk-items-act" data-tk-named="${r.id}">Show more</button></li>` : ""}</ul>` : ""}
         </li>`;
     };
     const body = !rows.length
@@ -1523,7 +1538,12 @@
     // Settings → Playback's space in use follows the scene: nearly full while a download waits for room.
     scene: () => TK.scene,
     summary: () => {
-      if (TK.scene === "idle") return { done: true, text: `Seek previews: all ${num(PREV.total)} made.` };
+      if (TK.scene === "idle")
+        return {
+          done: true,
+          text:
+            PREV.total === 1 ? "Seek previews: the one video has them." : `Seek previews: all ${num(PREV.total)} made.`,
+        };
       if (isPaused("previews"))
         return { text: `Seek previews: ${num(prevDone())} of ${num(PREV.total)} made, paused.` };
       if (TK.scene === "notranscoder")
@@ -2347,6 +2367,14 @@
   // what came of it. Only one comes right here (it had finished copying since);
   // the others fail the same way again.
   function tryAgain(list, focus) {
+    // Nothing is tried, and it says why; focus stays on the button.
+    if (TK.offline) {
+      const one = document.activeElement.closest("[data-tk-retry]");
+      list.forEach((f) => (TK.untried[f.id] = true));
+      redrawTasks(one ? focus : `[data-tk-retry-all="${list[0].kind}"]`);
+      A.say(one ? "It can’t be tried now: the folder it’s in is offline." : untriedWords(list));
+      return;
+    }
     list.forEach((f) => {
       delete TK.retried[f.id];
       TK.retrying[f.id] = "line";
@@ -2450,6 +2478,14 @@
       document.getElementById(`tk-${id}-items`).hidden = !TK.open[id];
       return true;
     }
+    const named = t.closest("[data-tk-named]");
+    if (named) {
+      const id = named.dataset.tkNamed,
+        was = document.querySelectorAll(`#tk-${id}-items li[tabindex]`).length;
+      TK.named[id] = (TK.named[id] || 0) + 50;
+      redrawTasks(`#tk-${id}-items li:nth-child(${was + 1})`);
+      return true;
+    }
     if (t.closest("[data-tk-more]")) {
       TK.more = true;
       redrawTasks();
@@ -2482,7 +2518,7 @@
     view.classList.add("adm");
     const [, sub = ""] = parts;
     if (!mock.admin) {
-      view.innerHTML = `<div class="act"><div class="act-head"><div><h1 tabindex="-1">Activity</h1><p class="area-line">Activity is for the server’s administrators: what everyone is playing, and what the server is doing. What you’ve watched is on your own pages.</p></div></div><a class="btn secondary" href="#home">Go to Home</a></div>`;
+      view.innerHTML = `<div class="act"><div class="act-head"><div><h1 tabindex="-1">Activity</h1><p class="area-line">Activity is for the server’s administrators. Ask the owner if you need something from it.</p></div></div><a class="btn secondary" href="#home">Go to Home</a></div>`;
       return;
     }
     if (!mock.confirmed) {
@@ -2659,13 +2695,12 @@
     <a href="#activity/dashboard">Dashboard</a>
     <a href="#activity/history">History</a>
     <label>State <select id="mock-act-state"><option value="live">Live</option><option value="empty">A new server: nothing playing, nothing waiting</option><option value="stale">Live updates lost</option></select></label>
-    <label>Tasks <select id="mock-tk-scene"><option value="evening">Evening: previews wait for quiet hours</option><option value="quiet">Quiet hours: working through the backlog</option><option value="yield">Quiet hours: giving way to playback</option><option value="paused">Seek previews paused</option><option value="failed">Some failed</option><option value="idle">Nothing running or waiting</option><option value="one">Nothing running or waiting, one video</option><option value="notranscoder">No transcoder</option><option value="dlroom">A download waits for room</option></select></label>
+    <label>Tasks <select id="mock-tk-scene"><option value="evening">Evening: previews wait for quiet hours</option><option value="quiet">Quiet hours: working through the backlog</option><option value="yield">Quiet hours: giving way to playback</option><option value="paused">Seek previews paused</option><option value="failed">Some failed</option><option value="offline">Some failed, and their folder is offline</option><option value="idle">Nothing running or waiting</option><option value="one">Nothing running or waiting, one video</option><option value="notranscoder">No transcoder</option><option value="dlroom">A download waits for room</option></select></label>
     <label><input type="checkbox" id="mock-act-jordan"> Signed in as Jordan, an administrator, not the owner</label>
     <label><input type="checkbox" id="mock-act-stopfail"> Stopping a session fails</label>
     <button type="button" id="mock-act-new">Someone starts playing</button>`,
   );
   const rerender = () => {
-    syncMenu();
     if (location.hash.startsWith("#activity")) render(location.hash.slice(1).split("/"));
   };
   group.querySelector("#mock-act-state").onchange = (e) => {
@@ -2674,7 +2709,9 @@
   };
   function setScene(v) {
     // "one": nothing left to do either, on a server with a single video.
-    TK.scene = v === "one" ? "idle" : v;
+    TK.scene = v === "one" ? "idle" : v === "offline" ? "failed" : v;
+    TK.offline = v === "offline";
+    TK.untried = {};
     PREV.total = v === "one" ? 1 : VIDEOS;
     TK.asked = false;
     TK.paused = {};

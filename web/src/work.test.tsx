@@ -580,6 +580,23 @@ test("Try again on a copy's seek previews keeps it marked as being tried again, 
   expect(await screen.findByText("Trying again. Its seek previews are next in line.")).toBeTruthy();
 });
 
+test("Try again on a copy's seek previews that can't be made now says why, the button kept", async () => {
+  const why = "It can't be tried now: the folder it's in is offline.";
+  const { user, row } = await copyPreviews(
+    { state: "failed", reason: "unreadable" },
+    {
+      "POST /api/v1/libraries/background/previews/failed/f1/retry": () => ({
+        status: 409,
+        body: { code: "conflict", message: why, details: { reason: "offline" } },
+      }),
+    },
+  );
+  const again = within(row).getByRole("button", { name: "Try making this copy's seek previews again" });
+  await user.click(again);
+  await waitFor(() => expect(row.querySelector("span")?.textContent).toContain(why));
+  expect(row.contains(again)).toBe(true);
+});
+
 test("Fix the match lists the candidates with why they scored, and choosing one matches it", async () => {
   const sent = signedIn({
     "GET /api/v1/metadata/candidates": (_, url) => ({

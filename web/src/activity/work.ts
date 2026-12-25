@@ -4,6 +4,7 @@
 // numbers from the job record, and the last 24 hours. Times and days are
 // on the server's clock, as quiet hours and nights are, so one page never
 // says two clocks; with no zone known yet, the viewer's.
+import { infiniteQueryOptions } from "@tanstack/react-query";
 import { api, call, Failure } from "../api";
 import { count, date, dayKey, timeOfDay } from "../format";
 import { i18n, locale, t } from "../i18n";
@@ -106,18 +107,75 @@ export const previewRunsQuery = {
   refetchInterval: NUMBERS_AGAIN_MS,
 } as const;
 
-/** Every answer about a run's items, whatever its counts were. */
-export const runItemsKey = (run: Run) => ["activity", "run-items", run.id] as const;
+/** How many of a night's videos Which shows at first. */
+export const VIDEOS_SHOWN = 10;
 
-/** A run's items: the videos a night made, the files it couldn't. Read again once a later run names more of them. */
-export function runItemsQuery(run: Run) {
-  return {
-    queryKey: [...runItemsKey(run), run.done_again ?? 0, run.failed_again ?? 0],
-    queryFn: () => call(api.GET("/api/v1/jobs/runs/{id}/items", { params: { path: { id: run.id } } })),
-    staleTime: NUMBERS_AGAIN_MS,
-  } as const;
+export type RunItem = components["schemas"]["RunItemView"];
+
+/** Where a page of some runs' items starts: in which run, and after what in it. */
+type ItemsPlace = { run: string; after?: string };
+
+/**
+ * What some runs named, a page at a time, the earliest run's first: the videos a row's night
+ * made, or the files a run couldn't do (`failed`). A page goes on into the next run till it has
+ * enough or there's no more: `most`, but few of a night's videos at first.
+ */
+export function runItemsQuery(row: string, runs: Run[], failed: boolean, most: number) {
+  const order = [...runs].sort((a, b) => a.started.localeCompare(b.started)).map((run) => run.id);
+  const start = (at: number): ItemsPlace | null => (order[at] ? { run: order[at] } : null);
+  return infiniteQueryOptions({
+    queryKey: ["activity", "run-items", row, failed],
+    queryFn: async ({ pageParam }) => {
+      const size = pageParam === null && !failed ? VIDEOS_SHOWN : most;
+      const items: RunItem[] = [];
+      let canTry = false;
+      let next = pageParam ?? start(0);
+      while (next && items.length < size) {
+        const { run, after } = next;
+        const query = { failed, after, limit: size - items.length };
+        const page = await call(api.GET("/api/v1/jobs/runs/{id}/items", { params: { path: { id: run }, query } }));
+        items.push(...page.items);
+        canTry ||= page.to_try > 0;
+        // One no longer among the runs ends it, rather than starting over.
+        next = page.next ? { run, after: page.next } : order.includes(run) ? start(order.indexOf(run) + 1) : null;
+      }
+      return { items, next, canTry };
+    },
+    initialPageParam: null as ItemsPlace | null,
+    getNextPageParam: (page) => page.next,
+    // Read again whenever it's opened, and as its runs change; not each time the window is returned to.
+    refetchOnMount: "always",
+    refetchOnWindowFocus: false,
+  });
 }
-export type RunItems = components["schemas"]["RunItemsView"];
+
+type NotTried = components["schemas"]["NotTriedView"];
+export type NotTriedReason = NotTried["reason"];
+/** Files asked to be tried again: how many are, and how many aren't, by why. */
+export type Retried = components["schemas"]["RetriedView"];
+
+const NOT_TRIED = {
+  no_transcoder: "activity:tasks.notTried.noTranscoder",
+  offline: "activity:tasks.notTried.offline",
+  off: "activity:tasks.notTried.off",
+  unread: "activity:tasks.notTried.unread",
+  settled: "activity:tasks.notTried.settled",
+} as const satisfies Record<NotTriedReason, string>;
+
+/** Why files weren't tried again, a sentence a reason: "2 couldn't be tried: their folders are offline." Empty when all were. */
+export function notTriedWords(not: readonly NotTried[]): string {
+  return not.map(({ reason, files }) => t(NOT_TRIED[reason], { count: files, shown: count(files) })).join(" ");
+}
+
+/** What asking came to, as it's read out: `trying`, if any are, then why the rest aren't. */
+export const retriedWords = ({ retried, not_tried }: Retried, trying: string) =>
+  [retried ? trying : "", notTriedWords(not_tried)].filter(Boolean).join(" ");
+
+/** Why a file wasn't tried again, where that's what the server answered; null for any other failure. */
+export function notTriedReason(error: unknown): NotTriedReason | null {
+  const reason = error instanceof Failure ? error.reason : undefined;
+  return reason && Object.hasOwn(NOT_TRIED, reason) ? (reason as NotTriedReason) : null;
+}
 
 /** The seek previews that couldn't be made, by file. */
 export const previewFailuresQuery = {
@@ -343,17 +401,15 @@ export function nightKey(at: Date, zone: string | undefined): string {
 }
 
 /**
- * Runs several requests, all of them whatever any answers: how many there were; the first
- * failure if any failed, `onSome` told first when others were accepted. A 404 isn't a failure:
- * what it was for finished or went meanwhile.
+ * Runs several requests, all of them whatever any answers: their answers; the first failure if
+ * any failed. A 404 isn't a failure, and has no answer: what it was for finished or went meanwhile.
  */
-export async function settle(requests: Promise<unknown>[], onSome?: () => void): Promise<number> {
+export async function settle<T>(requests: Promise<T>[]): Promise<(T | undefined)[]> {
   const results = await Promise.allSettled(requests);
   const failed = results.find(
     (r): r is PromiseRejectedResult =>
       r.status === "rejected" && !(r.reason instanceof Failure && r.reason.status === 404),
   );
-  if (!failed) return results.length;
-  if (results.some((r) => r.status === "fulfilled")) onSome?.();
-  throw failed.reason;
+  if (failed) throw failed.reason;
+  return results.map((r) => (r.status === "fulfilled" ? r.value : undefined));
 }
