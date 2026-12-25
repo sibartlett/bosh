@@ -5,9 +5,8 @@ use uuid::Uuid;
 
 use catalog::{Kept, PlayedTo, Viewing, past_watched};
 
-use super::{Ended, Playback, Session, State, Who, end_jobs, is_replaced};
+use super::{Playback, Session, State, Who, is_replaced};
 use crate::history::PlayRow;
-use crate::live::LiveChange;
 
 /// The viewing `session` goes on with, rather than one of its own: that of
 /// the first of those it's `named` to take over from, else of the device's
@@ -44,22 +43,6 @@ impl Playback {
     pub fn goes_on_with(&self, id: Uuid, viewing: &Viewing) {
         if let Some(session) = self.state().sessions.get_mut(&id) {
             session.viewing = viewing.clone();
-        }
-    }
-
-    /// After a session ends: its position written, its job ended. In a
-    /// task of its own, so a request given up on doesn't leave it undone.
-    pub(super) async fn finish(&self, ended: Ended) {
-        let _ = self.inner.changes.send(LiveChange::Ended { session: ended.id, profile: ended.profile });
-        let this = self.clone();
-        let done = tokio::spawn(async move {
-            this.write_now(ended.id).await;
-            if let Some((transcoder, jobs)) = ended.jobs {
-                end_jobs(&transcoder, &jobs).await;
-            }
-        });
-        if let Err(err) = done.await {
-            tracing::warn!("ending a session failed: {err}");
         }
     }
 

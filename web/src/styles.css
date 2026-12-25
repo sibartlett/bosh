@@ -60,6 +60,8 @@
   --color-chart-2: var(--color-chart-2);
   --color-chart-3: var(--color-chart-3);
   --color-chart-grid: var(--color-chart-grid);
+  --color-dialog-line: var(--color-dialog-line);
+  --color-dialog-dim: var(--color-dialog-dim);
 
   --font-display: var(--font-display);
   --font-sans: var(--font-sans);

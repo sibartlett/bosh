@@ -2532,7 +2532,7 @@
     let to = parts.includes("here") ? null : onArg ? Number(onArg.slice(3)) : (castOf(c.id) ?? playsTo());
     if (to !== null && (!devices[to] || ownPlayer(to))) to = null;
     // Opening the channel already playing here (the small player's Open) keeps it here.
-    if (!onArg && LP.ch === c.id && !lp.hidden && LP.cast === null && !LP.state) to = null;
+    if (!onArg && LP.ch === c.id && !lp.hidden && LP.cast === null && (LP.mini || !LP.state)) to = null;
     if ((sample && !sample.startsWith("cast-")) || sample.startsWith("cast-panel")) to = null;
     if (to !== null) return openRemote(c, to, sample);
     // One thing plays at a time: a film's or an episode's small player stops for a channel.
@@ -2541,11 +2541,12 @@
     LP.cast = null;
     LP.changing = false;
     clearTimeout(LP.changeT);
-    // Opening the small player again keeps its place behind live and the buffer.
+    // Opening the small player again keeps its place behind live and the buffer, and the card that waits in it.
+    const waits = LP.mini && LP.ch === c.id ? LP.state : "";
     LP.mini = false;
     document.body.classList.remove("has-mini");
     LP.ch = c.id;
-    LP.state = "";
+    LP.state = waits;
     LP.panel = "";
     if (!sameCh) {
       LP.behind = 0;
@@ -2693,12 +2694,12 @@
       <div class="p-overlay"${LP.state && LP.panel !== "guide" ? "" : " hidden"}>${LP.state && LP.panel !== "guide" ? blockCard(c, p) : ""}</div>
       ${helpDialog()}
       <div class="p-mini-bar lv-mini-bar">
-        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong>${esc(p?.title || c.name)}</strong><small>${esc(chLabel(c))} · <span class="lv-mini-state"></span></small><small class="p-mini-said lv-notsent" hidden>${notSentLine()}</small></button>
+        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong>${esc(p?.title || c.name)}</strong><small><span class="lv-mini-ch">${esc(chLabel(c))}</span><span>·</span><span class="lv-mini-state"></span></small><small class="p-mini-said lv-notsent" hidden>${notSentLine()}</small></button>
         <button class="p-button lv-mini-tolive" data-lv-p="live" aria-label="Back to live" title="Back to live" hidden>${icon("toLive")}<span>Live</span></button>
         <button class="p-button" data-lv-p="toggle" aria-label="${LP.paused ? "Play" : "Pause"}">${filled(LP.paused ? "play" : "pause")}</button>
         <button class="p-button p-mini-expand" data-lv-p="expand" aria-label="Open the player" title="Open the player">${icon("expand")}</button>
         <button class="p-button" data-lv-p="stop" aria-label="Stop watching ${esc(c.name)}" title="Stop watching: frees the connection">${icon("close")}</button>
-        ${p ? `<span class="p-mini-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ""}
+        ${p && !LP.state ? `<span class="p-mini-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ""}
       </div>
       <p class="p-sr" aria-live="polite" data-lv-live></p>`;
     drawSeek();
@@ -2739,8 +2740,11 @@
       : `<span class="lv-islive"><i aria-hidden="true"></i>Live</span>`;
     lp.classList.toggle("is-behind", behind);
     // The small player says the same: Live, or how far behind, with Back to live beside it.
+    // A card that came over changes not saved waits: its sign, until the player's opened.
     const ms = lp.querySelector(".lv-mini-state");
-    if (ms) {
+    if (ms && LP.state && LP.state !== "switching")
+      ms.innerHTML = `<span class="lv-mini-not">${icon("alert")}<span>Not playing</span></span>`;
+    else if (ms) {
       ms.innerHTML = behind
         ? `<span class="lv-behind">${fmtS(LP.behind)} behind</span>`
         : `<span class="lv-islive"><i aria-hidden="true"></i>Live</span>`;
@@ -3082,10 +3086,10 @@
       <div class="p-overlay"${card ? "" : " hidden"}>${card}</div>
       ${helpDialog()}
       <div class="p-mini-bar lv-mini-bar">
-        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the remote: </span><strong>${esc(p?.title || c.name)}</strong><small>${icon("cast", "lv-mini-cast")}<span>${esc(chLabel(c))} · on ${d}</span></small></button>
+        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the remote: </span><strong>${esc(LP.state ? c.name : p?.title || c.name)}</strong><small>${LP.state ? `<span class="lv-mini-not">${icon("alert")}<span>Not playing on ${d}</span></span>` : `${icon("cast", "lv-mini-cast")}<span>${esc(chLabel(c))} · on ${d}</span>`}</small></button>
         <button class="p-button p-mini-expand" data-lv-p="expand" aria-label="Open the remote" title="Open the remote">${icon("expand")}</button>
-        <button class="p-button" data-lv-p="stop" aria-label="Stop ${esc(c.name)} on ${d}" title="Stop on ${d}: frees the connection">${icon("stop")}</button>
-        ${p ? `<span class="p-mini-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ""}
+        <button class="p-button" data-lv-p="stop" ${LP.state ? 'aria-label="Close the remote" title="Close the remote"' : `aria-label="Stop ${esc(c.name)} on ${d}" title="Stop on ${d}: frees the connection"`}>${icon(LP.state ? "close" : "stop")}</button>
+        ${p && !LP.state ? `<span class="p-mini-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ""}
       </div>
       <p class="p-sr" aria-live="polite" data-lv-live></p>`;
     const vol = lp.querySelector(".lv-castvol input");
@@ -3201,11 +3205,14 @@
         return true;
       case "stop": {
         const name = c.name,
-          wasMini = LP.mini;
+          wasMini = LP.mini,
+          waits = LP.state;
         closePlayer(wasMini ? null : lastLive);
+        if (wasMini) view.focus({ preventScroll: true });
+        // With a card waiting it closes: the device keeps what it plays.
+        if (waits) return true;
         casts.delete(i);
         updateDevices();
-        if (wasMini) view.focus({ preventScroll: true });
         announce(`Stopped ${name} on ${d}.`);
         return true;
       }
@@ -3491,7 +3498,8 @@
         return;
       }
       case "expand":
-        location.hash = `#live/watch/${LP.ch}${LP.cast !== null ? "/on-" + LP.cast : ""}`;
+        // A card that waits in the small remote is the one it opens to.
+        location.hash = `#live/watch/${LP.ch}${LP.cast !== null ? "/on-" + LP.cast + (LP.state ? "/state-" + LP.state : "") : ""}`;
         return;
       case "toggle":
         LP.paused = !LP.paused;
@@ -4271,6 +4279,7 @@
     <a href="#live/watch/racing">A channel offline</a>
     <a href="#live/watch/seven" data-lv-mock-mini="0">The small player, live</a>
     <a href="#live/watch/seven/state-behind" data-lv-mock-mini="84">The small player, behind live</a>
+    <a href="#live/watch/field1" data-lv-mock-mini="0" data-lv-mock-waits="taken-over">The small player, a card waiting over changes not saved</a>
     <hr>
     <p class="mock-note">Casting a channel: Kitchen TV is Google Cast, the Living Room Apple TV AirPlay.</p>
     <a href="#live" data-lv-mock-goes="1">The guide, with Play going to Kitchen TV</a>
@@ -4286,6 +4295,7 @@
     <a href="#live/watch/seven/on-1/state-cast-stop-failed">Stop or Watch here that didn’t stop Kitchen TV</a>
     <a href="#live/watch/seven/on-1" data-lv-mock-menu>The cast menu with a channel in Now playing</a>
     <a href="#live/watch/seven/on-1" data-lv-mock-mini="0">The small player as the remote</a>
+    <a href="#live/watch/seven/on-1" data-lv-mock-mini="0" data-lv-mock-waits="cast-taken-over">The small remote, a card waiting over changes not saved</a>
     <a href="#live/watch/seven/on-1" data-lv-mock-castguide>The guide while Seven plays on Kitchen TV</a>
     <a href="#live/watch/classics/on-1">No connection free for Kitchen TV</a>
     <a href="#live/watch/field1/on-1/state-cast-taken-over">Stopped: taken over</a>
@@ -4365,6 +4375,14 @@
       location.hash = a.getAttribute("href");
       setTimeout(() => {
         location.hash = "#live";
+        const { lvMockWaits } = a.dataset;
+        if (!lvMockWaits) return;
+        setTimeout(() => {
+          LP.state = lvMockWaits;
+          drawPlayer();
+          const on = LP.cast == null ? "" : ` on ${devName(LP.cast)}`;
+          say(`${chById(LP.ch).name} isn’t playing${on}. Open the ${on ? "remote" : "player"} to see why.`);
+        }, 60);
       }, 60);
     }),
   );

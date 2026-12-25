@@ -867,14 +867,14 @@ dialog.lv-dialog {
   max-height: min(92 * var(--dvh), 860px);
   padding: 0;
   overflow: auto;
-  border: 1px solid var(--color-line);
+  border: 1px solid var(--color-dialog-line);
   border-radius: var(--radius-lg);
   background: var(--color-paper);
   color: var(--color-ink);
   box-shadow: var(--shadow-lg);
 }
 dialog.lv-dialog::backdrop {
-  background: color-mix(in srgb, var(--color-night) 60%, transparent);
+  background: var(--color-dialog-dim);
 }
 dialog.lv-dialog p {
   margin: 0;
@@ -1865,8 +1865,8 @@ dialog.lv-dialog p {
 }
 .player.lv-player.is-blocked .p-center,
 .player.lv-player.is-blocked .p-bottom,
-.player.lv-player.is-blocked .lv-plate,
-.player.lv-player.is-blocked .p-frame {
+.player.lv-player.is-blocked:not(.mini) .lv-plate,
+.player.lv-player.is-blocked:not(.mini) .p-frame {
   visibility: hidden;
 }
 
@@ -2839,12 +2839,26 @@ dialog [tabindex="-1"]:focus {
 }
 .player.lv-player.mini .lv-plate {
   font-size: var(--text-sm);
+  gap: 8px;
+}
+.player.lv-player.mini .lv-plate .lv-logo {
+  --logo-w: 64px;
+  width: var(--logo-w);
+  height: calc(var(--logo-w) * 5 / 8);
+  padding: 0;
+  font-size: var(--text-base);
 }
 .lv-mini-bar .p-mini-open small {
   display: flex;
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+.lv-mini-ch {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .lv-mini-state {
   display: inline-flex;
@@ -2868,6 +2882,19 @@ dialog [tabindex="-1"]:focus {
 .player.mini .lv-mini-state .lv-behind {
   font: 600 var(--text-xs)/1.2 var(--font-sans);
   color: var(--color-ink-soft);
+}
+/* A card waits for the player to be opened: its sign, in place of what plays. */
+.player.mini .lv-mini-not {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 600 var(--text-xs)/1.2 var(--font-sans);
+  color: var(--color-danger);
+}
+.player.mini .lv-mini-not .lv-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 .player.mini .lv-mini-tolive {
   background: var(--color-tint);
@@ -3346,6 +3373,13 @@ html.tv .lv-jump {
   .player.mini .lv-mini-tolive span {
     display: none;
   }
+  /* The picture is a thumbnail there: the logo alone, as the bar beside it says what's on */
+  .player.lv-player.mini .lv-plate > span:not(.lv-logo) {
+    display: none;
+  }
+  .player.lv-player.mini .lv-plate .lv-logo {
+    --logo-w: 48px;
+  }
 }
 
 /* Phones fold the day and the groups into one row under Find and Now, so
@@ -3673,14 +3707,20 @@ html.tv .lv-jump {
 .lv-split {
   display: inline-flex;
 }
+/* The half holding focus rounds where they join, as Play's does (index.html). */
+.lv-split > .lv-btn:focus-visible,
+html.tv .lv-split > .lv-btn:focus {
+  --join: var(--radius-sm);
+  z-index: 1;
+}
 .lv-split > .lv-btn:first-child {
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
+  border-start-end-radius: var(--join, 0);
+  border-end-end-radius: var(--join, 0);
 }
 .lv-split-more {
   padding-inline: 10px !important;
-  border-start-start-radius: 0 !important;
-  border-end-start-radius: 0 !important;
+  border-start-start-radius: var(--join, 0) !important;
+  border-end-start-radius: var(--join, 0) !important;
   box-shadow: inset 1px 0 0 color-mix(in srgb, currentColor 26%, transparent);
 }
 .lv-where {

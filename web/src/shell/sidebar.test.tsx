@@ -124,6 +124,23 @@ test("libraries sharing an icon carry their initials", async () => {
   expect(within(sidebar).getByRole("link", { name: "Shows" }).querySelector(".rail-initial")).toBeNull();
 });
 
+test("libraries sharing an icon and a first letter carry the letters that tell them apart", async () => {
+  const alike = [
+    { id: "l1", name: "Movies", kind: "movies" },
+    { id: "l2", name: "Movies 4K", kind: "movies" },
+    { id: "l3", name: "Shows", kind: "shows" },
+  ];
+  signedIn({ "GET /api/v1/libraries": () => ({ status: 200, body: { items: alike } }) });
+  start();
+  const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
+  const badge = async (name: string) =>
+    (await within(sidebar).findByRole("link", { name })).querySelector(".rail-initial")?.textContent;
+  // The badge isn't in the link's name, which has the library's whole.
+  expect(await badge("Movies")).toBe("M");
+  expect(await badge("Movies 4K")).toBe("M4");
+  expect(await badge("Shows")).toBeUndefined();
+});
+
 test("[ collapses and opens it from the page, but not in a field, a menu, the player, or held down", async () => {
   signedIn();
   const user = userEvent.setup();

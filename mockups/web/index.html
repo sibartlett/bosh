@@ -352,12 +352,12 @@
       position: absolute;
       left: 50%;
       top: 40%;
-      width: clamp(14px, 14cqi, 32px);
-      height: clamp(14px, 14cqi, 32px);
+      width: clamp(14px, 24cqi, 56px);
+      height: clamp(14px, 24cqi, 56px);
       translate: -50% -50%;
       fill: none;
       stroke: color-mix(in oklab, var(--color-on-night) 36%, transparent);
-      stroke-width: 1.5;
+      stroke-width: 1.25;
       stroke-linecap: round;
       stroke-linejoin: round;
     }
@@ -365,6 +365,7 @@
     .missing-art.is-still .missing-icon {
       width: clamp(14px, 9cqi, 28px);
       height: clamp(14px, 9cqi, 28px);
+      stroke-width: 1.5;
     }
     .lettering {
       position: absolute;
@@ -460,7 +461,7 @@
       max-width: min(90%, 420px);
     }
     dialog::backdrop {
-      background: color-mix(in srgb, var(--color-night) 68%, transparent);
+      background: var(--color-dialog-dim);
     }
     dialog p {
       margin: 16px 0 20px;
@@ -565,6 +566,15 @@
       align-items: stretch;
       gap: 4px;
       overflow-y: auto;
+      /* A shade at an edge says there's more past it: a cover that moves with the rows hides it once they end there. */
+      --rail-cover: linear-gradient(var(--color-sunken), var(--color-sunken));
+      --rail-shade: color-mix(in srgb, var(--color-ink) 16%, transparent), transparent;
+      background:
+        var(--rail-cover) top / 100% 12px local,
+        var(--rail-cover) bottom / 100% 12px local,
+        linear-gradient(var(--rail-shade)) 0 1px / 100% 10px,
+        linear-gradient(to top, var(--rail-shade)) 0 calc(100% - 1px) / 100% 10px;
+      background-repeat: no-repeat;
     }
     .rail nav a {
       display: flex;
@@ -2030,19 +2040,22 @@
       display: inline-flex;
       align-items: stretch;
     }
-    .split-play .action:first-child {
-      border-start-end-radius: 0;
-      border-end-end-radius: 0;
-    }
-    .split-play .action:focus-visible {
+    /* The half holding focus rounds where they join, so its ring has no square corners. */
+    .split-play .action:focus-visible,
+    html.tv .split-play .action:focus {
+      --join: var(--radius-sm);
       z-index: 1;
+    }
+    .split-play .action:first-child {
+      border-start-end-radius: var(--join, 0);
+      border-end-end-radius: var(--join, 0);
     }
     .split-play .play-where {
       display: grid;
       place-items: center;
       padding: 0 12px 0 10px;
-      border-start-start-radius: 0;
-      border-end-start-radius: 0;
+      border-start-start-radius: var(--join, 0);
+      border-end-start-radius: var(--join, 0);
       box-shadow: inset 1px 0 0 color-mix(in srgb, currentColor 26%, transparent);
     }
     .split-play .action:first-child {

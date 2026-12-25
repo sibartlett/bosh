@@ -22,7 +22,7 @@ import { useTranslation } from "react-i18next";
 import { Link, matchPath, NavLink, useLocation, useMatch } from "react-router";
 import { api, call, Failure, isAdmin, usesServerTransport, type Library, type Me } from "../api";
 import { locale } from "../i18n";
-import { initialOf } from "../initial";
+import { initialsOf } from "../initial";
 import {
   BrandIcon,
   Icon,
@@ -341,9 +341,7 @@ function Sidebar(props: {
   const playing = useQuery({ ...playingQuery, enabled: admin && !onPhone }).data ?? 0;
   const { t } = useTranslation("shell");
   const tv = onTv();
-  // Libraries sharing an icon carry their initials while collapsed.
-  const shared = (library: Library) =>
-    libraries.filter((other) => kindIcon(other.kind) === kindIcon(library.kind)).length > 1;
+  const badges = badgesOf(libraries);
   const { rail, toggle, tip, handlers } = useRailTips(collapsed, moving);
   // The open logo always leaves the room a classic scrollbar takes
   // (Windows), so it's one size whether the sidebar scrolls or not: a long
@@ -430,7 +428,7 @@ function Sidebar(props: {
         )}
         {libraries.length > 0 && <p className="rail-label mt-4 mb-1 px-3 text-sm text-muted">{t("libraries")}</p>}
         {libraries.map((library) => (
-          <LibraryLink key={library.id} library={library} initial={shared(library)} />
+          <LibraryLink key={library.id} library={library} badge={badges.get(library.id)} />
         ))}
       </nav>
       <div className="rail-foot flex flex-col gap-1">
@@ -606,7 +604,8 @@ function useRailTips(collapsed: boolean, moving: boolean) {
       const el = tipFor.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      const box = rail.current?.getBoundingClientRect();
+      // Out of the list's sight, for one of its icons: the list scrolls on its own.
+      const box = (el.closest(".rail-nav") ?? rail.current)?.getBoundingClientRect();
       const at = placed(el);
       if (!wants(el) || !box || !at || r.bottom <= box.top || r.top >= box.bottom) return hide();
       setTip((now) =>
@@ -655,21 +654,37 @@ function useRailTips(collapsed: boolean, moving: boolean) {
 }
 
 /**
+ * The libraries that share an icon, by id, each with the initials that tell
+ * it from the others of that icon while the sidebar is closed to its icons.
+ */
+function badgesOf(libraries: Library[]): Map<string, string> {
+  const badges = new Map<string, string>();
+  for (const icon of new Set(libraries.map((library) => kindIcon(library.kind)))) {
+    const sharing = libraries.filter((library) => kindIcon(library.kind) === icon);
+    if (sharing.length < 2) continue;
+    const initials = initialsOf(
+      sharing.map((library) => library.name),
+      locale(),
+    );
+    sharing.forEach((library, at) => badges.set(library.id, initials[at]!));
+  }
+  return badges;
+}
+
+/**
  * A library in the sidebar: current on its page, and on its works' pages.
- * With `initial`, its icon is another's too, so it carries its initial
+ * With a `badge`, its icon is another's too, and the badge tells them apart
  * while the sidebar is collapsed.
  */
-function LibraryLink({ library, initial }: { library: Library; initial?: boolean }) {
+function LibraryLink({ library, badge }: { library: Library; badge?: string }) {
   const { current } = useLibraryCurrent();
-  // Read for the redraw when the language changes; the tag is locale()'s.
-  useTranslation();
   return (
     <Link to={libraryHome(library)} aria-current={current(library.id)} className={navItem}>
       <Icon name={kindIcon(library.kind)} className="size-5" />
       <span className="rail-name truncate">{library.name}</span>
-      {initial && (
+      {badge && (
         <span className="rail-initial" aria-hidden="true">
-          {initialOf(library.name, locale())}
+          {badge}
         </span>
       )}
     </Link>

@@ -1453,7 +1453,7 @@ dialog.adm-dialog {
   padding: clamp(20px, 3vw, 32px);
   background: var(--color-paper);
   color: var(--color-ink);
-  border: 1px solid var(--color-line);
+  border: 1px solid var(--color-dialog-line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   overflow: auto;

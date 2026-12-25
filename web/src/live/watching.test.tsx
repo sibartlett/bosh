@@ -301,6 +301,32 @@ test("a session the server ends says why", async () => {
   expect(at.current).toBe("/live/watch/ch101");
 });
 
+test("over changes not saved, a session the server ends waits in the small player until it's opened", async () => {
+  const stream = events();
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+  });
+  start("/live/watch/ch101");
+  await screen.findByRole("button", { name: "Stop watching Seven" });
+  act(() => at.navigate("/playlists/new"));
+  const name = await screen.findByLabelText<HTMLInputElement>("Name");
+  await userEvent.type(name, "Picks");
+  await waitFor(() => expect(stream.opened.some((s) => s.readyState === 1)).toBe(true));
+  stream.send("live_session_ended", { session: "s1", reason: "taken_over", by: "Kim", channel: "Sky News" });
+  // Its sign, said once, and nothing moves: the page, what's typed or focus.
+  expect(await screen.findByText("Seven isn't playing. Open the player to see why.")).toBeTruthy();
+  const open = screen.getByRole("button", { name: /^Open the player.*Not playing$/ });
+  expect(at.current).toBe("/playlists/new");
+  expect(name.value).toBe("Picks");
+  expect(document.activeElement).toBe(name);
+  // Opened, it asks as it does while it plays, then says why.
+  await userEvent.click(open);
+  await userEvent.click(await screen.findByRole("button", { name: "Leave without saving" }));
+  expect(await screen.findByRole("heading", { name: "Kim took over this connection" })).toBeTruthy();
+  expect(at.current).toBe("/live/watch/ch101");
+});
+
 test("taken over, the card names the provider that ran out and how many it plays at once", async () => {
   const stream = events();
   signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });

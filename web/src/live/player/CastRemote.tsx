@@ -37,6 +37,7 @@ import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRe
 import { channelLabel, end as endSession, stop as stopSession, type Busy } from "../watch";
 import { BusyCard, Card, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton, PairingCard } from "../../player/CastPanel";
+import { sayOver } from "../../player/unpressed";
 import { ChannelCastPanel } from "./CastPanel";
 import {
   castSessionQuery,
@@ -107,8 +108,8 @@ export default function CastRemote(props: {
   /** Closes the remote, the device stopped or gone. */
   onClose: () => void;
   onExpand: () => void;
-  /** A card arrived in the small remote: opens it, though nobody pressed. */
-  onCard: () => void;
+  /** A card arrived in the small remote: opens it, though nobody pressed. False over changes not saved, where it waits. */
+  onCard: () => boolean;
   /** Another channel now plays on the device (`started`), or should (a channel chosen in the guide). */
   onSwitch: (channel: string, opened: WatchOpened) => void;
   /** Another device, from the panel: the channel moves there from those it plays or starts on (`from`). */
@@ -186,6 +187,9 @@ export default function CastRemote(props: {
   const name = view?.name ?? props.opened?.name ?? told?.name ?? "";
   const number = view?.number ?? props.opened?.number ?? told?.number ?? null;
   const label = channelLabel({ name, number });
+  /** What a card's channel is called: one the device was asked for, which may play on what it was, or this one. "" where it isn't known. */
+  const stepped = (phase.kind === "pairing" || phase.kind === "failed") && phase.step;
+  const cardOf = stepped ? (stepped.to?.name ?? "") : (tried?.name ?? name);
 
   // Asked again: Take over, Try again, Play again.
   const [attempt, setAttempt] = useState<{ n: number; takeOver: string | null }>({ n: 0, takeOver: null });
@@ -384,10 +388,12 @@ export default function CastRemote(props: {
     return () => clearTimeout(gone);
   }, [phase.kind, plays?.id, idle]);
 
-  // A card arriving in the small remote opens it, so the card says why.
+  // A card arriving in the small remote opens it, so the card says why; or
+  // waits, a sign in the bar, until it's opened.
   const carded = phase.kind !== "playing" && phase.kind !== "starting" && phase.kind !== "listing";
   useEffect(() => {
-    if (mini && carded) props.onCard();
+    if (mini && carded && !props.onCard())
+      sayOver(t(cardOf ? "cast.said.notOn" : "cast.said.notOnUnnamed", { name: cardOf, device }));
   }, [phase.kind]);
 
   // ---- Doing what's asked ----
@@ -564,13 +570,16 @@ export default function CastRemote(props: {
     if (document.activeElement?.closest(".p-castpanel")) giveBack([castButton.current], { preventScroll: true });
     setPanel((open) => (open === "cast" ? null : open));
   };
-  const closeStopped = () => {
+  const closeNow = () => {
     const { mini, onClose } = latest.current;
-    say(t("cast.said.stopped", { name, device }));
     const at = document.activeElement;
     const refocus = mini && (at === document.body || at?.closest(".lv-player"));
     onClose();
     if (refocus) document.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
+  };
+  const closeStopped = () => {
+    say(t("cast.said.stopped", { name, device }));
+    closeNow();
   };
   const stopHere = () => {
     if (phase.kind !== "listing" || leaving.current.length) return void stopThen(closeStopped);
@@ -1030,10 +1039,19 @@ export default function CastRemote(props: {
         <div className="p-mini-bar lv-mini-bar">
           <button type="button" className="p-mini-open" onClick={props.onExpand}>
             <span className="sr-only">{t("cast.openRemoteFor")}</span>
-            <strong>{programTitle ?? name}</strong>
+            {(!carded || cardOf) && <strong>{carded ? cardOf : (programTitle ?? name)}</strong>}
             <small>
-              <PIcon name="cast" className="lv-mini-cast" />
-              <span>{t("cast.miniOn", { channel: label, device })}</span>
+              {carded ? (
+                <span className="lv-mini-not">
+                  <PIcon name="alert" />
+                  <span>{t("cast.miniNotOn", { device })}</span>
+                </span>
+              ) : (
+                <>
+                  <PIcon name="cast" className="lv-mini-cast" />
+                  <span>{t("cast.miniOn", { channel: label, device })}</span>
+                </>
+              )}
             </small>
           </button>
           <button
@@ -1048,13 +1066,14 @@ export default function CastRemote(props: {
           <button
             type="button"
             className="p-button"
-            aria-label={stopLabel}
-            title={t("cast.stopTitle", { device })}
-            onClick={stopHere}
+            // With a card waiting the channel isn't playing there, and what is stays.
+            aria-label={carded ? t("cast.closeRemote") : stopLabel}
+            title={carded ? t("cast.closeRemote") : t("cast.stopTitle", { device })}
+            onClick={carded ? closeNow : stopHere}
           >
-            <PIcon name="stop" />
+            <PIcon name={carded ? "close" : "stop"} />
           </button>
-          {progress !== null && (
+          {!carded && progress !== null && (
             <span className="p-mini-progress" aria-hidden="true">
               <span style={{ width: `${progress * 100}%` }} />
             </span>

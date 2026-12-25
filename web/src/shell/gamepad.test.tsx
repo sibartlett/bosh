@@ -1121,6 +1121,33 @@ test("a controller already connected at startup waits for new input", () => {
   expect(focused()).toBe("4");
 });
 
+test("in a short sidebar, Down goes through its whole list before its foot, though that's drawn over it", () => {
+  // The list has scrolled: Movies and Shows are drawn where the foot is, or below it.
+  const tops: Record<string, number> = { Home: 0, Movies: 210, Shows: 260, Settings: 200 };
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+    const top = tops[this.textContent!.trim()];
+    return top === undefined ? new DOMRect(0, 0, 0, 0) : new DOMRect(0, top, 80, 40);
+  });
+  render(
+    <aside data-tv="rail">
+      <nav className="rail-nav">
+        <a href="/">Home</a>
+        <a href="/libraries/1">Movies</a>
+        <a href="/libraries/2">Shows</a>
+      </nav>
+      <a href="/settings">Settings</a>
+    </aside>,
+  );
+  const pad = makePad();
+  beginNavigation(pad);
+  act(() => screen.getByText("Home").focus());
+  const seen = ["down", "down", "down", "up", "up", "up"].map((way) => {
+    press(pad, way as "down" | "up");
+    return document.activeElement?.textContent;
+  });
+  expect(seen).toEqual(["Movies", "Shows", "Settings", "Shows", "Movies", "Home"]);
+});
+
 test("a dialog owns first focus even when the page underneath is empty", () => {
   render(
     <>
