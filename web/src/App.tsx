@@ -43,7 +43,7 @@ import { SignInPage } from "./signin/SignInPage";
 import { ProfilePinPage, WhoIsWatchingPage } from "./signin/WhoIsWatching";
 import { WorkPage } from "./work";
 import { CastPage } from "./aboutWork";
-import { useOpenedFromNudges } from "./downloads/collector";
+import { inUseHere, useOpenedFromNudges } from "./downloads/collector";
 import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 
 // Settings, Activity, Account and Live TV load on demand
@@ -397,9 +397,16 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
     return <TwoStepSetUpPage me={me.data} onCodes={setKeepingCodes} />;
   return (
     <ResumeSetup me={me.data} starting={<Starting />}>
+      {!beforeProfile && <InUse me={me.data} />}
       {children(me.data)}
     </ResumeSetup>
   );
+}
+
+/** Notes the profile the page is drawn for, for the app opened offline. */
+function InUse({ me }: { me: Me }) {
+  useEffect(() => inUseHere(me), [me.account.id, me.profile.id]);
+  return null;
 }
 
 /**

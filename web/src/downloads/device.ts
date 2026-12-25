@@ -154,13 +154,14 @@ export const shortName = (name: string) => name.split(" · ")[0] ?? name;
 const LAST = "bosh.downloads.last";
 
 /**
- * Who was last signed in here, for the app opened offline: their downloads
- * alone show. And whose what the browser keeps is, until they sign out
- * (collector.ts's `signedInHere`).
+ * Who was last signed in here, and whose what the browser keeps is, until
+ * they sign out (collector.ts's `signedInHere`). And the profile last used
+ * (`inUseHere`), for the app opened offline: its downloads alone show.
  */
 export interface LastHere {
   account: string;
-  profile: string;
+  /** Null until one's used, as at "Who's watching?" after signing in: opened offline, it shows no one's. */
+  profile: string | null;
   /** The owner's name, for "Simon's server can't be reached." */
   owner: string | null;
   /** Noted as the server said they're signed in: older builds noted only who collected here, so another may have signed in since. */
@@ -170,10 +171,10 @@ export interface LastHere {
 export function lastHere(): LastHere | null {
   try {
     const kept = JSON.parse(localStorage.getItem(LAST) ?? "null") as Partial<LastHere> | null;
-    if (typeof kept?.profile !== "string" || typeof kept.account !== "string") return null;
+    if (typeof kept?.account !== "string") return null;
     return {
       account: kept.account,
-      profile: kept.profile,
+      profile: typeof kept.profile === "string" ? kept.profile : null,
       owner: typeof kept.owner === "string" ? kept.owner : null,
       signedIn: kept.signedIn === true,
     };
