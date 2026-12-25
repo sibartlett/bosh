@@ -27,7 +27,7 @@ use crate::metrics::Metrics;
 use crate::mks;
 use crate::plan::{
     CpuTonemap, MAX_DURATION_MS, PLACEBO_CURVE, PLACEBO_FALLBACK_PEAK, PLACEBO_STATIC_PEAK, TextSource,
-    placebo_still_options, untagged_hdr_fix,
+    placebo_makes_stills, placebo_still_options, untagged_hdr_fix,
 };
 use crate::probe::{
     ASKED_AT_ONCE, Asks, Drive, Found, LookUpError, Prober, Reads, Slots, Unread, Waiting, Waits, probe_error,
@@ -3007,7 +3007,7 @@ impl Picture {
     /// cheaper on the CPU ([`CpuTonemap`]), given the color properties it
     /// needs. Either tone maps as it does the video ([`PLACEBO_FALLBACK_PEAK`]).
     fn hdr(width: u32, video: Option<&MediaStream>, caps: &Capabilities) -> Self {
-        let placebo = caps.tonemappers.contains(&Tonemapper::Libplacebo);
+        let placebo = placebo_makes_stills(video, caps);
         let zscale = caps.tonemappers.contains(&Tonemapper::Zscale);
         if placebo && (!zscale || video.is_some_and(MediaStream::is_dolby_vision_only)) {
             let fallback = if caps.placebo_fallback_peak { format!(":{PLACEBO_FALLBACK_PEAK}") } else { String::new() };
@@ -3369,6 +3369,12 @@ pub mod tests {
         let picture = Picture::hdr(640, Some(&p5), &pley(&[Tonemapper::Zscale]));
         assert!(picture.vf.ends_with(&format!("scale=640:-2:flags=bicubic,{}", tonemapx(None, true, false))));
         assert!(picture.vf.starts_with("setparams="), "{picture:?}");
+        // libplacebo on a CPU's Vulkan makes only what tonemapx can't.
+        let both = [Tonemapper::Zscale, Tonemapper::Libplacebo];
+        let picture = Picture::hdr(640, Some(&p5), &Capabilities { placebo_software: true, ..pley(&both) });
+        assert!(picture.vf.contains("tonemapx=") && picture.init.is_empty(), "{picture:?}");
+        let picture = Picture::hdr(640, Some(&p5), &Capabilities { placebo_software: true, ..caps(&both) });
+        assert!(picture.vf.starts_with("libplacebo="), "{picture:?}");
         // Without libplacebo, profile 5 frames are tagged for zimg: off
         // colors, but a picture.
         let picture = Picture::hdr(640, Some(&p5), &caps(&[Tonemapper::Zscale]));

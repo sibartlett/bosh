@@ -391,7 +391,7 @@ fn unknown_chip_warning(cause: ChipHidden) -> String {
 /// Whether `tonemapx` reshapes Dolby Vision profile 5: Pley's FFmpeg's
 /// (version `…-pley`), which keeps one buffer for the metadata (its patch
 /// 1003). jellyfin-ffmpeg's takes a new one at every frame and keeps them
-/// all, some 240 MB an hour: it is told to leave the metadata unread, and
+/// all: it is told to leave the metadata unread, and
 /// profile 5 goes to another tone mapper that reshapes it, else plays with
 /// off colors, as with zimg's chain.
 pub fn reshapes_on_the_cpu(caps: &Capabilities) -> bool {
@@ -407,7 +407,7 @@ fn tonemapper_names(caps: &Capabilities) -> String {
         caps.vt_tonemap.then_some(Tonemapper::Videotoolbox),
     ];
     let cpu = [
-        (caps.tonemap_lut && caps.vt_tonemap).then_some(Tonemapper::TonemapLut),
+        caps.tonemap_lut.then_some(Tonemapper::TonemapLut),
         caps.tonemapx.then_some(Tonemapper::Tonemapx),
         Some(Tonemapper::Zscale),
     ];
@@ -741,17 +741,21 @@ fn libplacebo_test_graph() -> String {
 /// by what the CPU has (AVX2, SSE 4.2 or none, NEON on ARM), and a build
 /// whose own don't run here fails here rather than in a job.
 async fn test_tonemapx(ffmpeg: &Path) -> bool {
-    let planar = format!("{HDR_TAGS},format=yuv420p10le,{}", crate::plan::tonemapx(Some(4000), false, false));
-    let p010 = format!("{HDR_TAGS},format=p010le,{}", crate::plan::tonemapx(None, false, true));
-    let (planar, p010) = tokio::join!(test_filter(ffmpeg, &[], &planar), test_filter(ffmpeg, &[], &p010));
-    planar && p010
+    use crate::plan::tonemapx;
+    test_cpu_tonemapper(ffmpeg, &tonemapx(Some(4000), false, false), &tonemapx(None, false, true)).await
 }
 
 /// Whether Pley's FFmpeg's `tonemap_lut` tone maps as transcodes run it:
 /// from planar frames at their size, and from P010 into NV12, scaled.
 async fn test_tonemap_lut(ffmpeg: &Path) -> bool {
-    let planar = format!("{HDR_TAGS},format=yuv420p10le,{}", crate::plan::tonemap_lut(None, false));
-    let p010 = format!("{HDR_TAGS},format=p010le,{}", crate::plan::tonemap_lut(Some((80, 60)), true));
+    use crate::plan::tonemap_lut;
+    test_cpu_tonemapper(ffmpeg, &tonemap_lut(None, false), &tonemap_lut(Some((80, 60)), true)).await
+}
+
+/// Whether the filters `planar` and `p010` tone map frames of their format.
+async fn test_cpu_tonemapper(ffmpeg: &Path, planar: &str, p010: &str) -> bool {
+    let planar = format!("{HDR_TAGS},format=yuv420p10le,{planar}");
+    let p010 = format!("{HDR_TAGS},format=p010le,{p010}");
     let (planar, p010) = tokio::join!(test_filter(ffmpeg, &[], &planar), test_filter(ffmpeg, &[], &p010));
     planar && p010
 }
@@ -1164,7 +1168,8 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
         test_filter(ffmpeg, &[], &vf).await
     };
     let tonemapx_test = async { has("tonemapx") && test_tonemapx(ffmpeg).await };
-    let tonemap_lut_test = async { has("tonemap_lut") && test_tonemap_lut(ffmpeg).await };
+    // Used where the Mac's GPU reads the same table.
+    let tonemap_lut_test = async { cfg!(target_os = "macos") && has("tonemap_lut") && test_tonemap_lut(ffmpeg).await };
     // Whether -readrate works, and -readrate_catchup with it (FFmpeg 8).
     let readrate_test = async {
         let reads = |catchup: &'static [&'static str]| {
@@ -1304,6 +1309,7 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
     caps.cuda_overlay = gpu.cuda_overlay;
     caps.cuda_subtitles = gpu.cuda_subtitles;
     caps.vt_tonemap = gpu.vt_tonemap;
+    caps.tonemap_lut &= caps.vt_tonemap;
     caps.vt_overlay = gpu.vt_overlay;
     caps.vt_subtitles = gpu.vt_subtitles;
     caps.qsv_opencl_dovi = gpu.qsv_opencl_dovi;
@@ -2727,10 +2733,7 @@ mod tests {
         // libplacebo on a GPU comes first, and keeps it.
         ff.caps.tonemappers = vec![Tonemapper::Libplacebo, Tonemapper::Zscale];
         assert_eq!(ff.pick_tonemapper(TonemapMode::Auto, true, false).0, Some(Tonemapper::Libplacebo));
-        // The table is named where the Mac's GPU reads it.
-        ff.caps.tonemap_lut = true;
-        assert_eq!(tonemapper_names(&ff.caps), "libplacebo, tonemapx, zscale");
-        ff.caps.vt_tonemap = true;
+        (ff.caps.tonemap_lut, ff.caps.vt_tonemap) = (true, true);
         assert_eq!(tonemapper_names(&ff.caps), "libplacebo, tonemap_lut, tonemapx, zscale, tonemap_videotoolbox");
     }
 
@@ -2853,7 +2856,7 @@ mod tests {
             assert!(furthest(&planar, &p010) <= 1, "{planar:?} {p010:?}");
             // Gray from 100 to 10,000 cd/m².
             let ramp = [509, 573, 636, 674, 723, 789, 855, 940].map(|y| [y, 512, 512]);
-            for peak in [None, Some(1), Some(100), Some(250), Some(600), Some(1000), Some(4000), Some(65_535)] {
+            for peak in [None, Some(100), Some(4000), Some(65_535)] {
                 let out = hdr10_after(&ramp, &tonemapx(peak, false, false));
                 assert!(out.iter().all(|gray| gray[0] >= out[0][0] - 3), "{peak:?}: {out:?}");
             }

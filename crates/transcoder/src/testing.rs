@@ -77,7 +77,7 @@ pub fn has_build_filter(name: &str) -> bool {
     if !has_ffmpeg() {
         return false;
     }
-    let found = names(&listed("-filters")).any(|listed| listed == name);
+    let found = lists(&listed("-filters"), name);
     if !found {
         eprintln!("FFmpeg without the {name} filter, which only some builds have: skipped");
     }
@@ -86,11 +86,15 @@ pub fn has_build_filter(name: &str) -> bool {
 
 #[track_caller]
 fn has_named(list: &str, name: &str, kind: &str) -> bool {
-    let found = names(list).any(|listed| listed == name);
+    let found = lists(list, name);
     if !found {
         skip(&format!("FFmpeg without the {name} {kind}"));
     }
     found
+}
+
+fn lists(list: &str, name: &str) -> bool {
+    names(list).any(|listed| listed == name)
 }
 
 /// The names `-encoders` or `-filters` lists, each after its flags.

@@ -53,7 +53,8 @@ use crate::error::{ApiError, ApiResult};
 use crate::extract::{KEEP_FRESH, Lock, Locks, kept_fresh, pass_timeout};
 use crate::ffmpeg::Ffmpeg;
 use crate::plan::{
-    CpuTonemap, PLACEBO_CURVE, PLACEBO_FALLBACK_PEAK, PLACEBO_STATIC_PEAK, placebo_still_options, untagged_hdr_fix,
+    CpuTonemap, PLACEBO_CURVE, PLACEBO_FALLBACK_PEAK, PLACEBO_STATIC_PEAK, placebo_makes_stills, placebo_still_options,
+    untagged_hdr_fix,
 };
 use crate::probe::{Prober, Slots, Unread, Waits, probe_error};
 use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, input_arg, touch};
@@ -258,7 +259,7 @@ fn picture(caps: &Capabilities, video: &MediaStream, width: u32, height: u32, de
         return (format!("scale_vaapi=w={width}:h={height}:format=nv12,hwdownload,format=nv12"), false);
     }
     let range = video.dynamic_range();
-    if range.is_hdr() && caps.tonemappers.contains(&Tonemapper::Libplacebo) {
+    if range.is_hdr() && placebo_makes_stills(Some(video), caps) {
         // Handles Dolby Vision profile 5 too (its RPU is on every keyframe).
         // Tone mapped as the video is, by the stream's metadata.
         let fallback = if caps.placebo_fallback_peak { format!(":{PLACEBO_FALLBACK_PEAK}") } else { String::new() };
@@ -1112,6 +1113,11 @@ mod tests {
         caps.tonemapx = true;
         let curve = crate::plan::tonemapx(None, false, false);
         assert!(made(&caps).ends_with(&format!("{scaled}{curve}")), "{}", made(&caps));
+        // By libplacebo on a GPU, not on a CPU's Vulkan, which is slower.
+        caps.tonemappers.push(Tonemapper::Libplacebo);
+        assert!(made(&caps).starts_with("libplacebo="), "{}", made(&caps));
+        caps.placebo_software = true;
+        assert!(made(&caps).contains("tonemapx="), "{}", made(&caps));
     }
 
     #[test]

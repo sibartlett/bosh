@@ -979,7 +979,7 @@ pub struct Capabilities {
     pub tonemapx: bool,
     /// `tonemap_lut` tone maps on the CPU (Pley's FFmpeg): libplacebo's
     /// picture from a table, the one the Mac's GPU reads. In place of zimg's
-    /// chain and `tonemapx` where that GPU tone maps
+    /// chain and `tonemapx`; only where that GPU tone maps
     /// ([`Capabilities::vt_tonemap`]). A start-up test.
     pub tonemap_lut: bool,
     /// AMF encoders get frames FFmpeg uploaded to the AMD GPU (Direct3D 11)

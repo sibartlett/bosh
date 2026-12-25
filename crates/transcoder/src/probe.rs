@@ -900,6 +900,7 @@ impl Prober {
                 video.dv_profile.unwrap_or_default()
             );
         }
+        // Known, one way or the other, once a frame came.
         captions_in_frames(&output).is_some()
     }
 
@@ -1067,7 +1068,6 @@ pub fn hdr10_metadata_in_frames(json: &[u8]) -> Option<bool> {
 pub fn hdr10_peak_in_frames(json: &[u8]) -> Option<u32> {
     let value: serde_json::Value = serde_json::from_slice(json).ok()?;
     let frames = value.get("frames")?.as_array()?;
-    let side_data = || frames.iter().filter_map(|f| f.get("side_data_list")?.as_array()).flatten();
     let number = |value: &serde_json::Value| match value {
         serde_json::Value::String(s) => match s.split_once('/') {
             Some((num, den)) => Some(num.trim().parse::<f64>().ok()? / den.trim().parse::<f64>().ok()?),
@@ -1076,8 +1076,7 @@ pub fn hdr10_peak_in_frames(json: &[u8]) -> Option<u32> {
         value => value.as_f64(),
     };
     let nits = |kind: &str, key: &str| {
-        side_data()
-            .filter(|sd| sd.get("side_data_type").and_then(|t| t.as_str()).is_some_and(|t| t.contains(kind)))
+        side_data_named(frames, kind)
             .find_map(|sd| number(sd.get(key)?))
             .filter(|nits| nits.is_finite() && *nits >= 1.0)
     };
@@ -1096,11 +1095,16 @@ pub fn captions_in_frames(json: &[u8]) -> Option<bool> {
 fn side_data_in_frames(json: &[u8], kind: &str) -> Option<bool> {
     let value: serde_json::Value = serde_json::from_slice(json).ok()?;
     let frames = value.get("frames")?.as_array().filter(|f| !f.is_empty())?;
-    Some(frames.iter().any(|frame| {
-        frame.get("side_data_list").and_then(|l| l.as_array()).is_some_and(|list| {
-            list.iter().any(|sd| sd.get("side_data_type").and_then(|t| t.as_str()).is_some_and(|t| t.contains(kind)))
-        })
-    }))
+    Some(side_data_named(frames, kind).next().is_some())
+}
+
+/// The side data of `frames`, as ffprobe shows them, whose type names `kind`.
+fn side_data_named<'a>(frames: &'a [serde_json::Value], kind: &'a str) -> impl Iterator<Item = &'a serde_json::Value> {
+    frames
+        .iter()
+        .filter_map(|f| f.get("side_data_list")?.as_array())
+        .flatten()
+        .filter(move |sd| sd.get("side_data_type").and_then(|t| t.as_str()).is_some_and(|t| t.contains(kind)))
 }
 
 /// The Dolby Vision profile the RPUs of frames ffprobe showed point to, as

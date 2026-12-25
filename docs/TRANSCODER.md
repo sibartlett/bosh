@@ -224,7 +224,7 @@ a flag:
 | `encoders` | video encoders that passed a test encode, best first; `main10` on HEVC ones that passed in 10 bits too; `max_sizes` (`[[width, height], …]`, the frames each fits within) on those that stop short of 4K ([Rockchip](#rockchip)); `reorder_frames` on hardware ones, the frames each shows a keyframe after it decodes it ([Encoders](#encoders)) |
 | `hwaccels` | decoding hwaccels `ffmpeg -hwaccels` reports |
 | `tonemappers` | working tone mappers, best first: `libplacebo`, `opencl`, `zscale` (the CPU's, whichever filter runs it) |
-| `tonemapx`, `tonemap_lut` | the CPU also tone maps with `tonemapx` (pley-ffmpeg, jellyfin-ffmpeg) or `tonemap_lut` (pley-ffmpeg), in place of `zscale` ([On the CPU](#on-the-cpu)) |
+| `tonemapx`, `tonemap_lut` | the CPU also tone maps with `tonemapx` (pley-ffmpeg, jellyfin-ffmpeg) or `tonemap_lut` (pley-ffmpeg), in place of `zscale` ([On the CPU](#on-the-cpu)); `tonemap_lut` only on a Mac whose GPU tone maps |
 | `dolby_vision` | Dolby Vision profile 5 renders with correct colors: by libplacebo, or pley-ffmpeg's `tonemapx` |
 | `vulkan_decode` | codecs the GPU decodes straight into Vulkan memory, for libplacebo |
 | `vulkan_encode` | `h264_vulkan` encodes libplacebo's output on the GPU |
@@ -1537,7 +1537,8 @@ available tone mapper:
 
 - With Vulkan on the CPU only (Mesa's llvmpipe), libplacebo comes last; only
   profile 5 picks it, at `fast` ([libplacebo quality](#libplacebo-quality)),
-  where neither OpenCL nor `tonemapx` reshapes it.
+  where neither OpenCL nor `tonemapx` reshapes it. Thumbnails and seek
+  previews go by the same rule, but for OpenCL.
 - libplacebo tone maps by the stream's own metadata (`peak_detect=0`), so
   segments from different FFmpeg processes match at the seams. Thumbnails and
   seek previews do the same. Its curve is ITU-R BT.2390's EETF

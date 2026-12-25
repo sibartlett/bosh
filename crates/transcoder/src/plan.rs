@@ -87,11 +87,10 @@ const TONEMAPX_LEAST_PEAK: u32 = 1000;
 /// (`reshape`).
 ///
 /// - It takes the peak in tens of cd/m². Told one under some 800 cd/m², it
-///   makes whatever is brighter darker the brighter it is, down to black
-///   (told 250, 1000 cd/m² came out at luma 87; 210, 600 cd/m² at 16), and
-///   titles have pixels brighter than their metadata says: it is told
-///   [`TONEMAPX_LEAST_PEAK`] at least, by which PQ's 10,000 cd/m² still
-///   comes out at luma 168, and always one, so that nothing else picks it.
+///   makes whatever is brighter darker the brighter it is, down to black,
+///   and titles have pixels brighter than their metadata says: it is told
+///   [`TONEMAPX_LEAST_PEAK`] at least, and always one, so that nothing else
+///   picks it.
 /// - Dolby Vision's metadata is read to reshape profile 5 alone, whose peak
 ///   is in it too. Read, it gives other profiles a peak of their own, so a
 ///   process whose frames come another way (a decoder fallen back) would
@@ -140,8 +139,7 @@ impl CpuTonemap {
     ///   the CPU taking over makes the same picture. Not elsewhere: it takes
     ///   about zimg's time, twice tonemapx's;
     /// - tonemapx for the rest of PQ;
-    /// - zimg's chain for HLG, which tonemapx makes far too dark (100 cd/m²
-    ///   at 130 where libplacebo makes 180 and zimg's chain 157), and for
+    /// - zimg's chain for HLG, which tonemapx makes far too dark, and for
     ///   frames tagged neither (profile 8.2, over an SDR base layer), which
     ///   the table refuses and tonemapx brightens.
     pub fn of(video: Option<&MediaStream>, caps: &Capabilities) -> Self {
@@ -151,7 +149,7 @@ impl CpuTonemap {
         }
         if video.is_some_and(|v| !hdr_transfer(v)) {
             Self::Zimg
-        } else if caps.tonemap_lut && caps.vt_tonemap {
+        } else if caps.tonemap_lut {
             Self::Lut
         } else if caps.tonemapx && !video.is_some_and(hlg_source) {
             let peak = video.filter(|v| v.has_hdr10_base()).and_then(|v| v.hdr10_peak);
@@ -194,6 +192,16 @@ impl CpuTonemap {
             Self::Lut => Tonemapper::TonemapLut,
         }
     }
+}
+
+/// Whether libplacebo may make a still of `video` where the CPU's tone
+/// mappers could: on a GPU, or on a CPU's Vulkan (several times slower than
+/// they are) only where they can't, by [`crate::ffmpeg::Ffmpeg::pick_tonemapper`]'s
+/// order.
+pub fn placebo_makes_stills(video: Option<&MediaStream>, caps: &Capabilities) -> bool {
+    let on_cpu = caps.tonemappers.contains(&Tonemapper::Zscale)
+        && (!video.is_some_and(MediaStream::is_dolby_vision_only) || CpuTonemap::of(video, caps).reshapes());
+    caps.tonemappers.contains(&Tonemapper::Libplacebo) && !(caps.placebo_software && on_cpu)
 }
 
 /// libplacebo tone maps by the stream's own metadata (HDR10's mastering
@@ -2914,7 +2922,7 @@ impl Plan {
                     pre.push(format!("scale={}:{}:flags=bicubic", v.width, v.height));
                 }
             }
-            Some(Tonemapper::Zscale) => {
+            Some(Tonemapper::Zscale | Tonemapper::Tonemapx | Tonemapper::TonemapLut) => {
                 pre.extend(v.tonemap_input.clone());
                 // The GPU that scaled the frames brings them in P010.
                 let p010 = v.scales_on_gpu(pipeline).is_some();
@@ -2925,8 +2933,6 @@ impl Plan {
             // NVIDIA's GPU or the Mac's, between its decoder and encoder
             // alone (`Plan::without_gpu_tonemapping` otherwise).
             Some(Tonemapper::QuickSync | Tonemapper::Cuda | Tonemapper::Videotoolbox) => {}
-            // Names for the CPU's, which `tonemap` never holds.
-            Some(Tonemapper::Tonemapx | Tonemapper::TonemapLut) => {}
             None => {
                 if scale_needed {
                     pre.push(format!("scale={}:{}:flags=bicubic", v.width, v.height));
@@ -8189,11 +8195,8 @@ mod tests {
         (p84.streams[0].dv_bl_compat, p84.streams[0].color_transfer) = (Some(4), Some("arib-std-b67".into()));
         let mut p82 = mastered(media(DynamicRange::DolbyVision, Some(8)), None);
         (p82.streams[0].dv_bl_compat, p82.streams[0].color_transfer) = (Some(2), Some("bt709".into()));
-        // Nor the table without the Mac's GPU, which reads the same.
-        let mut table = with_tonemapx(ffmpeg_with(vec![x264()], vec![Tonemapper::Zscale]));
-        table.caps.tonemap_lut = true;
-        for (source, ff) in [(&hlg, &ff), (&p84, &ff), (&p82, &ff), (&hlg, &table)] {
-            let plan = Plan::build(&request(), source, ff, None).unwrap();
+        for source in [&hlg, &p84, &p82] {
+            let plan = Plan::build(&request(), source, &ff, None).unwrap();
             let args = args_string(&plan, 0, 2);
             assert!(args.contains(&format!("[0:0]{},format=yuv420p[vout]", zscale_tonemap(1920, 1080))), "{args}");
             assert_eq!(plan.video_plan(source, None).unwrap().tonemap, Some(Tonemapper::Zscale));
