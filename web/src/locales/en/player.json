@@ -289,6 +289,22 @@
     "open": "Open the player",
     "video": "Video"
   },
+  "cast": {
+    "button": "Watch on another device",
+    "buttonOn": "Playing on {{device}}: choose where it plays",
+    "buttonOnTitle": "Playing on {{device}}",
+    "thisBrowser": "This browser",
+    "playingHere": "Playing here",
+    "playingThis": "{{kind}} · Playing {{name}}",
+    "kindAndLine": "{{kind}} · {{line}}",
+    "panelTitle": "Watch {{title}} on",
+    "panelTitleUnnamed": "Watch this on",
+    "hint": "It goes on from the same place there, with the same audio and subtitles.",
+    "startingTitle": "Starting <title/> on {{name}}",
+    "startingTitleUnnamed": "Starting on {{name}}",
+    "startingBody": "It goes on from {{at}} there. It's paused here until then.",
+    "keepHere": "Keep watching here"
+  },
   "mode": {
     "direct": "Direct Play",
     "remux": "Direct Stream",

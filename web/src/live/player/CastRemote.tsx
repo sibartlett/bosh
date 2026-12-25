@@ -13,7 +13,6 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
 import type { WatchOpened } from "../../player/store";
-import { CastPin } from "../../remote/CastPin";
 import { currentRemote, useRemote, type Target } from "../../remote/socket";
 import {
   CAST_STOPPED_EVENT,
@@ -34,7 +33,8 @@ import { ChannelLogo } from "../logo";
 import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRecord";
 import { channelLabel, end as endSession, stop as stopSession, type Busy } from "../watch";
 import { BusyCard, Card, EndedCard, FailedCard, OfflineCard } from "./cards";
-import { CastButton, CastPanel } from "./CastPanel";
+import { CastButton, PairingCard } from "../../player/CastPanel";
+import { ChannelCastPanel } from "./CastPanel";
 import {
   castSessionQuery,
   channelQuery,
@@ -467,7 +467,7 @@ export default function CastRemote(props: {
     if (uncast) setStayed(true);
     tellWhy(failed.message);
     // The panel that asked is over what's said: it closes, as once a device is chosen there.
-    if (document.activeElement?.closest(".lv-castpanel")) giveBack([castButton.current], { preventScroll: true });
+    if (document.activeElement?.closest(".p-castpanel")) giveBack([castButton.current], { preventScroll: true });
     setPanel((open) => (open === "cast" ? null : open));
   };
   const closeStopped = () => {
@@ -895,7 +895,7 @@ export default function CastRemote(props: {
             />
           )}
           {panel === "cast" && !showing && (
-            <CastPanel
+            <ChannelCastPanel
               name={name}
               devices={devices}
               on={on}
@@ -1099,30 +1099,4 @@ function StoppedCard(props: {
         />
       );
   }
-}
-
-/**
- * The PIN's card. The guide hides it, as it does the other cards, and it keeps
- * the PIN typed so far. It has the focus when it's shown and when what was
- * over it (the guide, or the keyboard help) closes.
- */
-function PairingCard(props: {
-  target: { id: string; name: string };
-  hidden: boolean;
-  behind: boolean;
-  onPaired: () => void;
-  onCancel: () => void;
-}) {
-  const box = useRef<HTMLDivElement>(null);
-  const front = !props.hidden && !props.behind;
-  useEffect(() => {
-    if (front) box.current?.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });
-  }, [front]);
-  return (
-    <div ref={box} className="p-overlay" hidden={props.hidden}>
-      <div className="p-card">
-        <CastPin target={props.target} onPaired={props.onPaired} onCancel={props.onCancel} />
-      </div>
-    </div>
-  );
 }

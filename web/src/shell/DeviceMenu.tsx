@@ -42,7 +42,7 @@ export const IDLE_AFTER = 24 * 60 * 60 * 1000;
  * name ("Swiftfin 1.3"); a browser with no name of its own, by when it was
  * last used ("Used 2 days ago"), to tell it from others of the same kind.
  */
-function kindOf(target: Target): string {
+export function kindOf(target: Target): string {
   if (target.kind === "player" && target.unnamed && target.used_at) {
     return t("shell:devices.used", { when: ago(usedAt(target)) });
   }
@@ -54,7 +54,7 @@ function kindOf(target: Target): string {
 }
 
 /** A target's icon: a computer for a browser, a phone for a Jellyfin app the server doesn't say is on a TV, else a TV. */
-function iconOf(target: Target): "computer" | "phone" | "tv" {
+export function iconOf(target: Target): "computer" | "phone" | "tv" {
   if (target.kind === "player") return "computer";
   if (target.kind === "jellyfin_app" && !target.on_tv) return "phone";
   return "tv";
@@ -112,8 +112,8 @@ export function ordered(
   return { first: [...lately, ...rest.filter((t) => !idle(t))], more: rest.filter(idle).sort(latest) };
 }
 
-/** Has the server look for cast devices, as the menu opens: it looks when its last look is over 30 seconds old. */
-function lookForDevices() {
+/** Has the server look for cast devices, as the menu opens, and while a player offers them: it looks when its last look is over 30 seconds old. */
+export function lookForDevices() {
   // Only the household's accounts cast; for others it's refused, and
   // nothing changes.
   void api.GET("/api/v1/cast/devices").catch(() => undefined);

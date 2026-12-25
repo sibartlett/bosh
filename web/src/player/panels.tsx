@@ -19,7 +19,7 @@ import { modeWords, outWords, playingWords, playsAs } from "./playbackWords";
 type Decision = components["schemas"]["Decision"];
 type CopyInfo = components["schemas"]["CopyInfo"];
 
-export type PanelName = "tracks" | "settings";
+export type PanelName = "tracks" | "settings" | "cast";
 
 /** A choice in a list: a radio row with a check. */
 function Option(props: {

@@ -47,6 +47,7 @@ const paths = {
   cast: "M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1",
   stop: "M7 7h10v10H7z",
   computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4",
+  phone: "M7 2.5h10v19H7z M11 18h2",
   tv: "M3 7h18v13H3z M8 2l4 5 4-5",
 };
 

@@ -10,7 +10,7 @@ import { PIcon } from "./icons";
 import { closePlayer } from "./store";
 import { reasonWords, type Problem } from "./problems";
 
-function Card(props: { className?: string; role?: "status" | "alert"; focus?: boolean; children: ReactNode }) {
+export function Card(props: { className?: string; role?: "status" | "alert"; focus?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (props.focus === false) return;
