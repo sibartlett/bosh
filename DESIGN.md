@@ -3181,7 +3181,8 @@ or iPad), so each device's line says so.
   ("Cancel Slow Horses S5 E6 for iPhone", "Remove Heat from iPad"), and
   whose where it's another profile's, in Everyone ("Remove Robin’s Shrek
   from iPad"). It doesn't ask, but the row stays until the page is left:
-  its still gray, its title struck through, "Canceled" (or "Removed · it
+  its still gray, its title struck through, its words in `muted`, a
+  failed one's too, "Canceled" (or "Removed · it
   goes when Bosh opens there" for one on its device, a failed one its
   device is still to remove included, "Removed" for any other failed one),
   and **Undo** (quiet, small) where the button was, named

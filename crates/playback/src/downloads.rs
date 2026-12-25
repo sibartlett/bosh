@@ -848,14 +848,15 @@ impl Downloads {
     /// Asks for downloads, one per work, all or none: the profile's
     /// limits, its access to each work, and [`PER_PROFILE`] are checked
     /// first. Each takes the file made for the same already, or waits on
-    /// its conversion; the first's conversion is Waiting.
+    /// its conversion; the first's conversion is Waiting. The profile's
+    /// failed ones of those works for that device go as they're made.
     pub async fn ask(&self, asker: &Asker, ask: Ask) -> Result<Vec<Download>, DownloadError> {
         self.make(asker, ask, None).await
     }
 
     /// Asks again, from the device `from`, for a failed download of the
     /// asker's, with what it was asked with, as a new ask is made and
-    /// checked ([`Downloads::ask`]). The failed one goes with the new one
+    /// checked ([`Downloads::ask`]). The failed one goes as the new one is
     /// made. A copy named that the work no longer has, or that was gone and
     /// can't be read yet, is left for the server to choose.
     pub async fn ask_again(
@@ -962,10 +963,15 @@ impl Downloads {
         if held_in(&mut tx, asker.profile).await?.saturating_add(works.len()) > PER_PROFILE {
             return Err(DownloadError::LimitReached);
         }
-        let replaced = match again {
-            Some(failed) => replace(&mut tx, failed.download).await?,
-            None => None,
-        };
+        let mut replaced = Vec::new();
+        for (work, _) in &plans {
+            let again = again.map(|again| again.download);
+            replaced.extend(cancel::replace_failed(&mut tx, asker.profile, device, *work, again).await?);
+        }
+        // Cleared or asked for again meanwhile.
+        if again.is_some() && replaced.is_empty() {
+            return Err(DownloadError::NotFound);
+        }
         for (n, (work, plan)) in plans.iter().enumerate() {
             let (file, state) =
                 find_or_make_file(&mut tx, self.inner.playback.context(), plan, now, &mut stale).await?;
@@ -1004,14 +1010,14 @@ impl Downloads {
         }
         tx.commit().await?;
         self.remove_stale(stale).await;
-        if let Some(file) = replaced {
+        for file in replaced.iter().filter_map(|gone| gone.file) {
             self.release(file).await?;
         }
         if let (Some(file), Some(jobs)) = (first_file, self.inner.jobs.get()) {
             jobs.queue(DOWNLOADS, &file.to_string(), Class::Waiting, true).await?;
         }
         self.queue_next(asker.profile).await?;
-        self.changed(asker.profile, made.iter().copied().chain(again.map(|a| a.download)).collect());
+        self.changed(asker.profile, made.iter().copied().chain(replaced.iter().map(|gone| gone.download)).collect());
         let listed = self.list(asker.profile).await?;
         Ok(listed.into_iter().filter(|d| made.contains(&d.id)).collect())
     }
@@ -2028,23 +2034,6 @@ struct Again {
     download: Uuid,
     /// The copy it named was gone: taken again only if it can be read now.
     went: bool,
-}
-
-/// Removes the failed download `again`, asked for again in `tx`: its file,
-/// for the caller to let go. A device drops what it has of one its check-in
-/// no longer names. One cleared or asked for again meanwhile isn't found.
-async fn replace(
-    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
-    again: Uuid,
-) -> Result<Option<Uuid>, DownloadError> {
-    let row = sqlx::query!(
-        r#"DELETE FROM downloads WHERE id = ?1 AND state = 'failed' RETURNING file_id AS "file?: Uuid""#,
-        again
-    )
-    .fetch_optional(&mut **tx)
-    .await?
-    .ok_or(DownloadError::NotFound)?;
-    Ok(row.file)
 }
 
 /// A download whose file went before its device collected it: `waiting`,

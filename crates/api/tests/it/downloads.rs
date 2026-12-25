@@ -960,6 +960,38 @@ async fn a_failed_download_its_device_has_still_to_remove_goes_as_its_asked_for_
     assert_eq!(again(&s, "sam", &first, SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
 }
 
+/// The rest of a season asked for on a device that has still to remove a
+/// failed one, say.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_download_goes_as_its_work_is_asked_for_anew_there_and_stays_when_thats_refused() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let first = asked_and_failed(&s, json!({})).await;
+    s.execute("UPDATE downloads SET remove = 1").await;
+    let ids = async || {
+        let list = s.list("sam").await;
+        list["downloads"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    // For another device, it stays; refused, as well.
+    let other = SAMS_LAPTOP;
+    s.device("sam", other, "iPad, Safari").await;
+    let there = s.ask_size_for(other, "720p").await["id"].as_str().unwrap().to_owned();
+    let unknown = json!({ "works": [s.work, Uuid::from_u128(0xbad)] });
+    assert_eq!(ask_with(&s, unknown).await.status(), StatusCode::NOT_FOUND);
+    assert!(ids().await.contains(&first));
+
+    let new = s.ask_size("540p").await;
+    let mut left = ids().await;
+    left.sort();
+    let mut kept = vec![new.clone(), there];
+    kept.sort();
+    assert_eq!(left, kept);
+    // Its device, no longer told of it, drops what it has of it: none is listed as going.
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    let told: Vec<&Value> = check_in["downloads"].as_array().unwrap().iter().map(|d| &d["download"]["id"]).collect();
+    assert_eq!(told, [&json!(new)]);
+}
+
 /// Its device was refused it and hasn't said it's gone (another profile was
 /// in use there, say): cleared, it's a copy to be removed, until it is.
 #[tokio::test(flavor = "multi_thread")]

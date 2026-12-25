@@ -45,7 +45,6 @@ import {
   endDownload,
   downloadsQuery,
   forHere,
-  goesLater,
   hasTwin,
   keepers,
   longName,
@@ -66,7 +65,7 @@ import { install, putTipAway, useInstallHow } from "./install";
 import { ART, limitOf, locked, readFile, SHOW_ART, type Kept } from "./kept";
 import { allowPush, pushBlocked, pushPossible, pushRefusal, usePushAnswer, usePushRefusal } from "./push";
 import { downloadedPath, playsFrom, useAway, useReachable } from "./playHere";
-import { elsewhereWords, wordsOf } from "./words";
+import { elsewhereWords, endedWords, endsAs, wordsOf } from "./words";
 import "./downloads.css";
 
 type Server = ReturnType<typeof useDownloads>;
@@ -625,7 +624,9 @@ export function Downloads(props: { online: boolean; profile?: string }) {
                 seen={s}
                 me={everyone ? me : null}
                 askable={!s.owner}
-                onClear={(title) => cancel(s, t("said.cleared", { title }))}
+                onClear={(title) =>
+                  cancel(s, endedWords(endsAs(s), title, shortName(s.download.device, server.devices)))
+                }
               />
             ))}
           </ul>
@@ -1451,8 +1452,7 @@ function ElsewhereRow(props: {
   const name = named(info, s.owner);
   const under = STAGE.includes(s.shown);
   const { retrying, retry, refused, forget } = useRetry(s.download, name);
-  // How it ends: canceled; or going from its device once that hears, a failed one still there too; or cleared.
-  const ends = under ? "canceled" : s.shown === "on_device" || goesLater(s.download) ? "goes" : "cleared";
+  const ends = endsAs(s);
   // Undo takes the place of what was pressed, and that of Undo: focus stays there.
   const row = useRef<HTMLLIElement>(null);
   const pressed = useRef(false);
@@ -1465,21 +1465,22 @@ function ElsewhereRow(props: {
     pressed.current = true;
     props.onGone(gone);
   };
-  // Removed elsewhere since, it's no longer this page's to undo.
+  // Removed elsewhere since, it's no longer this page's to undo. However it ended, it's drawn as one that's
+  // going, as it's listed once the page is left: no failure any more.
   if (props.gone && s.shown !== "removing")
     return (
       <Row
         ref={row}
         info={info}
-        shown={s.shown}
+        shown="removing"
         withShow
         gone
         me={props.me}
         owner={s.owner}
         line={
-          <span className={`dl-row-state is-${s.shown}`}>
+          <StateLine shown="removing">
             {ends === "goes" ? t("other.removedThere") : ends === "canceled" ? t("other.canceled") : t("other.removed")}
-          </span>
+          </StateLine>
         }
         end={
           <button
@@ -1499,13 +1500,7 @@ function ElsewhereRow(props: {
   const said = () => {
     forget();
     put(true);
-    announce(
-      ends === "goes"
-        ? t("said.removedFrom", { title: name, device: props.device })
-        : ends === "canceled"
-          ? t("said.canceled", { title: name })
-          : t("said.cleared", { title: name }),
-    );
+    announce(endedWords(ends, name, props.device));
   };
   return (
     <Row

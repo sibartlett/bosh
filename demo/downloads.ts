@@ -293,6 +293,12 @@ export function createDownloads(
       if (!body.works.every((work) => sees(viewer, work) && detailOf(work)?.available))
         return refuse(404, "not_found", "Title not found.");
       const added = body.works.map((work) => queue(viewer, work, body.device, body.size));
+      // In place of the profile's failed ones there.
+      for (let at = held.length - 1; at >= 0; at--) {
+        const { profile, download: d } = held[at]!;
+        if (profile === viewer && d.device === body.device && d.state === "failed" && body.works.includes(d.work))
+          held.splice(at, 1);
+      }
       held.push(...added);
       return json({ downloads: added.map(named) } satisfies Schema["DownloadsView"], { status: 201 });
     }

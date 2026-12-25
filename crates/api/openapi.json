@@ -8342,7 +8342,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Asks for converted downloads for a device: one per work, all or none.\nEach is an MP4 of H.264 and stereo AAC at the size asked for, HDR\nmapped to SDR. Downloads of the same copy at the same size, with the\nsame audio and picture subtitle, share one file, converted once.",
+        "summary": "Asks for converted downloads for a device: one per work, all or none.\nEach is an MP4 of H.264 and stereo AAC at the size asked for, HDR\nmapped to SDR. Downloads of the same copy at the same size, with the\nsame audio and picture subtitle, share one file, converted once. The\nprofile's failed downloads of those works for that device go as the new\nones are made.",
         "operationId": "ask_downloads",
         "requestBody": {
           "content": {

@@ -1392,11 +1392,13 @@
     // As Play does: the download offline, out of reach or away from home (states.js).
     const kept = offline || !!window.boshServerLost?.() || !!window.boshAway?.();
     const play = kept ? `${s.play.replace(/\/(resume|start)$/, "")}/resume/state-offline` : s.play;
+    // Gone from the page, it's drawn as one that's going, however it ended: no failure any more.
+    const state = d.gone ? "removing" : d.state;
     const lead = playable
       ? `<a class="dl-main" href="#play/${play}" aria-label="Play ${esc(s.code ? `${s.show} ${s.code}, ${s.title}` : s.title)}">${art}<span class="dl-text">${title}<small>${facts}</small></span></a>`
-      : `<${opts.opens ? `button type="button" data-dl-open="${esc(d.key)}" aria-label="${esc(w.label)}: ${esc(s.code ? `${s.show} ${s.code}` : s.title)}"` : "div"} class="dl-main">${art}<span class="dl-text">${title}<small>${opts.state ? `${who ? `${who} · ` : ""}${opts.withShow && s.code ? `${esc(s.title)} · ` : ""}<span class="dl-row-state is-${d.state}">${opts.state}</span>` : facts}</small>${w.pct != null && !offline && !d.gone ? `<progress class="dl-bar" max="100" value="${w.pct}" aria-label="${esc(w.label)}"></progress>` : ""}</span></${opts.opens ? "button" : "div"}>`;
+      : `<${opts.opens ? `button type="button" data-dl-open="${esc(d.key)}" aria-label="${esc(w.label)}: ${esc(s.code ? `${s.show} ${s.code}` : s.title)}"` : "div"} class="dl-main">${art}<span class="dl-text">${title}<small>${opts.state ? `${who ? `${who} · ` : ""}${opts.withShow && s.code ? `${esc(s.title)} · ` : ""}<span class="dl-row-state is-${state}">${opts.state}</span>` : facts}</small>${w.pct != null && !offline && !d.gone ? `<progress class="dl-bar" max="100" value="${w.pct}" aria-label="${esc(w.label)}"></progress>` : ""}</span></${opts.opens ? "button" : "div"}>`;
     const end = opts.end ?? "";
-    return `<li class="dl-row is-${d.state}${d.gone ? " is-gone" : ""}${locked() && d.state === "on_device" ? " is-locked" : ""}">${lead}${end}</li>`;
+    return `<li class="dl-row is-${state}${d.gone ? " is-gone" : ""}${locked() && d.state === "on_device" ? " is-locked" : ""}">${lead}${end}</li>`;
   };
   // A trash can where it deletes a download that's on a device; × where it
   // cancels one not there yet, or clears a failed one. Named in full:
