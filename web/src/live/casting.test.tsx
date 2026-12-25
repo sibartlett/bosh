@@ -20,6 +20,7 @@ import {
   start,
   type Answer,
   type FakeSocket,
+  playsStreams,
   type Handler,
   type Route,
 } from "../testing";
@@ -241,6 +242,7 @@ const busy = (on = seven) => ({
 
 beforeEach(() => {
   vi.stubGlobal("scrollTo", vi.fn());
+  playsStreams();
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
 });

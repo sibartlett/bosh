@@ -16,7 +16,13 @@ test("why it's unavailable goes by the server's id, not its words", () => {
   expect(problemOf(unavailable("every copy's location is offline", "x"))).toEqual({ kind: "other", message: "x" });
 });
 
-test("a reason the client knows is in words; another is shown as it came", () => {
-  expect(reasonWords("container")).toBe("This browser doesn't open the file's format.");
-  expect(reasonWords("something_new")).toBe("something_new");
+test("a reason the client knows is in words; another gets something general, never its key", () => {
+  expect(reasonWords(["container"])).toEqual(["This browser doesn't open the file's format."]);
+  expect(reasonWords(["audio_channels"])).toEqual(["The audio has more channels than this browser plays."]);
+  expect(reasonWords(["copy_unreachable"])).toEqual(["The copy asked for is out of reach, so another plays."]);
+  // Said once, however many there are.
+  expect(reasonWords(["container", "something_new", "another"])).toEqual([
+    "This browser doesn't open the file's format.",
+    "The server gave a reason this page doesn't know yet. Reloading it may help.",
+  ]);
 });

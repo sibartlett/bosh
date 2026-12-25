@@ -31,6 +31,24 @@ function asks(video: HTMLVideoElement): { plays: Says; streams: Says } {
   return { plays, streams };
 }
 
+/** HLS, played by the browser itself. */
+const HLS = "application/vnd.apple.mpegurl";
+/** What every stream of Bosh's can be made of, asked of Media Source Extensions. */
+const STREAMED = 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"';
+
+/**
+ * Why a browser plays none of Bosh's streams, on demand or live: it has no
+ * Media Source Extensions (`mse`; one that has them turned off looks the
+ * same to a page as one without them), or they take none of the formats
+ * streamed (`formats`). Null where it plays them.
+ */
+export type NoStreams = "mse" | "formats";
+export function whyNoStreams(video: HTMLVideoElement = document.createElement("video")): NoStreams | null {
+  const { plays, streams } = asks(video);
+  if (plays(HLS) || streams(STREAMED)) return null;
+  return globalThis.MediaSource ? "formats" : "mse";
+}
+
 /** The browser's device profile. */
 export function deviceProfile(video: HTMLVideoElement = document.createElement("video")): DeviceProfile {
   const { plays, streams } = asks(video);
@@ -73,8 +91,8 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
   ].filter((c): c is string => !!c);
 
   // Safari plays HLS itself; elsewhere hls.js does, on Media Source Extensions.
-  const native = plays("application/vnd.apple.mpegurl");
-  const hls = native || streams('video/mp4; codecs="avc1.42E01E,mp4a.40.2"');
+  const native = plays(HLS);
+  const hls = whyNoStreams(video) === null;
   // The sound its streams take, asked of whichever plays them, surround's first choice first. Opus comes in MP4
   // there, which Safari plays only from version 17: one that plays it in WebM alone gets it converted. hls.js takes
   // no E-AC-3 in MPEG-TS, where copied H.264 comes, whatever Media Source says.

@@ -6,7 +6,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
-import { at, me, remoteSockets, serve, start, type FakeSocket, type Route } from "../testing";
+import { at, me, playsStreams, remoteSockets, serve, start, type FakeSocket, type Route } from "../testing";
 import { held } from "../forms/testing";
 import { closeLive, closePlayer, forgetSession } from "./store";
 
@@ -173,6 +173,7 @@ function signedIn(more: Record<string, Route> = {}) {
 beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal("scrollTo", vi.fn());
+  playsStreams();
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
 });

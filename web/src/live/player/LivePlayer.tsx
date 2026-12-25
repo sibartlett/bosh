@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
 import { useFullScreen, useVolume } from "../../player/hooks";
 import type { WatchOpened } from "../../player/store";
+import { whyNoStreams } from "../../profile";
 import { chooseTarget, playsOn, useRemote, type Target } from "../../remote/socket";
 import { STOPPED_EVENT, type StoppedNote } from "../../shell/events";
 import { castsChannels, channelDevices, takeHandedOver } from "../cast";
@@ -134,6 +135,9 @@ export default function LivePlayer(props: {
     void (async () => {
       await stopping;
       if (cancelled) return;
+      // Said before it's asked for: a channel here would only take a connection it can't play.
+      const why = whyNoStreams();
+      if (why) return setCard({ kind: "failed", message: t(`player:noStreams.${why}`) });
       const asked = await watch(channel, { small: miniRef.current, takeOver: attempt.takeOver });
       if (cancelled) {
         if (asked.kind === "watching") void stop(asked.watching.session, true);

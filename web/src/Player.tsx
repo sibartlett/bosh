@@ -1076,13 +1076,12 @@ export function PlayerPage(props: {
   // said, and only pausing does anything meanwhile. A file played as it is
   // shows the browser's own wait.
   const starting = !card && !!decision && decision.method !== "direct" && firstStream && !media.loaded && !media.paused;
-  // Not focused: Space, pressed to pause meanwhile, mustn't press Back.
   if (starting)
     card = (
       <StartingCard
         title={title}
         waiting={playsAs(decision) === "transcode" ? "conversion" : "stream"}
-        focus={false}
+        onPause={() => toggle()}
         onBack={props.onClose}
       />
     );

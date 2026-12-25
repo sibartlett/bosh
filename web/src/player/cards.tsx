@@ -86,12 +86,23 @@ export function StartingCard(props: {
   title: string | null;
   /** What it waits for: the server's answer, a conversion's first picture, or a stream's. */
   waiting: "answer" | "conversion" | "stream";
-  focus?: boolean;
+  /** Pauses it before it starts, once there's something to pause: the card covers the player's own Pause. */
+  onPause?: () => void;
   onBack: () => void;
 }) {
   const { t } = useTranslation("player");
+  const pause = useRef<HTMLButtonElement>(null);
+  const pausable = !!props.onPause;
+  // Space and Enter pause, rather than go back: Pause takes the focus where
+  // the card's Cancel has it, a control the card covers, or nothing. Not from
+  // a panel, or anything else in use.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (!at || at.matches("body, .p-overlay *, .p-bottom *, .p-center *, .p-cornered *"))
+      pause.current?.focus({ preventScroll: true });
+  }, [pausable]);
   return (
-    <Card className="p-starting" role="status" focus={props.focus}>
+    <Card className="p-starting" role="status" focus={!pausable}>
       <svg className="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true">
         <circle cx="24" cy="24" r="20" />
       </svg>
@@ -110,6 +121,12 @@ export function StartingCard(props: {
             : t("cards.asking")}
       </p>
       <div className="p-card-actions">
+        {props.onPause && (
+          <button ref={pause} type="button" className="p-action" onClick={props.onPause}>
+            <PIcon name="pause" />
+            {t("ui.pause")}
+          </button>
+        )}
         <Back title={props.title} onBack={props.onBack} cancel />
       </div>
     </Card>
@@ -129,6 +146,8 @@ function words(
         title: t("player:cards.notHere"),
         message: <Trans ns="player" i18nKey="cards.noCopy" components={{ name: <bdi>{name}</bdi> }} />,
       };
+    case "no-streams":
+      return { title: t("player:cards.notHere"), message: t(`player:noStreams.${problem.why}`) };
     case "no-conversion":
       return {
         title: t("player:cards.notHere"),
@@ -180,7 +199,7 @@ export function ErrorCard(props: {
 }) {
   const { t } = useTranslation(["common", "player"]);
   const said = words(props.problem, props.title ?? t("player:cards.this"), props.admin, props.owner);
-  const reasons = props.problem.kind === "not-playable" ? props.problem.reasons : [];
+  const reasons = "reasons" in props.problem ? props.problem.reasons : [];
   // Unavailable and Nothing here aren't failures: neutral, the offline icon for the one.
   const trouble = props.problem.kind === "unavailable" || props.problem.kind === "nothing-here";
   return (
@@ -200,8 +219,8 @@ export function ErrorCard(props: {
       <p>{said.message}</p>
       {reasons.length > 0 && (
         <ul>
-          {reasons.map((reason) => (
-            <li key={reason}>{reasonWords(reason)}</li>
+          {reasonWords(reasons).map((said) => (
+            <li key={said}>{said}</li>
           ))}
         </ul>
       )}
