@@ -321,6 +321,21 @@ test("canceling another device's download goes through the API transport when le
   await waitFor(() => expect(routed).toContain("DELETE /api/v1/conversions/x1"));
 });
 
+test("one its device is to remove says when it goes, with nothing more to do", async () => {
+  signedIn(alexMe, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      body: { downloads: [download("x1", IPAD, "Arrival", "on_device", { removing: true })], others: [] },
+    }),
+  });
+  start("/downloads");
+  const row = (await screen.findByText("Arrival")).closest("li")!;
+  expect(within(row).getByText("Removed · it goes when Bosh opens there")).toBeTruthy();
+  expect(within(row).queryByRole("button")).toBeNull();
+  // There until it goes, as what ends with the device counts it.
+  expect(screen.getByRole("heading", { name: "iPad · Bosh app 1" })).toBeTruthy();
+});
+
 test("devices whose names and last openings match are numbered, the same each time and listed in order, the time said once", async () => {
   const at = Date.now() - 2 * DAY;
   signedIn(alexMe, {

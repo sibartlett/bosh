@@ -35,6 +35,7 @@ import {
   ServerBar,
   useMediaQuery,
 } from "../ui";
+import { keepClearOfBars } from "./clearOfBars";
 import { lineupInterval, stopLookingForLineup } from "./liveEntry";
 import { playingQuery } from "./playing";
 import { Dropped } from "./Dropped";
@@ -189,6 +190,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     profile.current = me.profile.id;
     if (document.activeElement === document.body) main.current?.focus({ preventScroll: true });
   }, [me.profile.id]);
+  useEffect(keepClearOfBars, []);
   // `/` goes to search from anywhere but a field.
   useEffect(() => {
     const key = (event: KeyboardEvent) => {

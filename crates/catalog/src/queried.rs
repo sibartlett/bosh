@@ -38,6 +38,9 @@ pub enum WorksSort {
     Year,
     /// Its release or first air date, else its year.
     Released,
+    /// When a show's newest episode here that's out was released; others,
+    /// and a show with none dated, have none.
+    LatestEpisode,
     /// When it arrived in a library seen: a show's newest episode.
     Added,
     /// The providers' audience rating.
@@ -87,6 +90,7 @@ impl WorksSort {
             Self::Name => "name",
             Self::Year => "year",
             Self::Released => "released",
+            Self::LatestEpisode => "latest_episode",
             Self::Added => "added",
             Self::AudienceRating => "audience",
             Self::CriticRating => "critic",
@@ -552,6 +556,22 @@ season_watch AS MATERIALIZED (
                           CASE s.sort
                        WHEN 'year' THEN w.year
                        WHEN 'released' THEN COALESCE(w.date, CAST(w.year AS TEXT))
+                       WHEN 'latest_episode' THEN (
+                           SELECT MAX(e.date) FROM works e
+                           WHERE w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode' AND e.date <= ?24
+                             AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
+                                         AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
+                                         AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                             AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
+    EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))
                        WHEN 'added' THEN (SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id
                                            AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                                            AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))

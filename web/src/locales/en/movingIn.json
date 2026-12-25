@@ -89,6 +89,11 @@
     },
     "stepOf": "Step {{at}} of {{all}}: <name>{{name}}</name>"
   },
+  "wrongAccount": {
+    "title": "This Plex account doesn't own {{name}}",
+    "resumeLine": "Only the account that owns a server can move it in. Sign in with that one and the move picks up where it was.",
+    "againLine": "Only the account that owns a server can move it in. Sign in with that one first."
+  },
   "forgot": {
     "title": "Your Plex sign-in ended",
     "line": "Sign in with Plex again to carry on. Your choices are as you left them."

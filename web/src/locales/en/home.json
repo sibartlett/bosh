@@ -42,6 +42,7 @@
     "comingLine": "It shows up here as it comes over.",
     "title": "Moving in from Plex",
     "waitingPlex": "Waiting for Plex to answer. Bosh asks again every minute.",
+    "waitingOwner": "This Plex account doesn't own the server. Sign in with the one that does to carry on.",
     "waitingSignIn": "Your Plex sign-in ended. Sign in again to carry on.",
     "stripStep": "<name>{{step}} </name><paren>(</paren>step {{at, number}} of {{all, number}}<paren>)</paren>",
     "signIn": "Sign in with Plex",

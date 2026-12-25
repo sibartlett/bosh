@@ -194,8 +194,14 @@ pub enum FakeAvatar {
 struct Inner {
     addr: SocketAddr,
     store: Mutex<Store>,
-    /// Whether the PIN's been allowed on plex.tv's page.
-    allowed: AtomicBool,
+    /// Who allowed the PIN on plex.tv's page, by their Home id.
+    allowed: Mutex<Option<&'static str>>,
+    /// Whose the server is, by their Home id.
+    owner: Mutex<&'static str>,
+    /// While set, plex.tv doesn't list an account's servers.
+    lists_down: AtomicBool,
+    /// Whether the server has other tokens than it had.
+    tokens_changed: AtomicBool,
     /// The path whose answers wait ([`FakePlex::hold_path`]).
     path_held: tokio::sync::watch::Sender<Option<String>>,
     /// How many have asked for it while held.
@@ -234,7 +240,10 @@ impl FakePlex {
             inner: Arc::new(Inner {
                 addr,
                 store: Mutex::new(Store::default()),
-                allowed: AtomicBool::new(false),
+                allowed: Mutex::new(None),
+                owner: Mutex::new("1"),
+                lists_down: AtomicBool::new(false),
+                tokens_changed: AtomicBool::new(false),
                 path_held: tokio::sync::watch::Sender::new(None),
                 path_waiting: AtomicU32::new(0),
                 owner_protected: AtomicBool::new(false),
@@ -267,7 +276,28 @@ impl FakePlex {
 
     /// Allows the sign-in, as the administrator does on plex.tv's page.
     pub fn allow(&self) {
-        self.inner.allowed.store(true, Ordering::SeqCst);
+        self.allow_as("1");
+    }
+
+    /// As [`FakePlex::allow`], signed in there as `person`, a Home id. Only
+    /// "1" owns the server: it's shared with the others.
+    pub fn allow_as(&self, person: &'static str) {
+        *self.inner.allowed.lock().unwrap() = Some(person);
+    }
+
+    /// Gives the server to `person`, a Home id: it's shared with "1" then.
+    pub fn give_server_to(&self, person: &'static str) {
+        *self.inner.owner.lock().unwrap() = person;
+    }
+
+    /// While `down`, plex.tv doesn't say which servers an account has.
+    pub fn set_lists_down(&self, down: bool) {
+        self.inner.lists_down.store(down, Ordering::SeqCst);
+    }
+
+    /// Gives the server other tokens: it refuses those plex.tv gave before.
+    pub fn change_server_tokens(&self) {
+        self.inner.tokens_changed.store(true, Ordering::SeqCst);
     }
 
     /// Holds the answers to what's asked at `path` (as in `library/sections`,
@@ -458,12 +488,12 @@ fn xml_answer(text: String) -> Response {
 }
 
 /// Whose a token is: a person's id, and whether it's for the server.
-fn whose(headers: &HeaderMap) -> Option<(String, bool)> {
+fn whose(headers: &HeaderMap, changed: bool) -> Option<(String, bool)> {
     let token = headers.get("X-Plex-Token")?.to_str().ok()?;
     if let Some(id) = token.strip_prefix("tv-") {
         return HOME.iter().any(|h| h.0 == id).then(|| (id.to_owned(), false));
     }
-    let id = token.strip_prefix("srv-")?;
+    let id = token.strip_prefix(if changed { "new-" } else { "srv-" })?;
     HOME.iter().any(|h| h.0 == id).then(|| (id.to_owned(), true))
 }
 
@@ -478,7 +508,8 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
         fake.inner.path_waiting.fetch_add(1, Ordering::SeqCst);
         let _ = held.wait_for(|held| held.as_deref() != Some(path.as_str())).await;
     }
-    let who = whose(&headers);
+    let changed = fake.inner.tokens_changed.load(Ordering::SeqCst);
+    let who = whose(&headers, changed);
     let parts: Vec<&str> = path.split('/').collect();
     match (method.clone(), parts.as_slice()) {
         // plex.tv ----------------------------------------------------------------
@@ -487,7 +518,7 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
             json_answer(json!({ "id": id, "code": format!("code{id}"), "authToken": null }))
         }
         (Method::GET, ["api", "v2", "pins", id]) => {
-            let token = fake.inner.allowed.load(Ordering::SeqCst).then_some(FakePlex::OWNER_TOKEN);
+            let token = fake.inner.allowed.lock().unwrap().map(|by| format!("tv-{by}"));
             json_answer(json!({ "id": id.parse::<u32>().unwrap_or(0), "code": "code", "authToken": token }))
         }
         (Method::GET, ["api", "v2", "user"]) => match who {
@@ -508,11 +539,14 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
             }
             _ => status(StatusCode::UNAUTHORIZED),
         },
+        (Method::GET, ["api", "v2", "resources"]) if fake.inner.lists_down.load(Ordering::SeqCst) => {
+            status(StatusCode::SERVICE_UNAVAILABLE)
+        }
         (Method::GET, ["api", "v2", "resources"]) => match who {
             Some((id, false)) => json_answer(json!([
                 {
                     "name": "Living room", "productVersion": "1.41.0", "clientIdentifier": MACHINE,
-                    "provides": "server", "owned": id == "1", "accessToken": format!("srv-{id}"),
+                    "provides": "server", "owned": id == *fake.inner.owner.lock().unwrap(), "accessToken": format!("{}-{id}", if changed { "new" } else { "srv" }),
                     "connections": [{ "uri": fake.url().as_str().trim_end_matches('/'), "local": true, "relay": false }],
                 },
                 { "name": "Phone", "clientIdentifier": "a-phone", "provides": "player", "owned": true, "connections": [] },
@@ -544,6 +578,8 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
                     .collect();
                 json_answer(json!({ "users": users }))
             }
+            // Only the Home's own administrator may list it.
+            Some((_, false)) => status(StatusCode::FORBIDDEN),
             _ => status(StatusCode::UNAUTHORIZED),
         },
         (Method::POST, ["api", "v2", "home", "users", uuid, "switch"]) => {

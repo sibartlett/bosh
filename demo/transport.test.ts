@@ -1510,6 +1510,24 @@ test("a failed download asked for again is queued in its place, at its size and 
   expect((await send(`/conversions/${made.id}/again`, "POST", {})).status).toBe(409);
 });
 
+test("a copy removed from another device is to be removed until that device opens Bosh", async () => {
+  const { get, change } = libraryVisit();
+  type Row = { id: string; work: string; removing: boolean };
+  const there = async () => (await get("/conversions")).downloads.find((d: Row) => d.work === "coffee-run") as Row;
+  const start = Date.now();
+  setSystemTime(new Date(start));
+  try {
+    const { id, removing } = await there();
+    expect(removing).toBe(false);
+    await change("/conversions/" + id, "DELETE");
+    expect(await there()).toMatchObject({ id, state: "on_device", removing: true });
+    setSystemTime(new Date(start + 21_000));
+    expect(await there()).toBeUndefined();
+  } finally {
+    setSystemTime();
+  }
+});
+
 test("a switch cancels the downloads the profile before removed, and nobody else's", async () => {
   const { get, change } = libraryVisit();
   const device = (await get("/conversions")).downloads[0].device;
@@ -2005,6 +2023,34 @@ test("a sample box set links the library, search, movie pages and queue with eac
   await switchTo("demo-riley");
   expect((await send(path)).status).toBe(404);
   expect((await get(list)).total).toBe(0);
+});
+
+test("shows sort by their latest episode, with its year to jump to", async () => {
+  const { get } = libraryVisit();
+  const base = "/libraries/shows/";
+  const oldest = await get(base + "works?sort=latest_episode");
+  const newest = await get(base + "works?sort=latest_episode&descending=true");
+  const dates = await Promise.all(
+    ids(newest.items).map(async (id) => {
+      const show = await get("/shows/" + id);
+      const seasons = await Promise.all(
+        show.seasons.map((season: { number: number }) => get("/shows/" + id + "/seasons/" + season.number)),
+      );
+      return seasons
+        .flatMap((season) =>
+          season.episodes.map((episode: { state: string; date?: string }) =>
+            episode.state === "here" ? (episode.date ?? "") : "",
+          ),
+        )
+        .sort()
+        .at(-1);
+    }),
+  );
+  expect(new Set(dates).size).toBeGreaterThan(1);
+  expect(dates).toEqual([...dates].sort().reverse());
+  expect(ids(oldest.items)).toEqual(ids(newest.items).reverse());
+  const stops = await get(base + "letters?sort=latest_episode&descending=true");
+  expect(stops[0].value).toBe(dates[0].slice(0, 4));
 });
 
 test("ratings follow matches and repeat watches count once per play, including after undo", async () => {

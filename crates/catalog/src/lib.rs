@@ -153,7 +153,7 @@ pub use requested::{
 };
 pub use rules::{
     CONDITIONS_AT_MOST, DEPTH_AT_MOST, RULE_KINDS, RULE_LIMIT_AT_MOST, RULE_SORTS, RULE_VERSION, RuleFound, RulePage,
-    RulePlace, RuleProblem, RuleScope, SHOW_FIELDS, SmartRule, UNITS, rule_fields,
+    RulePlace, RuleProblem, RuleScope, SHOW_FIELDS, SHOW_SORTS, SmartRule, UNITS, rule_fields,
 };
 pub use scanned::{
     DriveFile, FileFacts, Group, GroupFile, GroupPart, Guess, KnownDrive, KnownFile, MISSING_FOR, NewPart, Regrouped,

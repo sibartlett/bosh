@@ -64,8 +64,13 @@ straight to the checklist. The filter counts every
 status and stays with the index beside the tables, or above them on phones.
 All and Implemented group rows by topic. Planned groups the remaining work
 under Next, Later, and On the horizon, independently of internal phases.
-On phones the sticky menu switches between Topics and Roadmap. Without JavaScript the full list and its
-topic links still work.
+On phones the sticky menu switches between Topics and Roadmap.
+The index marks the current topic in green with an underline, as On this page does in the guides,
+and leaves the other links plain. On phones the mark is inside the menu. A topic becomes current
+when its heading reaches the place its link scrolls to, or sooner in a window too tall for the last ones to
+get there. The first is current above the list. A long index scrolls to keep the current topic in sight
+once the page stops moving, but not from under a mouse or keyboard focus.
+Without JavaScript the full list and its topic links still work.
 The [site deployment guide](DEPLOYMENT.md) covers the build, demo routing,
 and screenshot refresh.
 

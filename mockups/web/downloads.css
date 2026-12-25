@@ -1387,3 +1387,12 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
   font-size: var(--text-sm);
   color: var(--color-muted);
 }
+/* Download's menu until it's known which devices it's on. */
+.dl-waiting {
+  display: grid;
+  gap: 8px;
+  padding: 4px;
+}
+.dl-waiting .bone {
+  height: 36px;
+}

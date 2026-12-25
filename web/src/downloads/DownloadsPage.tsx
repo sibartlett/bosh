@@ -1199,7 +1199,7 @@ function HerePanel({ access, server }: { access: Access; server: Server }) {
 // ---- Other devices ----
 
 /** Each device's downloads, the one coming in first. */
-const ORDER: Seen["shown"][] = [...STAGE, "on_device", "failed"];
+const ORDER: Seen["shown"][] = [...STAGE, "on_device", "removing", "failed"];
 
 /**
  * Other devices: the account's, for one who manages; else those this
@@ -1414,7 +1414,8 @@ function ElsewhereRow(props: {
   const name = named(info, s.owner);
   const under = STAGE.includes(s.shown);
   const { retrying, retry, refused, forget } = useRetry(s.download, name);
-  if (props.gone)
+  // Removed elsewhere since, it's no longer this page's to undo.
+  if (props.gone && s.shown !== "removing")
     return (
       <Row
         info={info}
@@ -1493,7 +1494,8 @@ function ElsewhereRow(props: {
             title={t("row.cancel")}
             onClick={said}
           />
-        ) : (
+        ) : // One its device is to remove has nothing more to be done with it.
+        s.shown === "removing" ? null : (
           <EndButton
             icon="trash"
             label={t("end.removeFrom", { title: name, device: props.device })}

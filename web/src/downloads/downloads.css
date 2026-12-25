@@ -160,6 +160,12 @@
   font-size: var(--text-sm);
   color: var(--color-muted);
 }
+/* Until it's known which devices it's on: bones where the rows or the sizes come. */
+.dl-waiting {
+  display: grid;
+  gap: 8px;
+  padding: 4px;
+}
 .dl-form {
   display: grid;
   gap: 14px;

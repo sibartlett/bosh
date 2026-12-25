@@ -36,6 +36,9 @@
 //   ?dl=behind      another profile's download comes in first here
 //   ?dl=several     Tenet coming to this device and on the iPad
 //   ?dl=away        Tenet on another device only (the Mac; the iPhone on the Mac)
+//   ?dl=loading     Download's menu before it's known where Tenet is
+//   ?dl=removed     Tenet removed from another device, which hasn't opened
+//                   Bosh since
 //   ?dl=rows        Tenet here, on two devices of one name, coming to one
 //                   more and failed on another: the menu's rows
 //   ?dl=season-failed
@@ -327,7 +330,9 @@
   const downloads = [];
   let lastId = 0;
   const byId = (id) => downloads.find((d) => d.id === id);
-  // A new download of a key replaces its failed one for the same device.
+  // On a device or coming to it: not failed, nor to be removed from it as it next opens Bosh.
+  const isThere = (d) => d.state !== "failed" && d.state !== "removing";
+  // A new download of a key replaces its failed one for the same device, or the one that device is to remove.
   const add = (key, quality, state, extra = {}) => {
     const row = { key, quality, device: "here", profile: me(), id: String(++lastId), ...state, ...extra };
     // Where this device can't keep any, the sample's "here" rows went to a
@@ -342,7 +347,7 @@
             ? "iphone"
             : boshIds().find(allowed) || boshIds().find((id) => id !== here());
     const old = downloads.findIndex(
-      (d) => d.key === key && d.device === row.device && d.profile === row.profile && d.state === "failed",
+      (d) => d.key === key && d.device === row.device && d.profile === row.profile && !isThere(d),
     );
     if (old >= 0) downloads.splice(old, 1);
     downloads.push(row);
@@ -388,6 +393,7 @@
       );
     if (dlParam === "away")
       add(TENET, "1080p", { state: "on_device" }, { device: here() === "mac" ? "iphone" : "mac" });
+    if (dlParam === "removed") add(TENET, "1080p", { state: "removing" }, { device: "ipad" });
     add("show-slow-horses/5/1", "720p", { state: "on_device" });
     add("show-slow-horses/5/2", "720p", { state: "on_device" });
     add("show-slow-horses/5/3", "720p", { state: "on_device" });
@@ -566,6 +572,9 @@
               done: true,
             }
           : { icon: ic("kept"), label: `On ${who}`, line: `On ${esc(longName(target(d)))} · ${d.quality}` };
+      // Until it next opens Bosh: then it's gone from there, and from here.
+      case "removing":
+        return { icon: ic("phone"), label: `Removed from ${who}`, line: elsewhereWords(d) };
       case "failed":
         return { icon: ic("alert"), label: "Download failed", line: esc(d.reason), failed: true };
     }
@@ -575,12 +584,17 @@
   // What the control says of a title's downloads, this device first: its
   // own under way or done; else one other device's ("On Mac"), or how many
   // ("On 2 devices", "For 2 devices" while some are still coming); else
-  // the failed one's.
+  // the failed one's; else the one's its device is to remove.
   function summary(list) {
     if (!list.length) return null;
-    const live = list.filter((d) => d.state !== "failed");
+    const live = list.filter(isThere);
     const where = new Set(live.map(target));
-    const one = live.find(forHere) || (where.size === 1 ? live[0] : null) || (live.length ? null : list[0]);
+    if (list.length > 1 && list.every((d) => d.state === "removing"))
+      return { icon: ic("phone"), label: `Removed from ${list.length} devices`, state: "removing" };
+    const one =
+      live.find(forHere) ||
+      (where.size === 1 ? live[0] : null) ||
+      (live.length ? null : list.find((d) => d.state === "failed") || list[0]);
     if (one) return { ...words(one), state: one.state };
     const all = live.every((d) => d.state === "on_device");
     return {
@@ -623,7 +637,8 @@
       : "";
 
   // Each device's share of a season: the profile's own, one per episode, this
-  // device's first. Failed ones count only where every one did (`failed`).
+  // device's first. Failed ones count only where every one did (`failed`),
+  // and those a device is to remove only where it has nothing else.
   function shares(key) {
     const of = downloads.filter((d) => own(d) && !d.gone && d.key.startsWith(key + "/"));
     const by = new Map();
@@ -632,13 +647,16 @@
       if (!by.has(to)) by.set(to, []);
       if (!by.get(to).some((x) => x.key === d.key)) by.get(to).push(d);
     };
-    of.filter((d) => d.state !== "failed").forEach(group);
-    const live = new Set(by.keys());
-    of.filter((d) => d.state === "failed" && !live.has(target(d))).forEach(group);
+    of.filter(isThere).forEach(group);
+    for (const state of ["failed", "removing"]) {
+      const had = new Set(by.keys());
+      of.filter((d) => d.state === state && !had.has(target(d))).forEach(group);
+    }
     const list = [...by].map(([device, ds]) => ({
       device,
       ds,
       failed: ds.every((d) => d.state === "failed"),
+      removed: ds.every((d) => d.state === "removing"),
       mine: canKeep() && device === here(),
       done: ds.filter((d) => d.state === "on_device").length,
       coming: ds.filter((d) => d.state !== "on_device").length,
@@ -653,11 +671,15 @@
     if (!keys.length) return "";
     const key = `${showObj.id}/${number}`;
     const every = shares(key);
-    const all_ = every.filter((x) => !x.failed);
+    const all_ = every.filter((x) => !x.failed && !x.removed);
     const name = `season ${number}`;
     // All asked for failed: said as a title's is.
-    if (every.length && !all_.length)
+    if (!all_.length && every.some((x) => x.failed))
       return `<button type="button" class="sheet-secondary dl-control dl-season is-failed" data-dl-open="${key}" aria-haspopup="dialog" aria-label="Download failed: ${name}">${ic("alert")}<span>Download failed</span></button>`;
+    if (!all_.length && every.length) {
+      const text = `Removed from ${every.length > 1 ? `${every.length} devices` : esc(shortOf(every[0].device))}`;
+      return `<button type="button" class="sheet-secondary dl-control dl-season" data-dl-open="${key}" aria-haspopup="dialog" aria-label="${text}: ${name}">${ic("phone")}<span>${text}</span></button>`;
+    }
     if (!all_.length)
       return `<button type="button" class="sheet-secondary dl-control dl-season" data-dl-open="${key}" aria-haspopup="dialog" aria-label="Download ${name}">${ic("download")}<span>Download ${name}</span></button>`;
     // This device's share where it has one; else one other device's, or how many.
@@ -764,6 +786,8 @@
   ];
   // Download to another device leaves out the devices it's on or coming to.
   let skipping = [];
+  // The chooser was opened from the menu's list.
+  let fromList = false;
   const targets = () => allTargets().filter(([id]) => !skipping.includes(id));
   // A download can be asked for again only where one could be asked for now.
   const askableTo = (id) => allTargets().some(([x]) => x === id);
@@ -790,15 +814,17 @@
   // A choice of where it goes, among those allowed: the first, preselected;
   // one alone is said, not chosen.
   let choice = null;
+  const chooserTitle = (s) =>
+    `Download ${s.kind === "film" ? esc(s.title) : s.kind === "season" ? `season ${s.season}` : "episode"}`;
   function chooser(key) {
     const s = subject(key);
     const list = targets();
     // Opened from the menu's list, Back returns to it, and so does Escape.
-    const back = skipping.length
+    const back = fromList
       ? `<button type="button" class="dl-x dl-back" data-dl-back aria-label="Back" title="Back">${ic("back")}</button>`
       : "";
     // With nowhere to send it, there's nothing to cancel.
-    const head = `<div class="menu-top">${back}<h2 id="dl-menu-title">Download ${s.kind === "film" ? esc(s.title) : s.kind === "season" ? `season ${s.season}` : "episode"}</h2><button type="button" class="menu-done" data-dl-close>${list.length ? "Cancel" : "Done"}</button></div>
+    const head = `<div class="menu-top">${back}<h2 id="dl-menu-title">${chooserTitle(s)}</h2><button type="button" class="menu-done" data-dl-close>${list.length ? "Cancel" : "Done"}</button></div>
       ${s.kind !== "film" ? `<p class="dl-subject">${esc(s.show)}${s.kind === "episode" ? ` · ${esc(s.title)}` : ""}</p>` : ""}
       ${refusal ? `<p class="dl-refused">${ic("alert")}<span>${refusal}</span></p>` : ""}`;
     // Nowhere this profile may download from here: why, and where it can.
@@ -852,9 +878,10 @@
   }
   // Download to another device, a secondary button under a rule, apart from
   // the devices' rows, where a device is left.
+  // Where it's on none, only to be removed, it's Download again.
   const another = (taken) =>
     allTargets().some(([id]) => !taken.includes(id))
-      ? `<div class="dl-another"><button type="button" class="dl-later" data-dl-another>${ic("download")}Download to another device</button></div>`
+      ? `<div class="dl-another"><button type="button" class="dl-later" data-dl-another>${ic("download")}${taken.length ? "Download to another device" : "Download"}</button></div>`
       : "";
   // A menu's title, as the control words it: "Tenet · on 3 devices", "… for
   // 2 devices" while some are still coming; the title alone where all failed.
@@ -902,14 +929,14 @@
           `<button type="button" class="dl-small-button" data-dl-again="${d.id}" aria-label="Try again: ${esc(name)} for ${esc(where)}">Try again</button>`,
         );
       end.push(removeButton(d, "Clear", ` for ${where}`));
-    } else end.push(removeButton(d, "Cancel", ` for ${where}`));
+    } else if (d.state !== "removing") end.push(removeButton(d, "Cancel", ` for ${where}`));
     // This device's in full; another's as Other devices says it, with its quality while it's on its way.
     const line =
       d.state === "on_device"
         ? `Downloaded · ${d.quality} · ${gb(sizeOf(d))}`
         : mine
           ? w.line
-          : d.state === "failed"
+          : !isThere(d)
             ? esc(elsewhereWords(d))
             : `${esc(elsewhereWords(d))} · ${d.quality}`;
     return whereRow(target(d), mine, {
@@ -920,14 +947,23 @@
       under: d.tried ? `<p class="dl-refused">${ic("alert")}<span>${d.refused}</span></p>` : "",
     });
   }
+  // The devices a title or a season is on or coming to, failed ones' too: not those it's only to be removed from.
+  const takenOf = (key) =>
+    key.split("/").length === 2
+      ? shares(key)
+          .filter((x) => !x.removed)
+          .map((x) => x.device)
+      : entries(key)
+          .filter((d) => d.state !== "removing")
+          .map(target);
   // A title's menu once it has downloads: a row for each, this device's first, then Download to another device.
   function status(key, label) {
     const list = entries(key);
     const live = list
-      .filter((d) => d.state !== "failed")
+      .filter(isThere)
       .map((d) => ({ device: target(d), mine: forHere(d), done: d.state === "on_device" }));
     return `<div class="menu-top"><h2 id="dl-menu-title" tabindex="-1">${esc(menuTitle(label, live))}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
-      ${list.map(entry).join("")}${another(list.map(target))}${seeAll()}`;
+      ${list.map(entry).join("")}${another(takenOf(key))}${seeAll()}`;
   }
   // A season with some of it asked for: each device's row, this device's
   // first, its Download the other N right under its line.
@@ -950,6 +986,8 @@
           rest.length && askableTo(x.device)
             ? `<p class="dl-rest"><button type="button" class="dl-rest-button" data-dl-rest="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="Download the other ${rest.length}, ${restSize}, to ${x.device === here() ? "this device" : esc(longName(x.device))}">${ic("download")}Download the other ${rest.length}</button><span class="dl-rest-size">${restSize}</span></p>`
             : "";
+        // Only to be removed from there: said, with nothing more to be done with it.
+        if (x.removed) return whereRow(x.device, x.mine, { line: elsewhereWords(x.ds[0]) });
         // Every one failed there: how many, with Try again for them all and ×.
         if (x.failed) {
           const where = x.mine ? "this device" : esc(longName(x.device));
@@ -979,15 +1017,21 @@
         });
       })
       .join("");
-    const live = list.filter((x) => !x.failed).map((x) => ({ device: x.device, mine: x.mine, done: x.done === total }));
+    const live = list
+      .filter((x) => !x.failed && !x.removed)
+      .map((x) => ({ device: x.device, mine: x.mine, done: x.done === total }));
     return `<div class="menu-top"><h2 id="dl-menu-title" tabindex="-1">${esc(menuTitle(`Season ${s.season}`, live))}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
-      ${rows}${another(list.map((x) => x.device))}${seeAll()}`;
+      ${rows}${another(takenOf(key))}${seeAll()}`;
   }
   // The menu's list, for the control that opened it.
   const listOf = (key) =>
     key.split("/").length === 2
       ? seasonStatus(key)
       : status(key, trigger.getAttribute("aria-label").replace(/^(.*?): /, ""));
+  // Until it's known which devices it's on: then their list, or the chooser.
+  const waiting = (key) =>
+    `<div class="menu-top"><h2 id="dl-menu-title" tabindex="-1">${chooserTitle(subject(key))}</h2><button type="button" class="menu-done" data-dl-close>Cancel</button></div>
+      <div class="dl-waiting" aria-busy="true"><i class="bone"></i><i class="bone"></i><i class="bone"></i></div>`;
   function openMenu(btn, mode) {
     const key = btn.dataset.dlOpen;
     trigger = btn;
@@ -999,7 +1043,8 @@
     choice = null;
     refusal = "";
     skipping = [];
-    m.innerHTML = mode === "choose" || !any ? chooser(key) : listOf(key);
+    fromList = false;
+    m.innerHTML = dlParam === "loading" ? waiting(key) : mode === "choose" || !any ? chooser(key) : listOf(key);
     m.dataset.key = key;
     m.showPopover();
     place();
@@ -1017,6 +1062,7 @@
     const m = menu();
     const key = m.dataset.key;
     skipping = [];
+    fromList = false;
     refusal = "";
     m.innerHTML = listOf(key);
     place();
@@ -1130,7 +1176,8 @@
       const key = m.dataset.key;
       // The usual chooser, in the menu's place, without the devices it's on or coming to. What was picked before Back
       // is still picked.
-      skipping = key.split("/").length === 2 ? shares(key).map((x) => x.device) : entries(key).map(target);
+      skipping = takenOf(key);
+      fromList = true;
       m.innerHTML = chooser(key);
       place();
       m.querySelector(".dl-opt input:checked")?.focus();
@@ -1278,7 +1325,7 @@
     const from = e.target.closest("[data-dl-confirm-from]");
     if (!from) return;
     const d = byId(from.dataset.dlConfirmFrom);
-    downloads.splice(downloads.indexOf(d), 1);
+    d.state = "removing";
     from.closest("dialog").close();
     setTimeout(() => redraw(`${fullName(d)} goes from ${shortName(target(d))} the next time Bosh opens there.`, d.key));
   });
@@ -1428,6 +1475,8 @@
         return "Cleared before it came · made again when Bosh opens there";
       case "on_device":
         return `Downloaded · ${d.quality} · ${gb(sizeOf(d))}`;
+      case "removing":
+        return "Removed · it goes when Bosh opens there";
       default:
         return d.reason;
     }
@@ -1509,7 +1558,7 @@
     // Offline, what other devices have is the server's to say: none of it shows.
     if (offline)
       return `<p class="dl-none">Simon’s server can’t be reached, so your devices’ downloads can’t be shown.</p>`;
-    const order = ["collecting", "room", "ready", "converting", "queued", "waiting", "on_device", "failed"];
+    const order = ["collecting", "room", "ready", "converting", "queued", "waiting", "on_device", "removing", "failed"];
     const ids = boshIds().filter(
       (id) =>
         (!keeps() || id !== here()) && (manager() || allowed(id) || downloads.some((d) => own(d) && target(d) === id)),
@@ -1554,7 +1603,9 @@
                   end:
                     d.state === "failed"
                       ? againButton(d, ` for ${longName(g.id)}`) + removeButton(d, "Clear")
-                      : removeButton(d, under ? "Cancel" : "Remove", where(d)),
+                      : d.state === "removing"
+                        ? ""
+                        : removeButton(d, under ? "Cancel" : "Remove", where(d)),
                 });
           })
           .join("");
@@ -1951,6 +2002,7 @@
       link(`?#title/${TENET}`, "Film: Download"),
       link(`?dl=menu#title/${TENET}`, "Film: Download’s menu"),
       link(`?dl=menu&subs=unknown#title/${TENET}`, "Film: Download’s menu, subtitles with no language"),
+      link(`?dl=loading#title/${TENET}`, "Film: Download’s menu, before it’s known where it is"),
       link(`?dl=queued${t}`, "Film: queued"),
       link(`?dl=converting${t}`, "Film: converting"),
       link(`?dl=waiting${t}`, "Film: waiting for iPhone"),
@@ -1960,6 +2012,7 @@
       link(`?dl=failed${t}`, "Film: failed"),
       link(`?dl=several${t}`, "Film: here and on the iPad"),
       link(`?dl=away${t}`, "Film: on another device only"),
+      link(`?dl=removed${t}`, "Film: removed from another device"),
       link(`?dl=rows${t}`, "Film: here, on two of one name, coming, failed"),
       link(`?dl=away&twins=3${t}`, "Film: on one of two Macs of one name"),
       link(`?dl=safari#title/${TENET}`, "iPhone in Safari (phone width)"),
@@ -2059,7 +2112,7 @@
   // ?dl=menu opens the film's Download menu once the page is drawn.
   // ?dl=ask goes on to Download, for the ask.
   // ?dl=refuse-… chooses another device, then Download, for the refusal.
-  if (["menu", "safari", "ask", "refuse-device", "refuse-send"].includes(dlParam))
+  if (["menu", "loading", "safari", "ask", "refuse-device", "refuse-send"].includes(dlParam))
     setTimeout(() => {
       const b = document.querySelector(".sheet-actions [data-dl-open]");
       if (!b) return;

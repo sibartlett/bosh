@@ -8,6 +8,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../../api";
 import { PIcon } from "../../player/icons";
+import { Unseen } from "../../ui";
 import { ChannelLogo } from "../logo";
 import type { ChannelView, ProgramView } from "../watch";
 import { nowAndNext, progressAt } from "./data";
@@ -104,6 +105,7 @@ export function GuideBand(props: {
                   <span className="lv-pg-ch">
                     {channel.number && <b>{channel.number}</b>}
                     {channel.name}
+                    <Unseen>{channel.offline && t("guide.offline")}</Unseen>
                   </span>
                   <span className="lv-pg-now">
                     <strong>{now ? now.title : t("guide.noGuide")}</strong>

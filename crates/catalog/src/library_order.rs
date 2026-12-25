@@ -42,7 +42,7 @@ impl LibraryOrder {
         let valid = match self.sort {
             WorksSort::Name => matches!(value.as_bytes(), [b'#' | b'A'..=b'Z']),
             WorksSort::Year => year,
-            WorksSort::Released | WorksSort::Added | WorksSort::LastPlayed => {
+            WorksSort::Released | WorksSort::LatestEpisode | WorksSort::Added | WorksSort::LastPlayed => {
                 year || context::time::day_number(value).is_some()
             }
             _ => false,
@@ -70,7 +70,7 @@ impl LibraryOrder {
         let date = match (self.sort, &row.key) {
             (WorksSort::Name, _) => return Some(letter(&row.sort_title).to_string()),
             (WorksSort::Year, SortKey::Int(year)) => return Some(format!("{year:04}")),
-            (WorksSort::Released, SortKey::Text(date)) => date.clone(),
+            (WorksSort::Released | WorksSort::LatestEpisode, SortKey::Text(date)) => date.clone(),
             (WorksSort::Added | WorksSort::LastPlayed, SortKey::Int(ms)) => zone.date_at(*ms).to_string(),
             _ => return None,
         };
@@ -149,7 +149,12 @@ impl Catalog {
     ) -> Result<Vec<(String, usize)>, CatalogError> {
         if !matches!(
             order.sort,
-            WorksSort::Name | WorksSort::Year | WorksSort::Released | WorksSort::Added | WorksSort::LastPlayed
+            WorksSort::Name
+                | WorksSort::Year
+                | WorksSort::Released
+                | WorksSort::LatestEpisode
+                | WorksSort::Added
+                | WorksSort::LastPlayed
         ) {
             return Ok(Vec::new());
         }

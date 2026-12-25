@@ -544,7 +544,7 @@ so the design leaves room:
 | `bad_request` | 400 | Search everywhere's `q` empty or over 200 characters; the requests list's `limit` outside 1 to 200 or an `after` that isn't one of its places (`paging.badLimit`, `paging.badAfter`) |
 | `conflict` | 409 | A `/not-here/…` title the server has, that the profile sees: `details.work` is its work |
 | `unavailable` | 503 | Search everywhere, a title that isn't kept, or a `tmdb` request, while there's no TMDB connection or TMDB can't be reached |
-| `connection_down` | 503 | Radarr or Sonarr can't be reached: the request isn't made, and the answer names the connection |
+| `connection_down` | 503 | Radarr or Sonarr can't be reached, or answers that it's busy or failing, which the message tells apart: the request isn't made, and the answer names the connection |
 
 ## Limits
 

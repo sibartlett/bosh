@@ -5,10 +5,11 @@
 // way the earlier choices hold, and PINs Plex asks for are typed again,
 // since a restart or a catch-up forgets them.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate } from "react-router";
 import { api, BACKGROUND, call, Failure } from "../api";
+import { lost } from "../focusNearby";
 import { andList } from "../format";
 import { AreaHead } from "../settings/common";
 import {
@@ -39,7 +40,7 @@ import {
   type PlanLibrary,
   type RunInfo,
 } from "./data";
-import { SignInButton, useBack } from "./MovingInArea";
+import { SignInButton, useBack, WrongAccount } from "./MovingInArea";
 import { FolderAsk, FolderPair, SumItem, SumList } from "./Plan";
 import { span } from "./Run";
 import { itemsOf, stepInSentence } from "./words";
@@ -70,10 +71,17 @@ export function Again() {
   // What the page showed as this move was asked for: it stays as it is until that's
   // answered, though an event says first that a move is under way.
   const [starting, setStarting] = useState<Shown | null>(null);
+  // Found out here, where plex.tv didn't say as they signed in.
+  const [notTheirs, setNotTheirs] = useState<{ takesFocus: boolean } | null>(null);
   const page = (shown: Shown) => (
-    <AgainSignedIn {...shown} onStart={() => setStarting(shown)} onRefused={() => setStarting(null)} />
+    <AgainSignedIn
+      {...shown}
+      onStart={() => setStarting(shown)}
+      onRefused={() => setStarting(null)}
+      onNotTheirs={(takesFocus) => setNotTheirs({ takesFocus })}
+    />
   );
-  if (starting) return page(starting);
+  if (starting && !notTheirs) return page(starting);
   if (move.isPending || sign.isPending) {
     return (
       <div className="flex flex-col gap-section" aria-busy="true">
@@ -108,6 +116,8 @@ export function Again() {
       </div>
     );
   }
+  if (notTheirs || state.wrong_account)
+    return <NotTheirs title={title} name={run.server_name} takesFocus={!!notTheirs?.takesFocus} />;
   return page({
     run,
     pickUp,
@@ -115,6 +125,21 @@ export function Again() {
     undoStarted: state.undo?.started ?? null,
     serverChosen: sign.data.server?.id ?? null,
   });
+}
+
+/** The page for an account that doesn't own the server: nothing on it could be started. */
+function NotTheirs({ title, name, takesFocus }: { title: string; name: string; takesFocus: boolean }) {
+  const page = useRef<HTMLDivElement>(null);
+  // It took the place of the button just pressed, and its focus.
+  useEffect(() => {
+    if (takesFocus && lost()) page.current?.querySelector("button")?.focus();
+  }, [takesFocus]);
+  return (
+    <div ref={page} className="flex flex-col gap-section">
+      <AreaHead area="moving-in" title={title} back={useBack()} />
+      <WrongAccount name={name} after="again" />
+    </div>
+  );
 }
 
 function AgainSignedIn({
@@ -125,10 +150,13 @@ function AgainSignedIn({
   serverChosen,
   onStart,
   onRefused,
+  onNotTheirs,
 }: Shown & {
   /** Asked for, until it's answered: the page goes on by itself once it's started, and stays when it's refused. */
   onStart: () => void;
   onRefused: () => void;
+  /** Refused, as the account signed in doesn't own the server: whether the page in its place takes the focus. */
+  onNotTheirs: (takesFocus: boolean) => void;
 }) {
   const { t } = useTranslation("movingIn");
   const back = useBack();
@@ -137,6 +165,9 @@ function AgainSignedIn({
   const [pins, setPins] = useState<Record<string, string>>({});
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const [shape, setShape] = useState<string | null>(null);
+  const ifNotTheirs = (error: unknown, asked: boolean) => {
+    if (codeOf(error) === "plex_not_owned") onNotTheirs(asked || !lost());
+  };
   // A catch-up looks through the same Plex server again, for libraries not brought before.
   // `byItself`: nobody asked for it, so dropped as the profile is switched it isn't a change lost.
   const choose = useMutation({
@@ -148,6 +179,7 @@ function AgainSignedIn({
         }),
       ),
     onSuccess: () => void client.invalidateQueries({ queryKey: planQuery.queryKey }),
+    onError: (error, { byItself }) => ifNotTheirs(error, !byItself),
   });
   // Another server's, looked through before this one was chosen again, isn't offered: its libraries aren't this one's.
   const lookedThrough = (of: PlanAnswer) => (of.ready && of.plan?.server.id === run.server_id ? of.plan : undefined);
@@ -183,6 +215,7 @@ function AgainSignedIn({
         }),
       ),
     onSuccess: () => void client.invalidateQueries({ queryKey: moveQuery.queryKey }),
+    onError: (error) => ifNotTheirs(error, true),
   });
   const about = aboutOf(start.error);
   const fieldOf = (plexUser: string) =>

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { isAdmin, type Me, type WorkSummary } from "./api";
+import { t } from "./i18n";
 import { useWaiting } from "./waiting";
 import { useOpenRequest } from "./requests/data";
 import { CardBar, RequestLine } from "./requests/Request";
@@ -206,6 +207,13 @@ export function PosterCard({
   );
 }
 
+/** A shelf's link to the collection it shows, for `more`. */
+export const collectionLink = (id: string, name: string) => ({
+  to: `/collections/${id}`,
+  label: t("collections:viewCollection"),
+  name: t("collections:viewCollectionNamed", { name }),
+});
+
 /**
  * A shelf (DESIGN.md#shelf-and-grid): its title, an optional link to its
  * whole list, an optional line under the heading (Continue Watching's
@@ -214,7 +222,8 @@ export function PosterCard({
  */
 export function Shelf(props: {
   title: string;
-  more?: { to: string; label: string };
+  /** `name` says more than the words shown, for a link whose words other shelves share. */
+  more?: { to: string; label: string; name?: string };
   note?: ReactNode;
   className?: string;
   rowClassName?: string;
@@ -257,7 +266,11 @@ export function Shelf(props: {
     <section className={cx("shelf", props.className)} aria-labelledby={id}>
       <div className="heading">
         <h2 id={id}>{props.title}</h2>
-        {props.more && <Link to={props.more.to}>{props.more.label}</Link>}
+        {props.more && (
+          <Link to={props.more.to} aria-label={props.more.name}>
+            {props.more.label}
+          </Link>
+        )}
         {(can.back || can.on) && (
           <span className="shelf-controls" data-nav-skip="">
             <BareButton

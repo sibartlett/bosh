@@ -515,16 +515,14 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   couldn't be asked.
 - **Picture subtitles picked at Original**, or audio that would come
   with some burned in, leave Original for the size suggested, and what
-  was picked stays: where a size's copy doesn't have the audio and the
-  subtitles picked, the download is asked for from the original's copy
-  (`copy`), at any size. For several episodes at once, whose copies the
-  server chooses, the size is instead the one suggested where its copy
-  has both, else the largest whose copy does, going by the first
-  episode. Where none has both, it's one whose copy has the audio, found
-  the same way, without the subtitles; with none of those either, one
-  whose copy has the subtitles, with the usual audio; else the size
-  suggested, with the usual of each. Text subtitles aren't burned in, and
-  leave Original as it is.
+  was picked stays: the copies the server takes for it have it. Only the
+  subtitles can be missing from a size's copy, with no audio picked and
+  one that sounds otherwise: the download is then asked for from the
+  original's copy (`copy`), at any size. For several episodes at once,
+  whose copies the server chooses, the size is instead the one suggested
+  where its copy has them, else the largest whose copy does, going by the
+  first episode; else the size suggested, without them. Text subtitles
+  aren't burned in, and leave Original as it is.
 - **How long a conversion has left** (`left_ms`) follows its percentage
   on the lines that say it, once the server knows: on Downloads, in a
   title's menu and in Activity's queue.
@@ -535,6 +533,20 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
 - **Download to another device**, in the menu of a title or a season with
   downloads, opens the chooser in the list's place, with Back to the
   list; what's picked is kept until the menu closes.
+- **Opened before the downloads are known**, the menu waits for them, its
+  heading focused, then shows the list, or the chooser where there are
+  none or the server can't say.
+- **Answered late**: what's done in the menu (Try again, ×) closes it once
+  the server answers, but not where it was closed, opened again or turned
+  to the chooser meanwhile. What was refused is announced where its row
+  isn't there to say it.
+- **A copy another device is to remove** (`removing`) is said to be
+  removed on its title until that device next opens Bosh (decided in
+  #492), or is itself removed from the account: "Removed from iPad" on the control, where nothing else is there,
+  coming or failed, and "Removed · it goes when Bosh opens there" in the
+  menu's row and on Other devices. The title doesn't count that device
+  among those it's on, and it can be downloaded to again; there's nothing
+  more to remove.
 - **A season's menu** lists every device with some of it, one where every
   download failed too ("2 failed"): Try again asks for each again, one by
   one, as the Downloads page's does, and × clears them. One the server
@@ -572,10 +584,15 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   estimated from the bitrate the server gives and the length; first,
   where a copy offers it, the original, "Original · 1080p", never
   suggested, and gone while the subtitles chosen are pictures in its
-  copy, as the server says. Each size names the copy it's made of, and
-  the audio and subtitles offered are that copy's: a language picked
-  stays picked where the next size's copy has it, and is let go where it
-  hasn't. A season's rest is asked for at the
+  copy, as the server says. Which copy it takes is the server's to say,
+  for each size and for the audio and subtitles picked (`downloads_for`):
+  the sizes, the one suggested among them, are those of the copies that
+  what's picked takes. Audio lists every language of the work's copies
+  that asking for would get, and Subtitles those that come with the audio
+  picked. What's picked stays where the next choice's copy has it, and is
+  let go, as the menu shows, where it hasn't: French audio from another
+  copy leaves out subtitles only the first one had. A season goes by its
+  first episode. A season's rest is asked for at the
   original where any of its downloads is one (the rest may have fallen
   back to the ladder), sized from the originals made so far. The one suggested is the largest that fits this
   screen's long side in real pixels and decodes smoothly (the Media
@@ -2980,7 +2997,9 @@ confirmed web-client session:
   runs past it, on a desktop too. In a zoomed or short window, which can end
   above the guide's foot, the page scrolls no further than shows the row with
   focus whole, above a phone's bottom bar too, and the rows move clear of a
-  small player over it, as far as the guide's times let them. While the
+  small player over it, as far as the guide's times let them. On a phone, what
+  Tab moves to, and what a dialog gives focus back to, stops clear of the bars
+  over the page, and of the small player. While the
   arrows or a controller move focus, the title under a pointer left resting
   isn't underlined, until the pointer moves or Tab is pressed.
 - **Shelves** suspend scroll snapping while focused in every layout.

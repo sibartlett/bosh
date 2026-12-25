@@ -88,6 +88,26 @@ export function SignInButton(props: {
   );
 }
 
+/** Signed in to a Plex account that doesn't own the server the move is from: another is asked for. */
+export function WrongAccount({ name, after }: { name: string; after: "again" | "resume" }) {
+  const { t } = useTranslation("movingIn");
+  return (
+    <Notice
+      tone="trouble"
+      icon="key"
+      title={t("wrongAccount.title", { name })}
+      className="max-w-[52rem]"
+      action={
+        <div className="flex flex-wrap gap-3">
+          <SignInButton after={after}>{t("server.anotherAccount")}</SignInButton>
+        </div>
+      }
+    >
+      {t(after === "resume" ? "wrongAccount.resumeLine" : "wrongAccount.againLine")}
+    </Notice>
+  );
+}
+
 /** Where a sign-in goes on to, by what it was for. */
 function useAfterSignIn() {
   const navigate = useNavigate();
@@ -131,7 +151,9 @@ function Overview() {
     );
   }
   const state = move.data!;
-  const flashed = flash && <Notice tone="good" title={flash} />;
+  // Signed in, and the move carries on: said while that's so. An account that doesn't own its server doesn't resume it.
+  const carriesOn = underWay(state.state) && state.signed_in && !state.wrong_account;
+  const flashed = flash && carriesOn && <Notice tone="good" title={flash} />;
   if (underWay(state.state) || state.state === "stopped") return <Progress move={state} flash={flashed} />;
   if (state.state === "finished") return <Done move={state} flash={flashed} />;
   return <Intro flash={flashed} />;

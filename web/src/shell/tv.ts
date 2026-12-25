@@ -406,7 +406,7 @@ function onceActed(then: () => void) {
 let standIn: Element | null = null;
 
 /** How far an element's focus ring reaches past it, as drawn (a TV's zoom draws it larger). */
-function ringOf(el: HTMLElement) {
+export function ringOf(el: HTMLElement) {
   const { outlineWidth, outlineOffset } = getComputedStyle(el);
   return Math.max(0, (parseFloat(outlineWidth) || 0) + (parseFloat(outlineOffset) || 0)) * drawnScale(el);
 }
