@@ -28,7 +28,7 @@ use crate::{AppState, Viewer};
 /// Where an address or network is.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum ProxyPlace {
+pub enum ProxyPlace {
     /// This computer: a loopback address.
     ThisComputer,
     /// The server's own network, or a link-local address.
@@ -167,7 +167,7 @@ pub(crate) async fn owners(state: &AppState, viewer: &Viewer) -> Result<bool, Bo
 /// networks, but its containers' and virtual machines' bridges. None when
 /// it runs in a container's bridge network, where the home can't be seen
 /// (and the proxy's address on a Docker network is what's trusted).
-fn home_networks(home: &places::Home) -> Vec<Network> {
+pub fn home_networks(home: &places::Home) -> Vec<Network> {
     if home.bridged {
         return Vec::new();
     }
@@ -182,7 +182,7 @@ fn home_networks(home: &places::Home) -> Vec<Network> {
 /// Where `network` is, by the rule `add` checks with: the home is the
 /// server's own networks but its containers' bridges, so what's trusted
 /// as Home is never asked about as the internet, nor the other way round.
-fn place_of_network(network: &Network, home: &[Network]) -> ProxyPlace {
+pub fn place_of_network(network: &Network, home: &[Network]) -> ProxyPlace {
     if network.is_one() && network.address() == proxies::UNKNOWN_CLIENT {
         ProxyPlace::Unknown
     } else if network.is_loopback() {
@@ -496,49 +496,5 @@ fn refusal_text(refused: &Refused) -> Text {
         Text::new("proxies.refused.named").with("entry", entry).with_words("why", why)
     } else {
         why
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn subnet(address: &str, prefix: u8) -> places::Subnet {
-        places::Subnet { address: address.parse().unwrap(), prefix }
-    }
-
-    fn place(typed: &str, home: &places::Home) -> ProxyPlace {
-        place_of_network(&typed.parse().unwrap(), &home_networks(home))
-    }
-
-    #[test]
-    fn a_place_is_the_same_for_an_address_and_a_network_by_the_rule_add_checks_with() {
-        let home = places::Home {
-            subnets: vec![subnet("192.168.1.0", 24), subnet("172.17.0.0", 16), subnet("2001:db8:1::", 64)],
-            bridges: vec![subnet("172.17.0.0", 16)],
-            ..places::Home::default()
-        };
-        for (typed, want) in [
-            ("127.0.0.1", ProxyPlace::ThisComputer),
-            ("192.168.1.2", ProxyPlace::Home),
-            ("192.168.1.0/28", ProxyPlace::Home),
-            ("fe80::1", ProxyPlace::Home),
-            // A container bridge holds no one's home.
-            ("172.17.0.5", ProxyPlace::Private),
-            ("172.17.0.0/16", ProxyPlace::Private),
-            ("10.0.0.0/8", ProxyPlace::Private),
-            ("100.101.102.103", ProxyPlace::Tailscale),
-            // The home's global IPv6 prefix is home, not the internet.
-            ("2001:db8:1::5", ProxyPlace::Home),
-            ("2001:db8:1::/80", ProxyPlace::Home),
-            ("2001:db8:2::5", ProxyPlace::Internet),
-            ("203.0.113.0/24", ProxyPlace::Internet),
-        ] {
-            assert_eq!(place(typed, &home), want, "{typed}");
-        }
-        // Bridged in a container, the home can't be seen: private is private.
-        let bridged = places::Home { bridged: true, ..home };
-        assert_eq!(place("192.168.1.2", &bridged), ProxyPlace::Private);
-        assert_eq!(place(&proxies::UNKNOWN_CLIENT.to_string(), &bridged), ProxyPlace::Unknown);
     }
 }

@@ -674,7 +674,7 @@ pub(crate) async fn wanted(
 
 /// Who asked, as `viewer` may see it: everyone for administrators; a
 /// member, only itself.
-fn who_asked(by: Vec<Uuid>, viewer: &Viewer) -> Vec<Uuid> {
+pub fn who_asked(by: Vec<Uuid>, viewer: &Viewer) -> Vec<Uuid> {
     if viewer.admin { by } else { by.into_iter().filter(|p| *p == viewer.profile).collect() }
 }
 
@@ -800,18 +800,18 @@ fn asked_view(asked: &Asked) -> (&'static str, Vec<u32>) {
 
 /// How a request is going, by its wants.
 #[derive(Default)]
-struct Going {
-    state: &'static str,
-    failure: Option<String>,
+pub struct Going {
+    pub state: &'static str,
+    pub failure: Option<String>,
     note: Option<String>,
-    progress: Option<f64>,
+    pub progress: Option<f64>,
     done_at: Option<i64>,
 }
 
 /// A request is available once every want is met; failed while one has
 /// failed; else as far as its furthest want has come. The catalog's
 /// `requests_page` narrows to a state by the same rule: keep the two alike.
-fn going(wants: &[WantListed]) -> Going {
+pub fn going(wants: &[WantListed]) -> Going {
     let plain = |state| Going { state, ..Going::default() };
     if wants.is_empty() {
         return plain("requested");
@@ -1018,55 +1018,5 @@ pub(crate) async fn clear_import_target(
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => ApiError::not_found().into_response(),
         Err(err) => internal_error!("libraries.unreadable", "a library's import target can't be cleared: {err}"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn want(state: &str, progress: Option<f64>) -> WantListed {
-        WantListed {
-            id: Uuid::nil(),
-            work: Uuid::nil(),
-            kind: "episode".into(),
-            root: Uuid::nil(),
-            title: String::new(),
-            root_title: String::new(),
-            season: Some(1),
-            number: Some(1),
-            library: Uuid::nil(),
-            reason: "request".into(),
-            state: state.into(),
-            note: (state == "failed").then(|| "download_failed".into()),
-            progress,
-            done_at: None,
-            since: 0,
-            until: None,
-            ended: None,
-            by: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn a_request_goes_as_its_wants_do() {
-        assert_eq!(going(&[]).state, "requested");
-        assert_eq!(going(&[want("met", None), want("met", None)]).state, "available");
-        let failed = going(&[want("met", None), want("failed", None), want("downloading", Some(0.5))]);
-        assert_eq!((failed.state, failed.failure.as_deref()), ("failed", Some("download_failed")));
-        let on_its_way = going(&[want("downloading", Some(0.5)), want("downloading", Some(1.0)), want("wanted", None)]);
-        assert_eq!((on_its_way.state, on_its_way.progress), ("downloading", Some(0.75)));
-        assert_eq!(going(&[want("searching", None), want("met", None)]).state, "searching");
-        assert_eq!(going(&[want("wanted", None), want("met", None)]).state, "requested");
-    }
-
-    #[test]
-    fn a_member_sees_only_itself_among_who_asked() {
-        let (me, them) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let member = Viewer { account: Uuid::nil(), profile: me, admin: false };
-        assert_eq!(who_asked(vec![me, them], &member), vec![me]);
-        assert_eq!(who_asked(vec![them], &member), Vec::<Uuid>::new());
-        let admin = Viewer { admin: true, ..member };
-        assert_eq!(who_asked(vec![me, them], &admin), vec![me, them]);
     }
 }

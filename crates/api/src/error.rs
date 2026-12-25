@@ -332,33 +332,3 @@ impl IntoResponse for ApiError {
         response
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_field_that_failed_is_said_in_the_message_and_its_details() {
-        let error = ApiError::invalid("name", "catalog.invalid.nameEmpty");
-        let body = error.body("en");
-        assert_eq!(body["code"], "invalid");
-        assert_eq!(body["message"], "A name can't be empty.");
-        assert_eq!(body["details"]["fields"]["name"], "A name can't be empty.");
-
-        let with_more = ApiError::invalid("name", "catalog.invalid.nameEmpty")
-            .with_details(serde_json::json!({ "reason": "tmdb.key_refused" }));
-        let body = with_more.body("en");
-        assert_eq!(body["details"]["reason"], "tmdb.key_refused", "machine fields stay as they are");
-        assert_eq!(body["details"]["fields"]["name"], "A name can't be empty.");
-
-        let plain = ApiError::not_found().body("en");
-        assert!(plain.get("details").is_none());
-        assert_eq!(plain["message"], "There's nothing here.");
-    }
-
-    #[test]
-    fn words_go_in_where_their_names_are() {
-        let error = ApiError::new(ErrorCode::Invalid, Text::new("connections.settings.missing").with("name", "key"));
-        assert_eq!(error.body("en")["message"], "The setting “key” is needed.");
-    }
-}

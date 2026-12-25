@@ -15,7 +15,7 @@ use crate::error::ApiError;
 
 /// The language of the request: a handler that writes words takes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Lang(pub &'static str);
+pub struct Lang(pub &'static str);
 
 impl Lang {
     pub(crate) fn t(self, key: &str) -> String {
@@ -116,7 +116,7 @@ pub(crate) fn forget_server_language(state: &AppState) {
 }
 
 /// `response`, with an error's words written in `language`.
-pub(crate) fn localized(response: Response, language: Lang) -> Response {
+pub fn localized(response: Response, language: Lang) -> Response {
     localized_for(response, language, None)
 }
 
@@ -133,37 +133,4 @@ pub(crate) fn localized_for(response: Response, language: Lang, request: Option<
     parts.headers.remove(header::CONTENT_LENGTH);
     let body = serde_json::to_vec(&body).unwrap_or_default();
     Response::from_parts(parts, axum::body::Body::from(body))
-}
-
-#[cfg(test)]
-mod tests {
-    use axum::http::StatusCode;
-    use axum::response::IntoResponse;
-    use http_body_util::BodyExt;
-
-    use super::*;
-    use crate::error::ErrorCode;
-
-    #[tokio::test]
-    async fn an_errors_words_are_written_again_and_other_answers_left_alone() {
-        let error = ApiError::new(ErrorCode::NotFound, "errors.notFound").into_response();
-        let written = localized(error, Lang("en"));
-        assert_eq!(written.status(), StatusCode::NOT_FOUND);
-        assert!(written.headers().get(header::CONTENT_LENGTH).is_none(), "the length is the new body's");
-        let body = written.into_body().collect().await.unwrap().to_bytes();
-        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["message"], "There's nothing here.");
-
-        let other = localized((StatusCode::OK, "as it is").into_response(), Lang("en"));
-        assert_eq!(other.into_body().collect().await.unwrap().to_bytes(), "as it is");
-    }
-
-    #[tokio::test]
-    async fn a_request_that_skipped_the_layer_goes_by_its_header() {
-        let request = axum::http::Request::builder().header("accept-language", "de, en;q=0.1").body(()).unwrap();
-        let (mut parts, ()) = request.into_parts();
-        assert_eq!(Lang::from_request_parts(&mut parts, &()).await.unwrap(), Lang("en"));
-        parts.extensions.insert(Lang("en"));
-        assert_eq!(Lang::from_request_parts(&mut parts, &()).await.unwrap(), Lang("en"));
-    }
 }

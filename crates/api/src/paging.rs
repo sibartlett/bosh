@@ -13,11 +13,11 @@ use uuid::Uuid;
 use crate::error::{ApiError, ErrorCode};
 
 /// How many a page has unless `limit` says.
-pub(crate) const PAGE: u32 = 50;
+pub const PAGE: u32 = 50;
 /// The most a page has.
 pub(crate) const PAGE_AT_MOST: u32 = 200;
 /// The longest place read, in characters: a path's keys make it long.
-const AFTER_AT_MOST: usize = 16_384;
+pub const AFTER_AT_MOST: usize = 16_384;
 
 /// `limit` refused.
 pub(crate) fn bad_limit() -> Response {
@@ -36,7 +36,7 @@ pub(crate) fn bad_query() -> Response {
 }
 
 /// The page's size: `limit`, 1 to 200, else 50.
-pub(crate) fn limit(asked: Option<i64>) -> Result<u32, Box<Response>> {
+pub fn limit(asked: Option<i64>) -> Result<u32, Box<Response>> {
     u32::try_from(asked.unwrap_or(PAGE.into()))
         .ok()
         .filter(|l| (1..=PAGE_AT_MOST).contains(l))
@@ -44,14 +44,14 @@ pub(crate) fn limit(asked: Option<i64>) -> Result<u32, Box<Response>> {
 }
 
 /// A place: the last item's id, then `key` (what it's sorted by), as hex.
-pub(crate) fn write(id: Uuid, key: &str) -> String {
+pub fn write(id: Uuid, key: &str) -> String {
     let mut bytes = id.as_bytes().to_vec();
     bytes.extend_from_slice(key.as_bytes());
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// A place as [`write`] writes it; `None` if it isn't one.
-pub(crate) fn read(text: &str) -> Option<(Uuid, String)> {
+pub fn read(text: &str) -> Option<(Uuid, String)> {
     if !text.len().is_multiple_of(2) || text.len() > AFTER_AT_MOST {
         return None;
     }
@@ -62,13 +62,13 @@ pub(crate) fn read(text: &str) -> Option<(Uuid, String)> {
 }
 
 /// A place whose keys are several, as JSON.
-pub(crate) fn write_keys<T: Serialize>(id: Uuid, keys: &T) -> String {
+pub fn write_keys<T: Serialize>(id: Uuid, keys: &T) -> String {
     write(id, &serde_json::to_string(keys).unwrap_or_default())
 }
 
 /// A place as [`write_keys`] writes it, with keys of `T`'s shape; `None`
 /// if it isn't one.
-pub(crate) fn read_keys<T: DeserializeOwned>(text: &str) -> Option<(Uuid, T)> {
+pub fn read_keys<T: DeserializeOwned>(text: &str) -> Option<(Uuid, T)> {
     let (id, keys) = read(text)?;
     Some((id, serde_json::from_str(&keys).ok()?))
 }
@@ -79,33 +79,5 @@ pub(crate) fn after<T: DeserializeOwned>(after: Option<&str>) -> Result<Option<(
     match after {
         None => Ok(None),
         Some(text) => read_keys(text).map(Some).ok_or_else(|| Box::new(bad_after())),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_place_reads_as_it_was_written() {
-        let id = Uuid::from_u128(7);
-        assert_eq!(read(&write(id, "matrix")), Some((id, "matrix".to_owned())));
-        assert_eq!(read(&write(id, "")), Some((id, String::new())));
-        assert_eq!(read_keys::<(i64, String)>(&write_keys(id, &(5, "é"))), Some((id, (5, "é".to_owned()))));
-        for bad in ["", "0", "zz", "00", &"0".repeat(31), &"0".repeat(AFTER_AT_MOST + 2)] {
-            assert_eq!(read(bad), None, "{bad}");
-        }
-        // Keys of another shape aren't a place in this list.
-        assert_eq!(read_keys::<(i64, String)>(&write_keys(id, &["a"])), None);
-    }
-
-    #[test]
-    fn a_limit_is_one_to_two_hundred() {
-        assert_eq!(limit(None).ok(), Some(PAGE));
-        assert_eq!(limit(Some(1)).ok(), Some(1));
-        assert_eq!(limit(Some(200)).ok(), Some(200));
-        for bad in [0, -1, 201, i64::MAX] {
-            assert!(limit(Some(bad)).is_err(), "{bad}");
-        }
     }
 }

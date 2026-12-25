@@ -30,6 +30,7 @@ mod moving_in;
 mod my_list;
 mod not_here;
 mod paging;
+mod parts;
 mod passkeys;
 mod people;
 mod places;

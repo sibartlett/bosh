@@ -21,7 +21,6 @@ use std::sync::Arc;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
 use axum::{Json, Router};
 use live::recordings::{
     Asker, Generation, KEEP_AT_MOST, Keep, NewRule, PADDING_AT_MOST, Priority, RECORDING_ENDED, RecordingState,
@@ -31,6 +30,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::client::{Body, Q};
+use crate::erased::{erased, get};
 use crate::ids::{hex, parse};
 use crate::items::{Item, QueryResult, TICKS_PER_MS, check_user};
 use crate::live_tv::{
@@ -59,15 +59,16 @@ pub(crate) fn routes() -> Router<Jellyfin> {
 
 fn timer_routes() -> Router<Jellyfin> {
     Router::new()
-        .route("/livetv/timers", get(timers).post(add_timer))
+        .route("/livetv/timers", get(timers).post(erased(add_timer)))
         .route("/livetv/timers/defaults", get(defaults))
-        .route("/livetv/timers/{id}", get(timer).post(change_timer).delete(cancel_timer))
+        .route("/livetv/timers/{id}", get(timer).post(erased(change_timer)).delete(erased(cancel_timer)))
 }
 
 fn series_routes() -> Router<Jellyfin> {
-    Router::new()
-        .route("/livetv/seriestimers", get(series_timers).post(add_series_timer))
-        .route("/livetv/seriestimers/{id}", get(series_timer_of).post(change_series_timer).delete(cancel_series_timer))
+    Router::new().route("/livetv/seriestimers", get(series_timers).post(erased(add_series_timer))).route(
+        "/livetv/seriestimers/{id}",
+        get(series_timer_of).post(erased(change_series_timer)).delete(erased(cancel_series_timer)),
+    )
 }
 
 fn recording_routes() -> Router<Jellyfin> {
@@ -76,7 +77,7 @@ fn recording_routes() -> Router<Jellyfin> {
         .route("/livetv/recordings/series", get(none))
         .route("/livetv/recordings/groups", get(none))
         .route("/livetv/recordings/folders", get(none))
-        .route("/livetv/recordings/{id}", get(recording).delete(delete_recording))
+        .route("/livetv/recordings/{id}", get(recording).delete(erased(delete_recording)))
 }
 
 impl Jellyfin {

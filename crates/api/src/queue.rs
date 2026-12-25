@@ -301,7 +301,7 @@ async fn translated(state: &AppState, language: Lang, view: QueueView) -> QueueA
     answer
 }
 
-pub(crate) fn queue_error(err: QueueError) -> Response {
+pub fn queue_error(err: QueueError) -> Response {
     match err {
         QueueError::NotFound => ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response(),
         QueueError::Gone => ApiError::new(ErrorCode::Gone, "queue.ended").into_response(),
@@ -619,21 +619,5 @@ impl playback::Autoplay for Autoplay {
         profile: Uuid,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, String>> + Send + 'a>> {
         Box::pin(async move { self.0.playing(profile).await.map(|p| p.autoplay).map_err(|err| err.to_string()) })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use axum::http::StatusCode;
-
-    use super::*;
-
-    #[tokio::test]
-    async fn unreadable_limits_answer_with_their_own_reason() {
-        let response = queue_error(QueueError::LimitsUnreadable("the household can't be read".into()));
-        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["details"]["why"], "limits_unreadable", "{body}");
     }
 }

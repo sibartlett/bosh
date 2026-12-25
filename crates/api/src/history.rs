@@ -522,7 +522,7 @@ pub(crate) fn browser_words(
 
 /// The browser and system a `User-Agent` names, where they're ones the
 /// server words.
-pub(crate) fn browser_and_system(agent: &str) -> (Option<targets::Browser>, Option<targets::System>) {
+pub fn browser_and_system(agent: &str) -> (Option<targets::Browser>, Option<targets::System>) {
     use targets::{Browser, System};
     let has = |part: &str| agent.contains(part);
     let browser = if has("Edg/") {
@@ -558,7 +558,7 @@ pub(crate) fn browser_and_system(agent: &str) -> (Option<targets::Browser>, Opti
     (browser, system)
 }
 
-fn keep_code(keep: Keep) -> &'static str {
+pub fn keep_code(keep: Keep) -> &'static str {
     match keep {
         Keep::ThreeMonths => "3m",
         Keep::OneYear => "1y",
@@ -567,7 +567,7 @@ fn keep_code(keep: Keep) -> &'static str {
     }
 }
 
-fn keep_of(code: &str) -> Option<Keep> {
+pub fn keep_of(code: &str) -> Option<Keep> {
     Some(match code {
         "3m" => Keep::ThreeMonths,
         "1y" => Keep::OneYear,
@@ -583,32 +583,4 @@ fn unavailable() -> Response {
 
 fn unreadable(err: &db::DbError) -> Response {
     internal_error!("activity.unreadable", "History can't be read or written: {err}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_browser_and_its_system_are_read_from_its_user_agent() {
-        use targets::{Browser, System};
-        let firefox = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0";
-        assert_eq!(browser_and_system(firefox), (Some(Browser::Firefox), Some(System::Windows)));
-        let edge =
-            "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 Edg/140.0";
-        assert_eq!(browser_and_system(edge).0, Some(Browser::Edge));
-        let safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
-        assert_eq!(browser_and_system(safari), (Some(Browser::Safari), Some(System::Iphone)));
-        let chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
-        assert_eq!(browser_and_system(chrome), (Some(Browser::Chrome), Some(System::Mac)));
-        assert_eq!(browser_and_system(""), (None, None));
-    }
-
-    #[test]
-    fn keeps_read_back_as_written() {
-        for keep in [Keep::ThreeMonths, Keep::OneYear, Keep::TwoYears, Keep::Forever] {
-            assert_eq!(keep_of(keep_code(keep)), Some(keep));
-        }
-        assert_eq!(keep_of("6m"), None);
-    }
 }

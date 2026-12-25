@@ -371,11 +371,11 @@ fn kept_name(kept: KeptAs) -> &'static str {
     }
 }
 
-fn hh_mm(minutes: u32) -> String {
+pub fn hh_mm(minutes: u32) -> String {
     format!("{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
-fn parse_hh_mm(text: &str) -> Option<u32> {
+pub fn parse_hh_mm(text: &str) -> Option<u32> {
     let (h, m) = text.split_once(':')?;
     let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
     (h < 24 && m < 60 && text.len() == 5).then_some(h * 60 + m)
@@ -711,7 +711,7 @@ pub(crate) async fn check(State(state): State<AppState>, headers: HeaderMap, Url
 
 /// The uploads' folder, and the file an upload id names: ids are hex, so
 /// never a path.
-fn upload_path(data: &Path, id: &str) -> Option<PathBuf> {
+pub fn upload_path(data: &Path, id: &str) -> Option<PathBuf> {
     let plain = (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit());
     plain.then(|| data.join(restore::UPLOADS).join(format!("{id}.backup")))
 }
@@ -999,7 +999,7 @@ pub async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<backups:
 }
 
 /// What a `backups_changed` event says of `change`.
-fn change_data(change: backups::Change) -> serde_json::Map<String, serde_json::Value> {
+pub fn change_data(change: backups::Change) -> serde_json::Map<String, serde_json::Value> {
     let mut data = serde_json::Map::new();
     match change {
         backups::Change::Stage(stage) => {
@@ -1027,49 +1027,4 @@ fn change_data(change: backups::Change) -> serde_json::Map<String, serde_json::V
         backups::Change::Settings => {}
     }
     data
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_restores_events_say_its_keys_once_known() {
-        let told = |stage, keys| {
-            serde_json::Value::Object(change_data(backups::Change::Restore(backups::Restoring { stage, keys })))
-        };
-        assert_eq!(told(backups::RestoreStage::Checking, None), serde_json::json!({ "restore": "checking" }));
-        assert_eq!(
-            told(backups::RestoreStage::Unlocking, Some(true)),
-            serde_json::json!({ "restore": "unlocking", "keys": true })
-        );
-        assert_eq!(told(backups::RestoreStage::Failed, None), serde_json::json!({ "restore": "failed" }));
-        assert_eq!(
-            told(backups::RestoreStage::Copying, Some(true)),
-            serde_json::json!({ "restore": "copying", "keys": true })
-        );
-        assert_eq!(
-            told(backups::RestoreStage::Ready, Some(false)),
-            serde_json::json!({ "restore": "ready", "keys": false })
-        );
-    }
-
-    #[test]
-    fn times_of_day() {
-        assert_eq!(parse_hh_mm("03:00"), Some(180));
-        assert_eq!(parse_hh_mm("23:59"), Some(1439));
-        for bad in ["24:00", "3:00", "03:60", "0300", "03:00:00", ""] {
-            assert_eq!(parse_hh_mm(bad), None, "{bad}");
-        }
-        assert_eq!(hh_mm(185), "03:05");
-    }
-
-    #[test]
-    fn upload_ids_are_never_paths() {
-        let data = Path::new("/data");
-        assert!(upload_path(data, "0193b2d47c1e7a519f0e3c2a1b4d5e6f").is_some());
-        for bad in ["", "../x", "a/b", "abc.backup", "g1"] {
-            assert!(upload_path(data, bad).is_none(), "{bad}");
-        }
-    }
 }

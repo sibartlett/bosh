@@ -205,23 +205,23 @@ impl Api {
 }
 
 /// A server still starting has no transcoder yet: not a failure for this long.
-const TRANSCODER_STARTS_WITHIN: i64 = 2 * 60 * 1000;
+pub const TRANSCODER_STARTS_WITHIN: i64 = 2 * 60 * 1000;
 /// What a transcoder that lost its hardware encoder is an incident of,
 /// apart from one that's down (nil): either can clear without the other.
 const ENCODER: Uuid = Uuid::from_u128(1);
 
 /// What the alerts remember from one pass to the next.
 #[derive(Default)]
-pub(crate) struct Watch {
+pub struct Watch {
     /// The first pass, until a transcoder has been seen.
     starting: Option<i64>,
-    had_transcoder: bool,
+    pub had_transcoder: bool,
     had_hardware: bool,
 }
 
 impl Watch {
     /// Whether having none is a failure, not a server still starting.
-    fn should_have_transcoder(&mut self, now: i64) -> bool {
+    pub fn should_have_transcoder(&mut self, now: i64) -> bool {
         let starting = *self.starting.get_or_insert(now);
         self.had_transcoder || now - starting >= TRANSCODER_STARTS_WITHIN
     }
@@ -263,20 +263,5 @@ impl Api {
             return Ok(());
         }
         alerts::watched(&state.db, now, "transcoder_down", ENCODER, (!hardware).then_some(now)).await
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_server_still_starting_has_no_transcoder_yet() {
-        let mut watch = Watch::default();
-        assert!(!watch.should_have_transcoder(5));
-        assert!(!watch.should_have_transcoder(4 + TRANSCODER_STARTS_WITHIN));
-        assert!(watch.should_have_transcoder(5 + TRANSCODER_STARTS_WITHIN));
-        let mut watch = Watch { had_transcoder: true, ..Default::default() };
-        assert!(watch.should_have_transcoder(5), "one that was there is missed at once");
     }
 }

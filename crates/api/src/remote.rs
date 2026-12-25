@@ -37,6 +37,9 @@
 //! and Jellyfin apps join as targets of their own (the `jellyfin` crate's),
 //! listed and controlled here like any other.
 
+pub(crate) mod pace;
+pub(crate) mod player;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -54,10 +57,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use targets::{
-    Browser, Capability, Command, Description, Reach, Reason, Refusal, Registration, Sent, System, Target, TargetError,
-    TargetKind, TargetState, Who,
+    Browser, Capability, Command, Description, Reason, Refusal, Registration, System, TargetError, TargetKind,
+    TargetState, Who,
 };
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -66,6 +69,9 @@ use crate::auth::Unchecked;
 use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
 use crate::{AppState, Viewer};
+use pace::{BURST, Pace, Refusals, peek_command_id};
+pub(crate) use player::ANSWER_WITHIN;
+use player::{COMMANDS_QUEUED, Owned, SocketPlayer};
 
 /// How often a socket checks its sign-in still holds, and pings its client.
 pub const SESSION_CHECKED_EVERY: Duration = Duration::from_secs(30);
@@ -89,17 +95,8 @@ const SILENT_CHECKS: u32 = 3;
 const MESSAGE_AT_MOST: usize = 64 * 1024;
 /// The most players an account may have announced at once.
 pub const PLAYERS_AT_MOST: usize = 32;
-/// Commands a player is sent that it hasn't taken yet: more are refused.
-const COMMANDS_QUEUED: usize = 16;
 /// Commands a remote has sent that haven't answered yet: more are refused.
 const COMMANDS_IN_FLIGHT: usize = 8;
-/// How long a player has to answer a command, unless
-/// [`crate::Api::with_answer_window`] says otherwise.
-pub(crate) const ANSWER_WITHIN: Duration = Duration::from_secs(5);
-/// The share of that kept for the answer's way back: a player is told to
-/// carry a command out only within the rest (`within_ms`). A fifth: one
-/// second of five.
-const ANSWER_ON_ITS_WAY_PART: u32 = 5;
 /// How long a tab's socket still announced has to answer before a socket
 /// of the same tab takes its place: one that answers is a live tab's, and
 /// the newcomer is its copy.
@@ -107,7 +104,7 @@ const STILL_THERE_WITHIN: Duration = Duration::from_secs(2);
 /// How long a client may take to take in one message: past it, it doesn't
 /// read, and its socket is given up rather than left to hold its loop and
 /// its player on the list. One that reads slowly has this long for each.
-const SENT_WITHIN: Duration = Duration::from_secs(10);
+pub const SENT_WITHIN: Duration = Duration::from_secs(10);
 /// How long a socket that closes is read on, dropping what comes, until its
 /// connection ends. One the server closes waits so for the client's close
 /// in answer: let go with the client's messages unread, the connection is
@@ -115,26 +112,12 @@ const SENT_WITHIN: Duration = Duration::from_secs(10);
 /// last messages and the close's code. One the client closes is sent its
 /// answer so, without which its browser takes the close for a failure.
 const CLOSE_ANSWERED_WITHIN: Duration = Duration::from_secs(1);
-/// How far when a browser was last used moves, in milliseconds, before
-/// remotes are told: a minute.
-const USED_TOLD_EVERY: i64 = 60_000;
 /// The longest code a client may give for its browser or system, or a
 /// reason: longer ones aren't read.
 const CODE_AT_MOST: usize = 32;
-/// Messages a client may send in a burst, and a second after.
-const BURST: f64 = 40.0;
 /// The client's messages kept while a `hello` asks whether its tab's
 /// socket is still there; past this, the socket closes.
 const HELD_AT_MOST: usize = 128;
-const PER_SECOND: f64 = 20.0;
-/// Messages refused for the pace before the socket is closed. Each refusal
-/// counts one, and `REFUSALS_FORGIVEN` a second are taken off with time, so
-/// a client that keeps on at more than a quarter past its pace gets there
-/// (at twice its pace, in about seven seconds), and one that went over once
-/// starts afresh after a quiet while.
-const REFUSED_AT_MOST: f64 = 100.0;
-const REFUSALS_FORGIVEN: f64 = 5.0;
-
 /// The socket's messages and close codes, for the OpenAPI document's
 /// `x-websockets`, by the socket's path.
 pub(crate) fn described() -> Value {
@@ -229,7 +212,7 @@ pub(crate) enum RemoteIn {
 
 /// A target as a remote sees it.
 #[derive(Serialize, ToSchema, Debug, Clone)]
-pub(crate) struct TargetInfo {
+pub struct TargetInfo {
     id: Uuid,
     /// Its name, in the remote's language where it's worded from
     /// `browser` and `system`.
@@ -298,7 +281,7 @@ pub(crate) struct QueueInfo {
 
 impl TargetInfo {
     /// `listed`, its words in `language`.
-    fn new(language: Lang, mut listed: targets::Listed) -> Self {
+    pub fn new(language: Lang, mut listed: targets::Listed) -> Self {
         let problem = listed.state.problem.take().map(|why| why.render(language.0));
         let description = listed.description;
         let worded = description.name.is_empty() && description.kind == TargetKind::Player;
@@ -340,7 +323,7 @@ impl TargetInfo {
 /// A message to a client.
 #[derive(Serialize, ToSchema, Debug)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub(crate) enum RemoteOut {
+pub enum RemoteOut {
     /// Every target the profile sees, by name: first, and again whenever
     /// the client may have missed a change.
     Targets { targets: Vec<TargetInfo> },
@@ -407,7 +390,7 @@ impl RemoteOut {
         Self::Error { id, code, message: message.into().render(language.0), retry_after_s: None, reason: None }
     }
 
-    fn refused(language: Lang, id: Option<u64>, err: &TargetError) -> Self {
+    pub fn refused(language: Lang, id: Option<u64>, err: &TargetError) -> Self {
         let mut retry_after_s = None;
         let mut reason = None;
         let (code, message) = match err {
@@ -468,235 +451,6 @@ impl RemoteOut {
     }
 }
 
-/// A command waiting for its answer: whom to tell, when it was sent, and
-/// whether it was passed on to the socket (so it may have been carried
-/// out).
-struct Wait {
-    answer: oneshot::Sender<Result<(), TargetError>>,
-    sent: Duration,
-    passed: bool,
-}
-
-type Waiting = HashMap<u64, Wait>;
-
-/// Who a socket's player is: its profile changes with its session's.
-struct Owned {
-    owner: Who,
-    description: Description,
-}
-
-/// The server's own player on the other end of a socket, as a target.
-struct SocketPlayer {
-    owned: Mutex<Owned>,
-    state: Mutex<TargetState>,
-    /// Commands for the socket to pass on, by their number.
-    commands: mpsc::Sender<(u64, Command)>,
-    /// Another socket of the same tab announced the player in this one's
-    /// place.
-    replaced: tokio::sync::Notify,
-    /// Asks the socket to ping its client, to learn it's still there.
-    probe: tokio::sync::Notify,
-    /// Told whenever a pong comes from the client.
-    heard: tokio::sync::Notify,
-    /// Its socket's loop ended: told once it has, and set.
-    gone: tokio::sync::Notify,
-    ended: std::sync::atomic::AtomicBool,
-    /// The commands passed on and not answered yet, by their number.
-    waiting: Mutex<Waiting>,
-    next: AtomicU64,
-    /// The server's clock, for when commands were sent.
-    context: context::Context,
-    /// How long it has to answer a command ([`ANSWER_WITHIN`]).
-    answer_within: Duration,
-    /// The server's playback, where it has it: its session's queue.
-    playback: Option<playback::Playback>,
-    /// The browser it's a tab of ([`browser_id`]).
-    browser: Uuid,
-    /// That browser among its account's devices.
-    device: targets::AccountDevice,
-    /// When its tab was last focused or shown, on the server's clock in
-    /// milliseconds since it started.
-    focused: AtomicU64,
-    /// When its browser was last used, in milliseconds since 1970.
-    used: AtomicI64,
-    /// When remotes were last told of its use, likewise.
-    used_told: AtomicI64,
-    /// Its tab, open while it's connected: its browser's record stays.
-    _open: Option<OpenDevice>,
-}
-
-impl SocketPlayer {
-    fn waiting(&self) -> std::sync::MutexGuard<'_, Waiting> {
-        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn owned(&self) -> std::sync::MutexGuard<'_, Owned> {
-        self.owned.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// How long the player may still carry out command `id`, which is
-    /// noted as passed on to it; `None` once it may not, or it's no longer
-    /// waited for, and then it isn't passed on. One it's too late for is
-    /// answered so at once: it wasn't carried out.
-    fn pass(&self, id: u64) -> Option<Duration> {
-        let mut waiting = self.waiting();
-        let wait = waiting.get_mut(&id)?;
-        let since = self.context.clock().elapsed().saturating_sub(wait.sent);
-        let window = self.answer_within;
-        let left = window.saturating_sub(window / ANSWER_ON_ITS_WAY_PART).saturating_sub(since);
-        if left.is_zero() {
-            if let Some(wait) = waiting.remove(&id) {
-                let _ = wait.answer.send(Err(TargetError::Because(Reason::TooLate)));
-            }
-            return None;
-        }
-        wait.passed = true;
-        Some(left)
-    }
-
-    /// Its socket went: the commands waiting are answered, each as
-    /// [`TargetError::Lost`] if it was passed on (it may have been carried
-    /// out), else [`TargetError::Gone`].
-    fn went(&self) {
-        for (_, wait) in self.waiting().drain() {
-            let _ = wait.answer.send(Err(if wait.passed { TargetError::Lost } else { TargetError::Gone }));
-        }
-    }
-
-    /// The player is now `who`'s: commands sent as the profile before
-    /// aren't answered, and what it played is no one's until it says.
-    fn switch(&self, who: Who) {
-        {
-            let mut owned = self.owned();
-            owned.owner = who;
-            owned.description.profile = Some(who.profile);
-        }
-        // Commands waiting are answered: the player is another profile's
-        // now. One it was passed may have been carried out all the same.
-        for (_, wait) in self.waiting().drain() {
-            let _ = wait.answer.send(Err(if wait.passed { TargetError::Switched } else { TargetError::OtherProfile }));
-        }
-        *self.state.lock().unwrap_or_else(PoisonError::into_inner) = TargetState::default();
-    }
-
-    /// Its tab was focused or shown now; whether when its browser was
-    /// last used moved enough to say ([`USED_TOLD_EVERY`]).
-    fn focus(&self) -> bool {
-        let now = u64::try_from(self.context.clock().elapsed().as_millis()).unwrap_or(u64::MAX);
-        self.focused.store(now, Ordering::Relaxed);
-        self.use_now()
-    }
-
-    /// Its browser was used now; whether that moved enough to say.
-    fn use_now(&self) -> bool {
-        let now = self.context.now_ms();
-        self.used.store(now, Ordering::Relaxed);
-        let told = self.used_told.load(Ordering::Relaxed);
-        now - told >= USED_TOLD_EVERY
-            && self.used_told.compare_exchange(told, now, Ordering::Relaxed, Ordering::Relaxed).is_ok()
-    }
-
-    /// The player answered command `id`.
-    fn answered(&self, id: u64, answer: Result<(), TargetError>) {
-        if let Some(wait) = self.waiting().remove(&id) {
-            let _ = wait.answer.send(answer);
-        }
-    }
-}
-
-impl Target for SocketPlayer {
-    fn describe(&self) -> Description {
-        self.owned().description.clone()
-    }
-
-    fn state(&self) -> TargetState {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner).clone()
-    }
-
-    fn reach(&self, who: &Who) -> Reach {
-        targets::player_reach(self.owned().owner, who)
-    }
-
-    fn browser(&self) -> Option<Uuid> {
-        Some(self.browser)
-    }
-
-    fn on(&self) -> Option<targets::AccountDevice> {
-        Some(self.device)
-    }
-
-    fn focused(&self) -> u64 {
-        self.focused.load(Ordering::Relaxed)
-    }
-
-    fn used(&self) -> Option<i64> {
-        Some(self.used.load(Ordering::Relaxed)).filter(|&used| used > 0)
-    }
-
-    fn session(&self) -> Option<Uuid> {
-        let (profile, device) = {
-            let owned = self.owned();
-            (owned.owner.profile, owned.description.device?)
-        };
-        self.playback.as_ref()?.live_session(profile, device)
-    }
-
-    fn replaced(&self) {
-        // Its commands now go to the socket that replaced it; those it was
-        // given are answered as if it went.
-        self.went();
-        self.replaced.notify_one();
-    }
-
-    fn answers(&self, within: Duration) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + '_>> {
-        Box::pin(async move {
-            let (heard, gone) = (self.heard.notified(), self.gone.notified());
-            tokio::pin!(heard, gone);
-            heard.as_mut().enable();
-            gone.as_mut().enable();
-            if self.ended.load(Ordering::SeqCst) {
-                return false;
-            }
-            self.probe.notify_one();
-            let answered = async {
-                tokio::select! {
-                    () = heard => true,
-                    () = gone => false,
-                }
-            };
-            tokio::time::timeout(within, answered).await.unwrap_or(false)
-        })
-    }
-
-    fn send(&self, command: Command, _from: Who) -> Sent<'_> {
-        // The player plays as its own session's profile, which is the
-        // sender's (targets::player_reach): its reports keep the progress.
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let (answer, answered) = oneshot::channel();
-        self.waiting().insert(id, Wait { answer, sent: self.context.clock().elapsed(), passed: false });
-        let queued = match self.commands.try_send((id, command)) {
-            Ok(()) => Ok(()),
-            Err(mpsc::error::TrySendError::Full(_)) => Err(TargetError::Busy),
-            Err(mpsc::error::TrySendError::Closed(_)) => Err(TargetError::Gone),
-        };
-        Box::pin(async move {
-            if let Err(err) = queued {
-                self.waiting().remove(&id);
-                return Err(err);
-            }
-            match tokio::time::timeout(self.answer_within, answered).await {
-                Ok(Ok(answer)) => answer,
-                // Unanswered and dropped: it may have been passed on.
-                Ok(Err(_)) => Err(TargetError::Lost),
-                Err(_) => {
-                    self.waiting().remove(&id);
-                    Err(TargetError::NoAnswer)
-                }
-            }
-        })
-    }
-}
-
 /// A command message's own `id`, if `value` is one that has it.
 fn command_id(value: &Value) -> Option<u64> {
     (value["type"] == "command").then(|| value.get("id").and_then(Value::as_u64)).flatten()
@@ -715,7 +469,7 @@ fn without_default_port<'a>(scheme: &str, host: &'a str) -> &'a str {
 /// `Host`, the address asked for is the one it forwards (`X-Forwarded-Host`
 /// or `Forwarded`'s `host=`, [`proxies::Client`]); from anyone else those
 /// headers aren't read.
-fn same_origin(headers: &HeaderMap, asked: &proxies::Client) -> bool {
+pub fn same_origin(headers: &HeaderMap, asked: &proxies::Client) -> bool {
     let Some(origin) = headers.get(header::ORIGIN) else {
         return true;
     };
@@ -773,74 +527,6 @@ pub(crate) async fn socket(
     upgrade
         .max_message_size(MESSAGE_AT_MOST)
         .on_upgrade(move |socket| Remote::new(state, headers, viewer, language, ended).run(socket))
-}
-
-/// How fast a client may send: a bucket of [`BURST`] refilled at
-/// [`PER_SECOND`].
-struct Pace {
-    tokens: f64,
-    at: Duration,
-}
-
-impl Pace {
-    fn allows(&mut self, now: Duration) -> bool {
-        let since = now.saturating_sub(self.at).as_secs_f64();
-        self.at = now;
-        self.tokens = (self.tokens + since * PER_SECOND).min(BURST);
-        if self.tokens < 1.0 {
-            return false;
-        }
-        self.tokens -= 1.0;
-        true
-    }
-}
-
-/// Refusals for the pace, forgiven with time ([`REFUSED_AT_MOST`]).
-#[derive(Default)]
-struct Refusals {
-    count: f64,
-    at: Duration,
-    /// Whether the last message was refused: only the first of a run of
-    /// refusals is said, but for commands.
-    refusing: bool,
-}
-
-impl Refusals {
-    fn forgive(&mut self, now: Duration) {
-        let since = now.saturating_sub(self.at).as_secs_f64();
-        self.at = now;
-        self.count = (self.count - since * REFUSALS_FORGIVEN).max(0.0);
-    }
-
-    fn allowed(&mut self, now: Duration) {
-        self.forgive(now);
-        self.refusing = false;
-    }
-
-    /// Counts a refusal: whether it's the first of a run, or `None` when
-    /// it's one too many.
-    fn refused(&mut self, now: Duration) -> Option<bool> {
-        self.forgive(now);
-        self.count += 1.0;
-        if self.count >= REFUSED_AT_MOST {
-            return None;
-        }
-        Some(!std::mem::replace(&mut self.refusing, true))
-    }
-}
-
-/// A message's `type` and `id`, read without keeping the rest.
-#[derive(Deserialize)]
-struct Peek {
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    id: Option<u64>,
-}
-
-/// A command message's own `id`, read cheaply, if `text` is one that has it.
-fn peek_command_id(text: &str) -> Option<u64> {
-    let peek = serde_json::from_str::<Peek>(text).ok()?;
-    if peek.kind.as_deref() == Some("command") { peek.id } else { None }
 }
 
 /// One socket's side.
@@ -1538,7 +1224,7 @@ pub(crate) fn browser_id(account: Uuid, device: Uuid) -> Uuid {
 
 /// A player's id: the same for the same account, device and tab, and never
 /// another account's or a cast device's.
-fn player_id(account: Uuid, device: Uuid, tab: Option<Uuid>) -> Uuid {
+pub fn player_id(account: Uuid, device: Uuid, tab: Option<Uuid>) -> Uuid {
     match tab {
         Some(tab) => derived_id(b"bosh player\0", &[account, device, tab]),
         None => derived_id(b"bosh player\0", &[account, device]),
@@ -1564,7 +1250,7 @@ async fn read_out(socket: &mut WebSocket) {
 
 /// Sends `message`; false when the socket is gone or its client doesn't
 /// take it in within [`SENT_WITHIN`].
-async fn send_within<S: Sink<Message> + Unpin>(socket: &mut S, message: Message) -> bool {
+pub async fn send_within<S: Sink<Message> + Unpin>(socket: &mut S, message: Message) -> bool {
     matches!(tokio::time::timeout(SENT_WITHIN, socket.send(message)).await, Ok(Ok(())))
 }
 
@@ -1576,254 +1262,5 @@ async fn send(socket: &mut WebSocket, message: &RemoteOut) -> bool {
             tracing::error!("a remote message can't be written: {err}");
             true
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use axum::http::HeaderValue;
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn a_targets_problem_is_written_beside_its_state_in_the_sockets_language() {
-        let listed = targets::Listed {
-            id: Uuid::nil(),
-            description: Description {
-                name: "Living room TV".into(),
-                kind: TargetKind::GoogleCast,
-                can: vec![Capability::Play],
-                profile: None,
-                device: None,
-                browser: None,
-                system: None,
-                app: None,
-                on_tv: false,
-            },
-            named: false,
-            state: TargetState { problem: Some(Text::new("remote.notCastable")), ..TargetState::default() },
-            reachable: true,
-            used: None,
-        };
-        let info = serde_json::to_value(TargetInfo::new(Lang("en"), listed)).unwrap();
-        assert_eq!(info["problem"], "That device doesn't play this.");
-        assert!(info["state"].get("problem").is_none(), "{info}");
-    }
-
-    #[test]
-    fn a_targets_own_refusals_have_the_codes_http_gives() {
-        let refused = |err: TargetError| serde_json::to_value(RemoteOut::refused(Lang("en"), Some(1), &err)).unwrap();
-        let wait = refused(TargetError::Said(
-            Refusal::TooMany(Duration::from_millis(1500)),
-            Text::new("casting.tooManyTries"),
-        ));
-        assert_eq!((wait["code"].clone(), wait["retry_after_s"].clone()), (json!("too_many_requests"), json!(2)));
-        let unseen = refused(TargetError::Said(Refusal::NotFound, Text::new("casting.said.notFound")));
-        assert_eq!(unseen["code"], "not_found");
-        assert!(unseen.get("retry_after_s").is_none(), "{unseen}");
-        let broken = refused(TargetError::Said(Refusal::Broken, Text::new("casting.unreadable")));
-        assert_eq!(broken["code"], "internal");
-        assert!(broken.get("reason").is_none(), "{broken}");
-        let stopped = refused(TargetError::Said(Refusal::Stopped, Text::new("casting.failed.stopped")));
-        assert_eq!((&stopped["code"], &stopped["reason"]), (&json!("cast_failed"), &json!("stopped")));
-    }
-
-    #[test]
-    fn a_players_id_is_its_accounts_devices_and_tabs() {
-        let (sam, alex, device, tab) = (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3), Uuid::from_u128(4));
-        assert_eq!(player_id(sam, device, Some(tab)), player_id(sam, device, Some(tab)));
-        assert_ne!(player_id(sam, device, Some(tab)), player_id(alex, device, Some(tab)));
-        assert_ne!(player_id(sam, device, Some(tab)), player_id(sam, device, None));
-    }
-
-    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
-        let mut headers = HeaderMap::new();
-        for (name, value) in pairs {
-            headers.insert(*name, HeaderValue::from_static(value));
-        }
-        headers
-    }
-
-    /// The socket's same-origin check, for a request from `peer` with a
-    /// proxy named at 127.0.0.1.
-    fn same_origin_from(peer: &str, headers: &HeaderMap) -> bool {
-        let trusted = proxies::Trusted::parse("127.0.0.1").unwrap();
-        same_origin(headers, &proxies::Client::of(Some(peer.parse().unwrap()), headers, &trusted))
-    }
-
-    #[test]
-    fn only_this_servers_pages_open_it() {
-        let direct = |pairs| same_origin_from("192.168.1.20", &headers(pairs));
-        assert!(direct(&[("host", "bosh.local:8096"), ("origin", "http://bosh.local:8096")]));
-        assert!(direct(&[("host", "Bosh.Local"), ("origin", "https://bosh.local")]));
-        assert!(direct(&[("host", "bosh.local:8096")]), "not a browser's page");
-        assert!(!direct(&[("host", "bosh.local:8096"), ("origin", "http://evil.example")]));
-        assert!(!direct(&[("host", "bosh.local:8096"), ("origin", "http://bosh.local:9000")]));
-        assert!(!direct(&[("host", "bosh.local"), ("origin", "null")]));
-    }
-
-    #[test]
-    fn behind_a_named_proxy_the_address_asked_for_counts() {
-        // nginx's default rewrites Host; the address asked for comes beside.
-        let proxied = |name, value| {
-            headers(&[("host", "127.0.0.1:2674"), (name, value), ("origin", "https://media.example.org")])
-        };
-        let named = |name, value| same_origin_from("127.0.0.1", &proxied(name, value));
-        assert!(named("x-forwarded-host", "media.example.org"));
-        assert!(named("x-forwarded-host", "media.example.org:443"), "the default port");
-        assert!(named("x-forwarded-host", "media.example.org, 10.0.0.2"), "the first of a chain");
-        assert!(named("forwarded", "for=192.0.2.60;proto=https;host=media.example.org"));
-        assert!(named("forwarded", "for=192.0.2.60;host=\"media.example.org\", for=127.0.0.1;host=inner"));
-        assert!(!named("x-forwarded-host", "10.0.0.2, media.example.org"), "only the first");
-        assert!(!same_origin_from(
-            "127.0.0.1",
-            &headers(&[("host", "127.0.0.1:2674"), ("origin", "https://media.example.org")])
-        ));
-        // From anyone else, the forwarded host isn't read (#116).
-        assert!(!same_origin_from("192.0.2.60", &proxied("x-forwarded-host", "media.example.org")));
-        assert!(!same_origin_from("192.0.2.60", &proxied("forwarded", "host=media.example.org")));
-    }
-
-    #[test]
-    fn a_burst_then_the_pace() {
-        let mut pace = Pace { tokens: BURST, at: Duration::ZERO };
-        let allowed = (0..100).filter(|_| pace.allows(Duration::ZERO)).count();
-        assert_eq!(allowed as f64, BURST);
-        assert!(pace.allows(Duration::from_millis(100)), "refilled as time goes");
-    }
-    #[test]
-    fn refusals_are_forgiven_with_time() {
-        let mut refusals = Refusals::default();
-        let at = Duration::from_secs;
-        // The first of a run is said; then not, until one is let through.
-        assert_eq!(refusals.refused(at(0)), Some(true));
-        assert_eq!(refusals.refused(at(0)), Some(false));
-        refusals.allowed(at(0));
-        assert_eq!(refusals.refused(at(0)), Some(true));
-        // 99 at once: the next is one too many...
-        for _ in 3..98 {
-            refusals.refused(at(0));
-        }
-        assert_eq!(refusals.refused(at(0)), Some(false));
-        assert_eq!(refusals.refused(at(0)), None);
-        // ...but after a quiet while it starts afresh.
-        let mut later = Refusals::default();
-        for _ in 0..95 {
-            later.refused(at(0));
-        }
-        later.allowed(at(60));
-        assert!(later.refused(at(60)).is_some() && later.count < 2.0);
-    }
-
-    #[test]
-    fn a_refused_command_is_peeked_at_for_its_id() {
-        assert_eq!(peek_command_id(r#"{"type":"command","id":7,"target":"x","command":{"type":"pause"}}"#), Some(7));
-        assert_eq!(peek_command_id(r#"{"type":"state","id":7}"#), None);
-        assert_eq!(peek_command_id("not json"), None);
-    }
-
-    /// A player whose socket loop isn't running, for its commands to be
-    /// taken by hand.
-    fn bare_player() -> (Arc<SocketPlayer>, mpsc::Receiver<(u64, Command)>, Arc<context::ManualClock>) {
-        let clock = Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
-        let context = context::Context::new(clock.clone(), Arc::new(context::SeededRandom::new(1)));
-        let (commands, for_me) = mpsc::channel(COMMANDS_QUEUED);
-        let who = Who { account: Uuid::from_u128(1), profile: Uuid::from_u128(1) };
-        let player = SocketPlayer {
-            owned: Mutex::new(Owned {
-                owner: who,
-                description: Description {
-                    name: String::new(),
-                    kind: TargetKind::Player,
-                    can: vec![Capability::Pause],
-                    profile: Some(who.profile),
-                    device: None,
-                    browser: None,
-                    system: None,
-                    app: None,
-                    on_tv: false,
-                },
-            }),
-            state: Mutex::new(TargetState::default()),
-            commands,
-            replaced: tokio::sync::Notify::new(),
-            probe: tokio::sync::Notify::new(),
-            heard: tokio::sync::Notify::new(),
-            gone: tokio::sync::Notify::new(),
-            ended: std::sync::atomic::AtomicBool::new(false),
-            waiting: Mutex::new(HashMap::new()),
-            next: AtomicU64::new(1),
-            context,
-            answer_within: ANSWER_WITHIN,
-            playback: None,
-            browser: Uuid::from_u128(9),
-            device: targets::AccountDevice { account: who.account, id: Uuid::from_u128(9), app: false },
-            focused: AtomicU64::new(0),
-            used: AtomicI64::new(0),
-            used_told: AtomicI64::new(0),
-            _open: None,
-        };
-        (Arc::new(player), for_me, clock)
-    }
-
-    #[tokio::test]
-    async fn a_player_that_goes_says_whether_it_was_given_the_command() {
-        let who = Who { account: Uuid::from_u128(1), profile: Uuid::from_u128(1) };
-        // Passed on to its socket, then gone: it may have carried it out.
-        let (player, mut for_me, _) = bare_player();
-        let sent = player.send(Command::Pause, who);
-        let (id, _) = for_me.try_recv().unwrap();
-        assert!(player.pass(id).is_some());
-        player.went();
-        assert_eq!(sent.await, Err(TargetError::Lost));
-        // Gone with the command still waiting to be passed on: it wasn't.
-        let (player, _for_me, _) = bare_player();
-        let sent = player.send(Command::Pause, who);
-        player.went();
-        assert_eq!(sent.await, Err(TargetError::Gone));
-        // Switched to another profile once passed on: it may have been.
-        let (player, mut for_me, _) = bare_player();
-        let sent = player.send(Command::Pause, who);
-        let (id, _) = for_me.try_recv().unwrap();
-        player.pass(id);
-        player.switch(Who { account: who.account, profile: Uuid::from_u128(2) });
-        let switched = sent.await.unwrap_err();
-        assert!(switched.maybe_done(), "{switched:?}");
-        // And its remote is told it's on another profile, not that it went.
-        let told = serde_json::to_value(RemoteOut::refused(Lang("en"), Some(1), &switched)).unwrap();
-        assert_eq!(told["code"], "other_profile", "{told}");
-    }
-
-    /// A client that takes `each` to take a message in.
-    fn client_taking(each: Duration) -> std::pin::Pin<Box<impl Sink<Message>>> {
-        Box::pin(futures_util::sink::unfold((), move |(), _: Message| async move {
-            tokio::time::sleep(each).await;
-            Ok::<(), std::convert::Infallible>(())
-        }))
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_client_that_doesnt_read_is_given_up_and_a_slow_one_isnt() {
-        for too_long in [SENT_WITHIN + Duration::from_millis(1), Duration::MAX] {
-            let mut stuck = client_taking(too_long);
-            assert!(!send_within(&mut stuck, Message::Ping(Default::default())).await);
-        }
-        // Just within it each time, however long it takes them all.
-        let mut slow = client_taking(SENT_WITHIN - Duration::from_millis(1));
-        for _ in 0..5 {
-            assert!(send_within(&mut slow, Message::Ping(Default::default())).await);
-        }
-    }
-
-    #[tokio::test]
-    async fn a_command_too_late_to_pass_on_is_answered_at_once() {
-        let who = Who { account: Uuid::from_u128(1), profile: Uuid::from_u128(1) };
-        let (player, mut for_me, clock) = bare_player();
-        let sent = player.send(Command::Pause, who);
-        let (id, _) = for_me.try_recv().unwrap();
-        clock.advance(ANSWER_WITHIN - ANSWER_WITHIN / ANSWER_ON_ITS_WAY_PART);
-        assert_eq!(player.pass(id), None);
-        assert_eq!(sent.await, Err(TargetError::Because(Reason::TooLate)));
     }
 }

@@ -5,7 +5,16 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync, renameSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { groups, changedPaths, runChecks } from "./check.mjs";
-import { asItIsNow, checkRules, git, emoji, hasTrailer, migrationErrors, productExample } from "./check-rules.mjs";
+import {
+  asItIsNow,
+  checkRules,
+  git,
+  emoji,
+  hasTrailer,
+  migrationErrors,
+  productExample,
+  unbuiltTestErrors,
+} from "./check-rules.mjs";
 
 test("path groups include shared inputs and API changes", () => {
   expect(groups(["AGENTS.md"])).toEqual({ server: false, web: false, site: false });
@@ -42,6 +51,22 @@ test("migration order and uniqueness compare numbers, including leading zeros", 
   const base = ["db/9_old.sql"];
   expect(migrationErrors(base, [...base, "db/10_next.sql"])).toEqual([]);
   expect(migrationErrors(base, ["db/8_old.sql", "db/10_first.sql", "db/010_second.sql", "db/bad.sql"])).toHaveLength(3);
+});
+
+test("a test is refused in a library whose tests aren't built", () => {
+  const files = {
+    "crates/a/Cargo.toml": '[package]\nname = "a"\n\n[lib]\n# Why.\ntest = false\n\n[dependencies]\n',
+    "crates/a/src/lib.rs": '#[cfg(feature = "test-util")]\npub mod testing;\n',
+    "crates/a/src/deep/unit.rs": "#[cfg(test)]\nmod tests {\n    #[test]\n    fn a() {}\n}\n",
+    "crates/a/src/slow.rs": "    #[tokio::test(start_paused = true)]\n",
+    "crates/a/tests/it/main.rs": "#[test]\nfn a() {}\n",
+    "crates/b/Cargo.toml": '[lib]\nname = "b"\n\n[[bin]]\ntest = false\n',
+    "crates/b/src/lib.rs": "#[test]\nfn b() {}\n",
+  };
+  expect(unbuiltTestErrors(Object.keys(files), (file) => files[file])).toEqual([
+    "crates/a/src/deep/unit.rs has tests that never run. Move them to the crate's tests/it.",
+    "crates/a/src/slow.rs has tests that never run. Move them to the crate's tests/it.",
+  ]);
 });
 
 test("symbols, flags, keycaps and emoji are caught without banning ordinary text", () => {

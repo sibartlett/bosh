@@ -24,9 +24,9 @@ use crate::{
     paging,
 };
 
-mod episodes;
+pub(crate) mod episodes;
 pub(crate) mod services;
-mod worker;
+pub(crate) mod worker;
 pub(crate) use worker::Watch;
 
 fn failed(err: impl std::fmt::Display) -> Box<Response> {
@@ -156,25 +156,16 @@ fn sign_in_body(
 }
 
 /// Leaves room in a push message, an email's subject and a Discord message.
-const NAME_AT_MOST: usize = 100;
+pub const NAME_AT_MOST: usize = 100;
 
 /// A title as one short line, or none if it has no words yet.
-fn short_name(title: &str) -> Option<String> {
+pub fn short_name(title: &str) -> Option<String> {
     let words: Vec<_> = title.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect();
     let name = words.join(" ");
     match name.char_indices().nth(NAME_AT_MOST) {
         Some((end, _)) => Some(format!("{}…", name[..end].trim_end())),
         None => (!name.is_empty()).then_some(name),
     }
-}
-
-#[test]
-fn a_shows_name_is_one_short_line() {
-    assert_eq!(short_name(" Harbor\r\n Lights\t").as_deref(), Some("Harbor Lights"));
-    assert_eq!(short_name(" \n"), None);
-    let whole = "é".repeat(NAME_AT_MOST);
-    assert_eq!(short_name(&whole).as_ref(), Some(&whole));
-    assert_eq!(short_name(&format!("{whole}é")), Some(format!("{whole}…")));
 }
 
 /// `work` is its title and `run` its episodes in words, both only as the

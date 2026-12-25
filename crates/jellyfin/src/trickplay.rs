@@ -9,11 +9,11 @@ use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
 use catalog::PreviewSet;
 use uuid::Uuid;
 
 use crate::client::{Client, Q, query_value};
+use crate::erased::get;
 use crate::play::{Named, copy_named};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 

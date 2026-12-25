@@ -29,12 +29,12 @@ use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::http::{HeaderMap, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
 use crate::client::{field, query_value};
+use crate::erased::get;
 use crate::ids::hex;
 use crate::sessions::{Listing, OUTBOX, session_list, socket_message};
 use crate::{Client, Jellyfin, JfError};

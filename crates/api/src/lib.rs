@@ -47,18 +47,21 @@ mod auth;
 mod automation;
 mod away_check;
 mod background;
-pub mod backups;
+mod backups;
 mod box_sets;
 mod casting;
+mod choice_orders;
 mod collections;
 mod compress;
 mod connections;
+mod disk_looks;
 mod downloads;
 mod email;
 mod erased;
 mod error;
-pub mod events;
+mod events;
 mod follows;
+mod formats;
 pub mod gate;
 mod history;
 mod household;
@@ -93,12 +96,13 @@ mod related;
 mod remote;
 mod requests;
 mod requests_rows;
+mod scan_status;
 #[cfg(feature = "schedulesdirect")]
 mod schedules_direct;
 mod search;
 mod server_logs;
 mod server_numbers;
-pub mod serving;
+mod serving;
 mod set_by;
 mod settings;
 mod setup;
@@ -109,6 +113,8 @@ mod sso;
 mod tailscale;
 mod task_runs;
 mod tasks;
+#[cfg(feature = "test-util")]
+pub mod testing;
 mod trusted_proxies;
 mod two_step;
 mod watched;
@@ -143,9 +149,11 @@ use uuid::Uuid;
 use crate::erased::routes;
 
 pub use auth::{SESSION_COOKIE, SessionAuth, UNCHECKED_AT_MOST};
+pub use backups::send_changes as send_backup_changes;
 pub use error::{ApiError, ErrorCode};
 pub use events::{Audience, Event, EventType, Hub};
 pub use quick_connect::{DiscoveryState, DiscoveryStateOf};
+pub use serving::{LocalAddress, Peer, serve};
 
 /// The API versions this server answers.
 pub const API_VERSIONS: &[&str] = &["v1"];
@@ -247,80 +255,6 @@ pub struct Api {
 #[derive(Clone)]
 pub(crate) struct AppState(Arc<Inner>);
 
-/// Each page's latest choices of appearance taken, by profile, session and
-/// page; and how many changes have been taken, to tell which page's came
-/// last.
-#[derive(Default)]
-pub(crate) struct ChoiceOrders {
-    pages: HashMap<(Uuid, Uuid, Uuid), ChoicesTaken>,
-    /// The pages by their last change taken, oldest first.
-    by_last: std::collections::BTreeMap<u64, (Uuid, Uuid, Uuid)>,
-    taken: u64,
-}
-
-/// A page's latest choices of appearance taken: the number of the last
-/// that set the theme, the font set and the text size, and which change
-/// taken (of all pages') was its last.
-struct ChoicesTaken {
-    parts: [u64; 3],
-    last: u64,
-}
-
-impl ChoiceOrders {
-    /// The number of the page's last choice taken that set the theme, the
-    /// font set and the text size; 0 for none.
-    pub(crate) fn standing(&self, page: &(Uuid, Uuid, Uuid)) -> [u64; 3] {
-        self.pages.get(page).map(|t| t.parts).unwrap_or_default()
-    }
-
-    /// The page's choice `n` was taken, setting `parts` (the theme, the font
-    /// set, the text size). At most `kept` pages are kept: the one whose
-    /// last change is oldest goes first, as it's likely closed.
-    pub(crate) fn take(&mut self, page: (Uuid, Uuid, Uuid), n: u64, parts: [bool; 3], kept: usize) {
-        if self.pages.len() >= kept
-            && !self.pages.contains_key(&page)
-            && let Some((_, oldest)) = self.by_last.pop_first()
-        {
-            self.pages.remove(&oldest);
-        }
-        self.taken += 1;
-        let last = self.taken;
-        let set = self.pages.entry(page).or_insert(ChoicesTaken { parts: [0; 3], last });
-        self.by_last.remove(&set.last);
-        set.last = last;
-        self.by_last.insert(last, page);
-        for (part, changed) in set.parts.iter_mut().zip(parts) {
-            if changed {
-                *part = (*part).max(n);
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod choice_orders {
-    use super::*;
-
-    #[test]
-    fn the_page_whose_last_change_is_oldest_makes_way() {
-        let page = |n: u128| (Uuid::nil(), Uuid::nil(), Uuid::from_u128(n));
-        let mut orders = ChoiceOrders::default();
-        orders.take(page(1), 4, [true, false, false], 2);
-        orders.take(page(2), 1, [false, true, false], 2);
-        // Page 1 chooses again: page 2's change is the oldest now.
-        orders.take(page(1), 5, [false, false, true], 2);
-        assert_eq!(orders.standing(&page(1)), [4, 0, 5]);
-        orders.take(page(3), 1, [true, true, true], 2);
-        assert_eq!(orders.standing(&page(2)), [0, 0, 0], "page 2 made way");
-        assert_eq!(orders.standing(&page(1)), [4, 0, 5], "page 1 kept");
-        assert_eq!(orders.standing(&page(3)), [1, 1, 1]);
-        // A later choice of a part is kept over an earlier one taken after it.
-        orders.take(page(3), 0, [true, false, false], 2);
-        assert_eq!(orders.standing(&page(3)), [1, 1, 1]);
-        assert_eq!((orders.pages.len(), orders.by_last.len()), (2, 2));
-    }
-}
-
 /// What answers in front of the API, given its router: see
 /// [`Api::with_front`].
 pub type Front = Arc<dyn Fn(Router) -> Router + Send + Sync>;
@@ -372,7 +306,7 @@ pub(crate) struct Inner {
     /// The server's numbers, for Activity ([`Api::with_machine`]).
     pub(crate) machine: OnceLock<playback::Machine>,
     /// The looks at free space under way.
-    pub(crate) disk_looks: server_numbers::DiskLooks,
+    pub(crate) disk_looks: disk_looks::DiskLooks,
     /// Seek previews, made in the background ([`Api::with_previews`]).
     pub(crate) previews: OnceLock<Arc<playback::Previews>>,
     /// Converted downloads and their queue ([`Api::with_downloads`]).
@@ -425,7 +359,7 @@ pub(crate) struct Inner {
     /// profile, by its number, for the theme, the font set and the text
     /// size: held across the check and the write, so a choice that comes
     /// after a later one never lands over it ([`household::change_profile`]).
-    pub(crate) appearance_order: tokio::sync::Mutex<ChoiceOrders>,
+    pub(crate) appearance_order: tokio::sync::Mutex<choice_orders::ChoiceOrders>,
     /// The server's language as the catalogs have it, once read
     /// ([`language`]): made here alone, and shared with what else writes
     /// words through [`Api::server_language`].
@@ -513,7 +447,7 @@ impl Api {
             fetcher: OnceLock::new(),
             playback: OnceLock::new(),
             machine: OnceLock::new(),
-            disk_looks: server_numbers::DiskLooks::default(),
+            disk_looks: disk_looks::DiskLooks::default(),
             previews: OnceLock::new(),
             downloads: OnceLock::new(),
             push: OnceLock::new(),
@@ -536,7 +470,7 @@ impl Api {
             moving_in: OnceLock::new(),
             restart: OnceLock::new(),
             receiving: tokio::sync::Mutex::new(()),
-            appearance_order: tokio::sync::Mutex::new(ChoiceOrders::default()),
+            appearance_order: tokio::sync::Mutex::new(choice_orders::ChoiceOrders::default()),
             server_language: i18n::ServerLanguage::new(),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),

@@ -103,7 +103,8 @@ mirrors Pley's layout, and the mockups are exempt.
   is built in that version's own image: `bun scripts/pin-images.mjs` moves
   it after a change, and a test fails until it does.
 - **Lints**: `cargo clippy --workspace --all-targets` with warnings as
-  errors in CI; `cargo fmt` at a width of 120.
+  errors in CI, then `cargo clippy -p bosh`, which finds code that only
+  tests still use; `cargo fmt` at a width of 120.
 - **No `unsafe`**: `unsafe_code = "forbid"` for the workspace, allowed
   only in a crate that names why (a platform call with no safe wrapper),
   each block with a comment saying why it's sound.
@@ -113,7 +114,9 @@ mirrors Pley's layout, and the mockups are exempt.
   edges.
 - **API handlers** are registered with the `api` crate's own `routes!`,
   never `utoipa_axum`'s, which makes the crate take far longer to compile
-  ([why](../crates/api/src/erased.rs)).
+  ([why](../crates/api/src/erased.rs)). The `jellyfin` crate's are
+  registered with its own `get`, `post` and `delete`, not axum's, and those
+  chained after them with `erased` ([how](../crates/jellyfin/src/erased.rs)).
 - **Queries** checked against the schema at build time (`sqlx`, with its
   offline data committed, so builds need no database).
 - **Logging** with `tracing`, never a secret, token, address with a key in
@@ -230,7 +233,17 @@ mirrors Pley's layout, and the mockups are exempt.
   they share are a module of it too (`tests/it/common/`). A program
   links against the whole server, so one a crate keeps CI's builds
   short; nextest still runs each test in a process of its own, and names
-  it by the program and module (`jobs::it queue::…`). Unit tests stay beside the code they test.
+  it by the program and module (`jobs::it queue::…`). Unit tests stay
+  beside the code they test, except in the `api` crate.
+- The `api` crate has no unit tests: with even one, Cargo compiles the
+  whole crate a second time. Cargo wouldn't build a
+  test in its library (`test = false`), so `scripts/check-rules.mjs`
+  refuses one. What would be unit tests are in
+  `crates/api/tests/it/parts/`, named for the file they test. Test through
+  the API where you can. To test something the crate keeps to itself, make
+  it `pub` in its private module and name it in
+  [`testing.rs`](../crates/api/src/testing.rs), which only the crate's
+  `test-util` feature compiles.
 - Outside services are never called in CI: TMDB, providers and IPTV are
   fakes or recorded answers.
 - A test that fails is fixed, never weakened or skipped to pass; a test
@@ -287,7 +300,8 @@ Checked by hand, in two tiers:
   phone when the change is to the public website and nothing the client shows). Reviewers check the
   content and coverage. They also run on `main`, where two pull requests that passed alone can break a
   link between them. The job checks [file sizes](#the-repository) too. The rules check migration numbers
-  against the base, commit and pull request attribution lines, and emoji in client and website sources.
+  against the base, commit and pull request attribution lines, and emoji in client and website sources, and refuse a
+  [test Cargo wouldn't build](#testing).
   They also check local links and images in Markdown and MDX, written as Markdown or HTML, against repository
   paths, and links to headings in Markdown files. The guide checks (`bun run check:docs`) cover published routes. Each `AGENTS.md` needs a neighboring `CLAUDE.md`
   containing only `@AGENTS.md`, including at the root.
@@ -325,11 +339,11 @@ Checked by hand, in two tiers:
   caches. Pull requests and manual runs can restore them.
   `rust-cache`'s keys include a hash of the root `Cargo.toml`'s dev and test profiles.
 - The macOS tests take the longest to build, mostly the API crate, which
-  nearly any change compiles twice: as a library and for its own tests.
-  Its handlers are [registered erased](#rust) to shorten that. On macOS the
-  integration tests are built first, so the two compiles don't run side by
-  side in the runner's 7 GB of memory. In December 2026 this took a build
-  after a wide change from about 17 minutes to 12 on the same runner.
+  nearly any change compiles again. To shorten that it has
+  [no unit tests](#testing), which would compile it twice, and its handlers
+  are [registered erased](#rust). On macOS the integration tests are built
+  first, so fewer of the largest compiles run side by side in the runner's
+  7 GB of memory.
 - SQLx checks the saved queries in parallel with Clippy. Its own
   `rust-cache` keeps the SQLx CLI with SQLite support and compiled
   dependencies. The job always migrates a new database and checks the

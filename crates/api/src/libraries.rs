@@ -11,7 +11,6 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::{CatalogError, Follows, LibraryChange, LibraryDetail, LocationFacts, NewLibrary, NewLocation};
-use context::time::rfc3339;
 use i18n::Text;
 use serde::{Deserialize, Serialize};
 use sources_api::{EntryKind, SourceError, SourcePath};
@@ -23,6 +22,7 @@ use crate::error::{ApiError, ErrorCode};
 use crate::events::Event;
 use crate::location_info::LocationInfo;
 use crate::paging;
+use crate::scan_status::{ScanStatus, seen_only, status_of};
 use crate::settings::present;
 use crate::{AppState, Viewer};
 
@@ -1016,49 +1016,6 @@ pub(crate) async fn scan(
     }
 }
 
-/// How long a scan must have been reading before its time left is told.
-const PACE_AFTER_MS: i64 = 10_000;
-
-/// How far a library's scan has got (scanning.md#progress), and its files
-/// past it.
-#[derive(Serialize, ToSchema)]
-pub(crate) struct ScanStatus {
-    /// Whether one of its locations is being scanned now.
-    scanning: bool,
-    /// Whether a scan of one of its locations is queued or under way:
-    /// asked for, or due, and not ended. A library scanned now is queued
-    /// until every location's scan has ended, however many there are.
-    /// Null when the queue can't be read now, and nothing is scanned.
-    queued: Option<bool>,
-    /// When the earliest scan running began.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    started: Option<String>,
-    /// Whether one of the scans running is its location's first: the
-    /// library is filling, which Home says above its rows.
-    first: bool,
-    /// Whether every scan running has listed its files and counted those
-    /// it has to read, so `found` and `to_read` are all there are.
-    listed: bool,
-    /// The scans running: the files found, those new or changed to read
-    /// and read, and those in their copies, ready to play (all found, once
-    /// done). For a profile whose limits hide works, only the files of
-    /// works it sees, found and grouped alike: none to read, and
-    /// `seconds_left` none, so nothing hints at what's hidden.
-    found: u64,
-    to_read: u64,
-    read: u64,
-    grouped: u64,
-    /// About how long the scans running have left, once the pace can be
-    /// told; none until then, or while nothing runs.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    seconds_left: Option<u64>,
-    /// The library's files, and how many have got through identifying
-    /// (matched, or waiting in Needs a match) and fetching.
-    files: i64,
-    identified: i64,
-    fetched: i64,
-}
-
 /// How far a library's scan has got: its stages while it runs, with the
 /// time left once the pace is known, and its files past the scan. A client
 /// asks again every few seconds while the event stream says it runs.
@@ -1111,53 +1068,6 @@ pub(crate) async fn scan_status(
     // those it sees, so the counts hint at nothing hidden.
     let status = if effective.access.rules().is_empty() || !status.scanning { status } else { seen_only(status) };
     Json(status).into_response()
-}
-
-/// `status` as a profile whose limits hide works reads it: of the files
-/// found and ready, those of the works it sees, which are all ready
-/// (they're in copies); none to read, and no time left, which would come
-/// from the rest. Whether the scans have listed everything says nothing of
-/// what's hidden, and stays, so a client stops asking as it would.
-fn seen_only(status: ScanStatus) -> ScanStatus {
-    let files = u64::try_from(status.files).unwrap_or(0);
-    ScanStatus { found: files, to_read: 0, read: 0, grouped: files, seconds_left: None, ..status }
-}
-
-/// The status `running` scans make at `now`, with the library's `counts`.
-fn status_of(running: &[scan::ScanProgress], now: i64, counts: catalog::LibraryCounts) -> ScanStatus {
-    let sum = |f: fn(&scan::ScanProgress) -> u64| running.iter().map(f).sum::<u64>();
-    // Each scan's time left by its reading's pace: none until each has
-    // read for long enough to tell.
-    let mut left: Option<u64> = (!running.is_empty()).then_some(0);
-    for p in running {
-        let rest = p.to_read.saturating_sub(p.read);
-        let this = match p.reading_since {
-            _ if p.listed && rest == 0 => Some(0),
-            Some(since) if p.listed && p.read > 0 && now.saturating_sub(since) >= PACE_AFTER_MS => {
-                let spent = u64::try_from(now.saturating_sub(since)).unwrap_or(0);
-                Some(rest.saturating_mul(spent) / p.read / 1000)
-            }
-            _ => None,
-        };
-        // Scans of a library's locations run side by side: the longest
-        // is how long it has left.
-        left = left.zip(this).map(|(a, b)| a.max(b));
-    }
-    ScanStatus {
-        scanning: !running.is_empty(),
-        queued: Some(false),
-        started: running.iter().map(|p| p.started).min().map(rfc3339),
-        first: running.iter().any(|p| p.first),
-        listed: running.iter().all(|p| p.listed),
-        found: sum(|p| p.found),
-        to_read: sum(|p| p.to_read),
-        read: sum(|p| p.read),
-        grouped: sum(|p| p.grouped),
-        seconds_left: left,
-        files: counts.files,
-        identified: counts.identified,
-        fetched: counts.fetched,
-    }
 }
 
 /// Scans one of a library's folders now, ahead of other work: "Check
@@ -1988,67 +1898,5 @@ pub(crate) fn publish_files_left(state: &AppState, libraries: &[Uuid], shown: &[
     }
     if let Some(event) = Event::works_changed(shown, false) {
         state.hub.publish(event);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn progress(to_read: u64, read: u64, reading_since: Option<i64>) -> scan::ScanProgress {
-        scan::ScanProgress {
-            library: Uuid::from_u128(1),
-            location: Uuid::from_u128(2),
-            started: 1_000,
-            first: false,
-            listed: true,
-            found: 1000,
-            to_read,
-            read,
-            grouped: 1000 - to_read + read,
-            reading_since,
-        }
-    }
-
-    #[test]
-    fn the_time_left_is_told_once_the_pace_is_known() {
-        let counts = catalog::LibraryCounts::default();
-        assert_eq!(status_of(&[], 0, counts).seconds_left, None, "nothing runs");
-        // 100 of 400 read in 20 seconds: 60 seconds for the 300 left.
-        let one = progress(400, 100, Some(10_000));
-        let status = status_of(&[one], 30_000, counts);
-        assert!(status.scanning && status.listed);
-        assert_eq!(status.seconds_left, Some(60));
-        assert_eq!(status.started.as_deref(), Some("1970-01-01T00:00:01Z"));
-        assert_eq!(status_of(&[one], 15_000, counts).seconds_left, None, "too soon to tell");
-        assert_eq!(status_of(&[progress(400, 0, None)], 30_000, counts).seconds_left, None);
-        assert_eq!(status_of(&[progress(400, 400, Some(10_000))], 30_000, counts).seconds_left, Some(0));
-        // Two scans: both must be told, and they run side by side.
-        let both = status_of(&[one, progress(400, 0, None)], 30_000, counts);
-        assert_eq!((both.seconds_left, both.found, both.read), (None, 2000, 100));
-        let quicker = progress(400, 300, Some(10_000));
-        assert_eq!(status_of(&[one, quicker], 30_000, counts).seconds_left, Some(60));
-        let unlisted = scan::ScanProgress { listed: false, ..progress(0, 0, None) };
-        assert_eq!(status_of(&[unlisted], 30_000, counts).seconds_left, None, "still listing");
-    }
-
-    #[test]
-    fn a_profile_whose_limits_hide_works_is_told_only_of_the_files_it_sees() {
-        let counts = catalog::LibraryCounts { files: 120, identified: 100, fetched: 90 };
-        let status = seen_only(status_of(&[progress(400, 100, Some(10_000))], 30_000, counts));
-        assert!(status.scanning && status.listed);
-        assert_eq!((status.found, status.to_read, status.read, status.grouped), (120, 0, 0, 120));
-        assert_eq!(status.seconds_left, None);
-        assert_eq!((status.files, status.identified, status.fetched), (120, 100, 90));
-    }
-
-    #[test]
-    fn a_library_fills_while_one_of_its_scans_is_a_first() {
-        let counts = catalog::LibraryCounts::default();
-        assert!(!status_of(&[], 0, counts).first);
-        let later = progress(0, 0, None);
-        assert!(!status_of(&[later], 0, counts).first);
-        let first = scan::ScanProgress { first: true, ..later };
-        assert!(status_of(&[later, first], 0, counts).first);
     }
 }

@@ -20,10 +20,11 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::artwork::{LogoTone, PictureInfo, logo_of};
 use crate::error::ApiError;
+use crate::formats::FormatsInfo;
 use crate::libraries::{ProviderId, ResumeInfo};
 use crate::needs_match::whole_path;
 use crate::people::CreditInfo;
-use crate::works::{FormatsInfo, PageFactsInfo, WorkLibrary, internal};
+use crate::works::{PageFactsInfo, WorkLibrary, internal};
 
 /// A show, as its page shows it.
 #[derive(Serialize, ToSchema)]
