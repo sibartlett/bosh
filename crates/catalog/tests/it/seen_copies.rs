@@ -322,6 +322,18 @@ async fn a_rule_on_a_language_finds_every_way_files_tag_it() {
         ("nob", "nno", &[]),
         ("cmn", "cmn-Hans", &[RONIN]),
         ("cmn", "zho", &[]),
+        // With the group's code before it, as BCP 47 also writes it.
+        ("yue", "zh-yue", &[RONIN]),
+        ("yue", "zh-yue-HK", &[RONIN]),
+        ("yue", "chi_yue", &[RONIN]),
+        ("zho", "zh-yue", &[RONIN]),
+        ("cmn", "zh-yue", &[]),
+        ("yue", "zh-HK", &[]),
+        ("hak", "zh-hakka", &[RONIN]),
+        ("nob", "no-nb", &[RONIN]),
+        ("nob", "no-nno", &[]),
+        // Not what follows another language.
+        ("yue", "en-yue", &[]),
     ] {
         tag("audio", tagged).await;
         let rule = rule("audio_language", "is", code);
@@ -356,7 +368,9 @@ async fn a_rule_on_a_subtitle_language_finds_the_files_beside_a_video() {
         f.found(&limited(), kind, json!({ "field": field, "op": op, "values": [code] })).await
     };
     let subtitles = "subtitle_language";
-    for (language, code) in [("fr", "fra"), ("fr-CA", "fre"), ("pt-BR", "por"), ("nb", "nor"), ("tlh", "tlh")] {
+    for (language, code) in
+        [("fr", "fra"), ("fr-CA", "fre"), ("pt-BR", "por"), ("nb", "nor"), ("tlh", "tlh"), ("zh-yue", "yue")]
+    {
         // Ronin's.
         beside(302, json!(language)).await;
         assert_eq!(found("movie", subtitles, "is", code).await, [RONIN], "{language}, {code}");

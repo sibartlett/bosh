@@ -255,13 +255,26 @@ pub(crate) fn first_descends(q: &Q) -> bool {
 /// whether it's descending: by its own `SortOrder`, else the first, as
 /// Jellyfin reads them. The first [`SORTS_AT_MOST`] of them, and a shuffle
 /// wherever it is: what comes after it sorts nothing.
+///
+/// A search's nearest matches come first, before any of them, as in
+/// Jellyfin 12 (`BaseItemRepository.ApplyOrder`, by
+/// `OrderMapper.MapSearchRelevanceOrder`): they sort what's as near.
 pub(crate) fn sorts_of(q: &Q) -> Vec<(WorksSort, bool)> {
     let mut sorts = sorts_by(q, sort_named);
+    if items::search_term(q).is_some() {
+        sorts.insert(0, (WorksSort::Nearest, false));
+    }
     let shuffle = sorts.iter().position(|(sort, _)| *sort == WorksSort::Random);
     let shuffle = shuffle.and_then(|at| sorts.split_off(at).into_iter().next());
     sorts.truncate(SORTS_AT_MOST);
     sorts.extend(shuffle);
     sorts
+}
+
+/// Whether `sorts`, of [`sorts_of`], has none that `SortBy` asks for: none,
+/// or a search's own alone.
+pub(crate) fn none_asked(sorts: &[(WorksSort, bool)]) -> bool {
+    sorts.iter().all(|(sort, _)| *sort == WorksSort::Nearest)
 }
 
 /// Every sort `SortBy` names that `named` has, once each, in turn, with
@@ -529,6 +542,29 @@ pub(crate) async fn named_kept(jellyfin: &Jellyfin, caller: &Caller, q: &Q, ids:
     Ok(page.items.into_iter().map(|w| w.id).collect())
 }
 
+/// Those of `works` the catalog finds by a search for `term`, by any of
+/// their names, each with how near it is. It has no names of a season, nor
+/// of an episode with no copy.
+pub(crate) async fn nearest(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    works: Vec<Uuid>,
+    term: &str,
+) -> JfResult<HashMap<Uuid, SortKey>> {
+    let query = WorksQuery {
+        kinds: ["movie", "show", "episode"].map(str::to_owned).to_vec(),
+        only: Some(works),
+        without_copies: true,
+        profile: Some(caller.token.profile),
+        search: Some(term.to_owned()),
+        sort: WorksSort::Nearest,
+        limit: catalog::QUERIED_AT_MOST,
+        ..WorksQuery::default()
+    };
+    let page = jellyfin.inner.catalog.query_works(&caller.limits.access, &query).await?;
+    Ok(page.items.into_iter().map(|w| (w.id, w.key)).collect())
+}
+
 /// The flags that keep works of a kind, as the guide judges programs.
 pub(crate) const KIND_FLAGS: [(&str, live::Kind); 3] =
     [("IsKids", live::Kind::Kids), ("IsNews", live::Kind::News), ("IsSports", live::Kind::Sports)];
@@ -690,7 +726,7 @@ pub(crate) async fn query(
     let random = sorts.pop_if(|(sort, _)| *sort == WorksSort::Random).is_some();
     let except = except_after(&mut query, random && start > 0);
     // By name when none is asked for that the catalog has.
-    if sorts.is_empty() && !random {
+    if none_asked(&sorts) && !random {
         sorts.push((WorksSort::Name, first_descends(q)));
     }
     if let Some((first, then)) = sorts.split_first() {
@@ -803,7 +839,16 @@ pub(crate) async fn held(
             (query.sort, query.descending) = *first;
         }
         let page = catalog.query_works(access, &query).await?;
-        let first = page.items.iter().map(|w| (w.id, w.key.clone())).collect();
+        // How near a season is to a search isn't in the catalog's index.
+        let term = items::search_term(q).filter(|_| query.sort == WorksSort::Nearest);
+        let first = page.items.iter().map(|w| match &term {
+            Some(term) if w.kind == "season" => {
+                let sorted = catalog::sort_title(&w.title);
+                (w.id, catalog::nearest_key(&w.kind, [w.title.as_str(), &sorted], term))
+            }
+            _ => (w.id, w.key.clone()),
+        });
+        let first = first.collect();
         let mut works: Vec<Listed> = page.items.into_iter().map(listed).collect();
         keep_having(jellyfin, caller, &having, &mut works).await?;
         let traits = items::Traits::of(q);
@@ -1125,6 +1170,11 @@ mod tests {
         // One said twice sorts once, and what follows a shuffle nothing.
         assert_eq!(sorts("SeriesSortName,SortName", ""), [(WorksSort::Name, false)]);
         assert_eq!(sorts("Random,SortName", ""), [(WorksSort::Random, false)]);
+        // A search's nearest come before what's asked.
+        let searched = |by: &str| sorts_of(&Q::from_pairs(&[("searchTerm", "heat"), ("sortBy", by)]));
+        assert_eq!(searched(""), [(WorksSort::Nearest, false)]);
+        assert_eq!(searched("Random"), [(WorksSort::Nearest, false), (WorksSort::Random, false)]);
+        assert_eq!(searched("IsFolder,ProductionYear,Studio,Runtime").len(), SORTS_AT_MOST);
         // Four at most, and the shuffle after them.
         let many: Vec<WorksSort> =
             sorts("IsFolder,ProductionYear,Studio,Runtime,PlayCount,Random", "").into_iter().map(|(s, _)| s).collect();

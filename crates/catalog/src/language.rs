@@ -62,10 +62,13 @@ pub const BRAZILIAN: [&str; 2] = ["pob", "pb"];
 /// files' names may have it, in lower case, each with the region asked
 /// (`pt-BR` is `por-br` too); one that isn't known, as it is. A group's
 /// code asks for each of its languages too (`no` for Bokmål and Nynorsk);
-/// one of the group's asks for that one alone. A query that
-/// looks a track's tag up among them finds the language however it's
-/// tagged; one that looks up the tag's language alone too finds one asked
-/// for without a region in every region ([`crate::WorksQuery`]).
+/// one of the group's asks for that one alone, however it's written (`yue`
+/// or `zh-yue`).
+///
+/// A query looks up three forms of a track's tag among them
+/// ([`crate::WorksQuery`]): the whole tag; its language alone, so `pt` finds
+/// `pt-BR`; and its first two parts with the hyphen after them, so `yue`,
+/// which asks for `zh-yue-` too, finds `zh-yue` and `zh-yue-HK`.
 pub fn every_code(asked: &[String]) -> Vec<String> {
     asked.iter().flat_map(|code| codes_of(code)).collect()
 }
@@ -78,18 +81,54 @@ fn codes_of(code: &str) -> Vec<String> {
     if BRAZILIAN.contains(&&*code) {
         "por-br".clone_into(&mut code);
     }
+    // One of a group's after the group's code is that language.
+    let group = grouped(&code).map(|(group, own)| {
+        code = own;
+        group
+    });
     let (base, region) = code.split_at(code.find('-').unwrap_or(code.len()));
-    let codes = codes(base);
-    let mut every: Vec<String> = codes.iter().map(|c| format!("{c}{region}")).collect();
-    for (language, _) in GROUPED.iter().filter(|(_, group)| codes.contains(group)) {
+    let mut known = codes(base);
+    if known.is_empty() {
+        known.push(base);
+    }
+    let mut every: Vec<String> = known.iter().map(|c| format!("{c}{region}")).collect();
+    for (language, _) in GROUPED.iter().filter(|(_, group)| known.contains(group)) {
         every.extend(codes_of(&format!("{language}{region}")));
     }
-    if codes.is_empty() {
-        every.push(code);
-    } else if codes.contains(&"por") && matches!(region, "" | "-br") {
+    if let Some(group) = group {
+        let older = OLDER.iter().filter(|(_, language)| *language == base).map(|(older, _)| *older);
+        for language in known.iter().copied().chain(older) {
+            // Without a region, whatever region follows: by two parts, so by
+            // `zh-min-` for `zh-min-nan`, which finds a `zh-min` too: Min,
+            // spoken by most as Min Nan.
+            let own = match language.split('-').next() {
+                Some(first) if region.is_empty() => format!("{first}-"),
+                _ => format!("{language}{region}"),
+            };
+            every.extend(codes(group).iter().map(|group| format!("{group}-{own}")));
+        }
+    }
+    if known.contains(&"por") && matches!(region, "" | "-br") {
         every.extend(BRAZILIAN.map(str::to_owned));
     }
     every
+}
+
+/// A code as a file gives it, in lower case, without what follows its
+/// language: `pt` for `pt-BR`, and for one of a group's after the group's
+/// code that one's own (`yue` for `zh-yue`).
+pub(crate) fn regionless(code: &str) -> String {
+    let mut code = after_group(code).unwrap_or_else(|| hyphened(code));
+    code.truncate(code.find('-').unwrap_or(code.len()));
+    code
+}
+
+/// The code of one of a group's languages written after the group's code,
+/// in lower case, with any region or script after it: `yue-hk` for
+/// `zh-yue-HK`. `None` for any other, `zh-HK` and `yue` too.
+pub fn after_group(code: &str) -> Option<String> {
+    let (group, own) = grouped(code)?;
+    codes(group).contains(&hyphened(code).split('-').next()?).then_some(own)
 }
 
 /// How close a track's language is to the one wanted, by RFC 4647 lookup:
@@ -260,7 +299,7 @@ fn tagged(code: &str) -> Option<(String, String)> {
     }
     // The older Chinese tags name the same languages in either direction,
     // whatever follows them (`zh-min-nan-TW`).
-    for (older, language) in [("hakka", "hak"), ("min-nan", "nan")] {
+    for (older, language) in OLDER {
         if code == "zho"
             && let Some(tail) = rest.strip_prefix(older).filter(|tail| tail.is_empty() || tail.starts_with('-'))
         {
@@ -269,6 +308,16 @@ fn tagged(code: &str) -> Option<(String, String)> {
     }
     let first = rest.split('-').next().unwrap_or_default();
     Some((code.to_owned(), format!("{}{}", member(code, first), &rest[first.len()..])))
+}
+
+/// The group of the language `code` is, where it's one of a group's, and
+/// its own code with any region or script after it: `zho` and `yue-hk` for
+/// `zh-yue-HK`.
+fn grouped(code: &str) -> Option<(&'static str, String)> {
+    let (group, own) = tagged(code)?;
+    let language = own.split('-').next()?;
+    let (_, group) = GROUPED.iter().find(|of| **of == (language, group.as_str()))?;
+    Some((group, own))
 }
 
 /// Languages by their two-letter code, ISO 639-2 bibliographic code where
@@ -490,6 +539,10 @@ const GROUPED: &[(&str, &str)] = &[
     ("nno", "nor"),
 ];
 
+/// What older tags name languages of Chinese by after its code, with their
+/// codes in [`GROUPED`].
+const OLDER: [(&str, &str); 2] = [("hakka", "hak"), ("min-nan", "nan")];
+
 /// The language a group's code means when no other is named, of those in
 /// [`GROUPED`]: as a file or a profile says `zh` for Mandarin, and `no`
 /// for Bokmål, which most Norwegian is written in.
@@ -675,11 +728,17 @@ mod tests {
     const LOOKUPS: [&str; 2] = [
         "lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?R)) \
          OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1)) \
-         IN (SELECT value FROM json_each(?R))",
+         IN (SELECT value FROM json_each(?R)) \
+         OR length(ft.language) > 3 AND lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-') \
+         + instr(substr(replace(ft.language, '_', '-') || '-', instr(replace(ft.language, '_', '-') || '-', '-') + 1), '-'))) \
+         IN (SELECT value FROM json_each(?R)))",
         "json_extract(b.value, '$.kind') = 'subtitle' \
          AND (lower(json_extract(b.value, '$.language')) IN (SELECT value FROM json_each(?R)) \
          OR lower(substr(json_extract(b.value, '$.language'), 1, \
-         instr(json_extract(b.value, '$.language') || '-', '-') - 1)) IN (SELECT value FROM json_each(?R)))",
+         instr(json_extract(b.value, '$.language') || '-', '-') - 1)) IN (SELECT value FROM json_each(?R)) \
+         OR length(json_extract(b.value, '$.language')) > 3 AND lower(substr(json_extract(b.value, '$.language') || '-', 1, instr(json_extract(b.value, '$.language') || '-', '-') \
+         + instr(substr(json_extract(b.value, '$.language') || '-', \
+         instr(json_extract(b.value, '$.language') || '-', '-') + 1), '-'))) IN (SELECT value FROM json_each(?R)))",
     ];
 
     #[test]
@@ -707,10 +766,40 @@ mod tests {
             ("nn", &["nn", "nno"]),
             ("zho", &["zh", "chi", "zho", "cmn", "yue", "wuu", "hak", "nan"]),
             ("cmn", &["cmn"]),
+            ("ZH_cmn", &["cmn"]),
+            ("zh-hakka-TW", &["hak-tw"]),
             ("fr", &["fr", "fre", "fra"]),
             ("pt", &["pt", "por", "pob", "pb"]),
         ] {
-            assert_eq!(every_code(&[asked.to_owned()]), all, "{asked}");
+            // But for those after a group's code, looked at below.
+            let (after, alone): (Vec<String>, Vec<String>) =
+                every_code(&[asked.to_owned()]).into_iter().partition(|c| after_group(c).is_some() || c.ends_with('-'));
+            assert_eq!(alone, all, "{asked}");
+            assert_eq!(after.is_empty(), ["fr", "pt"].contains(&asked), "{asked}: {after:?}");
+        }
+        for (asked, all) in [
+            ("yue", &["yue", "zh-yue-", "chi-yue-", "zho-yue-"][..]),
+            ("chi-yue-HK", &["yue-hk", "zh-yue-hk", "chi-yue-hk", "zho-yue-hk"]),
+            ("nn", &["nn", "nno", "no-nn-", "nor-nn-", "no-nno-", "nor-nno-"]),
+            ("zh-min-nan", &["nan", "zh-nan-", "chi-nan-", "zho-nan-", "zh-min-", "chi-min-", "zho-min-"]),
+            ("nan-TW", &["nan-tw", "zh-nan-tw", "chi-nan-tw", "zho-nan-tw", "zh-min-nan-tw"]),
+            ("zh-gan", &["zh-gan", "chi-gan", "zho-gan"]),
+        ] {
+            let every = every_code(&[asked.to_owned()]);
+            assert_eq!(every.iter().take(all.len()).collect::<Vec<_>>(), all.iter().collect::<Vec<_>>(), "{asked}");
+        }
+        for (code, language) in [
+            ("zh_yue_HK", "yue"),
+            ("no-nb", "nob"),
+            ("zh-min-nan", "nan"),
+            ("yue-HK", "yue"),
+            ("NB", "nb"),
+            ("zh-Hant", "zh"),
+            ("pt_BR", "pt"),
+            ("en-yue", "en"),
+            ("und", "und"),
+        ] {
+            assert_eq!(regionless(code), language, "{code}");
         }
         for (language, group) in GROUPED {
             let of_group = every_code(&[(*group).to_owned()]);

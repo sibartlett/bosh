@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::{Sqlite, SqliteTypeInfo, SqliteValueRef};
 use sqlx::{Decode, TypeInfo, ValueRef};
+use unicode_normalization::char::is_combining_mark;
 use uuid::Uuid;
 
 use crate::ids_json;
@@ -68,6 +69,14 @@ pub enum WorksSort {
     Listed,
     /// An episode's season, then its number.
     Place,
+    /// By how near one of its names is to [`WorksQuery::search`]: the whole
+    /// name, its start, a word of it onwards (every word but the last
+    /// whole), then the rest; and at each, movies and shows before seasons
+    /// and episodes (catalog.md#search). A double file's episode by its
+    /// second's names too. All alike without a search; a season, whose names
+    /// aren't in the index, comes last, for the caller to place
+    /// ([`crate::nearest_key`]).
+    Nearest,
     /// In no order: by id, for the caller to shuffle, never paged.
     Random,
 }
@@ -91,6 +100,7 @@ impl WorksSort {
             Self::Folders => "folders",
             Self::Listed => "listed",
             Self::Place => "place",
+            Self::Nearest => "nearest",
             Self::Random => "random",
         }
     }
@@ -208,7 +218,8 @@ pub struct WorksQuery {
     /// library seen: a show's, any episode's. Of its subtitle files too, as
     /// their names give them. Compared as written (`en` isn't `eng`), in
     /// lower case; one without a region finds every region's (`pt`,
-    /// `pt-BR`).
+    /// `pt-BR`), and one of a group's by its first two parts, the hyphen
+    /// after them (`zh-yue-`): [`crate::language::every_code`] gives them.
     pub audio_languages: Vec<String>,
     pub subtitle_languages: Vec<String>,
     /// By sort title, in lower case: starting with, before, and from.
@@ -353,18 +364,46 @@ impl Catalog {
         let subtitles = list_json(&query.subtitle_languages);
         let except = (!query.except.is_empty()).then(|| ids_json(&query.except));
         let only = query.only.as_deref().map(ids_json);
-        // Each word of the search starting a word of a name, by FTS5.
+        // Each word of the search starting a word of a name, by FTS5; with no
+        // word (punctuation alone), an empty phrase, which matches nothing.
         let words = query.search.as_deref().map(crate::search::fold).unwrap_or_default();
-        let matching = (!words.is_empty())
-            .then(|| words.iter().map(|w| format!("\"{}\"*", w.replace('"', "\"\""))).collect::<Vec<_>>().join(" "));
+        let quoted = |text: &str| format!("\"{}\"", text.replace('"', "\"\""));
+        let none = quoted("");
+        let matching = if words.is_empty() {
+            none.clone()
+        } else {
+            words.iter().map(|w| format!("{}*", quoted(w))).collect::<Vec<_>>().join(" ")
+        };
+        // To rank names, the words as one phrase: the whole name, its start,
+        // or anywhere in it. The last word may be cut short but for the whole.
+        let nearest = query.sort == WorksSort::Nearest || query.then.iter().any(|(s, _)| *s == WorksSort::Nearest);
+        let words_typed = words.join(" ");
+        let mut phrases = vec![if nearest { quoted(&words_typed) } else { none }];
+        // Names kept in fullwidth letters are matched in them too.
+        if nearest && query.search.as_deref().is_some_and(crate::search::has_fullwidth) {
+            phrases.push(quoted(&crate::search::to_fullwidth(&words_typed)));
+        }
+        let any = |of: &dyn Fn(&String) -> String| phrases.iter().map(of).collect::<Vec<_>>().join(" OR ");
+        let (whole, begun, onwards) =
+            (any(&|p| format!("^{p}")), any(&|p| format!("^{p}*")), any(&|p| format!("{p}*")));
+        // A name of as many words: how many it has, as FTS5 keeps it, which
+        // splits one at its marks (the vowel signs of Hindi or Thai).
+        let parts = words.iter().flat_map(|w| w.split(is_combining_mark)).filter(|part| !part.is_empty()).count();
+        let as_many = u8::try_from(parts).ok().filter(|n| *n < 128).map(|n| vec![n]);
         let random = query.sort == WorksSort::Random;
-        let sort = query.sort.code();
+        let mut sort = query.sort.code();
         let descending = query.descending;
         let mut then: Vec<(&str, bool)> = query.then.iter().take(THEN_AT_MOST).map(|(s, d)| (s.code(), *d)).collect();
         // Movies and shows alike are by name last anyway: only its way counts.
         let by_name = !query.kinds.iter().any(|k| matches!(k.as_str(), "season" | "episode"));
         let last = then.pop_if(|(sort, _)| by_name && *sort == WorksSort::Name.code());
         let name_descends = last.is_some_and(|(_, descending)| descending);
+        // A search's usual order is one sort, not two, which on a large
+        // library takes half as long again.
+        if query.sort == WorksSort::Nearest && !query.descending && then == [(WorksSort::Name.code(), false)] {
+            sort = "nearest_name";
+            then.clear();
+        }
         let then = (!then.is_empty()).then(|| serde_json::json!(then).to_string());
         // A show's episodes aired by today, for its watch state.
         let today = self.context.today();
@@ -474,22 +513,36 @@ season_watch AS MATERIALIZED (
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
                  GROUP BY w.parent_id),
+                 named AS MATERIALIZED (
+                 -- How near the names the search finds by their words are: whole, begun by it, from a word on.
+                 SELECT sn.id, MIN(t.tier) AS tier FROM (
+                     SELECT f.rowid AS name, 0 AS tier FROM search_words f JOIN search_words_docsize d ON d.id = f.rowid
+                     WHERE f.search_words MATCH ?36 AND d.sz = +?39
+                     UNION ALL SELECT rowid, 1 FROM search_words WHERE search_words MATCH ?37
+                     UNION ALL SELECT rowid, 2 FROM search_words WHERE search_words MATCH ?38) t
+                 JOIN search_names sn ON sn.rowid = t.name
+                 WHERE sn.kind = 'work' GROUP BY sn.id),
+                 by_second AS MATERIALIZED (
+                 -- A double file's episode by its second's names too.
+                 SELECT id, MIN(tier) AS tier FROM (
+                     SELECT a.work_id AS id, x.tier FROM copies b
+                     CROSS JOIN named x ON x.id = b.work_id CROSS JOIN copies a ON a.id = b.part_of
+                     WHERE b.part_of IS NOT NULL AND a.work_id <> x.id
+                       -- One the profile may see.
+                       AND EXISTS (SELECT 1 FROM works w WHERE w.id = x.id
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))
+                 GROUP BY id),
                  found AS MATERIALIZED (
                  -- A row for each sort.
                  SELECT s.n, w.id, w.kind, w.title, w.sort_title, w.year,
                           CASE s.sort
-                       WHEN 'name' THEN CASE WHEN w.kind = 'episode' THEN (
-                           -- An episode by its show, then its place in the show's run, specials after.
-                           SELECT lower(r.sort_title) || char(0) || hex(r.id) || char(0)
-                                  || printf('%05d%05d', CASE WHEN IFNULL(s."index", 0) = 0 THEN 99999 ELSE s."index" END,
-                                            IFNULL(w."index", 99999)) || IFNULL(w.date, '')
-                           FROM works r, works s WHERE r.id = w.root_id AND s.id = w.parent_id)
-                         WHEN w.kind = 'season' THEN (
-                           -- A season by its show, then its number: Specials first, as a library lists them.
-                           SELECT lower(r.sort_title) || char(0) || hex(r.id) || char(0)
-                                  || printf('%05d', IFNULL(w."index", 0))
-                           FROM works r WHERE r.id = w.root_id)
-                         ELSE lower(w.sort_title) END
                        WHEN 'year' THEN w.year
                        WHEN 'released' THEN COALESCE(w.date, CAST(w.year AS TEXT))
                        WHEN 'added' THEN (SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id
@@ -536,8 +589,25 @@ season_watch AS MATERIALIZED (
                        WHEN 'place' THEN CASE WHEN w.kind = 'season' THEN w."index" * 1000000
                          ELSE (SELECT s."index" FROM works s WHERE s.id = w.parent_id) * 1000000
                               + IFNULL(w."index", 0) END
+                       WHEN 'nearest' THEN min(IFNULL(nm.tier, 3), IFNULL(bs.tier, 3)) * 2 + (w.kind IN ('season', 'episode'))
+                       WHEN 'random' THEN NULL
+                       -- By name, alone or of what's as near.
+                       ELSE CASE WHEN s.sort = 'nearest_name' THEN min(IFNULL(nm.tier, 3), IFNULL(bs.tier, 3)) * 2 + (w.kind IN ('season', 'episode')) ELSE '' END
+                         || CASE WHEN w.kind = 'episode' THEN (
+                           -- An episode by its show, then its place in the show's run, specials after.
+                           SELECT lower(r.sort_title) || char(0) || hex(r.id) || char(0)
+                                  || printf('%05d%05d', CASE WHEN IFNULL(s."index", 0) = 0 THEN 99999 ELSE s."index" END,
+                                            IFNULL(w."index", 99999)) || IFNULL(w.date, '')
+                           FROM works r, works s WHERE r.id = w.root_id AND s.id = w.parent_id)
+                         WHEN w.kind = 'season' THEN (
+                           -- A season by its show, then its number: Specials first, as a library lists them.
+                           SELECT lower(r.sort_title) || char(0) || hex(r.id) || char(0)
+                                  || printf('%05d', IFNULL(w."index", 0))
+                           FROM works r WHERE r.id = w.root_id)
+                         ELSE lower(w.sort_title) END
                      END AS sort_key
-                   FROM works w CROSS JOIN sorts s
+                   FROM works w CROSS JOIN sorts s LEFT JOIN named nm ON nm.id = w.id
+                        LEFT JOIN by_second bs ON bs.id = w.id
                    WHERE w.kind IN (SELECT value FROM json_each(?1)) AND w.kind IN ('movie', 'show', 'season', 'episode')
                      -- An episode with a copy of its own: a double file's second is its first's.
                      AND (?33 OR w.kind <> 'episode' OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
@@ -589,9 +659,12 @@ season_watch AS MATERIALIZED (
                                      JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
                                      JOIN file_tracks ft ON ft.file_id = f.id
                                      WHERE c.work_id = w.id AND ft.kind = 'audio'
-                                       -- `pt` finds `pt-BR` (or `pt_BR`), which finds no other region's.
+                                       -- `pt` finds `pt-BR` (or `pt_BR`), which finds no other region's; and `yue`, `zh-yue`.
                                        AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?11))
                                             OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
+                                                IN (SELECT value FROM json_each(?11))
+                                            OR length(ft.language) > 3 AND lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
+                                                + instr(substr(replace(ft.language, '_', '-') || '-', instr(replace(ft.language, '_', '-') || '-', '-') + 1), '-')))
                                                 IN (SELECT value FROM json_each(?11)))
                                        AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                                        AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
@@ -600,9 +673,12 @@ season_watch AS MATERIALIZED (
                                      JOIN copy_parts p ON p.copy_id = c.id JOIN files f ON f.id = p.file_id
                                      JOIN locations l ON l.id = f.location_id JOIN file_tracks ft ON ft.file_id = f.id
                                      WHERE cw.root_id = w.id AND cw.kind = 'episode' AND ft.kind = 'audio'
-                                       -- `pt` finds `pt-BR` (or `pt_BR`), which finds no other region's.
+                                       -- `pt` finds `pt-BR` (or `pt_BR`), which finds no other region's; and `yue`, `zh-yue`.
                                        AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?11))
                                             OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
+                                                IN (SELECT value FROM json_each(?11))
+                                            OR length(ft.language) > 3 AND lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
+                                                + instr(substr(replace(ft.language, '_', '-') || '-', instr(replace(ft.language, '_', '-') || '-', '-') + 1), '-')))
                                                 IN (SELECT value FROM json_each(?11)))
                                        AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
     EXISTS (SELECT 1 FROM works w WHERE w.id = cw.id
@@ -624,6 +700,9 @@ season_watch AS MATERIALIZED (
                                                     AND ft.kind = 'subtitle'
                                                     AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?12))
                                                          OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
+                                                             IN (SELECT value FROM json_each(?12))
+                                                         OR length(ft.language) > 3 AND lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
+                                                             + instr(substr(replace(ft.language, '_', '-') || '-', instr(replace(ft.language, '_', '-') || '-', '-') + 1), '-')))
                                                              IN (SELECT value FROM json_each(?12))))
                                             -- Or a file beside it, by the same.
                                             OR EXISTS (
@@ -633,6 +712,10 @@ season_watch AS MATERIALIZED (
                                                            IN (SELECT value FROM json_each(?12))
                                                        OR lower(substr(json_extract(b.value, '$.language'), 1,
                                                               instr(json_extract(b.value, '$.language') || '-', '-') - 1))
+                                                           IN (SELECT value FROM json_each(?12))
+                                                       OR length(json_extract(b.value, '$.language')) > 3 AND lower(substr(json_extract(b.value, '$.language') || '-', 1, instr(json_extract(b.value, '$.language') || '-', '-')
+                                                           + instr(substr(json_extract(b.value, '$.language') || '-',
+                                                              instr(json_extract(b.value, '$.language') || '-', '-') + 1), '-')))
                                                            IN (SELECT value FROM json_each(?12)))))
                                        AND (?3 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                                        AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
@@ -645,6 +728,9 @@ season_watch AS MATERIALIZED (
                                                     AND ft.kind = 'subtitle'
                                                     AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?12))
                                                          OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
+                                                             IN (SELECT value FROM json_each(?12))
+                                                         OR length(ft.language) > 3 AND lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
+                                                             + instr(substr(replace(ft.language, '_', '-') || '-', instr(replace(ft.language, '_', '-') || '-', '-') + 1), '-')))
                                                              IN (SELECT value FROM json_each(?12))))
                                             -- Or a file beside it, by the same.
                                             OR EXISTS (
@@ -654,6 +740,10 @@ season_watch AS MATERIALIZED (
                                                            IN (SELECT value FROM json_each(?12))
                                                        OR lower(substr(json_extract(b.value, '$.language'), 1,
                                                               instr(json_extract(b.value, '$.language') || '-', '-') - 1))
+                                                           IN (SELECT value FROM json_each(?12))
+                                                       OR length(json_extract(b.value, '$.language')) > 3 AND lower(substr(json_extract(b.value, '$.language') || '-', 1, instr(json_extract(b.value, '$.language') || '-', '-')
+                                                           + instr(substr(json_extract(b.value, '$.language') || '-',
+                                                              instr(json_extract(b.value, '$.language') || '-', '-') + 1), '-')))
                                                            IN (SELECT value FROM json_each(?12)))))
                                        AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
     EXISTS (SELECT 1 FROM works w WHERE w.id = cw.id
@@ -773,7 +863,11 @@ season_watch AS MATERIALIZED (
                 after_id,
                 query.without_copies,
                 then,
-                name_descends
+                name_descends,
+                whole,
+                begun,
+                onwards,
+                as_many
             )
             .fetch_all(self.db.read())
         };
@@ -804,7 +898,7 @@ season_watch AS MATERIALIZED (
     /// sees, each by name; an episode's genres and labels are its show's.
     /// The languages are their tracks' as their files tag them (`eng`), and
     /// their subtitle files' as their names give them (`en`), without a
-    /// region.
+    /// region (`pt-BR` is `pt`, and `zh-yue` is `yue`).
     pub async fn query_filters(
         &self,
         access: &Access,
@@ -863,12 +957,10 @@ season_watch AS MATERIALIZED (
                JOIN work_tags t ON t.work_id IN (found.id, found.root_id) AND t.kind IN ('genre', 'label')
                UNION SELECT 'year', CAST(year AS TEXT) FROM found WHERE year IS NOT NULL
                UNION SELECT 'rating', rating FROM found WHERE rating IS NOT NULL
-               -- Their tracks' and the files' beside them, whatever their region: `pt-BR` is `pt`.
-               UNION SELECT ft.kind, lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
-               FROM held JOIN file_tracks ft ON ft.file_id = held.id
+               -- Their tracks' and the files' beside them, as tagged.
+               UNION SELECT ft.kind, lower(ft.language) FROM held JOIN file_tracks ft ON ft.file_id = held.id
                WHERE ft.kind IN ('audio', 'subtitle') AND ft.language <> ''
-               UNION SELECT 'subtitle', lower(substr(json_extract(b.value, '$.language'), 1,
-                                                     instr(json_extract(b.value, '$.language') || '-', '-') - 1))
+               UNION SELECT 'subtitle', lower(json_extract(b.value, '$.language'))
                FROM held JOIN files f ON f.id = held.id JOIN json_each(f.sidecars) b
                WHERE json_extract(b.value, '$.kind') = 'subtitle' AND json_extract(b.value, '$.language') <> ''
                ORDER BY 1, 2"#,
@@ -886,8 +978,8 @@ season_watch AS MATERIALIZED (
                 "label" => filters.labels.push(row.value),
                 "year" => filters.years.extend(row.value.parse::<i64>().ok()),
                 "rating" => filters.ratings.push(row.value),
-                "audio" => filters.audio_languages.push(row.value),
-                "subtitle" => filters.subtitle_languages.push(row.value),
+                "audio" => filters.audio_languages.push(crate::language::regionless(&row.value)),
+                "subtitle" => filters.subtitle_languages.push(crate::language::regionless(&row.value)),
                 _ => {}
             }
         }
@@ -895,6 +987,10 @@ season_watch AS MATERIALIZED (
         for list in [&mut filters.genres, &mut filters.labels] {
             let mut seen = std::collections::HashSet::new();
             list.retain(|v| seen.insert(crate::alike(v)));
+        }
+        for list in [&mut filters.audio_languages, &mut filters.subtitle_languages] {
+            list.sort_unstable();
+            list.dedup();
         }
         filters.years.sort_unstable();
         filters.years.dedup();

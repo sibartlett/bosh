@@ -262,3 +262,108 @@ async fn search_finds_capitals_and_accents_beyond_ascii() {
     assert_eq!(f.titles(&all, search("arger revier")).await, ["Ärger im Revier"], "without accents, words apart");
     assert_eq!(f.titles(&all, search("первый")).await, ["Первый канал"]);
 }
+
+/// The nearest names to a search first, by any name a title has, as
+/// [`catalog::nearest_key`] ranks one; a double file's episode by its second's
+/// where the profile may see that.
+#[tokio::test]
+async fn a_searchs_nearest_names_come_first() {
+    let mut f = fixture().await;
+    let film = |title, year| Movie { title, year, rating: "PG", age: 0, genres: &[], audience: 7.0 };
+    let titles =
+        ["Glove", "A Love", "Last Love", "Love's Labour", "Loveless", "Love", "Labour of Love", "Amour", "Love Lane"];
+    for (title, year) in titles.into_iter().zip(2001..) {
+        f.movie(film(title, year), LIBRARY).await;
+    }
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::raw_sql(
+        "UPDATE works SET original_title = 'Love' WHERE title = 'Amour';
+         INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", origin, seq) VALUES
+             (x'00000000000000000000000000000a01', 'show', NULL, x'00000000000000000000000000000a01', 'en', 'Pairs',
+              'pairs', NULL, 'provider', 0),
+             (x'00000000000000000000000000000a02', 'season', x'00000000000000000000000000000a01',
+              x'00000000000000000000000000000a01', 'en', 'Season 1', 'season 1', 1, 'provider', 0),
+             (x'00000000000000000000000000000a03', 'episode', x'00000000000000000000000000000a02',
+              x'00000000000000000000000000000a01', 'en', 'Lost Love', 'lost love', 1, 'provider', 0),
+             (x'00000000000000000000000000000a04', 'episode', x'00000000000000000000000000000a02',
+              x'00000000000000000000000000000a01', 'en', 'Love', 'love', 2, 'provider', 0);
+         INSERT INTO copies (id, work_id, origin, added, seq) SELECT id, id, 'scanned', 0, 0 FROM works
+             WHERE title = 'Lost Love';
+         INSERT INTO copies (id, work_id, origin, added, seq, part_of)
+             VALUES (x'00000000000000000000000000000a04', x'00000000000000000000000000000a04', 'scanned', 0, 0,
+                     x'00000000000000000000000000000a03');
+         INSERT INTO work_tags (work_id, kind, value) VALUES (x'00000000000000000000000000000a04', 'label', 'Gore');",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable)
+             SELECT ?1, id, parent_id, root_id, kind, 1, 1 FROM works WHERE root_id = x'00000000000000000000000000000a01'",
+    )
+    .bind(LIBRARY)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let nearest =
+        |term: &str| WorksQuery { search: Some(term.into()), sort: WorksSort::Nearest, ..WorksQuery::default() };
+    let all = Access::everything();
+    let found = f.titles(&all, nearest("love")).await;
+    // "A Love" is under L, so it's the whole of a name of its own.
+    let expected =
+        ["Amour", "A Love", "Love", "Love Lane", "Love's Labour", "Loveless", "Labour of Love", "Last Love", "Glove"];
+    assert_eq!(found, expected);
+    // Every word but the last whole, and each title as near as its names are.
+    let expected = ["Love Lane", "Labour of Love", "Last Love", "Love's Labour"];
+    assert_eq!(f.titles(&all, nearest("love la")).await, expected);
+    for term in ["love", "l", "love la", "love's lab", "of love", "lane love", "lov", "ove", "a love", "LÖVE"] {
+        let query = WorksQuery { kinds: vec!["movie".into()], limit: 100, ..nearest(&catalog::alike(term)) };
+        for work in f.catalog.query_works(&all, &query).await.unwrap().items {
+            let other = if work.title == "Amour" { "Love" } else { &work.title };
+            let names = [work.title.as_str(), &work.sort_title, other];
+            assert_eq!(work.key, catalog::nearest_key("movie", names, term), "{term}: {}", work.title);
+        }
+    }
+    let labour = f.titles(&all, nearest("labour love")).await;
+    assert_eq!(labour, ["Labour of Love", "Love's Labour"], "words apart, as near by name");
+
+    // Then as asked, and by name in one sort as in two.
+    let by_year = WorksQuery { then: vec![(WorksSort::Year, true)], ..nearest("love") };
+    let expected =
+        ["Amour", "Love", "A Love", "Love Lane", "Loveless", "Love's Labour", "Labour of Love", "Last Love", "Glove"];
+    assert_eq!(f.titles(&all, by_year).await, expected);
+    let kinds = || ["movie", "show", "episode"].map(str::to_owned).to_vec();
+    let by_name =
+        |then: &[(WorksSort, bool)]| WorksQuery { kinds: kinds(), limit: 100, then: then.to_vec(), ..nearest("love") };
+    let name = (WorksSort::Name, false);
+    let ids = async |access: &Access, query: &WorksQuery| -> Vec<Uuid> {
+        f.catalog.query_works(access, query).await.unwrap().items.into_iter().map(|w| w.id).collect()
+    };
+    let one = ids(&all, &by_name(&[name])).await;
+    assert_eq!(one, ids(&all, &by_name(&[name, (WorksSort::Folders, false)])).await);
+
+    // The double file is as near as its second's name, unless that's hidden.
+    let pair = Uuid::from_u128(0xa03);
+    let place = |ids: &[Uuid]| ids.iter().position(|id| *id == pair);
+    assert_eq!(place(&one), Some(3), "after the movies that are");
+    let hidden = Access::new(None, vec![Rule { hidden: vec!["Gore".into()], ..Rule::default() }]);
+    assert_eq!(place(&ids(&hidden, &by_name(&[name])).await), Some(8), "after those with a word it begins");
+
+    // Whole in letters with marks of their own, which the index splits at.
+    f.movie(film("दंगल की रात", 2010), LIBRARY).await;
+    f.movie(film("दंगल", 2011), LIBRARY).await;
+    assert_eq!(f.titles(&all, nearest("दंगल")).await, ["दंगल", "दंगल की रात"]);
+
+    // In fullwidth letters, as they're typed and kept.
+    f.movie(film("ＳＰＹ ＧＡＭＥ", 2010), LIBRARY).await;
+    f.movie(film("ＳＰＹ", 2011), LIBRARY).await;
+    f.movie(film("Ａ ＳＰＹ", 2011), LIBRARY).await;
+    assert_eq!(f.titles(&all, nearest("ＳＰＹ")).await, ["ＳＰＹ", "ＳＰＹ ＧＡＭＥ", "Ａ ＳＰＹ"]);
+
+    // With nothing searched for, or nothing in it but punctuation, all are alike.
+    let blank = WorksQuery { search: None, ..nearest("") };
+    assert_eq!(f.titles(&all, blank).await.len(), titles.len() + 5);
+    assert_eq!(f.titles(&all, nearest("&")).await, Vec::<String>::new());
+}

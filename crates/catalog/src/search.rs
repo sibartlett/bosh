@@ -249,7 +249,7 @@ impl Search {
         let limit = usize::try_from(limit.clamp(1, RESULTS_AT_MOST)).unwrap_or(usize::MAX);
         let words = fold(query);
         // Names kept in fullwidth letters are matched in them too.
-        let fullwidth = query.chars().any(|c| ('\u{ff01}'..='\u{ff5e}').contains(&c));
+        let fullwidth = has_fullwidth(query);
         // A year at the end keeps titles of that year or one either side,
         // unless none of those has the other words, as typed or through
         // slips: then it's a word of the title. Names alike enough come
@@ -689,11 +689,17 @@ impl Catalog {
 }
 
 /// How well a name has the query's words, best first: the whole name, the
-/// name's start, a word of the name onwards, anywhere.
-fn tier(query: &[String], name: &[String]) -> u8 {
+/// name's start, a word of the name onwards, anywhere. Each of the query's
+/// words may be cut short, or with `whole` only the last.
+pub(crate) fn tier(query: &[String], name: &[String], whole: bool) -> u8 {
+    let last = query.len().saturating_sub(1);
     let from = |start: usize| {
         name.len().saturating_sub(start) >= query.len()
-            && query.iter().zip(&name[start..]).all(|(q, n)| n.starts_with(q.as_str()))
+            && query
+                .iter()
+                .zip(&name[start..])
+                .enumerate()
+                .all(|(n, (q, word))| if whole && n < last { word == q } else { word.starts_with(q.as_str()) })
     };
     if query == name {
         0
@@ -718,12 +724,12 @@ fn kind_rank(kind: &str) -> u8 {
 /// The works the names belong to, each once, best first; among equals,
 /// what's watched, then what's available.
 fn rank_as_typed(query: &[String], names: Vec<NameRow>) -> Vec<Found> {
-    rank(names, |name| u32::from(tier(query, name)))
+    rank(names, |name| u32::from(tier(query, name, false)))
 }
 
 /// As [`rank_as_typed`], the closest to the query first.
 fn rank_slipped(query: &[String], names: Vec<NameRow>) -> Vec<Found> {
-    rank(names, |name| closeness(query, name).saturating_mul(4).saturating_add(u32::from(tier(query, name))))
+    rank(names, |name| closeness(query, name).saturating_mul(4).saturating_add(u32::from(tier(query, name, false))))
 }
 
 fn rank(names: Vec<NameRow>, score: impl Fn(&[String]) -> u32) -> Vec<Found> {
@@ -1157,8 +1163,13 @@ pub(crate) fn unaccented(c: char) -> Option<char> {
     Some(base.unwrap_or(c))
 }
 
+/// Whether `query` is typed in fullwidth letters, or some of it is.
+pub(crate) fn has_fullwidth(query: &str) -> bool {
+    query.chars().any(|c| ('\u{ff01}'..='\u{ff5e}').contains(&c))
+}
+
 /// `word` with its ASCII letters and digits in fullwidth forms.
-fn to_fullwidth(word: &str) -> String {
+pub(crate) fn to_fullwidth(word: &str) -> String {
     word.chars()
         .map(|c| if c.is_ascii_graphic() { char::from_u32(u32::from(c) + 0xfee0).unwrap_or(c) } else { c })
         .collect()
@@ -1216,11 +1227,11 @@ mod tests {
     #[test]
     fn names_rank_whole_then_start_then_a_word_onwards_then_the_rest() {
         let q = words("office");
-        assert_eq!(tier(&q, &words("office")), 0);
-        assert_eq!(tier(&q, &words("Office Space")), 1);
-        assert_eq!(tier(&q, &words("The Office")), 2);
-        assert_eq!(tier(&words("space office"), &words("Office Space")), 3);
-        assert_eq!(tier(&words("star wa"), &words("Star Wars")), 1);
+        assert_eq!(tier(&q, &words("office"), false), 0);
+        assert_eq!(tier(&q, &words("Office Space"), false), 1);
+        assert_eq!(tier(&q, &words("The Office"), false), 2);
+        assert_eq!(tier(&words("space office"), &words("Office Space"), false), 3);
+        assert_eq!(tier(&words("star wa"), &words("Star Wars"), false), 1);
     }
 
     #[test]

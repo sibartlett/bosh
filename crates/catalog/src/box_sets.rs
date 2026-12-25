@@ -394,8 +394,8 @@ impl Catalog {
 
     /// Every box set a profile with `access` sees a film of, hidden ones
     /// only with `with_hidden`; with `at_least`, only those with that many
-    /// films it may see; with `named`, only those with it in their names
-    /// ([`crate::has_in_it`]). By name.
+    /// films it may see; with `named`, only those a search for it finds
+    /// ([`crate::found_by`]). By name.
     pub async fn box_sets_seen(
         &self,
         access: &Access,
@@ -406,7 +406,7 @@ impl Catalog {
         let sets: Option<Vec<Uuid>> = match named {
             None => None,
             Some(named) => {
-                let found = entries(self, None).await?.into_iter().filter(|s| crate::has_in_it(&s.name, named));
+                let found = entries(self, None).await?.into_iter().filter(|s| crate::found_by(&s.name, named));
                 Some(found.map(|s| s.id).collect())
             }
         };
@@ -444,10 +444,9 @@ impl Catalog {
             .filter(|set| !set.hidden)
             .filter_map(|set| {
                 let name = crate::fold(&set.name);
-                let all = words.iter().all(|w| name.iter().any(|n| n.starts_with(w.as_str())));
                 // The name begun as typed first.
                 let first = name.first().zip(words.first()).is_some_and(|(n, w)| n.starts_with(w.as_str()));
-                all.then_some((u8::from(!first), set))
+                crate::alike::starts_words_of(&words, &name).then_some((u8::from(!first), set))
             })
             .collect();
         named.sort_by(|(a, x), (b, y)| a.cmp(b).then(x.sort_name.cmp(&y.sort_name)));
