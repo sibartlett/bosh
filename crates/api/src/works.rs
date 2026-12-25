@@ -522,7 +522,7 @@ async fn recently_added(
     let mut rows = Vec::new();
     let mut read = HashMap::new();
     for library in libraries {
-        let works = state.catalog.recently_added(access, library.id, ROW_AT_MOST).await?;
+        let works = state.catalog.recently_added(access, library.id, None, ROW_AT_MOST).await?;
         let row = HomeRow {
             kind: RowKind::RecentlyAdded,
             title: language.t_with("rows.recentlyAddedIn", &[("library", &library.name)]),

@@ -25,7 +25,7 @@ use crate::shows::{self, Episode, Season, Tree};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
 /// The most works a listing reads.
-const WALK_AT_MOST: usize = 100_000;
+pub(super) const WALK_AT_MOST: usize = 100_000;
 
 /// A work as a listing has it.
 #[derive(Debug, Clone)]
@@ -149,7 +149,7 @@ async fn seasons_of(jellyfin: &Jellyfin, caller: &Caller, shows: &[Listed], into
 /// The episodes with a copy in `library`, of every show, as listed.
 async fn library_episodes(jellyfin: &Jellyfin, caller: &Caller, library: Uuid) -> JfResult<Vec<Listed>> {
     let rows =
-        jellyfin.inner.catalog.episodes(&caller.limits.access, EpisodesOf::Library(library), false, None).await?;
+        jellyfin.inner.catalog.episodes(&caller.limits.access, EpisodesOf::Library(library), false, None, None).await?;
     Ok(shows::fold(rows).iter().take(WALK_AT_MOST).map(shows::episode_listed).collect())
 }
 

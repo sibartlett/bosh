@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use futures_util::future::try_join_all;
 use uuid::Uuid;
 
-use crate::{Access, Catalog, CatalogError, Continuing, Library, LibraryOf, ShowWatch, WorkSummary};
+use crate::{Access, Catalog, CatalogError, Continuing, Library, LibraryOf, MarkedBy, ShowWatch, WorkSummary};
 
 /// What changed in a library ([`Catalog::library_changes`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -85,14 +85,17 @@ impl Catalog {
     /// `library`'s top-level works (movies, shows…) that `access` sees,
     /// the latest to arrive first: the built-in Recently Added's rule.
     /// Works without an arrival (wanted, never copied in) aren't among
-    /// them.
+    /// them. With `marked`, of movies only those a profile has watched, or
+    /// hasn't: a show's mark is its episodes', which aren't read here.
     pub async fn recently_added(
         &self,
         access: &Access,
         library: Uuid,
+        marked: Option<MarkedBy>,
         limit: u32,
     ) -> Result<Vec<WorkSummary>, CatalogError> {
         let limit = i64::from(limit);
+        let (profile, watched) = MarkedBy::parts(marked);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let mut works = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.sort_title, w.year,
@@ -102,6 +105,9 @@ impl Catalog {
                          AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))) AS "reachable!: i64"
                FROM library_works lw JOIN works w ON w.id = lw.work_id
                WHERE lw.library_id = ?1 AND lw.parent_id IS NULL AND lw.added IS NOT NULL
+                 AND (?5 IS NULL OR w.kind <> 'movie'
+                      OR ?6 = EXISTS (SELECT 1 FROM work_states st WHERE st.profile_id = ?5 AND st.work_id = w.id
+                                        AND st.watched = 1))
                  AND (?3 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                  AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
@@ -115,7 +121,9 @@ impl Catalog {
             library,
             limit,
             libraries,
-            rules
+            rules,
+            profile,
+            watched
         )
         .fetch_all(self.db.read())
         .await?
