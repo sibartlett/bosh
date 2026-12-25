@@ -29,7 +29,8 @@ pub struct FieldValue {
     /// `generated`.
     pub source: String,
     /// The country (ISO 3166-1) an age rating is for, where it's known. One
-    /// the owner typed is for the server's, which it's read by.
+    /// the owner typed is for the server's, which it's read by, unless it's
+    /// the rating the work had, written another way.
     pub country: Option<String>,
     /// What an edit replaced, for the owner's.
     pub replaced: Option<Replaced>,

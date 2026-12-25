@@ -508,9 +508,8 @@ pub(crate) async fn match_by_hand(
     // The works named alike beside it, still waiting.
     let mut alike_works = Vec::new();
     if alike {
-        match state.catalog.waiting_work(work).await {
-            Ok(Some(waiting)) => alike_works = waiting.alike,
-            Ok(None) => {}
+        match state.catalog.waiting_alike(work).await {
+            Ok(works) => alike_works = works,
             Err(err) => return Err(Box::new(internal(&err))),
         }
     }
@@ -644,7 +643,8 @@ pub(crate) struct FieldInfo {
     /// `embedded`, `provider` or `generated`.
     source: String,
     /// The country a `content_rating` is for (ISO 3166-1), where it's known:
-    /// for an edit, the server's.
+    /// for an edit, the server's, or the one its value had already where
+    /// the rating is the same.
     #[serde(skip_serializing_if = "Option::is_none")]
     country: Option<String>,
     /// For an edit, the value it replaced.

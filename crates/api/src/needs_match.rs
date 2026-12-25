@@ -1,5 +1,5 @@
 //! Needs a match ([scanning.md](../../../specs/scanning.md#needs-a-match)),
-//! for administrators: the copies a search couldn't match on its own, each
+//! for administrators: the movies and shows a search couldn't match on its own, each
 //! with its path, what its name says, and its best candidates with their
 //! posters, years and why they scored as they did; and making one the
 //! owner's own. Beside them, the close calls: matches taken without a
@@ -64,13 +64,16 @@ pub(crate) struct ParsedName {
 
 /// Where a work is kept, by its first file at `path` under `root`, and what
 /// that says of it: a movie's file and its name; a show's folder and its
-/// name there, or its file's own path where it's loose among other shows'.
+/// name there, or its first file's path where that alone says which show it is.
 fn named(state: &AppState, show: bool, root: &str, path: &str) -> (String, ParsedName) {
     let max_year = context::time::max_year(state.context.clock().now());
     if show {
         let name = scan::episodes::parse_episode_in(root, path, max_year);
-        let loose = !path.contains('/') && !scan::episodes::parse_episode(path, max_year).show.is_empty();
-        let kept = if loose { whole_path(root, path) } else { show_path(root, &name.show_folder) };
+        // Without a folder of its own, the location is the show, unless its
+        // file says which it is: then others may be kept there too.
+        let own_name = !scan::episodes::parse_episode(path, max_year).show.is_empty();
+        let by_file = name.show_folder.is_empty() && own_name;
+        let kept = if by_file { whole_path(root, path) } else { show_path(root, &name.show_folder) };
         let parsed = ParsedName {
             year: name.year,
             edition: None,
@@ -210,7 +213,7 @@ fn info(state: &AppState, waiting: Waiting, waiting_for: Option<&'static str>) -
     }
 }
 
-/// The copies waiting for a match, in every library or one, newest first,
+/// The movies and shows waiting for a match, in every library or one, newest first,
 /// a page at a time.
 #[utoipa::path(
     get,

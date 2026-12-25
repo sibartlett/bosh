@@ -63,11 +63,11 @@ async fn a_show_waiting_is_listed_once_by_its_folder() {
 
 #[tokio::test]
 async fn a_show_without_a_folder_of_its_own_is_its_location_or_its_file() {
-    // Its season's folder at the location's root, its files named after it
-    // or not: the location is the show, and names it where they don't. A
-    // file loose there, beside other shows', is named itself.
+    // Files that don't say which show they're of: the location is the show,
+    // and names it. One that does may be beside other shows', so it's named
+    // itself.
     for (path, at, title) in [
-        ("Season 1/Lantern S01E01.mkv", "/shows", "Lantern"),
+        ("Season 1/Lantern S01E01.mkv", "/shows/Season 1/Lantern S01E01.mkv", "Lantern"),
         ("Season 1/S01E01.mkv", "/shows", "shows"),
         ("S01E01.mkv", "/shows", "shows"),
         ("Lantern S01E01.mkv", "/shows/Lantern S01E01.mkv", "Lantern"),

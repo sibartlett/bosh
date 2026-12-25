@@ -11507,7 +11507,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "The copies waiting for a match, in every library or one, newest first,\na page at a time.",
+        "summary": "The movies and shows waiting for a match, in every library or one, newest first,\na page at a time.",
         "operationId": "list_needs_match",
         "parameters": [
           {
@@ -38086,7 +38086,7 @@
               "string",
               "null"
             ],
-            "description": "The country a `content_rating` is for (ISO 3166-1), where it's known:\nfor an edit, the server's."
+            "description": "The country a `content_rating` is for (ISO 3166-1), where it's known:\nfor an edit, the server's, or the one its value had already where\nthe rating is the same."
           },
           "field": {
             "type": "string",

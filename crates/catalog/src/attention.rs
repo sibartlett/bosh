@@ -236,14 +236,21 @@ impl Catalog {
     }
 
     /// One work waiting in Needs a match; `None` if it isn't (matched,
-    /// merged, made the owner's own or gone meanwhile).
+    /// merged, made the owner's own or gone meanwhile). Those named alike
+    /// aren't read: [`Catalog::waiting_alike`] has them.
     pub async fn waiting_work(&self, work: Uuid) -> Result<Option<Waiting>, CatalogError> {
         let mut read = self.db.read().begin().await?;
-        let Some(mut waiting) = waiting_in(&mut read, work, None).await? else { return Ok(None) };
-        if waiting.work.kind == "movie" {
-            waiting.alike = MoviesWaiting::read(&mut read).await?.alike(&waiting);
+        waiting_in(&mut read, work, None).await
+    }
+
+    /// The other movies waiting that a choice for `work` can go to
+    /// ([`Waiting::alike`]): none for a show, or a work that isn't waiting.
+    pub async fn waiting_alike(&self, work: Uuid) -> Result<Vec<(Uuid, i64)>, CatalogError> {
+        let mut read = self.db.read().begin().await?;
+        match waiting_in(&mut read, work, None).await? {
+            Some(waiting) if waiting.work.kind == "movie" => Ok(MoviesWaiting::read(&mut read).await?.alike(&waiting)),
+            _ => Ok(Vec::new()),
         }
-        Ok(Some(waiting))
     }
 
     /// The blob a candidate's poster, `provider`'s picture named `file`,

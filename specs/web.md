@@ -1432,7 +1432,7 @@ What it shows and in what order comes with the work from the server:
   genres."). A show's date is called First aired, as on its page. Under a
   rating is the country it's for ("From TMDB, for the United States"), in
   the browser's own name for it, where it's known: one typed here is for
-  the server's country, and the rating it replaced says its own where
+  the server's country (unless it's the rating there already, written another way), and the rating it replaced says its own where
   that's another. An empty
   title, or a value the server refuses, is said by its field and nothing
   is saved. Enter in a one-line field is Save (not
