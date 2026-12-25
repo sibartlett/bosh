@@ -2513,8 +2513,8 @@ Notification settings icon beside the heading. It opens Account → Notification
   episode. Other events about the same subject group as
   [notifications.md](specs/notifications.md#grouping) describes. A
   failed delivery says which channel failed under the story.
-- **Security**. A new sign-in names the browser, place and time and
-  opens Sessions. Only the main profile sees account notices. They go
+- **Security**. A new sign-in names the browser or app, place and time.
+  A browser's opens Sessions, an app's Apps and devices. Only the main profile sees account notices. They go
   immediately to Bosh and subscribed web push, and to verified email
   only where email notifications are available to the main profile.
   There are no switches for security notices.
