@@ -98,6 +98,7 @@ export function ArtTiles({
   plex,
   onChoose,
   onAdd,
+  onAdding,
 }: {
   kind: ArtworkKind;
   side: ArtworkSide;
@@ -108,15 +109,21 @@ export function ArtTiles({
   plex?: boolean;
   onChoose: (pick: ArtworkPick) => void;
   onAdd: (picture: Added) => void;
+  /** Whether one is on its way, from this computer or a link: it's chosen once it's here, so a save waits for it. */
+  onAdding?: (adding: boolean) => void;
 }) {
   const { t } = useTranslation("collections");
   const name = useId();
   const file = useRef<HTMLInputElement>(null);
+  const linkTile = useRef<HTMLButtonElement>(null);
+  const linkField = useRef<HTMLDivElement>(null);
   const [linking, setLinking] = useState(false);
   const [link, setLink] = useState("");
   const poster = kind === "poster";
   const upload = useMutation({
     mutationFn: addPicture,
+    onMutate: () => onAdding?.(true),
+    onSettled: () => onAdding?.(false),
     onSuccess: (picture) => {
       onAdd({ ...picture, link: false });
       onChoose({ kind: "picture", picture: picture.hash });
@@ -124,18 +131,22 @@ export function ArtTiles({
   });
   const fetchLink = useMutation({
     mutationFn: addPictureFromLink,
+    onMutate: () => onAdding?.(true),
+    onSettled: () => onAdding?.(false),
     onSuccess: (picture) => {
+      // The field goes: its focus is the tile's that opened it, unless someone has moved on.
+      if (linkField.current?.contains(document.activeElement)) linkTile.current?.focus();
       onAdd({ ...picture, link: true });
       onChoose({ kind: "picture", picture: picture.hash, link: true });
       setLinking(false);
       setLink("");
     },
   });
-  const fetchNow = () => {
-    if (link.trim() && !fetchLink.isPending) fetchLink.mutate(link.trim());
-  };
   // Each goes off by itself, not with their fieldset, which would take focus from the one that has it.
   const off = busy || upload.isPending || fetchLink.isPending;
+  const fetchNow = () => {
+    if (link.trim() && !off) fetchLink.mutate(link.trim());
+  };
   const size = (p: { width?: number | null; height?: number | null }) =>
     p.width && p.height ? `${p.width} × ${p.height}` : null;
   const tile = (
@@ -230,7 +241,10 @@ export function ArtTiles({
           </span>
         </BareButton>
         <BareButton
+          ref={linkTile}
           className="art-opt art-add"
+          // Focus can reach it while its link is fetched, for when the field goes.
+          busy={fetchLink.isPending}
           disabled={off}
           aria-expanded={linking}
           onClick={() => setLinking((on) => !on)}
@@ -260,7 +274,7 @@ export function ArtTiles({
       {upload.error && <Problem error={upload.error} />}
       {linking && (
         // Not a form: the editor around a dialog is one.
-        <div className="art-link">
+        <div ref={linkField} className="art-link">
           <label htmlFor={`${name}-link`}>{t("art.linkLabel")}</label>
           <div className="art-link-row">
             <input
@@ -278,7 +292,7 @@ export function ArtTiles({
                 fetchNow();
               }}
             />
-            <Button kind="secondary" busy={fetchLink.isPending && t("art.fetching")} onClick={fetchNow}>
+            <Button kind="secondary" busy={fetchLink.isPending && t("art.fetching")} disabled={off} onClick={fetchNow}>
               {t("art.fetch")}
             </Button>
           </div>
@@ -341,6 +355,7 @@ export function CollectionArtworkDialog({
   const [tab, setTab] = useState<ArtworkKind>("poster");
   const [draft, setDraft] = useState<ArtworkDraft>(initial ?? {});
   const [added, setAdded] = useState<Record<ArtworkKind, Added[]>>({ poster: [], backdrop: [] });
+  const [adding, setAdding] = useState<Record<ArtworkKind, boolean>>({ poster: false, backdrop: false });
   const ids = useId();
   const kinds: ArtworkKind[] = ["poster", "backdrop"];
   const changed = art.data
@@ -435,6 +450,7 @@ export function CollectionArtworkDialog({
                 busy={save.isPending}
                 onChoose={(pick) => setDraft((now) => ({ ...now, [k]: pick }))}
                 onAdd={(picture) => setAdded((now) => ({ ...now, [k]: [...now[k], picture] }))}
+                onAdding={(on) => setAdding((now) => ({ ...now, [k]: on }))}
               />
             </div>
           ))}
@@ -445,6 +461,7 @@ export function CollectionArtworkDialog({
         <DialogCancel>{t("art.cancel")}</DialogCancel>
         <DialogSave
           type="button"
+          ready={dirty && !adding.poster && !adding.backdrop}
           busy={save.isPending && t("art.saving")}
           onClick={() => (onUse ? use() : save.mutate())}
         >

@@ -1342,7 +1342,7 @@
     art.linkOpen = null;
     art.linked[kind] = linkPicture[kind];
     art.now[kind] = linkPicture[kind];
-    redrawArt(`input[name='cl-art-${kind}'][value='${linkPicture[kind]}']`);
+    redrawArt(`[data-cl-art-link='${kind}']`);
     A.say("Fetched. It’s chosen; Save to use it.");
   });
 
