@@ -1337,7 +1337,11 @@ export function PlayerPage(props: {
     nexttrack: () =>
       !blocked &&
       coming &&
-      leaveThen(() => (gone.current ? void navigate(openAddress() ?? `/play/${work}`) : playEntry(coming.entry))),
+      leaveThen(() => {
+        const other = gone.current ? openAddress() : null;
+        if (other) void navigate(other);
+        else playEntry(coming.entry);
+      }),
   };
   const artwork = info.data?.backdrop?.address ?? info.data?.poster?.address ?? null;
   useEffect(() => {

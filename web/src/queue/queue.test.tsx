@@ -10,7 +10,7 @@ import { SWITCHED } from "../askedAs";
 import { at, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
 import { forgetCollecting, seeHere } from "../downloads/collector";
 import { forgetStored, keptDownload, storeKept } from "../downloads/testing";
-import { forgetSession, noteSession } from "../player/store";
+import { closePlayer, forgetSession, noteSession } from "../player/store";
 import { forgetPageVersion, noteLost } from "../shell/serverReach";
 import { queueQuery, type Entry, type Queue } from "./data";
 import { QueueView } from "./QueueView";
@@ -536,6 +536,20 @@ test("the system's Next, asked over an editor as Autoplay moves on by itself, op
   // The Thing plays on: it isn't started again.
   await act(async () => {});
   expect(plays(sent)).toHaveLength(2);
+});
+
+test("the system's Next, asked over an editor as the player is closed, opens what was next", async () => {
+  const handlers = new Map<string, (() => void) | null>();
+  const session = { setActionHandler: (name: string, act: (() => void) | null) => handlers.set(name, act) };
+  vi.stubGlobal("navigator", { ...navigator, mediaSession: session });
+  await smallOver("/playlists/new");
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  act(() => handlers.get("nexttrack")?.());
+  await screen.findByRole("dialog", { name: "Leave without saving?" });
+  act(() => closePlayer());
+  await user.click(screen.getByRole("button", { name: "Leave without saving" }));
+  await vi.waitFor(() => expect(at.current).toBe("/play/w2"));
 });
 
 test("Autoplay's next, small over an editor, keeps the focus the small player had, and asks nothing", async () => {
