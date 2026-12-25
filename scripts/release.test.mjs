@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +15,7 @@ import {
   compareVersions,
   crates,
   currentVersion,
+  files,
   imageName,
   moveUnreleased,
   newestRun,
@@ -337,11 +339,39 @@ test("the files are the release's, each as its build job made it", () => {
   expect(() => checksums("0.1.0", files, "not a checksum")).toThrow("isn't a file's checksum");
 });
 
-test("the notes end with the image and how to check a download, by the repository's name", () => {
+test("the API's document joins the files as committed, and a dry run's says the version it builds", () => {
+  const root = sample();
+  const document = "bosh-0.1.0-openapi.json";
+  const sum = (text) => createHash("sha256").update(text).digest("hex");
+  const built = releaseFiles("0.1.0").filter((name) => name !== document);
+  const downloaded = () => {
+    const out = folder();
+    for (const name of built) writeFileSync(join(out, name), name);
+    return out;
+  };
+  const env = { VERSION: "0.1.0", DIGESTS: built.map((name) => `${sum(name)}  ${name}\n`).join("") };
+  const dryRun = downloaded();
+  files(root, dryRun, env);
+  setVersion(root, "0.1.0");
+  const out = downloaded();
+  files(root, out, env);
+  const committed = readFileSync(join(root, "crates/api/openapi.json"), "utf8");
+  for (const made of [out, dryRun]) expect(readFileSync(join(made, document), "utf8")).toBe(committed);
+  expect(readFileSync(join(out, "SHA256SUMS"), "utf8")).toBe(`${env.DIGESTS}${sum(committed)}  ${document}\n`);
+  // One that a build job made isn't taken for it, nor its checksum.
+  const other = { ...env, DIGESTS: `${env.DIGESTS}${sum("other")}  ${document}\n` };
+  expect(() => files(root, downloaded(), other)).toThrow(`${document} isn't the file its build job made`);
+  const extra = downloaded();
+  writeFileSync(join(extra, document), "other");
+  expect(() => files(root, extra, env)).toThrow("EEXIST");
+});
+
+test("the notes end with the image, the API's document and how to check a download, by the repository's name", () => {
   expect(imageName("Some-Org/Bosh")).toBe("ghcr.io/some-org/bosh");
   const page = notesPage("- First.", "0.1.0", "Some-Org/Bosh");
   expect(page).toStartWith("- First.\n");
   expect(page).toContain("`ghcr.io/some-org/bosh:0.1.0`");
+  expect(page).toContain("`bosh-0.1.0-openapi.json`");
   expect(page).toContain("gh attestation verify <file> --repo Some-Org/Bosh");
 });
 

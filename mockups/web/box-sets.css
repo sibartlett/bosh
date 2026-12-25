@@ -31,56 +31,6 @@
   outline-offset: 2px;
 }
 
-/* ---- The page's head: TMDB's backdrop for the set, as a title page's ---- */
-.bs-page .bs-banner {
-  position: relative;
-  aspect-ratio: 27/10;
-  max-height: 44vh;
-  width: 100%;
-  overflow: hidden;
-  border-radius: var(--radius-lg);
-  background: var(--color-forest);
-  margin-bottom: 0;
-}
-.bs-page .bs-banner.poster-only {
-  aspect-ratio: auto;
-  max-height: none;
-  overflow: visible;
-  background: transparent;
-  border-radius: 0;
-  margin-bottom: 20px;
-}
-.bs-page .bs-banner:not(.poster-only) + .cl-head {
-  padding-inline: clamp(12px, 2vw, 30px);
-}
-.bs-page .bs-banner:not(.poster-only) + .cl-head .cl-head-art {
-  margin-top: -40px;
-}
-.bs-page .bs-banner:not(.poster-only) + .cl-head .cl-head-art .cover {
-  outline: 3px solid var(--color-paper);
-}
-.bs-page .bs-banner:not(.poster-only) + .cl-head .cl-head-text {
-  padding-top: 24px;
-}
-@media (max-width: 680px) {
-  .bs-page .bs-banner {
-    aspect-ratio: 16/9;
-    border-radius: var(--radius-md);
-  }
-  .bs-page .bs-banner:not(.poster-only) + .cl-head {
-    padding-inline: 4px;
-  }
-  .bs-page .bs-banner:not(.poster-only) + .cl-head .cl-head-art {
-    margin-top: -28px;
-  }
-  .bs-page .bs-banner:not(.poster-only) + .cl-head .cl-head-text {
-    padding-top: 0;
-  }
-  .bs-page .bs-banner:not(.poster-only) + .cl-head h1 {
-    padding-top: 12px;
-  }
-}
-
 /* ---- The tab ---- */
 .bs-tab {
   margin-top: 24px;

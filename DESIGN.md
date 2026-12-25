@@ -1346,7 +1346,25 @@ by a rule, so a cover never tells anyone how a collection is made
    posters, or cost the server drawing, storage and a hash for a card that
    says only "nothing here yet".
 
-It stays apart from its neighbors while plainly of their family: a
+**A library's cover** is only for Jellyfin's apps, which show libraries as
+wide tiles; the web client shows none. The server draws it, 16:9
+(1280×720):
+
+- **Three posters side by side**, each filling the height and a third of the
+  width, cropped equally at its sides (about a ninth of it in all), with a
+  collection's 2 px seam of `night`. They're the library's best rated titles
+  that everyone who sees the library may see ([catalog.md](specs/catalog.md#a-librarys-cover)).
+- **Two, or one**, stand whole in the middle, 76 % of the height, on the
+  first's own poster enlarged, blurred and darkened, as a collection of one
+  does.
+- **None**: no picture. The app draws its own icon.
+- **No text**: apps write the library's name themselves, and a name drawn on
+  it would treat some scripts worse than others.
+- Weighed: ten posters in two rows (no title can be told on a phone), and
+  three whole posters on the blurred field for every library (nothing
+  cropped, but smaller, and most of the tile is blur).
+
+A collection's cover stays apart from its neighbors while plainly of their family: a
 film is one poster; a [box set](#box-sets) is drawn as a collection is, its
 own poster from TMDB or the same automatic cover; a playlist's cover is square, four posters in
 a 2×2, which the server composes too. At the smallest sizes (a shelf on a phone, about 120px; the rows page's
@@ -1356,31 +1374,21 @@ but plainly a collection of films. Administrators also read what keeps it, under
 
 **A collection's page** (`#collection/late-night`):
 
-- **The backdrop**, when it has one: the one an administrator chose, else
+- **The top**, [as every list's page has it](#the-top-of-a-lists-page):
+  its backdrop, when it has one: the one an administrator chose, else
   its first work's (the first of its first eight with one, in the
   collection's own order whatever the grid's sort, as its cover is; each
-  viewer's own). It's a work's banner ([Hero and banner](#hero-and-banner)): 2.7:1
-  on a desk, the banner and the head sharing a width of at most 1120px,
-  narrowed on short windows so the banner takes at most 40 % of their
-  height; 16:9 on a phone; `radius-lg` on `forest`, with "← Movies’
-  collections" on its `night` pill at the top left. The cover overlaps
-  its foot by 32px (16px on a phone) with a `paper` edge, and the head
-  sits inset under it (`#collection/oscar-nights`). The grid below keeps
-  the page's width. Without one, or with **No backdrop** chosen, the
-  plain back link every other page uses, and the head under it
-  (`#collection/animation`).
-- "← Movies’ collections", then the head: the cover (`clamp(112px, 15vw,
-  200px)`, `shadow-md`) beside the name at `title`, then a facts line
-  (how many, the years they span, how long they run, tabular), the
-  summary (`lg`, 60ch), and the actions: **Play** (filled, `primary`)
+  viewer's own), with "← Movies’ collections" on it
+  (`#collection/oscar-nights`). Without one, or with **No backdrop**
+  chosen, the plain back link (`#collection/animation`).
+- Its facts are how many, the years they span and how long they run. **Play**
   plays them in the page's order and the queue names the collection
   ("Next in Late Night", [The queue](#the-queue)); **Shuffle** (quiet);
   **More** for administrators. Then the grid, with a Sort above it (the
   collection's own order first: "Collection order", or "The rule’s order"
   for a smart one; Release date, Title, Date added) and the count.
-- **What only administrators read**, in a quiet box (`sunken` with a
-  `line` edge, `sm`, the icon in `primary-soft`) under the summary, its
-  first words bold:
+- **What only administrators read**, in the quiet box under the
+  summary:
   - *Updates itself*, and where any part is the viewer's own, a
     `tint-soft` pill **Different for each person** with a person icon
     beside it; then the rule in words as a lead and a short list, one
@@ -1544,15 +1552,43 @@ playlist** at the head. Empty: "No playlists yet", what a playlist is
 ("yours alone: films and episodes in the order you choose"), how to add,
 and New playlist.
 
-**A playlist's page** (`#playlists/sunday`): the square cover in the
-collection's place, the name, "Your playlist · 5 titles · 7 h 8 min",
-Play, Shuffle and More (Rename, Make it update itself, Delete the
-playlist). Then its entries as the ordered list, films and episodes
-mixed: an episode as its still and "Slow Horses · S5 E5", a film as its
-poster in the still's width and "2026 · Action & Adventure"; a show as
-its poster and how many seasons, playing on from the profile's next
-episode. A smart playlist's entries are numbered rows without Move or
-Remove, its rule in words above them.
+**A playlist's page** (`#playlists/sunday`): [the same top](#the-top-of-a-lists-page)
+with a square cover and never a backdrop or a summary: the name, "Your
+playlist · 5 titles · 7 h 8 min", Play, Shuffle and More (Rename, Make it
+update itself, Delete the playlist). Then its entries as the ordered list,
+films and episodes mixed: an episode as its still and "Slow Horses · S5
+E5", a film as its poster in the still's width and "2026 · Action &
+Adventure"; a show as its poster and how many seasons, playing on from the
+profile's next episode. A smart playlist's entries are numbered rows
+without Move or Remove, its rule in words in the quiet box above them.
+
+#### The top of a list's page
+
+A collection's, a playlist's and a [box set's](#box-sets) page start with the
+same top section (`ListHead`, and `boshListHead` in the mockup). From the top:
+
+- **Out of date**, when the page couldn't be refreshed: the `trouble`
+  notice, above everything else.
+- **The way back**: the plain back link every page uses or, with a
+  backdrop, on its `night` pill at the banner's top left. The banner is
+  the page's width, 2.7:1 and at most 44 % of the window's height; 16:9
+  on a phone; `radius-lg` (`radius-md` on a phone) on `forest`. A picture
+  that doesn't load leaves the plain back link.
+- **The head**: the cover (`clamp(112px, 15vw, 200px)`, `shadow-md`)
+  beside the name at `title`, a facts line (tabular) and the summary
+  (`lg`, 60ch). Under a banner it sits inset, the cover over the banner's
+  foot by 40px (28px on a phone) with a `paper` edge.
+- **The quiet box**: `sunken` with a `line` edge, `sm`, the icon in
+  `primary-soft`, its first words bold: a rule in words, what keeps the
+  list, or that it's hidden.
+- **The actions**: **Play** (filled, `primary`), then the page's own,
+  quiet. With nothing to play, Play is dimmed and pressing it says why.
+  What an action did is said in a line under them.
+
+On a TV or with a controller, the page starts on Play once its list has
+loaded, or on the way back when there's nothing to play. Someone who has
+already moved stays where they are. **Loading** is the same shape in
+skeletons, the way back included.
 
 #### Choosing a collection's artwork
 
@@ -1711,8 +1747,8 @@ limits later hide drops out of the list and its count.
 
 #### States
 
-- **Loading**: skeletons in the page's shape: the cover, the title's lines
-  and the grid (`?cl=loading#collection/late-night`); a grid for the tab;
+- **Loading**: [the top's skeleton](#the-top-of-a-lists-page) and the grid's
+  (`?cl=loading#collection/late-night`); a grid for the tab;
   rows for Playlists.
 - **Out of date**: the `trouble` notice above the page ("This page
   couldn’t be brought up to date.", the server's words, Retry;
@@ -1791,20 +1827,15 @@ they're gathered here.", and Browse Movies (`?bs=none`).
 ([Collections and playlists](#collections-and-playlists)) without what
 people make.
 
-- **The banner**: its backdrop (the one an administrator chose, else the
-  set's own from TMDB, else its first film's here), as a title page's
-  ([Hero and banner](#hero-and-banner)): 2.7:1 on a desk (at most 44 % of
-  the window's height), 16:9 on a phone, `radius-lg` on `forest`, with
-  "← Movies’ box sets" on its `night` pill at the top left. The cover
-  overlaps its foot by 40px (28px on a phone) with a `paper` edge, and
-  the head sits inset under it. With None chosen, it's the plain back
-  link every other page uses, and the head starts under it.
-  (`#box-set/toy-story` has no TMDB poster or backdrop: its cover is the
-  automatic one, its banner its film's backdrop.)
-- The head: the cover, the name at `title`,
-  the facts line ("2 of 6 films · 2012–2026 · 5 h": the years TMDB's films
-  span, the running time of those here), TMDB's summary, and the actions:
-  **Play** starts at the first film here the person hasn't watched, and
+- **The top**, [as every list's page has it](#the-top-of-a-lists-page):
+  its backdrop (the one an administrator chose, else the set's own from
+  TMDB, else its first film's here), with "← Movies’ box sets" on it.
+  With None chosen, the plain back link. (`#box-set/toy-story` has no TMDB
+  poster or backdrop: its cover is the automatic one, its banner its
+  film's backdrop.)
+- Its facts are "2 of 6 films · 2012–2026 · 5 h": the years TMDB's films
+  span, the running time of those here. The summary is TMDB's. **Play**
+  starts at the first film here the person hasn't watched, and
   names it, by its own title without the series' name, once they've
   watched one before it ("Play Catching Fire"), the queue going on
   through the rest in order; **Edit** (quiet, a pencil) for
@@ -6798,7 +6829,8 @@ What the mockup uses, and the rules for the client:
   3. Browsing: `Poster` (with its placeholder and badges), `Shelf`,
      `PosterGrid`, `Hero`, `WorkPage` (banner and sheet), `EpisodeRow`,
      `SeasonTabs`, `CopiesPicker`, `ScanStatus`; with collections and
-     playlists, `CollectionPage`, `PlaylistPage`, `OrderedList` (shared
+     playlists, `CollectionPage`, `PlaylistPage`, `ListHead` (the top of
+     both and of a box set's), `OrderedList` (shared
      with the queue's rows), `CardMenu`, `PlaylistPicker`, and, loaded on
      demand, `RuleBuilder` and `RowsEditor`.
   4. Sign-in and setup: `SignInForm`, `SetupSteps`, `LibraryForm` with

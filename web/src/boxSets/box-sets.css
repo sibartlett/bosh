@@ -1,8 +1,8 @@
 /* Box sets (DESIGN.md#box-sets; mockups/web/box-sets.css): a movie
    library's Box sets tab, a box set's page with the films the server
    doesn't have, the "Part of" strip on a film's page, and the
-   administrators' editor. Builds on collections.css's head and covers and
-   browse.css's banner, rows and grid. Tokens only. */
+   administrators' editor. Builds on list-head.css's top, collections.css's
+   covers and browse.css's rows and grid. Tokens only. */
 
 /* ---- The tab ---- */
 .bs-tab {

@@ -211,7 +211,15 @@ const description = "Check what Bosh supports today and what is planned, from pl
       settle();
     };
 
+    // Each step in the browser's history keeps the filter its list had. Firefox forgets it when the
+    // link already in the address is followed again, so it's saved again before leaving a step.
+    let address = "";
+    let listed = "";
+    const keep = () => history.replaceState({ filter: listed }, "");
     const update = () => {
+      address = location.hash;
+      listed = filter.value;
+      keep();
       const roadmap = filter.value === "planned";
       heading.textContent = roadmap ? "Roadmap" : "Topics";
       summary.textContent = roadmap ? "Roadmap" : "Topics";
@@ -229,10 +237,13 @@ const description = "Check what Bosh supports today and what is planned, from pl
       }
     };
 
+    const addressed = () => [...sections].find(section => `#${section.id}` === location.hash);
     const restore = () => {
-      const target = document.getElementById(location.hash.slice(1));
-      if (target?.hasAttribute("data-roadmap")) filter.value = "planned";
-      else if (target?.hasAttribute("data-topic") && filter.value === "planned") filter.value = "all";
+      const target = addressed();
+      const kept = history.state?.filter;
+      if (kept) filter.value = kept;
+      else if (target?.hasAttribute("data-roadmap")) filter.value = "planned";
+      else if (target && filter.value === "planned") filter.value = "all";
       update();
       // A link followed changes the address too. Back or an edited address ends the way there.
       follow(location.hash, onTheWay && !!followed && location.hash === followed);
@@ -241,7 +252,11 @@ const description = "Check what Bosh supports today and what is planned, from pl
     filter.parentElement!.hidden = false;
     restore();
     filter.addEventListener("change", () => {
-      history.replaceState(null, "", location.pathname + location.search);
+      // The new list has no topic in its address. Back returns to the one that was followed.
+      if (addressed()) {
+        keep();
+        history.pushState(null, "", location.pathname + location.search);
+      } else history.replaceState(null, "", location.pathname + location.search);
       update();
       follow("");
       index.scrollTop = 0;
@@ -266,6 +281,7 @@ const description = "Check what Bosh supports today and what is planned, from pl
         // Following the link already in the address fires no hashchange. A new tab leaves this
         // page as it is.
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        keep();
         follow(link.hash, true);
       });
     }
@@ -298,6 +314,16 @@ const description = "Check what Bosh supports today and what is planned, from pl
       settle();
     });
     window.addEventListener("pageshow", restore);
-    window.addEventListener("hashchange", restore);
+    window.addEventListener("hashchange", () => {
+      const before = filter.value;
+      restore();
+      // The browser may have placed the page by the list just replaced, so go to the topic itself.
+      if (filter.value !== before) addressed()?.scrollIntoView({ behavior: "instant" });
+    });
+    window.addEventListener("popstate", () => {
+      // No hashchange follows between two steps with the same address. Without a topic to go to, the
+      // list has to be back before the browser returns to a place in it.
+      if (location.hash === address || !addressed()) restore();
+    });
   }
 </script>

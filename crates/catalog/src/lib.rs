@@ -27,6 +27,7 @@ mod kept_pictures;
 mod labels;
 pub mod language;
 mod libraries;
+mod library_covers;
 mod library_order;
 mod listing;
 mod local;
@@ -91,7 +92,7 @@ pub use collections::{
 };
 pub use covers::{
     ArtChoice, ArtSet, COVER_LAYOUT, COVER_WORKS, CollectionArt, CollectionLook, ComposedCover, Cover, CoverShape,
-    FIRST_WITH_PICTURES, SQUARE_LAYOUT, first_works,
+    FIRST_WITH_PICTURES, SQUARE_LAYOUT, WIDE_LAYOUT, first_works,
 };
 pub use edits::{ArtworkChoice, ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
@@ -100,6 +101,7 @@ pub use home_rows::{BecauseYouWatched, ComingEpisode};
 pub use kept_pictures::PICTURES_WAIT_MS;
 pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, Moves, WorkChecked, clean_labels};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
+pub use library_covers::LIBRARY_COVER_WORKS;
 pub use library_order::{LibraryOrder, LibraryPlace, LibraryWindow};
 pub use listing::{EpisodeRow, EpisodesOf, ShowCounts};
 pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar, SubtitleSidecar};
@@ -338,6 +340,8 @@ pub struct Catalog {
     /// Each library's collections' cover works, kept a minute
     /// (catalog.md#a-collections-cover).
     pub(crate) cover_picks: std::sync::Arc<covers::Picks>,
+    /// Each library's titles for its cover (catalog.md#a-librarys-cover).
+    pub(crate) library_covers: std::sync::Arc<library_covers::LibraryCovers>,
 }
 
 impl Catalog {
@@ -351,6 +355,7 @@ impl Catalog {
             rows,
             resume_hints: std::sync::Arc::default(),
             cover_picks: std::sync::Arc::default(),
+            library_covers: std::sync::Arc::default(),
         }
     }
 

@@ -27,7 +27,7 @@ const lineIcons: Record<string, IconName> = {
   unrated: "minus",
   hidden: "hidden",
   shown: "check",
-  playing: "tv",
+  playing: "play",
   downloads: "download",
   live: "antenna",
   requests: "requests",

@@ -850,7 +850,8 @@
 
   /* ---------- Skeletons, empty and error ---------- */
   const skeletonPage = (square) =>
-    `<div class="cl-head" aria-hidden="true"><span class="cl-skel ${square ? "square" : "poster"} cl-head-art"></span><div class="cl-head-text"><span class="cl-skel line w60 tall"></span><span class="cl-skel line w30"></span><span class="cl-skel line w80"></span><span class="cl-skel line w40"></span></div></div><div class="cl-skel-grid" aria-hidden="true">${'<span class="cl-skel poster"></span>'.repeat(12)}</div><p class="sr-only" role="status">Loading…</p>`;
+    `<span class="cl-skel line cl-back-bone" aria-hidden="true"></span><div class="cl-head" aria-hidden="true"><span class="cl-skel ${square ? "square" : "poster"} cl-head-art"></span><div class="cl-head-text"><span class="cl-skel line w60 tall"></span><span class="cl-skel line w30"></span><span class="cl-skel line w80"></span><span class="cl-skel line w40"></span></div></div><div class="cl-skel-grid" aria-hidden="true">${'<span class="cl-skel poster"></span>'.repeat(12)}</div><p class="sr-only" role="status">Loading…</p>`;
+  window.boshListSkeleton = skeletonPage;
   const outOfDate = () =>
     clState === "error"
       ? `<div class="adm"><div class="notice trouble cl-stale" role="status">${ic("sync", "adm-icon")}<div><p><strong>This page couldn’t be brought up to date.</strong> The server said: “The catalog is busy with a scan; try again in a moment.”</p><button type="button" class="btn secondary" data-cl-retry>Retry</button></div></div></div>`
@@ -1345,6 +1346,23 @@
     A.say("Fetched. It’s chosen; Save to use it.");
   });
 
+  /* ---------- The top of a collection's, a playlist's and a box set's page ---------- */
+  // The way back, on the backdrop where there is one, then the cover beside
+  // the name, a facts line, the summary, a quiet box, the actions and what
+  // they just did. Each page gives what is its own.
+  const meta = (text) => `<span class="media-meta">${text}</span>`;
+  function listHead({ back, backdrop, cover, name, facts, summary, about = "", actions, note = "" }) {
+    return `${outOfDate()}${backdrop ? `<div class="film-banner cl-banner"><img src="${backdrop}" alt="">${back}</div>` : back}
+  <div class="cl-head">${cover}<div class="cl-head-text">
+    <h1>${esc(name)}</h1>
+    <p class="cl-facts">${facts.filter(Boolean).join(' <span aria-hidden="true">·</span> ')}</p>
+    ${summary ? `<p class="cl-summary">${esc(summary)}</p>` : ""}${about}${actions}<p class="cl-note" role="status">${note || ""}</p></div></div>`;
+  }
+  // With nothing to play, Play is dimmed, and pressing it says why.
+  const playNothing = `<button type="button" class="action cl-play" aria-disabled="true" data-cl-nothing>${ic("play")}Play</button>`;
+  window.boshListHead = listHead;
+  window.boshMeta = meta;
+
   /* ---------- A collection's page ---------- */
   let editingOrder = null,
     note = null; // the id of the collection whose order is being changed
@@ -1378,19 +1396,25 @@
         : "";
     const actions = ids.length
       ? `<div class="cl-actions"><a class="action cl-play" href="#play/${(sortedIds || ids)[0]}/start" data-cl-play="${c.id}">${ic("play")}Play</a><a class="sheet-secondary cl-shuffle" href="#play/${ids[Math.floor(ids.length / 2)]}/start">${ic("shuffle")}Shuffle</a>${mock.admin && !isTV() ? collectionMore(c) : ""}</div>`
-      : mock.admin && !isTV()
-        ? `<div class="cl-actions">${collectionMore(c)}</div>`
-        : "";
+      : `<div class="cl-actions">${playNothing}${mock.admin && !isTV() ? collectionMore(c) : ""}</div>`;
 
     // The backdrop behind the head, fitted as a work's: the one chosen, else
     // its first film's; without one (or with None chosen), the plain back link.
     const backdrop = backdropOf(c, ids);
     const back = `<a class="back" href="#${lib.id}/collections">← ${poss(lib.name)} collections</a>`;
-    return `<div class="cl-top${backdrop ? " has-banner" : ""}">${backdrop ? `<div class="cl-banner"><img src="${backdrop}" alt="">${back}</div>` : back}
-  <div class="cl-head">${coverArt(c, "cl-head-art")}<div class="cl-head-text">
-    <h1>${esc(c.name)}</h1>
-    ${ids.length ? `<p class="cl-facts">${plural(ids.length, "film")}${span ? ` <span aria-hidden="true">·</span> <span class="media-meta">${span}</span>` : ""}${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ""}</p>` : c.unreadable ? `<p class="cl-facts">Smart <span aria-hidden="true">·</span> 0 films</p>` : ""}
-    ${c.summary ? `<p class="cl-summary">${esc(c.summary)}</p>` : ""}${viewerLine}${adminLine}${actions}<p class="cl-note" role="status">${note ? note : ""}</p></div></div></div>`;
+    return listHead({
+      back,
+      backdrop,
+      cover: coverArt(c, "cl-head-art"),
+      name: c.name,
+      facts: c.unreadable
+        ? ["Smart", "0 films"]
+        : [plural(ids.length, "film"), span && meta(span), mins && meta(runtime(mins))],
+      summary: c.summary,
+      about: viewerLine + adminLine,
+      actions,
+      note,
+    });
   }
   function collectionMore(c) {
     const lib = libOf(c),
@@ -1515,7 +1539,7 @@
         view.innerHTML = skeletonPage();
         return;
       }
-      view.innerHTML = outOfDate() + collectionView(c);
+      view.innerHTML = collectionView(c);
     },
   };
 
@@ -1652,6 +1676,10 @@
       say("Done. The new order is saved.");
       return;
     }
+    if (t.closest("[data-cl-nothing]")) {
+      view.querySelector(".cl-note").textContent = "Nothing here can be played right now.";
+      return;
+    }
     if (t.closest("[data-cl-retry]")) {
       const u = new URL(location.href);
       u.searchParams.delete("cl");
@@ -1771,7 +1799,6 @@
     const items = plItems(p),
       infos = items.map(entryInfo);
     const mins = infos.reduce((t, i) => t + i.minutes, 0);
-    const owner = "Your playlist";
 
     const more = isTV()
       ? ""
@@ -1786,7 +1813,7 @@
         : "";
     const actions = items.length
       ? `<div class="cl-actions"><a class="action cl-play" href="${infos[0].play}${p.kind === "manual" && infos.every((i) => i.kind === "film") ? `/pl-${p.id}` : ""}">${ic("play")}Play</a>${items.length > 1 ? `<a class="sheet-secondary cl-shuffle" href="${infos[Math.min(2, infos.length - 1)].play}">${ic("shuffle")}Shuffle</a>` : ""}${more}</div>`
-      : `<div class="cl-actions">${more}</div>`;
+      : `<div class="cl-actions">${playNothing}${more}</div>`;
     const body = p.unreadable
       ? unreadableArea(`#playlists/${p.id}/edit`)
       : !items.length
@@ -1805,9 +1832,22 @@
         : p.kind === "smart"
           ? `<ol class="ord fixed">${infos.map((it, i) => `<li class="ord-row"><span class="ord-n" aria-hidden="true">${i + 1}</span><a class="ord-main" href="${it.play}">${unseen("Play", true)}<span class="ord-art${it.still ? " still" : ""}"><img src="${it.art}" alt=""></span><span class="ord-text"><strong>${esc(it.title)}</strong> <small>${esc(it.line)} · ${runtime(it.minutes)}</small></span></a></li>`).join("")}</ol>`
           : orderList(infos);
-    view.innerHTML = `${outOfDate()}<a class="back" href="#playlists">← Playlists</a>
-  <div class="cl-head pl-head">${mosaic(items, "cl-head-art", p.name, p.id)}<div class="cl-head-text"><h1>${esc(p.name)}</h1>
-  <p class="cl-facts">${owner} <span aria-hidden="true">·</span> ${p.unreadable ? 'Updates itself <span aria-hidden="true">·</span> ' : ""}${plural(items.length, kindsOf(items))}${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ""}</p>${rule}${actions}<p class="cl-note" role="status">${note || ""}</p></div></div>${body}`;
+    view.innerHTML =
+      listHead({
+        back: '<a class="back" href="#playlists">← Playlists</a>',
+        cover: mosaic(items, "cl-head-art", p.name, p.id),
+        name: p.name,
+        // With no rule to put in words, its line says it's smart, as its row's does.
+        facts: [
+          "Your playlist",
+          p.unreadable && "Updates itself",
+          plural(items.length, kindsOf(items)),
+          mins && meta(runtime(mins)),
+        ],
+        about: rule,
+        actions,
+        note,
+      }) + body;
   }
   extraPages.playlists = {
     title: (parts) =>
