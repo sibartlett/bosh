@@ -67,8 +67,8 @@ under Next, Later, and On the horizon, independently of internal phases.
 On phones the sticky menu switches between Topics and Roadmap.
 The index marks the current topic in green with an underline, as On this page does in the guides,
 and leaves the other links plain. On phones the mark is inside the menu. A topic becomes current
-when its heading reaches the place its link scrolls to, the first one is current above the list, and the
-last by the end of the page. A long index scrolls to keep the current topic in sight. Without JavaScript the full list and its
+when its heading reaches the place its link scrolls to, or sooner in a window too tall for the last ones to
+get there. The first is current above the list. A long index scrolls to keep the current topic in sight. Without JavaScript the full list and its
 topic links still work.
 The [site deployment guide](DEPLOYMENT.md) covers the build, demo routing,
 and screenshot refresh.

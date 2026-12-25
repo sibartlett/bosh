@@ -99,15 +99,18 @@ try {
     assert.equal(await page.locator(`.checklist-index-${menu} [aria-current]`).count(), 1, id);
   };
   const scrollTo = (top) => page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), top);
+  const topics = () =>
+    page.locator(".checklist-index-wide li:not([hidden]) a").evaluateAll((links) => links.map((a) => a.hash.slice(1)));
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(origin + checklist);
-  await topic("library");
+  const all = await topics();
+  await topic(all[0]);
   await page.locator("#playback").evaluate((el) => el.scrollIntoView());
   await topic("playback");
   await scrollTo(1e6);
-  await topic("automation");
+  await topic(all.at(-1));
   await page.selectOption("#status-filter", "planned");
-  await topic("roadmap-next");
+  await topic((await topics())[0]);
   await page.selectOption("#status-filter", "all");
   await page.click('.checklist-index-wide a[href="#live-tv"]');
   await topic("live-tv");
@@ -118,28 +121,25 @@ try {
   // The last topics can't reach the top of a tall window. Each is still current when its link is
   // followed, and the last one at the end of the page.
   await page.setViewportSize({ width: 1280, height: 2400 });
-  for (const id of ["server", "automation", "server"]) {
-    await page.evaluate(() => {
-      window.followed = new Promise((resolve) => window.addEventListener("hashchange", resolve, { once: true }));
-    });
+  await page.goto(origin + checklist + "?tall");
+  await topic(all[0]);
+  await scrollTo(1e6);
+  await topic(all.at(-1));
+  for (const id of all.slice(-2)) {
     await page.click(`.checklist-index-wide a[href="#${id}"]`);
-    await page.evaluate(() => window.followed.then(() => {}));
     await topic(id);
   }
-  await scrollTo(0);
-  await topic("library");
-  await scrollTo(1e6);
-  await topic("automation");
   // A short window scrolls the index to the current topic, and leaves the page where it was.
   await page.setViewportSize({ width: 1000, height: 380 });
-  await page.goto(origin + checklist + "?short#automation");
-  await topic("automation");
+  await page.goto(origin + checklist + "?short#" + all.at(-1));
+  await topic(all.at(-1));
   assert(
     await page.locator('.checklist-index-wide [aria-current="location"]').evaluate((link) => {
       const box = link.closest(".checklist-index").getBoundingClientRect();
       const { top, bottom } = link.getBoundingClientRect();
-      const landed = document.querySelector("#automation").getBoundingClientRect().top;
-      return top >= box.top && bottom <= box.bottom && Math.abs(landed - 78) <= 2;
+      const landed = document.querySelector(link.hash).getBoundingClientRect().top;
+      const landing = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
+      return top >= box.top && bottom <= box.bottom && Math.abs(landed - landing) <= 2;
     }),
     "Keep the current topic in sight",
   );
