@@ -63,7 +63,7 @@ pub use quality::{Offered, Quality, QualityId};
 pub use queue::{
     ADD_AT_MOST, AUTOPLAY_COUNT_S, AddedBy, At, Autoplay, Changer, Entry, EntryKind, HeldBy, QUEUE_AT_MOST, QueueError,
     QueueKind, QueueListener, QueueSummary, QueueUndo, QueueView, Queued, SourceKind, SourceRef, SourceView, TakenOut,
-    WhatsNext,
+    ToFollow, WhatsNext,
 };
 pub use reason::Reason;
 pub use sessions::{

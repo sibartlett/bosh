@@ -1437,7 +1437,9 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   it's sent to (Play from a playlist while casting), and `then`, up to
   100 titles that go in Up next once it plays (a list shuffled, or in
   another order than its own, while casting): the player adds them, a cast
-  device's are added by the server within the caster's limits, and a
+  device's are added by the server within the caster's limits, in the same
+  step as the device takes the queue, so they go along with a title moved on
+  as soon as it plays there, and a
   Jellyfin app is sent them for its own queue. A
   player that doesn't know `then` plays the title alone. Its
   decision says `queue_kept` when it picked up its device's queue from
