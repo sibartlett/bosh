@@ -2582,7 +2582,7 @@ impl Playback {
         let replaces = request.replaces;
         let id = session.id;
         let conversions = self.conversion_limits();
-        let played = Played {
+        let mut played = Played {
             session: id,
             copy: session.copy,
             method: session.method,
@@ -2627,7 +2627,7 @@ impl Playback {
             markers: session.timeline.markers.clone(),
             chapters: session.timeline.chapters.clone(),
         };
-        let mut played = played;
+        let with = self.in_file_of(session.copy).await;
         let (hold, jobs) = match &session.stream {
             Stream::Files(_) => (self.inner.transcoders.current(), None),
             Stream::Hls { transcoder, jobs, .. } => (None, Some((transcoder.clone(), jobs.clone()))),
@@ -2740,6 +2740,7 @@ impl Playback {
                         device: who.device,
                         kind: session.queue_kind,
                         work: session.work,
+                        with,
                         entry_kind: session.entry_kind,
                         title: session.title.clone(),
                         duration_ms: session.duration,
@@ -2754,11 +2755,10 @@ impl Playback {
                         from_sessions,
                         waited_for: None,
                     };
-                    let context = &self.inner.context;
                     if request.queued.once_plays {
                         state.queues.take_over_once_it_plays(takeover, now);
                     } else {
-                        played.queue_kept = state.queues.take_over(takeover, now, || context.new_id());
+                        played.queue_kept = state.queues.take_over(takeover, now, || self.new_id());
                     }
                     let mut ended = Vec::new();
                     for old in replaced {

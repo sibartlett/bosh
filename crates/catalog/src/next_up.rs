@@ -251,16 +251,11 @@ pub fn show_place(episodes: &[ShowEpisode]) -> Option<(ShowPlace, i64)> {
     }
 }
 
-/// Up to `count` episodes that follow on from the episode at `from`, by
+/// The episodes that follow on from the episode at `from`, by
 /// [`next_from`] and then in order (seen ones passed over unless going
-/// through again), those `skip` takes passed over: the queue's show
-/// source. From nowhere, the show's place, else its first episode.
-pub fn following(
-    episodes: &[ShowEpisode],
-    from: Option<(usize, bool)>,
-    count: usize,
-    skip: impl Fn(Uuid) -> bool,
-) -> Vec<usize> {
+/// through again): the queue's show source. From nowhere, the show's
+/// place, else its first episode.
+pub fn following(episodes: &[ShowEpisode], from: Option<(usize, bool)>) -> Vec<usize> {
     let (first, again) = match from {
         Some((at, again)) => (next_from(episodes, at, again), again),
         None => match show_place(episodes) {
@@ -277,12 +272,7 @@ pub fn following(
     let mut found = Vec::new();
     let mut at = first;
     while let Some(here) = at {
-        if found.len() >= count {
-            break;
-        }
-        if !skip(episodes[here].id) {
-            found.push(here);
-        }
+        found.push(here);
         at = if episodes[here].special() && !specials {
             after(episodes, here, |_| true)
         } else {
@@ -956,7 +946,7 @@ mod tests {
         // Past a seen one, to the first unwatched.
         let episodes = vec![missing, seen(ep(0, 1), 10), seen(ep(0, 2), 5), ep(0, 3)];
         assert_eq!(code(&episodes, next_up(&episodes)), Some((0, 3)));
-        assert_eq!(following(&episodes, Some((1, false)), 3, |_| false), vec![3]);
+        assert_eq!(following(&episodes, Some((1, false))), vec![3]);
         // One of its own here: specials are apart again.
         let episodes = vec![ep(1, 1), seen(ep(0, 1), 10), ep(0, 2)];
         assert!(!specials_are_the_run(&episodes) && !started(&episodes));
@@ -1020,7 +1010,7 @@ mod tests {
         let episodes = vec![part(seen(ep(1, 1), 10), 50), seen(ep(1, 2), 20), ep(1, 3)];
         assert_eq!(show_place(&episodes), Some((ShowPlace::Resume(0), 50)));
         assert_eq!(show_next(&episodes).unwrap().why, NextWhy::Resume);
-        assert_eq!(following(&episodes, None, 3, |_| false), vec![0, 1, 2], "on through it, seen or not");
+        assert_eq!(following(&episodes, None)[..3], [0, 1, 2], "on through it, seen or not");
         // Another finished since: the show goes on from that one.
         let episodes = vec![part(seen(ep(1, 1), 10), 50), seen(ep(1, 2), 60), ep(1, 3)];
         assert_eq!(show_place(&episodes), Some((ShowPlace::Next { at: 2, resumes: false }, 60)));
@@ -1090,16 +1080,13 @@ mod tests {
     }
 
     #[test]
-    fn the_queue_follows_on_three_at_a_time() {
+    fn the_queue_follows_on_in_order() {
         let episodes = vec![seen(ep(1, 1), 10), ep(1, 2), seen(ep(1, 3), 5), ep(1, 4), ep(1, 5), ep(0, 1), ep(0, 2)];
-        let next = following(&episodes, Some((0, false)), 3, |_| false);
-        assert_eq!(next, vec![1, 3, 4], "seen ones passed over");
-        let skipped = following(&episodes, Some((0, false)), 3, |id| id == episodes[3].id);
-        assert_eq!(skipped, vec![1, 4], "one in Up next passed over");
-        assert_eq!(following(&episodes, Some((5, false)), 3, |_| false), vec![6], "specials after a special");
-        assert_eq!(following(&episodes, None, 1, |_| false), vec![1], "from the show: its next up");
+        assert_eq!(following(&episodes, Some((0, false))), [1, 3, 4], "seen ones passed over");
+        assert_eq!(following(&episodes, Some((5, false))), [6], "specials after a special");
+        assert_eq!(following(&episodes, None), [1, 3, 4], "from the show: its next up");
         // From the show, through a rewatch: on in order, seen or not.
         let episodes = vec![again(ep(1, 1), 100), again(ep(1, 2), 110), seen(ep(1, 3), 30), ep(1, 4)];
-        assert_eq!(following(&episodes, None, 2, |_| false), vec![2, 3]);
+        assert_eq!(following(&episodes, None), [2, 3]);
     }
 }

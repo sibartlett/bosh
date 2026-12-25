@@ -2030,14 +2030,9 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         && (shuffled || !rest.is_empty())
         && let Some(session) = jellyfin.targets().session_of(&who, id)
         && playback.queue_owner(session) == Some(caller.token.profile)
+        && let Err(err) = playback.queue_after(session, &changer, &rest, shuffled).await
     {
-        let followed = match shuffled {
-            true => playback.queue_shuffled_after(session, &changer, &rest).await,
-            false => playback.queue_to_follow(session, &changer, &rest).await.map(drop),
-        };
-        if let Err(err) = followed {
-            tracing::debug!("titles after the one cast aren't queued: {err}");
-        }
+        tracing::debug!("titles after the one cast aren't queued: {err}");
     }
     Ok(StatusCode::NO_CONTENT)
 }

@@ -273,7 +273,8 @@ Parts cover the cases one file per copy doesn't:
   Jellyfin-compatible API's searches, a smart rule, Next up, a show's
   play queue and its watch counts have the same episodes for one
   profile, whichever library is browsed (`catalog::OWN_FILE_SQL`,
-  `catalog::FOLLOWS_SQL`).
+  `catalog::FOLLOWS_SQL`). One with a separate file is listed, but
+  [passed over](playback.md#the-queue) right after the double file plays.
 - **An album as one file with a cue sheet**: one copy per track, each a
   part of that file with its times.
 
@@ -1008,7 +1009,7 @@ what it holds runs, in whole minutes:
   title with neither is left out.
 - **A show** counts for nothing: how much of it plays depends on who's
   watching. An episode counts as any title does, and two episodes in one
-  file count once, as they're one file.
+  file count once, as they're one file, wherever in the list they are.
 - **A title in a playlist twice** counts twice, as it does in its count.
 - **A smart one** is as long as what its rule finds now. A long list is
   added up whole: there's no size past which it says nothing.

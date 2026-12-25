@@ -1277,6 +1277,20 @@ all see and change the same one.
   trailer changes neither: nothing plays after it on its own, and the next
   title from the queue, or the title it interrupted played again, goes on
   with the same show or list.
+- **Two episodes in [one file](catalog.md#copies)** play it once. In a
+  show, a season, a playlist or a collection, the one right after the other
+  is passed over, whichever comes first; the same title twice, or the two
+  apart, play where they're put. In an order nobody chose (shuffled, or a
+  list played sorted another way) the file plays once wherever they come.
+  Before it plays, two are in one file when every copy of the first the
+  profile sees holds the second, though that may have a file of its own
+  too. As it plays, the copy playing says: the source then passes over what
+  else is in it, and Up next loses it from where the one playing was and
+  from its front, and from anywhere a list or Shuffle put it that nobody
+  moved it from. It comes back if the title goes on from another of its
+  files. One put in Up next while its file plays stays where it's put.
+  Finishing the file marks both, the one passed over too. A Jellyfin app
+  that keeps its own list is sent all of it.
 - **Actions**: **Play next** puts titles at the front of Up next, in the
   order given; **Add to queue** puts them at its end. **Remove** takes out
   one entry; **Move** puts one after another entry, or first; **Clear**
