@@ -256,31 +256,66 @@ test("cleared, one failed on this device goes, and focus goes to the control nea
   await waitFor(() => expect(document.activeElement).toBe(remove));
 });
 
-test("pressed twice, or cleared in another tab, one is cleared all the same", async () => {
+test("one being cleared ignores another press and Try again, till its row goes; gone already, it's cleared", async () => {
   let answer = () => {};
-  const asked = vi.fn();
+  const held = () => new Promise<void>((done) => (answer = done));
+  const asked: string[] = [];
+  let cleared = false;
   await rowPlays(true, {
-    "GET /api/v1/conversions": () => ({
-      status: 200,
-      body: {
-        downloads: [
-          { id: "x4", work: "w4", copy: "c4", title: "Ronin", device: deviceId(), size: "720p", state: "failed" },
-        ],
-        others: [],
-      },
-    }),
+    "GET /api/v1/conversions": async () => {
+      if (cleared) {
+        asked.push("list");
+        await held();
+      }
+      const ronin = { id: "x4", work: "w4", copy: "c4", title: "Ronin", device: deviceId(), size: "720p" };
+      return { status: 200, body: { downloads: cleared ? [] : [{ ...ronin, state: "failed" }], others: [] } };
+    },
     "DELETE /api/v1/conversions/x4": async () => {
-      asked();
-      await new Promise<void>((done) => (answer = done));
+      asked.push("clear");
+      await held();
+      cleared = true;
       return { status: 404, body: { code: "not_found", message: "There's nothing here." } };
+    },
+    "POST /api/v1/conversions": () => {
+      asked.push("again");
+      return { status: 201 };
     },
   });
   const clear = await screen.findByRole("button", { name: "Clear Ronin" });
+  const again = screen.getByRole("button", { name: "Try again" });
   await userEvent.dblClick(clear);
-  await waitFor(() => expect(asked).toHaveBeenCalled());
+  await userEvent.click(again);
+  await waitFor(() => expect(asked).toEqual(["clear"]));
   answer();
   await waitFor(() => expect(said()).toBe("Cleared Ronin."));
-  expect(asked).toHaveBeenCalledTimes(1);
+  // Answered, the list still being read.
+  await waitFor(() => expect(asked).toEqual(["clear", "list"]));
+  await userEvent.click(clear);
+  await userEvent.click(again);
+  expect(asked).toEqual(["clear", "list"]);
+  answer();
+  await waitFor(() => expect(screen.queryByText("Ronin")).toBeNull());
+});
+
+test("another profile's, refused as not this one's to end, isn't said to be canceled", async () => {
+  const ronin = { id: "x4", work: "w4", copy: "c4", title: "Ronin", device: deviceId(), size: "720p", state: "queued" };
+  await rowPlays(true, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      body: { downloads: [], others: [{ profile: "kid", profile_name: "Kid", download: ronin }] },
+    }),
+    "GET /api/v1/devices": () => ({
+      status: 200,
+      body: { devices: [], may_send: true, may_manage: true, chosen: [] },
+    }),
+    "DELETE /api/v1/conversions/x4": () => ({
+      status: 404,
+      body: { code: "not_found", message: "There's nothing here." },
+    }),
+  });
+  await userEvent.click(await screen.findByRole("radio", { name: "Everyone" }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Cancel Kid’s Ronin/ }));
+  await waitFor(() => expect(said()).toBe("There's nothing here."));
 });
 
 test("one removed from this device gives focus to the row beside it", async () => {

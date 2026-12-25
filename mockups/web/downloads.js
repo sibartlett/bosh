@@ -463,9 +463,10 @@
         ),
       );
   }
-  // One gone from the page. A failed one its device is still to remove what it has of (`there`) stays until it has.
+  // One gone from the page. What another device has of it (a failed one's too, with `there`) stays until it's removed there.
   const drop = (d) => {
-    if (d.state === "failed" && d.there) Object.assign(d, { state: "removing", there: false, reason: null });
+    if (d.there || (d.state === "on_device" && !forHere(d)))
+      Object.assign(d, { state: "removing", there: false, reason: null });
     else downloads.splice(downloads.indexOf(d), 1);
   };
   const goesFrom = (d) => `goes from ${shortName(target(d))} the next time Bosh opens there.`;
@@ -1953,15 +1954,19 @@
     }
   }
   extraPages.downloads = { title: () => "Downloads", active: "downloads", render: renderPage };
-  // Leaving Downloads carries out what was removed there.
-  addEventListener("hashchange", () => {
-    if (location.hash.startsWith("#downloads")) return;
-    for (let i = downloads.length - 1; i >= 0; i--)
-      if (downloads[i].gone) {
-        delete downloads[i].gone;
-        drop(downloads[i]);
-      }
-  });
+  // Leaving Downloads carries out what was removed there, before the next page is drawn.
+  addEventListener(
+    "hashchange",
+    () => {
+      if (location.hash.startsWith("#downloads")) return;
+      for (let i = downloads.length - 1; i >= 0; i--)
+        if (downloads[i].gone) {
+          delete downloads[i].gone;
+          drop(downloads[i]);
+        }
+    },
+    true,
+  );
 
   /* ---------- The navigation, and the app opened offline ---------- */
   // The shell drew its destinations before this script ran: again, with Downloads.

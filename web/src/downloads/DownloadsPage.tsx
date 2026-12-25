@@ -41,9 +41,11 @@ import { RenameDevice } from "./rename";
 import { OpenAt } from "../address/Addresses";
 import { askAgain, readHere, removeHere, useHere, type Here } from "./collector";
 import {
+  cancelDownload,
   endDownload,
   downloadsQuery,
   forHere,
+  goesLater,
   hasTwin,
   keepers,
   longName,
@@ -507,11 +509,12 @@ export function Downloads(props: { online: boolean; profile?: string }) {
       });
     } else setAsking({ kept: [k], what: named(info, null), split: null });
   };
-  const cancel = (d: Download, said: string) =>
-    endDownload(d).then(
+  // Another profile's gone may only be this one's to manage no more: not said to be ended.
+  const cancel = (s: Seen, said: string) =>
+    (s.owner ? cancelDownload : endDownload)(s.download).then(
       () => {
-        void client.invalidateQueries({ queryKey: ["downloads"] });
         announce(said);
+        return client.invalidateQueries({ queryKey: ["downloads"] });
       },
       (error: Error) => announce(error.message),
     );
@@ -605,7 +608,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
                 here={here}
                 me={everyone ? me : null}
                 behind={s === firstReady ? (manages && behindName ? behindName : "") : null}
-                onCancel={(title) => cancel(s.download, t("said.canceled", { title }))}
+                onCancel={(title) => cancel(s, t("said.canceled", { title }))}
               />
             ))}
             {keptComing.map((k) => (
@@ -623,7 +626,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
                 seen={s}
                 me={everyone ? me : null}
                 askable={!s.owner}
-                onClear={(title) => cancel(s.download, t("said.cleared", { title }))}
+                onClear={(title) => cancel(s, t("said.cleared", { title }))}
               />
             ))}
           </ul>
@@ -693,11 +696,11 @@ function profileNames(server: Server, me: string): Map<string, string> {
   return names;
 }
 
-/** Ends what a row shows, which goes with the button that did: focus goes to the control nearest it. */
-function useEnd(end: () => Promise<void> | undefined): () => void {
+/** Ends what a row shows, which goes with the button that did: focus goes to the control nearest it. And whether it's ending. */
+function useEnd(end: () => Promise<void> | undefined): [() => void, boolean] {
   const [ending, setEnding] = useState(false);
   useFocusNearby(ending);
-  return () => {
+  const start = () => {
     if (ending) return;
     const done = end();
     // Asked first, the dialog sees to focus.
@@ -705,6 +708,7 @@ function useEnd(end: () => Promise<void> | undefined): () => void {
     setEnding(true);
     void done.finally(() => setEnding(false));
   };
+  return [start, ending];
 }
 
 /** A download on this device: it plays (unless past its offline limit); the trash can removes it. */
@@ -730,7 +734,7 @@ function HereRow(props: {
   const from = playsFrom({ kept: true, casting: false, reachable: props.inReach, away: props.away });
   const path = props.online && from === "downloaded" ? downloadedPath(k.work) : `/play/${k.work}`;
   const name = named(info, props.owner);
-  const remove = useEnd(() => props.onRemove(k, info));
+  const [remove] = useEnd(() => props.onRemove(k, info));
   return (
     <Row
       info={info}
@@ -768,7 +772,7 @@ function ComingRow(props: {
         ? t("line.behindNamed", { name: props.behind })
         : t("line.behindOther");
   const name = named(info, s.owner);
-  const cancel = useEnd(() => props.onCancel(name));
+  const [cancel] = useEnd(() => props.onCancel(name));
   return (
     <Row
       info={info}
@@ -859,7 +863,7 @@ function FailedRow(props: {
   const w = wordsOf(s, undefined, null);
   const name = named(info, s.owner);
   const { retrying, retry, refused } = useRetry(s.download, name);
-  const clear = useEnd(() => props.onClear(name));
+  const [clear, clearing] = useEnd(() => props.onClear(name));
   return (
     <Row
       info={info}
@@ -874,8 +878,8 @@ function FailedRow(props: {
             <button
               type="button"
               className="dl-small-button is-secondary"
-              aria-disabled={retrying}
-              onClick={() => void retry()}
+              aria-disabled={retrying || clearing}
+              onClick={() => !clearing && void retry()}
             >
               {t("tryAgain")}
             </button>
@@ -1428,7 +1432,7 @@ function ElsewhereRow(props: {
   const under = STAGE.includes(s.shown);
   const { retrying, retry, refused, forget } = useRetry(s.download, name);
   // How it ends: canceled; or going from its device once that hears, a failed one still there too; or cleared.
-  const ends = under ? "canceled" : s.shown === "on_device" || s.download.removing ? "goes" : "cleared";
+  const ends = under ? "canceled" : s.shown === "on_device" || goesLater(s.download) ? "goes" : "cleared";
   // Undo takes the place of what was pressed, and that of Undo: focus stays there.
   const row = useRef<HTMLLIElement>(null);
   const pressed = useRef(false);
