@@ -77,15 +77,14 @@ function Record(props: {
   const { channel, program } = props;
   const recording = useRecording(channel, program, true, props.who.profile);
   // The rule dialog is drawn over the player, not in it: another device's Play may take the player away.
-  const over = useOverPlayer();
-  const [ruling, setRuling] = useState(false);
+  const [ruling, setRuling] = useOverPlayer();
   const [said, setSaid] = useState("");
   // The recording a Stop question is about: the program on now moves on.
   const [stopping, setStopping] = useState<Recording | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const { onAsking } = props;
-  const asking = ruling || !!stopping;
+  const asking = ruling !== null || !!stopping;
   useEffect(() => {
     onAsking(asking);
   }, [asking, onAsking]);
@@ -120,19 +119,14 @@ function Record(props: {
   }, [stopping, stillRecording, recording.unrecord]);
   const close = () => props.onOpen(false);
   const openRule = (opening: RuleOpening) => {
-    const gone = () => {
-      over(null);
-      setRuling(false);
-    };
     close();
-    setRuling(true);
-    over(
+    setRuling(
       <RuleDialog
         opening={opening}
         me={props.who}
-        onClose={gone}
+        onClose={() => setRuling(null)}
         onDone={(words) => {
-          gone();
+          setRuling(null);
           announce(words);
         }}
       />,

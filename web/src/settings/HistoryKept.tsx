@@ -72,7 +72,7 @@ export function HistoryKept() {
         <div className="flex max-w-[22rem]">
           <Choose
             label={t("server.historyKeep")}
-            value={ask.isPending ? ask.variables : saving && saving !== asking?.keep ? saving : now}
+            value={ask.isPending ? ask.variables : (saving ?? now)}
             choices={KEEPS.map((keep) => ({ value: keep, label: keepWord(keep) }))}
             onChange={choose}
           />

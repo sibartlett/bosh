@@ -1,8 +1,9 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
+import { broken, held } from "../forms/testing";
 import { me, serve, settled, start, type Route } from "../testing";
 
 type Kind = components["schemas"]["BackgroundKind"];
@@ -140,7 +141,7 @@ test("quiet hours are in Settings → Server: learned or these hours, each savin
 
 test("quiet hours keep the focus as they save, and send a choice made meanwhile after it", async () => {
   let set = { ...hours, learned: false };
-  const held: ((status: number) => void)[] = [];
+  const save = held();
   const sent = signedIn({
     "GET /api/v1/server/settings": () => ({
       status: 200,
@@ -155,19 +156,14 @@ test("quiet hours keep the focus as they save, and send a choice made meanwhile 
     }),
     "GET /api/v1/server/history": () => ({ status: 200, body: { keep: "1y" } }),
     "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: set, kinds: [kind()] } }),
-    "PUT /api/v1/libraries/background/hours": async (body) => {
-      const status = await new Promise<number>((done) => held.push(done));
-      if (status !== 204) return { status, body: { code: "internal", message: "Not now." } };
-      const b = body as { learned: boolean; from?: number; to?: number };
-      set = b.learned ? hours : { ...hours, learned: false, from: b.from!, to: b.to! };
-      return { status };
+    "PUT /api/v1/libraries/background/hours": async (body, url) => {
+      const answer = await save.route(body, url);
+      if (answer.status === 204) set = { ...hours, ...(body as object) };
+      return answer;
     },
   });
   const puts = () => sent.filter((s) => s.route === "PUT /api/v1/libraries/background/hours").map((s) => s.body);
-  const answer = async (status: number) => {
-    await waitFor(() => expect(held).toHaveLength(1));
-    await act(async () => held.shift()!(status));
-  };
+  const reads = () => sent.filter((s) => s.route === "GET /api/v1/libraries/background").length;
   start("/settings/server");
   const from = await screen.findByRole<HTMLSelectElement>("combobox", { name: "From" });
   const to = screen.getByRole<HTMLSelectElement>("combobox", { name: "to" });
@@ -181,14 +177,18 @@ test("quiet hours keep the focus as they save, and send a choice made meanwhile 
   await userEvent.selectOptions(to, "7");
   expect([from.value, to.value]).toEqual(["1", "7"]);
   expect(puts()).toHaveLength(1);
-  await answer(204);
+  const before = reads();
+  await save.answer({ status: 204 });
   await waitFor(() =>
     expect(puts()).toEqual([
       { learned: false, from: 1, to: 6 },
       { learned: false, from: 1, to: 7 },
     ]),
   );
-  await answer(204);
+  expect(reads()).toBe(before);
+  await save.answer({ status: 204 });
+  // Read back once, after the last.
+  await waitFor(() => expect(reads()).toBe(before + 1));
   expect([from.value, to.value]).toEqual(["1", "7"]);
   expect(document.activeElement).toBe(to);
   expect(await screen.findByText("Saved")).toBeTruthy();
@@ -196,8 +196,8 @@ test("quiet hours keep the focus as they save, and send a choice made meanwhile 
   // Refused, it's said, and what's saved is shown again.
   await userEvent.click(learn);
   expect(learn.checked).toBe(true);
-  await answer(500);
-  expect(await screen.findByText("Not now.")).toBeTruthy();
+  await save.answer(broken);
+  expect(await screen.findByText(/Something went wrong/)).toBeTruthy();
   expect(learn.checked).toBe(false);
   expect(document.activeElement).toBe(learn);
   expect(screen.queryByText("Saved")).toBeNull();

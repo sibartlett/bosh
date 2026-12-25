@@ -6,7 +6,7 @@
 // goes where it goes. While it saves it can't be closed. Closing the tab
 // asks as the browser does. One piece, for the shared Dialog and for the dialogs drawn apart
 // from it (a recording rule's).
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { createContext, use, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { noteIfMovedOn, profileNow } from "../askedAs";
 import { closeModal, isOwn, lastOpened, showModal } from "./modal";
@@ -59,15 +59,15 @@ export function useDroppedOnSwitch(unsaved: boolean) {
 /** The dialogs open with changes not saved, or being saved. */
 const unsaved = new Set<RefObject<HTMLDialogElement | null>>();
 
-/** What's drawn over a player and stays as that goes (player/over.tsx). */
-export const OUTLIVES = "data-outlives-player";
+/** Whether a dialog here is drawn over a player and stays as that goes (player/over.tsx). */
+export const Outlives = createContext(false);
 
 /**
  * Whether a dialog open over the page has changes not saved, or being
  * saved, that would go with the page: whoever isn't there to be asked
  * leaves the page as it is (player/unpressed.ts).
  */
-export const dialogUnsaved = () => [...unsaved].some((dialog) => !dialog.current?.closest(`[${OUTLIVES}]`));
+export const dialogUnsaved = () => unsaved.size > 0;
 
 /**
  * The back-out rules for `dialog` while it's `open`: what Cancel and the
@@ -82,7 +82,8 @@ export function useBackOut(dialog: RefObject<HTMLDialogElement | null>, open: bo
   const now = useRef(options);
   now.current = options;
   useDroppedOnSwitch(open && options.dirty && !options.saving);
-  const holds = open && (options.dirty || !!options.saving);
+  const outlives = use(Outlives);
+  const holds = open && !outlives && (options.dirty || !!options.saving);
   useEffect(() => {
     if (!holds) return;
     unsaved.add(dialog);

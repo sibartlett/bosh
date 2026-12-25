@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { closeLive } from "../player/store";
 import { forgetShellShown } from "../shell/Shell";
+import { broken, held } from "../forms/testing";
 import { at, DROPPED, events, me, serve, settled, start, twoTabs, type Route } from "../testing";
 
 const member = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "member" } };
@@ -569,15 +570,12 @@ test("a rule is changed from the rules list, and stopped after asking in place",
 });
 
 test("a rule being stopped can't be saved, nor one being saved stopped", async () => {
-  const held: (() => void)[] = [];
-  const answer = (status: number) => () =>
-    new Promise<{ status: number; body?: unknown }>((done) =>
-      held.push(() => done(status === 204 ? { status } : { status, body: { code: "internal", message: "Not now." } })),
-    );
+  const save = held();
+  const stop = held();
   const sent = signedIn({
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ kind: "series", channel: null })] } }),
-    "PATCH /api/v1/live/rules/r1": answer(500),
-    "DELETE /api/v1/live/rules/r1": answer(204),
+    "PATCH /api/v1/live/rules/r1": save.route,
+    "DELETE /api/v1/live/rules/r1": stop.route,
   });
   const changes = () => sent.map((s) => s.route).filter((route) => route.endsWith("/live/rules/r1"));
   start("/live/recordings/rules");
@@ -590,7 +588,7 @@ test("a rule being stopped can't be saved, nor one being saved stopped", async (
   await userEvent.click(button("Save"));
   await waitFor(() => expect(changes()).toEqual(["PATCH /api/v1/live/rules/r1"]));
   expect(button("Stop recording this series…").disabled).toBe(true);
-  await act(async () => held.shift()!());
+  await save.answer(broken);
   await waitFor(() => expect(button("Stop recording this series…").disabled).toBe(false));
 
   // Stopping: neither Save nor Enter in a field sends the changes.
@@ -601,7 +599,7 @@ test("a rule being stopped can't be saved, nor one being saved stopped", async (
   fireEvent.submit(editor.querySelector("form")!);
   await userEvent.click(button("Save"));
   expect(changes()).toEqual(["PATCH /api/v1/live/rules/r1", "DELETE /api/v1/live/rules/r1"]);
-  await act(async () => held.shift()!());
+  await stop.answer({ status: 204 });
   await waitFor(() => expect(editor.isConnected).toBe(false));
 });
 

@@ -5,7 +5,8 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
+import { at, me, remoteSockets, serve, start, type FakeSocket, type Route } from "../testing";
+import { held } from "../forms/testing";
 import { closeLive, closePlayer, forgetSession } from "./store";
 
 vi.mock("hls.js", () => ({
@@ -120,7 +121,7 @@ const rule = {
 const live = { session: "l1", channel: { id: "ch101", name: "Seven", number: "101" }, delivery: "hls" };
 const liveState = { ...live, state: "playing", behind_ms: 0, held_ms: 0, failing_over: false, connected: true };
 
-function signedIn(more: Record<string, Handler> = {}) {
+function signedIn(more: Record<string, Route> = {}) {
   const next = { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false };
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
@@ -256,13 +257,8 @@ test("a dialog with nothing changed, or its changes put back, doesn't keep a fil
 
 test("a rule still being saved is left to it", async () => {
   const sockets = remoteSockets();
-  let answer = () => {};
-  const sent = signedIn();
-  const fetching = globalThis.fetch;
-  vi.stubGlobal("fetch", async (input: Request) => {
-    if (input.method === "PATCH") await new Promise<void>((done) => (answer = done));
-    return fetching(input);
-  });
+  const save = held();
+  const sent = signedIn({ "PATCH /api/v1/live/rules/r1": save.route });
   start("/live/recordings/rules");
   const socket = await connected(sockets);
   const editor = await changedRule();
@@ -271,7 +267,7 @@ test("a rule still being saved is left to it", async () => {
   await vi.waitFor(() => expect(plays(sent)).toEqual(["w1"]));
   expect(at.current).toBe("/live/recordings/rules");
   expect(editor.isConnected).toBe(true);
-  answer();
+  await save.answer({ status: 200, body: { ...rule, priority: "high" } });
   await waitFor(() => expect(editor.isConnected).toBe(false));
 });
 

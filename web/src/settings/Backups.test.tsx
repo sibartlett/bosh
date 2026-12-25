@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
+import { held } from "../forms/testing";
 import { at, events, me, nextFrame, serve, start, type Handler, type Route } from "../testing";
 import { askEvery, longerAfter } from "./backups";
 
@@ -290,11 +291,11 @@ test("the time and the folder save; a folder that isn't a full path isn't sent",
 
 test("the time keeps the focus as it saves, and sends one chosen meanwhile after it", async () => {
   let saved = "03:00";
-  const held: (() => void)[] = [];
+  const save = held();
   const sent = signedIn({
     "GET /api/v1/server/backups": () => ({ status: 200, body: page({ daily_at: saved }) }),
-    "PATCH /api/v1/server/backups/settings": async (body) => {
-      await new Promise<void>((done) => held.push(done));
+    "PATCH /api/v1/server/backups/settings": async (body, url) => {
+      await save.route(body, url);
       saved = (body as { daily_at: string }).daily_at;
       return { status: 200, body: page({ daily_at: saved }) };
     },
@@ -309,10 +310,10 @@ test("the time keeps the focus as it saves, and sends one chosen meanwhile after
   await userEvent.selectOptions(time, "06:00");
   expect(time.value).toBe("06:00");
   expect(patches()).toHaveLength(1);
-  await act(async () => held.shift()!());
+  await save.answer({ status: 200 });
   await waitFor(() => expect(patches()).toEqual([{ daily_at: "05:00" }, { daily_at: "06:00" }]));
   expect(time.value).toBe("06:00");
-  await act(async () => held.shift()!());
+  await save.answer({ status: 200 });
   await waitFor(() => expect(screen.getAllByText("Saved").length).toBeGreaterThan(0));
   expect(time.value).toBe("06:00");
   expect(document.activeElement).toBe(time);

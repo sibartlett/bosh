@@ -59,7 +59,7 @@ import {
   openAddress,
   type Opened,
 } from "./player/store";
-import { playUnpressed } from "./player/unpressed";
+import { playUnpressed, skipThen } from "./player/unpressed";
 import {
   browserCodes,
   obey,
@@ -87,7 +87,7 @@ import { PREVIEWS_EVENT, STOPPED_EVENT, type PreviewsNote, type StoppedNote } fr
 import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
-import { leaveThen } from "./collections/leaving";
+import { dialogUnsaved } from "./ui/backOut";
 import { keptBy } from "./downloads/collector";
 import { givenName, thisDeviceQuery } from "./downloads/data";
 import { downloadedPath, keptFor, useAway } from "./downloads/playHere";
@@ -973,7 +973,8 @@ export function PlayerPage(props: {
       ...(autoplayed ? { autoplayed: true } : {}),
     };
     const whole = () => void navigate(`/play/${entry.work}`, { replace: true, state: next });
-    playUnpressed(entry.work, next, whole, !autoplayed);
+    if (autoplayed || dialogUnsaved()) playUnpressed(entry.work, next, whole);
+    else whole();
   };
   const upCount = queue.data?.next.length ?? (mine?.session === session ? mine.count : 0);
   // This browser, as the server names a device that added to a queue (the name given it, else
@@ -1332,12 +1333,11 @@ export function PlayerPage(props: {
     pause: () => (!blocked || starting) && handle?.video.pause(),
     seekbackward: () => seekBy(-10_000),
     seekforward: () => seekBy(10_000),
-    // Small, it opens whole over a page that may ask before it's left.
     // Autoplay may have started it meanwhile, in a player of its own: that's opened instead.
     nexttrack: () =>
       !blocked &&
       coming &&
-      leaveThen(() => {
+      skipThen(() => {
         const other = gone.current ? openAddress("film") : null;
         if (other) void navigate(other);
         else playEntry(coming.entry);

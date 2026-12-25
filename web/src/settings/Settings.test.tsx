@@ -1518,7 +1518,8 @@ test("who may use a service keeps the focus as it saves, and sends one chosen me
   const user = userEvent.setup();
   let revision = 1;
   let audience = "admins";
-  const held: ((refused?: boolean) => void)[] = [];
+  const save = held();
+  const changed = { status: 409, body: { code: "conflict", message: "Changed since. Look again." } };
   const sent = signedIn({
     "GET /api/v1/server/notifications": () => ({
       status: 200,
@@ -1535,21 +1536,16 @@ test("who may use a service keeps the focus as it saves, and sends one chosen me
       ],
     }),
     // As the server does: each save makes another revision, and one about an old one is refused.
-    "PUT /api/v1/server/notifications": async (body) => {
+    "PUT /api/v1/server/notifications": async (body, url) => {
+      const answer = await save.route(body, url);
       const change = body as { audience: string; revision: string };
-      const refused = await new Promise<boolean>((done) => held.push((no = false) => done(no)));
-      if (refused || change.revision !== `r${revision}`)
-        return { status: 409, body: { code: "conflict", message: "Changed since. Look again." } };
+      if (answer === changed || change.revision !== `r${revision}`) return changed;
       revision += 1;
       audience = change.audience;
-      return { status: 204 };
+      return answer;
     },
   });
   const puts = () => sentTo(sent, "PUT /api/v1/server/notifications").map((s) => s.body);
-  const answer = async (refused?: boolean) => {
-    await waitFor(() => expect(held).toHaveLength(1));
-    await act(async () => held.shift()!(refused));
-  };
   const { client } = start("/settings/notifications");
   const who = await screen.findByLabelText<HTMLSelectElement>("Available to");
   await user.selectOptions(who, "everyone");
@@ -1559,13 +1555,13 @@ test("who may use a service keeps the focus as it saves, and sends one chosen me
   await user.selectOptions(who, "off");
   expect(who.value).toBe("off");
   expect(puts()).toHaveLength(1);
-  await answer();
+  await save.answer({ status: 204 });
   await waitFor(() => expect(puts()).toHaveLength(2));
   expect(puts()).toMatchObject([
     { audience: "everyone", revision: "r1" },
     { audience: "off", revision: "r2" },
   ]);
-  await answer();
+  await save.answer({ status: 204 });
   // The same control, once what was saved is read back.
   await waitFor(() => expect(audience).toBe("off"));
   await settled(client);
@@ -1575,7 +1571,7 @@ test("who may use a service keeps the focus as it saves, and sends one chosen me
 
   // Refused, it's said, and who may is shown as it was.
   await user.selectOptions(who, "admins");
-  await answer(true);
+  await save.answer(changed);
   expect(await screen.findByText("Changed since. Look again.")).toBeTruthy();
   expect(who.value).toBe("off");
   expect(document.activeElement).toBe(who);
