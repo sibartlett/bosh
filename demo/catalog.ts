@@ -276,7 +276,9 @@ export function catalog(
   const resume = (id: string): Schema["ResumeInfo"] | null => {
     const watch: WatchState | undefined = state.watch[id];
     const film = filmById(id);
-    return film && watch && !watch.watched && watch.position >= 1000
+    // A place from before it was marked watched is held; one since is of a rewatch.
+    const held = watch?.watched && (watch.played ?? 0) <= (watch.at ?? Infinity);
+    return film && watch && !held && watch.position >= 1000
       ? { position_ms: watch.position, duration_ms: film.duration }
       : null;
   };
@@ -435,8 +437,12 @@ export function catalog(
   }
 
   // The show's Play button and its single Continue Watching card agree.
-  const nextEpisode = (list: typeof episodes) =>
-    list.find((film) => resume(film.id)) ?? list.find((film) => !seen(film.id));
+  // A seen episode's place counts while it's the show's last play.
+  const nextEpisode = (list: typeof episodes) => {
+    const last = Math.max(0, ...list.map((film) => state.watch[film.id]?.at ?? 0));
+    const again = list.find((film) => seen(film.id) && resume(film.id) && (state.watch[film.id]?.played ?? 0) > last);
+    return again ?? list.find((film) => !seen(film.id) && resume(film.id)) ?? list.find((film) => !seen(film.id));
+  };
   function comingFor(id: string) {
     const parts = episodesOf(id);
     const last = parts.at(-1)!;

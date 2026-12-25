@@ -325,7 +325,8 @@ function EpisodeRow(props: {
   const last = lastOf(episode);
   const code = episodeCode(season, episode.number, last);
   const title = rowTitle(episode);
-  const resume = kind === "playing" ? episode.resume : null;
+  // One seen before and part way through again shows both, and resumes there.
+  const resume = kind === "playing" || (kind === "watched" && !missing) ? episode.resume : null;
   const downloadWords = useEpisodeDownloadWords(episode.id);
   const place = share(resume);
   const left = resume?.duration_ms ? timeLeft(resume.position_ms, resume.duration_ms) : null;
@@ -335,13 +336,8 @@ function EpisodeRow(props: {
     episode.date ? airDate(episode.date) : null,
     last != null ? t("row.twoInOne") : null,
     missing ? t("row.notInLibrary") : null,
-    kind === "watched"
-      ? t("row.watched")
-      : kind === "playing"
-        ? left
-        : kind === "upcoming" && episode.date
-          ? airs(episode.date)
-          : null,
+    kind === "watched" ? t("row.watched") : null,
+    kind === "upcoming" && episode.date ? airs(episode.date) : left,
   ].filter(Boolean);
   // The file's path, for administrators, once the row is open.
   const detail = useQuery({
