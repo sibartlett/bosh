@@ -1352,13 +1352,9 @@ async fn a_move_brings_the_librarys_care_once() {
     let (_, evening) = s.playlist(s.profile, "Evening").await;
     assert_eq!(evening, vec![s.arrival, episode]);
     let (not_seen, _) = s.playlist(s.profile, "Not seen yet").await;
-    let rule = not_seen.rule.as_ref().unwrap().to_json();
-    assert_eq!(
-        rule["match"],
-        serde_json::json!({ "all": [
-            { "field": "library", "op": "is", "values": [films.simple().to_string()] },
-            { "field": "watch_state", "op": "is", "values": ["unwatched"] }] })
-    );
+    let here = serde_json::json!({ "field": "library", "op": "is", "values": [films.simple().to_string()] });
+    let unwatched = serde_json::json!({ "field": "watch_state", "op": "is", "values": ["unwatched"] });
+    assert_eq!(not_seen.rule.as_ref().unwrap().to_json()["match"]["all"], serde_json::json!([here, unwatched]));
     assert!(s.catalog.playlists(s.profile).await.unwrap().iter().all(|p| p.title != "Songs"), "music stays behind");
     let (robin, _) = s.profile_named("Robin").await.unwrap();
     let (_, cartoons) = s.playlist(robin, "Cartoons").await;

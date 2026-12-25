@@ -16,7 +16,16 @@ import {
   type Route,
 } from "../testing";
 import { PHONE } from "../ui";
-import { newCondition, newRule, readRule, ruleWords, writeRule, type Condition, type Group } from "./rules";
+import {
+  libraryNames,
+  newCondition,
+  newRule,
+  readRule,
+  ruleWords,
+  writeRule,
+  type Condition,
+  type Group,
+} from "./rules";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -892,6 +901,13 @@ test("a playlist's rule names its library, and one that isn't here without its i
   expect(await screen.findByRole("button", { name: "Remove A library that isn’t here" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Remove Movies" })).toBeTruthy();
   expect(document.body.textContent).not.toContain(kept(vaultId).slice(0, 12));
+});
+
+test("a label keeps its name while the libraries are still being read", () => {
+  const rule = newRule("movie");
+  rule.match.items = [condition("label", "is", ["Date night"]), condition("library", "is", [libraryId])];
+  expect(ruleWords(rule, libraryNames(undefined)).named).toEqual(["Date night", "…"]);
+  expect(ruleWords(rule, libraryNames([])).named).toEqual(["Date night"]);
 });
 
 test("a show's latest episode reads in words", () => {
