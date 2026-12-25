@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT q.id AS \"id!: Uuid\", q.profile_id AS \"profile!: Uuid\", q.work_id AS \"work!: Uuid\",\n                      q.library_id AS \"library!: Uuid\", q.connection_id AS \"connection!: Uuid\", q.episodes,\n                      q.seasons, q.made, q.coming_since\n               FROM requests q JOIN works w ON w.id = q.work_id\n               WHERE (?1 IS NULL OR q.profile_id = ?1)\n                 AND (?2 IS NULL OR q.made < ?2 OR (q.made = ?2 AND q.id > ?3))\n                 AND (?4 IS NULL OR q.library_id IN (SELECT unhex(value) FROM json_each(?4)))\n                 AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))\n                 -- A request's state as the API's `going` has it: keep the two alike.\n                 AND (?7 IS NULL OR (SELECT CASE WHEN count(*) = 0 THEN 'requested'\n                                                 WHEN sum(d.state <> 'met') = 0 THEN 'available'\n                                                 WHEN sum(d.state = 'failed') > 0 THEN 'failed'\n                                                 WHEN sum(d.state = 'importing') > 0 THEN 'importing'\n                                                 WHEN sum(d.state = 'downloading') > 0 THEN 'downloading'\n                                                 WHEN sum(d.state = 'searching') > 0 THEN 'searching'\n                                                 ELSE 'requested' END\n                                     FROM want_requests wr JOIN wants d ON d.id = wr.want_id\n                                                           JOIN works w ON w.id = d.work_id\n                                     WHERE wr.request_id = q.id AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) = ?7)\n                 -- NULL, so not watched, where it asks for nothing that can be.\n                 AND (NOT ?8 OR (\n                      SELECT min(EXISTS (SELECT 1 FROM work_states s\n                                         WHERE s.profile_id = q.profile_id AND s.work_id = w.id AND s.watched))\n                      FROM works w\n                      WHERE w.id IN (SELECT a.work_id FROM request_works a WHERE a.request_id = q.id) AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) IS NOT 1)\n               ORDER BY q.made DESC, q.id LIMIT ?6",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "connection!: Uuid",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "name": "episodes",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "episodes"
+          }
+        }
+      },
+      {
+        "name": "seasons",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "seasons"
+          }
+        }
+      },
+      {
+        "name": "made",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "made"
+          }
+        }
+      },
+      {
+        "name": "coming_since",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "requests",
+            "name": "coming_since"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "171c0c1e6dbbda96c8429605667fb446e9232ff51444169f8450da58b53df0fb"
+}

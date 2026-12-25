@@ -553,15 +553,15 @@ async fn requests_are_listed_a_page_at_a_time_and_only_while_the_profile_sees_th
 }
 
 impl Server {
-    /// `viewer` has watched Heat.
-    async fn watched_heat(&self, viewer: Viewer) {
+    /// `viewer` has watched `work`.
+    async fn watched(&self, viewer: Viewer, work: Uuid) {
         let mut tx = self.db.write().await.unwrap();
         sqlx::query(
             "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, seq)
              VALUES (?1, ?2, 1, 1, 1, 1)",
         )
         .bind(viewer.profile)
-        .bind(HEAT)
+        .bind(work)
         .execute(&mut *tx)
         .await
         .unwrap();
@@ -586,7 +586,7 @@ async fn a_watched_request_is_told_and_leaves_what_a_member_has_to_see() {
     assert!(listed["requests"][0].get("watched_by").is_none(), "only on everyone's, for administrators");
     assert_eq!(s.options().await["requests"], true);
 
-    s.watched_heat(MEMBER).await;
+    s.watched(MEMBER, HEAT).await;
     let listed = json(s.send(Method::GET, "/api/v1/requests", None).await).await;
     assert_eq!(listed["requests"][0]["watched"], true, "still listed: the client leaves it out of Yours");
     assert_eq!(s.options().await["requests"], false, "nothing left to watch");
@@ -602,7 +602,7 @@ async fn a_watched_request_is_told_and_leaves_what_a_member_has_to_see() {
     }
     let yours = json(s.send(Method::GET, "/api/v1/requests", None).await).await;
     assert!(yours["requests"][0].get("watched_by").is_none(), "not on Yours");
-    s.watched_heat(OWNER).await;
+    s.watched(OWNER, HEAT).await;
     assert_eq!(s.options().await["requests"], true, "anyone's, for an administrator");
 }
 
@@ -655,4 +655,144 @@ async fn a_ready_request_says_since_when() {
     let ready = first().await;
     assert_eq!(ready["state"], "available");
     assert_eq!(ready["ready_at"], 1_700_000_000_000_i64);
+}
+
+const SHOW: Uuid = Uuid::from_u128(200);
+/// The show's episodes: the first two of season 1, then season 2's one.
+const EPISODES: [Uuid; 3] = [Uuid::from_u128(211), Uuid::from_u128(212), Uuid::from_u128(221)];
+
+impl Server {
+    /// A show, and the member's request for its seasons 1 and 2: season 1's
+    /// first episode is here, its second on its way, and season 2's failed.
+    async fn show_requested(&self) {
+        let (first, second) = (Uuid::from_u128(210), Uuid::from_u128(220));
+        let mut tx = self.db.write().await.unwrap();
+        for (work, kind, parent, index) in [
+            (SHOW, "show", None, None),
+            (first, "season", Some(SHOW), Some(1)),
+            (second, "season", Some(SHOW), Some(2)),
+            (EPISODES[0], "episode", Some(first), Some(1)),
+            (EPISODES[1], "episode", Some(first), Some(2)),
+            (EPISODES[2], "episode", Some(second), Some(1)),
+        ] {
+            sqlx::query(
+                "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", date, origin, seq)
+                 VALUES (?1, ?2, ?3, ?4, 'en', 'Show', 'show', ?5, '2020-01-01', 'provider', 0)",
+            )
+            .bind(work)
+            .bind(kind)
+            .bind(parent)
+            .bind(SHOW)
+            .bind(index)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies) VALUES (?1, ?2, ?2, 'show', 0)",
+        )
+        .bind(TV)
+        .bind(SHOW)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let request = Uuid::from_u128(300);
+        sqlx::query(
+            "INSERT INTO requests (id, profile_id, work_id, library_id, connection_id, episodes, seasons, made, seq)
+             VALUES (?1, ?2, ?3, ?4, ?1, 'seasons', '[1,2]', 1, 1)",
+        )
+        .bind(request)
+        .bind(MEMBER.profile)
+        .bind(SHOW)
+        .bind(TV)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        for (episode, state, note, progress, ended) in [
+            (EPISODES[0], "met", None, None, Some(7000)),
+            (EPISODES[1], "downloading", None, Some(0.5), None),
+            (EPISODES[2], "failed", Some("ignored"), None, Some(9000)),
+        ] {
+            // Each want by its episode's id.
+            sqlx::query(
+                "INSERT INTO wants (id, work_id, reason, library_id, state, note, progress, ended, since, seq)
+                 VALUES (?1, ?1, 'request', ?2, ?3, ?4, ?5, ?6, 0, 0)",
+            )
+            .bind(episode)
+            .bind(TV)
+            .bind(state)
+            .bind(note)
+            .bind(progress)
+            .bind(ended)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            sqlx::query("INSERT INTO want_requests (want_id, request_id) VALUES (?1, ?2)")
+                .bind(episode)
+                .bind(request)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+
+    /// `works` get the label the member doesn't see.
+    async fn hide(&self, works: &[Uuid]) {
+        let mut tx = self.db.write().await.unwrap();
+        for work in works {
+            sqlx::query("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Scary')")
+                .bind(work)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+
+    async fn listed(&self, query: &str) -> Vec<Value> {
+        let page = json(self.send(Method::GET, &format!("/api/v1/requests{query}"), None).await).await;
+        page["requests"].as_array().unwrap().clone()
+    }
+}
+
+#[tokio::test]
+async fn a_members_request_is_told_by_the_episodes_its_profile_sees() {
+    let s = server().await;
+    let limits = json!({ "wanting": true, "hidden": ["Scary"] });
+    let limits = s.send(Method::PUT, &format!("/api/v1/profiles/{}/limits", MEMBER.profile), Some(limits)).await;
+    assert_eq!(limits.status(), StatusCode::OK);
+    s.show_requested().await;
+    s.sign_in(MEMBER);
+    let told =
+        |r: &Value| json!([r["wanted"], r["here"], r["state"], r["failure"], r["progress"], r["seasons_waiting"]]);
+    let whole = json!([3, 1, "failed", "ignored", null, true]);
+    assert_eq!(told(&s.listed("").await[0]), whole);
+
+    // Season 2 hidden, then season 1's second episode: what's left is what it's told.
+    s.hide(&[EPISODES[2]]).await;
+    assert_eq!(told(&s.listed("").await[0]), json!([2, 1, "downloading", null, 0.5, true]));
+    assert_eq!(s.listed("?state=downloading").await.len(), 1);
+    assert!(s.listed("?state=failed").await.is_empty(), "narrowed by the state it's shown in");
+    s.hide(&[EPISODES[1]]).await;
+    let ready = s.listed("?state=available").await;
+    assert_eq!(told(&ready[0]), json!([1, 1, "available", null, null, false]));
+    assert_eq!(ready[0]["ready_at"], 7000);
+    assert_eq!((&ready[0]["watched"], &s.options().await["requests"]), (&json!(false), &json!(true)));
+    s.watched(MEMBER, EPISODES[0]).await;
+    assert_eq!(s.listed("").await[0]["watched"], true, "every one it sees");
+    assert_eq!(s.options().await["requests"], false);
+
+    // None of its episodes seen: listed, so it can still be removed, with nothing said of them.
+    s.hide(&[EPISODES[0]]).await;
+    let none = &s.listed("?state=requested").await[0];
+    assert_eq!(told(none), json!([0, 0, "requested", null, null, false]));
+    assert_eq!(none["watched"], false);
+    assert!(none.get("ready_at").is_none());
+    assert_eq!(s.options().await["requests"], true);
+
+    // Everyone's, for an administrator, counts them all.
+    s.sign_in(OWNER);
+    let all = s.listed("?all=true&state=failed").await;
+    assert_eq!((told(&all[0]), &all[0]["work"]), (whole, &json!(SHOW)));
 }

@@ -739,7 +739,7 @@ impl Catalog {
     /// A page of requests, newest first, after `after`: a profile's, or
     /// everyone's (`None`), only those `access` sees now (their library,
     /// and their work by its rules), at most `limit`; as `filter` narrows
-    /// them.
+    /// them, by the episodes `access`'s rules allow.
     pub async fn requests_page(
         &self,
         profile: Option<Uuid>,
@@ -777,11 +777,28 @@ impl Catalog {
                                                  WHEN sum(d.state = 'searching') > 0 THEN 'searching'
                                                  ELSE 'requested' END
                                      FROM want_requests wr JOIN wants d ON d.id = wr.want_id
-                                     WHERE wr.request_id = q.id) = ?7)
-                 AND (NOT ?8 OR NOT EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = q.id)
-                      OR EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = q.id AND NOT EXISTS (
-                                   SELECT 1 FROM work_states s
-                                   WHERE s.profile_id = q.profile_id AND s.work_id = r.work_id AND s.watched)))
+                                                           JOIN works w ON w.id = d.work_id
+                                     WHERE wr.request_id = q.id AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) = ?7)
+                 -- NULL, so not watched, where it asks for nothing that can be.
+                 AND (NOT ?8 OR (
+                      SELECT min(EXISTS (SELECT 1 FROM work_states s
+                                         WHERE s.profile_id = q.profile_id AND s.work_id = w.id AND s.watched))
+                      FROM works w
+                      WHERE w.id IN (SELECT a.work_id FROM request_works a WHERE a.request_id = q.id) AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))) IS NOT 1)
                ORDER BY q.made DESC, q.id LIMIT ?6"#,
             profile,
             after_made,
@@ -1244,13 +1261,29 @@ impl Catalog {
         Ok(by)
     }
 
-    /// The wants of each of `requests`, as listed.
-    pub async fn requests_wants(&self, requests: &[Uuid]) -> Result<HashMap<Uuid, Vec<WantListed>>, CatalogError> {
-        let ids = crate::ids_json(requests);
+    /// The wants of each of `requests`, as listed: those whose work
+    /// `access`'s rules allow. A want is in its request's library, so only
+    /// the rules are checked.
+    pub async fn requests_wants(
+        &self,
+        requests: &[Uuid],
+        access: &crate::Access,
+    ) -> Result<HashMap<Uuid, Vec<WantListed>>, CatalogError> {
+        let (ids, rules) = (crate::ids_json(requests), access.rules_json());
         let pairs = sqlx::query!(
-            r#"SELECT request_id AS "request!: Uuid", want_id AS "want!: Uuid" FROM want_requests
-               WHERE request_id IN (SELECT unhex(value) FROM json_each(?1))"#,
-            ids
+            r#"SELECT wr.request_id AS "request!: Uuid", wr.want_id AS "want!: Uuid"
+               FROM want_requests wr JOIN wants d ON d.id = wr.want_id JOIN works w ON w.id = d.work_id
+               WHERE wr.request_id IN (SELECT unhex(value) FROM json_each(?1))
+                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+            ids,
+            rules
         )
         .fetch_all(self.db.read())
         .await?;
@@ -1268,9 +1301,14 @@ impl Catalog {
     /// Of `asked`, each a request and a profile, those where the profile
     /// has watched all the request asks for that can be watched
     /// (`request_works`): its film, or every episode of the seasons it asks
-    /// for. Never a whole show or its coming episodes, which have nothing
-    /// to watch all of. The same rule as [`RequestsFilter::unwatched`].
-    pub async fn requests_watched(&self, asked: &[(Uuid, Uuid)]) -> Result<HashSet<(Uuid, Uuid)>, CatalogError> {
+    /// for, of those `access`'s rules allow. Never a whole show or its
+    /// coming episodes, which have nothing to watch all of. The same rule as
+    /// [`RequestsFilter::unwatched`].
+    pub async fn requests_watched(
+        &self,
+        asked: &[(Uuid, Uuid)],
+        access: &crate::Access,
+    ) -> Result<HashSet<(Uuid, Uuid)>, CatalogError> {
         if asked.is_empty() {
             return Ok(HashSet::new());
         }
@@ -1283,15 +1321,27 @@ impl Catalog {
                 .collect(),
         )
         .to_string();
+        let rules = access.rules_json();
         let watched = sqlx::query!(
             r#"WITH asked AS (SELECT unhex(json_extract(value, '$[0]')) AS request,
                                      unhex(json_extract(value, '$[1]')) AS profile FROM json_each(?1))
-               SELECT a.request AS "request!: Uuid", a.profile AS "profile!: Uuid" FROM asked a
-               WHERE EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = a.request)
-                 AND NOT EXISTS (SELECT 1 FROM request_works r WHERE r.request_id = a.request AND NOT EXISTS (
-                       SELECT 1 FROM work_states s
-                       WHERE s.profile_id = a.profile AND s.work_id = r.work_id AND s.watched))"#,
-            pairs
+               SELECT a.request AS "request!: Uuid", a.profile AS "profile!: Uuid"
+               -- The view alone in its own query: joined, it's read for every request there is.
+               FROM asked a CROSS JOIN works w
+                 ON w.id IN (SELECT rw.work_id FROM request_works rw WHERE rw.request_id = a.request)
+               WHERE (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               GROUP BY a.request, a.profile
+               HAVING min(EXISTS (SELECT 1 FROM work_states s
+                                  WHERE s.profile_id = a.profile AND s.work_id = w.id AND s.watched))"#,
+            pairs,
+            rules
         )
         .fetch_all(self.db.read())
         .await?;

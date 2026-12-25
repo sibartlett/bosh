@@ -2157,8 +2157,8 @@ version 1.
     asked, a request asked again counting as new) and shows every request.
   - A **watched** request leaves Yours (the row and All requests): a
     film once the profile it's Yours for has watched it, seasons once
-    it has watched every episode it asked for. The request itself stays
-    as it was (kept as long, the state on the work's page, Remove);
+    it has watched every episode it asked for, of those it sees. The
+    request itself stays as it was (kept as long, the state on the work's page, Remove);
     only its place on the profile's own pages changes. On Everyone's it
     stays until it goes, as the household's record, its line saying so
     ("Since yesterday · Watched", or "Watched by Alex" when more than

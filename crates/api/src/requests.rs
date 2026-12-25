@@ -49,7 +49,8 @@ pub(crate) struct RequestBody {
     library: Option<Uuid>,
 }
 
-/// A request, with how it's going.
+/// A request, with how it's going. In the profile's own list, every count
+/// and state is of the episodes the profile sees now.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct RequestView {
     id: Uuid,
@@ -101,8 +102,8 @@ pub(crate) struct RequestView {
     /// many of them are here.
     wanted: u32,
     here: u32,
-    /// Whether it still waits for an episode of `seasons` that's out: with
-    /// `coming`, for a copy too, not only for what's still to air.
+    /// Whether it still waits for a copy of an episode of `seasons` that's
+    /// out, not only for what's still to air.
     seasons_waiting: bool,
     /// Whether its profile has watched all it asked for: the film, or
     /// every episode of the seasons asked for. Never for a whole show or
@@ -333,7 +334,7 @@ pub(crate) async fn request(
                 Ok(None) => return ApiError::not_found().into_response(),
                 Err(err) => return internal_error!("requests.unreadable", "a request can't be read: {err}"),
             };
-            match views(&state, &viewer, false, vec![row]).await {
+            match views(&state, &viewer, &asker.access, false, vec![row]).await {
                 Ok(mut views) => match views.pop() {
                     Some(view) => (StatusCode::CREATED, Json(view)).into_response(),
                     None => ApiError::not_found().into_response(),
@@ -583,7 +584,7 @@ pub(crate) async fn list(
         rows.truncate(limit as usize);
         rows.last().map(|last| crate::paging::write_keys(last.id, &last.made))
     });
-    match views(&state, &viewer, all, rows).await {
+    match views(&state, &viewer, &access, all, rows).await {
         Ok(requests) => Json(RequestList { requests, next: next.flatten() }).into_response(),
         Err(response) => *response,
     }
@@ -706,18 +707,20 @@ fn want_view(want: WantListed, viewer: &Viewer) -> WantView {
     }
 }
 
-/// Requests as listed, with how each is going; with who has watched each,
-/// for an administrator listing everyone's (`all`).
+/// Requests as listed, with how each is going by the episodes `access` sees
+/// (an administrator's, every one); listing everyone's (`all`), with who has
+/// watched each.
 async fn views(
     state: &AppState,
     viewer: &Viewer,
+    access: &catalog::Access,
     all: bool,
     rows: Vec<RequestRow>,
 ) -> Result<Vec<RequestView>, Box<Response>> {
     let failed =
         |err: catalog::CatalogError| Box::new(internal_error!("requests.unreadable", "requests can't be read: {err}"));
     let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
-    let wants = state.catalog.requests_wants(&ids).await.map_err(failed)?;
+    let wants = state.catalog.requests_wants(&ids, access).await.map_err(failed)?;
     let asked: Vec<Uuid> = rows.iter().map(|r| r.work).collect();
     let works = state.catalog.requestables(&asked).await.map_err(failed)?;
     let shown: Vec<Uuid> = works.keys().copied().collect();
@@ -757,7 +760,7 @@ async fn views(
     } else {
         rows.iter().map(|row| (row.id, row.profile)).collect()
     };
-    let watched = state.catalog.requests_watched(&asking).await.map_err(failed)?;
+    let watched = state.catalog.requests_watched(&asking, access).await.map_err(failed)?;
     Ok(rows
         .into_iter()
         .map(|row| {
