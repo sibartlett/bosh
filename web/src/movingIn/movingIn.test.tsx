@@ -1,6 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
 import { describedAs, focused, goElsewhere, held, press, refused, type } from "../forms/testing";
@@ -9,6 +10,9 @@ import { choicesFor, chooseLibrary, forgetChoices, keepPlan, type Plan } from ".
 import { forgetSignInPage } from "./SignIn";
 import { minutes, move, progress, run } from "./testing";
 import { libraryProblem, notFoundWhy, notKeptLines, personNotKept, pinOutcome, stepName } from "./words";
+
+// Settings' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.settings();
 
 const server = { id: "m1", name: "DS920", owned: true, reachable: true, version: "1.41.0" };
 
