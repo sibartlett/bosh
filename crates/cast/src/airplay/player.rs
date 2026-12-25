@@ -735,16 +735,10 @@ mod tests {
         assert_eq!(clock_answer(&request[..31], "192.168.1.20:7010".parse().unwrap(), device, now), None);
     }
 
-    /// A device's end of the control connection: the commands Bosh posts
-    /// come out of `next`, each answered 200.
-    async fn next_command(device: &mut Channel<tokio::io::DuplexStream>) -> (String, Option<Dictionary>) {
-        let request = device.read().await.unwrap();
-        device.reply("HTTP/1.1 200 OK", &[], &[]).await.unwrap();
-        (request.first.clone(), notice(&request.body))
-    }
-
-    #[tokio::test]
-    async fn a_stream_starts_seeks_and_ends_where_the_device_says() {
+    /// A session yet to start, how the device's events are told, and the
+    /// device's end of the control connection.
+    fn session()
+    -> (Session<tokio::io::DuplexStream>, mpsc::Sender<Option<Dictionary>>, Channel<tokio::io::DuplexStream>) {
         let (ours, theirs) = tokio::io::duplex(64 * 1024);
         let (tell, notices) = mpsc::channel(8);
         let session = Session {
@@ -756,7 +750,20 @@ mod tests {
             context: test_context(),
             _tasks: Vec::new(),
         };
-        let mut device = Channel::over(theirs);
+        (session, tell, Channel::over(theirs))
+    }
+
+    /// A device's end of the control connection: the commands Bosh posts
+    /// come out of `next`, each answered 200.
+    async fn next_command(device: &mut Channel<tokio::io::DuplexStream>) -> (String, Option<Dictionary>) {
+        let request = device.read().await.unwrap();
+        device.reply("HTTP/1.1 200 OK", &[], &[]).await.unwrap();
+        (request.first.clone(), notice(&request.body))
+    }
+
+    #[tokio::test]
+    async fn a_stream_starts_seeks_and_ends_where_the_device_says() {
+        let (session, tell, mut device) = session();
         let media = Media {
             url: "http://192.168.1.2:2674/api/v1/streams/k/master.m3u8".into(),
             content_type: "application/x-mpegurl".into(),
@@ -811,18 +818,7 @@ mod tests {
     /// told, and the first lines of the requests it answered.
     async fn playing()
     -> (Player, mpsc::Receiver<Event>, mpsc::Sender<Option<Dictionary>>, tokio::task::JoinHandle<Vec<String>>) {
-        let (ours, theirs) = tokio::io::duplex(64 * 1024);
-        let (tell, notices) = mpsc::channel(8);
-        let session = Session {
-            control: Channel::over(ours),
-            notices,
-            session_id: "S".into(),
-            stream_id: "7".into(),
-            rtsp_url: "rtsp://bosh/1".into(),
-            context: test_context(),
-            _tasks: Vec::new(),
-        };
-        let mut device = Channel::over(theirs);
+        let (session, tell, mut device) = session();
         let answering = tokio::spawn(async move {
             let mut seen = Vec::new();
             while let Ok(request) = device.read().await {
@@ -850,18 +846,7 @@ mod tests {
     async fn a_session_that_never_played_is_ended_on_the_device() {
         // The device refuses the stream; and the cast is given up while it loads.
         for refused in [true, false] {
-            let (ours, theirs) = tokio::io::duplex(64 * 1024);
-            let (tell, notices) = mpsc::channel(8);
-            let session = Session {
-                control: Channel::over(ours),
-                notices,
-                session_id: "S".into(),
-                stream_id: "7".into(),
-                rtsp_url: "rtsp://bosh/1".into(),
-                context: test_context(),
-                _tasks: Vec::new(),
-            };
-            let mut device = Channel::over(theirs);
+            let (session, tell, mut device) = session();
             let (loading, loads) = oneshot::channel();
             let answering = tokio::spawn(async move {
                 let (mut seen, mut loading) = (Vec::new(), Some(loading));

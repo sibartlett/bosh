@@ -26,8 +26,7 @@ use crate::airplay::connection::{Channel, Keyed};
 use crate::airplay::pairing::{self, Failed};
 use crate::airplay::player::Session;
 use crate::devices::{Found, Protocol};
-use crate::googlecast::player::Launched;
-use crate::player::{Connected, Ended, Event, Failure, Media, Player, State as Playing, Subtitle};
+use crate::player::{Connected, Ended, Event, Failure, Launched, Media, Player, State as Playing, Subtitle};
 use crate::profiles::{self, Model};
 use crate::{CastError, Caster, Casting, KNOWN_AT_MOST, State, menu, store};
 use playback::subtitled::{self, Named};
@@ -435,7 +434,9 @@ impl Casting {
         title: String,
         shown_to: Arc<HashSet<Uuid>>,
     ) {
-        state.undone.insert(key.to_owned(), Undone { cast_id, title, shown_to, at: self.now() });
+        let now = self.now();
+        state.undone.retain(|_, undone| now.saturating_sub(undone.at) < DROPPED_WITHIN);
+        state.undone.insert(key.to_owned(), Undone { cast_id, title, shown_to, at: now });
     }
 
     /// The cast newer than `cast_id` that has just failed on the device: its

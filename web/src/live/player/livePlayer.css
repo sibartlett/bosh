@@ -590,14 +590,9 @@ html.tv .lv-pg-row:focus-visible {
   transform: scale(1.08);
   opacity: 0;
 }
-.player.lv-player.is-remote .p-frame > img.is-in {
+.player.lv-player.is-remote .p-frame > img.loaded {
   opacity: 1;
   transition: opacity 0.4s;
-}
-@media (prefers-reduced-motion: reduce) {
-  .player.lv-player.is-remote .p-frame > img.is-in {
-    transition: none;
-  }
 }
 .player.lv-player.is-remote .p-center > * {
   opacity: 1;

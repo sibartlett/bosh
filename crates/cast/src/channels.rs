@@ -27,8 +27,7 @@ use uuid::Uuid;
 
 use crate::casts::{Control, Live, Noted, SETTLE_EVERY, Starting, moved_away};
 use crate::devices::{Found, Protocol};
-use crate::googlecast::player::Launched;
-use crate::player::{Event, Failure, Media, Player, State as Playing};
+use crate::player::{Event, Failure, Launched, Media, Player, State as Playing};
 use crate::{CastError, Caster, Casting, State, menu};
 
 /// How often the device is asked where it is, and its viewer kept.

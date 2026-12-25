@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::connection::{Connection, Incoming, NS_CONNECTION, NS_MEDIA, NS_RECEIVER, PLATFORM};
-use crate::player::{Ended, Event, Failure, Media, State};
+use crate::player::{Ended, Event, Failure, Launched, Media, State};
 
 /// Google's own player, which every Cast device has: it plays HLS and MP4
 /// from an address, with WebVTT subtitles beside.
@@ -37,31 +37,6 @@ pub struct Player {
     /// The player app's session, which a device's own list of apps names.
     app_session: String,
     media_session: i64,
-}
-
-/// How far a cast got with Google's player on its device, for [`close`] to
-/// close it should the cast not play.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum Launched {
-    /// It didn't ask for the player.
-    #[default]
-    No,
-    /// It asked for the player and loaded nothing into it yet. It may be
-    /// opening still, or be one that runs already, which the launch joins.
-    Asked,
-    /// Its stream was sent to this session of the player.
-    Loaded(String),
-    /// An AirPlay session of the cast's own, which ends with it: there's no
-    /// player to close.
-    Own,
-}
-
-impl Launched {
-    /// Whether its stream reached the device, which may have ended what
-    /// played there.
-    pub fn sent(&self) -> bool {
-        matches!(self, Self::Loaded(_) | Self::Own)
-    }
 }
 
 impl Player {

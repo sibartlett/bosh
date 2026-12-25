@@ -19,6 +19,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
+use crate::live_watch::LiveChannelBrief;
 use crate::settings::present;
 use crate::{AppState, Viewer};
 
@@ -459,7 +460,7 @@ pub(crate) struct ChannelCastStarted {
     session: Uuid,
     /// The device's id as a target of the device menu.
     device: Uuid,
-    channel: crate::live_watch::LiveChannelBrief,
+    channel: LiveChannelBrief,
 }
 
 /// Who casts a channel: a home account's profile that watches Live TV, by
@@ -498,37 +499,30 @@ async fn channel_error(state: &AppState, err: cast::ChannelError, viewer: &Viewe
             ApiError::new(ErrorCode::NoConnectionFree, "liveTv.noConnectionFree")
                 .with_details(serde_json::json!({
                     "connections": busy,
-                    "channel": { "id": channel.id, "name": channel.name, "number": channel.number },
+                    "channel": LiveChannelBrief::from(channel),
                 }))
                 .into_response()
         }
-        cast::ChannelError::OffAir(channel) => off_air(&channel),
+        cast::ChannelError::OffAir(channel) => off_air(channel),
         cast::ChannelError::Tune(err) => crate::live_watch::tune_error(state, err, viewer).await,
     }
 }
 
 /// The channel is off air: as watching it says, with the channel a step came to.
-pub fn off_air(channel: &cast::OnChannel) -> Response {
+pub fn off_air(channel: cast::OnChannel) -> Response {
     ApiError::new(ErrorCode::Unavailable, "liveTv.offline")
         .with_details(serde_json::json!({
             "reason": "offline",
-            "channel": { "id": channel.id, "name": channel.name, "number": channel.number },
+            "channel": LiveChannelBrief::from(channel),
         }))
         .into_response()
 }
 
 fn channel_started(started: cast::ChannelStarted) -> Response {
-    let row = live::tuning::ChannelRow {
-        id: started.channel.id,
-        name: started.channel.name,
-        number: started.channel.number,
-        group: None,
-        shown: true,
-    };
     Json(ChannelCastStarted {
         session: started.session,
         device: cast::target_id(&started.device.key()),
-        channel: crate::live_watch::LiveChannelBrief::of(&row),
+        channel: started.channel.into(),
     })
     .into_response()
 }

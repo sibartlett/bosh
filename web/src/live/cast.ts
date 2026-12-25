@@ -76,7 +76,7 @@ export type Cast =
   | { kind: "playing"; session: string; channel: CastChannel }
   | { kind: "busy"; connections: Busy[]; channel: CastChannel | null }
   /** No feed of `channel`'s plays. */
-  | { kind: "offline"; channel: CastChannel | null }
+  | { kind: "offline"; channel: CastChannel }
   | { kind: "pairing"; device: string }
   /** This profile's Stop gave it up, from here or another remote. */
   | { kind: "stopped" }
@@ -100,8 +100,8 @@ function answered(
   if (failure?.code === "no_connection_free")
     return { kind: "busy", connections: failure.details?.connections ?? [], channel: failure.details?.channel ?? null };
   if (failure?.code === "pairing_needed") return { kind: "pairing", device: failure.details?.device?.name ?? "" };
-  if (response.status === 503 && failure?.details?.reason === "offline")
-    return { kind: "offline", channel: failure.details.channel ?? null };
+  if (response.status === 503 && failure?.details?.reason === "offline" && failure.details.channel)
+    return { kind: "offline", channel: failure.details.channel };
   if (failure?.code === "cast_failed" && failure.details?.reason === "stopped") return { kind: "stopped" };
   return { kind: "failed", message: failure?.message ?? response.statusText, status: response.status };
 }
@@ -137,6 +137,12 @@ export async function castChannel(
     return thrown(failed);
   }
 }
+
+/**
+ * How long a refused change of channel waits to be said: the device may have
+ * dropped its channel for it, whose stop says it.
+ */
+export const DROPPED_WITHIN_MS = 1000;
 
 /**
  * Channel up (`next`) or down (`previous`) on `device`: the server's, round

@@ -24,7 +24,7 @@ import {
   type Handler,
   type Route,
 } from "../testing";
-import { forgetCastStops } from "./cast";
+import { DROPPED_WITHIN_MS, forgetCastStops } from "./cast";
 import { LIST_WITHIN_MS } from "../player/layer";
 
 vi.mock("./player/stream", async (original) => {
@@ -105,6 +105,15 @@ const self = {
 const playing = (target: object, on: typeof seven & { session?: string } = seven) => ({
   ...target,
   state: { playing: "playing", title: `${on.number} ${on.name}`, channel: on, volume: { level: 40, muted: false } },
+});
+
+/** The server's word that 101 stopped on the kitchen's TV. */
+const stopOf = (why: object) => ({
+  session: "c1",
+  device: "t-kitchen",
+  device_name: "Kitchen TV",
+  channel: seven,
+  ...why,
 });
 
 const watching = {
@@ -1205,6 +1214,9 @@ const givenUp = {
   body: { code: "cast_failed", message: "The device didn't play it.", details: { reason: "stopped" } },
 };
 
+/** What the server answers a cast the device refuses. */
+const refused = { status: 503, body: { code: "cast_failed", message: "It didn't play it." } };
+
 test("Stop while a channel starts keeps the remote until the device is stopped, with no word that the cast failed", async () => {
   const sockets = remoteSockets();
   const cast = starting();
@@ -1682,10 +1694,10 @@ test("Next channel on the off-air card goes on past each channel off air, one a 
 
 test("the off-air card says which channel starts next, and one that can't be tried again from there", async () => {
   const sockets = remoteSockets();
-  let answer: ((answer: Answer) => void) | null = null;
+  const change = starting();
   const sent = signedIn({
     "POST /api/v1/cast/channel": () => offAir(seven),
-    "POST /api/v1/cast/channel/step": () => new Promise<Answer>((resolve) => (answer = resolve)),
+    "POST /api/v1/cast/channel/step": change.handler,
   });
   start("/live/watch/ch101?on=t-kitchen");
   await connected(sockets, [kitchen]);
@@ -1695,7 +1707,7 @@ test("the off-air card says which channel starts next, and one that can't be tri
   await waitFor(() => expect(screen.getByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" })).toBeTruthy());
   await userEvent.click(screen.getByRole("button", { name: "Next channel on Kitchen TV" }));
   expect(await screen.findByText("Starting 102 Nine on")).toBeTruthy();
-  await act(async () => answer!({ status: 503, body: { code: "cast_failed", message: "It didn't play it." } }));
+  await change.answer(refused);
   await screen.findByRole("heading", { name: "Kitchen TV couldn't play Nine" });
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() =>
@@ -1722,39 +1734,29 @@ test("Next channel once a channel went off air on the device goes on from it, wi
   expect(stepsSent(sent)).toEqual([{ device: "t-kitchen", direction: "next", from: "ch101" }]);
 });
 
-const stopOf = (why: object) => ({
-  session: "c1",
-  device: "t-kitchen",
-  device_name: "Kitchen TV",
-  channel: seven,
-  ...why,
-});
-
 test.each(["before", "after"])(
   "a step the device refuses, dropping its channel, has one reason: its stop heard %s the answer",
   async (when) => {
     const sockets = remoteSockets();
     const stream = events();
-    let answer: ((answer: Answer) => void) | null = null;
-    signedIn({ "POST /api/v1/cast/channel/step": () => new Promise<Answer>((resolve) => (answer = resolve)) });
+    const change = starting();
+    const sent = signedIn({ "POST /api/v1/cast/channel/step": change.handler });
     start("/live/watch/ch101?on=t-kitchen");
     const socket = await connected(sockets, [playing(kitchen)]);
     await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
-    await vi.waitFor(() => expect(answer).toBeTruthy());
+    await vi.waitFor(() => expect(stepsSent(sent)).toHaveLength(1));
     await vi.waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));
     const stop = () => {
       act(() => stream.send("cast_stopped", stopOf({ reason: "change_failed", changed_to: "Nine" })));
       act(() => socket.say({ type: "target", target: kitchen }));
     };
-    const refused = () =>
-      act(async () => answer!({ status: 503, body: { code: "cast_failed", message: "It didn't play it." } }));
     if (when === "before") stop();
-    await refused();
+    await change.answer(refused);
     if (when === "after") stop();
     await screen.findByRole("heading", { name: "Nine didn't start on Kitchen TV" });
     expect(screen.getByText("Seven stopped on Kitchen TV to make way for Nine, which didn't start.")).toBeTruthy();
     // Past when a reason alone would have been said.
-    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await new Promise((resolve) => setTimeout(resolve, DROPPED_WITHIN_MS + 200));
     expect(screen.queryByText("It didn't play it.")).toBeNull();
     expect(screen.getByRole("heading", { name: "Nine didn't start on Kitchen TV" })).toBeTruthy();
   },
@@ -1763,10 +1765,7 @@ test.each(["before", "after"])(
 test("a step the device refuses, playing its channel on, says why", async () => {
   const sockets = remoteSockets();
   signedIn({
-    "POST /api/v1/cast/channel/step": () => ({
-      status: 503,
-      body: { code: "cast_failed", message: "It didn't play it." },
-    }),
+    "POST /api/v1/cast/channel/step": () => refused,
   });
   start("/live/watch/ch101?on=t-kitchen");
   await connected(sockets, [playing(kitchen)]);
@@ -1780,15 +1779,15 @@ test("a step the device refuses, playing its channel on, says why", async () => 
 test("a channel chosen over another the device then drops says how its own cast went, not that one's", async () => {
   const sockets = remoteSockets();
   const stream = events();
-  let answer: ((answer: Answer) => void) | null = null;
-  signedIn({ "POST /api/v1/cast/channel": () => new Promise<Answer>((resolve) => (answer = resolve)) });
+  const cast = starting();
+  const sent = signedIn({ "POST /api/v1/cast/channel": cast.handler });
   start("/live/watch/ch102?on=t-kitchen");
   await connected(sockets, [playing(kitchen)]);
-  await vi.waitFor(() => expect(answer).toBeTruthy());
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(true));
   await vi.waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));
   act(() => stream.send("cast_stopped", stopOf({ reason: "change_failed", changed_to: "Nine" })));
   expect(screen.queryByRole("alert")).toBeNull();
-  await act(async () => answer!({ status: 503, body: { code: "cast_failed", message: "It didn't play it." } }));
+  await cast.answer(refused);
   await screen.findByRole("heading", { name: "Kitchen TV couldn't play Nine" });
 });
 
@@ -1812,14 +1811,14 @@ test("the remote draws the program's picture behind where it plays, and stays pl
   const picture = () => document.querySelector<HTMLImageElement>(".p-frame > img");
   await waitFor(() => expect(picture()?.getAttribute("src")).toMatch(/w-film\/artwork\/backdrop\?width=/));
   // It's drawn as it comes, not in strips, and says nothing the title doesn't.
-  expect(picture()!.classList.contains("is-in")).toBe(false);
+  expect(picture()!.classList.contains("loaded")).toBe(false);
   fireEvent.load(picture()!);
-  expect(picture()!.classList.contains("is-in")).toBe(true);
+  expect(picture()!.classList.contains("loaded")).toBe(true);
   expect(picture()!.alt).toBe("");
   // The next channel's is its own program's, not drawn until it's come.
   act(() => socket.say({ type: "target", target: playing(kitchen, nine) }));
   await waitFor(() => expect(picture()?.getAttribute("src")).toMatch(/w-episode\/artwork\/thumb/));
-  expect(picture()!.classList.contains("is-in")).toBe(false);
+  expect(picture()!.classList.contains("loaded")).toBe(false);
   // No picture of the work's to be had: plain, with nothing in its place.
   fireEvent.error(picture()!);
   fireEvent.error(picture()!);
