@@ -418,7 +418,7 @@ async fn checking_a_session_untouched_doesnt_keep_it_alive() {
 async fn signing_out_ends_the_session_at_once() {
     let s = setup().await;
     let owner = with_owner(&s).await;
-    s.accounts.sign_out(owner.token.expose()).await.unwrap();
+    s.accounts.end_sessions(&[owner.token.expose().to_owned()], None).await;
     assert!(s.accounts.session(owner.token.expose()).await.unwrap().is_none());
     assert!(s.accounts.session("not a token").await.unwrap().is_none());
 }
@@ -605,7 +605,7 @@ async fn a_browser_signed_out_from_elsewhere_is_new_again() {
     let (mine, _) = sign_in("a").await;
     let (_, token) = sign_in("b").await;
     let before = told().await;
-    s.accounts.sign_out(token.expose()).await.unwrap();
+    s.accounts.end_sessions(&[token.expose().to_owned()], None).await;
     let (other, _) = sign_in("b").await;
     assert_eq!(told().await, before, "signing out keeps it known");
 

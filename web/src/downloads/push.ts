@@ -86,6 +86,9 @@ const HEARD_WITHIN = 4_000;
 /** The last Allow, sent to the server: whether it stands isn't known until it settles. */
 let allowing: Promise<unknown> | null = null;
 
+/** The browser's subscription being dropped: one made after waits for it. */
+let dropping: Promise<void> = Promise.resolve();
+
 /**
  * Allow: the browser's prompt, from the tap that asked; on only if it
  * agrees, and `refused` where the server refuses the subscription (said
@@ -146,6 +149,7 @@ const WORKER_WITHIN = 10_000;
 async function here(): Promise<Subscribing | null> {
   // For the profile now, however long the worker takes.
   const send = forNow(fetchApi);
+  await dropping;
   let late: ReturnType<typeof setTimeout> | undefined;
   const registration = await Promise.race([
     navigator.serviceWorker.ready,
@@ -233,15 +237,30 @@ export async function leavePush(): Promise<() => Promise<void>> {
   };
 }
 
-/** The profile's subscription dropped on the server, and the browser's own. */
-async function unsubscribe(): Promise<void> {
+/**
+ * Someone else has signed in on this browser, the session before ended: they're
+ * asked afresh, as after a sign-out. The server dropped the last account's
+ * subscriptions with its session, so only the browser's is left to drop.
+ */
+export function askPushAfresh() {
+  allowing = null;
+  setAnswer("unasked");
+  setRefusal(null);
+  if (pushPossible()) void unsubscribe(false);
+}
+
+/** The browser's subscription dropped, and the profile's on the server, unless that's gone already (`there` false). */
+function unsubscribe(there = true): Promise<void> {
   const send = forNow(fetchApi);
-  await notePushDevice(null);
-  await unsubscribeHere({ fetch: send, origin: location.origin }, deviceId()).catch(() => undefined);
-  try {
-    const registration = await navigator.serviceWorker.getRegistration("/");
-    await (await registration?.pushManager.getSubscription())?.unsubscribe();
-  } catch {
-    // None.
-  }
+  dropping = (async () => {
+    await notePushDevice(null);
+    if (there) await unsubscribeHere({ fetch: send, origin: location.origin }, deviceId()).catch(() => undefined);
+    try {
+      const registration = await navigator.serviceWorker.getRegistration("/");
+      await (await registration?.pushManager.getSubscription())?.unsubscribe();
+    } catch {
+      // None.
+    }
+  })();
+  return dropping;
 }

@@ -228,7 +228,8 @@ Later arrivals stay unread. Leave the current surface open.
     a device drops its subscriptions and queued deliveries. Each ends with the session it was made with, or the
     profile last checked in with there: signed out there or from
     Account → Sessions, replaced by another account's sign-in there, or
-    expired, the subscription goes too, so a browser no one is signed in on
+    expired, the subscription goes too (and the browser asks the new account
+    afresh, [web.md](web.md#offline-downloads)), so a browser no one is signed in on
     is told nothing, nor holds a place among the profile's. Subscriptions are never in a backup, as the devices
     aren't; the key is, so the
     browsers' subscriptions still hold after a restore.

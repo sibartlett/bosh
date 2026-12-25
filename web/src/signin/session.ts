@@ -16,6 +16,7 @@ import {
   takingUp,
 } from "../askedAs";
 import { endAsking } from "../confirm/confirmation";
+import { anothersHere, signedInHere } from "../downloads/collector";
 import { forgetGone, goneOf } from "../downloads/gone";
 import { forgetRefusal } from "../downloads/push";
 import { t } from "../i18n";
@@ -49,9 +50,14 @@ export async function askWho(client: QueryClient): Promise<Me> {
   for (;;) {
     const round = takingUp();
     const maybe = unanswered;
-    const me = await call(api.GET("/api/v1/me"));
+    const asked = () => call(api.GET("/api/v1/me"));
+    let me = await asked();
+    // Another account than was here: asked once more, as an answer that was on its way since
+    // before another tab's sign-in would undo it.
+    if (anothersHere(me)) me = await asked();
     const taken = profileTakenUp();
     if (round !== takingUp() && taken !== me.profile.id) continue;
+    signedInHere(me);
     if (taken === null) takeUp(me.profile.id);
     else if (taken !== me.profile.id) nowWatching(client, me, switchedInAnotherTab(me.profile.id));
     // It wasn't made: that profile found later is another tab's switch.
@@ -86,6 +92,7 @@ export function useSignIn<T>(send: (fields: T) => Promise<Me>, done: (me: Me) =>
   return useMutation({
     mutationFn: send,
     onSuccess: (me) => {
+      signedInHere(me);
       takeUp(me.profile.id);
       client.setQueryData(setupQuery.queryKey, { needed: false });
       client.setQueryData(meQuery.queryKey, me);

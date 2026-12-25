@@ -1,6 +1,6 @@
 //! A new sign-in in a browser ends the one it replaces, as signing out
-//! does (accounts.md#sessions): every way of signing a browser in, and
-//! what ends nothing.
+//! does (accounts.md#sessions): every way of signing a browser in, what
+//! ends nothing, and signing out.
 
 #![allow(clippy::unwrap_used)]
 
@@ -31,6 +31,39 @@ async fn holds(s: &Setup, cookie: &str) -> bool {
 
 async fn post(s: &Setup, uri: &str, cookies: &[&str], body: Value) -> Response {
     send(&s.api, Method::POST, uri, cookies, Some(body)).await
+}
+
+/// The owner's sign-in from a page over plain HTTP, in the browser that
+/// holds `cookies`: its cookie, the plain one.
+async fn over_http(s: &Setup, cookies: &str) -> String {
+    let body = json!({ "name": "Sam", "password": PASSWORD });
+    let mut request = web_request(Method::POST, "/api/v1/auth/sign-in", &[cookies], Some(body));
+    request.headers_mut().insert(header::ORIGIN, "http://bosh.example".parse().unwrap());
+    named(&s.api.router().oneshot(request).await.unwrap(), "bosh_session").unwrap()
+}
+
+/// Signs out from a page over HTTPS in the browser that holds `cookies`:
+/// signed out, both its cookies cleared.
+async fn signs_out(s: &Setup, cookies: &[&str]) {
+    let answer = send(&s.api, Method::POST, "/api/v1/auth/sign-out", cookies, None).await;
+    assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    let cleared: Vec<_> = answer.headers().get_all(header::SET_COOKIE).iter().map(|v| v.to_str().unwrap()).collect();
+    for name in [SESSION, "bosh_session"] {
+        let gone = format!("{name}=; ");
+        assert!(cleared.iter().any(|c| c.starts_with(&gone) && c.contains("Max-Age=0")), "{name}: {cleared:?}");
+    }
+}
+
+/// Makes the session in `cookie` one the database won't let go.
+async fn cant_end(s: &Setup, cookie: &str) {
+    let id = s.accounts.session_untouched(token(cookie)).await.unwrap().unwrap().session.simple().to_string();
+    let mut tx = s.db.write().await.unwrap();
+    let kept = format!(
+        "CREATE TRIGGER kept BEFORE DELETE ON sessions WHEN lower(hex(OLD.id)) = '{id}'
+         BEGIN SELECT RAISE(ABORT, 'kept'); END"
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(kept)).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
 }
 
 /// The provider people sign in through, as [`Setup::through_provider`] takes it.
@@ -217,32 +250,54 @@ async fn only_the_browsers_own_cookie_names_the_one_replaced() {
     assert!(holds(&s, &jo).await, "a token named in the address");
 
     // From a page over plain HTTP only the plain cookie is written over.
-    let mut plain = request(&jo);
-    plain.headers_mut().insert(header::ORIGIN, "http://bosh.example".parse().unwrap());
-    let answer = s.api.router().oneshot(plain).await.unwrap();
-    assert!(named(&answer, "bosh_session").is_some());
+    let sams = over_http(&s, &jo).await;
     assert!(holds(&s, &jo).await, "a cookie that stays as it was");
     // From one over HTTPS both are, each one's session with it.
-    let robins = named(&answer, "bosh_session").unwrap();
-    let both = format!("{jo}; {robins}");
+    let both = format!("{jo}; {sams}");
     assert_eq!(s.api.router().oneshot(request(&both)).await.unwrap().status(), StatusCode::OK);
-    assert!(!holds(&s, &jo).await && !holds(&s, &robins).await);
+    assert!(!holds(&s, &jo).await && !holds(&s, &sams).await);
 }
 
 #[tokio::test]
 async fn a_new_sign_in_stands_when_the_one_before_cant_be_ended() {
     let s = setup().await;
     let (_, jo) = owner_and_jo(&s).await;
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::raw_sql("CREATE TRIGGER kept BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'kept'); END")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
+    cant_end(&s, &jo).await;
     let answer = sign_in(&s, &[&jo], "Sam", PASSWORD).await;
     assert_eq!(answer.status(), StatusCode::OK);
     assert!(holds(&s, &named(&answer, SESSION).unwrap()).await);
     assert!(holds(&s, &jo).await, "it's in Jo's Sessions still, to end from there");
+}
+
+/// On a page over HTTPS signing out clears both cookies, and the session
+/// in each ends, whichever of them can't.
+#[tokio::test]
+async fn signing_out_ends_the_session_in_each_cookie() {
+    let s = setup().await;
+    let (owner, jo) = owner_and_jo(&s).await;
+    let sams = over_http(&s, "theme=dark").await;
+    signs_out(&s, &[&jo, &sams]).await;
+    assert!(!holds(&s, &jo).await && !holds(&s, &sams).await);
+    assert!(holds(&s, &owner).await, "other browsers stay signed in");
+
+    // One gone already.
+    let sams = over_http(&s, "theme=dark").await;
+    signs_out(&s, &[&jo, &sams]).await;
+    assert!(!holds(&s, &sams).await);
+
+    // One that can't be ended, the first or the second of them.
+    for first in [true, false] {
+        let jo = named(&sign_in(&s, &[], "jo", JOS).await, SESSION).unwrap();
+        let sams = over_http(&s, "theme=dark").await;
+        let (kept, ended) = if first { (&jo, &sams) } else { (&sams, &jo) };
+        cant_end(&s, kept).await;
+        signs_out(&s, &[&jo, &sams]).await;
+        assert!(!holds(&s, ended).await);
+        assert!(holds(&s, kept).await, "in its account's Sessions still, to end from there");
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::raw_sql("DROP TRIGGER kept").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
 }
 
 /// Another change has the database from the moment the new sign-in is made.

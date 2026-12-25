@@ -1852,7 +1852,7 @@ async fn a_browser_is_recognized_after_sign_out_but_not_after_ninety_days() {
     let marker = marker.split(';').next().unwrap();
     let token = cookie(&first);
     assert_ne!(marker, token);
-    s.accounts.sign_out(token.split_once('=').unwrap().1).await.unwrap();
+    s.accounts.end_sessions(&[token.split_once('=').unwrap().1.to_owned()], None).await;
     assert_eq!(send(&s, Method::GET, "/api/v1/me", Some(marker), None).await.status(), StatusCode::UNAUTHORIZED);
     for (days, expected) in [(89, 0), (89, 0), (90, 1)] {
         s.clock.advance(Duration::from_secs(days * 86400));
