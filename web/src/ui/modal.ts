@@ -53,6 +53,14 @@ function noteOpener(element: Element) {
   if (from && from !== document.body && !element.contains(from)) openers.set(element, from);
 }
 
+/** What opened a dialog that's still open, `from` or something in it, is about to go: focus goes back to `to` instead. */
+export function passOpener(from: Element, to: Element) {
+  for (const dialog of document.querySelectorAll("dialog[open]")) {
+    const opener = openers.get(dialog);
+    if (opener && from.contains(opener)) openers.set(dialog, to);
+  }
+}
+
 type Back = Element | null | undefined;
 
 /** To the first of `to` still there, unless focus is somewhere other than `leaving`. */

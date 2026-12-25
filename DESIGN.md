@@ -1619,10 +1619,14 @@ now checked:
   the grid (on `sunken`), "A link to the picture", with **Fetch it** and
   "Bosh keeps its own copy, so the picture stays if the link goes."
   (`?art=link`). Fetched, it becomes a tile, checked, and the field
-  closes. One that isn't a picture says so on the field: "That link isn’t
-  a picture Bosh can read. Use a link that ends in the picture itself:
-  JPEG, PNG or WebP." (`?art=linkerror`).
+  closes, its focus going to From a link. One that isn't a picture says so
+  on the field: "That link isn’t a picture Bosh can read. Use a link that
+  ends in the picture itself: JPEG, PNG or WebP." (`?art=linkerror`).
 - On Backdrop, **None**, "The plain head", after Automatic.
+
+One picture is added at a time, for either side, and never while a choice
+is saved: until it's here or refused, the tiles, Fetch it and Save (or Use
+these) are off, as is a box set's Show this box set.
 
 Save is disabled until something changes; Cancel and the rest back out
 as every dialog does, asking first with changes ("Your changes to Oscar

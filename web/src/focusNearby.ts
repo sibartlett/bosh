@@ -3,7 +3,8 @@
 // "Recovering focus").
 import { useLayoutEffect, type RefObject } from "react";
 import { putThere } from "./shell/tv";
-import { focusable } from "./ui/focusable";
+import { focusable, inSight } from "./ui/focusable";
+import { passOpener } from "./ui/modal";
 
 /** What's near the one `at` in a list, for when that goes: those after it, then those before, nearest first. */
 export const nearby = <T>(list: readonly T[], at: number): T[] => [
@@ -15,6 +16,19 @@ export const nearby = <T>(list: readonly T[], at: number): T[] => [
 export function lost(): boolean {
   const at = document.activeElement;
   return !at || at === document.body || putThere(at);
+}
+
+/** The same, where a page or a dialog closing put it on its start, or a click on what takes none did (Safari's buttons). */
+export const unchosen = () => lost() || !!document.activeElement?.matches("main, h1");
+
+/**
+ * Hands `to` the focus in `from`, which is about to go, unless someone has
+ * moved on: also what a question open over it gives back once it closes.
+ * Someone who has scrolled away from it isn't brought back.
+ */
+export function handOn(from: Element, to: HTMLElement) {
+  if (from.contains(document.activeElement) || unchosen()) to.focus({ preventScroll: !inSight(from) });
+  passOpener(from, to);
 }
 
 /**

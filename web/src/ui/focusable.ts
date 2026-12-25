@@ -19,10 +19,11 @@ export function shown(el: Element): boolean {
   return getComputedStyle(el).visibility !== "hidden";
 }
 
-/** Whether any of it is within the window. */
+/** Whether any of it is within the window, and within the dialog it's in, which scrolls by itself. */
 export function inSight(el: Element): boolean {
   const r = el.getBoundingClientRect();
-  return r.bottom > 0 && r.top < window.innerHeight;
+  const dialog = el.closest("dialog")?.getBoundingClientRect();
+  return r.bottom > Math.max(0, dialog?.top ?? 0) && r.top < Math.min(window.innerHeight, dialog?.bottom ?? Infinity);
 }
 
 /** Where the page begins to show: below the top bar, and the server's own under it. */
