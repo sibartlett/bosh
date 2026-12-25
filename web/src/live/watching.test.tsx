@@ -4,11 +4,15 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
 import { playHls } from "./player/stream";
 import { byRegion, regionName, regionNames } from "./region";
 import { at, DROPPED, events, me, serve, start, twoTabs, type Handler } from "../testing";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.live(), import("./player/LivePlayer")]);
 
 // The picture itself: jsdom plays nothing, so the readers are stood in for.
 vi.mock("./player/stream", async (original) => {

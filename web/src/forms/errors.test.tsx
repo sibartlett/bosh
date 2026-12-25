@@ -5,6 +5,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { pages } from "../ahead";
 import {
   broken,
   closeForms,
@@ -22,6 +23,9 @@ import {
 } from "./testing";
 import { setTvMode, startTv, stopTv } from "../shell/tv";
 import { settled, start, type Route } from "../testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.settings();
 
 /** A connection that didn't open, as the server says it: of no field, with a reason. */
 const because = (reason: string, reason_values = {}): Answer => ({

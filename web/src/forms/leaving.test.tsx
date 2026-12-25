@@ -3,6 +3,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { pages } from "../ahead";
 import {
   closeForms,
   focused,
@@ -23,6 +24,9 @@ import { choicesFor } from "../movingIn/data";
 import { connectionsQuery } from "../settings/tmdb";
 import { minutes, move, run } from "../movingIn/testing";
 import { at, settled, start, type Route } from "../testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.settings();
 
 beforeEach(openForms);
 afterEach(closeForms);

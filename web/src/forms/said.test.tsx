@@ -4,9 +4,13 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { act } from "react";
+import { pages } from "../ahead";
 import { closeForms, heard, held, mail, ok, openForms, plexServer, press, sd, signedIn, smtp, type } from "./testing";
 import { minutes, move, run } from "../movingIn/testing";
 import { at, nextFrame, settled, start } from "../testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.settings();
 
 beforeEach(openForms);
 afterEach(closeForms);
