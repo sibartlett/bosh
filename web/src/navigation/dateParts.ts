@@ -2,7 +2,7 @@
 // keyboard's keys and a remote's, but does nothing with the keys a
 // controller's presses are made into, and never says where its parts are.
 import { announce } from "../ui/backOut";
-import { locale } from "../i18n";
+import { dateFormat } from "../format";
 import { namer } from "../names";
 import { commit } from "./menus";
 import { across } from "./direction";
@@ -75,7 +75,7 @@ function now(field: HTMLInputElement) {
 function read(field: HTMLInputElement, kind: Kind, halves: boolean) {
   if (Number.isNaN(field.valueAsNumber)) return "";
   const all = { year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" } as const;
-  return new Intl.DateTimeFormat(locale(), { ...all, hour12: halves, timeZone: "UTC" })
+  return dateFormat({ ...all, hour12: halves, timeZone: "UTC" })
     .formatToParts(field.valueAsNumber)
     .find(({ type }) => type === kind)?.value;
 }

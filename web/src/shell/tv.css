@@ -148,8 +148,8 @@ html:is([data-pad-focus], [data-arrow-focus]) :is(.episode-still, .dl-main):hove
    A sticky place is counted from inside the scrolling box's own padding,
    --dialog-scrolled-pad where that isn't what's round the title. */
 html.tv .dialog-head {
-  --top: var(--dialog-pad-top, 24px);
-  --x: var(--dialog-pad-x, 24px);
+  --top: var(--dialog-pad-top, calc(var(--spacing) * 6));
+  --x: var(--dialog-pad-x, calc(var(--spacing) * 6));
   position: sticky;
   top: calc(-1 * var(--dialog-scrolled-pad, var(--top)));
   z-index: 3;
@@ -196,9 +196,12 @@ html.tv dialog[data-kept-head] {
   color: var(--color-ink);
   box-shadow: var(--shadow-lg);
 }
-.tv-select > .dialog-head {
+html.tv .tv-select > .dialog-head {
   --dialog-pad-top: 8px;
   --dialog-pad-x: 8px;
+  /* Its choices follow with no gap. */
+  margin-bottom: 0;
+  padding-bottom: 0;
 }
 .tv-select::backdrop {
   background: color-mix(in srgb, var(--color-night) 60%, transparent);

@@ -3,7 +3,7 @@
 // as the browser's own keys do.
 import { choiceBeside, isRadio, levelWith } from "./controls";
 import { across, edge, outward, type Handler } from "./direction";
-import { currentList } from "./rows";
+import { currentList, landOn } from "./rows";
 
 export const segmentInput = "[data-nav-segments] input[type=radio]";
 export const segments: Handler = ({ from, key, keyboard, rail }) => {
@@ -17,7 +17,7 @@ export const segments: Handler = ({ from, key, keyboard, rail }) => {
   if (!choiceBeside(from, key === "ArrowRight" ? "ArrowLeft" : "ArrowRight")) return;
   const area = from.closest("dialog, [role=dialog], main");
   const beside = area && levelWith(from, key, area);
-  if (beside && !beside.closest("[data-tv=list]")) return beside;
+  if (beside && !beside.closest("[data-tv=list]")) return landOn(from, beside);
   // A page with columns of its own (a profile's limits) goes by distance, as from its other controls.
   if (from.closest("[data-nav-rows]")?.getAttribute("data-nav-rows") === "off") return;
   return area?.matches("main") ? edge(key, () => currentList() ?? rail()) : "handled";

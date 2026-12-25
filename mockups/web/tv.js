@@ -626,9 +626,9 @@
     }
     // Its arrows leave a date or a time until OK starts editing its parts.
     if (el.matches(parted)) return el === editing;
-    // Choices side by side take Left and Right up to their ends; past those, and
-    // from ones one above another, the arrow leaves.
-    if (el.matches("input[type=radio]")) return across(key) && choiceBeside(el, key);
+    // Choices side by side take a remote's Left and Right up to their ends; past
+    // those, and from ones one above another, the arrow leaves. A desktop's are the browser's.
+    if (el.matches("input[type=radio]")) return across(key) && (!on || choiceBeside(el, key));
     // Sliders take Left and Right; Up and Down leave them. A closed select takes none: OK opens it.
     if (el.matches("[role=slider], input[type=range]")) return across(key);
     // A number has no caret and no parts: it gives up both.

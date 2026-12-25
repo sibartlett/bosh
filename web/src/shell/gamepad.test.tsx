@@ -2662,6 +2662,13 @@ test("with a controller, A starts editing a date and a time, the directions step
   expect(day.dataset.part).toBeUndefined();
   press(pad, "right");
   expect(focused()).toBe("1");
+  // What's typed goes to the browser's own part, so the mark goes.
+  act(() => day.focus());
+  press(pad, "a");
+  press(pad, "right");
+  fireEvent.keyDown(day, { key: "5" });
+  expect(day.dataset.part).toBeUndefined();
+  press(pad, "right");
   // 11 PM and one more is 12 PM: each part turns by itself, as the browser's do.
   press(pad, "a");
   press(pad, "up");

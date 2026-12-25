@@ -829,6 +829,24 @@ test("an arrow's choice is made once the page has heard the arrow", async () => 
   expect(heard).toEqual(["arrow", "choice"]);
 });
 
+test.each([
+  ["", {}],
+  [" in a form", { "data-nav-rows": "" }],
+])("past a row of choices%s, another set is met at its current one", async (_, props) => {
+  render(
+    <main {...props}>
+      {choices(100)}
+      <fieldset>
+        <input type="radio" name="kind" aria-label="Films" data-at="500 100 80 40" />
+        <input type="radio" name="kind" aria-label="Shows" defaultChecked data-at="600 100 80 40" />
+      </fieldset>
+    </main>,
+  );
+  screen.getByLabelText("Month").focus();
+  expect(press("ArrowRight")).toEqual(["Shows"]);
+  expect(await chosen()).toBe("Week");
+});
+
 test("past a row of choices, a page with its own columns is left by distance", () => {
   render(
     <main data-nav-rows="">

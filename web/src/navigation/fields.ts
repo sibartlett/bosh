@@ -64,6 +64,10 @@ function stopEditing() {
   editing = null;
 }
 
+const typedIn = (e: KeyboardEvent) => {
+  if (editing?.step && e.key !== "Enter") stopEditing();
+};
+
 /**
  * OK on a date or a time: the arrows are for its parts until OK again, or
  * focus leaves. Until then they leave it, as they leave any other control:
@@ -80,6 +84,8 @@ export function editParts(el: Element | null, repeat: boolean, pad: boolean) {
   editing = { el, step: pad ? stepParts(el) : undefined };
   // A click in it is on a part of the browser's own.
   for (const type of ["blur", "pointerdown"]) el.addEventListener(type, stopEditing, { once: true });
+  // So is what's typed: only the arrows a controller's part takes don't get here.
+  el.addEventListener("keydown", typedIn);
   return true;
 }
 

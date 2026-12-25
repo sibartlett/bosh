@@ -29,6 +29,10 @@ export function currentOf<T extends HTMLElement | undefined>(start: T): T | HTML
   return [...group.querySelectorAll<HTMLElement>(own)].find(usable) || start;
 }
 
+/** Sideways or down into a set of choices `from` isn't one of: its current one. */
+export const landOn = (from: Element, to: HTMLElement) =>
+  to.closest("nav, [role=radiogroup], fieldset")?.contains(from) ? to : currentOf(to);
+
 const clips = (value: string) => value === "auto" || value === "scroll" || value === "hidden";
 
 /**
@@ -135,7 +139,7 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
     if (own !== "exit") return own;
   }
   if (across(key)) {
-    if (next) return next;
+    if (next) return landOn(from, next);
     if (!outward(key) || overlay) return "handled";
     return currentList() ?? rail() ?? "handled";
   }
@@ -158,8 +162,8 @@ export const rows: Handler = ({ from, key, pad, nearest, rail }) => {
     const overlap = Math.min(r.right, c.right) - Math.max(r.left, c.left);
     return overlap > 0 ? -overlap / Math.min(r.width, c.width) : Math.abs(r.left - c.left) + 1;
   };
-  let target = (returned || to.reduce((best, box) => (score(box) < score(best) ? box : best))).el;
-  if (!returned && !target.closest("nav, [role=radiogroup], fieldset")?.contains(from)) target = currentOf(target);
+  const found = (returned || to.reduce((best, box) => (score(box) < score(best) ? box : best))).el;
+  let target = returned ? found : landOn(from, found);
   target = enter({ from, found: target, key, among: to.map((box) => box.el) }) ?? target;
   cameFrom.set(target, { key, el: from });
   return target;
