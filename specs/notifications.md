@@ -278,8 +278,15 @@ Later arrivals stay unread. Leave the current surface open.
   of the show for 10 minutes), so a whole season is one notification.
   The profile must follow the show when the episode arrives and when
   the server makes the notification or sends a delayed push. The link
-  opens the show. History counts only episodes still playable by the
-  profile and hides the notification when none remain.
+  opens the show. The title names the show and the count, the same in
+  Bosh, push, email, ntfy and Discord. The count is only of the show's
+  episodes the profile can play, looked up again whenever it's shown or
+  sent, and the notification goes when none remain. A show with no title
+  yet is counted without one ("4 new episodes"), and a title over 100
+  characters is cut short. A push to a browser that has switched to
+  another profile gives the count alone, as that profile may not be
+  allowed the show. Two shows are two notifications; several held
+  for one device are sent as one that names none ("2 notifications").
 - Routine kinds (`scan_problems`, `invitation_used`) come as one **daily
   summary**, at a time the person chooses (09:00 by default), only when
   there is something in it. Scan problems gone by then are left out. What
@@ -506,8 +513,9 @@ release check on or off with `PUT /api/v1/server/updates` and
 initially. Each new stable version is announced once. A check that got
 no answer is made again an hour later.
 
-For new episodes, history includes the season and episode range in the
-story text when the playable episodes form one continuous run.
+For new episodes, `body` is the season and episode, or the range when the
+playable episodes form one continuous run ("Special 3" for a special),
+and "Ready to watch" when they don't. `count` is how many there are.
 History returns `items`, `next`, `unread` and `cutoff`. Send `next` as
 `after` with a `limit` of 1 to 200. Story ids and the cutoff are integers.
 Send `{"read": false, "ids": [42]}` to change individual stories or

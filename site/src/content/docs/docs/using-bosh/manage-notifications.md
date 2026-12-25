@@ -64,6 +64,10 @@ and open it from the Home Screen.
    and to your other connected destinations. Choose **Send a test**.
    When you see **Test queued**, check the bell and your device’s notifications.
 
+An alert for new episodes names the show and how many arrived. Your
+device may show it on its lock screen. If the browser has switched to
+another profile, the alert gives only the number.
+
 Repeat the first step in each browser where you want alerts. Signing
 out turns off push in that browser.
 

@@ -686,6 +686,20 @@ impl Push {
         self.try_send(delivery.profile, delivery.device, message, Some(delivery.story.id)).await
     }
 
+    /// Whether the browser subscribed as `profile` on `device` is being used
+    /// by another profile now: its session has switched since.
+    pub async fn used_by_another(&self, profile: Uuid, device: Uuid) -> Result<bool, PushError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT 1 AS "one!: i64" FROM push_subscriptions p JOIN sessions s ON s.id = p.session_id
+               WHERE p.profile_id = ?1 AND p.device_id = ?2 AND s.profile_id <> p.profile_id"#,
+            profile,
+            device
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?
+        .is_some())
+    }
+
     async fn try_send(
         &self,
         profile: Uuid,

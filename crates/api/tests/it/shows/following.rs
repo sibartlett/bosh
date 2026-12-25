@@ -157,12 +157,14 @@ async fn a_season_settles_once_for_followers_and_only_counts_visible_episodes() 
     assert_eq!(notice["kind"], "new_episodes");
     assert_eq!(notice["link"], format!("/works/{show}"));
     assert_eq!(notice["count"], 2);
-    assert_eq!(notice["body"], "Severance");
+    assert_eq!(notice["title"], "2 new episodes of Severance");
+    assert_eq!(notice["body"], "Ready to watch", "two seasons are no one run");
     assert!(notifications::inbox::history(&s.db, OTHER, context::unix_ms(s.clock.now())).await.unwrap().is_empty());
     hide_third_episode(&s).await;
     let after = s.get(history).await;
     assert_eq!(after["items"][0]["count"], 1);
-    assert_eq!(after["items"][0]["body"], "Severance · S2 E1");
+    assert_eq!(after["items"][0]["title"], "1 new episode of Severance", "never counts one it can't see");
+    assert_eq!(after["items"][0]["body"], "Season 2, episode 1");
 }
 
 #[tokio::test]
@@ -278,7 +280,8 @@ async fn the_bell_shows_a_range_for_one_run_of_episodes() {
     s.clock.advance(10 * MINUTE);
     s.api.notify().await.unwrap();
     let page = s.get("/api/v1/notifications").await;
-    assert_eq!(page["items"][0]["body"], "Severance · S2 E1–2");
+    assert_eq!(page["items"][0]["title"], "2 new episodes of Severance");
+    assert_eq!(page["items"][0]["body"], "Season 2, episodes 1 to 2");
 }
 
 /// What's waiting to be told of arrivals.
@@ -363,7 +366,7 @@ async fn a_merge_keeps_what_was_told_and_announces_nothing_old() {
     let after = s.get(history).await;
     assert_eq!(after["items"].as_array().unwrap().len(), 1, "{after}");
     assert_eq!(after["items"][0]["link"], format!("/works/{severance}"));
-    assert_eq!(after["items"][0]["body"], "Severance · S2 E1");
+    assert_eq!(after["items"][0]["title"], "1 new episode of Severance");
 }
 
 #[tokio::test]
@@ -379,11 +382,11 @@ async fn an_episode_matched_just_after_its_scan_is_news_of_the_show_it_joins() {
     s.clock.advance(10 * MINUTE);
     s.api.notify().await.unwrap();
     let page = s.get("/api/v1/notifications").await;
-    assert_eq!(page["items"][0]["body"], "Severance · S2 E1", "{page}");
+    assert_eq!(page["items"][0]["title"], "1 new episode of Severance", "{page}");
 }
 
 #[tokio::test]
-async fn a_push_counts_new_episodes_without_naming_the_show() {
+async fn a_push_names_the_show_and_counts_only_what_the_profile_sees() {
     let s = household().await;
     let show = s.work("show", "Severance").await;
     s.catalog.set_following(MEMBER.profile, show, Some(true)).await.unwrap();
@@ -393,13 +396,93 @@ async fn a_push_counts_new_episodes_without_naming_the_show() {
     let subscription = fake.keys("https://push.test/phone", 1);
     push.subscribe(MEMBER.profile, phone, None, &[phone], &subscription).await.unwrap();
     s.add("Severance", 1, &[3], 5).await;
-    s.add("Severance", 2, &[1], 6).await;
+    hide_third_episode(&s).await;
+    // Two episodes in one file, and each show told of apart.
+    s.add("Severance", 2, &[1, 2], 6).await;
+    let office = s.work("show", "The Office").await;
+    s.catalog.set_following(MEMBER.profile, office, Some(true)).await.unwrap();
+    s.add("The Office", 0, &[1], 7).await;
+    s.clock.advance(10 * MINUTE);
+    s.api.notify().await.unwrap();
+    let words = |notice: &Value| [notice["title"].clone(), notice["body"].clone()];
+    let mut sent: Vec<_> = fake.messages().iter().map(words).collect();
+    sent.sort_by_key(|words| words[0].to_string());
+    assert_eq!(
+        sent,
+        [["1 new episode of The Office", "Special 1"], ["2 new episodes of Severance", "Season 2, episodes 1 to 2"],]
+    );
+    let page = s.get("/api/v1/notifications").await;
+    let mut listed: Vec<_> = page["items"].as_array().unwrap().iter().map(words).collect();
+    listed.sort_by_key(|words| words[0].to_string());
+    assert_eq!(listed, sent, "the bell says the same");
+}
+
+#[tokio::test]
+async fn a_push_to_a_browser_on_another_profile_names_no_show() {
+    let s = household().await;
+    let show = s.work("show", "Severance").await;
+    s.catalog.set_following(MEMBER.profile, show, Some(true)).await.unwrap();
+    let context = Context::new(s.clock.clone(), Arc::new(SeededRandom::new(4)));
+    let now = context.now_ms();
+    let (fake, push) = crate::push::fake(&s.db, context);
+    let _ = s.api.clone().with_push(push.clone());
+    let (tablet, session) = (Uuid::from_u128(0xa), Uuid::from_u128(0x5e));
+    // The browser's session, on the other profile since it subscribed.
+    for profile in [MEMBER.profile, OTHER] {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO sessions (id, token_hash, account_id, profile_id, created, last_used)
+             VALUES (?1, ?1, ?2, ?3, ?4, ?4) ON CONFLICT (id) DO UPDATE SET profile_id = ?3",
+        )
+        .bind(session)
+        .bind(MEMBER.account)
+        .bind(profile)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        if profile == MEMBER.profile {
+            let keys = fake.keys("https://push.test/tablet", 1);
+            push.subscribe(MEMBER.profile, tablet, Some(session), &[tablet], &keys).await.unwrap();
+        }
+    }
+    s.add("Severance", 2, &[1, 2], 6).await;
     s.clock.advance(10 * MINUTE);
     s.api.notify().await.unwrap();
     let sent = fake.messages();
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0]["body"], "2 new episodes");
-    assert!(!sent[0].to_string().contains("Severance"));
+    assert_eq!((&sent[0]["title"], &sent[0]["body"]), (&json!("2 new episodes"), &json!("Ready to watch")));
+}
+
+#[tokio::test]
+async fn an_episode_that_left_the_show_isnt_counted_as_its() {
+    let s = household().await;
+    let (show, office) = (s.work("show", "Severance").await, s.work("show", "The Office").await);
+    s.catalog.set_following(MEMBER.profile, show, Some(true)).await.unwrap();
+    s.add("Severance", 2, &[1], 6).await;
+    s.add("Severance", 2, &[2], 7).await;
+    s.clock.advance(10 * MINUTE);
+    s.api.notify().await.unwrap();
+    let story = async || s.get("/api/v1/notifications").await["items"][0].clone();
+    assert_eq!(story().await["title"], "2 new episodes of Severance");
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE works SET root_id = ?1 WHERE kind = 'episode' AND root_id = ?2 AND \"index\" = 2
+             AND parent_id IN (SELECT id FROM works WHERE \"index\" = 2)",
+    )
+    .bind(office)
+    .bind(show)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(story().await["title"], "1 new episode of Severance");
+    // A show with no title yet.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET title = ' ' WHERE id = ?1").bind(show).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(story().await["title"], "1 new episode");
 }
 
 #[tokio::test]

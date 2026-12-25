@@ -8,15 +8,28 @@ import type { State } from "./state";
 
 type Schema = components["schemas"];
 
+type Kind = keyof typeof headlines | "new_episodes";
+
 /** Something that became ready to watch during a visit. */
-export type Arrival = { kind: keyof typeof headlines; work: string; time: number };
-/** The server's words (crates/i18n/locales/en.json, `notifications.story`). */
+export type Arrival = { kind: Kind; work: string; time: number };
+/** The server's words (crates/i18n/locales/en.json, `notifications`). */
 const headlines = {
   requests: "Your request is ready to watch",
   download_ready: "Your download is ready",
-  new_episodes: "New episodes are ready to watch",
   list_available: "Something in My List is ready to watch",
 };
+
+/** What a story says: its headline then its title, or for an episode its show then its number. */
+const said = (kind: keyof typeof headlines, title: string) => ({ title: headlines[kind], body: title });
+const saidNew = (show: string, at?: { season?: number | null; number?: number | null } | null) => ({
+  title: `1 new episode of ${show}`,
+  body:
+    at?.season == null || at.number == null
+      ? "Ready to watch"
+      : at.season === 0
+        ? `Special ${at.number}`
+        : `Season ${at.season}, episode ${at.number}`,
+});
 
 // Keep IDs stable when an age limit takes a title out of the profile's history.
 const sampleWorks = ["spring", "charge", showId, "wing-it"];
@@ -31,23 +44,20 @@ export function history(
   const timeFrom = relativeTime(start);
   const items: Schema["Notice"][] = [];
   const add = (
-    notice: Pick<Schema["Notice"], "id" | "body" | "created_at" | "read">,
-    kind: keyof typeof headlines,
+    notice: Pick<Schema["Notice"], "id" | "title" | "body" | "created_at" | "read">,
+    kind: Kind,
     work: string,
     link = "/works/" + work,
   ) =>
     items.unshift({
       ...notice,
       kind,
-      title: headlines[kind],
       subject: { type: "work", id: work },
       link,
       count: 1,
       push_failed: false,
       delivery_failures: [],
     });
-  const named = (title: string, at?: { season?: number | null; number?: number | null } | null) =>
-    at ? `${title} · S${at.season} E${at.number}` : title;
   for (const [index, work] of sampleWorks.entries()) {
     const episode = work === showId;
     if (episode && !owner) continue;
@@ -57,7 +67,7 @@ export function history(
     add(
       {
         id,
-        body: named(title, episode ? data.inShow(showId).at(-1)?.episode : undefined),
+        ...(episode ? saidNew(title, data.inShow(showId).at(-1)?.episode) : said("list_available", title)),
         created_at: timeFrom((id - sampleWorks.length) * day - hour),
         read: state.read?.[id] ?? id <= 2,
       },
@@ -75,11 +85,10 @@ export function history(
     // By its time, and by its title where several arrive at once.
     const id = time * 100 + [...films, ...episodes].findIndex((film) => film.id === work);
     const { show } = film;
-    const episode = kind === "new_episodes" && show;
     add(
       {
         id,
-        body: episode ? named(show.title, show) : film.title,
+        ...(kind === "new_episodes" ? saidNew(show?.title ?? film.title, show) : said(kind, film.title)),
         created_at: new Date(time).toISOString(),
         read: state.read?.[id] ?? false,
       },

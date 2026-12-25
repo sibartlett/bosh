@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"one!: i64\" FROM push_subscriptions p JOIN sessions s ON s.id = p.session_id\n               WHERE p.profile_id = ?1 AND p.device_id = ?2 AND s.profile_id <> p.profile_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "one!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cfe3ca60e20fd90f6e9fc593d2a210264a0c93ce3e7bad32b7487be57ae4008b"
+}

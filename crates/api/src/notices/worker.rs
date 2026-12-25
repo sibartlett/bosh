@@ -88,6 +88,9 @@ impl Api {
             let Some(who) = inbox::recipient(&state.db, profile).await? else { continue };
             let quiet = who.preferences.quiet(now, state.context.zone());
             let mut ready = Vec::new();
+            // The show and episodes of a story sent by itself. Other kinds
+            // name no title outside Bosh.
+            let mut told = None;
             for mut send in group {
                 let story = &mut send.story;
                 if !shared && !who.may_send(story, &service) {
@@ -102,15 +105,24 @@ impl Api {
                     let access = state.seer.effective(profile, who.admin).await?.access;
                     let mut ids = episodes::ids(&story.kind, &story.detail);
                     ids.push(id);
-                    let works = state.catalog.work_summaries(&access, &ids).await?;
+                    let mut works = state.catalog.work_summaries(&access, &ids).await?;
                     ids.pop();
+                    let places = episodes::places(state, &access, &ids).await?;
                     if !super::library_visible(&access, &story.kind, &story.detail)
                         || !episodes::playable(&works, &id)
-                        || !episodes::recount(story, &mut ids, &works)
+                        || !episodes::recount(story, &mut ids, &works, &places)
                         || (story.kind == "new_episodes" && !state.catalog.follows_show(profile, id).await?)
                     {
                         send.finish(&state.db, now, Outcome::Dropped).await?;
                         continue;
+                    }
+                    // A shared browser that another profile uses now isn't told which show.
+                    let another = match state.push.get().filter(|_| service == "push") {
+                        Some(push) => push.used_by_another(profile, send.device).await?,
+                        None => false,
+                    };
+                    if story.kind == "new_episodes" && !another {
+                        told = works.remove(&id).map(|show| (show.title, ids, places));
                     }
                 }
                 ready.push(send);
@@ -142,7 +154,10 @@ impl Api {
             let language =
                 if shared { crate::language::server_language(state).await } else { self.language_of(profile).await };
             let (title, body, link) = if ready.len() == 1 {
-                let notice = render(state, story, language, &who.preferences.zone(state.context.zone()), None);
+                let zone = who.preferences.zone(state.context.zone());
+                let (show, run) = told
+                    .map_or((None, None), |(show, ids, places)| (Some(show), episodes::run(language, &ids, &places)));
+                let notice = render(state, story, language, &zone, show.as_deref(), run);
                 (notice.title, notice.body, notice.link)
             } else {
                 (

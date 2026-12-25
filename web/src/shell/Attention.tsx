@@ -175,8 +175,9 @@ function StoryLink({ item, open }: { item: Story; open: () => void }) {
         <span className={item.read ? "text-base" : "text-base font-semibold"}>{item.title}</span>
         <span className="block text-sm text-ink-soft">
           {item.body}
-          {item.subject?.type === "work" && item.count > 1 && (
-            <> · {t(item.kind === "new_episodes" ? "nt.episodes" : "nt.group", { count: item.count })}</>
+          {/* New episodes are counted in the title. */}
+          {item.subject?.type === "work" && item.count > 1 && item.kind !== "new_episodes" && (
+            <> · {t("nt.group", { count: item.count })}</>
           )}
         </span>
         {item.delivery_failures?.map((service) => (

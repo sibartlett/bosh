@@ -2507,8 +2507,9 @@ Notification settings icon beside the heading. It opens Account → Notification
   action. Keep the current surface open. Focus the first story or the
   selected filter if there are none. Read state never clears a task.
 
-- **Together**. One poster, one count and the episode range for a season
-  arriving together. The server waits for ten minutes without another
+- **Together**. One poster for a season arriving together, the count and
+  the show as its title ("4 new episodes of Severance") and the episodes
+  under it ("Season 3, episodes 1 to 4"). The server waits for ten minutes without another
   episode. Other events about the same subject group as
   [notifications.md](specs/notifications.md#grouping) describes. A
   failed delivery says which channel failed under the story.

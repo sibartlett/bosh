@@ -14,7 +14,7 @@ use axum::{
 use notifications::inbox::{self, Channels, Incoming, Preferences, Recipient, Story};
 use notifications::updates::{self, Updates};
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -101,7 +101,6 @@ fn story_key(event: &str) -> &'static str {
         "two_step_off" => "notifications.story.two_step_off",
         "recovery_codes" => "notifications.story.recovery_codes",
         "app_password" => "notifications.story.app_password",
-        "new_episodes" => "notifications.story.new_episodes",
         "requests" => "notifications.story.requests",
         "download_ready" => "notifications.story.download_ready",
         "copy_gone" => "notifications.story.copy_gone",
@@ -156,7 +155,38 @@ fn sign_in_body(
     )
 }
 
-fn render(state: &AppState, story: &Story, language: &'static str, zone: &context::Zone, work: Option<&str>) -> Notice {
+/// Leaves room in a push message, an email's subject and a Discord message.
+const NAME_AT_MOST: usize = 100;
+
+/// A title as one short line, or none if it has no words yet.
+fn short_name(title: &str) -> Option<String> {
+    let words: Vec<_> = title.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect();
+    let name = words.join(" ");
+    match name.char_indices().nth(NAME_AT_MOST) {
+        Some((end, _)) => Some(format!("{}…", name[..end].trim_end())),
+        None => (!name.is_empty()).then_some(name),
+    }
+}
+
+#[test]
+fn a_shows_name_is_one_short_line() {
+    assert_eq!(short_name(" Harbor\r\n Lights\t").as_deref(), Some("Harbor Lights"));
+    assert_eq!(short_name(" \n"), None);
+    let whole = "é".repeat(NAME_AT_MOST);
+    assert_eq!(short_name(&whole).as_ref(), Some(&whole));
+    assert_eq!(short_name(&format!("{whole}é")), Some(format!("{whole}…")));
+}
+
+/// `work` is its title and `run` its episodes in words, both only as the
+/// profile told may see them.
+fn render(
+    state: &AppState,
+    story: &Story,
+    language: &'static str,
+    zone: &context::Zone,
+    work: Option<&str>,
+    run: Option<String>,
+) -> Notice {
     let kind = story.kind.as_str();
     let sign_in =
         (kind == "security").then(|| serde_json::from_str::<accounts::NewSignIn>(&story.detail).ok()).flatten();
@@ -187,15 +217,23 @@ fn render(state: &AppState, story: &Story, language: &'static str, zone: &contex
         (_, "recovered") => "recovered",
         _ => kind,
     };
-    let title = i18n::t(language, story_key(key));
+    let title = if kind == "new_episodes" {
+        let count = story.amount.unsigned_abs();
+        match work.and_then(short_name) {
+            Some(show) => i18n::t_count(language, "notifications.episodesOf", count, &[("show", &show)]),
+            None => i18n::t_count(language, "notifications.episodes", count, &[]),
+        }
+    } else {
+        i18n::t(language, story_key(key))
+    };
     let body = if let Some(sign_in) = sign_in {
         sign_in_body(state, &sign_in, language, zone)
+    } else if kind == "new_episodes" {
+        run.unwrap_or_else(|| i18n::t(language, "notifications.ready"))
     } else if let Some(name) = work {
         name.to_owned()
     } else if kind == "update_available" {
         story.detail.clone()
-    } else if kind == "new_episodes" {
-        i18n::t_count(language, "notifications.episodes", story.amount.unsigned_abs(), &[])
     } else if story.amount > 1 {
         i18n::t_count(language, "notifications.group", story.amount.unsigned_abs(), &[])
     } else if key == "recovered" {
@@ -237,9 +275,9 @@ fn library_visible(access: &catalog::Access, kind: &str, detail: &str) -> bool {
 }
 
 struct Visible {
-    access: catalog::Access,
     items: Vec<(Story, Vec<Uuid>)>,
-    works: std::collections::HashMap<Uuid, catalog::WorkSummary>,
+    works: HashMap<Uuid, catalog::WorkSummary>,
+    places: HashMap<Uuid, catalog::EpisodePlace>,
     zone: context::Zone,
 }
 
@@ -249,12 +287,15 @@ async fn visible(state: &AppState, profile: Uuid) -> Result<Visible, Box<Respons
     let episode_ids: Vec<_> = stories.iter().map(|s| episodes::ids(&s.kind, &s.detail)).collect();
     let mut ids: Vec<_> = stories.iter().filter_map(Story::work).collect();
     ids.extend(episode_ids.iter().flatten().copied());
-    let (access, works) = if ids.is_empty() {
-        (catalog::Access::nothing(), Default::default())
+    let (access, works, places) = if ids.is_empty() {
+        (catalog::Access::nothing(), Default::default(), Default::default())
     } else {
-        let limits = state.seer.effective(profile, who.admin).await.map_err(failed)?;
-        let works = state.catalog.work_summaries(&limits.access, &ids).await.map_err(failed)?;
-        (limits.access, works)
+        let access = state.seer.effective(profile, who.admin).await.map_err(failed)?.access;
+        let episodes = episode_ids.concat();
+        let (works, places) =
+            tokio::try_join!(state.catalog.work_summaries(&access, &ids), episodes::places(state, &access, &episodes),)
+                .map_err(failed)?;
+        (access, works, places)
     };
     let items = stories
         .into_iter()
@@ -263,11 +304,11 @@ async fn visible(state: &AppState, profile: Uuid) -> Result<Visible, Box<Respons
             (who.allows(&story.kind)
                 && library_visible(&access, &story.kind, &story.detail)
                 && story.work().is_none_or(|id| episodes::playable(&works, &id))
-                && episodes::recount(&mut story, &mut episodes, &works))
+                && episodes::recount(&mut story, &mut episodes, &works, &places))
             .then_some((story, episodes))
         })
         .collect();
-    Ok(Visible { items, works, access, zone: who.preferences.zone(state.context.zone()) })
+    Ok(Visible { items, works, places, zone: who.preferences.zone(state.context.zone()) })
 }
 
 #[utoipa::path(
@@ -303,7 +344,7 @@ pub(crate) async fn list(
         Ok(value) => value,
         Err(_) => return paging::bad_after(),
     };
-    let Visible { mut items, works, access, zone } = take!(visible(&state, viewer.profile).await);
+    let Visible { mut items, works, places, zone } = take!(visible(&state, viewer.profile).await);
     let unread = items.iter().filter(|(s, _)| !s.seen).count();
     let cutoff = items.iter().map(|(s, _)| s.id).max().unwrap_or_default();
     items.retain(|(s, _)| {
@@ -311,12 +352,6 @@ pub(crate) async fn list(
     });
     let more = items.len() > limit;
     items.truncate(limit);
-    let episodes: Vec<_> = items.iter().flat_map(|(_, ids)| ids.iter().copied()).collect();
-    let places = if episodes.is_empty() {
-        Default::default()
-    } else {
-        take!(state.catalog.episode_places(&access, &episodes).await.map_err(failed))
-    };
     let next = items.last().filter(|_| more).map(|(s, _)| format!("{}.{}", s.created, s.id));
     let languages = take!(state.accounts.languages(viewer.profile).await.map_err(failed));
     let language = crate::language::for_profile(&state, languages.as_ref(), None).await;
@@ -324,12 +359,7 @@ pub(crate) async fn list(
         .iter()
         .map(|(story, ids)| {
             let name = story.work().and_then(|id| works.get(&id)).map(|work| work.title.as_str());
-            let mut notice = render(&state, story, language, &zone, name);
-            if let Some(range) = episodes::range(story, ids, &places) {
-                notice.body.push_str(" · ");
-                notice.body.push_str(&range);
-            }
-            notice
+            render(&state, story, language, &zone, name, episodes::run(language, ids, &places))
         })
         .collect();
     Json(Page { items, next, unread, cutoff }).into_response()
