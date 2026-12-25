@@ -10,6 +10,7 @@ import { useSignIn } from "../signin/session";
 import { way } from "../signin/tailscale";
 import { cx, Icon, Spinner, type NoticeTone } from "../ui";
 import { askPasskey, autofillOffered, canceled } from "./webauthn";
+import { usePasskeyWindow } from "./window";
 
 export type PasskeySaid = { tone: NoticeTone; title: string };
 
@@ -25,6 +26,7 @@ export function usePasskeySignIn(props: { offering: boolean; onSignedIn: (me: Me
   const [waiting, setWaiting] = useState(false);
   const [said, setSaid] = useState<PasskeySaid | null>(null);
   const [round, setRound] = useState(0);
+  const browser = usePasskeyWindow();
   const autofill = useRef<AbortController | null>(null);
   const renew = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const signIn = useSignIn(
@@ -68,17 +70,20 @@ export function usePasskeySignIn(props: { offering: boolean; onSignedIn: (me: Me
     // The button's own request instead, renewed by nothing meanwhile.
     clearTimeout(renew.current);
     autofill.current?.abort();
+    const signal = browser.open();
     setSaid(null);
     setWaiting(true);
     try {
       const challenge = await call(api.POST("/api/v1/auth/passkey/challenge"));
-      const credential = await askPasskey(challenge.options);
+      const credential = await askPasskey(challenge.options, { signal });
       send(challenge.id, credential);
     } catch (error) {
+      // The page left meanwhile: nothing to say.
+      if (signal.aborted) return;
       refused(error);
       setRound((n) => n + 1);
     } finally {
-      setWaiting(false);
+      if (!signal.aborted) setWaiting(false);
     }
   };
   return {

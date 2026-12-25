@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
 import { usePasskeysWhere, provePasskey } from "../passkeys/data";
 import { canceled } from "../passkeys/webauthn";
+import { usePasskeyWindow } from "../passkeys/window";
 import { OrRule } from "../sso/parts";
 import { Button } from "../ui";
 import { CodeField } from "./CodeField";
@@ -24,26 +25,42 @@ export function passkeyProblem(error: unknown): string | undefined {
 /**
  * Using one of the account's passkeys to confirm it's the person: whether
  * it's offered here (`hasPasskeys`, and passkeys work at this page), and
- * asking for it, `null` when none was used, said in `said`.
+ * asking for it, which gives the answer to `use`; when none was used, `said`
+ * says so. `clear` forgets that, as another way is tried or the form is
+ * closed, and closes the browser's window if it's open: nothing is sent then.
  */
 export function usePasskeyStep(hasPasskeys: boolean) {
   const { t } = useTranslation("signin");
   const where = usePasskeysWhere();
+  const browser = usePasskeyWindow();
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
-  const ask = async (): Promise<PasskeyAnswer | null> => {
+  const ask = async (use: (passkey: PasskeyAnswer) => void) => {
+    const signal = browser.open();
     setSaid(null);
     setBusy(true);
     try {
-      return await provePasskey();
+      // Sent before it's no longer busy, so a form never looks idle between the two.
+      use(await provePasskey(signal));
     } catch (error) {
+      if (signal.aborted) return;
       setSaid(canceled(error) ? t("passkeys.noneUsedHere") : error instanceof Error ? error.message : String(error));
-      return null;
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setBusy(false);
     }
   };
-  return { offered: hasPasskeys && !!where?.usable, busy, said, ask, clear: () => setSaid(null) };
+  const clear = () => {
+    browser.close();
+    setBusy(false);
+    setSaid(null);
+  };
+  return {
+    offered: hasPasskeys && !!where?.usable,
+    busy,
+    said,
+    ask: (use: (passkey: PasskeyAnswer) => void) => void ask(use),
+    clear,
+  };
 }
 
 /** The second step's field and passkey button: `appWorks` asks the app's code, else a recovery code. */

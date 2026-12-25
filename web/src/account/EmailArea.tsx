@@ -6,9 +6,17 @@ import { api, call, Failure, type Me } from "../api";
 import type { components } from "../schema";
 import { goThrough, oidcWay, ownSignInQuery, useArrival, waysQuery } from "../sso/data";
 import { confirmAnswer } from "../sso/answers";
-import { codeProblem, ownTwoStepQuery, sendable, signInOptionsQuery, useCodeNowNeeded } from "../twoStep/data";
+import {
+  codeProblem,
+  lockedWords,
+  ownTwoStepQuery,
+  sendable,
+  signInOptionsQuery,
+  useCodeNowNeeded,
+  useLockedFor,
+} from "../twoStep/data";
 import { SecondStepPart, usePasskeyStep } from "../twoStep/ProveStep";
-import { Button, buttonClass, Dialog, DialogFoot, Field, Notice, Problem, Skeleton } from "../ui";
+import { Button, buttonClass, Dialog, DialogFoot, Field, Notice, Problem, Skeleton, useErrorFocus } from "../ui";
 import { forgetEmailLink } from "./emailLink";
 import { AccountHead, useHeldOpen } from "./parts";
 
@@ -217,6 +225,7 @@ export function EmailArea({ me }: { me: Me }) {
             change.reset();
           }}
           submit={change.mutate}
+          reset={change.reset}
           busy={change.isPending}
           error={change.error}
         />
@@ -233,6 +242,7 @@ function Confirm({
   provider,
   close,
   submit,
+  reset,
   busy,
   error,
 }: {
@@ -242,7 +252,9 @@ function Confirm({
   address: string;
   provider: boolean;
   close: () => void;
-  submit: (request: Request) => void;
+  submit: (request: Request, then: { onError: (error: Error) => void }) => void;
+  /** Forgets what the last answer said. */
+  reset: () => void;
   busy: boolean;
   error: Error | null;
 }) {
@@ -269,18 +281,15 @@ function Confirm({
   const [codeAsked, setCodeAsked] = useState(false);
   const needsCode = me.account.two_step && (provider ? codeAsked : withPassword);
   const codeField = useRef<HTMLInputElement>(null);
-  const codeNowNeeded = useCodeNowNeeded(codeField, needsCode);
-  const wrongCode = error instanceof Failure && error.code === "wrong_code";
-  useEffect(() => {
-    if (!wrongCode) return;
-    setCodeAsked(true);
-    setCode("");
-    codeNowNeeded(error);
-    // Once for each answer.
-  }, [error]);
+  const working = busy || step.busy;
+  const codeNowNeeded = useCodeNowNeeded(codeField, needsCode, working);
+  const aboutCode = (refusal: Error | null) => refusal instanceof Failure && refusal.code === "wrong_code";
+  const wait = useLockedFor(error, reset);
+  // Without `reset`: a wait for too many wrong codes goes on.
+  const [form] = useErrorFocus({ error, isPending: working });
   const two = useQuery({ ...ownTwoStepQuery, enabled: needsCode });
   const appWorks = !!two.data?.app_added && !two.data.stopped;
-  const held = useHeldOpen(busy || step.busy, close);
+  const held = useHeldOpen(busy, close);
   const set = action === "set",
     remove = action === "remove";
   const title = set ? t("email.title") : remove ? t("email.removeTitle") : t("email.discardTitle");
@@ -290,17 +299,26 @@ function Confirm({
       ? t("email.removeBody")
       : t("email.discardBody", { verified: email.verified, pending: email.pending });
   const send = (passkey?: Record<string, unknown>) =>
-    submit({
-      action,
-      email: set ? address : undefined,
-      provider,
-      password: provider || passkey ? undefined : password,
-      code: passkey ? undefined : sendable(code) || undefined,
-      passkey,
-    });
-  const askKey = async () => {
-    const answer = await step.ask();
-    if (answer) send(answer);
+    submit(
+      {
+        action,
+        email: set ? address : undefined,
+        provider,
+        password: provider || passkey ? undefined : password,
+        code: passkey ? undefined : sendable(code) || undefined,
+        passkey,
+      },
+      {
+        onError: (refusal) => {
+          if (!aboutCode(refusal)) return;
+          setCodeAsked(true);
+          setCode("");
+          codeNowNeeded(refusal);
+        },
+      },
+    );
+  const askKey = () => {
+    if (!working) step.ask(send);
   };
   return (
     <Dialog
@@ -308,12 +326,16 @@ function Confirm({
       open
       onClose={held.onClose}
       title={title}
-      editor={{ saving: busy || step.busy, dirty: false }}
+      // Not said to be saving: the form minds its own focus, which the browser's passkey window counts for too.
+      editor={{ saving: false, dirty: false }}
     >
       <form
+        ref={form}
         className="flex flex-col gap-4"
         onSubmit={(ev) => {
           ev.preventDefault();
+          if (working || wait !== null) return;
+          step.clear();
           send();
         }}
       >
@@ -342,7 +364,7 @@ function Confirm({
         )}
         {!provider && !needsCode && step.offered && (
           <>
-            <Button kind="secondary" icon="passkey" disabled={busy || step.busy} onClick={() => void askKey()}>
+            <Button kind="secondary" icon="passkey" disabled={working} onClick={askKey}>
               {signIn("passkeys.use")}
             </Button>
             {step.said && <p role="alert">{step.said}</p>}
@@ -355,14 +377,24 @@ function Confirm({
             value={code}
             error={codeProblem(error, !appWorks)}
             onChange={setCode}
+            locked={wait !== null}
             busy={busy}
-            passkey={{ ...step, onUse: () => void askKey() }}
+            passkey={{ ...step, onUse: askKey }}
           />
         )}
-        {error && !(wrongCode && needsCode) && <Problem error={error} />}
-        <DialogFoot cancel={t("cancel")}>
+        {wait !== null ? (
+          <Notice tone="problem" title={lockedWords(wait)} alert />
+        ) : (
+          error && !(aboutCode(error) && needsCode) && <Problem error={error} />
+        )}
+        <DialogFoot cancel={t("cancel")} waits={busy}>
           {(provider || withPassword) && (
-            <Button kind={set ? "primary" : "danger-fill"} type="submit" disabled={busy || step.busy}>
+            <Button
+              kind={set ? "primary" : "danger-fill"}
+              type="submit"
+              disabled={working}
+              aria-disabled={wait !== null || undefined}
+            >
               {set ? t("email.confirm") : remove ? t("email.removeAction") : t("email.discardAction")}
             </Button>
           )}

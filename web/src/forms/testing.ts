@@ -31,6 +31,15 @@ export const wrongCode: Answer = {
   status: 422,
   body: { code: "wrong_code", message: "Wrong.", details: { reason: "wrong" } },
 };
+/** Too many wrong codes: none is taken for 15 minutes. */
+export const locked: Answer = {
+  status: 429,
+  body: {
+    code: "too_many_requests",
+    message: "Too many wrong codes.",
+    details: { reason: "two_step_locked", retry_after: 900 },
+  },
+};
 
 const settings = {
   name: "Home",

@@ -16,7 +16,18 @@ import { LimitsEditor } from "../limits/LimitsEditor";
 import { LimitsLayout, SeesPanel } from "../limits/SeesPanel";
 import { LimitsTabs, tabOf, type LimitsTab } from "../limits/tabs";
 import { AreaHead, asError, Section, useFlash, useSay } from "../settings/common";
-import { AskFirst, Button, Dialog, DialogFoot, Field, Notice, Problem, Segmented, Skeleton } from "../ui";
+import {
+  AskFirst,
+  Button,
+  Dialog,
+  DialogFoot,
+  Field,
+  Notice,
+  Problem,
+  Segmented,
+  Skeleton,
+  useErrorFocus,
+} from "../ui";
 import { accountsQuery, isOwner, mainOf, mayManage, nameOf, oneAccountQuery, ownerName } from "./data";
 import { Nobody } from "./AccountPage";
 import { RolePill, SubLine } from "./parts";
@@ -303,7 +314,7 @@ function HandOver({ profile }: { profile: Profile }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
-  const [problem, setProblem] = useState<string | undefined>();
+  const [problems, setProblems] = useState<{ password?: string; code?: string }>({});
   // With two-step on, the owner's second step too: the app's code, a
   // recovery code, or a passkey.
   const account = useQuery({ ...meQuery, enabled: false }).data?.account;
@@ -314,9 +325,7 @@ function HandOver({ profile }: { profile: Profile }) {
   const appWorks = twoStep.data ? !twoStep.data.stopped && twoStep.data.app_added != null : !twoStep.isError;
   const step = usePasskeyStep(account?.passkeys ?? false);
   const [code, setCode] = useState("");
-  const [codeNeeded, setCodeNeeded] = useState(false);
   const codeField = useRef<HTMLInputElement>(null);
-  const codeNowNeeded = useCodeNowNeeded(codeField, second);
   const hand = useMutation({
     mutationFn: (passkey: PasskeyAnswer | null) =>
       call(
@@ -327,7 +336,11 @@ function HandOver({ profile }: { profile: Profile }) {
       ),
     onError: (error) => {
       codeNowNeeded(error);
-      if (error instanceof Failure && error.code === "wrong_code") setCode("");
+      const wrong = codeProblem(error, !appWorks) ?? passkeyProblem(error);
+      if (wrong) {
+        setCode("");
+        setProblems({ code: wrong });
+      } else if (error instanceof Failure && error.status === 422) setProblems({ password: error.message });
     },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["accounts"] });
@@ -336,37 +349,49 @@ function HandOver({ profile }: { profile: Profile }) {
       navigate(`/settings/users/a/${profile.account}`, { state: { flash: t("hand.done", { name: profile.name }) } });
     },
   });
-  // Closed, it forgets the password and what went wrong.
+  const busy = hand.isPending || step.busy;
+  const codeNowNeeded = useCodeNowNeeded(codeField, second, busy);
+  const wait = useLockedFor(hand.error, hand.reset);
+  // Without `reset`: a wait for too many wrong codes goes on.
+  const [form, toError] = useErrorFocus({ error: hand.error, isPending: busy });
+  // Closed, it forgets the password and what went wrong, and closes the browser's passkey window.
   const close = () => {
     setOpen(false);
     setPassword("");
     setCode("");
-    setProblem(undefined);
-    setCodeNeeded(false);
+    setProblems({});
     step.clear();
     hand.reset();
   };
-  const held = useHeldOpen(hand.isPending || step.busy, close);
+  const held = useHeldOpen(hand.isPending, close);
+  /** What's missing before it's sent: the second step only when it's a code. */
+  const missing = (withCode: boolean) => {
+    const now = {
+      password: password ? undefined : t("hand.passwordNeeded"),
+      code:
+        !withCode || !second || sendable(code)
+          ? undefined
+          : appWorks
+            ? t("hand.codeNeeded")
+            : t("signin:twoStep.enterRecovery"),
+    };
+    setProblems(now);
+    if (!now.password && !now.code) return false;
+    toError();
+    return true;
+  };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (hand.isPending || step.busy) return;
-    setProblem(password ? undefined : t("hand.passwordNeeded"));
-    setCodeNeeded(second && !sendable(code));
-    if (!password || (second && !sendable(code))) return;
+    // Emptied and read-only for the wait, the code isn't what's missing.
+    if (busy || missing(wait === null) || wait !== null) return;
+    step.clear();
     hand.mutate(null);
   };
-  const usePasskey = async () => {
-    if (hand.isPending || step.busy) return;
-    setProblem(password ? undefined : t("hand.passwordNeeded"));
-    setCodeNeeded(false);
-    if (!password) return;
-    const passkey = await step.ask();
-    if (passkey) hand.mutate(passkey);
+  const usePasskey = () => {
+    if (busy || missing(false)) return;
+    step.ask((passkey) => hand.mutate(passkey));
   };
-  const failure = hand.error instanceof Failure ? hand.error : null;
-  const wrongCode = codeProblem(failure, !appWorks) ?? passkeyProblem(failure);
-  const wrong = failure?.status === 422 && !wrongCode ? failure.message : undefined;
-  const wait = useLockedFor(failure, hand.reset);
+  const other = hand.error && !(hand.error instanceof Failure && hand.error.status === 422) ? hand.error : null;
   return (
     <div className="flex flex-col items-start gap-2 rounded-md border border-line p-4">
       <p className="text-base text-ink-soft">
@@ -384,38 +409,46 @@ function HandOver({ profile }: { profile: Profile }) {
           title={t("hand.ask", { name: profile.name })}
           description={t("hand.lede", { name: profile.name })}
         >
-          <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+          <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-4">
             <Field
               label={t("hand.password")}
               type="password"
               autoComplete="current-password"
               autoFocus
               value={password}
-              error={problem ?? wrong}
-              onChange={(event) => setPassword(event.target.value)}
+              error={problems.password}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                setProblems((was) => ({ ...was, password: undefined }));
+              }}
             />
             {second && (
               <SecondStepPart
                 fieldRef={codeField}
                 appWorks={appWorks}
-                passkey={{ ...step, onUse: () => void usePasskey() }}
+                passkey={{ ...step, onUse: usePasskey }}
                 value={code}
-                error={codeNeeded ? (appWorks ? t("hand.codeNeeded") : t("signin:twoStep.enterRecovery")) : wrongCode}
+                error={problems.code}
                 locked={wait !== null}
                 busy={hand.isPending}
                 onChange={(value) => {
                   setCode(value);
-                  setCodeNeeded(false);
+                  setProblems((was) => ({ ...was, code: undefined }));
                 }}
               />
             )}
             {wait !== null ? (
               <Notice tone="problem" title={lockedWords(wait)} alert />
             ) : (
-              hand.error && !wrong && !wrongCode && <Problem error={asError(hand.error)} />
+              other && <Problem error={asError(other)} />
             )}
-            <DialogFoot cancel={t("cancel")} waits={hand.isPending || step.busy}>
-              <Button type="submit" kind="danger-fill" busy={hand.isPending && t("hand.handing")}>
+            <DialogFoot cancel={t("cancel")} waits={hand.isPending}>
+              <Button
+                type="submit"
+                kind="danger-fill"
+                busy={hand.isPending && t("hand.handing")}
+                aria-disabled={wait !== null || undefined}
+              >
                 {t("hand.confirm")}
               </Button>
             </DialogFoot>

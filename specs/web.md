@@ -902,7 +902,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
     typed (`123 456`), `one-time-code` for the browser to fill, with Use
     a recovery code beside Continue, which takes the recovery code's
     letters and dash as typed. A wrong or reused code is said beside the
-    field and cleared; too many says how long to wait. With the app
+    field and cleared; too many says how long to wait. A passkey the
+    server couldn't check (it failed, or can't be reached) says that and
+    why, apart from one that's refused, and the same button tries again. With the app
     stopped after 100 wrong codes in a row, only a recovery code is
     asked for. Signed in with a recovery code, a screen says how many
     are left; after the app stopped, that someone may know the password,
@@ -2459,6 +2461,17 @@ who has gone on to something else meanwhile, and a failure of no field
 moves nothing: TMDB that can't be reached or found is said below its form,
 since the key may be fine. The sign-in page's second step empties the code
 then too, so focus goes back to it, for someone still there.
+Handing over ownership, changing an email address, a sign-in provider's
+form and its question before a change do the same.
+
+Every form that asks for a code waits after too many wrong ones: none is
+sent until the time the server gave is up, which is said once, and the
+form comes back by itself. A passkey still works meanwhile. While the
+browser's passkey window is open, Cancel, Back and Escape close it. A
+passkey used or made after that isn't sent, and the browser is told to
+forget one it had already made (`web/src/passkeys/window.ts`). Once the
+answer is sent, turning two-step sign-in on can't be canceled, since its
+recovery codes are shown only then.
 
 An answer is about what was sent. In Radarr's and Sonarr's forms, a
 passkey's name, and a Plex server's address and token, what is typed while
@@ -3351,6 +3364,13 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
   whoever is there. The tab remembers the newest 200, by profile and
   without what they play, past a reload; where the browser keeps nothing,
   until one.
+- **Switched here with a change of one request still on its way**, the
+  switch doesn't wait. The change is the profile's before. If it then
+  fails, the page says so in the words for a change left behind, once,
+  and never sends it again. Nothing is said if it's saved, or what it
+  changed is gone (`404`).
+- **A page opened at one of its sections** (`#quiet-hours`) stays at the
+  top while it says there that a change wasn't saved.
 - **Switched here partway through a change** of several requests, the
   switch waits, as the page's profile, until all of it is done, and isn't
   made if it fails, which it says. After 10 seconds:

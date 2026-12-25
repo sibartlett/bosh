@@ -1,12 +1,14 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { describedAs, focused, held, locked, ok, press, wrongCode, wrongPassword } from "../forms/testing";
 import { limitsServer, ratings } from "../limits/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { setTvMode, stopTv } from "../shell/tv";
-import { at, events, serve, settled, start, type Route } from "../testing";
+import { at, events, framesAtOnce, serve, settled, start, type Route } from "../testing";
 import { forgetLabelsOpened } from "../limits/Labels";
 import { i18n } from "../i18n";
+import { challenge, heldWindow } from "../passkeys/testing";
 import { pages } from "../ahead";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
@@ -389,6 +391,113 @@ test("handing over ownership asks for the password, and says when it's wrong", a
     { password: "wrong" },
     { password: "right" },
   ]);
+});
+
+describe("handing over ownership, with two-step on", () => {
+  const ROUTE = `POST /api/v1/profiles/${JORDAN}/ownership`;
+  const HERE = { address: "http://localhost:3000", name: "localhost", here: true };
+  async function handing(it: ReturnType<typeof held>) {
+    const who = { ...ownerMe, account: { ...ownerMe.account, two_step: true, passkeys: true } };
+    const sent = signedIn(
+      {
+        ...limitsServer(JORDAN, {}, { role: "administrator" }).routes,
+        "GET /api/v1/auth/sign-in-options": ok({ password: true, owner_password: false, home: true, passkeys: HERE }),
+        "GET /api/v1/account/two-step": ok({
+          on: true,
+          required: false,
+          stopped: false,
+          recovery_codes_left: 10,
+          recovery_codes_due: false,
+          app_added: "2026-10-02T09:20:00Z",
+        }),
+        "POST /api/v1/account/passkeys/challenge": ok(challenge),
+        [ROUTE]: it.route,
+      },
+      who,
+    );
+    const { client } = start(`/settings/users/a/${JORDAN_A}/${JORDAN}`);
+    await press("Hand over ownership…");
+    const dialog = await screen.findByRole("dialog", { name: "Hand ownership to Jordan?" });
+    const code = await within(dialog).findByLabelText<HTMLInputElement>("Code from your app");
+    await settled(client);
+    return {
+      client,
+      dialog,
+      code,
+      password: within(dialog).getByLabelText("Your password"),
+      cancel: within(dialog).getByRole<HTMLButtonElement>("button", { name: "Cancel" }),
+      tries: () => sentTo(sent, ROUTE).length,
+      answer: async (given: Parameters<typeof it.answer>[0]) => {
+        await it.answer(given);
+        await settled(client);
+      },
+    };
+  }
+  const send = "Hand over ownership";
+
+  test("what's missing or refused takes focus with its reason, unless they moved on", async () => {
+    const it = held();
+    const { dialog, code, password, answer } = await handing(it);
+    framesAtOnce();
+    await press(send, dialog);
+    expect(focused()).toBe(password);
+    expect(describedAs()).toMatch(/Enter your password\./);
+    await userEvent.paste("a long password");
+    await press(send, dialog);
+    expect(focused()).toBe(code);
+    expect(code.getAttribute("aria-invalid")).toBe("true");
+    await userEvent.paste("111111");
+    await press(send, dialog);
+    await answer(wrongPassword);
+    expect(focused()).toBe(password);
+    expect(describedAs()).toMatch(/That isn't your password\./);
+    await press(send, dialog);
+    await answer(wrongCode);
+    expect(focused()).toBe(code);
+    expect(describedAs()).toMatch(/Codes change every 30 seconds/);
+    await userEvent.paste("111111");
+    await press(send, dialog);
+    await it.sent();
+    const show = within(dialog).getByRole("button", { name: /show/i });
+    act(() => show.focus());
+    await answer(wrongCode);
+    expect(code.getAttribute("aria-invalid")).toBe("true");
+    expect(focused()).toBe(show);
+  });
+
+  test("too many wrong codes: none is sent during the wait", async () => {
+    const { dialog, code, password, tries, answer } = await handing(held());
+    await userEvent.click(password);
+    await userEvent.paste("a long password");
+    await userEvent.click(code);
+    await userEvent.paste("111111");
+    await press(send, dialog);
+    await answer(locked);
+    expect(within(dialog).getByText("Too many wrong codes. Try again in 15 minutes.")).toBeTruthy();
+    await userEvent.type(code, "{Enter}");
+    await press(send, dialog);
+    expect(tries()).toBe(1);
+  });
+
+  test("canceled while the browser's passkey window is open, it isn't handed over", async () => {
+    const browser = heldWindow({ deaf: true });
+    onTestFinished(() => void Reflect.deleteProperty(navigator, "credentials"));
+    const { client, dialog, password, cancel, tries } = await handing(held());
+    await userEvent.click(password);
+    await userEvent.paste("a long password");
+    await press("Use a passkey instead", dialog);
+    await browser.opened();
+    expect(cancel.disabled).toBe(false);
+    await userEvent.click(cancel);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(browser.stopped()).toBe(true);
+    await browser.answer();
+    await settled(client);
+    expect(tries()).toBe(0);
+    // Opened again, it starts afresh.
+    await press("Hand over ownership…");
+    expect(within(await screen.findByRole("dialog")).queryByText("No passkey was used.")).toBeNull();
+  });
 });
 
 test("a profile is deleted after asking, its account staying", async () => {

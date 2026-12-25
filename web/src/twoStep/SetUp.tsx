@@ -208,10 +208,12 @@ export function AppForm(props: {
     if (finish.isPending) return;
     const now = {
       password: needed && !password ? t("enterPassword") : undefined,
-      code: sixDigits(code) ? undefined : t("twoStep.sixDigits"),
+      // Emptied and read-only for the wait, the code isn't what's missing.
+      code: wait !== null || sixDigits(code) ? undefined : t("twoStep.sixDigits"),
     };
     setProblems(now);
     if (now.password || now.code) return toError();
+    if (wait !== null) return;
     finish.mutate({ code: sendable(code), ...(needed ? { password } : {}) });
   };
   const button = (
@@ -256,6 +258,7 @@ export function AppForm(props: {
         digits
         value={code}
         error={problems.code}
+        locked={wait !== null}
         busy={finish.isPending}
         onChange={(value) => {
           setCode(value);

@@ -29,11 +29,12 @@ import { meQuery } from "../signin/session";
 import { confirmAnswer } from "../sso/answers";
 import { goThrough, oidcWay, ownSignInQuery, useArrival, useShownAgain, waysQuery, type Way } from "../sso/data";
 import { OrRule } from "../sso/parts";
-import { Button, Dialog, DialogFoot, Field, Notice, useUntil } from "../ui";
+import { Button, Dialog, DialogFoot, Field, Notice, useStayed, useUntil } from "../ui";
 import { CodeField } from "../twoStep/CodeField";
 import { codeProblem, ownTwoStepQuery, sendable, useCodeNowNeeded } from "../twoStep/data";
 import { provePasskey, usePasskeysWhere } from "../passkeys/data";
 import { canceled } from "../passkeys/webauthn";
+import { usePasskeyWindow } from "../passkeys/window";
 import {
   askingNow,
   confirmAdministration,
@@ -67,18 +68,22 @@ export function ConfirmAdmin() {
   // Read only while asking, for an account with passkeys.
   const passkeys = usePasskeysWhere(open && (account?.passkeys ?? false));
   const [passkeyWaiting, setPasskeyWaiting] = useState(false);
+  const browser = usePasskeyWindow();
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | undefined>();
   const codeField = useRef<HTMLInputElement>(null);
-  const codeNowNeeded = useCodeNowNeeded(codeField, second);
   /** What's wrong with the password: none given, or not the account's. */
   const [fieldError, setFieldError] = useState<"empty" | "wrong" | null>(null);
   /** Each error said again in the alert, though the words are the same. */
   const [errors, setErrors] = useState(0);
-  /** What went wrong that isn't the password: too many tries, or no server. */
+  /** What went wrong that isn't the password: no passkey used, or no server. */
   const [problem, setProblem] = useState<string | null>(null);
-  const [lockedUntil, setLockedUntil] = useState<number | null>(null);
+  /** Too many tries: until when, and what says so, which stays while a passkey is tried. */
+  const [lock, setLock] = useState<{ until: number; words: string } | null>(null);
   const [checking, setChecking] = useState(false);
+  // Focus goes to what's wrong, unless they moved on while they waited.
+  const stayed = useStayed(checking || passkeyWaiting);
+  const codeNowNeeded = useCodeNowNeeded(codeField, second, checking || passkeyWaiting);
   /** That it was confirmed, said where the page hears it once the prompt has gone. */
   const [said, setSaid] = useState("");
   const field = useRef<HTMLDivElement>(null);
@@ -86,7 +91,6 @@ export function ConfirmAdmin() {
   const again = useRef<HTMLButtonElement>(null);
   /** Each opening and closing: an answer to an earlier check is shown only where it still belongs. */
   const round = useRef(0);
-  const ended = useRef(new AbortController());
   const locked = useRef(false);
   /** Too many tries are an account's: whose they were. */
   const lockedFor = useRef<string | undefined>(undefined);
@@ -127,8 +131,8 @@ export function ConfirmAdmin() {
     void confirmAdministration();
   }, [arrival]);
   useEffect(() => {
-    locked.current = lockedUntil !== null;
-  }, [lockedUntil]);
+    locked.current = lock !== null;
+  }, [lock]);
 
   const focusPassword = () => field.current?.querySelector("input")?.focus();
 
@@ -159,41 +163,41 @@ export function ConfirmAdmin() {
   // Closed, it keeps nothing typed, and the browser's passkey window goes too.
   useEffect(() => {
     round.current += 1;
-    ended.current.abort();
-    ended.current = new AbortController();
+    browser.close();
+    setPasskeyWaiting(false);
     setPassword("");
     setCode("");
     if (!asking) return;
     setCodeError(undefined);
     setFieldError(null);
+    setProblem(null);
     setChecking(false);
     if (locked.current && lockedFor.current === account?.id) return heading.current?.focus();
-    setLockedUntil(null);
-    setProblem(null);
+    setLock(null);
     focusPassword();
   }, [asking]);
   // The wait over, what said to wait goes too.
-  useUntil(lockedUntil, () => {
-    setLockedUntil(null);
-    setProblem(null);
-  });
+  useUntil(lock?.until ?? null, () => setLock(null));
 
-  const fail = (error: "empty" | "wrong") => {
+  const fail = (error: "empty" | "wrong", focus = true) => {
     setProblem(null);
     setFieldError(error);
     setErrors((n) => n + 1);
-    focusPassword();
+    if (focus) focusPassword();
   };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (checking || lockedUntil !== null) return;
+    if (checking || lock) return;
     if (!password) return fail("empty");
     if (second && !sendable(code)) {
       setCodeError(t("enterCode"));
       codeField.current?.focus();
       return;
     }
+    // This way instead: an answer to the browser's window isn't sent too.
+    browser.close();
+    setPasskeyWaiting(false);
     void send({ password, ...(second ? { code: sendable(code) } : {}) });
   };
 
@@ -203,16 +207,16 @@ export function ConfirmAdmin() {
     setProblem(null);
     setFieldError(null);
     setPasskeyWaiting(true);
-    const mine = round.current;
+    const signal = browser.open();
     try {
-      const passkey = await provePasskey(ended.current.signal);
-      await send({ passkey });
+      const passkey = await provePasskey(signal);
+      void send({ passkey });
     } catch (error) {
       // Closed meanwhile: nothing to say to whoever's asked next.
-      if (round.current !== mine) return;
+      if (signal.aborted) return;
       setProblem(canceled(error) ? t("noPasskey") : error instanceof Error ? error.message : String(error));
     } finally {
-      setPasskeyWaiting(false);
+      if (!signal.aborted) setPasskeyWaiting(false);
     }
   };
 
@@ -239,6 +243,7 @@ export function ConfirmAdmin() {
       // the wait for too many tries.
       const current = round.current === mine;
       if (current) setChecking(false);
+      const still = stayed();
       if (failure?.status === 401) {
         // The session is over: the page says so, from who's signed in.
         setPassword("");
@@ -249,12 +254,11 @@ export function ConfirmAdmin() {
         setCode("");
         setFieldError(null);
         const wait = failure.retryAfter;
-        setProblem(wait ? t("tooMany", { wait: tryAgainIn(wait) }) : t("tooManyNow"));
         if (wait) {
-          setLockedUntil(Date.now() + wait * 1000);
+          setLock({ until: Date.now() + wait * 1000, words: t("tooMany", { wait: tryAgainIn(wait) }) });
           lockedFor.current = account?.id;
-        }
-        if (isAsking()) heading.current?.focus();
+        } else setProblem(t("tooManyNow"));
+        if (isAsking() && (!current || still)) heading.current?.focus();
       } else if (!current) {
         return;
       } else if (failure?.reason === "confirm_through_provider" || failure?.code === "password_sign_in_off") {
@@ -271,16 +275,17 @@ export function ConfirmAdmin() {
         setFieldError(null);
         setCodeError(codeProblem(failure, recoveryOnly));
         setErrors((n) => n + 1);
-        codeField.current?.focus();
+        if (still) codeField.current?.focus();
       } else if (failure?.status === 422) {
         // The password is cleared, and focus stays with it.
         setPassword("");
-        fail("wrong");
+        fail("wrong", still);
       } else {
         // No server, or it failed: the password is kept for trying again.
         setFieldError(null);
         setProblem(error instanceof Error ? error.message : String(error));
-        focusPassword();
+        // A passkey is tried again from its own button.
+        if (still && !body.passkey) focusPassword();
       }
     }
   };
@@ -327,8 +332,9 @@ export function ConfirmAdmin() {
         {/* Always in the dialog, so what fills it is heard: what's wrong
             with the password is said here too, as focus stays in it. */}
         <div role="alert" id={noticeId}>
+          {lock && <Notice tone="problem" title={lock.words} live={false} />}
           {problem ? (
-            <Notice tone="problem" title={problem} live={false} />
+            <Notice tone="problem" title={problem} live={false} className={lock ? "mt-3" : undefined} />
           ) : (
             (fieldWords || codeError) && (
               <span key={errors} className="sr-only">
@@ -356,9 +362,9 @@ export function ConfirmAdmin() {
                   type="password"
                   autoComplete="current-password"
                   value={password}
-                  readOnly={checking || lockedUntil !== null}
+                  readOnly={checking || lock !== null}
                   error={fieldWords}
-                  describedBy={problem ? noticeId : undefined}
+                  describedBy={lock || problem ? noticeId : undefined}
                   onChange={(event) => {
                     setPassword(event.target.value);
                     if (fieldError === "empty") setFieldError(null);
@@ -372,7 +378,7 @@ export function ConfirmAdmin() {
                   hint={recoveryOnly ? undefined : t("recoveryWorks")}
                   value={code}
                   error={codeError}
-                  locked={lockedUntil !== null}
+                  locked={lock !== null}
                   busy={checking}
                   onChange={(value) => {
                     setCode(value);
@@ -385,7 +391,7 @@ export function ConfirmAdmin() {
                   type="submit"
                   kind="primary"
                   busy={checking && t("checking")}
-                  aria-disabled={lockedUntil !== null || undefined}
+                  aria-disabled={lock !== null || undefined}
                 >
                   {t("confirm")}
                 </Button>

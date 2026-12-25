@@ -2,7 +2,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { broken, describedAs, focused, held, press, type, wrongCode, wrongPassword } from "../forms/testing";
+import { broken, describedAs, focused, held, locked, press, type, wrongCode, wrongPassword } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
 import { at, framesAtOnce, serve, settled, start, type Handler, type Route } from "../testing";
 
@@ -262,7 +262,10 @@ test("required, at the next sign-in: on sign-in's card, and the app's secret isn
   expect(key.textContent).toBe("JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP");
 });
 
-test("a code that comes to be needed mid-change takes focus once its field shows", async () => {
+test.each([
+  ["takes focus once its field shows", false],
+  ["shows its field, and leaves focus with someone who has moved on", true],
+])("a code that comes to be needed mid-change %s", async (_, movedOn) => {
   let on = false;
   let asked = 0;
   let answer = () => {};
@@ -288,7 +291,7 @@ test("a code that comes to be needed mid-change takes focus once its field shows
       },
     },
   );
-  start("/account/sign-in");
+  const { client } = start("/account/sign-in");
   const user = userEvent.setup();
   await user.type(await screen.findByLabelText("Current password"), "a long password");
   await user.type(screen.getByLabelText("New password"), "another long password");
@@ -297,9 +300,13 @@ test("a code that comes to be needed mid-change takes focus once its field shows
   await waitFor(() => expect(asked).toBeGreaterThan(0));
   await act(() => new Promise((drawn) => requestAnimationFrame(drawn)));
   expect(screen.queryByLabelText("Code from your app")).toBeNull();
+  const next = screen.getByLabelText("New password");
+  if (movedOn) act(() => next.focus());
   answer();
   const code = await screen.findByLabelText("Code from your app");
-  await waitFor(() => expect(document.activeElement).toBe(code));
+  if (!movedOn) return waitFor(() => expect(focused()).toBe(code));
+  await settled(client);
+  expect(focused()).toBe(next);
 });
 
 test("an invitation with password sign-in off: the provider alone, on sign-in's card", async () => {
@@ -565,14 +572,6 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     const password = within(dialog).getByLabelText("Your password");
     await paste(password, "a long password");
     await paste(within(dialog).getByLabelText("Code from your app"), "111111");
-    const locked = {
-      status: 429,
-      body: {
-        code: "too_many_requests",
-        message: "Too many wrong codes.",
-        details: { reason: "two_step_locked", retry_after: 900 },
-      },
-    };
     await send(it, client, ["Turn it off", locked]);
     await userEvent.clear(password);
     await press("Turn it off");
@@ -592,6 +591,26 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     const { client } = start("/account/sign-in");
     await press("Turn on…");
     await both(it, client, "Check the code", await screen.findByLabelText("The code your app shows"));
+  });
+
+  test("turning it on with an app, too many wrong codes: none is sent during the wait", async () => {
+    const it = held();
+    const sent = accountServer(
+      { app_added: null },
+      {
+        "POST /api/v1/account/two-step/app": () => ({ status: 200, body: newApp }),
+        "PUT /api/v1/account/two-step/app": it.route,
+      },
+    );
+    const { client } = start("/account/sign-in");
+    await press("Turn on…");
+    const code = (await screen.findByLabelText("The code your app shows")) as HTMLInputElement;
+    await paste(code, "111111");
+    await send(it, client, ["Check the code", locked]);
+    expect(code.readOnly).toBe(true);
+    await userEvent.type(code, "{Enter}");
+    await press("Check the code");
+    expect(sentTo(sent, "PUT /api/v1/account/two-step/app")).toHaveLength(1);
   });
 
   test("signing in", async () => {

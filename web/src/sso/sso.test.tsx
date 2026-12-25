@@ -6,11 +6,11 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { onlineManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { forgetDoorShown } from "../signin/Door";
 import { forgetShellShown } from "../shell/Shell";
 import { ratings } from "../limits/testing";
-import { heard } from "../forms/testing";
+import { describedAs, focused, goElsewhere, heard, held, press, wrongPassword } from "../forms/testing";
 import { at, DROPPED, nextFrame, serve, settled, start, twoTabs, type Handler, type Route } from "../testing";
 import { browser, forgetArrival } from "./data";
 
@@ -339,7 +339,7 @@ test("a provider that didn't sign them in leaves the invitation as it was, with 
 
 /* ---------- Account → Sign-in ---------- */
 
-const accountServer = (signIn: unknown, more: Record<string, Handler> = {}, who: unknown = ownerMe) =>
+const accountServer = (signIn: unknown, more: Record<string, Route> = {}, who: unknown = ownerMe) =>
   server(
     {
       "GET /api/v1/account": () => ({ status: 200, body: { ...simonA, profiles: simonA.profiles } }),
@@ -460,6 +460,83 @@ test("a group's administrator unlinks through the provider, and back, the unlink
   await userEvent.click(within(dialog).getByRole("button", { name: "Unlink" }));
   expect(await screen.findByText(/^Unlinked\./)).toBeTruthy();
   expect(sentTo(back, `DELETE /api/v1/account/sign-in/links/${PROVIDER}`)).toHaveLength(1);
+});
+
+describe("where the question before a change of how they sign in opens", () => {
+  /** As a browser opens it: on its first control. */
+  beforeEach(() => {
+    const modal = HTMLDialogElement.prototype as { showModal?: () => void };
+    modal.showModal = function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+      this.querySelector<HTMLElement>("button, input")?.focus();
+    };
+    onTestFinished(() => void delete modal.showModal);
+  });
+  const confirming = "POST /api/v1/auth/confirm";
+  const throughProvider = refused("forbidden", "Confirm through your provider.", {
+    reason: "confirm_through_provider",
+  });
+
+  test("the provider alone proves it's them: on going to it, not on Cancel", async () => {
+    accountServer({ password: false, links: [linked({ can_unlink: false })] }, {}, priyaMe);
+    start("/account/sign-in");
+    await press("Set a password…");
+    const dialog = await screen.findByRole("dialog", { name: "Set a password?" });
+    expect(focused()).toBe(within(dialog).getByRole("button", { name: "Continue with Authentik" }));
+  });
+
+  test("a password proves it: on the password, then where it's missing, wrong, or won't do", async () => {
+    const it = held();
+    accountServer({ password: true, links: [linked()] }, { [confirming]: it.route });
+    const { client } = start("/account/sign-in");
+    await press("Unlink…");
+    const dialog = await screen.findByRole("dialog", { name: "Unlink Authentik?" });
+    const password = within(dialog).getByLabelText("Your password");
+    expect(focused()).toBe(password);
+    await press("Unlink", dialog);
+    expect(focused()).toBe(password);
+    expect(describedAs()).toMatch(/password/i);
+    await userEvent.paste("not this one");
+    await press("Unlink", dialog);
+    await it.answer(wrongPassword);
+    await settled(client);
+    expect(focused()).toBe(password);
+    expect(password.getAttribute("aria-invalid")).toBe("true");
+    await userEvent.paste("a long password");
+    await press("Unlink", dialog);
+    await it.answer(throughProvider);
+    await settled(client);
+    expect(focused()).toBe(within(dialog).getByRole("button", { name: "Continue with Authentik" }));
+  });
+
+  test("someone who moved on as the password is refused stays there", async () => {
+    const it = held();
+    accountServer({ password: true, links: [linked()] }, { [confirming]: it.route });
+    const { client } = start("/account/sign-in");
+    await press("Unlink…");
+    const dialog = await screen.findByRole("dialog", { name: "Unlink Authentik?" });
+    await userEvent.paste("not this one");
+    const out = within(dialog).getByRole("checkbox");
+    for (const given of [wrongPassword, throughProvider]) {
+      await userEvent.click(within(dialog).getByLabelText("Your password"));
+      await userEvent.paste("not this one");
+      await press("Unlink", dialog);
+      await it.sent();
+      act(() => out.focus());
+      await it.answer(given);
+      await settled(client);
+      expect(focused()).toBe(out);
+    }
+    expect(within(dialog).getByRole("button", { name: "Continue with Authentik" })).toBeTruthy();
+  });
+
+  test("proved already, it only asks: on Cancel", async () => {
+    accountServer({ password: true, links: [linked()] });
+    away("unlink");
+    start("/account/sign-in?sso=confirmed");
+    const dialog = await screen.findByRole("dialog", { name: "Unlink Authentik?" });
+    expect(focused()).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+  });
 });
 
 test("an answer the page it came back to didn't take isn't said on another page", async () => {
@@ -1175,6 +1252,20 @@ test("an error after agreeing closes the question, and takes focus to its field"
   expect(await screen.findByText(words)).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
   await waitFor(() => expect(document.activeElement).toBe(issuer));
+});
+
+test("an error of someone who has moved on is said at its field, and focus stays with them", async () => {
+  const words = "The provider can't be reached.";
+  const { sent, answer } = slowly();
+  start("/settings/users/sign-in/provider");
+  await userEvent.type(await screen.findByLabelText("Provider's name"), " at home");
+  await press("Check and save");
+  await waitFor(() => expect(sentTo(sent, PUT)).toHaveLength(1));
+  const elsewhere = goElsewhere();
+  await answer(refused("invalid", "Check the fields.", { fields: { issuer: words } }));
+  expect(await screen.findByText(words)).toBeTruthy();
+  await nextFrame();
+  expect(focused()).toBe(elsewhere);
 });
 
 /** A server that answers the form when the test says. */

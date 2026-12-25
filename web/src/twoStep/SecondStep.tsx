@@ -16,11 +16,12 @@ import { api, call, Failure, type Me } from "../api";
 import { BackTo, Lede, Title } from "../signin/Door";
 import { OrRule } from "../sso/parts";
 import { useSignIn } from "../signin/session";
-import { Button, buttonClass, Icon, Notice, useErrorFocus, useStayed, useUntil } from "../ui";
+import { Button, buttonClass, Icon, Notice, useErrorFocus, useStayed } from "../ui";
 import { CodeField } from "./CodeField";
-import { codeProblem, lockedFor, lockedWords, sendable, sixDigits, type Asked } from "./data";
+import { codeProblem, lockedFor, lockedWords, sendable, sixDigits, useLockedFor, type Asked } from "./data";
 import { usePasskeysWhere } from "../passkeys/data";
 import { askPasskey, canceled } from "../passkeys/webauthn";
+import { usePasskeyWindow } from "../passkeys/window";
 
 /** What a second step taken leaves to say: recovery codes left after one, the app stopped, where to go on. */
 export type Taken = { left?: number; stopped: boolean; returnTo?: string | null };
@@ -44,11 +45,11 @@ export function SecondStep(props: {
   const [recovery, setRecovery] = useState(!appWorks);
   const [codeShown, setCodeShown] = useState(!passkeyFirst);
   const [passkeyWaiting, setPasskeyWaiting] = useState(false);
-  const [passkeySaid, setPasskeySaid] = useState<string | null>(null);
+  // What a passkey's try came to: none used or refused, or, with `why`, not checked at all.
+  const [passkeySaid, setPasskeySaid] = useState<{ title: string; why?: string } | null>(null);
+  const browser = usePasskeyWindow();
   const [code, setCode] = useState("");
   const [problem, setProblem] = useState<string | undefined>();
-  // Too many wrong codes: how long the server said to wait, and until when.
-  const [lock, setLock] = useState<{ wait: number; until: number } | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const taken = useRef<Taken>({ stopped: false });
   const take = useSignIn(
@@ -61,21 +62,23 @@ export function SecondStep(props: {
     (me) => props.onSignedIn(me, taken.current),
   );
   const failure = take.error instanceof Failure ? take.error : null;
-  const [form, toError] = useErrorFocus(take);
-  const stayed = useStayed(take.isPending);
+  const withPasskey = take.variables !== undefined && "passkey" in take.variables;
+  // Too many wrong codes: a passkey still signs in meanwhile.
+  const wait = useLockedFor(take.error, take.reset);
+  const asking = take.isPending || passkeyWaiting;
+  const [form, toError] = useErrorFocus({ ...take, isPending: asking });
+  const stayed = useStayed(asking);
+  /** The server failed, or wasn't reached, before it could say whether the passkey is right. */
+  const unchecked = (why: string) => setPasskeySaid({ title: t("passkeys.notChecked"), why });
   useEffect(() => {
     if (!failure) return;
     if (failure.status === 401) return props.onGone(failure.message);
-    const wait = lockedFor(failure);
-    if (wait !== null) {
-      setLock({ wait, until: Date.now() + wait * 1000 });
-      setCode("");
-      return;
-    }
-    if (failure.code === "passkey_refused") {
-      setPasskeySaid(failure.message);
-      return;
-    }
+    if (lockedFor(failure) !== null) return setCode("");
+    // Said by the passkey's button, which tries again; what's typed as a code stays.
+    if (withPasskey)
+      return failure.code === "passkey_refused"
+        ? setPasskeySaid({ title: failure.message })
+        : unchecked(failure.message);
     if (failure.reason === "stopped" || failure.reason === "unreadable") {
       setStopped(failure.reason === "stopped");
       setRecovery(true);
@@ -87,11 +90,7 @@ export function SecondStep(props: {
     if (!wrong && stayed()) field.current?.focus();
     // Once for each answer.
   }, [failure]);
-  useUntil(lock?.until ?? null, () => {
-    setLock(null);
-    take.reset();
-  });
-  const locked = lock !== null;
+  const locked = wait !== null;
   const switchTo = (toRecovery: boolean) => {
     setRecovery(toRecovery);
     setCode("");
@@ -106,6 +105,10 @@ export function SecondStep(props: {
     const missing = given ? undefined : recovery ? t("twoStep.enterRecovery") : t("twoStep.sixDigits");
     setProblem(missing);
     if (missing) return toError();
+    // This way instead: an answer to the browser's window isn't sent too, and what it came to is over.
+    browser.close();
+    setPasskeyWaiting(false);
+    setPasskeySaid(null);
     take.mutate({ code: sendable(code) });
   };
   const usePasskey = async () => {
@@ -114,21 +117,26 @@ export function SecondStep(props: {
     setProblem(undefined);
     take.reset();
     setPasskeyWaiting(true);
+    const signal = browser.open();
     try {
       const options = await call(api.POST("/api/v1/auth/two-step/passkey"));
-      take.mutate({ passkey: await askPasskey(options) });
+      take.mutate({ passkey: await askPasskey(options, { signal }) });
     } catch (error) {
+      // They went back, or sent a code instead: nothing to say.
+      if (signal.aborted) return;
       if (error instanceof Failure && error.status === 401) props.onGone(error.message);
+      else if (error instanceof Failure) unchecked(error.message);
       else
-        setPasskeySaid(
-          canceled(error) ? t("passkeys.noneUsed") : error instanceof Error ? error.message : String(error),
-        );
+        setPasskeySaid({
+          title: canceled(error) ? t("passkeys.noneUsed") : error instanceof Error ? error.message : String(error),
+        });
     } finally {
-      setPasskeyWaiting(false);
+      if (!signal.aborted) setPasskeyWaiting(false);
     }
   };
-  const passkeyBusy = passkeyWaiting || (take.isPending && take.variables !== undefined && "passkey" in take.variables);
-  const other = failure && failure.status !== 401 && failure.status !== 422 && lockedFor(failure) === null;
+  const passkeyBusy = passkeyWaiting || (take.isPending && withPasskey);
+  const other =
+    failure && !withPasskey && failure.status !== 401 && failure.status !== 422 && lockedFor(failure) === null;
   const lede = !codeShown
     ? t("twoStep.passkeyLede")
     : stopped
@@ -155,7 +163,11 @@ export function SecondStep(props: {
   );
   const passkeyAlert = (
     <div role="alert" className={passkeySaid ? "mt-6" : undefined}>
-      {passkeySaid && <Notice tone="trouble" title={passkeySaid} live={false} />}
+      {passkeySaid && (
+        <Notice tone={passkeySaid.why ? "problem" : "trouble"} title={passkeySaid.title} live={false}>
+          {passkeySaid.why}
+        </Notice>
+      )}
     </div>
   );
   if (!codeShown)
@@ -185,7 +197,7 @@ export function SecondStep(props: {
       <Title>{t("twoStep.title")}</Title>
       <Lede>{lede}</Lede>
       <div role="alert" className={locked || other ? "mt-6" : undefined}>
-        {lock && <Notice tone="problem" title={lockedWords(lock.wait)} live={false} />}
+        {wait !== null && <Notice tone="problem" title={lockedWords(wait)} live={false} />}
         {other && <Notice tone="problem" title={failure.message} live={false} />}
       </div>
       <form
@@ -200,7 +212,8 @@ export function SecondStep(props: {
           key={recovery ? "recovery" : "app"}
           label={recovery ? t("twoStep.recoveryLabel") : t("twoStep.appLabel")}
           digits={!recovery}
-          autoFocus
+          // Not one that takes the app's place as its codes stop: focus follows the refusal, if they're still there.
+          autoFocus={!failure}
           value={code}
           error={problem}
           locked={locked}

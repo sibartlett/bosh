@@ -10,7 +10,6 @@ import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure, type Me } from "../api";
 import { browserOf } from "../account/data";
-import { useHeldOpen } from "../account/parts";
 import { when } from "../format";
 import { fieldError, Section } from "../settings/common";
 import { meQuery } from "../signin/session";
@@ -44,6 +43,7 @@ import {
 } from "../ui";
 import { ownPasskeysQuery, PASSKEYS_AT_MOST, usePasskeysWhere, working, type Passkey } from "./data";
 import { makePasskey } from "./webauthn";
+import { usePasskeyWindow } from "./window";
 import { OpenAt } from "../address/Addresses";
 
 export function PasskeysSection({ me, onDone }: { me: Me; onDone: (said: string) => void }) {
@@ -193,13 +193,16 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
   const [codes, setCodes] = useState<{ codes: string[]; said: string } | null>(null);
   // The options stay good for a while, so Try again needn't ask for the password again.
   const [options, setOptions] = useState<unknown>(null);
-  const held = useHeldOpen(stage.kind === "waiting", props.onClose);
+  // Closed with the dialog: a passkey made all the same is never added.
+  const browser = usePasskeyWindow();
   const make = async (options: unknown) => {
     setOptions(options);
     setStage({ kind: "waiting" });
+    const signal = browser.open();
     try {
-      setStage({ kind: "name", credential: await makePasskey(options) });
+      setStage({ kind: "name", credential: await makePasskey(options, signal) });
     } catch {
+      if (signal.aborted) return;
       // Closed, timed out, or refused by the browser (one it has already): none was made.
       setStage({ kind: "none" });
     }
@@ -215,7 +218,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
             ? t("passkeys.noneTitle")
             : t("passkeys.addingTitle");
   return (
-    <Dialog key={held.key} open onClose={held.onClose} title={title}>
+    <Dialog open onClose={props.onClose} title={title}>
       {codes ? (
         <>
           <p className="text-base text-ink-soft">{t("twoStep.codesLede")}</p>
@@ -236,7 +239,7 @@ function Adding(props: { me: Me; info: TwoStep; onClose: () => void; onDone: (sa
             <Spinner />
             {t("passkeys.waitingBrowser")}
           </p>
-          <DialogFoot cancel={t("cancel")} waits />
+          <DialogFoot cancel={t("cancel")} />
         </>
       ) : stage.kind === "none" ? (
         <>
@@ -291,7 +294,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
     },
   });
   // Without `reset`: a wait for too many wrong codes goes on.
-  const [form, toError] = useErrorFocus({ error: ask.error, isPending: ask.isPending });
+  const [form, toError] = useErrorFocus({ error: ask.error, isPending: ask.isPending || step.busy });
   const wait = useLockedFor(ask.error, ask.reset);
   const other =
     ask.error &&
@@ -319,13 +322,14 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (ask.isPending || step.busy || missing(true)) return;
+    // Emptied and read-only for the wait, the code isn't what's missing.
+    if (ask.isPending || step.busy || missing(wait === null) || wait !== null) return;
+    step.clear();
     ask.mutate({ password, ...(second ? { code: sendable(code) } : {}) });
   };
-  const usePasskey = async () => {
+  const usePasskey = () => {
     if (ask.isPending || step.busy || missing(false)) return;
-    const passkey = await step.ask();
-    if (passkey) ask.mutate({ password, passkey });
+    step.ask((passkey) => ask.mutate({ password, passkey }));
   };
   return (
     <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-4">
@@ -346,7 +350,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
       {second && (
         <SecondStepPart
           appWorks={appWorks}
-          passkey={{ ...step, onUse: () => void usePasskey() }}
+          passkey={{ ...step, onUse: usePasskey }}
           value={code}
           error={problems.code}
           locked={wait !== null}
