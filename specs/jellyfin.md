@@ -1876,7 +1876,8 @@ so people get it without installing anything:
   `BackdropImageTags`, as an item's, so Home Assistant shows the poster,
   as it does with Jellyfin. An episode is `Type` `Episode`, with
   `SeriesName`, `ParentIndexNumber` and `IndexNumber` for its media
-  player's series, season and episode, its still as its poster, and its
+  player's series, season and episode (and `IndexNumberEnd` for a file of
+  two), its still as its poster, and its
   show's backdrop (`ParentBackdropItemId`), which Home Assistant shows. A session playing a work the profile doesn't see
   is listed playing with no `NowPlayingItem`, and its queue leaves the
   work out, so its id isn't listed (pictures load by that id with no

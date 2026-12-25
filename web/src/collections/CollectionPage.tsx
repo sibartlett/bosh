@@ -111,7 +111,9 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   }, [ordering, works.hasNextPage, works.isFetchingNextPage, works.isFetchNextPageError]);
   const items = pagesItems(works.data, (work) => work.id);
   const total = works.data?.pages[0]?.total;
-  const loadedAll = !!works.data && !works.hasNextPage;
+  // By what's shown: `hasNextPage` is the new order's, which says nothing while it loads.
+  const more = !!works.data?.pages.at(-1)?.next;
+  const loadedAll = !!works.data && !more;
 
   if (
     (info.error instanceof Failure && info.error.status === 404) ||
@@ -182,11 +184,11 @@ function Collection_({ id, me }: { id: string; me: Me }) {
           )
         }
         play={{
-          ready: works.hasNextPage || anyPlays(items),
+          ready: more || anyPlays(items),
           loading: works.isPending || waiting,
           start: works.data && !waiting ? () => void playAt(0) : undefined,
         }}
-        shuffle={{ ready: works.hasNextPage || (items.length > 1 && anyPlays(items)), start: () => void shuffle() }}
+        shuffle={{ ready: more || (items.length > 1 && anyPlays(items)), start: () => void shuffle() }}
         actions={
           admin &&
           !onTv() && (

@@ -1319,6 +1319,29 @@ test("a collection's Sort keeps the keyboard while the new order loads", async (
   expect(sort.isConnected && sort.value).toBe("title");
 });
 
+test("Shuffle takes the whole collection while another order loads", async () => {
+  const all = Array.from({ length: 5 }, (_, i) => card(`w${i + 1}`, `Film ${i + 1}`, 1990 + i));
+  const asked: string[] = [];
+  signedIn({
+    "GET /api/v1/collections/c1": () => ({ status: 200, body: { ...lateNight, count: 5 } }),
+    "GET /api/v1/collections/c1/works": async (_, url) => {
+      if (url.searchParams.get("sort")) return new Promise<never>(() => {});
+      asked.push(url.search);
+      return { status: 200, body: { ...paged(all, url, 2), total: 5 } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/collections/c1");
+  await screen.findByRole("link", { name: /Film 2/ });
+  await user.selectOptions(screen.getByRole("combobox", { name: "Sort" }), "title");
+  await waitFor(() => expect(document.querySelector(".poster-grid")?.getAttribute("aria-busy")).toBe("true"));
+  expect(screen.queryByText(/1990/, { selector: ".cl-facts" })).toBeNull();
+  asked.length = 0;
+  await user.click(screen.getByRole("button", { name: "Shuffle" }));
+  await waitFor(() => expect(at.current).toMatch(/^\/play\/w\d$/));
+  expect(asked).toEqual(["?limit=200", "?limit=200&after=2", "?limit=200&after=4"]);
+});
+
 test("a collection's order that fails to load keeps Sort, so the one before can be chosen again", async () => {
   const { user, sort, answer } = await sorting();
   answer({ status: 503, body: { code: "unavailable", message: "The catalog is busy." } });

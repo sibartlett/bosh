@@ -997,7 +997,7 @@ what it holds runs, in whole minutes:
   title with neither is left out.
 - **A show** counts for nothing: how much of it plays depends on who's
   watching. An episode counts as any title does, and two episodes in one
-  file count once, as they play once.
+  file count once, as they're one file.
 - **A title in a playlist twice** counts twice, as it does in its count.
 - **A smart one** is as long as what its rule finds now. A long list is
   added up whole: there's no size past which it says nothing.

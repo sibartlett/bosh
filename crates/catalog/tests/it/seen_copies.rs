@@ -585,6 +585,14 @@ async fn two_episodes_in_one_file_run_once_and_say_both_numbers() {
     assert_eq!(named(&all).await, (Some(2), Some(2)));
     assert_eq!(named(&limited()).await, (None, None));
     assert_eq!(f.catalog.activity_works(&[EPISODE]).await.unwrap()[&EPISODE].last_index, Some(2));
+
+    // With a file of its own too, the second is listed apart.
+    f.sql(
+        "INSERT INTO copies (id, work_id, origin, added, seq)
+         VALUES (x'000000000000000000000000000001ff', x'000000000000000000000000000000cb', 'scanned', 1, 1)",
+    )
+    .await;
+    assert_eq!(f.catalog.last_numbers(&all, &[EPISODE]).await.unwrap(), HashMap::new());
 }
 
 #[tokio::test]

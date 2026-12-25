@@ -16,7 +16,7 @@ impl Catalog {
     /// for everywhere), else what its metadata expects. A show counts for
     /// nothing, as how much of it plays depends on who's watching, and so
     /// does a title nothing gives a length for. Two episodes in one file
-    /// play as one, so the file counts once.
+    /// count once.
     pub async fn run_time(
         &self,
         access: &Access,
