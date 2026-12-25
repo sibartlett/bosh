@@ -8,24 +8,27 @@
 // browser has it (background.ts).
 import { useEffect, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
-import { api, BACKGROUND, call, Failure, type Me } from "../api";
+import { api, BACKGROUND, call, Failure, usesServerTransport, type Me } from "../api";
 import { begunFor, profileNow } from "../askedAs";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
 import { sayWhatItIs, type Download } from "./data";
 import { FILED, handOver, inBackground, stopBackground } from "./background";
 import { collectChunks, Mismatch } from "./chunks";
-import { noteLastHere } from "./device";
+import { lastHere, noteLastHere } from "./device";
 import { OPEN, pathOf } from "./nudges";
 import { onWorkerMessage } from "./workerMessages";
-import { keepSubscribed, leavePush } from "./push";
+import { askPushAfresh, keepSubscribed, leavePush } from "./push";
 import {
   ART,
   forget,
   keep,
+  keepIfHere,
   keptBytes,
+  keptById,
   keptOf,
   keptOfAccount,
+  keptOfOthers,
   playedOf,
   removeFiles,
   SHOW_ART,
@@ -122,6 +125,12 @@ const removedHere = new Set<string>();
 const telling = new Set<string>();
 /** Another profile's removed here, that the server isn't to hear of from the one here now. */
 const notTheirs = new Set<string>();
+/** Moves on as the page is someone else's: what was being read for the one before isn't shown. */
+let turn = 0;
+/** The account this page was last said to be. */
+let pageOf: string | null = null;
+/** The account no other's downloads are kept beside, once this page has looked. */
+let aloneHere: string | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
 /** How long until the server is told again of a removal it hasn't heard of. */
 export const TELL_AGAIN_MS = 30_000;
@@ -132,6 +141,7 @@ const handedOver = new Set<string>();
 export async function readHere(profile = who?.profile, account = who?.account): Promise<void> {
   // No one's downloads (opened offline, with no one signed in here before): none.
   if (!profile) return show({ ...empty, read: true });
+  const mine = turn;
   // The account's, read once; the profile's are among them.
   const all = await (account ? keptOfAccount(account) : keptOf(profile))
     .then((list) => list.sort((a, b) => b.asked - a.asked))
@@ -151,6 +161,7 @@ export async function readHere(profile = who?.profile, account = who?.account): 
   } catch {
     // Not said.
   }
+  if (mine !== turn) return;
   show({ kept, all, ...usedBy(all), free, persisted, read: true, profile });
 }
 
@@ -169,8 +180,9 @@ function usedBy(all: Kept[]): { used: number; byProfile: Map<string, number> } {
 export function startCollecting(me: Me): () => void {
   who = { account: me.account.id, profile: me.profile.id };
   notTheirs.clear();
-  // Opened offline later, these are the downloads to show, and whose server it is.
-  noteLastHere({ account: me.account.id, profile: me.profile.id, owner: me.server.owner ?? null });
+  // Opened offline later, these are the downloads to show, and whose server it is; not where another
+  // tab has signed someone else in, which this one is yet to hear of.
+  if (lastHere()?.account === me.account.id) noteHere(me);
   here = empty;
   // Kept by the browser when it's short of room, where it agrees; then read, saying whether it did.
   void Promise.resolve(navigator.storage?.persist?.())
@@ -282,7 +294,7 @@ async function awaitsCopy(k: Kept): Promise<boolean> {
 
 /** Keeps what's changed of a download here, unless it was removed since it was read. */
 async function keepStill(k: Kept) {
-  if (!removedHere.has(k.id)) await keep(k);
+  if (!removedHere.has(k.id)) await keepIfHere(k);
 }
 
 /**
@@ -532,19 +544,91 @@ export async function leaveHere<T>(account: string | undefined, signOut: () => P
   }
   const forgetAccount = async () => {
     if (!account || who?.account === account) return;
-    for (const k of await keptOfAccount(account).catch(() => [] as Kept[])) {
-      // One the browser's fetching stops first, so the worker files nothing of it after.
-      if (k.state === "collecting") await stopBackground(k.id);
-      await forget(k.id).catch(() => undefined);
-    }
+    await forgetAll(await keptOfAccount(account).catch(() => [] as Kept[]));
   };
   await forgetAccount();
   // A chunk still coming when it was waited for: forgotten again once it's in.
   void late?.finally(forgetAccount);
-  noteLastHere(null);
-  here = empty;
-  show({});
+  // Someone may have signed in in another tab by now.
+  if (!account || lastHere()?.account === account) noteLastHere(null);
+  turn += 1;
+  show(empty);
   return out;
+}
+
+const noteHere = (me: Me) =>
+  noteLastHere({
+    account: me.account.id,
+    profile: me.profile.id,
+    owner: me.server?.owner ?? null,
+    signedIn: true,
+  });
+
+/** Each of `kept` gone from this browser. */
+async function forgetAll(kept: Kept[]) {
+  for (const k of kept) {
+    // One the browser's fetching stops first, so the worker files nothing of it after.
+    if (k.state === "collecting") await stopBackground(k.id);
+    await forget(k.id).catch(() => undefined);
+  }
+}
+
+/** Whether another account than `me`'s was the last signed in here, and hasn't signed out. */
+export function anothersHere(me: Me): boolean {
+  const last = usesServerTransport() ? lastHere() : null;
+  return !!last?.signedIn && last.account !== me.account.id;
+}
+
+/**
+ * The server says `me` is signed in here, before anything shows them. Where
+ * another account was before, however its session ended, what signing out
+ * leaves behind is seen to (specs/web.md#offline-downloads): this one is
+ * asked about notifications afresh, sees none of the other's downloads, and
+ * those leave the browser. What was played of them offline stays, for its
+ * own profile to send.
+ */
+export function signedInHere(me: Me): void {
+  // The demo's people are no one's who was signed in here.
+  if (!usesServerTransport()) return;
+  const account = me.account.id;
+  if (anothersHere(me)) {
+    askPushAfresh();
+    aloneHere = null;
+  }
+  const last = lastHere();
+  if (last?.account !== account || !last.signedIn) noteHere(me);
+  // This page's own, whichever tab they signed in in.
+  if (pageOf !== account) {
+    pageOf = account;
+    who = null;
+    turn += 1;
+    if (here.all.some((k) => k.account !== account)) show(empty);
+  }
+  if (globalThis.isSecureContext && aloneHere !== account) void removeOthers(account);
+}
+
+/**
+ * The downloads here that are another account's than `account` removed, once
+ * the server says again that it's `account`'s session: found before it's
+ * asked, so what another tab's sign-in keeps meanwhile isn't among them. Not
+ * heard, they stay, unseen, until the next time it says who's signed in.
+ */
+async function removeOthers(account: string): Promise<void> {
+  try {
+    const others = await keptOfOthers(account);
+    if (others.length) {
+      const me = await call(api.GET("/api/v1/me"));
+      if (me.account.id !== account) return;
+      // Plays of one whose copy was told since are sent without it.
+      for (const k of others) if (k.copy) await tellPlayedCopy(k.profile, k.work, k.copy);
+      await forgetAll(others);
+      // One the storage wouldn't let go is tried again.
+      if ((await keptOfOthers(account)).length) return;
+    }
+    aloneHere = account;
+  } catch {
+    // Out of reach, or the storage is.
+  }
 }
 
 /** Tells the server, for `profile`, what became of a download here; a refusal (already ended) is fine. */
@@ -606,7 +690,11 @@ async function collect(mine: Who, entry: Collecting, known: Kept | undefined) {
   // a session, so one it gave up on is fetched here.
   if (k.have === 0 && !handedOver.has(k.id)) {
     handedOver.add(k.id);
-    if (await handOver(k, file.url, total)) return;
+    if (await handOver(k, file.url, total)) {
+      // Gone from here before the browser had it.
+      if (!(await keptById(k.id))) await stopBackground(k.id);
+      return;
+    }
   }
   if (await inBackground(k.id)) return;
   try {
@@ -642,13 +730,19 @@ function drawCollecting(now: Kept) {
 
 /** Its subtitles, then the server told it's whole, for `profile`, which collected it. */
 export async function finish(profile: string, k: Kept, file: FileToCollect) {
-  for (const subtitle of file.subtitles) {
-    const answer = await fetch(subtitle.url, { cache: "no-store", credentials: "omit" });
-    if (!answer.ok) throw new Error(`subtitles answered ${answer.status}`);
-    await writeFile(k.id, subtitleName(subtitle.track), await answer.blob());
+  try {
+    for (const subtitle of file.subtitles) {
+      const answer = await fetch(subtitle.url, { cache: "no-store", credentials: "omit" });
+      if (!answer.ok) throw new Error(`subtitles answered ${answer.status}`);
+      await writeFile(k.id, subtitleName(subtitle.track), await answer.blob());
+    }
+  } catch (error) {
+    // Gone from here meanwhile: what came of them goes too.
+    if (!(await keptById(k.id))) await removeFiles(k.id);
+    throw error;
   }
   k.state = "on_device";
-  await keep(k);
+  if (!(await keepIfHere(k))) return;
   await report(profile, k.id, "on_device");
   // Shown, unless they signed out meanwhile.
   if (who?.account === k.account) await readHere(who.profile, who.account);
@@ -688,6 +782,12 @@ async function describe(mine: Who, entry: Collecting, file: FileToCollect): Prom
     showArt: false,
   };
   if (entry.own) await fillIn(k, entry.told);
+  // Someone else's page meanwhile: nothing of it is kept.
+  if (who !== mine) {
+    // Its files too, unless another tab keeps it.
+    if (!(await keptById(k.id))) await removeFiles(k.id);
+    throw new Error("no longer collecting");
+  }
   await keep(k);
   return k;
 }
@@ -812,12 +912,14 @@ export async function askAgain(d: Pick<Download, "id" | "device">): Promise<void
  * and though the page is loaded again meanwhile.
  */
 export async function removeHere(k: Kept, reachable: boolean, by = profileNow() ?? k.profile): Promise<void> {
+  const mine = turn;
   removedHere.add(k.id);
   await removeFiles(k.id);
   // Noted before it's told, so it's known here until the server has it.
   await keep({ ...k, state: "removed", have: 0 });
   if (reachable) await tellRemoved(by, k);
-  await readHere(here.profile ?? k.profile, k.account);
+  // Not where someone else has the page by now.
+  if (mine === turn) await readHere(here.profile ?? k.profile, k.account);
   void tellAgainLater();
 }
 
@@ -850,5 +952,7 @@ export function forgetCollecting() {
   removedHere.clear();
   telling.clear();
   notTheirs.clear();
+  pageOf = null;
+  aloneHere = null;
   clearTimeout(retry);
 }

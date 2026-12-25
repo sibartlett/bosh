@@ -1431,11 +1431,11 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   place and the watched state, and show as sessions in the web client. A
   report whose session has ended still counts with its play, so the title is
   watched once for it. One of a play the server doesn't know (it has started
-  again since) marks a title watched in the last 6 hours no second time; at
-  the end again, the place that app went back to since goes, unless another
-  was kept meanwhile. One that names no play is of the title's latest, but
-  once that counted over 6 hours ago, a place before its end begins another
-  viewing: the app plays a copy it keeps.
+  again since) marks a title watched in the last 6 hours no second time, nor
+  do two that come at once; at the end again, the place that app went back to
+  since goes, unless another was kept meanwhile. One that names no play is of
+  the title's latest, but once that counted over 6 hours ago, a place before
+  its end begins another viewing: the app plays a copy it keeps.
 - `LastPlayedDate` is when the title was last played: finished, or, being
   watched again, when its place was last kept, as in Jellyfin. `PlayCount`
   counts plays finished, so it goes up only at the end.

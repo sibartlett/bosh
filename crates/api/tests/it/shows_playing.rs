@@ -32,6 +32,7 @@ use uuid::Uuid;
 
 use crate::Served;
 
+mod in_turn;
 mod rewatch;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";

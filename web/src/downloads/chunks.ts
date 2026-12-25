@@ -4,7 +4,7 @@
 // doesn't match is asked for again, three times at most; then the
 // download has failed. Shared by the page and the service worker, which
 // files what a Background Fetch brought the same way.
-import { chunkName, keep, type Kept, writeFile } from "./kept";
+import { chunkName, keepIfHere, type Kept, writeFile } from "./kept";
 
 /** How many times a chunk is asked for before the download has failed. */
 export const TRIES = 3;
@@ -28,21 +28,21 @@ export function span(kept: Pick<Kept, "bytes" | "chunkBytes">, n: number): [numb
   return [start, Math.min(start + kept.chunkBytes, kept.bytes) - 1];
 }
 
-/** Whether `bytes` are chunk `n`, as its hash says: then it's written, and the record moves on. */
-export async function fileChunk(kept: Kept, n: number, bytes: ArrayBuffer): Promise<boolean> {
+/** `bytes` written as chunk `n`, and the record moved on, where its hash says they are; `gone` once the download isn't kept here any more. */
+export async function fileChunk(kept: Kept, n: number, bytes: ArrayBuffer): Promise<"kept" | "mismatch" | "gone"> {
   const [start, end] = span(kept, n);
-  if (bytes.byteLength !== end - start + 1 || (await sha256(bytes)) !== kept.chunks[n]) return false;
+  if (bytes.byteLength !== end - start + 1 || (await sha256(bytes)) !== kept.chunks[n]) return "mismatch";
   await writeFile(kept.id, chunkName(n), bytes);
   kept.have = n + 1;
-  await keep(kept);
-  return true;
+  return (await keepIfHere(kept)) ? "kept" : "gone";
 }
 
 /**
  * Fetches the chunks still to come, from the first not here, at the
  * keyed address `url`: each written once checked. Stops (throws) when
  * the network does, leaving what came; a cut resumes from there.
- * `progress` hears each chunk kept; `stopped` is asked between chunks.
+ * `progress` hears each chunk kept; `stopped` is asked between chunks, and
+ * one gone from here stops it too.
  */
 export async function collectChunks(
   kept: Kept,
@@ -53,8 +53,8 @@ export async function collectChunks(
   for (let n = kept.have; n < kept.chunks.length; n++) {
     if (options.stopped?.()) return "stopped";
     const [start, end] = span(kept, n);
-    let kept_ = false;
-    for (let attempt = 0; attempt < TRIES && !kept_; attempt++) {
+    let filed: Awaited<ReturnType<typeof fileChunk>> = "mismatch";
+    for (let attempt = 0; attempt < TRIES && filed === "mismatch"; attempt++) {
       // A keyed address: no cookie needed, and nothing kept by the browser.
       const answer = await get(url, {
         headers: { Range: `bytes=${start}-${end}` },
@@ -66,9 +66,10 @@ export async function collectChunks(
       const bytes = await answer.arrayBuffer();
       // The whole file, where a server sent it all: this chunk's part of it.
       const part = answer.status === 200 && bytes.byteLength === kept.bytes ? bytes.slice(start, end + 1) : bytes;
-      kept_ = await fileChunk(kept, n, part);
+      filed = await fileChunk(kept, n, part);
     }
-    if (!kept_) throw new Mismatch(n);
+    if (filed === "gone") return "stopped";
+    if (filed === "mismatch") throw new Mismatch(n);
     options.progress?.(kept);
   }
   return "done";

@@ -210,7 +210,7 @@ Where profiles come from:
   copy?: Id;                      // left out: the server chooses (Choosing a copy)
   device: Id;                     // the player's device id
   profile: DeviceProfile;         // optional once a device's profile is stored (planned)
-  start_ms?: number;              // left out: the resume point
+  start_ms?: number;              // left out: the resume point, or an entry's own rule (The queue)
   quality?: "original" | "auto" | QualityId; // left out: the profile's saved choice for this device
   audio?: TrackId | null;         // left out: the server chooses (Tracks)
   subtitles?: TrackId | null;     // left out: the profile's choice; null: none
@@ -1287,6 +1287,17 @@ all see and change the same one.
   in a row have played on their own with nothing touched (no key, tap,
   remote command or report of a pause), the fourth waits for a press:
   "Still watching?", so a queue doesn't play to an empty room all night.
+- **Where an entry starts**: asked for with no `start_ms`, however the
+  queue came to it (on its own, by Next or a jump, from another player's
+  remote), at its resume point. An episode seen before, stopped part way
+  through again before another of its show was finished, begins from its
+  start, as its show's Play begins it
+  ([catalog.md](catalog.md#next-up)); the title played before it counts as
+  finished once it's past its end, written or not. The old place goes as
+  that play is kept, as it does whenever one starts over; until then the
+  episode's own row resumes it. A download that autoplay plays instead
+  still goes on from the place it has. One played already and asked for
+  again (a reload) resumes, or in its first minute begins again.
 - **Ends**: playing the queue's last title to its end with no source
   ends the session as now. A session that ends any other way (stopped,
   closed, 90 seconds without a report) leaves its queue with the device

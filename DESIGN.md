@@ -1264,8 +1264,8 @@ the grid, the bar the Library tab has (`.tools`, ruled above and below):
   only once the library has more collections than fit on a screen (more
   than 24). It finds by name as you type, a moment after the typing
   stops: anything in the name, or words that start the name's, whose order
-  and accents don't count. When nothing has that in its name, one line says so in place of the grid,
-  with **Clear the search**.
+  and accents don't count. When nothing has that in its name, one line
+  says so in place of the grid, with **Clear the search**.
 - The count beside it, quiet (`sm`, `muted`): "12 collections", or "3
   found" while searching, said once the whole list has loaded (the server
   doesn't count them, and the grid loads a page at a time as it's

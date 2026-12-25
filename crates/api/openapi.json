@@ -4513,7 +4513,7 @@
         "tags": [
           "auth"
         ],
-        "summary": "Ends this session, and clears its cookie.",
+        "summary": "Ends the session in each of the browser's cookies, and clears them.",
         "operationId": "sign_out",
         "requestBody": {
           "description": "Optional: what was playing, and where it stopped",
@@ -45207,7 +45207,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "Where to start, in milliseconds; left out, the resume point."
+            "description": "Where to start, in milliseconds; left out, the resume point. A\nqueue's `entry` whose place is an old rewatch's starts from 0."
           },
           "subtitles": {
             "type": [

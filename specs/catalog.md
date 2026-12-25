@@ -1650,7 +1650,9 @@ From Pley's rules:
   first again, and the page says when the next arrives. It resumes only an
   episode stopped part way, and begins any other from its start, though a
   place from an old rewatch is kept there. Play in the show's menu on a card,
-  and a list whose first title is a show, do the same.
+  and a list whose first title is a show, do the same. A queue that comes to
+  an episode passes by an old rewatch's place too
+  ([playback.md](playback.md#the-queue)).
 - **Marking a season or a show** marks its aired episodes with a copy
   the person may play at once: a season's (Specials' its specials), or
   the show's own, specials apart. Missing episodes are marked only by
