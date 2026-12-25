@@ -342,6 +342,10 @@ its settings. These are saved, as the profile's own:
   choice of one, and doesn't undo what was changed in Bosh since the app read
   them. What each app read is remembered until the server restarts; after
   that, what it sends is compared with the settings as they are.
+- **`EnableNextEpisodeAutoPlay`** ("Play next episode automatically"): the
+  profile's [Autoplay](playback.md#the-queue), in the web client too. A value
+  sent back as the app last read or sent it changes nothing, as for the
+  languages, and neither does one that isn't true or false.
 
 The rest is accepted and not kept. `PlayDefaultAudioTrack`, the default track
 "regardless of language", always reads false, as Bosh looks for the profile's
@@ -420,6 +424,7 @@ server's configuration is `404`.
 | Home's Because you watched | `/Movies/Recommendations` ([Home's rows](#homes-rows)) |
 | A profile's library order | `UserConfiguration.OrderedViews` (read, and saved when an app changes it), and the order `/UserViews` and `/Items` list the libraries in ([Settings apps save](#settings-apps-save)) |
 | A profile's audio and subtitle settings | `UserConfiguration`'s `AudioLanguagePreference`, `SubtitleLanguagePreference` and `SubtitleMode` ([Settings apps save](#settings-apps-save)) |
+| A profile's Autoplay | `UserConfiguration.EnableNextEpisodeAutoPlay` ([Settings apps save](#settings-apps-save)) |
 | Credits | `People`, and `Person` items |
 | Intro and credits markers | `/MediaSegments/{id}`: `Intro`, `Outro` |
 | Ad breaks (under consideration) | `/MediaSegments/{id}`: `Commercial` |

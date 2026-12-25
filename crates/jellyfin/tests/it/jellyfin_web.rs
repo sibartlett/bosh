@@ -462,6 +462,113 @@ async fn languages_and_subtitles_set_in_an_app_are_the_profiles_own() {
     assert_eq!(kept().await, row(None, Some("es"), "foreign"));
 }
 
+/// jellyfin-web's Playback page (`chkEpisodeAutoPlay`): "Play next episode
+/// automatically" is the profile's Autoplay.
+#[tokio::test]
+async fn playing_the_next_episode_set_in_an_app_is_the_profiles_autoplay() {
+    const NEXT: &str = "EnableNextEpisodeAutoPlay";
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    let named = format!("/Users/{user}/Configuration");
+    let read = async |token: &str| s.get(token, &format!("/Users/{user}")).await["Configuration"].clone();
+    let kept = async || -> bool {
+        let sql = "SELECT autoplay FROM profiles WHERE id = ?1";
+        sqlx::query_scalar(sql).bind(profile).fetch_one(s.db.read()).await.unwrap()
+    };
+    // As the web client's switch keeps it.
+    let set = async |on: bool| {
+        let mut tx = s.db.write().await.unwrap();
+        let sql = "UPDATE profiles SET autoplay = ?2 WHERE id = ?1";
+        sqlx::query(sql).bind(profile).bind(on).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    let send = async |token: &str, configuration: &Value| {
+        let answer = s.send(Method::POST, &named, Some(configuration.clone()), Some(token)).await;
+        assert_eq!(answer.status(), StatusCode::NO_CONTENT, "{configuration}");
+    };
+    let with = |configuration: &Value, next: Value| {
+        let mut configuration = configuration.clone();
+        configuration[NEXT] = next;
+        configuration
+    };
+
+    // On for a new profile, then as the app sets it, each twice.
+    let first = read(&token).await;
+    assert_eq!((&first[NEXT], kept().await), (&json!(true), true));
+    for on in [false, false, true, true, false] {
+        let now = read(&token).await;
+        send(&token, &with(&now, json!(on))).await;
+        assert_eq!((read(&token).await[NEXT].clone(), kept().await), (json!(on), on));
+    }
+    // Another app is told so, as it signs in too.
+    let body = json!({ "Username": "sam", "Pw": PASSWORD });
+    let signed_in = json(s.send(Method::POST, "/Users/AuthenticateByName", Some(body), None).await).await;
+    assert_eq!(signed_in["User"]["Configuration"][NEXT], json!(false));
+    let other = signed_in["AccessToken"].as_str().unwrap().to_owned();
+    let others = read(&other).await;
+    assert_eq!(others[NEXT], json!(false));
+
+    // Another setting saved, or a value that's neither, leaves it as it is.
+    for on in [true, false] {
+        set(on).await;
+        let now = read(&token).await;
+        assert_eq!(now[NEXT], json!(on));
+        for changed in [
+            json!({ "SubtitleMode": "Always" }),
+            json!({ "OrderedViews": [hex(s.library)] }),
+            json!({}),
+            json!({ NEXT: null }),
+            json!({ NEXT: "maybe" }),
+        ] {
+            let mut sent = now.clone();
+            sent.as_object_mut().unwrap().extend(changed.as_object().unwrap().clone());
+            send(&token, &sent).await;
+            // And the change alone.
+            send(&token, &changed).await;
+            assert_eq!(kept().await, on, "{changed}");
+        }
+    }
+
+    // An app that sends back what it read before it was changed in Bosh, or
+    // in another app, with a setting of its own, undoes neither way.
+    for on in [true, false] {
+        set(!on).await;
+        let started = read(&token).await;
+        set(on).await;
+        for language in ["fre", "ger"] {
+            let mut sent = started.clone();
+            sent["AudioLanguagePreference"] = json!(language);
+            send(&token, &sent).await;
+            assert_eq!(kept().await, on);
+        }
+        // Set there, as text too, it's as set, and what the app has from then on.
+        send(&token, &with(&started, json!(on))).await;
+        assert_eq!(kept().await, on);
+        send(&token, &with(&started, json!(if on { "False" } else { "True" }))).await;
+        assert_eq!(kept().await, !on);
+    }
+    // The other app was told off, and it's on now: what it was told changes
+    // nothing.
+    set(true).await;
+    send(&other, &others).await;
+    assert!(kept().await);
+
+    // The profile's own alone, whatever its limits.
+    limit(&s, &user, hiding("Gore")).await;
+    send(&token, &json!({ NEXT: false })).await;
+    assert!(!kept().await);
+    let on = json!({ NEXT: true });
+    let someone = hex(Uuid::from_u128(5));
+    for uri in [format!("/Users/{someone}/Configuration"), format!("/Users/Configuration?userId={someone}")] {
+        let answer = s.send(Method::POST, &uri, Some(on.clone()), Some(&token)).await;
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{uri}");
+    }
+    let unsigned = s.send(Method::POST, "/Users/Configuration", Some(on), None).await;
+    assert_eq!(unsigned.status(), StatusCode::UNAUTHORIZED);
+    assert!(!kept().await);
+}
+
 #[tokio::test]
 async fn it_finds_no_groups_and_no_fallback_font() {
     let s = server().await;

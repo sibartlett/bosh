@@ -1261,7 +1261,8 @@ all see and change the same one.
   waits. Autoplay is the profile's, on by default (`autoplay` in the
   profile's `playing`, `PATCH /api/v1/profiles/{id}` as its appearance
   is, and refused `playing_not_yours` from any other profile), changed
-  in the player's queue view and in Account → Profile. After three titles
+  in the player's queue view, in Account → Profile and in Jellyfin's apps
+  ([jellyfin.md](jellyfin.md#settings-apps-save)). After three titles
   in a row have played on their own with nothing touched (no key, tap,
   remote command or report of a pause), the fourth waits for a press:
   "Still watching?", so a queue doesn't play to an empty room all night.

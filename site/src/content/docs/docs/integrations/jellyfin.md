@@ -95,13 +95,17 @@ If you lose the password, choose **End** beside it in **Apps and
 devices** and confirm. This signs out every app that used it. Make
 a new one for each app you still use.
 
-### Languages and subtitles
+### Languages, subtitles and autoplay
 
 Some apps save your audio language, subtitle language and when subtitles
 show to your account. In Bosh, that changes the same settings under
 **Account → Profile → Languages**, for the profile the app uses. If the app
 offers a choice Bosh doesn’t have, such as **Any language**, your settings
 stay as they were.
+
+Turning **Play next episode automatically** on or off in an app changes
+**Account → Profile → Playing → Autoplay** in Bosh too, and an app shows it
+as it’s set there.
 
 ### Search
 
