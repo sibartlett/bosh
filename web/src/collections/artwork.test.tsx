@@ -11,6 +11,7 @@ vi.mock("hls.js", () => ({ default: class {} }));
 beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -271,4 +272,19 @@ test("while a box set's poster is added, its backdrop and who sees it wait", asy
   expect(sent.filter((s) => s.route.startsWith("PATCH")).map((s) => s.body)).toEqual([
     { poster: { kind: "picture", picture: "/fetched.png", link: true } },
   ]);
+});
+
+test("a picture fetched doesn't bring back someone who has scrolled the dialog away from its field", async () => {
+  const link = held();
+  const { part } = await collectionDialog({ "POST /api/v1/artwork/pictures/link": link.route });
+  const field = (await typeLink(part)).closest(".art-link")!;
+  await userEvent.keyboard("{Enter}");
+  await link.sent();
+  // Under the dialog's own foot, though still within the window.
+  vi.stubGlobal("innerHeight", 1400);
+  vi.spyOn(part, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 250, 700, 900));
+  vi.spyOn(field, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 1250, 700, 100));
+  const focus = vi.spyOn(linkTile(part), "focus");
+  await link.answer({ status: 201, body: picture("/fetched.png") });
+  expect(focus).toHaveBeenCalledWith({ preventScroll: true });
 });

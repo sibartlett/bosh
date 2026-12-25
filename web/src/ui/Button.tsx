@@ -52,6 +52,8 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
 type BareButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   /** Off while it works: focus can reach it, wherever it was. */
   busy?: boolean;
+  /** Focus can reach it while it's off, though it isn't what's working: focus is about to be put on it. */
+  reachable?: boolean;
   ref?: Ref<HTMLButtonElement>;
 };
 
@@ -60,9 +62,18 @@ type BareButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
  * that can go off while it has focus (`type="button"` unless it says it
  * submits). Off, whether `busy` or `disabled`, it keeps the focus it has.
  */
-export function BareButton({ busy, disabled, type = "button", onClick, onFocus, onBlur, ...rest }: BareButtonProps) {
+export function BareButton({
+  busy,
+  reachable,
+  disabled,
+  type = "button",
+  onClick,
+  onFocus,
+  onBlur,
+  ...rest
+}: BareButtonProps) {
   const off = !!busy || !!disabled;
-  const { "aria-disabled": ariaOff, ...focus } = useOff(off, { onFocus, onBlur }, busy);
+  const { "aria-disabled": ariaOff, ...focus } = useOff(off, { onFocus, onBlur }, busy || reachable);
   return (
     <button
       {...rest}

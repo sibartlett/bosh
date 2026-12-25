@@ -245,7 +245,7 @@ export function ArtTiles({
           className="art-opt art-add"
           // Focus can reach it for when the field goes, and it keeps it while the picture's saved: in a window
           // that's behind another, it isn't told it has it.
-          busy={fetchLink.isPending || (fetchLink.isSuccess && busy)}
+          reachable={fetchLink.isPending || fetchLink.isSuccess}
           disabled={off}
           aria-expanded={linking}
           onClick={() => setLinking((on) => !on)}
