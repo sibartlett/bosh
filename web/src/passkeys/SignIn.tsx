@@ -23,7 +23,6 @@ const AUTOFILL_RENEWED_MS = 4 * 60 * 1000;
  */
 export function usePasskeySignIn(props: { offering: boolean; onSignedIn: (me: Me) => void; onTry: () => void }) {
   const { t } = useTranslation("signin");
-  const [waiting, setWaiting] = useState(false);
   const [said, setSaid] = useState<PasskeySaid | null>(null);
   const [round, setRound] = useState(0);
   const browser = usePasskeyWindow();
@@ -65,30 +64,24 @@ export function usePasskeySignIn(props: { offering: boolean; onSignedIn: (me: Me
     };
     // Again after each try.
   }, [offering, round]);
-  const start = async () => {
-    if (waiting || signIn.isPending) return;
+  const start = () => {
+    if (browser.waiting || signIn.isPending) return;
     // The button's own request instead, renewed by nothing meanwhile.
     clearTimeout(renew.current);
     autofill.current?.abort();
-    const signal = browser.open();
     setSaid(null);
-    setWaiting(true);
-    try {
+    const asked = async (signal: AbortSignal) => {
       const challenge = await call(api.POST("/api/v1/auth/passkey/challenge"));
-      const credential = await askPasskey(challenge.options, { signal });
-      send(challenge.id, credential);
-    } catch (error) {
-      // The page left meanwhile: nothing to say.
-      if (signal.aborted) return;
+      send(challenge.id, await askPasskey(challenge.options, { signal }));
+    };
+    browser.run(asked, (error) => {
       refused(error);
       setRound((n) => n + 1);
-    } finally {
-      if (!signal.aborted) setWaiting(false);
-    }
+    });
   };
   return {
-    start: () => void start(),
-    busy: waiting || signIn.isPending,
+    start,
+    busy: browser.waiting || signIn.isPending,
     said,
     clear: () => setSaid(null),
     failed: signIn.error instanceof Failure ? signIn.error : null,

@@ -81,12 +81,12 @@ async function stillTheirs<T>(
  * Has the browser forget a passkey it made that the server never kept, so
  * it isn't offered where it can't work; one that can't be told keeps it.
  */
-function forget(rpId: string, credentialId: string) {
+async function forget(rpId: string, credentialId: string) {
   const pkc = window.PublicKeyCredential as unknown as {
     signalUnknownCredential?: (which: { rpId: string; credentialId: string }) => Promise<void>;
   };
   try {
-    pkc.signalUnknownCredential?.({ rpId, credentialId }).catch(() => undefined);
+    await pkc.signalUnknownCredential?.({ rpId, credentialId });
   } catch {
     // Not taken: it stays, unused.
   }
@@ -110,7 +110,7 @@ export async function makePasskey(options: unknown, signal?: AbortSignal): Promi
   const made = (await stillTheirs(
     () => navigator.credentials.create({ publicKey, signal }),
     signal,
-    (unkept) => unkept && forget(rpId, unkept.id),
+    (unkept) => unkept && void forget(rpId, unkept.id),
   )) as PublicKeyCredential | null;
   if (!made) throw new DOMException("", "NotAllowedError");
   const response = made.response as AuthenticatorAttestationResponse;

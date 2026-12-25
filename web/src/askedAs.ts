@@ -25,11 +25,10 @@ let elsewhere = 0;
 /**
  * Where the switch was made that the page has its profile from, once it may
  * have dropped a change and nothing of that was said yet: in another tab, or
- * here, without waiting any longer for one.
+ * here, without waiting any longer for one. `ifFailed`: here, with nothing
+ * known to be left behind, so only a change that then fails is said.
  */
-let unsaid: "elsewhere" | "here" | null = null;
-/** Whether the page has its profile from a switch made here, and nothing the last one was changing is said yet to have failed. */
-let switchedHere = false;
+let unsaid: "elsewhere" | "here" | "ifFailed" | null = null;
 /** The profile a switch made here is going to, while it's asked for. */
 let goingTo: string | null = null;
 const goingWatchers = new Set<() => void>();
@@ -57,9 +56,8 @@ export function takeUp(profile: string, inAnotherTab = false) {
   takenUp = profile;
   round += 1;
   if (inAnotherTab) elsewhere += 1;
-  unsaid = inAnotherTab ? "elsewhere" : null;
-  // Not of signing in, which leaves nothing of theirs behind.
-  switchedHere = !inAnotherTab && goingTo === profile;
+  // Signing in leaves nothing of theirs behind.
+  unsaid = inAnotherTab ? "elsewhere" : goingTo === profile ? "ifFailed" : null;
   goneHere(profile);
   // Chosen here, or signed in: whoever did has nothing of theirs dropped.
   if (!inAnotherTab) showDropped(false);
@@ -100,7 +98,6 @@ export function forgetTakenUp() {
   takenUp = null;
   round += 1;
   unsaid = null;
-  switchedHere = false;
   setGoingTo(null);
   saves.clear();
   showDropped(false);
@@ -137,10 +134,9 @@ function showDropped(on: boolean, here = false) {
  * the switch went ahead without it (`overtakeSaves`).
  */
 export function noteDropped(before = false) {
-  if (!unsaid && !before) return;
+  if ((!unsaid || unsaid === "ifFailed") && !before) return;
   const here = unsaid === "here" && !before;
   unsaid = null;
-  switchedHere = false;
   showDropped(true, here);
 }
 
@@ -151,9 +147,8 @@ export function noteDropped(before = false) {
  */
 export function noteIfFailedAfter(profile: string | null | undefined) {
   if (!movedOnFrom(profile)) return;
-  if (unsaid || !switchedHere) return noteDropped();
-  switchedHere = false;
-  showDropped(true, true);
+  if (unsaid === "ifFailed") unsaid = "here";
+  noteDropped();
 }
 
 /** Some of what `profile` was changing wasn't sent, as the page has another now: said as `noteDropped` does. */

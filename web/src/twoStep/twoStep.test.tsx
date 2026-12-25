@@ -2,7 +2,18 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { broken, describedAs, focused, held, locked, press, type, wrongCode, wrongPassword } from "../forms/testing";
+import {
+  broken,
+  describedAs,
+  focused,
+  held,
+  locked,
+  paste,
+  press,
+  type,
+  wrongCode,
+  wrongPassword,
+} from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
 import { at, framesAtOnce, serve, settled, start, type Handler, type Route } from "../testing";
 
@@ -524,11 +535,6 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     await it.answer(answer);
     await settled(client);
   }
-  /** At once: a key at a time would draw the whole page for each. */
-  const paste = async (field: HTMLElement, text: string) => {
-    await userEvent.click(field);
-    await userEvent.paste(text);
-  };
   /** The password and then the code, each missing and then refused. */
   async function both(it: ReturnType<typeof held>, client: QueryClient, button: string, code: HTMLElement) {
     const dialog = screen.getByRole("dialog");

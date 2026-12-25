@@ -31,9 +31,7 @@ import {
   Spinner,
   useErrorFocus,
 } from "../ui";
-import { ownPasskeysQuery, provePasskey, usePasskeysWhere, working, type Passkey } from "../passkeys/data";
-import { canceled } from "../passkeys/webauthn";
-import { usePasskeyWindow } from "../passkeys/window";
+import { ownPasskeysQuery, usePasskeysWhere, working, type Passkey } from "../passkeys/data";
 import {
   aboutProof,
   codeProblem,
@@ -358,8 +356,11 @@ function Prove(props: {
       }
     },
   });
-  // Without `reset`: a wait for too many wrong codes goes on.
-  const [form, toError] = useErrorFocus({ error: prove.error, isPending: prove.isPending || step.busy });
+  const [form, toError] = useErrorFocus({
+    error: prove.error,
+    isPending: prove.isPending || step.busy,
+    reset: prove.reset,
+  });
   const wait = useLockedFor(prove.error, prove.reset);
   const other =
     prove.error && wait === null && !problems.password && !problems.code && !aboutProof(prove.error)
@@ -513,9 +514,7 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
   const client = useQueryClient();
   const [password, setPassword] = useState("");
   const [problem, setProblem] = useState<string | undefined>();
-  const browser = usePasskeyWindow();
-  const [waiting, setWaiting] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
+  const step = usePasskeyStep(true);
   const [codes, setCodes] = useState<string[] | null>(null);
   const turnOn = useMutation({
     mutationFn: (body: { password: string; passkey: PasskeyAnswer }) =>
@@ -527,14 +526,13 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
     },
     onError: (error) => {
       if (wrongPassword(error)) setProblem((error as Failure).message);
-      else setSaid(passkeyProblem(error) ?? null);
     },
   });
-  const busy = waiting || turnOn.isPending;
+  const busy = step.busy || turnOn.isPending;
   const [form, toError] = useErrorFocus({ error: turnOn.error, isPending: busy, reset: turnOn.reset });
   // Until it's sent, Cancel and Escape close it, and the browser's window with it: it isn't turned on.
   const held = useHeldOpen(turnOn.isPending, () => onDone(codes ? t("twoStep.onNow") : undefined));
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
     if (!password) {
@@ -542,21 +540,10 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
       return toError();
     }
     setProblem(undefined);
-    setSaid(null);
-    setWaiting(true);
-    const signal = browser.open();
-    try {
-      const passkey = await provePasskey(signal);
-      turnOn.mutate({ password, passkey });
-    } catch (error) {
-      if (signal.aborted) return;
-      setSaid(
-        canceled(error) ? t("signin:passkeys.noneUsedHere") : error instanceof Error ? error.message : String(error),
-      );
-    } finally {
-      if (!signal.aborted) setWaiting(false);
-    }
+    turnOn.reset();
+    step.ask((passkey) => turnOn.mutate({ password, passkey }));
   };
+  const said = step.said ?? passkeyProblem(turnOn.error);
   const other = turnOn.error && !problem && !said && !aboutProof(turnOn.error) ? turnOn.error : null;
   return (
     <Dialog
@@ -578,7 +565,7 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
           />
         </>
       ) : (
-        <form ref={form} noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+        <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-4">
           <p className="text-base text-ink-soft">{t("twoStep.usePasskeysLine")}</p>
           <Field
             label={t("twoStep.yourPassword")}
@@ -593,7 +580,7 @@ function OnWithPasskeys({ onDone }: { onDone: (said?: string) => void }) {
               setProblem(undefined);
             }}
           />
-          {waiting && (
+          {step.busy && (
             <p role="status" className="flex items-center gap-2.5 text-base text-ink-soft">
               <Spinner />
               {t("signin:passkeys.waiting")}

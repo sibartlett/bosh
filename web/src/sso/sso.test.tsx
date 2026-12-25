@@ -509,6 +509,21 @@ describe("where the question before a change of how they sign in opens", () => {
     expect(focused()).toBe(within(dialog).getByRole("button", { name: "Continue with Authentik" }));
   });
 
+  test("changing an email address: on the password, though the provider's button is before it", async () => {
+    accountServer(
+      { password: true, links: [linked()] },
+      { "GET /api/v1/account/email": () => ({ status: 200, body: { pending: "alex@example.com" } }) },
+    );
+    const { client } = start("/account/sign-in");
+    await screen.findByRole("button", { name: "Unlink…" });
+    await userEvent.click(screen.getByRole("link", { name: /^Email/ }));
+    await press("Remove address…");
+    await settled(client);
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: /Authentik/ })).toBeTruthy();
+    expect(focused()).toBe(within(dialog).getByLabelText("Current password"));
+  });
+
   test("someone who moved on as the password is refused stays there", async () => {
     const it = held();
     accountServer({ password: true, links: [linked()] }, { [confirming]: it.route });

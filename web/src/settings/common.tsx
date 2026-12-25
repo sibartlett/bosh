@@ -206,20 +206,26 @@ export function useHeadingFocus() {
 }
 
 /**
- * Arriving at a section by its address (`/settings/server#quiet-hours`)
- * brings its heading into view, once it's `drawn` and after the page's own
- * scroll to the top. Not where a page drawn afresh by a switch of profile
- * says at the top that a change wasn't saved.
+ * Arriving at a part of a page by its address: `show` brings it into view
+ * once they've `arrived`, after the page's own scroll to the top. Not where
+ * a page drawn afresh by a switch of profile says at the top that a change
+ * wasn't saved.
  */
-export function useArrivedAt(id: string, drawn: boolean) {
-  const { hash, key } = useLocation();
+export function useArrived(arrived: boolean, show: () => void) {
+  const { key } = useLocation();
   useEffect(() => {
-    if (!drawn || hash !== `#${id}`) return;
+    if (!arrived) return;
     const frame = requestAnimationFrame(() => {
-      if (!isDropped()) document.getElementById(id)?.scrollIntoView?.({ block: "start" });
+      if (!isDropped()) show();
     });
     return () => cancelAnimationFrame(frame);
-  }, [id, drawn, hash, key]);
+  }, [arrived, key]);
+}
+
+/** Arriving at a section (`/settings/server#quiet-hours`), once it's `drawn`. */
+export function useArrivedAt(id: string, drawn: boolean) {
+  const { hash } = useLocation();
+  useArrived(drawn && hash === `#${id}`, () => document.getElementById(id)?.scrollIntoView?.({ block: "start" }));
 }
 
 /** A part of an area: its heading, the "Saved" mark beside it, and what's in it. */

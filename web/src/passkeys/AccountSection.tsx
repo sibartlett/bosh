@@ -293,8 +293,7 @@ function ProveToAdd(props: { me: Me; info: TwoStep; onProved: (options: unknown)
       }
     },
   });
-  // Without `reset`: a wait for too many wrong codes goes on.
-  const [form, toError] = useErrorFocus({ error: ask.error, isPending: ask.isPending || step.busy });
+  const [form, toError] = useErrorFocus({ error: ask.error, isPending: ask.isPending || step.busy, reset: ask.reset });
   const wait = useLockedFor(ask.error, ask.reset);
   const other =
     ask.error &&

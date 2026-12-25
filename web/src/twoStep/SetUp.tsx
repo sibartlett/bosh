@@ -194,8 +194,7 @@ export function AppForm(props: {
       }
     },
   });
-  // Without `reset`: a wait for too many wrong codes goes on.
-  const [form, toError] = useErrorFocus({ error: finish.error, isPending: finish.isPending });
+  const [form, toError] = useErrorFocus(finish);
   const failure = finish.error instanceof Failure ? finish.error : null;
   const wait = useLockedFor(failure, finish.reset);
   const gone = failure?.reason === "setup_gone";

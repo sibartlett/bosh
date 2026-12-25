@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -224,10 +224,7 @@ export function EmailArea({ me }: { me: Me }) {
             ask(null);
             change.reset();
           }}
-          submit={change.mutate}
-          reset={change.reset}
-          busy={change.isPending}
-          error={change.error}
+          change={change}
         />
       )}
     </div>
@@ -241,10 +238,7 @@ function Confirm({
   address,
   provider,
   close,
-  submit,
-  reset,
-  busy,
-  error,
+  change,
 }: {
   me: Me;
   email: Email;
@@ -252,12 +246,9 @@ function Confirm({
   address: string;
   provider: boolean;
   close: () => void;
-  submit: (request: Request, then: { onError: (error: Error) => void }) => void;
-  /** Forgets what the last answer said. */
-  reset: () => void;
-  busy: boolean;
-  error: Error | null;
+  change: UseMutationResult<Email, Error, Request>;
 }) {
+  const { error, isPending: busy } = change;
   const { t } = useTranslation("account");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -281,15 +272,16 @@ function Confirm({
   const [codeAsked, setCodeAsked] = useState(false);
   const needsCode = me.account.two_step && (provider ? codeAsked : withPassword);
   const codeField = useRef<HTMLInputElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
   const working = busy || step.busy;
   const codeNowNeeded = useCodeNowNeeded(codeField, needsCode, working);
-  const aboutCode = (refusal: Error | null) => refusal instanceof Failure && refusal.code === "wrong_code";
-  const wait = useLockedFor(error, reset);
-  // Without `reset`: a wait for too many wrong codes goes on.
+  const wait = useLockedFor(error, change.reset);
   const [form] = useErrorFocus({ error, isPending: working });
   const two = useQuery({ ...ownTwoStepQuery, enabled: needsCode });
   const appWorks = !!two.data?.app_added && !two.data.stopped;
   const held = useHeldOpen(busy, close);
+  // Once the dialog is open, which puts focus on its first control: the provider's button is before it.
+  useEffect(() => passwordField.current?.focus(), [withPassword, held.key]);
   const set = action === "set",
     remove = action === "remove";
   const title = set ? t("email.title") : remove ? t("email.removeTitle") : t("email.discardTitle");
@@ -299,7 +291,7 @@ function Confirm({
       ? t("email.removeBody")
       : t("email.discardBody", { verified: email.verified, pending: email.pending });
   const send = (passkey?: Record<string, unknown>) =>
-    submit(
+    change.mutate(
       {
         action,
         email: set ? address : undefined,
@@ -310,7 +302,7 @@ function Confirm({
       },
       {
         onError: (refusal) => {
-          if (!aboutCode(refusal)) return;
+          if (!codeProblem(refusal)) return;
           setCodeAsked(true);
           setCode("");
           codeNowNeeded(refusal);
@@ -334,6 +326,8 @@ function Confirm({
         className="flex flex-col gap-4"
         onSubmit={(ev) => {
           ev.preventDefault();
+          // The dialog's own check would find what was refused before, still drawn.
+          ev.stopPropagation();
           if (working || wait !== null) return;
           step.clear();
           send();
@@ -355,8 +349,8 @@ function Confirm({
         {withPassword && (
           <Field
             type="password"
+            ref={passwordField}
             label={t("signIn.current")}
-            autoFocus
             autoComplete="current-password"
             value={password}
             onChange={(ev) => setPassword(ev.target.value)}
@@ -385,7 +379,7 @@ function Confirm({
         {wait !== null ? (
           <Notice tone="problem" title={lockedWords(wait)} alert />
         ) : (
-          error && !(aboutCode(error) && needsCode) && <Problem error={error} />
+          error && !(codeProblem(error) && needsCode) && <Problem error={error} />
         )}
         <DialogFoot cancel={t("cancel")} waits={busy}>
           {(provider || withPassword) && (

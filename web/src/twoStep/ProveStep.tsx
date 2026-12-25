@@ -33,32 +33,24 @@ export function usePasskeyStep(hasPasskeys: boolean) {
   const { t } = useTranslation("signin");
   const where = usePasskeysWhere();
   const browser = usePasskeyWindow();
-  const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
-  const ask = async (use: (passkey: PasskeyAnswer) => void) => {
-    const signal = browser.open();
+  const ask = (use: (passkey: PasskeyAnswer) => void) => {
     setSaid(null);
-    setBusy(true);
-    try {
-      // Sent before it's no longer busy, so a form never looks idle between the two.
-      use(await provePasskey(signal));
-    } catch (error) {
-      if (signal.aborted) return;
-      setSaid(canceled(error) ? t("passkeys.noneUsedHere") : error instanceof Error ? error.message : String(error));
-    } finally {
-      if (!signal.aborted) setBusy(false);
-    }
+    browser.run(
+      async (signal) => use(await provePasskey(signal)),
+      (error) =>
+        setSaid(canceled(error) ? t("passkeys.noneUsedHere") : error instanceof Error ? error.message : String(error)),
+    );
   };
   const clear = () => {
     browser.close();
-    setBusy(false);
     setSaid(null);
   };
   return {
     offered: hasPasskeys && !!where?.usable,
-    busy,
+    busy: browser.waiting,
     said,
-    ask: (use: (passkey: PasskeyAnswer) => void) => void ask(use),
+    ask,
     clear,
   };
 }

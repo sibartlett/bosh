@@ -69,7 +69,7 @@ test("Notifications opened at #email has it focused, but not past what a switch 
   signedIn(routes);
   const { client } = start("/settings/notifications#email");
   const who = await screen.findByRole("combobox");
-  expect(focused()).toBe(who);
+  await waitFor(() => expect(focused()).toBe(who));
   await switched(client);
   expect(screen.getByRole("combobox")).toBeTruthy();
   expect(focused()).not.toBe(screen.getByRole("combobox"));

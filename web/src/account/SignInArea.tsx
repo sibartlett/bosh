@@ -269,8 +269,7 @@ function PasswordPart({ me }: { me: Me }) {
   const busy = change.isPending || step.busy;
   const codeNowNeeded = useCodeNowNeeded(codeField, second, busy);
   const wait = useLockedFor(change.error, change.reset);
-  // Without `reset`: a wait for too many wrong codes goes on.
-  const [form, toError] = useErrorFocus({ error: change.error, isPending: busy });
+  const [form, toError] = useErrorFocus({ error: change.error, isPending: busy, reset: change.reset });
   /** What's missing before it's sent: the second step only when it's a code. */
   const missing = (withCode: boolean) => {
     const now: Problems = {

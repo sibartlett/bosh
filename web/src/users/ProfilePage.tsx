@@ -352,8 +352,7 @@ function HandOver({ profile }: { profile: Profile }) {
   const busy = hand.isPending || step.busy;
   const codeNowNeeded = useCodeNowNeeded(codeField, second, busy);
   const wait = useLockedFor(hand.error, hand.reset);
-  // Without `reset`: a wait for too many wrong codes goes on.
-  const [form, toError] = useErrorFocus({ error: hand.error, isPending: busy });
+  const [form, toError] = useErrorFocus({ error: hand.error, isPending: busy, reset: hand.reset });
   // Closed, it forgets the password and what went wrong, and closes the browser's passkey window.
   const close = () => {
     setOpen(false);

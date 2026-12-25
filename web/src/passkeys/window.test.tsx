@@ -5,9 +5,21 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import type { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
-import { broken, describedAs, focused, held, locked, press, type, wrongCode, wrongPassword } from "../forms/testing";
+import {
+  broken,
+  describedAs,
+  focused,
+  held,
+  locked,
+  ok,
+  paste,
+  press,
+  type,
+  wrongCode,
+  wrongPassword,
+} from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
-import { at, nextFrame, settled, start, type Handler, type Route } from "../testing";
+import { at, nextFrame, settled, start, type Route } from "../testing";
 import { accountServer, challenge, heldWindow, macBook, makingOptions, meWith, sentTo, signInServer } from "./testing";
 
 beforeEach(() => forgetDoorShown());
@@ -23,7 +35,7 @@ const TWO_STEP = "POST /api/v1/auth/two-step";
 const NONE_USED = "No passkey was used. Try again, or sign in another way.";
 const NONE_USED_HERE = "No passkey was used.";
 const LOCKED = "Too many wrong codes. Try again in 15 minutes.";
-const challenged: Handler = () => ({ status: 200, body: challenge });
+const challenged = ok(challenge);
 const refusedPasskey = { status: 422, body: { code: "passkey_refused", message: "That passkey isn't yours." } };
 const stopped = {
   status: 422,
@@ -34,10 +46,6 @@ const codes = Array.from({ length: 10 }, (_, n) => `code-${n}`);
 const both = meWith({ two_step: true, second_step: true, passkeys: true });
 const app = { on: true, app_added: "2026-10-02T09:20:00Z", recovery_codes_left: 10 };
 const elsewhere = (to: HTMLElement) => act(() => to.focus());
-const paste = async (field: HTMLElement, text: string) => {
-  await userEvent.click(field);
-  await userEvent.paste(text);
-};
 
 let client: QueryClient;
 const open = (path: string) => void ({ client } = start(path));
@@ -431,32 +439,25 @@ describe("sign-in's second step", () => {
     expect(screen.getByText("That passkey isn't yours.")).toBeTruthy();
   });
 
-  test("the app's codes stopping gives the recovery code focus, unless they moved on", async () => {
-    heldWindow();
-    const it = held();
-    await secondStep(either, { [TWO_STEP]: it.route });
-    await paste(await screen.findByLabelText("Code from your app"), "111111");
-    await press("Continue");
-    await it.sent();
-    const back = screen.getByRole("button", { name: "Back to sign in" });
-    elsewhere(back);
-    await answer(it, stopped);
-    expect(await screen.findByLabelText("Recovery code")).toBeTruthy();
-    await nextFrame();
-    expect(focused()).toBe(back);
-  });
-
-  test("the app's codes stopping gives the recovery code focus, for someone still there", async () => {
-    heldWindow();
-    const it = held();
-    await secondStep(either, { [TWO_STEP]: it.route });
-    await paste(await screen.findByLabelText("Code from your app"), "111111");
-    await press("Continue");
-    await answer(it, stopped);
-    const recovery = await screen.findByLabelText("Recovery code");
-    await waitFor(() => expect(focused()).toBe(recovery));
-    expect(describedAs()).toMatch(/so enter a recovery code/);
-  });
+  test.each(["gives the recovery code focus", "leaves focus with someone who has moved on"])(
+    "the app's codes stopping %s",
+    async (which) => {
+      heldWindow();
+      const it = held();
+      await secondStep(either, { [TWO_STEP]: it.route });
+      await paste(await screen.findByLabelText("Code from your app"), "111111");
+      await press("Continue");
+      await it.sent();
+      const back = screen.getByRole("button", { name: "Back to sign in" });
+      const moved = which.startsWith("leaves");
+      if (moved) elsewhere(back);
+      await answer(it, stopped);
+      const recovery = await screen.findByLabelText("Recovery code");
+      await nextFrame();
+      expect(focused()).toBe(moved ? back : recovery);
+      if (!moved) expect(describedAs()).toMatch(/so enter a recovery code/);
+    },
+  );
 });
 
 test("on the sign-in page, what a passkey came to goes once a password is sent", async () => {

@@ -33,8 +33,8 @@ export function useStayed(isPending: boolean): () => boolean {
 /**
  * For a form: its ref, and what takes focus to the first field in error
  * when the form's own check finds one: an earlier refusal is forgotten then,
- * so a field put right since isn't the first (leave `reset` out where it must stay). When `save` is refused, focus goes
- * there by itself, unless the person moved to something else while they waited.
+ * so a field put right since isn't the first. When `save` is refused, focus goes there by itself, unless
+ * the person moved to something else while they waited.
  */
 export function useErrorFocus<Form extends HTMLElement = HTMLFormElement>(save: {
   error: unknown;

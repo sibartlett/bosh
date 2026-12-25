@@ -148,11 +148,12 @@ export const describedAs = () =>
     .split(" ")
     .map((id) => document.getElementById(id)?.textContent)
     .join(" ");
-export const type = async (label: string | RegExp, text: string) => {
-  await userEvent.click(await screen.findByLabelText(label));
-  // At once: a key at a time would draw the whole page for each.
+/** At once: a key at a time would draw the whole page for each. */
+export const paste = async (field: HTMLElement, text: string) => {
+  await userEvent.click(field);
   await userEvent.paste(text);
 };
+export const type = async (label: string | RegExp, text: string) => paste(await screen.findByLabelText(label), text);
 export const press = async (name: string | RegExp, form?: HTMLElement) =>
   userEvent.click(await (form ? within(form) : screen).findByRole("button", { name }));
 

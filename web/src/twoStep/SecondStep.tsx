@@ -44,7 +44,6 @@ export function SecondStep(props: {
   const passkeyFirst = hasPasskeys && !appWorks && !stopped;
   const [recovery, setRecovery] = useState(!appWorks);
   const [codeShown, setCodeShown] = useState(!passkeyFirst);
-  const [passkeyWaiting, setPasskeyWaiting] = useState(false);
   // What a passkey's try came to: none used or refused, or, with `why`, not checked at all.
   const [passkeySaid, setPasskeySaid] = useState<{ title: string; why?: string } | null>(null);
   const browser = usePasskeyWindow();
@@ -65,7 +64,7 @@ export function SecondStep(props: {
   const withPasskey = take.variables !== undefined && "passkey" in take.variables;
   // Too many wrong codes: a passkey still signs in meanwhile.
   const wait = useLockedFor(take.error, take.reset);
-  const asking = take.isPending || passkeyWaiting;
+  const asking = take.isPending || browser.waiting;
   const [form, toError] = useErrorFocus({ ...take, isPending: asking });
   const stayed = useStayed(asking);
   /** The server failed, or wasn't reached, before it could say whether the passkey is right. */
@@ -107,34 +106,28 @@ export function SecondStep(props: {
     if (missing) return toError();
     // This way instead: an answer to the browser's window isn't sent too, and what it came to is over.
     browser.close();
-    setPasskeyWaiting(false);
     setPasskeySaid(null);
     take.mutate({ code: sendable(code) });
   };
-  const usePasskey = async () => {
-    if (take.isPending || passkeyWaiting) return;
+  const usePasskey = () => {
+    if (asking) return;
     setPasskeySaid(null);
     setProblem(undefined);
     take.reset();
-    setPasskeyWaiting(true);
-    const signal = browser.open();
-    try {
+    const asked = async (signal: AbortSignal) => {
       const options = await call(api.POST("/api/v1/auth/two-step/passkey"));
       take.mutate({ passkey: await askPasskey(options, { signal }) });
-    } catch (error) {
-      // They went back, or sent a code instead: nothing to say.
-      if (signal.aborted) return;
+    };
+    browser.run(asked, (error) => {
       if (error instanceof Failure && error.status === 401) props.onGone(error.message);
       else if (error instanceof Failure) unchecked(error.message);
       else
         setPasskeySaid({
           title: canceled(error) ? t("passkeys.noneUsed") : error instanceof Error ? error.message : String(error),
         });
-    } finally {
-      if (!signal.aborted) setPasskeyWaiting(false);
-    }
+    });
   };
-  const passkeyBusy = passkeyWaiting || (take.isPending && withPasskey);
+  const passkeyBusy = browser.waiting || (take.isPending && withPasskey);
   const other =
     failure && !withPasskey && failure.status !== 401 && failure.status !== 422 && lockedFor(failure) === null;
   const lede = !codeShown

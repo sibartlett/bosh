@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useLocation } from "react-router";
 import { api, call } from "../api";
-import { inTurn, isDropped } from "../askedAs";
+import { inTurn } from "../askedAs";
 import { Destination, type Service } from "../Destination";
 import { destinations } from "../notices";
 import { AskFirst, Button, Field, Problem, buttonClass } from "../ui";
-import { AreaHead, Section } from "./common";
+import { AreaHead, Section, useArrived } from "./common";
 import { connectionsQuery } from "./tmdb";
 
 export const policies = {
@@ -137,6 +137,8 @@ function Policy(props: {
   const { t } = useTranslation("settings");
   const navigate = useNavigate();
   const { hash } = useLocation();
+  const who = useRef<HTMLSelectElement>(null);
+  useArrived(hash === "#" + service, () => who.current?.focus());
   // Who may use the one being added.
   const [chosen, setChosen] = useState(view.audience ?? "off");
   const origin = typed ?? view.origin ?? "";
@@ -169,8 +171,7 @@ function Policy(props: {
         {(control) => (
           <select
             {...control}
-            // Focus scrolls to it: not past what says a change wasn't saved, after a switch of profile.
-            autoFocus={hash === "#" + service && !isDropped()}
+            ref={who}
             disabled={adding && save.isPending}
             value={audience}
             onChange={(e) => (adding ? setChosen(e.target.value) : change({ audience: e.target.value }))}

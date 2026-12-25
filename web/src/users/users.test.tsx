@@ -8,7 +8,7 @@ import { setTvMode, stopTv } from "../shell/tv";
 import { at, events, framesAtOnce, serve, settled, start, type Route } from "../testing";
 import { forgetLabelsOpened } from "../limits/Labels";
 import { i18n } from "../i18n";
-import { challenge, heldWindow } from "../passkeys/testing";
+import { challenge, HERE, heldWindow } from "../passkeys/testing";
 import { pages } from "../ahead";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
@@ -395,7 +395,6 @@ test("handing over ownership asks for the password, and says when it's wrong", a
 
 describe("handing over ownership, with two-step on", () => {
   const ROUTE = `POST /api/v1/profiles/${JORDAN}/ownership`;
-  const HERE = { address: "http://localhost:3000", name: "localhost", here: true };
   async function handing(it: ReturnType<typeof held>) {
     const who = { ...ownerMe, account: { ...ownerMe.account, two_step: true, passkeys: true } };
     const sent = signedIn(

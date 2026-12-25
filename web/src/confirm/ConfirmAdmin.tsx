@@ -67,7 +67,6 @@ export function ConfirmAdmin() {
   const recoveryOnly = ownTwoStep.data !== undefined && (ownTwoStep.data.app_added == null || ownTwoStep.data.stopped);
   // Read only while asking, for an account with passkeys.
   const passkeys = usePasskeysWhere(open && (account?.passkeys ?? false));
-  const [passkeyWaiting, setPasskeyWaiting] = useState(false);
   const browser = usePasskeyWindow();
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | undefined>();
@@ -78,12 +77,12 @@ export function ConfirmAdmin() {
   const [errors, setErrors] = useState(0);
   /** What went wrong that isn't the password: no passkey used, or no server. */
   const [problem, setProblem] = useState<string | null>(null);
-  /** Too many tries: until when, and what says so, which stays while a passkey is tried. */
-  const [lock, setLock] = useState<{ until: number; words: string } | null>(null);
+  /** Too many tries, which are an account's: until when, and what says so, which stays while a passkey is tried. */
+  const [lock, setLock] = useState<{ until: number; words: string; account?: string } | null>(null);
   const [checking, setChecking] = useState(false);
   // Focus goes to what's wrong, unless they moved on while they waited.
-  const stayed = useStayed(checking || passkeyWaiting);
-  const codeNowNeeded = useCodeNowNeeded(codeField, second, checking || passkeyWaiting);
+  const stayed = useStayed(checking || browser.waiting);
+  const codeNowNeeded = useCodeNowNeeded(codeField, second, checking || browser.waiting);
   /** That it was confirmed, said where the page hears it once the prompt has gone. */
   const [said, setSaid] = useState("");
   const field = useRef<HTMLDivElement>(null);
@@ -91,9 +90,6 @@ export function ConfirmAdmin() {
   const again = useRef<HTMLButtonElement>(null);
   /** Each opening and closing: an answer to an earlier check is shown only where it still belongs. */
   const round = useRef(0);
-  const locked = useRef(false);
-  /** Too many tries are an account's: whose they were. */
-  const lockedFor = useRef<string | undefined>(undefined);
   const noticeId = useId();
   useEffect(promptMounted, []);
   // Single sign-on: the provider, and whether this account is linked to it and has a password.
@@ -130,10 +126,6 @@ export function ConfirmAdmin() {
     }
     void confirmAdministration();
   }, [arrival]);
-  useEffect(() => {
-    locked.current = lock !== null;
-  }, [lock]);
-
   const focusPassword = () => field.current?.querySelector("input")?.focus();
 
   // The only way, the provider has the focus the password would: Cancel is before it.
@@ -164,7 +156,6 @@ export function ConfirmAdmin() {
   useEffect(() => {
     round.current += 1;
     browser.close();
-    setPasskeyWaiting(false);
     setPassword("");
     setCode("");
     if (!asking) return;
@@ -172,7 +163,7 @@ export function ConfirmAdmin() {
     setFieldError(null);
     setProblem(null);
     setChecking(false);
-    if (locked.current && lockedFor.current === account?.id) return heading.current?.focus();
+    if (lock && lock.account === account?.id) return heading.current?.focus();
     setLock(null);
     focusPassword();
   }, [asking]);
@@ -197,27 +188,18 @@ export function ConfirmAdmin() {
     }
     // This way instead: an answer to the browser's window isn't sent too.
     browser.close();
-    setPasskeyWaiting(false);
     void send({ password, ...(second ? { code: sendable(code) } : {}) });
   };
 
   /** One of the account's passkeys, which confirms by itself. */
-  const usePasskey = async () => {
-    if (checking || passkeyWaiting) return;
+  const usePasskey = () => {
+    if (checking || browser.waiting) return;
     setProblem(null);
     setFieldError(null);
-    setPasskeyWaiting(true);
-    const signal = browser.open();
-    try {
-      const passkey = await provePasskey(signal);
-      void send({ passkey });
-    } catch (error) {
-      // Closed meanwhile: nothing to say to whoever's asked next.
-      if (signal.aborted) return;
-      setProblem(canceled(error) ? t("noPasskey") : error instanceof Error ? error.message : String(error));
-    } finally {
-      if (!signal.aborted) setPasskeyWaiting(false);
-    }
+    browser.run(
+      async (signal) => void send({ passkey: await provePasskey(signal) }),
+      (error) => setProblem(canceled(error) ? t("noPasskey") : error instanceof Error ? error.message : String(error)),
+    );
   };
 
   const send = async (body: { password?: string; code?: string; passkey?: Record<string, unknown> }) => {
@@ -255,8 +237,8 @@ export function ConfirmAdmin() {
         setFieldError(null);
         const wait = failure.retryAfter;
         if (wait) {
-          setLock({ until: Date.now() + wait * 1000, words: t("tooMany", { wait: tryAgainIn(wait) }) });
-          lockedFor.current = account?.id;
+          const words = t("tooMany", { wait: tryAgainIn(wait) });
+          setLock({ until: Date.now() + wait * 1000, words, account: account?.id });
         } else setProblem(t("tooManyNow"));
         if (isAsking() && (!current || still)) heading.current?.focus();
       } else if (!current) {
@@ -414,7 +396,7 @@ export function ConfirmAdmin() {
                   <Button
                     kind="secondary"
                     icon="passkey"
-                    busy={passkeyWaiting && t("signin:passkeys.waiting")}
+                    busy={browser.waiting && t("signin:passkeys.waiting")}
                     onClick={() => void usePasskey()}
                   >
                     {t("passkey")}
