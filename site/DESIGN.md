@@ -70,6 +70,7 @@ and leaves the other links plain. On phones the mark is inside the menu. A topic
 when its heading reaches the place its link scrolls to, or sooner in a window too tall for the last ones to
 get there. The first is current above the list. A long index scrolls to keep the current topic in sight
 once the page stops moving, but not from under a mouse or keyboard focus.
+Back from another filter returns to the topic that was followed, with the filter it had.
 Without JavaScript the full list and its topic links still work.
 The [site deployment guide](DEPLOYMENT.md) covers the build, demo routing,
 and screenshot refresh.
