@@ -2,14 +2,17 @@
 // the other shows, or is still sending, what's the profile before's
 // (specs/web.md#two-tabs-one-session).
 import {
+  defaultScheduler,
   MutationObserver as ChangeObserver,
+  notifyManager,
   QueryClient,
   QueryClientProvider,
   QueryObserver,
 } from "@tanstack/react-query";
 import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, call, Failure, type Me } from "./api";
 import {
@@ -31,12 +34,14 @@ import { pageShown, promptMounted, settleConfirmation } from "./confirm/confirma
 import { useGone } from "./downloads/gone";
 import { usePreferences } from "./notices";
 import { askPasskey, canceled, makePasskey } from "./passkeys/webauthn";
+import { useSentTo } from "./player/layer";
+import { usePlaying, useWatching } from "./player/store";
 import { Changes } from "./queries";
 import { uploadBackup } from "./settings/backups";
 import { askWho, nowWatching, useSwitchProfile } from "./signin/session";
 import { fetchSubtitles } from "./subtitles";
 import { Dialog } from "./ui";
-import { at, DROPPED, kid, me, serve, settled, start, twoTabs, type Route } from "./testing";
+import { at, DROPPED, kid, me, remoteSockets, serve, settled, start, twoTabs, type Route } from "./testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 /** Whose the player of a download kept here was, each time one closed. */
@@ -134,6 +139,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  notifyManager.setScheduler(defaultScheduler);
   vi.unstubAllGlobals();
 });
 
@@ -652,6 +658,20 @@ describe("a switch here", () => {
 });
 
 describe("the player, as another tab switches profile", () => {
+  /** What the player opens from here on, in order: what fails to play closes again. */
+  function opened() {
+    const seen: string[] = [];
+    let was: string | undefined;
+    renderHook(() => {
+      const now = [usePlaying()?.work, useWatching()?.channel].find(Boolean);
+      useEffect(() => {
+        if (now && was !== undefined && now !== was) seen.push(now);
+        was = now ?? "";
+      }, [now]);
+    });
+    return seen;
+  }
+
   test.each(["/play/Heat", "/play/Heat/downloaded", "/live/watch/c1"])("%s goes Home", async (path) => {
     const { switchTo } = household();
     const { client } = start(path);
@@ -665,6 +685,86 @@ describe("the player, as another tab switches profile", () => {
     expect(screen.queryByText(DROPPED)).toBeNull();
     // Where the film got to is noted as it closes: for the one who watched it.
     if (path.endsWith("downloaded")) expect(closedFor[0]).toBe("p");
+  });
+
+  describe.each([
+    ["/", "/play/w1"],
+    ["/play/w1", "/play/w2"],
+    ["/", "/live/watch/c1"],
+    ["/live/watch/c1", "/live/watch/c2"],
+  ])("from %s, %s opens nothing for them", (from, to) => {
+    test.each(["and drawn before it is", "before it's drawn", "just after"])("the switch found %s", async (when) => {
+      const { session } = household();
+      const { client } = start(from);
+      await waitFor(() => expect(client.getQueryData(["me"])).toBeTruthy());
+      await settled(client);
+      const seen = opened();
+      const found = () => {
+        session.who = kid;
+        nowWatching(client, kid as unknown as Me, true);
+      };
+      // The pages hear who it is at once, before the address asked for, which can wait, is drawn.
+      if (when === "and drawn before it is") notifyManager.setScheduler((run) => run());
+      // Drawn, and what the address does then, which opens the player, still to come.
+      if (when === "just after") vi.spyOn(at.visited, "push").mockImplementationOnce(() => (found(), 0));
+      act(() => {
+        at.navigate(to);
+        if (when !== "just after") found();
+      });
+      expect(await screen.findByRole("button", { name: "User menu for Kid" })).toBeTruthy();
+      expect(at.current).toBe("/");
+      expect(seen).toEqual([]);
+    });
+  });
+
+  test.each(["/play/w1", "/live/watch/c1"])(
+    "%s, left as the switch was found, goes Home when come back to",
+    async (path) => {
+      const { session } = household();
+      const { client } = start("/");
+      await settled(client);
+      act(() => at.navigate(path));
+      await settled(client);
+      const seen = opened();
+      notifyManager.setScheduler((run) => run());
+      act(() => {
+        at.navigate("/my-list");
+        session.who = kid;
+        nowWatching(client, kid as unknown as Me, true);
+      });
+      expect(at.current).toBe("/my-list");
+      act(() => at.go(-1));
+      await waitFor(() => expect(at.current).toBe("/"));
+      expect(seen).toEqual([]);
+    },
+  );
+
+  test("a channel waiting for the devices to be listed isn't opened for them", async () => {
+    const sockets = remoteSockets();
+    const { session } = household();
+    const { client } = start("/live/watch/c1");
+    await screen.findByText("Starting…");
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    const seen = opened();
+    act(() => {
+      session.who = kid;
+      nowWatching(client, kid as unknown as Me, true);
+      // Listed before the page has gone Home.
+      sockets[0]!.accept();
+      sockets[0]!.say({ type: "targets", targets: [] });
+    });
+    expect(await screen.findByRole("button", { name: "User menu for Kid" })).toBeTruthy();
+    expect(at.current).toBe("/");
+    expect(seen).toEqual([]);
+  });
+
+  test("where the page was sent is known under a host's own path too", () => {
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <MemoryRouter basename="/bosh" initialEntries={["/bosh/play/w1"]}>
+        {children}
+      </MemoryRouter>
+    );
+    expect(renderHook(useSentTo, { wrapper }).result.current().pathname).toBe("/play/w1");
   });
 });
 

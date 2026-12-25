@@ -3232,7 +3232,9 @@ switch in all of them ([accounts.md](accounts.md#switching-profile)).
 - **A page starts afresh** for the new profile: what it said to the one
   before, or offered to undo, goes with them. So does what a
   device answered the last one's command: the cast menu closes. The
-  player closes too, and gives way to Home.
+  player closes too, and gives way to Home. A film or channel just asked
+  for doesn't start for the new one either. Its address, come back to,
+  goes Home.
 - **Switched here**, downloads removed on Other devices with Undo still
   offered are removed by the switch itself, as the profile before
   (`removed`, [accounts.md](accounts.md#switching-profile)). A switch
