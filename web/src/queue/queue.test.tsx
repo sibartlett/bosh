@@ -6,6 +6,7 @@ import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { workQuery } from "../api";
 import { SWITCHED } from "../askedAs";
 import { at, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
 import { forgetCollecting, seeHere } from "../downloads/collector";
@@ -425,8 +426,8 @@ test("autoplay plays the next episode's download kept here when Bosh can't be re
   }
 });
 
-/** Heat played to its end, The Thing next: where autoplay went. */
-async function playedOn(routes: Record<string, Handler>) {
+/** Heat played to its end, once `known` of what the page has been told, The Thing next: where autoplay went. */
+async function playedOn(routes: Record<string, Handler>, known = (_client: QueryClient) => {}) {
   const server = queueServer([thing]);
   const next = { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false };
   onTestFinished(() => {
@@ -438,7 +439,7 @@ async function playedOn(routes: Record<string, Handler>) {
     "POST /api/v1/playback/s1/report": () => ({ status: 200, body: { next } }),
     ...routes,
   });
-  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  const { client } = start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   await vi.waitFor(() => expect(video().src).not.toBe(""));
   video().dispatchEvent(new Event("playing"));
   await screen.findByRole("region", { name: "The Thing" });
@@ -465,12 +466,17 @@ test("autoplay plays the next's download kept here away from home, not asking Bo
 test("autoplay's download starts from where the server says it got to elsewhere, asked before its turn", async () => {
   storeKept(keptDownload({ work: "w2", resumeMs: 1000 }));
   const place = { position_ms: 1_500_000, duration_ms: 6_000_000 };
-  await playedOn({
-    "GET /api/v1/me": () => ({ status: 200, body: { ...me, server: { home: false } } }),
-    "GET /api/v1/works/w2": () => ({ status: 200, body: { ...heat, id: "w2", title: "The Thing", resume: place } }),
-  });
+  // Asked as it's named, half a minute before its turn: answered by then, which a busy computer's test must wait for.
+  await playedOn(
+    {
+      "GET /api/v1/me": () => ({ status: 200, body: { ...me, server: { home: false } } }),
+      "GET /api/v1/works/w2": () => ({ status: 200, body: { ...heat, id: "w2", title: "The Thing", resume: place } }),
+    },
+    (client) => expect(client.getQueryData(workQuery("w2").queryKey)).toBeTruthy(),
+  );
   await vi.waitFor(() => expect(downloaded.opened.at(-1)).toEqual({ fromMs: 1_500_000 }));
 });
+  await vi.waitFor(() => known(client));
 
 test("autoplay streams at home though the pages behind the player last found Bosh lost", async () => {
   storeKept(keptDownload({ work: "w2" }));
