@@ -92,6 +92,65 @@ try {
     if (hash) assert(ids.get(pathname)?.has(decodeURIComponent(hash.slice(1))), link);
   }
 
+  // The checklist marks the topic being read, in the sidebar and in the menu on phones.
+  const checklist = "/features/checklist/";
+  const topic = async (id, menu = "wide") => {
+    await page.locator(`.checklist-index-${menu} a[href="#${id}"][aria-current="location"]`).waitFor();
+    assert.equal(await page.locator(`.checklist-index-${menu} [aria-current]`).count(), 1, id);
+  };
+  const scrollTo = (top) => page.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), top);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(origin + checklist);
+  await topic("library");
+  await page.locator("#playback").evaluate((el) => el.scrollIntoView());
+  await topic("playback");
+  await scrollTo(1e6);
+  await topic("automation");
+  await page.selectOption("#status-filter", "planned");
+  await topic("roadmap-next");
+  await page.selectOption("#status-filter", "all");
+  await page.click('.checklist-index-wide a[href="#live-tv"]');
+  await topic("live-tv");
+  await page.click('.checklist-index-wide a[href="#plex"]');
+  await topic("plex");
+  await page.goBack();
+  await topic("live-tv");
+  // The last topics can't reach the top of a tall window. Each is still current when its link is
+  // followed, and the last one at the end of the page.
+  await page.setViewportSize({ width: 1280, height: 2400 });
+  for (const id of ["server", "automation", "server"]) {
+    await page.evaluate(() => {
+      window.followed = new Promise((resolve) => window.addEventListener("hashchange", resolve, { once: true }));
+    });
+    await page.click(`.checklist-index-wide a[href="#${id}"]`);
+    await page.evaluate(() => window.followed.then(() => {}));
+    await topic(id);
+  }
+  await scrollTo(0);
+  await topic("library");
+  await scrollTo(1e6);
+  await topic("automation");
+  // A short window scrolls the index to the current topic, and leaves the page where it was.
+  await page.setViewportSize({ width: 1000, height: 380 });
+  await page.goto(origin + checklist + "?short#automation");
+  await topic("automation");
+  assert(
+    await page.locator('.checklist-index-wide [aria-current="location"]').evaluate((link) => {
+      const box = link.closest(".checklist-index").getBoundingClientRect();
+      const { top, bottom } = link.getBoundingClientRect();
+      const landed = document.querySelector("#automation").getBoundingClientRect().top;
+      return top >= box.top && bottom <= box.bottom && Math.abs(landed - 78) <= 2;
+    }),
+    "Keep the current topic in sight",
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(origin + checklist + "?phone#offline");
+  // Playwright's click scrolls the page to the sticky menu first.
+  await page.locator(".checklist-index-narrow summary").evaluate((summary) => summary.click());
+  await topic("offline", "narrow");
+  await page.emulateMedia({ reducedMotion: null });
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   // Opening a late guide must reveal the current link without losing the section in the article.
   await page.goto(origin + "/docs/reference/keyboard-shortcuts/#live-tv");
   await page.evaluate(() => document.fonts.ready);
@@ -251,7 +310,7 @@ try {
   await page.locator(".paths summary").first().click();
   await page.locator('.paths a[href$="/watch-offline/"]').click();
   await page.waitForURL("**/docs/using-bosh/watch-offline/");
-  console.log("Checked documentation routes, links, images, search and mobile navigation.");
+  console.log("Checked documentation routes, links, images, search, mobile navigation and the checklist's topics.");
 } finally {
   await browser.close();
 }

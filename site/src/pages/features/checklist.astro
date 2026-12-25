@@ -138,6 +138,60 @@ const description = "Check what Bosh supports today and what is planned, from pl
     const layout = index.closest<HTMLElement>(".checklist-layout")!;
     const summary = menu.querySelector("summary")!;
     const heading = index.querySelector("h2")!;
+    const list = menu.querySelector("nav")!;
+    // Where a topic link leaves its topic, below the top of the window.
+    const landing = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+    let current: HTMLElement | undefined;
+    let followed: HTMLElement | null = null;
+    let arrived = false;
+
+    // Scroll only the boxes around the links: scrollIntoView could move the page too.
+    const reveal = () => {
+      for (const box of [index, list]) {
+        const link = box.querySelector("[aria-current]");
+        if (!link || box.scrollHeight <= box.clientHeight) continue;
+        const { top, bottom, height } = link.getBoundingClientRect();
+        const edges = box.getBoundingClientRect();
+        // Leave room for the topic on either side, and show what's above the first one.
+        if (link === box.querySelector("li:not([hidden]) a")) box.scrollTop = 0;
+        else if (top - height < edges.top) box.scrollTop += top - height - edges.top;
+        else if (bottom + height > edges.bottom) box.scrollTop += bottom + height - edges.bottom;
+      }
+    };
+
+    // The current topic is the last to reach the line where topic links land. In a tall window
+    // the last topics can't scroll that far, so the line moves down to them as the page ends.
+    const mark = () => {
+      const shown = [...sections].filter(section => !section.hidden);
+      const top = (section: HTMLElement) => section.getBoundingClientRect().top;
+      // How far down the page is when a topic reaches the line.
+      const reached = (section: HTMLElement) => top(section) + scrollY - landing;
+      const end = Math.max(0, document.documentElement.scrollHeight - innerHeight);
+      const short = Math.max(0, reached(shown.at(-1)!) - end);
+      const stretch = Math.max(0, Math.min(short, end - reached(shown[0])));
+      const drop = stretch && short * Math.max(0, 1 - Math.max(0, end - scrollY) / stretch);
+      let next = shown.findLast(section => top(section) <= landing + drop + 2) ?? shown[0];
+
+      // Several topics can land at the end of the page. Keep the one whose link was followed
+      // until the page scrolls away from it.
+      if (followed && shown.includes(followed)) {
+        if (Math.abs(Math.min(reached(followed), end) - scrollY) <= 2) {
+          arrived = true;
+          next = followed;
+        } else if (arrived) followed = null;
+      }
+      if (next === current) return;
+      current = next;
+      for (const link of links) {
+        if (link.hash === `#${next.id}`) link.setAttribute("aria-current", "location");
+        else link.removeAttribute("aria-current");
+      }
+      reveal();
+    };
+    const follow = (target: HTMLElement | null) => {
+      followed = target?.hasAttribute("data-topic") ? target : null;
+      arrived = false;
+    };
 
     const update = () => {
       const roadmap = filter.value === "planned";
@@ -155,23 +209,41 @@ const description = "Check what Bosh supports today and what is planned, from pl
       for (const link of links) {
         link.closest("li")!.hidden = document.getElementById(link.hash.slice(1))!.hidden;
       }
+      mark();
+      reveal();
     };
 
     const restore = () => {
       const target = document.getElementById(location.hash.slice(1));
       if (target?.hasAttribute("data-roadmap")) filter.value = "planned";
       else if (target?.hasAttribute("data-topic") && filter.value === "planned") filter.value = "all";
+      follow(target);
       update();
     };
-    restore();
     index.classList.add("enhanced");
     filter.parentElement!.hidden = false;
+    restore();
     filter.addEventListener("change", () => {
       history.replaceState(null, "", location.pathname + location.search);
+      follow(null);
       update();
       index.scrollTop = 0;
       if (layout.getBoundingClientRect().top < 0) layout.scrollIntoView({ behavior: "instant" });
     });
+    // The reader has gone elsewhere before the page got to the topic.
+    for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+      window.addEventListener(type, () => {
+        if (!arrived) follow(null);
+      }, { passive: true });
+    }
+    for (const link of links) {
+      // Following the link already in the address fires no hashchange.
+      link.addEventListener("click", () => {
+        follow(document.getElementById(link.hash.slice(1)));
+        mark();
+      });
+    }
+    menu.addEventListener("toggle", reveal);
     document.addEventListener("click", event => {
       if (menu.open && event.target instanceof Element && (!menu.contains(event.target) || event.target.closest("a"))) {
         menu.open = false;
@@ -185,6 +257,11 @@ const description = "Check what Bosh supports today and what is planned, from pl
         menu.open = false;
         summary.focus();
       }
+    });
+    window.addEventListener("scroll", mark, { passive: true });
+    window.addEventListener("resize", () => {
+      mark();
+      reveal();
     });
     window.addEventListener("pageshow", restore);
     window.addEventListener("hashchange", restore);

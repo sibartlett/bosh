@@ -122,6 +122,14 @@
 .checklist-index a:hover {
   color: var(--green);
 }
+/* The guides mark the current section in On this page the same way. */
+.enhanced a {
+  text-decoration: none;
+}
+.enhanced a:is(:hover, [aria-current]) {
+  color: var(--green);
+  text-decoration: underline;
+}
 .checklist-content {
   display: grid;
   gap: clamp(30px, 5vw, 64px);
