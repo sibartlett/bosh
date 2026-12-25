@@ -146,7 +146,7 @@ export async function fileBackground(fetchId: string, registration: BackgroundFe
       part = part.subarray(take);
       if (filled < chunk.byteLength) break;
       // Forgotten meanwhile (signed out, removed): nothing more is filed.
-      if (!(await keptById(id)) || !(await fileChunk(kept, n, chunk.buffer))) {
+      if ((await fileChunk(kept, n, chunk.buffer)) !== "kept") {
         await reader.cancel().catch(() => undefined);
         return false;
       }

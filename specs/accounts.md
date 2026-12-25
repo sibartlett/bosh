@@ -1460,6 +1460,12 @@ The web client's sign-ins:
   before the prefix, still signs in, so nobody was signed out by the
   change; a sign-in on HTTPS clears it, and signing out there clears
   both. The two-step cookie is named the same way.
+- **Signing out** ends the session in each cookie it clears. One already
+  gone, or one that can't be ended, stops neither the others ending nor the
+  cookies being cleared: the browser is signed out, and one that can't be
+  ended stays in its account's Sessions. The answer waits 2 seconds at most
+  for them, as a new sign-in's does. Where the browser goes to sign out at the
+  provider is asked of the session the page uses, then of the other's.
 - A session lasts 30 days from its last use, and a year at most.
 - **A new sign-in in a browser ends the one it replaces**, as signing out
   does, with [what it plays](#what-ends-with-a-sign-in), its event streams and
@@ -1476,7 +1482,9 @@ The web client's sign-ins:
     can't be ended, the new sign-in stands and the other stays in its
     account's Sessions.
   - When the same account signs in again, its profiles' push subscriptions in
-    that browser go on with the new session.
+    that browser go on with the new session. When it's another account, the
+    browser asks about notifications again and removes the downloads kept
+    there ([web.md](web.md#offline-downloads)).
   - The browser's other tabs are told a second later, with the new cookie in
     the browser by then: they find who's signed in now. What they play stops,
     the same account's too. A tab that asks while the answer is still on its

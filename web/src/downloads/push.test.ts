@@ -9,7 +9,14 @@ vi.mock("./nudges", async (actual) => ({
   notePushDevice: async (device: string | null) => void (noted.device = device),
 }));
 
-const { allowPush, keepSubscribed, leavePush, pushAnswer, pushRefusal: refusedNow } = await import("./push");
+const {
+  allowPush,
+  askPushAfresh,
+  keepSubscribed,
+  leavePush,
+  pushAnswer,
+  pushRefusal: refusedNow,
+} = await import("./push");
 const { deviceId } = await import("../profile");
 
 const key = btoa(String.fromCharCode(...Array.from({ length: 65 }, (_, i) => i + 1)))
@@ -240,6 +247,32 @@ describe("nudges, from the page", () => {
     });
     await keepSubscribed();
     expect(pushAnswer()).toBe("on");
+  });
+
+  it("someone else signed in here is asked afresh, the browser's subscription dropped before theirs is made", async () => {
+    const { pushManager, subscription } = browser();
+    const sent = server();
+    await allowPush();
+    await vi.waitFor(() => expect(noted.device).toBe(deviceId()));
+    sent.length = 0;
+    const order: string[] = [];
+    subscription.unsubscribe.mockImplementation(async () => (order.push("dropped"), true));
+    pushManager.subscribe.mockImplementation(async () => (order.push("made"), subscription));
+    pushManager.getSubscription.mockImplementation(async () => (order.includes("dropped") ? null : subscription));
+    askPushAfresh();
+    expect(pushAnswer()).toBe("unasked");
+    // The worker subscribes no one again by itself, and the server isn't told: it dropped the last one's.
+    await vi.waitFor(() => expect(order).toEqual(["dropped"]));
+    expect(noted.device).toBeNull();
+    await keepSubscribed();
+    expect(sent).toEqual([]);
+
+    // Allowed at once by the next person.
+    order.length = 0;
+    askPushAfresh();
+    expect(await allowPush()).toBe("on");
+    expect(order).toEqual(["dropped", "made"]);
+    await vi.waitFor(() => expect(noted.device).toBe(deviceId()));
   });
 
   it("signing out drops it even where the answer wasn't kept", async () => {
