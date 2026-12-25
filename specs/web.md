@@ -1985,7 +1985,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   Take over. A small player's connection is listed like any other, with
   "in a small player" after its device, and can be taken over.
 - **Casting a channel** ([casting.md](casting.md#live-tv)): Watch goes
-  where Play goes, with a ▾ for just this time, and the live player has a
+  where Play goes, with a ▾ for just this time (or plays here, and says so
+  once, where Play goes to a player that takes no channel), and the live player has a
   cast button that moves the channel to a device. While it plays there,
   the player is that device's remote: channel up and down, Stop, volume
   where the device has it, the guide and Record, and one line saying the

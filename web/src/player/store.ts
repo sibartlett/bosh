@@ -3,6 +3,7 @@
 // it's closed. Small and free of the player's code, so the shell carries it
 // without loading hls.js.
 import { useSyncExternalStore } from "react";
+import type { WhyHere } from "../live/notSent";
 
 /** The room between the small player and what has focus, in pixels. */
 export const MINI_GAP = 12;
@@ -218,6 +219,8 @@ export interface Watching {
    * plays here.
    */
   on: string | null;
+  /** Why it plays here: asked for here, or Play goes to a target that takes no channel (live/notSent.ts); null, Play goes here. */
+  whyHere: WhyHere;
   key: number;
 }
 
@@ -252,16 +255,24 @@ function setWatching(next: Watching | null) {
  * becomes: the one watched already goes on (the small player brought
  * back); another starts afresh. A film playing here stops, but not for a
  * remote: nothing plays here then, and the film keeps the small player's
- * corner.
+ * corner. `whyHere` as `Watching` has it.
  */
-export function openLive(channel: string, opened: WatchOpened | null, on: string | null = null) {
+export function openLive(
+  channel: string,
+  opened: WatchOpened | null,
+  on: string | null = null,
+  whyHere: WhyHere = null,
+) {
   if (watching?.channel === channel && watching.on === on) {
-    if (opened && !watching.opened) setWatching({ ...watching, opened });
+    // Asked for here by now, it stays so; else why it plays here is as when it opened.
+    const why = whyHere === "asked" ? whyHere : watching.whyHere;
+    if ((opened && !watching.opened) || why !== watching.whyHere)
+      setWatching({ ...watching, opened: watching.opened ?? opened, whyHere: why });
     return;
   }
   if (playing && on === null) set(null);
   openings += 1;
-  setWatching({ channel, opened, on, key: openings });
+  setWatching({ channel, opened, on, whyHere, key: openings });
 }
 
 /** Whether the opening `key` still has the player: Autoplay or another device may have put another in its place. */

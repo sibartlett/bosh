@@ -5700,6 +5700,13 @@ the device plays from live with no pause or seek. The mock's **Live TV
 - **TV layout** keeps the same casting choices. Show Watch’s ▾ and the
   live player’s cast button when a reachable device can play a channel.
   With no compatible destination selected, Watch plays here.
+- **Play goes to a player that takes no channel** (one of the account's
+  Bosh players, or a Jellyfin app): Watch plays here. Once there's a
+  picture, the player's note in the corner says why for 8 seconds:
+  "Channels can't be sent to Study laptop, so this one plays here." The
+  small player says it on its own line. It's said, and read out, for the
+  first channel only, until Play is sent somewhere else or the page is
+  loaded again, and never after Watch here (`#live/watch/seven/state-not-sent`).
 - **Said to screen readers**: moving ("Seven is starting on Kitchen TV.
   This player is its remote now."), playing, changing channel, stopping
   ("Stopped Seven on Kitchen TV."), and a card's reason, as an alert.

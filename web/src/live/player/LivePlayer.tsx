@@ -18,6 +18,7 @@ import { whyNoStreams } from "../../profile";
 import { chooseTarget, playsOn, useRemote, type Target } from "../../remote/socket";
 import { STOPPED_EVENT, type StoppedNote } from "../../shell/events";
 import { castsChannels, channelDevices, takeHandedOver } from "../cast";
+import { takeUnsaid, type NotSent } from "../notSent";
 import { ChannelLogo } from "../logo";
 import { RegionTag, twinRegion } from "../region";
 import {
@@ -81,6 +82,8 @@ let stopping: Promise<void> = Promise.resolve();
 export default function LivePlayer(props: {
   channel: string;
   opened: WatchOpened | null;
+  /** Play goes to this target, which takes no channel: said once, as it plays here. */
+  notSentTo: NotSent | null;
   /** Small in a corner, while the person browses. */
   mini: boolean;
   /** Leaves the player, which plays on in a corner. */
@@ -391,6 +394,16 @@ export default function LivePlayer(props: {
   // ---- Said aloud ----
   const [said, setSaid] = useState({ text: "", n: 0 });
   const say = (text: string) => setSaid((before) => ({ text, n: before.n + 1 }));
+
+  // Why it plays here, not where Play goes: once there's a picture, small or whole.
+  const [whyHere, setWhyHere] = useNotice();
+  const plays = !!watching && !card && !waiting;
+  useEffect(() => {
+    if (!plays || !props.notSentTo || !takeUnsaid(props.notSentTo)) return;
+    const why = t("watch.notSentTo", { name: props.notSentTo.name });
+    setWhyHere(why);
+    say(why);
+  }, [plays]);
 
   // ---- Doing what's asked ----
   const blocked = card !== null || !watching;
@@ -853,6 +866,7 @@ export default function LivePlayer(props: {
             </button>
           </div>
           <div className="p-cornered lv-cornered">
+            {whyHere && <p className="p-notice">{whyHere}</p>}
             <div className="p-notice lv-failover" role="status" hidden={!notice && !failing}>
               {failing ? (
                 <p>
@@ -1094,6 +1108,7 @@ export default function LivePlayer(props: {
                 )}
               </span>
             </small>
+            {whyHere && <small className="p-mini-said">{whyHere}</small>}
           </button>
           {watching && isBehind && (
             <button
