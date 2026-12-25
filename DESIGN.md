@@ -2312,7 +2312,10 @@ that all 27 fit.
   ([Saving in a dialog](#saving-in-a-dialog)). None is taller than the
   screen: what's in it scrolls. A TV's zoom enlarges `vh` and `dvh`, so a
   height set by the screen is said in `--dvh`, which leaves the zoom out: a
-  page's too (`min-h-window`), so a short one doesn't scroll.
+  page's too (`min-h-window`), so a short one doesn't scroll. On a TV its
+  title, with a close button there, stays in view while the rest scrolls
+  under it, and what takes focus stops clear of the title and the foot
+  (`DialogHead`); on phones and desktops the title scrolls away.
 
 ### Form fields and errors
 
@@ -5292,7 +5295,7 @@ library", or New episodes only, "As the guide marks them") and
 End late (selects); Keep (All, The latest *n*, Until watched); Priority
 (Low, Normal, High) for its owner and administrators; the library it goes
 to. The foot stays in view while the choices scroll, and on a TV the
-head too: **Stop recording
+head too, as in every dialog: **Stop recording
 this series…** at the left (it asks in place: the button becomes "Yes,
 stop it: what it recorded stays"), Cancel and **Save** at the right; on
 phones the stop takes its own line under them. Opening, focus goes to the
@@ -6794,8 +6797,9 @@ What the mockup uses, and the rules for the client:
   control most in line; Up after Down returns where Down began), Left
   and Right along the row and no further, so every control can be
   reached. Into tabs or a set of choices, focus lands on the current
-  one. OK ticks a checkbox and chooses a radio; radios one above
-  another are left with Left and Right, as any control is.
+  one. OK ticks a checkbox and chooses a radio. Along choices side by
+  side, Left and Right choose as they go and never go round: past the last,
+  and from radios one above another, they leave as from any control.
   A sideways move never lands on a part of the page out of sight.
   A button or a radio that goes off (while its change saves, or as its row
   reaches the end of a list) keeps focus. One that goes gives it to its neighbor; Logs'
@@ -6808,8 +6812,8 @@ What the mockup uses, and the rules for the client:
   A text
   field keeps Left and Right until its caret reaches the end; a date
   or a time gives up its arrows until OK starts editing its parts, and
-  OK again, or leaving, ends it; a number gives up Left and Right; radios and
-  tabs keep Left and Right. OK on a dropdown opens the choices with the
+  OK again, or leaving, ends it; a number gives up Left and Right; tabs keep
+  them. OK on a dropdown opens the choices with the
   current one checked and focused. Up and Down move through available
   choices. OK applies the choice and Back cancels. Both return to the field.
   Back closes a menu or dialog (one with changes asks "Discard changes?"
@@ -6831,7 +6835,11 @@ What the mockup uses, and the rules for the client:
   stick are the remote's arrows, repeating when held, as a remote's do;
   A is OK (presses what has focus); B is Back. Left and Right move a
   text field's caret and pass over a dropdown without changing it, as a
-  remote's do (A opens its choices); a radio is chosen with A. In the player: A plays and pauses with nothing focused (or on the
+  remote's do (A opens its choices); a radio is chosen with A. A on a date or
+  a time starts editing it, as OK does: Left and Right go along its parts,
+  the one they're on filled with `primary`, Up and Down step it, and an empty
+  field starts at today or the time now. A again, or leaving, ends it (in the
+  client alone: the mockup's are for a keyboard or a remote). In the player: A plays and pauses with nothing focused (or on the
   seek bar), LB and RB are −10 s and +10 s, LT and RT the previous and
   next item (in the live player, channel down and up), Y Skip intro
   while one plays (as S), and Start shows the controls with focus on Play (on a

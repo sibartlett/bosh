@@ -14,6 +14,11 @@ type Run = components["schemas"]["RunView"];
 const HOUR = 3_600_000;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const soon = (ms: number) => new Date(Date.now() + ms).toISOString();
+/** 3 AM in New York, the server's zone, so runs hours apart are in one night, noon to noon, whenever this runs. */
+function atThree() {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-27T08:00:00Z"));
+}
 
 const hours = { learned: true, from: 3, to: 7, zone: "America/New_York", now: false };
 const previews = (more: Partial<Kind> = {}): Kind => ({
@@ -801,9 +806,7 @@ test("a new server's cards say there's nothing to do yet, with no Add a library"
 });
 
 test("History: a row per run by day, a night of seek previews as one row, failures with their reason", async () => {
-  // 3 AM in New York, the server's zone: both runs are in last night, noon to noon.
-  vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2026-11-27T08:00:00Z"));
+  atThree();
   const night = (
     id: string,
     started: number,
@@ -1227,6 +1230,7 @@ test("Past runs: a video two runs of a night made is listed once, though only on
 const videos = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `Video ${from + i}`);
 
 test("Past runs: Show more reads the rest of a night's videos, across its runs, focus on the first that came", async () => {
+  atThree();
   const first = run("playback.previews", {
     id: "first",
     job: "n",
@@ -1438,6 +1442,7 @@ test("Past runs: Try them again that goes since they were tried elsewhere hands 
 });
 
 test("Past runs: a run that comes while a night's list is first read is in it", async () => {
+  atThree();
   const [first, second] = ["first", "second"].map((id) =>
     run("playback.previews", { id, job: "n", done: 1, started: ago(id === "first" ? 2 * HOUR : HOUR) }),
   );

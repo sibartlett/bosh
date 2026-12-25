@@ -14,7 +14,7 @@ import { lost } from "../../focusNearby";
 import { asError } from "../../settings/common";
 import { useRemote } from "../../remote/socket";
 import { playingLine } from "../../shell/DeviceMenu";
-import { BareButton, Icon, Menu, Problem, Spinner, useModal } from "../../ui";
+import { BareButton, DialogHead, Icon, Menu, Problem, Spinner, useModal } from "../../ui";
 import { castOf, channelDevices, kindName, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../logo";
 import { ProgramPicture } from "../picture";
@@ -138,9 +138,11 @@ export function ProgramDialog(props: {
         </div>
       </div>
       <div className="lv-dlg-body">
-        <h2 id="lv-dlg-title" ref={heading} tabIndex={-1}>
-          {p.title}
-        </h2>
+        <DialogHead>
+          <h2 id="lv-dlg-title" ref={heading} tabIndex={-1}>
+            {p.title}
+          </h2>
+        </DialogHead>
         <p className="lv-dlg-line">
           {facts.join(" · ")}
           {p.new && <span className="lv-tag">{t("guide.newTag")}</span>}

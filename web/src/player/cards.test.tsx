@@ -118,7 +118,9 @@ test("Pause is on the card only once there's something to pause, and takes the f
   expect(document.activeElement).toBe(within(asking).getByRole("button", { name: /^Cancel/ }));
   answer();
   await screen.findByText(CONVERTING);
-  expect(document.activeElement).toBe(within(await card()).getByRole("button", { name: "Pause" }));
+  // The focus follows a moment after the words are drawn.
+  const pause = within(await card()).getByRole("button", { name: "Pause" });
+  await waitFor(() => expect(document.activeElement).toBe(pause));
 });
 
 test("the card's Pause leaves the focus with what's in use", async () => {

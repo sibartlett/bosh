@@ -4,6 +4,7 @@
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
+import { DialogHead } from "../../ui";
 import { useOpenedOver } from "../../ui/modal";
 
 const KEYS = ["toggle", "seek", "live", "channel", "guide", "record", "volume", "fullScreen", "mute", "leave"] as const;
@@ -19,7 +20,7 @@ export function LiveHelp({ onClose, remote }: { onClose: () => void; remote?: { 
   return (
     <div ref={box} className="p-help" role="dialog" aria-modal="true" aria-labelledby="lv-help-title">
       <div className="p-help-card">
-        <div className="p-view-head">
+        <DialogHead className="p-view-head">
           <h2 id="lv-help-title">{t("player:help.title")}</h2>
           <button
             ref={close}
@@ -33,7 +34,7 @@ export function LiveHelp({ onClose, remote }: { onClose: () => void; remote?: { 
           >
             <PIcon name="close" />
           </button>
-        </div>
+        </DialogHead>
         <dl className="p-keys">
           {remote &&
             REMOTE_KEYS.filter((key) => key !== "mute" || remote.volume).map((key) => (

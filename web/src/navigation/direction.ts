@@ -5,6 +5,8 @@ export interface Navigation {
   from: Element;
   key: string;
   pad: boolean;
+  /** A desktop's own, not a TV's remote or a controller. */
+  keyboard: boolean;
   nearest: (within: HTMLElement[]) => HTMLElement | null;
   rail: () => HTMLElement | undefined;
 }

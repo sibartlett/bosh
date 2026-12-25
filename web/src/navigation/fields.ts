@@ -1,4 +1,5 @@
 import { across, forward as toward, type Handler } from "./direction";
+import { stepParts } from "./dateParts";
 import { shown } from "../ui/focusable";
 // Keep the result only while its search page is mounted and the filter is unchanged.
 const lastResult = new WeakMap<Element, { query: string; link: HTMLElement }>();
@@ -52,31 +53,53 @@ export function forgetField() {
   arrowField = null;
 }
 
-const parted = "input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=week])";
+const parted = "input:is([type=date], [type=time], [type=datetime-local])";
 
-// The date or time field whose arrows are for its parts.
-let editing: Element | null = null;
+// The date or time field whose arrows are for its parts, and what a controller's do to them.
+let editing: { el: HTMLInputElement; step?: (key: string) => void } | null = null;
+
+function stopEditing() {
+  if (!editing) return;
+  delete editing.el.dataset.part;
+  editing = null;
+}
+
+/** The browser changing its own part ends a controller's edit, whose mark is on another. */
+const browsersPart = (e: Event) => {
+  if (editing?.step && !(e instanceof KeyboardEvent && e.key === "Enter")) stopEditing();
+};
 
 /**
  * OK on a date or a time: the arrows are for its parts until OK again, or
  * focus leaves. Until then they leave it, as they leave any other control:
  * the browser never says which part has focus, so no arrow could tell that
- * it had reached the last. Whether `el` is such a field.
+ * it had reached the last. A controller's do the same, but step the parts
+ * here. Whether `el` is such a field.
  */
-export function editParts(el: Element | null, repeat: boolean) {
-  if (!(el instanceof HTMLInputElement) || !el.matches(parted)) return false;
+export function editParts(el: Element | null, repeat: boolean, pad: boolean) {
+  if (!(el instanceof HTMLInputElement) || !el.matches(parted) || (pad && el.readOnly)) return false;
   if (repeat) return true;
-  const start = editing !== el;
-  editing = start ? el : null;
-  if (start)
-    el.addEventListener(
-      "blur",
-      () => {
-        if (editing === el) editing = null;
-      },
-      { once: true },
-    );
+  const start = editing?.el !== el;
+  stopEditing();
+  if (!start) return true;
+  editing = { el, step: pad ? stepParts(el) : undefined };
+  el.addEventListener("blur", stopEditing);
+  // A click is on a part of the browser's own, and so is what's typed: only
+  // the arrows a controller's part takes don't get here.
+  for (const type of ["pointerdown", "keydown"] as const) el.addEventListener(type, browsersPart);
   return true;
+}
+
+/**
+ * A date or a time has parts and no caret: its arrows are for them once OK
+ * has started editing. The browser steps them, until a controller has: the
+ * browser's own part isn't the one marked then, so a remote's go here too.
+ */
+export function editingTakes(el: Element, key: string, pad: boolean) {
+  if (el !== editing?.el) return;
+  if (!pad && !editing.step) return "native";
+  (editing.step ??= stepParts(editing.el))(key);
+  return "handled";
 }
 
 /** Selecting text with Shift: the arrow is the field's, even where the selection can go no further. */
@@ -109,8 +132,6 @@ export function leaveWhenStuck(el: Element | null, key: string, leave: () => voi
 export function fieldOwns(el: Element, key: string, pad: boolean) {
   if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return false;
   if (el.matches("input:is([type=radio],[type=checkbox],[type=range],[type=button],[type=submit])")) return false;
-  // A date or a time has parts and no caret: its arrows are for them once OK has started editing.
-  if (!pad && el === editing) return true;
   if (!pad && el instanceof HTMLTextAreaElement && !across(key))
     return (
       el !== stuck &&

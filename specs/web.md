@@ -1469,7 +1469,8 @@ player stays too, over whatever another device plays there
 (`web/src/player/over.tsx`). With nothing changed, what plays opens over the
 window and the dialog goes with its page.
 
-Its foot stays in view as it scrolls. Save (`DialogSave`) is off, still
+Its foot stays in view as it scrolls, and on a TV its title too, as in every
+dialog. Save (`DialogSave`) is off, still
 focusable, until something changes, except where the dialog opens with
 something to save already: a password made up for someone, a new recording,
 raising logging, a playlist with no connection limit set yet (Save sets the
@@ -3059,7 +3060,9 @@ confirmed web-client session:
   row above or below, Left and Right along it and no further, so no
   control depends on distances to be reached. Left and Right never land
   in the top bar, nor on a part of the page out of sight. A question over
-  a dialog (Discard changes?) moves among its own buttons. Past a
+  a dialog (Discard changes?) moves among its own buttons. Left and Right
+  along choices side by side choose as they go, and at the ends leave or
+  stay as from any control, in a form or not. Past a
   dialog's first or last row, Up and Down scroll it while there's more
   of it to read. From the page's heading (where focus goes when what it
   was on is gone), Left and Right find where the page starts. With a
@@ -3118,7 +3121,10 @@ confirmed web-client session:
   opened, or scrolls to the end of what it opened, before passing it.
 - **Fields on a TV**: the arrows leave a date or a time until OK starts
   editing it. Then all four are for its parts, until OK again or until
-  focus leaves. A text box of several lines keeps Up and Down between its
+  focus leaves. A controller's A and directions do the same; the client steps
+  the parts itself, as browsers ignore made-up keys, and marks the one it's on
+  (`web/src/navigation/dateParts.ts`). In Firefox they go in the order the
+  language writes them, and the mark stays on its first part. A text box of several lines keeps Up and Down between its
   lines and gives them up on its first and last. An arrow that selects
   text, with Shift, never leaves the field.
 - **The dialog or menu opened last** has the arrows and Back, wherever it

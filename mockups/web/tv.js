@@ -626,9 +626,11 @@
     }
     // Its arrows leave a date or a time until OK starts editing its parts.
     if (el.matches(parted)) return el === editing;
-    // Choices in a row (radios, sliders) take Left and Right; Up and Down leave
-    // them. A closed select takes none: OK opens it.
-    if (el.matches("[role=slider], input[type=range], input[type=radio]")) return across(key);
+    // Choices side by side take a remote's Left and Right up to their ends; past
+    // those, and from ones one above another, the arrow leaves. A desktop's are the browser's.
+    if (el.matches("input[type=radio]")) return across(key) && (!on || choiceBeside(el, key));
+    // Sliders take Left and Right; Up and Down leave them. A closed select takes none: OK opens it.
+    if (el.matches("[role=slider], input[type=range]")) return across(key);
     // A number has no caret and no parts: it gives up both.
     if (el.matches("input[type=number]")) return false;
     // A text field moves its caret, until the caret reaches the end it's moving to.
@@ -644,6 +646,15 @@
     }
     if (el.closest("[role=tablist], [role=radiogroup]") && across(key)) return true;
     return false;
+  }
+  /** Whether another choice of the same set is drawn beside `el` that way. */
+  function choiceBeside(el, key) {
+    const c = el.getBoundingClientRect();
+    return [...document.querySelectorAll(`input[type=radio][name="${CSS.escape(el.name)}"]:enabled`)].some((other) => {
+      const r = other.getBoundingClientRect();
+      const level = Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top) > Math.min(r.height, c.height) / 2;
+      return other !== el && shown(other) && level && (key === "ArrowRight" ? r.left > c.left : r.left < c.left);
+    });
   }
   function padAdjusts(el, step) {
     // A slider of its own (a rating's stars) takes the arrows as keys.
