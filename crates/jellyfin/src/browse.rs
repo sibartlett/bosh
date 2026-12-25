@@ -542,18 +542,21 @@ pub(crate) async fn named_kept(jellyfin: &Jellyfin, caller: &Caller, q: &Q, ids:
     Ok(page.items.into_iter().map(|w| w.id).collect())
 }
 
-/// Those of `works` the catalog finds by a search for `term`, by any of
-/// their names, each with how near it is. It has no names of a season, nor
-/// of an episode with no copy.
-pub(crate) async fn nearest(
+/// Keeps those of `works` a search for `term` finds, each with how near it
+/// is: by any of its names the catalog has, else by its titles, as it has
+/// no names of a season, nor of an episode with no copy. `within` is the
+/// library they were gathered from, if it was one.
+pub(crate) async fn keep_found(
     jellyfin: &Jellyfin,
     caller: &Caller,
-    works: Vec<Uuid>,
     term: &str,
+    within: Option<Uuid>,
+    works: &mut Vec<Listed>,
 ) -> JfResult<HashMap<Uuid, SortKey>> {
     let query = WorksQuery {
         kinds: ["movie", "show", "episode"].map(str::to_owned).to_vec(),
-        only: Some(works),
+        libraries: within.map(|library| vec![library]),
+        only: Some(works.iter().map(|w| w.id).collect()),
         without_copies: true,
         profile: Some(caller.token.profile),
         search: Some(term.to_owned()),
@@ -562,7 +565,12 @@ pub(crate) async fn nearest(
         ..WorksQuery::default()
     };
     let page = jellyfin.inner.catalog.query_works(&caller.limits.access, &query).await?;
-    Ok(page.items.into_iter().map(|w| (w.id, w.key)).collect())
+    let mut near: HashMap<Uuid, SortKey> = page.items.into_iter().map(|w| (w.id, w.key)).collect();
+    works.retain(|w| near.contains_key(&w.id) || w.titles().any(|title| catalog::found_by(title, term)));
+    for work in works.iter() {
+        near.entry(work.id).or_insert_with(|| work.nearest(term));
+    }
+    Ok(near)
 }
 
 /// The flags that keep works of a kind, as the guide judges programs.
@@ -833,23 +841,21 @@ pub(crate) async fn held(
     if narrowed || !sorts.is_empty() {
         query.only = Some(held.iter().map(|(work, _)| *work).collect());
         query.without_copies = true;
+        // Looked for in what's read, which may be seasons.
+        let term = query.search.take();
         (query.offset, query.limit) = (0, catalog::QUERIED_AT_MOST);
-        // With no sort, in no order: the list's is kept.
-        if let Some(first) = sorts.first() {
+        // With no sort, in no order: the list's is kept. A search's first is
+        // how near they are, known once they're found.
+        if let (None, Some(first)) = (&term, sorts.first()) {
             (query.sort, query.descending) = *first;
         }
         let page = catalog.query_works(access, &query).await?;
-        // How near a season is to a search isn't in the catalog's index.
-        let term = items::search_term(q).filter(|_| query.sort == WorksSort::Nearest);
-        let first = page.items.iter().map(|w| match &term {
-            Some(term) if w.kind == "season" => {
-                let sorted = catalog::sort_title(&w.title);
-                (w.id, catalog::nearest_key(&w.kind, [w.title.as_str(), &sorted], term))
-            }
-            _ => (w.id, w.key.clone()),
-        });
-        let first = first.collect();
-        let mut works: Vec<Listed> = page.items.into_iter().map(listed).collect();
+        let (read, mut works): (HashMap<_, _>, Vec<_>) =
+            page.items.into_iter().map(|w| ((w.id, w.key.clone()), listed(w))).unzip();
+        let first = match term {
+            Some(term) => keep_found(jellyfin, caller, &term, None, &mut works).await?,
+            None => read,
+        };
         keep_having(jellyfin, caller, &having, &mut works).await?;
         let traits = items::Traits::of(q);
         if traits.played.is_some() {

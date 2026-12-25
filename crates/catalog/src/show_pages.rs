@@ -274,6 +274,9 @@ impl Catalog {
                       coalesce(e.date > ?3, 0) AS "to_air!: bool",
                       (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = e.id
                          AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL)
+                         AND (?2 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
+                              JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = f.id
+                              AND l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
                          ORDER BY m.added LIMIT 1) AS "follows?: Uuid"
                FROM works e WHERE e.parent_id = ?1 AND e.kind = 'episode'
                  AND EXISTS (SELECT 1 FROM works w WHERE w.id = e.id

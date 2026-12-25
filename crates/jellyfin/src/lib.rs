@@ -202,8 +202,8 @@ struct Inner {
     /// app's token, so that signing in again records a device removed since
     /// at once.
     app_devices_seen: Mutex<std::collections::HashMap<uuid::Uuid, i64>>,
-    /// The audio and subtitle settings each token's app last read or sent.
-    tracks_told: Mutex<std::collections::HashMap<uuid::Uuid, users::TrackSettings>>,
+    /// The profile's settings, as each token's app last read or sent them.
+    settings_told: Mutex<std::collections::HashMap<uuid::Uuid, users::AppSettings>>,
 }
 
 /// How often an app's device is said to be heard from, at most.
@@ -253,7 +253,7 @@ impl Jellyfin {
                 seeds: Mutex::default(),
                 downloads: OnceLock::new(),
                 app_devices_seen: Mutex::default(),
-                tracks_told: Mutex::default(),
+                settings_told: Mutex::default(),
             }),
         }
     }
