@@ -154,7 +154,7 @@ impl CpuTonemap {
         if caps.tonemap_lut {
             Self::Lut
         } else if caps.tonemapx && !hlg {
-            Self::Tonemapx { peak: video.hdr10_peak.filter(|_| video.has_hdr10_base()), reshape: false }
+            Self::Tonemapx { peak: video.hdr10_peak, reshape: false }
         } else {
             Self::Zimg
         }
@@ -2032,6 +2032,13 @@ impl Plan {
         {
             v.pipeline = Pipeline::Software;
             v.tonemap = Some(Tonemapper::Zscale);
+            // The GPU took these for 1000 cd/m² whatever their light levels
+            // say ([`own_gpu_curve`]): the CPU goes on from there.
+            if let CpuTonemap::Tonemapx { peak, .. } = &mut v.cpu_tonemap
+                && v.unknown_peak
+            {
+                *peak = None;
+            }
         }
         let mut warnings = std::mem::take(&mut plan.warnings);
         self.warn_without_gpu_tonemapping(&mut warnings);
@@ -8291,6 +8298,15 @@ mod tests {
         (m.streams[0].hdr10_metadata, m.streams[0].hdr10_peak) = (Some(true), None);
         assert_eq!(Plan::build(&request(), &m, &cuda, None).unwrap().video.unwrap().tonemap, Some(Tonemapper::Cuda));
         assert!(!wants(&cuda, &m) && wants(&with_tonemapx(cuda), &m));
+        // Taking over, it goes on from the GPU's 1000 cd/m² where there is
+        // no mastering display, and by the peak where there is.
+        let mut cuda = with_tonemapx(nvidia());
+        cuda.caps.cuda_tonemap = true;
+        for (metadata, told) in [(false, None), (true, Some(4000))] {
+            (m.streams[0].hdr10_metadata, m.streams[0].hdr10_peak) = (Some(metadata), Some(4000));
+            let cpu = Plan::build(&request(), &m, &cuda, None).unwrap().without_gpu_tonemapping();
+            assert!(args_string(&cpu, 0, 2).contains(&tonemapx(told, false, true)), "{}", args_string(&cpu, 0, 2));
+        }
         // Dolby Vision on OpenCL goes by its own metadata.
         assert!(!wants(&opencl, &ten_bit(media(DynamicRange::DolbyVision, Some(8)))));
         // Nor for what isn't HDR10, or isn't the first video, whose frames
