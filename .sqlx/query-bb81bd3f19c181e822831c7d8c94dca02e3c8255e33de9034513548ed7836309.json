@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT updated = ?2 AND kept_by IS NULL AND home_position IS NULL AND library_position IS NULL\n                      AND NOT ?3 AS \"as_made!: bool\"\n               FROM collections WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "as_made!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "bb81bd3f19c181e822831c7d8c94dca02e3c8255e33de9034513548ed7836309"
+}

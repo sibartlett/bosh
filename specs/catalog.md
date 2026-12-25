@@ -1093,6 +1093,19 @@ listed, so its works follow the library:
   ([jellyfin.md](jellyfin.md#browsing)); "is not" leaves the same titles out. A
   rule names no region. Subtitle languages count the subtitle files beside a
   video as well as the tracks in it.
+- **What a title's files are** (resolution, HDR, edition, duration, audio
+  and subtitle languages) is read from the copies in the collection's own
+  library: a 4K copy in another library doesn't make a film 4K in this one.
+  A playlist has no library of its own, so it reads the copies in every
+  library the profile sees. Only copies the profile sees count, either way,
+  and a show's are its episodes'. A title with no files there is in neither
+  answer: "is not 4K", "HDR is no" and "audio language is not French" leave
+  it out as "is" does, as there's nothing to judge. Duration falls back to
+  the one TMDB gives for a title with no files.
+- **Released in the last…** counts titles that are out: a release date up to
+  and including today. "Isn't in the last…" counts those that came out before
+  then. A title still to come, or with no date, is in neither. One whose year
+  alone is known counts as released on January 1 of it.
 - **The viewer's own data**: unwatched, in progress, watched, times
   watched, last watched, rated, in My List. These are evaluated for the
   profile looking, so one collection shows each person their own; a

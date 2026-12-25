@@ -1365,6 +1365,52 @@ async fn rule_dates_count_days_in_the_servers_time_zone() {
     assert_eq!(found(before).await, vec![earlier], "the 18th there");
 }
 
+/// "Released in the last…" and "isn't in the last…" are of titles that are
+/// out, today's too, as the server's time zone has it: one still to come,
+/// or with no date, is in neither.
+#[tokio::test]
+async fn a_rule_on_what_was_lately_released_finds_only_what_is_out() {
+    let mut f = fixture().await;
+    // 01:06 on 2026-11-19 in Kiritimati, 11:06 on the 18th in UTC.
+    let mut made = Vec::new();
+    for (title, released) in [
+        ("Tomorrow there", Some("2026-11-20")),
+        ("Today there", Some("2026-11-19")),
+        ("Today here", Some("2026-11-18")),
+        ("Thirty days back here", Some("2026-10-19")),
+        ("Thirty one days back here", Some("2026-10-18")),
+        ("Long ago", Some("1995-12-15")),
+        ("Undated", None),
+    ] {
+        let id = f.movie(title, 2026, &[], 7.0, MOVIES, 0).await;
+        let mut tx = f.db.write().await.unwrap();
+        // With no date, its year would do for one.
+        let dated = "UPDATE works SET date = ?2, year = CASE WHEN ?2 IS NOT NULL THEN year END WHERE id = ?1";
+        sqlx::query(dated).bind(id).bind(released).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        made.push(id);
+    }
+    let [_, there, here, thirty, more, old, _] = made[..] else { panic!("{made:?}") };
+    for (zone, lately, before) in [
+        ("UTC", vec![here, thirty], vec![more, old]),
+        ("Pacific/Kiritimati", vec![there, here], vec![thirty, more, old]),
+    ] {
+        let context = Context::new(f.clock.clone(), Arc::new(SeededRandom::new(7)));
+        context.set_zone(context::Zone::named(zone).unwrap());
+        let catalog = Catalog::new(context, f.db.clone());
+        for (op, expected) in [("in_last", lately), ("not_in_last", before)] {
+            let rule = json!({ "version": 1, "kind": "movie", "sort": { "by": "released", "descending": true },
+                "match": { "all": [ { "field": "released", "op": op, "values": [30], "unit": "days" } ] } });
+            let rule = SmartRule::parse(&rule).unwrap();
+            for scope in [RuleScope::Library(MOVIES), RuleScope::Everywhere] {
+                let found = catalog.evaluate_rule(&Access::everything(), PROFILE, &rule, scope, 0, 10).await.unwrap();
+                let ids: Vec<Uuid> = found.items.into_iter().map(|w| w.id).collect();
+                assert_eq!((ids, found.total), (expected.clone(), expected.len() as i64), "{op}, {zone}");
+            }
+        }
+    }
+}
+
 #[tokio::test]
 async fn replacing_a_playlists_entries_keeps_those_the_caller_doesnt_see_in_place() {
     let (f, [inception, heat, up, paddington]) = movies().await;
