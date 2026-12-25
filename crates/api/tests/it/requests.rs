@@ -450,6 +450,11 @@ async fn a_request_says_why_it_cant_be_made() {
     let down = json(down).await;
     assert_eq!(down["code"], "connection_down");
     assert_eq!(down["details"]["connection"], json!(radarr));
+    assert_eq!(down["message"], "radarr answered, but it's having trouble. Try again in a moment.");
+    s.fake.set_failing(502);
+    let away = json(s.request(json!({ "work": HEAT })).await).await;
+    assert_eq!(away["code"], "connection_down");
+    assert_eq!(away["message"], "radarr can't be reached. Try again later.");
 }
 
 #[tokio::test]

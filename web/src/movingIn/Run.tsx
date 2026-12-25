@@ -22,7 +22,7 @@ import {
   type Progress as RunProgress,
   type RunInfo,
 } from "./data";
-import { SignInButton } from "./MovingInArea";
+import { SignInButton, WrongAccount } from "./MovingInArea";
 import { Avatar, SumItem } from "./Plan";
 import {
   careProblem,
@@ -107,7 +107,8 @@ export function Progress({ move, flash }: { move: MoveState; flash: ReactNode })
         }
       />
       {flash}
-      {move.state === "needs_sign_in" && (
+      {move.state === "needs_sign_in" && move.wrong_account && <WrongAccount name={run.server_name} after="resume" />}
+      {move.state === "needs_sign_in" && !move.wrong_account && (
         <Notice
           tone="trouble"
           icon="key"

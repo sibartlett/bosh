@@ -981,6 +981,65 @@ async fn a_copy_with_the_audio_asked_for_is_taken_over_the_usual_one_without_it(
     assert_eq!(copy_of(again(&s, "sam", &first, SAMS_PHONE).await).await, json!(s.copy));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_with_the_subtitles_asked_for_is_taken_after_the_audio_and_said_beforehand() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    // The usual copy, for its being newer, is in English and has no subtitles.
+    add_a_newer_copy(&s).await;
+    s.execute("UPDATE files SET probe = json_remove(probe, '$.streams[2]') WHERE path = 'Newer.mkv'").await;
+    let newer = Uuid::from_u128(0xd3);
+    let copy_of = async |more: Value| {
+        let answer = ask_with(&s, more).await;
+        assert_eq!(answer.status(), StatusCode::CREATED);
+        json(answer).await["downloads"][0]["copy"].clone()
+    };
+    assert_eq!(copy_of(json!({})).await, json!(newer));
+    assert_eq!(copy_of(json!({ "subtitles": [] })).await, json!(newer), "none asked for");
+    assert_eq!(copy_of(json!({ "subtitles": ["en"] })).await, json!(s.copy));
+    assert_eq!(copy_of(json!({ "subtitles": ["es"] })).await, json!(newer), "none has them");
+
+    // The work says so, for each language of its copies as they name it, where it isn't the usual copy.
+    let said = async || {
+        let film = json(s.send("sam", Method::GET, &format!("/api/v1/works/{}", s.work), None, None).await).await;
+        assert_eq!(film["downloads"][0]["copy"], json!(newer), "{film}");
+        let of = |x: &Value| json!([x["audio"], x["subtitles"], x["downloads"][0]["copy"]]);
+        film["downloads_for"].as_array().unwrap().iter().map(of).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        said().await,
+        [json!([null, ["eng"], s.copy]), json!(["eng", ["eng"], s.copy]), json!(["fre", [], s.copy])],
+        "French is all in the older one, its subtitles too"
+    );
+    // A copy in a library the profile doesn't see is never said, nor taken.
+    let shelf = Uuid::from_u128(0xf1);
+    s.execute(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (x'000000000000000000000000000000f1', 'Attic', 'movies', 1, 'en', 'US', 0, 0);
+         INSERT INTO locations (id, library_id, connection_id, root, position)
+         SELECT x'000000000000000000000000000000f2', x'000000000000000000000000000000f1', connection_id, '/attic', 0
+         FROM locations;
+         INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable)
+         SELECT x'000000000000000000000000000000f1', work_id, root_id, kind, 1, 1 FROM library_works;
+         UPDATE files SET location_id = x'000000000000000000000000000000f2'
+         WHERE id != x'000000000000000000000000000000d2'",
+    )
+    .await;
+    assert_eq!(said().await.len(), 3, "seen there too");
+    let seen: Uuid =
+        sqlx::query_scalar("SELECT id FROM libraries WHERE id != ?1").bind(shelf).fetch_one(s.db.read()).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profile_limits SET limits = json_set(limits, '$.libraries', json(?2)) WHERE profile_id = ?1")
+        .bind(SAM.profile)
+        .bind(json!([seen]).to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(said().await, [] as [Value; 0]);
+    assert_eq!(copy_of(json!({ "subtitles": ["en"] })).await, json!(newer));
+}
+
 /// What `who` is told of the usual subtitles of downloads of `works`, `asked` for so.
 async fn usual(s: &Server, who: &str, works: &str, asked: &str) -> (StatusCode, Value) {
     let uri = format!("/api/v1/conversions/usual?works={works}&{asked}");
@@ -1364,7 +1423,7 @@ async fn a_device_removed_is_told_to_remove_what_it_has_and_comes_back_as_new() 
     assert_eq!(removed.status(), StatusCode::NO_CONTENT);
     let list = s.list("sam").await;
     assert_eq!(s.state_of(&list, &coming), "", "one under way is canceled");
-    assert_eq!(s.state_of(&list, &on_it), "on_device");
+    assert_eq!(s.state_of(&list, &on_it), "", "nor is one on it said, though it's still to be told");
     assert_eq!(kept(&s).await, 2, "both files kept, for another device");
     let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
     assert!(devices["devices"].as_array().unwrap().is_empty());

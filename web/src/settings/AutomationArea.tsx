@@ -34,21 +34,17 @@ import {
   useSent,
 } from "../ui";
 import { AreaHead, fieldError, Section, useFlash, useSay } from "./common";
+import { FAILING, isService, type Service } from "./tasks";
 import { takeBack, targetQuery, useTakeBackLeft, type Tested } from "./tested";
 import { connectionsQuery, type Connection } from "./tmdb";
 
 /** The services, by their integrations' ids. */
-export type Service = "radarr" | "sonarr";
 export const SERVICES: Service[] = ["radarr", "sonarr"];
 export const SERVICE_NAME: Record<Service, string> = { radarr: "Radarr", sonarr: "Sonarr" };
 /** The library kind each service fills. */
 const LIBRARY_KIND: Record<Service, string> = { radarr: "movies", sonarr: "shows" };
 /** The service that fills a library kind. */
 const serviceFor = (kind: string): Service => (kind === LIBRARY_KIND.sonarr ? "sonarr" : "radarr");
-
-export function isService(id: string | undefined): id is Service {
-  return id === "radarr" || id === "sonarr";
-}
 
 /** The connections to Radarr and Sonarr, in the order they're listed. */
 export function fulfillers(connections: Connection[] | undefined): Connection[] {
@@ -91,7 +87,7 @@ export function useReasonWords() {
       "name_not_found",
       "fulfiller.address_not_web",
       "fulfiller.key_refused",
-      "fulfiller.failing",
+      FAILING,
       "fulfiller.not_the_service",
       "fulfiller.not_as_the_service",
       "fulfiller.no_root_folders",
@@ -109,8 +105,6 @@ export function useReasonWords() {
   };
 }
 
-/** It answers that it's busy or failing. */
-const FAILING = "fulfiller.failing";
 /** Whether nothing comes of asking it: one that's busy or failing answers, and may be fine in a moment. */
 const outOfReach = ({ health }: Connection) => health?.state === "offline" && health.reason !== FAILING;
 

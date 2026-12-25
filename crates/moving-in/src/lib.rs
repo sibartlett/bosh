@@ -191,6 +191,14 @@ struct Waiting {
     signed_in_at: u64,
 }
 
+/// Whose a token is, and the servers they have, where plex.tv was asked.
+type Checked = (plex::Account, Option<Vec<Resource>>);
+
+/// `server`, of those an account has, if it owns it.
+fn own<'a>(resources: &'a [Resource], server: &str) -> Option<&'a Resource> {
+    resources.iter().find(|r| r.owned && r.client_identifier == server)
+}
+
 /// The sign-in, held in memory only.
 #[derive(Default)]
 struct Session {
@@ -198,7 +206,9 @@ struct Session {
     pin: Option<(i64, Option<Waiting>)>,
     token: Option<Secret>,
     account: Option<plex::Account>,
-    resources: Vec<Resource>,
+    /// The account's servers, its own and those shared with it, as plex.tv
+    /// last listed them: none while it hasn't.
+    resources: Option<Vec<Resource>>,
     chosen: Option<Chosen>,
     looking: Looking,
     /// Each Home user's token for the chosen server, by their id.
@@ -230,7 +240,7 @@ impl Session {
 
     /// Takes `token`'s sign-in in place of the one before, and of what was
     /// found with it.
-    fn sign_in(&mut self, token: Secret, account: plex::Account, admin: Option<Uuid>) {
+    fn sign_in(&mut self, token: Secret, (account, resources): Checked, admin: Option<Uuid>) {
         let admin = admin.or(self.admin);
         let generation = self.generation + 1;
         *self = Self {
@@ -238,6 +248,7 @@ impl Session {
             signed_in_at: generation,
             token: Some(token),
             account: Some(account),
+            resources,
             admin,
             ..Self::default()
         };
@@ -250,6 +261,11 @@ impl Session {
             account: self.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
             server: self.chosen.as_ref().map(|c| c.info.clone()),
         }
+    }
+
+    /// Whether the account is known not to own `server`.
+    fn lacks(&self, server: &str) -> bool {
+        self.resources.as_ref().is_some_and(|resources| own(resources, server).is_none())
     }
 
     /// Whether nothing is lost by dropping it.
@@ -585,8 +601,8 @@ impl MovingIn {
         let tv =
             PlexTv::new(self.inner.context.clone(), self.inner.urls.clone(), self.inner.client_id.clone(), &[&token])?;
         // Checked first: one Plex refuses leaves the sign-in before as it is.
-        let account = tv.account(&token).await?;
-        self.session().sign_in(token, account, Some(admin));
+        let checked = self.whose(&tv, &token).await?;
+        self.session().sign_in(token, checked, Some(admin));
         if let Some(address) = address {
             self.choose(None, Some(address)).await?;
         }
@@ -611,7 +627,7 @@ impl MovingIn {
             // Not allowed yet: a sign-in before still holds.
             return Ok(SignInState { waiting: true, ..self.session().sign_in_state() });
         };
-        let account = tv.with_tokens(self.inner.context.clone(), &[&token])?.account(&token).await?;
+        let checked = self.whose(&tv.with_tokens(self.inner.context.clone(), &[&token])?, &token).await?;
         let state = {
             // Checked and taken under one lock: another sign-in started
             // meanwhile (or this one taken by another poll) drops this one.
@@ -619,11 +635,51 @@ impl MovingIn {
             if session.pin != Some((pin, waiting)) {
                 return Ok(session.sign_in_state());
             }
-            session.sign_in(token, account, None);
+            session.sign_in(token, checked, None);
             session.sign_in_state()
         };
         self.resumed(waiting).await?;
         Ok(state)
+    }
+
+    /// Whose `token` is. With a move there already is, also which servers
+    /// they have, so it's known at once whether they own its server; plex.tv
+    /// not saying, the move finds out ([`Self::server_for`]).
+    async fn whose(&self, tv: &PlexTv, token: &Secret) -> Result<Checked, MoveError> {
+        if self.inner.store.latest().await?.is_none() {
+            return Ok((tv.account(token).await?, None));
+        }
+        // Not waited for as long as an answer that's needed.
+        let servers = tokio::time::timeout(plex::TRY_TIMEOUT, tv.servers(token));
+        let (account, servers) = tokio::join!(tv.account(token), servers);
+        Ok((account?, servers.ok().and_then(Result::ok)))
+    }
+
+    /// Refuses to move in again from `server` signed in to an account that
+    /// doesn't own it. Not signed in, or with plex.tv not saying, the move
+    /// goes on until it needs Plex.
+    pub(crate) async fn owns(&self, server: &str) -> Result<(), MoveError> {
+        let Ok((token, generation)) = self.token() else { return Ok(()) };
+        let known = self.session().resources.clone();
+        if known.as_deref().is_some_and(|resources| own(resources, server).is_some()) {
+            return Ok(());
+        }
+        let owned = match self.listed(&self.tv()?, &token, generation).await {
+            Ok(resources) => own(&resources, server).is_some(),
+            Err(_) => known.is_none(),
+        };
+        if owned { Ok(()) } else { Err(MoveError::NotOwned) }
+    }
+
+    /// The servers of the account signed in at `generation`, asked of
+    /// plex.tv and kept with its sign-in, if it's still that one.
+    async fn listed(&self, tv: &PlexTv, token: &Secret, generation: u64) -> Result<Vec<Resource>, PlexError> {
+        let resources = tv.servers(token).await?;
+        let mut session = self.session();
+        if session.generation == generation {
+            session.resources = Some(resources.clone());
+        }
+        Ok(resources)
     }
 
     /// An approval in a planning tab must not sign in a different move
@@ -663,6 +719,7 @@ impl MovingIn {
                 let needed = {
                     let job = self.job_session();
                     job.signed_in_at == waiting.signed_in_at
+                        || job.lacks(&run.server_id)
                         || (state == Some("sign_in") && job.signed_in_at == job.refused)
                 };
                 if !needed || !matches!(state, Some("sign_in" | "plex")) {
@@ -670,6 +727,8 @@ impl MovingIn {
                 }
                 self.hand_over(true);
                 self.job_session().looking = Looking::Not;
+                // Whose sign-in it has may be all that changes.
+                self.changed(state_name(&run), Some(&run.step));
             }
             run.id
         };
@@ -685,8 +744,8 @@ impl MovingIn {
     /// The account's servers; owned ones are tried at the addresses plex.tv
     /// gives, briefly, to say whether they answer.
     pub async fn servers(&self) -> Result<Vec<ServerInfo>, MoveError> {
-        let (token, _) = self.token()?;
-        let resources = self.tv()?.servers(&token).await?;
+        let (token, generation) = self.token()?;
+        let resources = self.listed(&self.tv()?, &token, generation).await?;
         let mut tries = tokio::task::JoinSet::new();
         for (index, resource) in resources.iter().enumerate() {
             if !resource.owned {
@@ -713,7 +772,6 @@ impl MovingIn {
             })
             .collect();
         servers.sort_by_key(|s| !s.owned);
-        self.session().resources = resources;
         Ok(servers)
     }
 
@@ -767,28 +825,29 @@ impl MovingIn {
 
     async fn choose(&self, id: Option<&str>, address: Option<Url>) -> Result<ServerInfo, MoveError> {
         let (token, generation) = self.token()?;
-        let mut resources = self.session().resources.clone();
-        if resources.is_empty() {
-            resources = self.tv()?.servers(&token).await?;
-            self.session().resources = resources.clone();
-        }
+        let known = self.session().resources.clone();
+        // Listed anew where it isn't among those known: it may be theirs since.
+        let owned = async |server: &str| {
+            if let Some(resource) = known.as_deref().and_then(|resources| own(resources, server)) {
+                return Ok(resource.clone());
+            }
+            match self.listed(&self.tv()?, &token, generation).await {
+                Ok(listed) => own(&listed, server).cloned().ok_or(MoveError::NotOwned),
+                Err(PlexError::Unreachable(_)) if known.is_some() => Err(MoveError::NotOwned),
+                Err(err) => Err(err.into()),
+            }
+        };
         let (resource, address, server) = match (id, address) {
             (Some(id), address) => {
-                let resource = resources
-                    .iter()
-                    .find(|r| r.client_identifier == id)
-                    .ok_or_else(|| invalid("id", "movingIn.whichServer", None))?;
-                if !resource.owned {
-                    return Err(MoveError::NotOwned);
-                }
-                let token = server_token(resource, &token);
-                let reached = match self.reach(resource, &token, address.as_ref()).await {
+                let resource = owned(id).await?;
+                let token = server_token(&resource, &token);
+                let reached = match self.reach(&resource, &token, address.as_ref()).await {
                     Some(reached) => Some(reached),
                     // Chosen again by id (a catch-up): the address the last
                     // move reached it at, where plex.tv's don't answer.
                     None if address.is_none() => match self.inner.store.latest().await? {
                         Some(run) if run.server_id == id => match parse_address(&run.address) {
-                            Ok(last) => self.reach(resource, &token, Some(&last)).await,
+                            Ok(last) => self.reach(&resource, &token, Some(&last)).await,
                             Err(_) => None,
                         },
                         _ => None,
@@ -796,7 +855,7 @@ impl MovingIn {
                     None => None,
                 };
                 let (address, server) = reached.ok_or(MoveError::Unreachable)?;
-                (resource.clone(), address, server)
+                (resource, address, server)
             }
             (None, Some(address)) => {
                 // Which server is there, asked without a token: the token
@@ -810,11 +869,8 @@ impl MovingIn {
                 )
                 .await?;
                 let machine = unknown.identity().await?;
-                let resource = resources.iter().find(|r| r.client_identifier == machine).ok_or(MoveError::NotOwned)?;
-                if !resource.owned {
-                    return Err(MoveError::NotOwned);
-                }
-                let token = server_token(resource, &token);
+                let resource = owned(&machine).await?;
+                let token = server_token(&resource, &token);
                 let server = PlexServer::new(
                     self.inner.context.clone(),
                     address.clone(),
@@ -823,7 +879,7 @@ impl MovingIn {
                     &[&token],
                 )
                 .await?;
-                (resource.clone(), address, server)
+                (resource, address, server)
             }
             (None, None) => return Err(invalid("id", "movingIn.whichServer", None)),
         };
@@ -1042,6 +1098,7 @@ impl MovingIn {
         }
         if request.again {
             let latest = latest.ok_or(MoveError::NotFound)?;
+            self.owns(&latest.server_id).await?;
             // PINs typed again, a restart or a catch-up having forgotten
             // them: checked with Plex, so they need the sign-in.
             let pins = self.pins_again(&latest, &request).await?;
@@ -1552,18 +1609,25 @@ impl MovingIn {
         // The run and the sign-in as one: no run ends between the two.
         // Its failure is the stop's own, said as it's tried.
         let _ = self.settle().await;
-        let (latest, signed_in) = {
+        let (latest, signed_in, wrong_account) = {
             let _ending = self.inner.ending.read().await;
             let latest = self.inner.store.latest().await?;
-            let signed_in = if latest.as_ref().is_some_and(|run| run.state == store::RUNNING) {
-                self.job_session().token.is_some()
-            } else {
-                self.session().token.is_some()
-            };
-            (latest, signed_in)
+            let running = latest.as_ref().is_some_and(|run| run.state == store::RUNNING);
+            let session = if running { self.job_session() } else { self.session() };
+            let wrong_account = latest.as_ref().is_some_and(|run| session.lacks(&run.server_id));
+            let signed_in = session.token.is_some();
+            drop(session);
+            (latest, signed_in, wrong_account)
         };
         let Some(run) = latest else {
-            return Ok(MoveState { state: MoveStateName::None, signed_in, run: None, report: false, undo: None });
+            return Ok(MoveState {
+                state: MoveStateName::None,
+                signed_in,
+                wrong_account,
+                run: None,
+                report: false,
+                undo: None,
+            });
         };
         let state = state_name(&run);
         let report = run.has_report && run.ended.is_some_and(|e| e >= self.now() - REPORT_KEPT_MS);
@@ -1591,7 +1655,7 @@ impl MovingIn {
             why: run.why.clone(),
             progress: run.progress.clone(),
         };
-        Ok(MoveState { state, signed_in, run: Some(info), report, undo })
+        Ok(MoveState { state, signed_in, wrong_account, run: Some(info), report, undo })
     }
 
     /// The last run's report, for a week after it ended.
@@ -1669,6 +1733,7 @@ impl MovingIn {
             return Ok(Some(HomeLine {
                 step: Some(run.step.clone()),
                 waiting: run.progress.waiting.clone(),
+                wrong_account: self.job_session().lacks(&run.server_id),
                 steps_done: Some(done),
                 steps: Some(STEPS.len() as u32),
                 history_coming: false,
@@ -1688,6 +1753,7 @@ impl MovingIn {
         Ok(coming.then_some(HomeLine {
             step: None,
             waiting: None,
+            wrong_account: false,
             steps_done: None,
             steps: None,
             history_coming: true,

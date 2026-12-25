@@ -410,6 +410,7 @@ async fn sorts_and_durations_are_of_the_copies_a_profile_sees() {
         ("title", WorksSort::Name),
         ("year", WorksSort::Year),
         ("released", WorksSort::Released),
+        ("latest_episode", WorksSort::LatestEpisode),
         ("added", WorksSort::Added),
         ("audience_rating", WorksSort::AudienceRating),
         ("critic_rating", WorksSort::CriticRating),
@@ -538,6 +539,7 @@ async fn a_shows_episodes_a_label_hides_dont_answer_its_rules() {
     let hides = Access::new(Some(vec![SEEN]), vec![rule]);
     for condition in [
         json!({ "field": "episode_released", "op": "after", "values": ["2026-01-01"] }),
+        json!({ "field": "latest_episode", "op": "after", "values": ["2026-01-01"] }),
         json!({ "field": "resolution", "op": "is", "values": ["4k"] }),
         json!({ "field": "hdr", "op": "is", "values": [true] }),
         json!({ "field": "audio_language", "op": "is", "values": ["fra"] }),
@@ -545,6 +547,188 @@ async fn a_shows_episodes_a_label_hides_dont_answer_its_rules() {
         assert_eq!(f.found(&limited(), "show", condition.clone()).await, [SHOW], "{condition}");
         assert!(f.found(&hides, "show", condition.clone()).await.is_empty(), "{condition}");
     }
+}
+
+/// A show's latest episode is the newest that's out, of those the profile
+/// sees where the rule looks: as a condition, as a rule's sort and as a
+/// library's. A special counts, as any episode does.
+#[tokio::test]
+async fn a_shows_latest_episode_is_the_newest_out_that_a_profile_sees() {
+    let f = fixture().await;
+    later_episode(&f, UNSEEN).await;
+    let date = async |id: u128, date: Option<&str>| {
+        let mut tx = f.db.write().await.unwrap();
+        sqlx::query("UPDATE works SET date = ?2 WHERE id = ?1")
+            .bind(Uuid::from_u128(id))
+            .bind(date)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    };
+    // Lost, whose one episode came out in 2024.
+    const LOST: Uuid = Uuid::from_u128(210);
+    f.sql(
+        "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, \"index\", date, origin, seq)
+         VALUES (x'000000000000000000000000000000d2', 'show', NULL, x'000000000000000000000000000000d2', 'en', 'Lost',
+                 'lost', 1, '2004-09-22', 'provider', 0),
+                (x'000000000000000000000000000000d3', 'season', x'000000000000000000000000000000d2',
+                 x'000000000000000000000000000000d2', 'en', 'Specials', 'specials', 0, NULL, 'provider', 0),
+                (x'000000000000000000000000000000d4', 'episode', x'000000000000000000000000000000d3',
+                 x'000000000000000000000000000000d2', 'en', 'Pilot', 'pilot', 1, '2024-01-01', 'provider', 0)",
+    )
+    .await;
+    f.copy(306, Uuid::from_u128(212), SEEN, 40, false).await;
+
+    let (all, limited) = (Access::everything(), limited());
+    let condition = |op: &str, value: Value, unit: Option<&str>| match unit {
+        Some(unit) => json!({ "field": "latest_episode", "op": op, "values": [value], "unit": unit }),
+        None => json!({ "field": "latest_episode", "op": op, "values": [value] }),
+    };
+    let since = condition("after", json!("2026-01-01"), None);
+    let quiet = condition("not_in_last", json!(1), Some("years"));
+    // Severance's second, of 2026-06-01, is in the library not seen.
+    assert_eq!(f.found(&all, "show", since.clone()).await, [SHOW]);
+    assert_eq!(f.found(&limited, "show", since.clone()).await, NONE);
+    assert_eq!(f.found_in(&all, "show", since.clone(), RuleScope::Library(SEEN)).await, NONE);
+    assert_eq!(f.found(&all, "show", quiet.clone()).await, [LOST]);
+    assert_eq!(f.found(&limited, "show", quiet.clone()).await, [LOST, SHOW]);
+    // Unlike one of its episodes, which its first still is.
+    assert_eq!(f.found(&all, "show", condition("before", json!("2023-01-01"), None)).await, NONE);
+    let any = json!({ "field": "episode_released", "op": "before", "values": ["2023-01-01"] });
+    assert_eq!(f.found(&all, "show", any).await, [SHOW]);
+
+    let cpu = jobs::CpuPool::new(1);
+    let sorted = async |access: &Access, library: Option<Uuid>| -> Vec<Uuid> {
+        let rule = json!({ "version": 1, "kind": "show", "sort": { "by": "latest_episode", "descending": true } });
+        let rule = SmartRule::parse(&rule).unwrap();
+        let scope = library.map_or(RuleScope::Everywhere, RuleScope::Library);
+        let found = f.catalog.evaluate_rule(access, PROFILE, &rule, scope, 0, 10).await.unwrap();
+        let found: Vec<Uuid> = found.items.iter().map(|w| w.id).collect();
+        if let Some(library) = library {
+            let order = LibraryOrder::named("latest_episode", true, PROFILE).unwrap();
+            let (filter, page) = (WorksFilter::default(), (LibraryPlace::Start, 10));
+            let window = f.catalog.library_window(&cpu, access, library, &filter, order, page).await.unwrap();
+            let listed: Vec<Uuid> = window.rows.iter().map(|w| w.id).collect();
+            assert_eq!(listed.iter().filter(|id| found.contains(id)).copied().collect::<Vec<_>>(), found);
+        }
+        found
+    };
+    assert_eq!(sorted(&all, None).await, [SHOW, LOST]);
+    assert_eq!(sorted(&limited, None).await, [LOST, SHOW]);
+    assert_eq!(sorted(&all, Some(SEEN)).await, [LOST, SHOW]);
+
+    // Today is 2026-11-18: tomorrow's isn't out, today's is.
+    date(203, Some("2026-11-19")).await;
+    assert_eq!(f.found(&all, "show", since.clone()).await, NONE);
+    assert_eq!(sorted(&all, None).await, [LOST, SHOW]);
+    date(203, Some("2026-11-18")).await;
+    assert_eq!(f.found(&all, "show", since).await, [SHOW]);
+    // One with no episode dated is in neither, and last of the newest.
+    date(212, None).await;
+    assert_eq!(f.found(&all, "show", quiet).await, NONE);
+    assert_eq!(sorted(&all, Some(SEEN)).await, [SHOW, LOST]);
+
+    // The bar's stops are the episodes' years.
+    let order = LibraryOrder::named("latest_episode", true, PROFILE).unwrap();
+    let stops = f.catalog.library_letters(&cpu, &all, SEEN, &WorksFilter::default(), order).await.unwrap();
+    assert_eq!(stops, [("2022".to_owned(), 1)]);
+}
+
+#[test]
+fn only_a_rule_for_shows_sorts_by_the_latest_episode() {
+    for kind in ["movie", "episode"] {
+        let rule = json!({ "version": 1, "kind": kind, "sort": { "by": "latest_episode" } });
+        let problem = SmartRule::parse(&rule).unwrap_err();
+        assert_eq!((problem.part, problem.why.key()), ("sort", "catalog.rules.onlyShowsSort"));
+    }
+}
+
+/// A playlist's rule that says its titles are in a library looks nowhere
+/// else: a copy, a date or an episode in another doesn't count.
+#[tokio::test]
+async fn a_rule_naming_a_library_looks_only_there() {
+    let f = fixture().await;
+    let all = Access::everything();
+    let library = |op: &str, ids: &[Uuid]| json!({ "field": "library", "op": op, "values": ids });
+    let finest = json!({ "field": "resolution", "op": "is", "values": ["4k"] });
+    let matching = async |access: &Access, matching: Value| -> Vec<Uuid> {
+        let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "match": matching })).unwrap();
+        let found = f.catalog.evaluate_rule(access, PROFILE, &rule, RuleScope::Everywhere, 0, 10).await.unwrap();
+        assert_eq!(found.total, i64::try_from(found.items.len()).unwrap());
+        found.items.into_iter().map(|w| w.id).collect()
+    };
+    assert_eq!(matching(&all, json!({ "all": [library("is", &[SEEN])] })).await, [HEAT, RONIN]);
+    assert_eq!(matching(&all, json!({ "all": [library("is", &[UNSEEN])] })).await, [HEAT]);
+    assert_eq!(matching(&all, json!({ "all": [library("is_not", &[UNSEEN])] })).await, [RONIN]);
+    // Heat's 4K copy is in the other library.
+    for (id, found) in [(SEEN, false), (UNSEEN, true)] {
+        for rule in [
+            json!({ "all": [library("is", &[id]), finest] }),
+            json!({ "all": [finest, { "all": [library("is", &[id])] }] }),
+            json!({ "any": [{ "all": [{ "any": [library("is", &[id])] }, finest] }] }),
+        ] {
+            assert_eq!(matching(&all, rule.clone()).await == [HEAT], found, "{rule}");
+        }
+    }
+    assert_eq!(matching(&all, json!({ "all": [library("is", &[SEEN, UNSEEN]), finest] })).await, [HEAT]);
+    // In both libraries: found by either's copies.
+    let both = json!({ "all": [library("is", &[SEEN]), library("is", &[UNSEEN]), finest] });
+    assert_eq!(matching(&all, both).await, [HEAT]);
+    // One way of several to be found doesn't narrow the others.
+    assert_eq!(matching(&all, json!({ "any": [library("is", &[SEEN]), finest] })).await, [HEAT, RONIN]);
+    let or = json!({ "all": [finest, { "any": [library("is", &[SEEN]), finest] }] });
+    assert_eq!(matching(&all, or).await, [HEAT]);
+    // Its dates too: Heat came last to the other library.
+    let first = async |library: Uuid| {
+        let rule = json!({ "version": 1, "kind": "movie", "sort": { "by": "added", "descending": true }, "limit": 1,
+                           "match": { "all": [{ "field": "library", "op": "is", "values": [library] }] } });
+        let rule = SmartRule::parse(&rule).unwrap();
+        let page = f.catalog.evaluate_rule_after(&all, PROFILE, &rule, RuleScope::Everywhere, None, None, 5, 100).await;
+        page.unwrap().items[0].id
+    };
+    assert_eq!((first(SEEN).await, first(UNSEEN).await), (RONIN, HEAT));
+}
+
+/// A rule naming a library its profile can't see finds nothing by it, and
+/// "is not" tells nothing of what's in it.
+#[tokio::test]
+async fn a_rule_naming_an_unseen_library_says_nothing_of_it() {
+    let f = fixture().await;
+    let gone = Uuid::from_u128(9);
+    let condition = |op: &str, id: Uuid| json!({ "field": "library", "op": op, "values": [id] });
+    for id in [UNSEEN, gone] {
+        for kind in ["movie", "show", "episode"] {
+            assert_eq!(f.found(&limited(), kind, condition("is", id)).await, NONE, "{kind} in {id}");
+        }
+        assert_eq!(f.found(&limited(), "movie", condition("is_not", id)).await, [HEAT, RONIN], "{id}");
+        assert_eq!(f.found(&limited(), "show", condition("is_not", id)).await, [SHOW], "{id}");
+    }
+    // Nor does checking one: hidden, deleted and never there are answered alike.
+    let check = async |access: &Access, id: Uuid, kind: &str, scope| {
+        let rule = json!({ "version": 1, "kind": kind, "match": { "all": [condition("is", id)] } });
+        match f.catalog.check_rule(access, &SmartRule::parse(&rule).unwrap(), scope, true).await {
+            Ok(()) => None,
+            Err(catalog::CatalogError::Rule(problem)) => {
+                assert_eq!(problem.condition, [0]);
+                Some((problem.part, problem.why))
+            }
+            Err(err) => panic!("{err}"),
+        }
+    };
+    let everywhere = RuleScope::Everywhere;
+    let missing = check(&limited(), gone, "movie", everywhere).await.unwrap();
+    assert_eq!((missing.0, missing.1.key()), ("values", "catalog.rules.noSuchLibrary"));
+    assert_eq!(check(&limited(), UNSEEN, "movie", everywhere).await, Some(missing.clone()));
+    assert_eq!(check(&limited(), UNSEEN, "show", everywhere).await, Some(missing.clone()));
+    assert_eq!(check(&Access::everything(), gone, "movie", everywhere).await, Some(missing));
+    assert_eq!(check(&limited(), SEEN, "movie", everywhere).await, None);
+    // A library of films has no shows.
+    let kind = check(&limited(), SEEN, "show", everywhere).await.unwrap();
+    assert_eq!((kind.0, kind.1.key()), ("values", "catalog.rules.kindNotHere"));
+    // A collection is one library's already.
+    let collection = check(&Access::everything(), SEEN, "movie", RuleScope::Library(SEEN)).await.unwrap();
+    assert_eq!((collection.0, collection.1.key()), ("field", "catalog.rules.onlyPlaylists"));
 }
 
 #[tokio::test]

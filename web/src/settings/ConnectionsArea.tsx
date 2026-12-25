@@ -6,7 +6,19 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
-import { AskFirst, Badge, Button, buttonClass, Field, Icon, Notice, Problem, Skeleton, useErrorFocus } from "../ui";
+import {
+  AskFirst,
+  Badge,
+  Button,
+  buttonClass,
+  Field,
+  Icon,
+  Notice,
+  Problem,
+  Skeleton,
+  useErrorFocus,
+  useSent,
+} from "../ui";
 import { Link } from "react-router";
 import { andList } from "../format";
 import { AddServices } from "./NotifierArea";
@@ -127,11 +139,14 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
 
   const done = (words: string) => {
     void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
-    setTyped("");
     setSaved(true);
     say(words);
   };
-  const save = useSaveTmdbKey(connection, () => done(t("connections.took")));
+  const sent = useSent({ key: typed });
+  const save = useSaveTmdbKey(connection, () => {
+    if (!sent.changed("key")) setTyped("");
+    done(t("connections.took"));
+  });
   const remove = useMutation({
     // What may be requested, and from where, follows TMDB.
     onSettled: () => refreshRequests(client),
@@ -163,6 +178,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
     onSuccess: () => {
       setRemoving(false);
       save.reset();
+      setTyped("");
       done(builtIn ? t("connections.removedOwn") : t("connections.removed"));
     },
   });
@@ -173,11 +189,16 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
     setEmpty(!key);
     setSaved(false);
     if (!key) return toError();
-    if (!save.isPending) save.mutate(key);
+    if (save.isPending) return;
+    sent.send();
+    save.mutate(key);
   };
   const [form, toError] = useErrorFocus(save);
   const { ofKey, other } = notKept(save.error);
-  const error = empty ? t("connections.empty") : ofKey;
+  // One typed since isn't the one refused: why is said at the foot, and the field isn't marked.
+  const marked = sent.changed("key") ? undefined : ofKey;
+  const error = empty ? t("connections.empty") : marked;
+  const atFoot = other ?? (ofKey ? new Error(ofKey) : undefined);
   const health = connection?.health;
   const badge =
     which === "none" ? (
@@ -246,9 +267,12 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
             className="[&_input]:font-mono"
             error={error}
             hint={t("connections.hint")}
-            onChange={(event) => setTyped(event.target.value)}
+            onChange={(event) => {
+              setTyped(event.target.value);
+              if (ofKey) save.reset();
+            }}
           />
-          {other && !error && <Problem error={other} />}
+          {atFoot && !error && <Problem error={atFoot} />}
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" kind="secondary" busy={save.isPending && t("connections.checking")}>
               {t("connections.save")}

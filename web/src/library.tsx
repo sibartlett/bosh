@@ -160,7 +160,7 @@ function Library({ id, me }: { id: string; me: Me }) {
   }, [settled, forgetScan]);
   const [filters, setFilters] = useFilters();
   const filtered = filtering(filters);
-  const { sort, descending } = useOrder();
+  const { sort, descending } = useOrder(library?.kind !== "movies");
   const location = useLocation();
   const navigate = useNavigate();
   const from: string | undefined = location.state?.libraryFrom;
@@ -376,6 +376,7 @@ function Library({ id, me }: { id: string; me: Me }) {
       {filterable ? (
         <LibraryFilters
           library={id}
+          shows={library.kind === "shows"}
           filters={filters}
           onChange={setFilters}
           end={scanNow}
