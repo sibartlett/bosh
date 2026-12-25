@@ -1381,6 +1381,9 @@ struct NowPlayingItem {
     parent_index_number: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     index_number: Option<i64>,
+    /// The last episode its file holds, for two episodes in one file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    index_number_end: Option<i64>,
     image_tags: BTreeMap<&'static str, String>,
     backdrop_image_tags: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1406,6 +1409,7 @@ impl NowPlayingItem {
             self.series_name = Some(episode.show_title.clone());
             self.parent_index_number = episode.season;
             self.index_number = episode.number;
+            self.index_number_end = episode.last_number;
             self.series_primary_image_tag = episode.show_poster.clone();
             if let Some(backdrop) = &episode.show_backdrop {
                 self.parent_backdrop_item_id = Some(hex(episode.show));
@@ -1432,6 +1436,7 @@ struct ShownEpisode {
     show_title: String,
     season: Option<i64>,
     number: Option<i64>,
+    last_number: Option<i64>,
     show_poster: Option<String>,
     show_backdrop: Option<String>,
 }
@@ -1481,6 +1486,7 @@ async fn try_shown_of(
                 show_title: place.show_title.clone(),
                 season: place.season,
                 number: place.number,
+                last_number: place.last_number,
                 show_poster: tag_of(&posters, &place.show),
                 show_backdrop: tag_of(&backdrops, &place.show),
             });
@@ -1769,6 +1775,7 @@ fn session_info(jellyfin: &Jellyfin, listed: targets::Listed, app: Option<&AppTa
             series_name: None,
             parent_index_number: None,
             index_number: None,
+            index_number_end: None,
             image_tags: BTreeMap::new(),
             backdrop_image_tags: Vec::new(),
             series_primary_image_tag: None,

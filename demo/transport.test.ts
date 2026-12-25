@@ -1313,6 +1313,25 @@ test("collections of one name share a row on Home, each title once, and keep the
   expect(await rows("/home")).toEqual([["charge", "spring", "sintel"]]);
 });
 
+test("search leaves accents and the words' order aside, for collections as for titles", async () => {
+  const { get, change } = libraryVisit();
+  const base = "/libraries/movies/collections";
+  await change(base, "POST", { title: "Autumn Évenings", works: ["spring"] });
+  const found = async (q: string) =>
+    (await get(`${base}?q=${encodeURIComponent(q)}`)).items.map(({ title }: Listed) => title);
+  expect(await found("evenings autumn")).toEqual(["Autumn Évenings"]);
+  expect(await found("winter")).toEqual([]);
+  expect((await get("/search?q=evening")).titles).toEqual((await get("/search?q=ÉVENING")).titles);
+});
+
+test("a collection and a playlist say how long they run where each is asked for by itself", async () => {
+  const { get } = libraryVisit();
+  const { items } = await get("/libraries/movies/collections");
+  expect(items[0].runtime_minutes).toBeUndefined();
+  for (const list of ["/collections/demo-open-movies", "/playlists/demo-animation"])
+    expect((await get(list)).runtime_minutes, list).toBeGreaterThan(0);
+});
+
 test("collections sort by when they were made and last changed", async () => {
   const { get, change } = libraryVisit();
   const base = "/libraries/movies/collections";

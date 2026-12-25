@@ -159,7 +159,7 @@ function Loaded({
   const allWatched = count.here > 0 && count.watched >= count.here;
 
   // Play: the next episode, else the first from the start.
-  const code = plays ? episodeCode(plays.season, plays.number ?? null) : undefined;
+  const code = plays ? episodeCode(plays.season, plays.number, plays.last_number) : undefined;
   const resume = plays?.resume ?? null;
   const title = plays?.title ?? "";
   const playNote = going ? (

@@ -1,4 +1,5 @@
 import type { components } from "../web/src/schema";
+import { foundBy } from "../web/src/caseless";
 import { newUuid } from "../web/src/profile";
 import type { catalog } from "./catalog";
 import type { Collection, LibraryState } from "./library";
@@ -40,6 +41,8 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
         : undefined,
     };
   }
+  /** One answered by itself says how long it runs. */
+  const whole = (c: Collection) => ({ ...info(c), runtime_minutes: data.runTime(members(c)) });
   // What counts as a change to it, for "last changed": saving it as it was doesn't.
   const said = ({ title, summary, sort, works }: Collection) => JSON.stringify([title, summary ?? "", sort, works]);
   const rows = (place: string) => order(place).flatMap((id) => find(id) ?? []);
@@ -85,12 +88,12 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
     if (id && !c) return missing();
     if (method === "GET") {
       if (!c) {
-        const q = query.get("q")?.trim().toLowerCase() ?? "";
+        const q = query.get("q")?.trim() ?? "";
         const sort = query.get("sort");
         const at = (c: Collection) => (sort === "added" ? c.created : sort === "updated" ? c.updated : 0);
         const items = lib.collections
           .filter(visible)
-          .filter((item) => item.library === library && item.title.toLowerCase().includes(q))
+          .filter((item) => item.library === library && foundBy(item.title, q))
           .sort((a, b) => at(b) - at(a) || a.title.localeCompare(b.title))
           .map(info);
         return json({ items, total: items.length });
@@ -109,7 +112,7 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
         const items = members(c, query.get("sort") ?? c.sort).map(data.card);
         return json({ items, total: items.length });
       }
-      return json(info(c));
+      return json(whole(c));
     }
     if (!owner) return;
     const works = body.works ?? [];
@@ -140,7 +143,7 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
       if (!c) lib.collections.push(target);
       pin("home", target.id, body.on_home);
       pin(target.library, target.id, body.on_library_home);
-      return json(info(target), { status: c ? 200 : 201 });
+      return json(whole(target), { status: c ? 200 : 201 });
     }
     if (!c) return;
     if (!part && method === "DELETE") {

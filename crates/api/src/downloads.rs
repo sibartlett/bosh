@@ -1232,6 +1232,9 @@ pub(crate) struct OfflineShowView {
     title: String,
     season: Option<i64>,
     number: Option<i64>,
+    /// The last episode its file holds, for two episodes in one file
+    /// ("S1 E1–2").
+    last_number: Option<i64>,
 }
 
 /// What `profile`'s device keeps beside each of `works` to show it
@@ -1274,6 +1277,7 @@ async fn offline_about(
                             title: s.show_title.clone(),
                             season: s.season,
                             number: s.number,
+                            last_number: s.last_number,
                         }),
                         duration_ms: durations.get(&work).copied(),
                         resume_ms: data.get(&work).and_then(|d| d.resume.as_ref()).map(|r| r.position),

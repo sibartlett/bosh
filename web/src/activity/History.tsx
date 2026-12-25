@@ -10,7 +10,7 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import { date, dayKey, duration, timeOfDay } from "../format";
-import { episodePath } from "../shows/episodes";
+import { episodeCode, episodePath } from "../shows/episodes";
 import { Face } from "../signin/Face";
 import { sized } from "../pictures";
 import { Button, controlClass, EmptyState, Field, LoadMore, Problem, Skeleton, VirtualList } from "../ui";
@@ -201,10 +201,12 @@ function Row({ play }: { play: Play }) {
     : place
       ? episodePath(work.show.id, place.season ?? 1, place.number)
       : `/works/${work.show.id}`;
+  // The numbers it had then; how far its file goes is known for those it has now.
+  const last = place?.season === work.season && place?.number === work.episode ? place?.last_number : null;
   const title = episode ? (work.show?.name ?? work.title) : work.title;
   const about = [
     episode
-      ? t("history.episode", { season: work.season, episode: work.episode, title: work.title })
+      ? t("history.episode", { code: episodeCode(work.season!, work.episode, last), title: work.title })
       : work.year != null
         ? String(work.year)
         : null,

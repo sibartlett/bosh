@@ -84,6 +84,10 @@ pub(crate) struct EntryAnswer {
     season: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     episode: Option<i64>,
+    /// The last episode its file holds, for two episodes in one file
+    /// ("S1 E1–2").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_episode: Option<i64>,
     duration_ms: Option<i64>,
     /// Who added it, and from which device.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -147,6 +151,7 @@ pub(crate) fn entry_answer(entry: &playback::Entry) -> EntryAnswer {
         show_id: entry.show_id,
         season: entry.season,
         episode: entry.episode,
+        last_episode: entry.last_episode,
         duration_ms: entry.duration_ms,
         added_by: entry.added_by.as_ref().map(|a| AddedByAnswer { profile: a.profile, device: a.device.clone() }),
         from_list: entry.from_list,

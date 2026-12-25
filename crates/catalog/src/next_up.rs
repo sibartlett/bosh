@@ -747,7 +747,7 @@ impl Catalog {
     /// half) that `access` sees: marked with it, as they play as one.
     pub async fn played_with_seen(&self, access: &Access, work: Uuid) -> Result<Vec<Uuid>, CatalogError> {
         let mut seen = Vec::new();
-        for other in self.played_with(&[work]).await?.remove(&work).unwrap_or_default() {
+        for other in self.played_with(work).await? {
             if self.sees(access, other).await? {
                 seen.push(other);
             }
@@ -755,24 +755,18 @@ impl Catalog {
         Ok(seen)
     }
 
-    /// The works of `episodes` that play together with each: a double
-    /// episode's other half, by its file.
-    pub async fn played_with(&self, episodes: &[Uuid]) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
-        let wanted = ids_json(episodes);
-        let rows = sqlx::query!(
-            r#"SELECT DISTINCT a.work_id AS "work!: Uuid", b.work_id AS "with!: Uuid"
+    /// The works that play together with `episode`: a double episode's other
+    /// half, by its file.
+    async fn played_with(&self, episode: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT DISTINCT b.work_id AS "with!: Uuid"
                FROM copies a JOIN copies b ON b.id <> a.id
                  AND (b.part_of = a.id OR a.part_of = b.id OR (a.part_of IS NOT NULL AND b.part_of = a.part_of))
-               WHERE a.work_id IN (SELECT unhex(value) FROM json_each(?1)) AND b.work_id <> a.work_id"#,
-            wanted
+               WHERE a.work_id = ?1 AND b.work_id <> a.work_id"#,
+            episode
         )
         .fetch_all(self.db.read())
-        .await?;
-        let mut with: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-        for row in rows {
-            with.entry(row.work).or_default().push(row.with);
-        }
-        Ok(with)
+        .await?)
     }
 }
 

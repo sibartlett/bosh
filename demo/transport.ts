@@ -1,4 +1,5 @@
 import type { components } from "../web/src/schema";
+import { foundBy } from "../web/src/caseless";
 import { newUuid } from "../web/src/profile";
 import { episodesOf, mediaOf } from "./series";
 import { boxSet, coverFile, setId } from "./box-set";
@@ -679,14 +680,13 @@ export function createTransport(
         case "/api/v1/cast/devices":
           return json({ devices, status: casting } satisfies Schema["CastDevices"]);
         case "/api/v1/search": {
-          const query = url.searchParams.get("q")?.toLowerCase().trim() ?? "";
+          const query = url.searchParams.get("q")?.trim() ?? "";
           const set = box();
           const titles = [...data.top, ...data.episodes.map((film) => film.id)].map((id) => data.detail(id)!);
           return json({
-            titles: query ? titles.filter((work) => work.title.toLowerCase().includes(query)) : [],
+            titles: query ? titles.filter((work) => foundBy(work.title, query)) : [],
             people: data.findPeople(query),
-            box_sets:
-              query && set?.listed && set.shown && set.card.name.toLowerCase().includes(query) ? [set.card] : [],
+            box_sets: query && set?.listed && set.shown && foundBy(set.card.name, query) ? [set.card] : [],
           } satisfies Schema["SearchResults"]);
         }
       }

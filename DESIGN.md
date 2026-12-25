@@ -1197,7 +1197,8 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
 - **Two episodes in one file** with no chapters to split them are one
   row, numbered "1–2", the titles joined with a slash, the runtime the
   file's, and one toggle (`#show/show-dark-matter/season-1`). Their code
-  is "S1 E1–2" wherever it's written: Play, Continue Watching, the player.
+  is "S1 E1–2" wherever it's written: Play, Continue Watching, the player,
+  search, the queue, Downloads, Activity ("Specials 1–2" for specials).
   With chapters, they're two rows as usual.
 - **A limited profile** sees a smaller show, never a fenced one. An
   episode or season its limits hide (by a label on it; age limits go by
@@ -1263,8 +1264,9 @@ the grid, the bar the Library tab has (`.tools`, ruled above and below):
   (`.cl-find`, up to 280px; on a phone a whole line of its own, first), shown
   only once the library has more collections than fit on a screen (more
   than 24). It finds by name as you type, a moment after the typing
-  stops; accents and case don't count. When nothing has that in its name,
-  one line says so in place of the grid, with **Clear the search**.
+  stops: anything in the name, or words that start the name's, whose order
+  and accents don't count. When nothing has that in its name, one line
+  says so in place of the grid, with **Clear the search**.
 - The count beside it, quiet (`sm`, `muted`): "12 collections", or "3
   found" while searching, said once the whole list has loaded (the server
   doesn't count them, and the grid loads a page at a time as it's
@@ -1593,7 +1595,8 @@ same top section (`ListHead`, and `boshListHead` in the mockup). From the top:
 On a TV or with a controller, the page starts on Play once its list has
 loaded, or on the way back when there's nothing to play. Someone who has
 already moved stays where they are. **Loading** is the same shape in
-skeletons, the way back included.
+skeletons, the way back included. While a collection's new sort loads, the
+order before stays, dimmed, and Sort keeps focus.
 
 #### Choosing a collection's artwork
 

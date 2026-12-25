@@ -116,11 +116,14 @@ pub(crate) async fn is_named(tx: &mut Tx, id: Uuid) -> Result<bool, CatalogError
     Ok(!naming(tx, id).await?.is_empty())
 }
 
-/// The refusal to make a list that `naming` use smart, for profile `by`: it
-/// names the collections and its own playlists, and only counts other
-/// profiles', which nobody else sees. Nothing for one that none use.
-pub(crate) fn in_use(naming: Vec<Naming>, by: Uuid) -> Option<CatalogError> {
-    let CollectionUses { collections, playlists, others } = CollectionUses::told(naming, &Access::everything(), by);
+/// The refusal to make a list that `naming` use smart, as profile `by`, with
+/// `access`, is told of them ([`CollectionUses`]): in general words when it's
+/// told of none. Nothing for a list that none use.
+pub(crate) fn in_use(naming: Vec<Naming>, access: &Access, by: Uuid) -> Option<CatalogError> {
+    if naming.is_empty() {
+        return None;
+    }
+    let CollectionUses { collections, playlists, others } = CollectionUses::told(naming, access, by);
     let collections = collections.into_iter().map(|n| Text::new("catalog.collections.usedBy").with("name", n));
     let playlists = playlists.into_iter().map(|n| Text::new("catalog.collections.usedByPlaylist").with("name", n));
     let mut users: Vec<Text> = collections.chain(playlists).collect();
@@ -131,7 +134,10 @@ pub(crate) fn in_use(naming: Vec<Naming>, by: Uuid) -> Option<CatalogError> {
     if others > 0 {
         users.push(Text::new("catalog.collections.usedByOthers").count(others as u64));
     }
-    let why = Text::new("catalog.collections.inUse").with_words("users", listed(users)?);
+    let why = match listed(users) {
+        Some(users) => Text::new("catalog.collections.inUse").with_words("users", users),
+        None => Text::new("catalog.collections.inUseSomewhere"),
+    };
     Some(CatalogError::Rule(Box::new(RuleProblem::at(&[], "rule", why))))
 }
 

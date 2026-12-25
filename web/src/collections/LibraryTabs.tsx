@@ -280,7 +280,7 @@ export function CollectionsTab({ library, me }: { library: Library; me: Me }) {
         </div>
       ) : (
         <VirtualList
-          className="poster-grid cl-grid"
+          className="poster-grid"
           role="list"
           aria-busy={waiting || undefined}
           items={items}

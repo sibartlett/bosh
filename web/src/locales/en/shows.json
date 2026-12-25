@@ -3,6 +3,7 @@
     "episode": "S{{season}} E{{number}}",
     "pair": "S{{season}} E{{number}}–{{last}}",
     "special": "Special {{number}}",
+    "specialPair": "Specials {{number}}–{{last}}",
     "season": "Season {{season}}",
     "specials": "Specials",
     "run": "{{number}}–{{last}}"

@@ -162,6 +162,8 @@ pub(crate) struct ActivityWorkView {
     show: Option<String>,
     season: Option<i64>,
     episode: Option<i64>,
+    /// The last episode its file holds, for two episodes in one file.
+    last_episode: Option<i64>,
     /// The library it's in.
     library: Option<String>,
     /// Its picture's address, a backdrop or still (the show's for an
@@ -769,6 +771,7 @@ fn live_view(
             show: None,
             season: None,
             episode: None,
+            last_episode: None,
             library: None,
             picture: Some(format!("/api/v1/live/channels/{}/logo", s.channel.id)),
         },
@@ -836,6 +839,7 @@ fn view(
             show: work.filter(|_| episode).and_then(|w| w.root.as_ref().map(|(_, title)| title.clone())),
             season: work.filter(|_| episode).and_then(|w| w.parent_index),
             episode: work.filter(|_| episode).and_then(|w| w.index),
+            last_episode: work.and_then(|w| w.last_index),
             library: work.and_then(|w| w.library.as_ref().map(|(_, name)| name.clone())),
             picture: pictures.get(&s.work).cloned(),
         },

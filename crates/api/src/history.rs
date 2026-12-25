@@ -92,6 +92,10 @@ pub(crate) struct PlayedPlace {
     season: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     number: Option<i64>,
+    /// The last episode its file holds, for two episodes in one file
+    /// ("S1 E1–2").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_number: Option<i64>,
 }
 
 /// The device it played on, as its app named it then.
@@ -278,7 +282,11 @@ fn play_view(play: Play, pictures: &HashMap<Uuid, PictureInfo>, places: &HashMap
             show: play.show.map(|(id, name)| NamedRef { id, name }),
             season: play.season,
             episode: play.episode,
-            place: places.get(&play.work).map(|p| PlayedPlace { season: p.season, number: p.number }),
+            place: places.get(&play.work).map(|p| PlayedPlace {
+                season: p.season,
+                number: p.number,
+                last_number: p.last_number,
+            }),
             picture: pictures.get(&play.work).cloned(),
         },
         library: play.library.map(|(id, name)| NamedRef { id, name }),

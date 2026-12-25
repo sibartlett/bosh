@@ -784,7 +784,7 @@ impl RuleScope {
     /// in some looks nowhere else, so a title's copies, date added and
     /// episodes' dates elsewhere don't count. Watch state goes by all the
     /// profile sees.
-    fn libraries(self, rule: &SmartRule) -> Option<Vec<Uuid>> {
+    pub fn libraries(self, rule: &SmartRule) -> Option<Vec<Uuid>> {
         match self {
             Self::Library(id) => Some(vec![id]),
             Self::Everywhere => only_in(&rule.matching),
