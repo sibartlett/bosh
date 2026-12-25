@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
+import { handOn } from "../focusNearby";
 import type { components } from "../schema";
 import {
   BareButton,
@@ -134,8 +135,7 @@ export function ArtTiles({
     mutationFn: addPictureFromLink,
     ...going,
     onSuccess: (picture) => {
-      // The field goes: its focus is the tile's that opened it, unless someone has moved on.
-      if (linkField.current?.contains(document.activeElement)) linkTile.current?.focus();
+      if (linkField.current && linkTile.current) handOn(linkField.current, linkTile.current);
       onAdd({ ...picture, link: true });
       onChoose({ kind: "picture", picture: picture.hash, link: true });
       setLinking(false);
@@ -243,8 +243,9 @@ export function ArtTiles({
         <BareButton
           ref={linkTile}
           className="art-opt art-add"
-          // Focus can reach it while its link is fetched, for when the field goes.
-          busy={fetchLink.isPending}
+          // Focus can reach it for when the field goes, and it keeps it while the picture's saved: in a window
+          // that's behind another, it isn't told it has it.
+          busy={fetchLink.isPending || (fetchLink.isSuccess && busy)}
           disabled={off}
           aria-expanded={linking}
           onClick={() => setLinking((on) => !on)}
@@ -268,7 +269,7 @@ export function ArtTiles({
         onChange={(event) => {
           const chosenFile = event.target.files?.[0];
           event.target.value = "";
-          if (chosenFile) upload.mutate(chosenFile);
+          if (chosenFile && !off) upload.mutate(chosenFile);
         }}
       />
       {upload.error && <Problem error={upload.error} />}
@@ -283,6 +284,7 @@ export function ArtTiles({
               inputMode="url"
               value={link}
               autoFocus
+              readOnly={fetchLink.isPending}
               aria-invalid={fetchLink.isError || undefined}
               aria-describedby={`${name}-link-note`}
               onChange={(event) => setLink(event.target.value)}

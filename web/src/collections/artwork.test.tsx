@@ -2,7 +2,7 @@
 // where focus is once it's there, and that only one goes at a time.
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { focused, held } from "../forms/testing";
 import { me, serve, start, type Route } from "../testing";
 
@@ -135,6 +135,43 @@ test("a picture fetched leaves focus where someone moved it meanwhile", async ()
   await link.answer({ status: 201, body: picture("/fetched.png") });
   expect(await within(part).findByRole("radio", { name: "Fetched from a link, 600 × 900" })).toBeTruthy();
   expect(focused()).toBe(cancel);
+});
+
+test("a picture fetched while another window is in front keeps focus on From a link", async () => {
+  const link = held();
+  const save = held();
+  const { part } = await boxSetPoster({
+    "POST /api/v1/artwork/pictures/link": link.route,
+    "PATCH /api/v1/box-sets/b1": save.route,
+  });
+  await typeLink(part);
+  await userEvent.keyboard("{Enter}");
+  await link.sent();
+  // Behind another window, focus moves without a word.
+  const silent = (event: Event) => event.stopImmediatePropagation();
+  window.addEventListener("focusin", silent, true);
+  onTestFinished(() => window.removeEventListener("focusin", silent, true));
+  await link.answer({ status: 201, body: picture("/fetched.png") });
+  await save.sent();
+  await waitFor(() => expect(off(linkTile(part))).toBe(true));
+  expect(focused()).toBe(linkTile(part));
+  expect(linkTile(part).matches(":disabled")).toBe(false);
+});
+
+test("a picture fetched while Discard changes? is asked gives focus to From a link once it's answered", async () => {
+  const link = held();
+  const { part } = await collectionDialog({ "POST /api/v1/artwork/pictures/link": link.route });
+  await userEvent.click(within(part).getByRole("radio", { name: /^Tenet/ }));
+  await typeLink(part);
+  await userEvent.keyboard("{Enter}");
+  await link.sent();
+  // Escape, in the field: focus is the field's again once it's answered.
+  fireEvent(part, new Event("cancel", { cancelable: true }));
+  const keep = await screen.findByRole("button", { name: "Keep editing" });
+  await link.answer({ status: 201, body: picture("/fetched.png") });
+  expect(focused()).toBe(keep);
+  await userEvent.click(keep);
+  await waitFor(() => expect(focused()).toBe(linkTile(part)));
 });
 
 test("a link refused leaves focus in its field, and the choice made before can be saved", async () => {
