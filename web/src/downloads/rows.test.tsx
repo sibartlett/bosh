@@ -44,7 +44,9 @@ async function rowPlays(home: boolean, routes: Record<string, Route> = {}): Prom
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <Downloads online />
+        <main>
+          <Downloads online />
+        </main>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -222,4 +224,32 @@ test("a download still listed after a refusal that found nothing says why in its
   }));
   await userEvent.click(retry);
   expect(await within(retry.closest("li")!).findByText("There's nothing here.")).toBeTruthy();
+});
+
+test("cleared, one failed on this device goes, and focus goes to the control nearest it", async () => {
+  let there = true;
+  const ronin = { id: "x4", work: "w4", copy: "c4", title: "Ronin", device: deviceId(), size: "720p" };
+  await rowPlays(true, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      // This device is still to remove what it has of it, which it does as it hears.
+      body: {
+        downloads: [
+          there
+            ? { ...ronin, state: "failed", error: "not_allowed", removing: true }
+            : { ...ronin, state: "on_device", removing: true },
+        ],
+        others: [],
+      },
+    }),
+    "DELETE /api/v1/conversions/x4": () => {
+      there = false;
+      return { status: 204 };
+    },
+  });
+  const clear = await screen.findByRole("button", { name: "Clear Ronin" });
+  await userEvent.click(clear);
+  await waitFor(() => expect(screen.queryByText("Ronin")).toBeNull());
+  await waitFor(() => expect(said()).toBe("Cleared Ronin."));
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
 });

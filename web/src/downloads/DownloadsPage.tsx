@@ -8,7 +8,7 @@ import { usePreferences } from "../notices";
 // it's the whole app: what's here, what was coming (still), and a quiet
 // line that the server can't be reached.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useOpened } from "../ui/useOpened";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, useLocation } from "react-router";
@@ -16,6 +16,7 @@ import { api, call, Failure, usesServerTransport, workQuery } from "../api";
 import { movedOnFrom, profileNow } from "../askedAs";
 import { PlayMark } from "../browse";
 import { ago, andList as andWords, orList, size as bytesWords, timeOfDay } from "../format";
+import { lost, useFocusNearby } from "../focusNearby";
 import { t as i18nOf } from "../i18n";
 import { deviceId } from "../profile";
 import { episodeCode } from "../shows/episodes";
@@ -43,6 +44,7 @@ import {
   cancelDownload,
   downloadsQuery,
   forHere,
+  goesLater,
   hasTwin,
   keepers,
   longName,
@@ -317,6 +319,7 @@ function Row(props: {
   gone?: boolean;
   locked?: boolean;
   end?: ReactNode;
+  ref?: Ref<HTMLLIElement>;
 }) {
   const { t } = useTranslation("downloads");
   const { info } = props;
@@ -338,7 +341,10 @@ function Row(props: {
     </span>
   );
   return (
-    <li className={cx("dl-row", `is-${props.shown}`, props.gone && "is-gone", props.locked && "is-locked")}>
+    <li
+      ref={props.ref}
+      className={cx("dl-row", `is-${props.shown}`, props.gone && "is-gone", props.locked && "is-locked")}
+    >
       {props.play ? (
         <Link
           className="dl-main"
@@ -502,14 +508,21 @@ export function Downloads(props: { online: boolean; profile?: string }) {
       });
     } else setAsking({ kept: [k], what: named(info, null), split: null });
   };
-  const cancel = (d: Download, said: string) =>
-    void cancelDownload(d).then(
-      () => {
-        void client.invalidateQueries({ queryKey: ["downloads"] });
-        announce(said);
-      },
-      (error: Error) => announce(error.message),
-    );
+  const [ending, setEnding] = useState(false);
+  // Its row goes, × with it.
+  useFocusNearby(ending);
+  const cancel = (d: Download, said: string) => {
+    setEnding(true);
+    void cancelDownload(d)
+      .then(
+        () => {
+          void client.invalidateQueries({ queryKey: ["downloads"] });
+          announce(said);
+        },
+        (error: Error) => announce(error.message),
+      )
+      .finally(() => setEnding(false));
+  };
   const nothing = here.read && !onDevice.length && !coming.length && !keptComing.length && !failed.length;
   const groups = groupsOf(onDevice);
   const owner = lastHere()?.owner ?? null;
@@ -1414,10 +1427,25 @@ function ElsewhereRow(props: {
   const name = named(info, s.owner);
   const under = STAGE.includes(s.shown);
   const { retrying, retry, refused, forget } = useRetry(s.download, name);
+  // On its device, or failed with its device still to remove it: it goes from there.
+  const goes = s.shown === "on_device" || (s.shown === "failed" && goesLater(s.download));
+  // Undo takes the place of what was pressed, and that of Undo: focus stays there.
+  const row = useRef<HTMLLIElement>(null);
+  const pressed = useRef(false);
+  useLayoutEffect(() => {
+    if (!pressed.current) return;
+    pressed.current = false;
+    if (lost()) row.current?.querySelector<HTMLElement>(":scope > button:last-of-type")?.focus({ preventScroll: true });
+  }, [props.gone]);
+  const put = (gone: boolean) => {
+    pressed.current = true;
+    props.onGone(gone);
+  };
   // Removed elsewhere since, it's no longer this page's to undo.
   if (props.gone && s.shown !== "removing")
     return (
       <Row
+        ref={row}
         info={info}
         shown={s.shown}
         withShow
@@ -1426,7 +1454,7 @@ function ElsewhereRow(props: {
         owner={s.owner}
         line={
           <span className={`dl-row-state is-${s.shown}`}>
-            {under ? t("other.canceled") : s.shown === "on_device" ? t("other.removedThere") : t("other.removed")}
+            {under ? t("other.canceled") : goes ? t("other.removedThere") : t("other.removed")}
           </span>
         }
         end={
@@ -1435,7 +1463,7 @@ function ElsewhereRow(props: {
             className="dl-small-button"
             aria-label={under ? t("end.undoCancel", { title: name }) : t("end.undoRemove", { title: name })}
             onClick={() => {
-              props.onGone(false);
+              put(false);
               announce(t("said.undone", { title: name }));
             }}
           >
@@ -1446,17 +1474,18 @@ function ElsewhereRow(props: {
     );
   const said = () => {
     forget();
-    props.onGone(true);
+    put(true);
     announce(
-      s.shown === "failed"
-        ? t("said.cleared", { title: name })
+      goes
+        ? t("said.removedFrom", { title: name, device: props.device })
         : under
           ? t("said.canceled", { title: name })
-          : t("said.removedFrom", { title: name, device: props.device }),
+          : t("said.cleared", { title: name }),
     );
   };
   return (
     <Row
+      ref={row}
       info={info}
       shown={s.shown}
       withShow

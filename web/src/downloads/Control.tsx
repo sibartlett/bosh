@@ -67,7 +67,7 @@ import {
   seasonWords,
   type SeasonShare,
 } from "./states";
-import { elsewhereWords, wordsOf, type Words } from "./words";
+import { clearedWords, elsewhereWords, wordsOf, type Words } from "./words";
 import "./downloads.css";
 
 /** The server's downloads and devices, and this device's own. */
@@ -1542,7 +1542,7 @@ function Entry(props: {
         askable={props.askable}
         busy={busy}
         onAgain={() => void act(() => askAgain(d), t("said.again", { title }))}
-        onClear={() => void act(cancel, t("said.cleared", { title }))}
+        onClear={() => void act(cancel, clearedWords(title, [d], props.devices))}
       />,
     );
   // One to be removed has nothing more to be done with it.
@@ -1765,7 +1765,9 @@ function SeasonEntry(props: {
               askable={props.askable}
               busy={busy}
               onAgain={() => void act(() => each.mutateAsync(askAgain), t("said.again", { title: subject.title }))}
-              onClear={() => void act(() => each.mutateAsync(endDownload), t("said.cleared", { title: subject.title }))}
+              onClear={() =>
+                void act(() => each.mutateAsync(endDownload), clearedWords(subject.title, failed, props.devices))
+              }
             />
           ) : (
             canRemove && (

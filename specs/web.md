@@ -546,7 +546,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   coming or failed, and "Removed · it goes when Bosh opens there" in the
   menu's row and on Other devices. The title doesn't count that device
   among those it's on, and it can be downloaded to again; there's nothing
-  more to remove.
+  more to remove. A failed one that device is still to remove (the profile
+  lost the title, say) is the same once cleared, and what's announced is
+  when it goes, not that it's cleared; a season's, where any is. On this
+  device it goes at once.
 - **A season's menu** lists every device with some of it, one where every
   download failed too ("2 failed"): Try again asks for each again, one by
   one, as the Downloads page's does, and × clears them. One the server

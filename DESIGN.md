@@ -2833,7 +2833,8 @@ Downloads**, its states by `?dl=…`).
     720p", "Downloaded · 720p · 3.1 GB"); a failed one's reason in
     `danger`, behind the alert icon. A thin bar under the row where it
     moves. One removed says "Removed · it goes when Bosh opens there" until
-    it does, with no actions (`?dl=removed`).
+    it does, with no actions (`?dl=removed`); so does a failed one cleared
+    before its device has removed what it has of it.
   - **How long converting has left**, wherever its percentage has a line
     of its own (here, both Downloads tabs, Activity's queue): "about 12
     min", "under a minute" below one, "about 2 hr" from 90 minutes, and
@@ -3144,8 +3145,9 @@ or iPad), so each device's line says so.
   whose where it's another profile's, in Everyone ("Remove Robin’s Shrek
   from iPad"). It doesn't ask, but the row stays until the page is left:
   its still gray, its title struck through, "Canceled" (or "Removed · it
-  goes when Bosh opens there" for one on its device, "Removed" for one
-  ended), and **Undo** (quiet, small) where the button was, named
+  goes when Bosh opens there" for one on its device, a failed one its
+  device is still to remove included, "Removed" for any other failed one),
+  and **Undo** (quiet, small) where the button was, named
   "Undo removing Heat" ("Undo canceling Heat" for one canceled),
   which takes focus. The heading's count leaves it out (and goes, at
   none). A TV's remote presses OK easily, and a download

@@ -56,9 +56,12 @@ export const usualOfSeveralQuery = (works: string[], size: Size, audio: string |
   refetchOnWindowFocus: false,
 });
 
-/** Cancels a download, asks its device to remove it, or clears a failed one. */
+/** Cancels a download, asks its device to remove it, or clears a failed one (`goesLater` where its device is still to remove it). */
 export const cancelDownload = (d: Pick<Download, "id">) =>
   call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }));
+
+/** Whether a failed download, cleared, is still listed until its other device has removed what it has of it; this one does so at once. */
+export const goesLater = (d: Pick<Download, "removing" | "device">) => d.removing && !forHere(d);
 
 /**
  * This browser's record among the account's devices, with the name given it:
@@ -239,7 +242,7 @@ export function screenHere(): number {
 }
 
 /** Whether a download is this device's: for it. */
-export const forHere = (d: Download, device = deviceId()) => d.device === device;
+export const forHere = (d: Pick<Download, "device">, device = deviceId()) => d.device === device;
 
 /** How a download shows, as this device knows it. */
 export type Shown =
@@ -271,8 +274,9 @@ export interface Seen {
  * A download's state as this device sees it. `ready` is a file ready on
  * the server: for this device, waiting its turn to come in; for another,
  * waiting for that device to open Bosh. `waiting` is one whose file was
- * cleared before its device came for it. `removing` is one another device
- * is to remove, as it next opens Bosh; this one does so as it hears.
+ * cleared before its device came for it. `removing` is one its device is
+ * to remove, as it next opens Bosh; this one does so as it hears, and until
+ * it has, it's still here.
  */
 export function seen(d: Download, here: Here, owner: Owner | null = null, device = deviceId()): Seen {
   const mine = forHere(d, device);
@@ -280,6 +284,7 @@ export function seen(d: Download, here: Here, owner: Owner | null = null, device
   const base = { download: d, mine, owner, kept, pct: null, needs: null };
   if (d.state === "failed") return { ...base, shown: "failed" };
   if (kept?.state === "on_device") return { ...base, shown: "on_device" };
+  if (d.removing) return { ...base, shown: "removing" };
   if (mine && here.room.has(d.id)) return { ...base, shown: "room", needs: here.room.get(d.id) ?? null };
   const fetching = d.state === "ready" || d.state === "collecting";
   if (mine && (here.collecting === d.id || (fetching && kept?.state === "collecting")))
@@ -288,7 +293,7 @@ export function seen(d: Download, here: Here, owner: Owner | null = null, device
       shown: "collecting",
       pct: kept ? Math.floor((kept.have / Math.max(1, kept.chunks.length)) * 100) : 0,
     };
-  if (d.state === "on_device") return { ...base, shown: d.removing && !mine ? "removing" : "on_device" };
+  if (d.state === "on_device") return { ...base, shown: "on_device" };
   if (d.state === "collecting" && !mine)
     return {
       ...base,

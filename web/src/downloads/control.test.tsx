@@ -127,6 +127,14 @@ describe("a copy its device is to remove", () => {
     expect(said(going("x1", IPAD), download("x2", IPAD, "failed"))?.words.label).toBe("Download failed");
   });
 
+  it("is there no more on this device, which removes it as it hears", () => {
+    expect(said(going("x1", deviceId()))).toBeNull();
+    // Until it has, it's still there.
+    const here = { ...nothingHere, all: [{ id: "x1", state: "on_device", bytes: 1 } as never] };
+    const of = downloadsOf("w1", [going("x1", deviceId())], here, true);
+    expect(of.map((s) => s.shown)).toEqual(["on_device"]);
+  });
+
   it("isn't counted in a season", () => {
     const ep = (id: string) => ({ id, available: true, state: "available" }) as never;
     const season = (...list: Download[]) => seasonShares([ep("e1"), ep("e2")], list, nothingHere, false);
@@ -596,6 +604,28 @@ describe("a film's Download menu", () => {
     await user.click(await screen.findByRole("button", { name: "Clear Tenet for iPad · Bosh app" }));
     expect(await screen.findByRole("button", { name: "Download Tenet" })).toBeTruthy();
     expect(screen.queryByText("There's nothing here.")).toBeNull();
+  });
+
+  test("clearing one whose device is still to remove it says when it goes", async () => {
+    let there = [download("x1", IPAD, "failed", { error: "not_allowed", removing: true })];
+    signedIn([], {
+      "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others: [] } }),
+      "DELETE /api/v1/conversions/x1": () => {
+        there = [download("x1", IPAD, "on_device", { removing: true })];
+        return { status: 204 };
+      },
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "Download failed: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Clear Tenet for iPad · Bosh app" }));
+    const control = await screen.findByRole("button", { name: "Removed from iPad: Tenet" });
+    await vi.waitFor(() =>
+      expect(document.getElementById("announce")!.textContent).toBe(
+        "Tenet goes from iPad the next time Bosh opens there.",
+      ),
+    );
+    expect(document.activeElement).toBe(control);
   });
 
   test("Cancel in the chooser closes the whole menu, focus back on the control", async () => {
@@ -1823,6 +1853,34 @@ describe("a season's Download menu", () => {
       if (!screen.queryByRole("dialog")) await user.click(screen.getByRole("button", { name: "Download season 1" }));
       expect(screen.getByRole("option", { name: "iPad · Bosh app" })).toBeTruthy();
     });
+  });
+
+  test("a device's failed ones, some still to be removed from it, say when they go once cleared", async () => {
+    let there = [failed("x1", IPAD, "e1"), { ...failed("x2", IPAD, "e2"), removing: true }];
+    signedIn([], {
+      ...seasonRoutes,
+      "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others: [] } }),
+      "DELETE /api/v1/conversions/x1": () => {
+        there = there.filter((d) => d.id !== "x1");
+        return { status: 204 };
+      },
+      "DELETE /api/v1/conversions/x2": () => {
+        there = there.map((d) =>
+          d.id === "x2" ? download("x2", IPAD, "on_device", { work: "e2", removing: true }) : d,
+        );
+        return { status: 204 };
+      },
+    });
+    const user = userEvent.setup();
+    start("/works/s1/season-1");
+    await user.click(await screen.findByRole("button", { name: "Download failed: season 1" }));
+    await user.click(await screen.findByRole("button", { name: "Clear Season 1 for iPad · Bosh app" }));
+    await screen.findByRole("button", { name: "Removed from iPad: season 1" });
+    await vi.waitFor(() =>
+      expect(document.getElementById("announce")!.textContent).toBe(
+        "Season 1 goes from iPad the next time Bosh opens there.",
+      ),
+    );
   });
 
   test("Download the other N clears this profile's failed ones it replaces, once the server has taken them", async () => {
