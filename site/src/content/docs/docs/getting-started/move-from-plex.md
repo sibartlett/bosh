@@ -149,8 +149,10 @@ If a smart collection lists unwatched shows, you’ll still see a show
 you’ve started until you’ve watched every episode in your library.
 
 If you keep watching in Plex, choose **Move in again** to update your
-watch history. You can also use this option after fixing a missing folder or a problem reading from Plex
-or after setting up Live TV in Bosh to import your recording rules.
+watch history. You can also use this option after fixing a missing folder or a problem reading from Plex.
+
+To import your recording rules, set up Live TV in Bosh and wait until its guide
+has been read. **Settings → Live TV → Providers** then offers **Move in again**.
 
 :::caution[Undo restores the whole server]
 Undo restores the backup Bosh made before the import. You’ll lose
