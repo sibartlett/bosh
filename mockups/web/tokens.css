@@ -191,7 +191,7 @@
   --color-primary-hover: light-dark(#183829, #2f6a4b); /* its hover */
   --color-primary-strong: light-dark(#183829, #cfe6bf); /* text on tints and raised segments */
   --color-primary-soft: light-dark(#365742, #a9c99d); /* icons in chips */
-  --color-accent: light-dark(#317252, #8ccfa5); /* link hover, what's coming */
+  --color-accent: light-dark(#2a6b4c, #8ccfa5); /* link hover, what's coming */
   --color-brand: light-dark(#294936, #a9c99d); /* the logo's ticket: primary in light, primary-soft in dark */
   --color-forest: #244236; /* behind artwork while it loads: the theme's darkest hue, dark in both */
 
@@ -210,16 +210,18 @@
 /* Charts (Activity): one hue in three steps, ordered by how much the
    server does (as it is, streamed, video converted), or by how much
    there is. Made from the theme's own tokens, so every theme has them:
-   step 1 is the accent mixed into the page, step 2 the accent, step 3
+   step 1 is the accent mixed into the page, step 2 the accent (in dark a
+   little of the page in it, or it sits too close to step 3), step 3
    primary-strong. In light the steps darken; in dark they brighten, so
    more is always further from the page. Checked as an ordinal ramp (one
-   hue, monotone lightness, step 1 at 2.5:1 or more on the page, 2.49 in Bosh's light) in all five
-   themes, light and dark. Text never takes these: values and legends are
+   hue, monotone lightness, step 1 at 2.6:1 or more on the page, neighbors
+   15 apart or more, for color-blind viewers too) in all five themes, light
+   and dark (tokens.test.ts). Text never takes these: values and legends are
    ink, muted and the rest. */
 :root,
 [data-palette] {
   --color-chart-1: color-mix(in oklab, var(--color-accent) 60%, var(--color-paper));
-  --color-chart-2: var(--color-accent);
+  --color-chart-2: light-dark(var(--color-accent), color-mix(in oklab, var(--color-accent) 88%, var(--color-paper)));
   --color-chart-3: var(--color-primary-strong);
   --color-chart-grid: var(--color-line); /* gridlines and the baseline: hairlines */
 }
@@ -689,7 +691,7 @@
   --color-primary-strong: light-dark(#163449, #b0e7fd);
   --color-primary-soft: light-dark(#2e536a, #88c8e5);
   --color-brand: light-dark(#23455b, #88c8e5);
-  --color-accent: light-dark(#296993, #7ec6f6);
+  --color-accent: light-dark(#24648e, #7ec6f6);
   --color-forest: #2b3d4a;
   --color-night: #111c23;
   --color-night-raised: #202e38;
@@ -722,7 +724,7 @@
   --color-primary-strong: light-dark(#3c283e, #e7d4fc);
   --color-primary-soft: light-dark(#5b4560, #cbb2e0);
   --color-brand: light-dark(#4d3851, #cbb2e0);
-  --color-accent: light-dark(#7a527f, #d8aae1);
+  --color-accent: light-dark(#78507d, #d8aae1);
   --color-forest: #443547;
   --color-night: #201722;
   --color-night-raised: #332736;
@@ -755,7 +757,7 @@
   --color-primary-strong: light-dark(#3f2d16, #f7d7b8);
   --color-primary-soft: light-dark(#604a30, #dbb691);
   --color-brand: light-dark(#513c24, #dbb691);
-  --color-accent: light-dark(#805b2b, #e1b480);
+  --color-accent: light-dark(#7c5727, #e1b480);
   --color-forest: #463828;
   --color-night: #22190f;
   --color-night-raised: #352a1d;
@@ -788,7 +790,7 @@
   --color-primary-strong: light-dark(#29313b, #cee0ed);
   --color-primary-soft: light-dark(#45505b, #acc1d0);
   --color-brand: light-dark(#38424d, #acc1d0);
-  --color-accent: light-dark(#546579, #aac0d7);
+  --color-accent: light-dark(#506074, #aac0d7);
   --color-forest: #383b3f;
   --color-night: #191b1d;
   --color-night-raised: #2a2d2f;

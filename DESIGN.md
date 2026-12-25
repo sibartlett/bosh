@@ -114,7 +114,7 @@ Three choices shape how Bosh looks, kept in two places:
 | Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
 | Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the filled notifications bell, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
 | Recording | `record`, `record-on-night` | A crimson, apart from `danger`'s rust. Live TV's recording mark only: a red 8px dot beside a program or channel that records (filled while it records, a ring when it's to come), as on every remote's red button. Never a fill, a problem or a button; the word beside it says what the dot means ([Live TV](#live-tv)) |
-| Charts | `chart-1`, `chart-2`, `chart-3`, `chart-grid` | Activity's sparklines, meters and charts: one hue in three steps, from the theme's `accent` mixed into the page, `accent` and `primary-strong`; gridlines (`line`). Never text ([Charts](#sparklines-and-charts)) |
+| Charts | `chart-1`, `chart-2`, `chart-3`, `chart-grid` | Activity's sparklines, meters and charts: one hue in three steps, from the theme's `accent` mixed into the page, `accent` (in dark a little of the page in it) and `primary-strong`; gridlines (`line`). Never text ([Charts](#sparklines-and-charts)) |
 | Night (dark in both modes; a theme tints them) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow`, `plate-light` | Behind art while it loads; overlays and shadows; the player's menus (and a white channel logo's plate); text on night; secondary text on night; progress on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice; the light plate under a dark channel logo (the theme's lightest surface, light in both modes) |
 
 Rules:
@@ -124,9 +124,8 @@ Rules:
   new one. Every text token is measured on every surface it can meet,
   not only where the mockup draws them together. The closest on `tint`
   in Bosh's palette: `muted` 4.52:1 in light and 4.54:1 in dark (#9bac9f),
-  `media-meta` 4.54:1 in light (#5c615c). `accent` doesn't pass on
-  `tint` in light, in Bosh's palette (4.12:1) or in Tide, Plum and
-  Cocoa, nor on Bosh's `tint-soft` (4.46:1), and isn't drawn on either.
+  `media-meta` 4.54:1 in light (#5c615c), `accent` 4.56:1 in light, and
+  4.55:1 or more there in the other themes (`tokens.test.ts` holds it).
 - A scrollbar keeps the browser's own width, or `thin`, and looks as the
   browser makes it under the pointer. Shelves, season tabs and a closed
   sidebar hide theirs.
@@ -4643,12 +4642,14 @@ figure.
 Drawn from the dataviz method: one hue, ordered, validated.
 
 - **Color**: `chart-1` to `chart-3` are one ordinal ramp per theme (the
-  accent mixed 60% into the page, the accent, `primary-strong`), so a
-  theme's charts are its own color. In light they darken and in dark they
+  accent mixed 60% into the page, the accent, `primary-strong`; in dark
+  the second is the accent at 88%, which keeps it as far from the third as
+  from the first), so a theme's charts are its own color. In light they darken and in dark they
   brighten, so more is always further from the page. Measured in all
   five themes, light and dark: lightness rises (or falls) step by step,
-  the hue holds, and `chart-1` is 2.5:1 or more against the page (2.49 in
-  Bosh's light). Streams use them in order of how much the server does
+  the hue holds, `chart-1` is 2.6:1 or more against the page, and
+  neighbors are 15 or more apart (ΔE in OKLab, ×100), as color-blind
+  people see them too (`tokens.test.ts`). Streams use them in order of how much the server does
   (as it is, streamed, video converted). Counts are whole numbers, so
   their ticks step by 1, 2 or 5. Text never takes them; a swatch
   or a line key beside the text carries the series.
