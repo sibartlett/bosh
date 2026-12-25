@@ -5,11 +5,12 @@
 // `previews_ready` on the event stream); the pieces that use them (the
 // chapter ticks and list, Skip intro) show where it has them. What plays
 // next is the queue's: Up next at the credits comes from a report's answer.
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import type { Entry, NextUp } from "../queue/data";
 import { QIcon } from "../queue/icons";
 import type { components } from "../schema";
+import { PREVIEWS_EVENT, type PreviewsNote } from "../shell/events";
 import { cx } from "../ui/cx";
 import { PIcon } from "./icons";
 
@@ -55,6 +56,7 @@ export interface Markers {
   preview: ((ms: number) => Sprite | null) | null;
 }
 
+type Decision = components["schemas"]["Decision"];
 type MarkerAnswer = components["schemas"]["MarkerAnswer"];
 type ChapterAnswer = components["schemas"]["ChapterAnswer"];
 
@@ -92,6 +94,34 @@ export function markersFrom(
     credits_ms: ending.length > 0 ? Math.max(...ending) : null,
     preview: spriteFrom(previews),
   };
+}
+
+/**
+ * The markers of what plays, `length` ms long, its seek bar's pictures once
+ * they're made: with the answer, or while it plays.
+ */
+export function useMarkers(decision: Decision | null, length: number): Markers {
+  const { t } = useTranslation(["common", "player"]);
+  const session = decision?.session ?? null;
+  // Seek previews made while it plays, by the session they came for: shown
+  // from the seek bar's next look, unannounced.
+  const [madeSince, setMadeSince] = useState<{ session: string; previews: Previews } | null>(null);
+  useEffect(() => {
+    const made = (event: Event) => {
+      const note = (event as CustomEvent<PreviewsNote>).detail;
+      if (note?.session) setMadeSince({ session: note.session, previews: note.previews });
+    };
+    globalThis.addEventListener(PREVIEWS_EVENT, made);
+    return () => globalThis.removeEventListener(PREVIEWS_EVENT, made);
+  }, []);
+  const previews = decision?.previews ?? (madeSince && madeSince.session === session ? madeSince.previews : null);
+  return useMemo(
+    () =>
+      markersFrom(decision?.markers, decision?.chapters, length, previews, (n) =>
+        t("player:panels.chapterNumbered", { n }),
+      ),
+    [decision?.markers, decision?.chapters, length, previews, t],
+  );
 }
 
 /** How long before the end the server names what's next where the credits don't say (specs/playback.md#the-queue). */

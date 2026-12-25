@@ -18,7 +18,7 @@
 // plays; left while it plays, it carries on small in a corner (player/layer).
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { api, call, Failure, isAdmin, workQuery, type Me, type WorkDetail } from "./api";
 import { refreshWatchState } from "./watchState";
@@ -34,17 +34,7 @@ import type { Failed } from "./player/failures";
 import { Help } from "./player/Help";
 import { PIcon } from "./player/icons";
 import { commandFor, type Command } from "./player/keys";
-import {
-  inIntro,
-  markersFrom,
-  nextFrom,
-  SkipIntro,
-  UpNext,
-  useSkipAlone,
-  useUpNext,
-  type Markers,
-  type Previews,
-} from "./player/markers";
+import { inIntro, nextFrom, SkipIntro, UpNext, useMarkers, useSkipAlone, useUpNext } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
 import { useMedia, type Handle } from "./player/media";
 import { useMediaSession, type SessionActions } from "./player/mediaSession";
@@ -80,7 +70,6 @@ import {
   type NextUp,
 } from "./queue/data";
 import { QIcon } from "./queue/icons";
-import { PREVIEWS_EVENT, type PreviewsNote } from "./shell/events";
 import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
@@ -520,26 +509,8 @@ export function PlayerPage(props: {
   // ---- The work's timeline: its intro, credits and chapters, and the seek bar's pictures once made ----
   const session = decision?.session ?? null;
   holds.current = session;
-  // Seek previews made while it plays, by the session they came for: shown
-  // from the seek bar's next look, unannounced.
-  const [madeSince, setMadeSince] = useState<{ session: string; previews: Previews } | null>(null);
-  useEffect(() => {
-    const made = (event: Event) => {
-      const note = (event as CustomEvent<PreviewsNote>).detail;
-      if (note?.session) setMadeSince({ session: note.session, previews: note.previews });
-    };
-    globalThis.addEventListener(PREVIEWS_EVENT, made);
-    return () => globalThis.removeEventListener(PREVIEWS_EVENT, made);
-  }, []);
-  const previews = decision?.previews ?? (madeSince && madeSince.session === session ? madeSince.previews : null);
   const length = decision?.duration_ms ?? info.data?.duration_ms ?? media.length ?? 0;
-  const markers: Markers = useMemo(
-    () =>
-      markersFrom(decision?.markers, decision?.chapters, length, previews, (n) =>
-        t("player:panels.chapterNumbered", { n }),
-      ),
-    [decision?.markers, decision?.chapters, length, previews, t],
-  );
+  const markers = useMarkers(decision, length);
   const live = !!decision && !ended && !error;
 
   // ---- The queue (specs/playback.md#the-queue): the session's, on the server ----
