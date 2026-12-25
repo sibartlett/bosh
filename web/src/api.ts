@@ -2,7 +2,7 @@
 // (specs/api.md#the-openapi-document): the only way the web client reaches
 // the server.
 import createClient from "openapi-fetch";
-import { asksAChange, hearWhoItIs, movedOnFrom, nameOn, noteIfMovedOn, profileNow, SWITCHED } from "./askedAs";
+import { asksAChange, hearWhoItIs, movedOnFrom, nameOn, noteIfFailedAfter, profileNow, SWITCHED } from "./askedAs";
 import { administering, answers, confirmAdministration, isAsking, readsAsk } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
 import { deviceId, newUuid } from "./profile";
@@ -87,11 +87,14 @@ async function fetchAs(request: Request, byItself: boolean): Promise<Response> {
   if (movedOnFrom(profile)) return dropped(profile, asked);
   const read = request.method === "GET" || request.method === "HEAD";
   for (let sent = 1; ; sent++) {
-    const response = await globalThis.fetch(request);
+    const response = await globalThis.fetch(request).catch((error: unknown) => {
+      if (asked && !request.signal.aborted) noteIfFailedAfter(profile);
+      throw error;
+    });
     askedFor.set(response, profile);
     if (!(await refusedWith(response, 409, SWITCHED))) {
       // Refused for a reason of its own, which nobody's left to hear; not what's gone (`404`), with nothing to lose.
-      if (asked && !response.ok && response.status !== 404) noteIfMovedOn(profile);
+      if (asked && !response.ok && response.status !== 404) noteIfFailedAfter(profile);
       return response;
     }
     if (!movedOnFrom(profile)) await hearWhoItIs();
@@ -107,7 +110,7 @@ async function fetchAs(request: Request, byItself: boolean): Promise<Response> {
  * by what made it, in place of any other refusal.
  */
 function dropped(profile: string, asked: boolean): Response {
-  if (asked) noteIfMovedOn(profile);
+  if (asked) noteIfFailedAfter(profile);
   const message = asked ? t("server.switched") : t("server.answered", { status: 409 });
   const body = { code: SWITCHED, message };
   return new Response(JSON.stringify(body), { status: 409, headers: { "Content-Type": "application/json" } });

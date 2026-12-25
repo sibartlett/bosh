@@ -28,6 +28,8 @@ let elsewhere = 0;
  * here, without waiting any longer for one.
  */
 let unsaid: "elsewhere" | "here" | null = null;
+/** Whether the page has its profile from a switch made here, and nothing the last one was changing is said yet to have failed. */
+let switchedHere = false;
 /** The profile a switch made here is going to, while it's asked for. */
 let goingTo: string | null = null;
 const goingWatchers = new Set<() => void>();
@@ -56,6 +58,8 @@ export function takeUp(profile: string, inAnotherTab = false) {
   round += 1;
   if (inAnotherTab) elsewhere += 1;
   unsaid = inAnotherTab ? "elsewhere" : null;
+  // Not of signing in, which leaves nothing of theirs behind.
+  switchedHere = !inAnotherTab && goingTo === profile;
   goneHere(profile);
   // Chosen here, or signed in: whoever did has nothing of theirs dropped.
   if (!inAnotherTab) showDropped(false);
@@ -96,6 +100,7 @@ export function forgetTakenUp() {
   takenUp = null;
   round += 1;
   unsaid = null;
+  switchedHere = false;
   setGoingTo(null);
   saves.clear();
   showDropped(false);
@@ -135,7 +140,20 @@ export function noteDropped(before = false) {
   if (!unsaid && !before) return;
   const here = unsaid === "here" && !before;
   unsaid = null;
+  switchedHere = false;
   showDropped(true, here);
+}
+
+/**
+ * A change of `profile`'s failed once the page had another, with nobody left
+ * to hear why: said as `noteDropped` does, and, where the switch was made
+ * here, though it wasn't known to leave anything behind, once for each.
+ */
+export function noteIfFailedAfter(profile: string | null | undefined) {
+  if (!movedOnFrom(profile)) return;
+  if (unsaid || !switchedHere) return noteDropped();
+  switchedHere = false;
+  showDropped(true, true);
 }
 
 /** Some of what `profile` was changing wasn't sent, as the page has another now: said as `noteDropped` does. */

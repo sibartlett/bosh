@@ -56,6 +56,7 @@ import {
   settled,
   start,
   twoTabs,
+  type Handler,
   type Route,
 } from "./testing";
 
@@ -644,7 +645,7 @@ describe("a switch here", () => {
     stop();
   });
 
-  test("isn't another tab's: a change it overtook says nothing of one", async () => {
+  test("isn't another tab's: a change it overtook says it was left behind", async () => {
     const slow = held();
     const { session, refused } = household({
       "PUT /api/v1/live/pins": () => ({ status: 204 }),
@@ -665,11 +666,56 @@ describe("a switch here", () => {
     });
     expect(refused).toEqual(["PUT /api/v1/live/pins"]);
     expect(profileTakenUp()).toBe("kid");
-    expect(isDropped()).toBe(false);
+    const said = whichDropped();
+    expect(isDroppedHere()).toBe(true);
     slow.settle();
     await act(() => switched);
-    expect(isDropped()).toBe(false);
+    expect(whichDropped()).toBe(said);
+    expect(isDroppedHere()).toBe(true);
     stop();
+  });
+
+  test.each<[string, () => ReturnType<Handler>, boolean]>([
+    ["refused, says so", () => ({ status: 422, body: { code: "invalid", message: "Sam's words." } }), true],
+    ["unanswered, says so", () => Promise.reject(new TypeError("Failed to fetch")) as never, true],
+    ["of what's gone, says nothing", () => ({ status: 404, body: { code: "not_found", message: "Gone." } }), false],
+    ["saved, says nothing", () => ({ status: 204 }), false],
+  ])("overtaking a change of one request that's then %s, once, and never sends it again", async (_, answer, said) => {
+    const [slow, reached] = [held(), held()];
+    const { session, done } = household({
+      "PUT /api/v1/live/pins": async () => {
+        reached.settle();
+        await slow.promise;
+        return answer();
+      },
+      "POST /api/v1/auth/switch": () => ({ status: 200, body: (session.who = kid) }),
+    });
+    takeUp("p");
+    const here = page(new QueryClient());
+    const pin = () =>
+      call(api.PUT("/api/v1/live/pins", { body: { groups: [] } })).then(
+        () => undefined,
+        () => undefined,
+      );
+    const changes = [pin(), pin()];
+    await reached.promise;
+    await act(() => here.current.switching.mutateAsync({ profile: "kid" }));
+    expect(isDropped()).toBe(false);
+    const before = whichDropped();
+    slow.settle();
+    await act(() => Promise.all(changes));
+    expect(isDropped()).toBe(said);
+    expect(isDroppedHere()).toBe(said);
+    if (said) expect(whichDropped() - before).toBeGreaterThan(0);
+    const which = whichDropped();
+    // The next profile's own refusals are theirs to hear where they made them.
+    await act(pin);
+    expect(whichDropped()).toBe(which);
+    expect(done.filter((route) => route.endsWith("pins"))).toEqual([
+      "Sam: PUT /api/v1/live/pins",
+      "Sam: PUT /api/v1/live/pins",
+      "Kid: PUT /api/v1/live/pins",
+    ]);
   });
 });
 
