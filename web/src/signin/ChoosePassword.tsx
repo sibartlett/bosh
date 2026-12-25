@@ -23,8 +23,6 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
   const [next, setNext] = useState("");
   const [problems, setProblems] = useState<Problems>({});
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
-  /** Refused with a field to go to, drawn in error with this. */
-  const [refused, setRefused] = useState<Failure | null>(null);
   const rulesId = useId();
   const name = me.account.name;
   const change = useMutation({
@@ -39,15 +37,14 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
     onError: (error, body) => {
       if (!(error instanceof Failure) || error.status !== 422) return;
       // The new one refused says so for its field; else the given one was wrong.
-      const why = error.fields.password ?? error.fields.new;
-      if (why) {
+      const refused = error.fields.password ?? error.fields.new;
+      if (refused) {
         setTurnedDown(body.new);
-        setProblems({ new: why });
+        setProblems({ new: refused });
       } else setProblems({ current: error.message });
-      setRefused(error);
     },
   });
-  const [form, toError] = useErrorFocus({ error: refused, isPending: change.isPending });
+  const [form, toError] = useErrorFocus(change);
   const failure = change.error instanceof Failure ? change.error : null;
   const said =
     change.error && !(failure?.status === 422)

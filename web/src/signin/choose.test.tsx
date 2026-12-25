@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, serve, start } from "../testing";
+import { at, framesAtOnce, serve, start } from "../testing";
 import { forgetDoorShown } from "./Door";
 
 beforeEach(() => {
@@ -82,8 +82,7 @@ test("a refused field takes focus with its reason, whenever a frame comes", asyn
   const given = await screen.findByLabelText("The password you were given");
   const next = screen.getByLabelText("New password");
   await user.type(given, "wrong one");
-  // A frame can come before the reason is on the page: focus doesn't count on one.
-  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => (frame(0), 0));
+  framesAtOnce();
   await user.click(screen.getByRole("button", { name: "Save and continue" }));
   expect(screen.getByText("Choose a password.")).toBeTruthy();
   expect(document.activeElement).toBe(next);

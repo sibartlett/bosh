@@ -434,9 +434,7 @@ function AccountStep(props: {
     props.onMade,
   );
   const failure = make.error instanceof Failure ? make.error : null;
-  /** Refused with a field to go to, drawn in error with this. */
-  const [refused, setRefused] = useState<Failure | null>(null);
-  const [form, toError] = useErrorFocus({ error: refused, isPending: make.isPending });
+  const [form, toError] = useErrorFocus(make);
   // Too many tries from this address, with a wait: said here, the account's
   // fields kept, and Create account waits with it.
   const waiting = failure?.status === 429 && failure.retryAfter !== undefined;
@@ -462,7 +460,6 @@ function AccountStep(props: {
     // The rules the page checks passed: what the server refused is a common password.
     if (fields.password && [...password].length >= 8 && password.trim().toLowerCase() !== name.trim().toLowerCase())
       setTurnedDown(password);
-    setRefused(failure);
     // Once for each answer.
   }, [failure]);
 

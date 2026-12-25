@@ -381,9 +381,7 @@ function Accept(props: {
     },
   );
   const failure = accept.error instanceof Failure ? accept.error : null;
-  /** Refused with a field to go to, drawn in error with this. */
-  const [refused, setRefused] = useState<Failure | null>(null);
-  const [form, toError] = useErrorFocus({ error: refused, isPending: accept.isPending });
+  const [form, toError] = useErrorFocus(accept);
   const [waitUntil, setWaitUntil] = useState<number | null>(null);
   useUntil(waitUntil, () => {
     setWaitUntil(null);
@@ -399,7 +397,6 @@ function Accept(props: {
     // The rules the page checks passed: what the server refused is a common password.
     if (fields.password && [...password].length >= 8 && password.trim().toLowerCase() !== name.trim().toLowerCase())
       setTurnedDown(password);
-    setRefused(failure);
     // Once for each answer.
   }, [failure]);
   // Used up or withdrawn while the form was open: said as the link would.

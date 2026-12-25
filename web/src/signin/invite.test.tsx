@@ -1,7 +1,8 @@
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, serve, start, type Handler } from "../testing";
+import { refused } from "../forms/testing";
+import { at, framesAtOnce, serve, start, type Handler } from "../testing";
 import { forgetDoorShown } from "./Door";
 import { formatInvitation } from "./InvitePage";
 
@@ -129,17 +130,13 @@ test("a password the server turns down is said beside its field, and crossed in 
 
 test("a refused field takes focus with its reason, whenever a frame comes", async () => {
   const taken = "Someone here already has that name.";
-  invitations(waiting, () => ({
-    status: 422,
-    body: { code: "invalid", message: taken, details: { fields: { name: taken } } },
-  }));
+  invitations(waiting, () => refused({ name: taken }));
   const user = userEvent.setup();
   start(`/invite/${CODE}`);
   const name = await screen.findByLabelText("Sign-in name");
   const password = screen.getByLabelText("Password");
   await user.type(name, "robin");
-  // A frame can come before the reason is on the page: focus doesn't count on one.
-  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => (frame(0), 0));
+  framesAtOnce();
   await user.click(screen.getByRole("button", { name: "Create account" }));
   expect(screen.getByText("Choose a password.")).toBeTruthy();
   expect(document.activeElement).toBe(password);

@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-libr
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { alex, at, DROPPED, me, serve, settled, start, twoTabs, type Route } from "../testing";
+import { alex, at, DROPPED, framesAtOnce, me, serve, settled, start, twoTabs, type Route } from "../testing";
 import { held, press, type } from "../forms/testing";
 import { formatCode } from "./FirstAccount";
 import { encoderNames } from "./PlaybackStep";
@@ -364,8 +364,7 @@ test("a refused field of the account takes focus with its reason, whenever a fra
   const name = await screen.findByLabelText("Sign-in name");
   const password = screen.getByLabelText("Password");
   await user.type(password, "password1");
-  // A frame can come before the reason is on the page: focus doesn't count on one.
-  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => (frame(0), 0));
+  framesAtOnce();
   await user.click(screen.getByRole("button", { name: "Create account" }));
   expect(screen.getByText("Choose a sign-in name.")).toBeTruthy();
   expect(document.activeElement).toBe(name);
@@ -1130,8 +1129,7 @@ test.each([
   const user = userEvent.setup();
   start("/setup/server");
   await user.type(await screen.findByLabelText("TMDB API key (optional)"), "abc");
-  // A frame can come before the reason is on the page: focus doesn't count on one.
-  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => (frame(0), 0));
+  framesAtOnce();
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByText(words)).toBeTruthy();
   const key = screen.getByLabelText("TMDB API key (optional)");

@@ -88,8 +88,11 @@ export function SignInButton(props: {
   );
 }
 
-/** Signed in to a Plex account that doesn't own the server the move is from: another is asked for. */
-export function WrongAccount({ name, after }: { name: string; after: "again" | "resume" }) {
+/**
+ * Signed in to a Plex account that doesn't own the server the move is from:
+ * another is asked for, unless the move `declined` it, having its owner's.
+ */
+export function WrongAccount({ name, after }: { name: string; after: "again" | "resume" | "declined" }) {
   const { t } = useTranslation("movingIn");
   return (
     <Notice
@@ -98,12 +101,14 @@ export function WrongAccount({ name, after }: { name: string; after: "again" | "
       title={t("wrongAccount.title", { name })}
       className="max-w-[52rem]"
       action={
-        <div className="flex flex-wrap gap-3">
-          <SignInButton after={after}>{t("server.anotherAccount")}</SignInButton>
-        </div>
+        after !== "declined" && (
+          <div className="flex flex-wrap gap-3">
+            <SignInButton after={after}>{t("server.anotherAccount")}</SignInButton>
+          </div>
+        )
       }
     >
-      {t(after === "resume" ? "wrongAccount.resumeLine" : "wrongAccount.againLine")}
+      {t(`wrongAccount.${after}Line`)}
     </Notice>
   );
 }
@@ -114,9 +119,8 @@ function useAfterSignIn() {
   const { t } = useTranslation("movingIn");
   return (state: SignInState, after: After) => {
     if (after === "resume") {
-      const declined = state.wrong_account;
-      const flash = declined ? t("wrongAccount.declinedLine") : t("signIn.resumed");
-      return navigate(area, { replace: true, state: { flash, declined } });
+      const flash = t("signIn.resumed");
+      return navigate(area, { replace: true, state: { flash, declined: state.wrong_account } });
     }
     if (after === "again") return navigate(`${area}/again`, { replace: true });
     // Signed in to another server, its own choices start over, as when another is chosen.
@@ -133,7 +137,6 @@ function afterOf(state: unknown): After {
 
 /** The area's page for what the move is now. */
 function Overview() {
-  const { t } = useTranslation("movingIn");
   const move = useQuery({
     ...moveQuery,
     refetchInterval: (query) => (underWay(query.state.data?.state) ? runningEvery : false),
@@ -165,9 +168,7 @@ function Overview() {
     flash &&
     carriesOn &&
     (declined ? (
-      <Notice tone="trouble" icon="key" title={t("wrongAccount.title", { name: state.run?.server_name })}>
-        {flash}
-      </Notice>
+      <WrongAccount name={state.run?.server_name ?? ""} after="declined" />
     ) : (
       <Notice tone="good" title={flash} />
     ));
