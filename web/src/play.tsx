@@ -99,7 +99,7 @@ export function usePlayWhere(props: {
   downloads?: { away: boolean; resumeMs?: number; inTurn?: boolean };
 }) {
   // Drawn again as the language changes: what's said is worded as it's drawn.
-  useTranslation("player");
+  const { t } = useTranslation("player");
   const client = useQueryClient();
   const play = usePlay(props.work);
   const remote = useRemote();
@@ -207,10 +207,16 @@ export function usePlayWhere(props: {
     const place = start_ms === undefined ? { resume: true } : { start_ms };
     play({ title: props.title, ...choice, ...place }, false, work);
   };
+  const words = said.to === to && said.words;
+  // It plays there already, moved from the player here, say: Play's own line says so too.
+  const there =
+    !words && on?.state.work === props.work && ["playing", "buffering"].includes(on.state.playing ?? "")
+      ? t("play.playingOn", { title: props.title, name: on.name })
+      : null;
   const status = (
     <>
       <p role="status" className="mt-2 text-sm text-muted empty:hidden">
-        {said.to === to && said.words ? worded(said.words) : ""}
+        {words ? worded(words) : ""}
       </p>
       {pairing && pairing.id === to && (
         <CastPin
@@ -224,7 +230,7 @@ export function usePlayWhere(props: {
       )}
     </>
   );
-  return { start, where, status, kept, from, reachable };
+  return { start, where, status, there, kept, from, reachable };
 }
 
 /**
@@ -268,7 +274,7 @@ export function PlayButton(props: {
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const away = useAway();
-  const { start, where, status, kept, from, reachable } = usePlayWhere({
+  const { start, where, status, there, kept, from, reachable } = usePlayWhere({
     ...props,
     downloads: { away, resumeMs: props.resume?.position_ms, inTurn: props.inTurn },
   });
@@ -393,6 +399,7 @@ export function PlayButton(props: {
       ) : null}
       {props.note && <p className="play-note">{props.note}</p>}
       {status}
+      {there && <p className="mt-2 text-sm text-muted">{there}</p>}
       {!plays && <Unavailable work={props.work} forgets={props.forgets ?? { work: props.work, title: props.title }} />}
     </div>
   );

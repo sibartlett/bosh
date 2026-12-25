@@ -32,12 +32,12 @@ use jobs::{JobCx, JobError};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::MovingIn;
 use crate::filters::{self, Collections, Tags};
 use crate::plex::{self, Item, PlexError, PlexServer};
 use crate::run::{ASK_AGAIN, Reached, Step, all_items, brought, failed};
 use crate::store::{self, FoundTitle, Run};
 use crate::types::{BroughtAs, CollectionBrought, Differs, MoveStateName, NotKept};
+use crate::{MovingIn, SIGN_IN};
 
 /// The labels a tool puts on the collections it keeps on Plex, by the
 /// tool's own names for itself: kept as collections like any, marked so.
@@ -86,7 +86,7 @@ impl From<db::DbError> for Halt {
 fn plex_ok<T>(answer: Result<T, PlexError>, refused_waits: bool) -> Result<Option<T>, Halt> {
     match answer {
         Ok(v) => Ok(Some(v)),
-        Err(PlexError::Refused) if refused_waits => Err(Halt::Wait(Step::Wait(ASK_AGAIN, Some("sign_in")))),
+        Err(PlexError::Refused) if refused_waits => Err(Halt::Wait(Step::Wait(ASK_AGAIN, Some(SIGN_IN)))),
         Err(PlexError::Unreachable(err)) => {
             tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
             Err(Halt::Wait(Step::Wait(ASK_AGAIN, Some("plex"))))
@@ -241,7 +241,7 @@ fn sections(run: &Run) -> Vec<Brought> {
 }
 
 fn sign_in() -> Step {
-    Step::Wait(ASK_AGAIN, Some("sign_in"))
+    Step::Wait(ASK_AGAIN, Some(SIGN_IN))
 }
 
 fn plex_down() -> Step {

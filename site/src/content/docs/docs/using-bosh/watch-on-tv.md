@@ -25,6 +25,16 @@ that, that casting is on in **Settings → Network** and that the server can rea
 4. If AirPlay asks for a PIN, enter the code shown on the TV and choose
    **Pair and play**.
 
+### Move what you’re watching to the TV
+
+1. In the player, open **Watch on another device** at the top. The button
+   appears when Bosh finds a device you can use.
+2. Select your TV. The movie or episode pauses here and goes on from the same
+   place on the TV, with the same audio, subtitles and queue.
+
+To stay in this browser while the TV starts, choose **Keep watching here**.
+If the TV can’t play it, it goes on in this browser and Bosh says why.
+
 [Try casting in the demo](/demo/works/tears-of-steel). Choose **Den TV**
 and play the movie. The demo simulates the TV and its controls.
 

@@ -477,7 +477,7 @@ async function recordOnRemote() {
   };
   return { options, turn };
 }
-const onCastButton = () => waitFor(() => expect(document.activeElement?.classList.contains("lv-castbtn")).toBe(true));
+const onCastButton = () => waitFor(() => expect(document.activeElement?.classList.contains("p-castbtn")).toBe(true));
 
 test("Record's panel on a cast's remote, gone between programs, doesn't come back by itself", async () => {
   const { options, turn } = await recordOnRemote();

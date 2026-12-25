@@ -17,11 +17,11 @@ import {
 } from "react-router";
 import { pages } from "../ahead";
 import { movedOnFrom } from "../askedAs";
-import { withWords } from "../i18n";
+import { withWords, worded } from "../i18n";
 import { leaveThen } from "../collections/leaving";
 import { castOf, handOver, watchGoesTo } from "../live/cast";
 import { chooseTarget, currentRemote, onRemote, playsOn, type Target } from "../remote/socket";
-import { LoadBoundary, Spinner } from "../ui";
+import { announce, LoadBoundary, Spinner } from "../ui";
 import { OverPlayer } from "./over";
 import {
   closeLive,
@@ -356,7 +356,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const here = () => (watchGoesTo(currentRemote()) ? "?here" : "");
   /** The channel moves to `target`, which becomes where Play goes (as the cast menu's choice does). */
   const moveTo = (target: Target, opened: WatchOpened) => {
-    chooseTarget(target);
+    chooseTarget(target, true);
     if (opened.replaces) handOver(opened.replaces);
     navigate(`/live/watch/${watching.channel}?on=${target.id}`, {
       replace: full,
@@ -468,6 +468,10 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
     if (cameFrom.current) navigate(-1);
     else navigate(`/works/${playing.work}`);
   };
+  const close = () => {
+    closePlayer(playing.key);
+    if (full) back();
+  };
   return (
     <LoadBoundary what={t("player:layer.what")}>
       <Suspense
@@ -490,9 +494,10 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
           list={playing.list}
           mini={!full}
           onLeave={back}
-          onClose={() => {
-            closePlayer(playing.key);
-            if (full) back();
+          onClose={close}
+          onMoved={(said) => {
+            announce(worded(said));
+            close();
           }}
           onExpand={(title) => expand(playing.key, `/play/${playing.work}`, title ? { title } : null)}
         />

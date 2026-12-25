@@ -34076,7 +34076,7 @@
           },
           "device": {
             "type": "string",
-            "description": "The device's id, as the device list gives it."
+            "description": "The device's id, as the device list gives it, or its id as a target\nof the device menu."
           },
           "queue_from": {
             "type": [
@@ -34084,7 +34084,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The playback session whose queue goes with the cast: what plays\nhere moving to the device (playback.md#the-queue). The profile's own\nonly."
+            "description": "The playback session whose queue goes with the cast: what plays\nhere moving to the device (playback.md#the-queue). The profile's own\nonly. Where a limit has no room for both, it ends for the cast to\nstart."
           },
           "start_ms": {
             "type": [
@@ -52438,6 +52438,10 @@
           "waiting": {
             "type": "boolean",
             "description": "A new sign-in with Plex's window waits to be allowed: a sign-in\nbefore still holds meanwhile, so `signed_in` alone isn't the new one."
+          },
+          "wrong_account": {
+            "type": "boolean",
+            "description": "The account doesn't own the server the move under way is from: the\nmove doesn't go on with it, and keeps the owner's sign-in if it has\none."
           }
         }
       },

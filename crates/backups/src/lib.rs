@@ -565,7 +565,7 @@ impl Backups {
 
     /// The settings in use.
     pub async fn settings(&self) -> Result<Settings, BackupError> {
-        Ok(self.in_use(self.saved_settings().await?))
+        Ok(self.in_use(Self::saved_settings(self.inner.db.read()).await?))
     }
 
     /// `saved`, with the folder the environment sets.
@@ -576,13 +576,13 @@ impl Backups {
         saved
     }
 
-    async fn saved_settings(&self) -> Result<Settings, BackupError> {
+    async fn saved_settings(from: impl sqlx::SqliteExecutor<'_>) -> Result<Settings, BackupError> {
         let row = sqlx::query!(
             r#"SELECT daily_at AS "daily_at!: i64", folder, keep_daily AS "keep_daily!: i64",
                       keep_weekly AS "keep_weekly!: i64"
                FROM backup_settings WHERE id = 1"#
         )
-        .fetch_optional(self.inner.db.read())
+        .fetch_optional(from)
         .await?;
         let Some(row) = row else {
             return Ok(Settings { daily_at: 180, folder: None, keep_daily: 7, keep_weekly: 4 });
@@ -638,7 +638,10 @@ impl Backups {
         if let Some(Some(folder)) = &change.folder {
             check_folder(folder, self.inner.context.new_id()).await?;
         }
-        let mut settings = self.saved_settings().await?;
+        // Read holding the writer, so what another administrator saves
+        // meanwhile isn't undone.
+        let mut tx = self.inner.db.write().await?;
+        let mut settings = Self::saved_settings(&mut *tx).await?;
         if let Some(daily_at) = change.daily_at {
             settings.daily_at = daily_at;
         }
@@ -654,7 +657,6 @@ impl Backups {
         let folder = settings.folder.as_ref().map(|f| f.to_string_lossy().into_owned());
         let (daily_at, keep_daily, keep_weekly) =
             (i64::from(settings.daily_at), i64::from(settings.keep_daily), i64::from(settings.keep_weekly));
-        let mut tx = self.inner.db.write().await?;
         sqlx::query!(
             "UPDATE backup_settings SET daily_at = ?1, folder = ?2, keep_daily = ?3, keep_weekly = ?4 WHERE id = 1",
             daily_at,

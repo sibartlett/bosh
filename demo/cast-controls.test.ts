@@ -132,6 +132,24 @@ test("a title moved from the browser to a device takes its queue along", async (
   expect((await send(`/playback/${again.session}/queue`, "GET")).next).toEqual([]);
 });
 
+test("a title the player moves to a device goes on there from its place, and one that isn't there is refused", async () => {
+  const { send, target, queue } = household();
+  const { id, device } = target("Living Room Apple TV");
+  const here = await send("/play", "POST", { work: "sintel", device: "laptop" });
+  await send(`/playback/${here.session}/queue`, "POST", { works: ["spring"], at: "last" });
+  const cast = (work: string) => send("/cast", "POST", { device: id, work, start_ms: 5000, queue_from: here.session });
+  expect(await cast("gone")).toMatchObject({ code: "not_found" });
+  expect(target("Living Room Apple TV").state.playing).toBe("idle");
+  expect(await cast("sintel")).toEqual({
+    session: target("Living Room Apple TV").queue!.session,
+    device,
+    method: "direct",
+    subtitles_left_out: false,
+  });
+  expect(target("Living Room Apple TV").state).toMatchObject({ work: "sintel", position_ms: 5000, playing: "playing" });
+  expect((await queue("Living Room Apple TV")).next).toEqual(["spring"]);
+});
+
 test("a channel moved to another device stops on the first, and nothing else there does", async () => {
   const { send, target, play } = household();
   const [den, bedroom] = remote.targets.map(({ name }) => name) as [string, string];

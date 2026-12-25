@@ -104,6 +104,8 @@ export interface Chosen {
   id: string;
   device: string | null;
   name: string;
+  /** Chosen as a channel moved there: a title that plays here stays. */
+  channel?: boolean;
 }
 
 function loadChosen(): Chosen | null {
@@ -292,9 +294,10 @@ export class Refused extends Error {
   }
 }
 
-/** Whether a Play failed only as this profile stopped it before it played. */
+/** Whether a Play or a cast failed only as this profile stopped it before it played. */
 export function stoppedFirst(failed: unknown): boolean {
-  return failed instanceof Refused && failed.code === "cast_failed" && failed.reason === "stopped";
+  const { code, reason } = Object(failed) as Partial<Refused>;
+  return code === "cast_failed" && reason === "stopped";
 }
 
 function settle(id: number, error?: Error) {
@@ -493,8 +496,24 @@ export function profileSwitched() {
   send({ type: "check" });
 }
 
+/** How many times this page asked a target to play something. */
+const plays = new Map<string, number>();
+
+/** Notes that this page asks `target` to play something: which time it is, for a Stop of that one alone. */
+export function notePlay(target: string): number {
+  const turn = (plays.get(target) ?? 0) + 1;
+  plays.set(target, turn);
+  return turn;
+}
+
+/** Which time `target` was last asked. */
+export function lastPlay(target: string): number {
+  return plays.get(target) ?? 0;
+}
+
 /** Sends `command` to `target`: settles once the server says it reached it, or why not. */
 export function sendCommand(target: string, command: Command): Promise<void> {
+  if (command.type === "play") notePlay(target);
   if (localCommand) return localCommand(target, command);
   const id = nextId++;
   const profile = profileNow();
@@ -552,9 +571,11 @@ export function obey(run: Obeyer): () => void {
   };
 }
 
-/** Where Play goes from now on: a target, or null for this browser. */
-export function chooseTarget(target: Target | null) {
-  const chosen = target ? { id: target.id, device: target.device ?? null, name: target.name } : null;
+/** Where Play goes from now on: a target, or null for this browser. `channel`: a channel's remote moved it there. */
+export function chooseTarget(target: Target | null, channel = false) {
+  const chosen = target
+    ? { id: target.id, device: target.device ?? null, name: target.name, ...(channel ? { channel } : {}) }
+    : null;
   try {
     if (chosen) sessionStorage.setItem(CHOSEN_KEY, JSON.stringify(chosen));
     else sessionStorage.removeItem(CHOSEN_KEY);

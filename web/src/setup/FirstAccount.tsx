@@ -15,7 +15,7 @@ import { t } from "../i18n";
 import { useSay } from "../settings/common";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { setupQuery, useSignIn } from "../signin/session";
-import { Button, cx, Field, focusFirst, Icon, Notice, Segmented, useUntil, WindowTitle } from "../ui";
+import { Button, cx, Field, Icon, Notice, Segmented, useErrorFocus, useUntil, WindowTitle } from "../ui";
 import { startSetup } from "./progress";
 import { Steps } from "./Steps";
 
@@ -428,13 +428,13 @@ function AccountStep(props: {
   );
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const rulesId = useId();
-  const form = useRef<HTMLFormElement>(null);
   const make = useSignIn(
     (fields: { name: string; password: string; profile_name: string | null }) =>
       call(api.POST("/api/v1/auth/setup", { body: { code: props.code, ...fields, email: email.trim() || undefined } })),
     props.onMade,
   );
   const failure = make.error instanceof Failure ? make.error : null;
+  const [form, toError] = useErrorFocus(make);
   // Too many tries from this address, with a wait: said here, the account's
   // fields kept, and Create account waits with it.
   const waiting = failure?.status === 429 && failure.retryAfter !== undefined;
@@ -460,7 +460,6 @@ function AccountStep(props: {
     // The rules the page checks passed: what the server refused is a common password.
     if (fields.password && [...password].length >= 8 && password.trim().toLowerCase() !== name.trim().toLowerCase())
       setTurnedDown(password);
-    requestAnimationFrame(() => focusFirst(form.current));
     // Once for each answer.
   }, [failure]);
 
@@ -484,7 +483,7 @@ function AccountStep(props: {
                 : undefined,
     };
     setProblems(now);
-    if (now.name || now.password) return requestAnimationFrame(() => focusFirst(form.current));
+    if (now.name || now.password) return toError();
     make.mutate({ name: n, password, profile_name: profile.trim() || null });
   };
   const other =
@@ -566,7 +565,10 @@ function AccountStep(props: {
           placeholder={name.trim()}
           readOnly={make.isPending}
           error={problems.profile_name}
-          onChange={(event) => setProfile(event.target.value)}
+          onChange={(event) => {
+            setProfile(event.target.value);
+            setProblems((was) => ({ ...was, profile_name: undefined }));
+          }}
         />
         <div className="mt-3">
           <Button

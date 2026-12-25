@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, serve, start } from "../testing";
+import { at, framesAtOnce, serve, start } from "../testing";
 import { forgetDoorShown } from "./Door";
 
 beforeEach(() => {
@@ -73,6 +73,23 @@ test("a password an administrator set asks for the person's own before anything 
     new: "only mine now",
     sign_out_elsewhere: true,
   });
+});
+
+test("a refused field takes focus with its reason, whenever a frame comes", async () => {
+  server(true);
+  const user = userEvent.setup();
+  start("/");
+  const given = await screen.findByLabelText("The password you were given");
+  const next = screen.getByLabelText("New password");
+  await user.type(given, "wrong one");
+  framesAtOnce();
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  expect(screen.getByText("Choose a password.")).toBeTruthy();
+  expect(document.activeElement).toBe(next);
+  await user.type(next, "only mine now");
+  await user.click(screen.getByRole("button", { name: "Save and continue" }));
+  expect(await screen.findByText("That isn't your current password.")).toBeTruthy();
+  expect(document.activeElement).toBe(given);
 });
 
 test("a server that doesn't say leaves sign-in as it was", async () => {

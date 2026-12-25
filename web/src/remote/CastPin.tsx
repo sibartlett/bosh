@@ -7,7 +7,13 @@ import { useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
 import { Button, Field } from "../ui";
 
-export function CastPin(props: { target: { id: string; name: string }; onPaired: () => void; onCancel: () => void }) {
+export function CastPin(props: {
+  target: { id: string; name: string };
+  /** In place of Not now, and offered while the PIN is typed too. */
+  cancel?: string;
+  onPaired: () => void;
+  onCancel: () => void;
+}) {
   const { t } = useTranslation("remote");
   const [pin, setPin] = useState("");
   const [shown, setShown] = useState(false);
@@ -73,6 +79,11 @@ export function CastPin(props: { target: { id: string; name: string }; onPaired:
           <Button type="button" kind="quiet" onClick={() => void show()} busy={busy === "showing" && t("pin.asking")}>
             {t("pin.showNew")}
           </Button>
+          {props.cancel && (
+            <Button type="button" kind="quiet" onClick={props.onCancel}>
+              {props.cancel}
+            </Button>
+          )}
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
@@ -85,7 +96,7 @@ export function CastPin(props: { target: { id: string; name: string }; onPaired:
             {t("pin.show")}
           </Button>
           <Button type="button" kind="quiet" onClick={props.onCancel}>
-            {t("pin.notNow")}
+            {props.cancel ?? t("pin.notNow")}
           </Button>
         </div>
       )}

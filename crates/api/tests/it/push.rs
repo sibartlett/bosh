@@ -621,6 +621,66 @@ async fn notification_incidents_repeat_daily_and_recover_once() {
     }
 }
 
+/// The page a connection's notifications open, in the history and pushed:
+/// the one where it's looked after, which only an administrator can open.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failing_connections_notification_opens_where_its_looked_after() {
+    use integrations::{Health, HealthBoard, Reason, Role};
+    let (s, fake) = pushing().await;
+    let links = async |who: &str| -> Vec<String> {
+        let page = json(s.send(who, Method::GET, "/api/v1/notifications", None, None).await).await;
+        let items = page["items"].as_array().unwrap().iter().filter(|item| item["kind"] == "connection_unhealthy");
+        items.map(|item| item["link"].as_str().unwrap().to_owned()).collect()
+    };
+    as_administrator(&s, &[]).await;
+    let mut told = Vec::new();
+    for (id, integration, roles, page) in [
+        (31, "radarr", json!([Role::Fulfiller]), "/settings/automation"),
+        (32, "smtp", json!([Role::Notifier]), "/settings/connections"),
+        (33, "sonarr", json!([Role::Fulfiller]), "/settings/automation"),
+        // Taken away since: nothing says what it was.
+        (34, "", json!([]), "/settings/connections"),
+    ] {
+        let id = Uuid::from_u128(id);
+        if !integration.is_empty() {
+            let mut tx = s.db.write().await.unwrap();
+            sqlx::query(
+                "INSERT INTO connections (id, integration, name, roles, config, created, updated)
+                 VALUES (?1, ?2, ?2, ?3, '{}', 0, 0)",
+            )
+            .bind(id)
+            .bind(integration)
+            .bind(roles.to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        }
+        let board = HealthBoard::new();
+        for health in [Health::offline(Reason::new("offline")), Health::Online] {
+            board.set(id, health, s.context.now_ms());
+            s.clock.advance(11 * MINUTE);
+            notifications::alerts::check(&s.db, s.context.now_ms(), &board).await.unwrap();
+            s.api.notify().await.unwrap();
+            let mut pushed = fake.take();
+            pushed.retain(|p| p.message["kind"] == "connection_unhealthy");
+            let to: Vec<_> =
+                pushed.iter().map(|p| (p.endpoint.as_str(), p.message["link"].as_str().unwrap())).collect();
+            assert_eq!(to.len(), 2, "the administrator's two browsers: {to:?}");
+            assert!(to.iter().all(|(endpoint, link)| *endpoint != TABLET && *link == page), "{integration}: {to:?}");
+            told.insert(0, page);
+        }
+    }
+    assert_eq!(links("sam").await, told);
+    assert_eq!(links("alex").await, Vec::<String>::new());
+    // No longer an administrator, they aren't sent to a page they can't open.
+    let mut tx = s.db.write().await.unwrap();
+    let demote = sqlx::query("UPDATE profiles SET role=3 WHERE id=?1").bind(crate::downloads::SAM.profile);
+    demote.execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(links("sam").await, Vec::<String>::new());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn notification_grouping_retention_and_budgets_are_independent() {
     use notifications::inbox::{self, Channels, DAY, Incoming};

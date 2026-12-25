@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { App } from "../App";
-import { answers, decodeFailure, segmentsOf, type Loaded } from "../Player";
+import { answers, decodeFailure, segmentsOf, type Loaded } from "./failures";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   at,

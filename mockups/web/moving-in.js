@@ -201,7 +201,7 @@
   // signin: how Plex answers the next sign-in (works, refused, unreachable, none, other: an
   //   account that doesn't own the move's server)
   // scene (running): going · waiting (Plex not answering) · signin (the Plex sign-in ended)
-  //   · other (signed in to an account that doesn't own the server) · stopped; at: the step it's on. done: clean · problems; again: a later move.
+  //   · other (signed in to an account that doesn't own the server) · declined (the same, the owner signed in from another tab meanwhile) · stopped; at: the step it's on. done: clean · problems; again: a later move.
   const params = new URLSearchParams(location.search);
   const M = {
     state: "never",
@@ -770,9 +770,11 @@
         ? `<div class="notice trouble" role="status">${svg("offline")}<div><p><strong>Waiting for Plex.</strong> It stopped answering at ${PLEX.address} at 3:31 PM. Bosh asks again every minute and goes on from where it was; nothing is lost meanwhile. If Plex is restarting or updating, this carries on by itself.</p><div class="row-actions"><button type="button" class="btn secondary" data-mv-trynow>Try now</button></div></div></div>`
         : other
           ? otherNotice("Sign in with that one and the move picks up where it was.", " data-mv-resume")
-          : signin
-            ? `<div class="notice trouble" role="status">${svg("mvKey")}<div><p><strong>Your Plex sign-in ended at 3:40 PM.</strong> The move is kept: sign in with Plex again and it goes on from where it was, bringing nothing twice. Reading Kids TV's files goes on meanwhile.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-signin data-mv-resume>Sign in with Plex</button></div></div></div>`
-            : "";
+          : sc === "declined"
+            ? `<div class="notice trouble" role="status">${svg("mvKey")}<div><p><strong>This Plex account doesn't own ${esc(PLEX.name)}.</strong> Only the account that owns a server can move it in. The move carries on with the sign-in it already has.</p></div></div>`
+            : signin
+              ? `<div class="notice trouble" role="status">${svg("mvKey")}<div><p><strong>Your Plex sign-in ended at 3:40 PM.</strong> The move is kept: sign in with Plex again and it goes on from where it was, bringing nothing twice. Reading Kids TV's files goes on meanwhile.</p><div class="row-actions"><button type="button" class="btn primary" data-mv-signin data-mv-resume>Sign in with Plex</button></div></div></div>`
+              : "";
     const state = (n) =>
       n < done ? "done" : n === done ? (stopped ? "stopped" : waiting || signin ? "held" : "now") : "";
     return `${A.areaHead("moving-in", { title: stopped ? "Moving in stopped" : "Moving in from Plex", extra: stopped ? "" : `<button type="button" class="btn secondary" data-mv-stop>${svg("pause")}Stop</button>` })}${flash()}
@@ -1511,7 +1513,7 @@
     <a href="${at}/plan/bring" data-mv-mock="planning">What to bring</a>
     <a href="${at}/plan/check" data-mv-mock="planning">Check, then move in</a>
     <a href="${at}/plan/check" data-mv-mock="forgot">… the Plex sign-in ended while choosing</a>
-    <label>The move <select id="mv-mock-run"><option value="going">Running</option><option value="waiting">Waiting for Plex</option><option value="signin">Needs the sign-in</option><option value="other">Signed in to another account</option><option value="stopped">Stopped</option></select></label>
+    <label>The move <select id="mv-mock-run"><option value="going">Running</option><option value="waiting">Waiting for Plex</option><option value="signin">Needs the sign-in</option><option value="other">Signed in to another account</option><option value="declined">Another account, the owner signed in too</option><option value="stopped">Stopped</option></select></label>
     <label>On step <select id="mv-mock-at">${RUN.map((s, i) => `<option value="${i}"${i === 4 ? " selected" : ""}>${i + 1}. ${s.name}</option>`).join("")}</select></label>
     <a href="${at}" data-mv-mock="running">The move under way</a>
     <a href="#home" data-mv-mock="running">Home while it runs</a>

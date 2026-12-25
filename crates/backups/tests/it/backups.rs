@@ -586,6 +586,31 @@ async fn restoring_a_backup_the_rotation_would_remove_still_restores_it() {
     db.close().await;
 }
 
+/// Two administrators saving at once keep each other's change: one that
+/// waited for the other's reads what it left.
+#[tokio::test]
+async fn settings_saved_at_once_keep_each_others_change() {
+    let s = server().await;
+    let mut others = s.db.write().await.unwrap();
+    let mine = tokio::spawn({
+        let backups = s.backups.clone();
+        async move { backups.change_settings(backups::SettingsChange { keep_daily: Some(3), ..Default::default() }).await }
+    });
+    while s.db.waiting_to_write() < 1 {
+        tokio::task::yield_now().await;
+    }
+    sqlx::query("UPDATE backup_settings SET daily_at = 90, folder = '/backups', keep_weekly = 9 WHERE id = 1")
+        .execute(&mut *others)
+        .await
+        .unwrap();
+    others.commit().await.unwrap();
+    let answered = mine.await.unwrap().unwrap();
+    for settings in [answered, s.backups.settings().await.unwrap()] {
+        assert_eq!((settings.daily_at, settings.keep_daily, settings.keep_weekly), (90, 3, 9));
+        assert_eq!(settings.folder.as_deref(), Some(std::path::Path::new("/backups")));
+    }
+}
+
 #[tokio::test]
 async fn a_chosen_folder_must_be_there_and_backups_rotate_in_it() {
     let s = server().await;

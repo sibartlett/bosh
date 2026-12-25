@@ -1274,18 +1274,13 @@
     "optionsLine": "Padding, how many to keep, priority"
   },
   "cast": {
-    "button": "Watch on another device",
-    "buttonOn": "Playing on {{device}}: choose where it plays",
-    "buttonOnTitle": "Playing on {{device}}",
     "panelTitle": "Watch {{name}} on",
     "panelTitleUnnamed": "Watch this channel on",
     "hintHere": "It plays from live there. Pause and rewind stay in this browser.",
     "hintBehind": "It plays from live there, so the {{behind}} you're behind is skipped. Pause and rewind stay in this browser.",
     "hintRemote": "Watching here stops {{device}} and plays from live, with pause and rewind.",
     "thisBrowser": "This browser",
-    "playingHere": "Playing here",
     "withPause": "With pause and rewind",
-    "playingThis": "{{kind}} · Playing {{name}}",
     "kindAndLine": "{{kind}} · {{line}}",
     "playingOn": "Playing on",
     "startingOn": "Starting {{name}} on",

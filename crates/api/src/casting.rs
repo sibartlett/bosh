@@ -86,7 +86,8 @@ pub(crate) struct CastDevices {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CastBody {
-    /// The device's id, as the device list gives it.
+    /// The device's id, as the device list gives it, or its id as a target
+    /// of the device menu.
     device: String,
     /// A movie, episode or home video.
     work: Uuid,
@@ -103,7 +104,8 @@ pub(crate) struct CastBody {
     subtitles: Option<Option<i64>>,
     /// The playback session whose queue goes with the cast: what plays
     /// here moving to the device (playback.md#the-queue). The profile's own
-    /// only.
+    /// only. Where a limit has no room for both, it ends for the cast to
+    /// start.
     queue_from: Option<Uuid>,
 }
 
@@ -251,7 +253,7 @@ pub(crate) async fn cast(
         return ApiError::new(ErrorCode::BadRequest, "casting.notACast").into_response();
     };
     let request = cast::Cast {
-        device: body.device,
+        device: casting.device_key(&body.device),
         work: body.work,
         start_ms: body.start_ms.map(|ms| ms.max(0)),
         copy: body.copy,
@@ -274,6 +276,12 @@ pub(crate) async fn cast(
             subtitles_left_out: started.subtitles_left_out,
         })
         .into_response(),
+        // Why, for whoever chose the device: a remote's Play says it too.
+        Err(err @ (CastError::Failed(_) | CastError::Superseded)) => {
+            let said = cast::said(&err);
+            tracing::info!("a cast failed: {said}");
+            ApiError::new(ErrorCode::CastFailed, said).into_response()
+        }
         Err(err) => cast_error(err),
     }
 }

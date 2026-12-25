@@ -2856,9 +2856,9 @@
   function castButton() {
     const open = `aria-expanded="${LP.panel === "cast"}" aria-controls="lv-cast"`;
     if (LP.cast === null)
-      return `<button class="p-button lv-castbtn" data-lv-p="cast" aria-label="Watch on another device" title="Watch on another device" ${open}>${icon("cast")}</button>`;
+      return `<button class="p-button p-castbtn" data-lv-p="cast" aria-label="Watch on another device" title="Watch on another device" ${open}>${icon("cast")}</button>`;
     const d = esc(devName(LP.cast));
-    return `<button class="p-button lv-castbtn is-on" data-lv-p="cast" aria-label="Playing on ${d}: choose where it plays" title="Playing on ${d}" ${open}>${icon("cast")}<span>${d}</span></button>`;
+    return `<button class="p-button p-castbtn is-on" data-lv-p="cast" aria-label="Playing on ${d}: choose where it plays" title="Playing on ${d}" ${open}>${icon("cast")}<span>${d}</span></button>`;
   }
   function castPanel(c) {
     const here = LP.cast === null;
@@ -2867,12 +2867,12 @@
         ? `It plays from live there, so the ${fmtS(LP.behind)} you’re behind is skipped. Pause and rewind stay in this browser.`
         : "It plays from live there. Pause and rewind stay in this browser."
       : `Watching here stops ${esc(devName(LP.cast))} and plays from live, with pause and rewind.`;
-    return `<div class="p-panel lv-castpanel" id="lv-cast" role="dialog" aria-labelledby="lv-cast-h" ${LP.panel === "cast" ? "" : "hidden"}>
+    return `<div class="p-panel p-castpanel" id="lv-cast" role="dialog" aria-labelledby="lv-cast-h" ${LP.panel === "cast" ? "" : "hidden"}>
       <div class="p-view-head p-sheet-head"><h2 id="lv-cast-h">Watch ${esc(c.name)} on</h2><button class="p-quiet p-done" data-lv-p="panel-close">Done</button></div>
       <p class="p-hint">${hint}</p>
       <div class="p-rows">
-        <button class="p-row" data-lv-cast-to="here" aria-pressed="${here}">${icon("computer")}<span>This browser<small>${here ? "Playing here" : "With pause and rewind"}</small></span>${here ? icon("check", "lv-castcheck") : ""}</button>
-        ${devices.map(([name, kind], i) => (ownPlayer(i) ? "" : `<button class="p-row" data-lv-cast-to="${i}" aria-pressed="${LP.cast === i}">${devIcon(i)}<span>${esc(name)}<small>${esc(kind)}${LP.cast === i ? ` · Playing ${esc(c.name)}` : playingOn(i)}</small></span>${LP.cast === i ? icon("check", "lv-castcheck") : ""}</button>`)).join("")}
+        <button class="p-row" data-lv-cast-to="here" aria-pressed="${here}">${icon("computer")}<span>This browser<small>${here ? "Playing here" : "With pause and rewind"}</small></span>${here ? icon("check", "p-castcheck") : ""}</button>
+        ${devices.map(([name, kind], i) => (ownPlayer(i) ? "" : `<button class="p-row" data-lv-cast-to="${i}" aria-pressed="${LP.cast === i}">${devIcon(i)}<span>${esc(name)}<small>${esc(kind)}${LP.cast === i ? ` · Playing ${esc(c.name)}` : playingOn(i)}</small></span>${LP.cast === i ? icon("check", "p-castcheck") : ""}</button>`)).join("")}
       </div></div>`;
   }
   // Choosing where in the player's panel: like the top bar's choice, it moves the channel there and makes it where Play goes.

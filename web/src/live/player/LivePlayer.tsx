@@ -33,7 +33,8 @@ import {
   type Watching,
 } from "../watch";
 import { BusyCard, EndedCard, FailedCard, OfflineCard } from "./cards";
-import { CastButton, CastPanel } from "./CastPanel";
+import { CastButton } from "../../player/CastPanel";
+import { ChannelCastPanel } from "./CastPanel";
 import { GuideBand } from "./GuideBand";
 import { usePageTitle } from "../../ui";
 import { giveBack, modalOpen } from "../../ui/modal";
@@ -801,7 +802,6 @@ export default function LivePlayer(props: {
             {(devices.length > 0 || panel === "cast") && !showing && (
               <CastButton
                 ref={castButton}
-                device={null}
                 open={panel === "cast"}
                 onClick={() => (panel === "cast" ? closeGuide() : setPanel("cast"))}
               />
@@ -1051,7 +1051,7 @@ export default function LivePlayer(props: {
             />
           )}
           {panel === "cast" && !showing && (
-            <CastPanel
+            <ChannelCastPanel
               name={name}
               devices={devices}
               on={null}
