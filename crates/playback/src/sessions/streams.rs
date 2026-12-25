@@ -8,9 +8,8 @@ use std::sync::PoisonError;
 use bytes::Bytes;
 use futures_util::stream::BoxStream;
 
-use super::{
-    Cut, FilePart, Made, Playback, Remake, SUBTITLES_FILE, Stream, StreamAnswer, StreamError, end_job, sheet_named,
-};
+use super::previews::sheet_named;
+use super::{Cut, FilePart, Made, Playback, Remake, SUBTITLES_FILE, Stream, StreamAnswer, StreamError, end_job};
 use crate::decide::Delivery;
 use crate::parts;
 use crate::transcoder::{Transcoder, TranscoderError};

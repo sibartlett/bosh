@@ -59,6 +59,7 @@ mod candidates;
 mod counts;
 mod cut;
 mod playing;
+mod previews;
 mod reading_ahead;
 mod registering;
 mod reports;
@@ -71,6 +72,7 @@ pub use access::LimitsNow;
 pub(crate) use access::LimitsUnread;
 pub use counts::{OtherStreams, StreamsCount};
 pub use cut::{Cut, SentTo};
+pub use previews::preview_sheet;
 pub(crate) use starting::{for_transcoder, keep_learned};
 pub use types::{
     Change, Limit, PlayError, PlayLimits, PlayRequest, PlayState, Played, PlayedPart, PlayedQuality, PlayedSubtitles,
@@ -407,20 +409,6 @@ struct FilePart {
     name: String,
 }
 
-/// The name, at a session's stream key, of sheet `n` of its seek previews.
-pub fn preview_sheet(n: i64) -> String {
-    format!("preview-{n}.jpg")
-}
-
-/// The sheet a name at a stream key is, if it's one.
-fn sheet_named(file: &str) -> Option<i64> {
-    let n = file.strip_prefix("preview-")?.strip_suffix(".jpg")?;
-    if n.is_empty() || n.len() > 6 || !n.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    n.parse().ok()
-}
-
 /// What ending a session leaves to do once the lock is let go.
 struct Ended {
     id: Uuid,
@@ -550,46 +538,6 @@ impl Playback {
     /// Seek previews, where the server makes them.
     pub fn previews(&self) -> Option<Arc<crate::previews::Previews>> {
         self.inner.previews.get().cloned()
-    }
-
-    /// The seek previews of a copy's parts: those of its one file, as a
-    /// copy of several gets none yet (playback.md#progress-and-markers).
-    async fn previews_of(&self, parts: &[SessionPart]) -> Option<catalog::PreviewSet> {
-        let [SessionPart { file: Some(file), .. }] = parts else { return None };
-        match self.inner.catalog.previews_of_file(*file).await {
-            Ok(set) => set,
-            Err(err) => {
-                tracing::warn!(file = %file, "a file's seek previews can't be read: {err}");
-                None
-            }
-        }
-    }
-
-    /// The live sessions playing one of `files` (a copy of that one file),
-    /// with their profiles and stream keys: those to tell of the file's
-    /// previews made a moment ago.
-    pub fn sessions_playing(&self, files: &[Uuid]) -> Vec<(Uuid, Uuid, String)> {
-        let state = self.state();
-        state
-            .sessions
-            .values()
-            .filter(|s| s.ended.is_none())
-            .filter(|s| matches!(s.parts.as_slice(), [SessionPart { file: Some(file), .. }] if files.contains(file)))
-            .map(|s| (s.id, s.profile, s.key.clone()))
-            .collect()
-    }
-
-    /// The seek previews a session's stream key gives, if its copy has them.
-    pub async fn previews_at(&self, key: &str) -> Option<catalog::PreviewSet> {
-        let parts = {
-            let state = self.state();
-            let session = state.keys.get(key).and_then(|id| state.sessions.get(id))?;
-            if session.ended.is_some() {
-                return None;
-            }
-            session.parts.clone()
-        };
-        self.previews_of(&parts).await
     }
 
     pub(crate) fn state_lock(&self) -> std::sync::MutexGuard<'_, State> {
