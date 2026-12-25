@@ -318,8 +318,10 @@ struct Session {
     state: PlayState,
     /// A position not yet written.
     dirty: bool,
-    /// Marked watched in this session: nothing more is written.
+    /// Marked watched in this session.
     watched: bool,
+    /// Where it was written to be since then, having gone back.
+    back: Option<i64>,
     last_report: Duration,
     ended: Option<Duration>,
     /// The quality chosen.
@@ -2456,6 +2458,7 @@ impl Playback {
             state: PlayState::Buffering,
             dirty: false,
             watched: false,
+            back: None,
             last_report: now,
             ended: None,
             chosen: Quality::Original,
@@ -2684,11 +2687,12 @@ impl Playback {
                     // another track, played again from there) that is, or
                     // will be, marked watched: not watched twice.
                     if past_watched(session.position, session.duration, session.credits) {
-                        session.watched = state.sessions.values().any(|s| {
+                        let before = state.sessions.values().find(|s| {
                             (is_replaced(s, who, replaces) || Some(s.id) == request.carries)
                                 && s.work == session.work
                                 && (s.watched || past_watched(s.position, s.duration, s.credits))
                         });
+                        (session.watched, session.back) = (before.is_some(), before.and_then(|s| s.back));
                     }
                     let replaced: Vec<Uuid> = state
                         .sessions
@@ -3964,22 +3968,23 @@ impl Playback {
         }
     }
 
-    /// Writes a session's position, if it changed since the last write and
-    /// the work isn't marked watched in it already.
+    /// Writes a session's position, if it changed since the last write.
     async fn write_now(&self, id: Uuid) {
         let _one_at_a_time = self.inner.writing.lock().await;
         self.write_play_of(id).await;
-        let played = {
+        let (back, played) = {
             let mut state = self.state();
-            let Some(session) = state.sessions.get_mut(&id) else { return };
-            // Marked watched, nothing more is written past 90 %; back
-            // before it (a seek), the position is.
-            if !session.dirty || (session.watched && past_watched(session.position, session.duration, session.credits))
-            {
-                return;
-            }
+            let Some(session) = state.sessions.get_mut(&id).filter(|s| s.dirty) else { return };
             session.dirty = false;
-            PlayedTo {
+            // Marked watched, back before 90 % (a seek) its position is
+            // written; past it again that place goes, and nothing is written.
+            let back = if session.watched && past_watched(session.position, session.duration, session.credits) {
+                let Some(back) = session.back else { return };
+                Some(back)
+            } else {
+                None
+            };
+            let played = PlayedTo {
                 profile: session.profile,
                 work: session.work,
                 copy: session.copy,
@@ -3987,15 +3992,25 @@ impl Playback {
                 position: session.position,
                 duration: session.duration,
                 credits: session.credits,
-            }
+            };
+            (back, played)
         };
-        match self.inner.catalog.played_to(&played).await {
+        let catalog = &self.inner.catalog;
+        let kept = match back {
+            Some(back) => catalog.finished_again(&played, back).await,
+            None => catalog.played_to(&played).await,
+        };
+        match kept {
             Ok(Kept::Watched) => {
                 if let Some(session) = self.state().sessions.get_mut(&id) {
-                    session.watched = true;
+                    (session.watched, session.back) = (true, None);
                 }
             }
-            Ok(_) => {}
+            Ok(_) => {
+                if let Some(session) = self.state().sessions.get_mut(&id) {
+                    session.back = session.watched.then_some(played.position);
+                }
+            }
             Err(err) => {
                 tracing::warn!(session = %id, "a position can't be written: {err}");
                 // Tried again with the next write.

@@ -32,6 +32,8 @@ use uuid::Uuid;
 
 use crate::Served;
 
+mod rewatch;
+
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 /// The owner, an administrator.
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
@@ -454,10 +456,9 @@ async fn continue_watching_resumes_an_episode_and_takes_its_show_off() {
     s.played(SAM.profile, s1e3, 320_000).await;
     assert_eq!(s.continuing("sam").await[0]["resume"]["position_ms"], 320_000);
 
-    // A seen episode stopped part way isn't resumed: it plays from its
-    // start, and the show's place stays.
+    // A seen episode stopped part way since stands for the show.
     s.played(SAM.profile, s1e1, 200_000).await;
-    assert_eq!(s.continuing("sam").await[0]["id"], s1e3.to_string());
+    assert_eq!(s.continuing("sam").await[0]["id"], s1e1.to_string());
 
     // Another profile's Continue Watching is its own. The double episode
     // part way: its card names both ("S1 E1–2").

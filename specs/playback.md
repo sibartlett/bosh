@@ -1118,7 +1118,7 @@ by the same decision, with these differences:
 
 - **Resume and watched**: the catalog's rules
   ([catalog.md](catalog.md#peoples-data)): watched at 90 % or past the
-  credits marker; a resume point after the first minute, until watched.
+  credits marker; a resume point after the first minute, until watched, and a rewatch's after that.
   For a copy of several parts, positions are in the whole copy: stopped
   ten minutes into its second part, it resumes there, on any player.
 - **Markers**: intro and credits, from chapters where they're named, from

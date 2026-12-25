@@ -1158,6 +1158,7 @@ The row's states:
 |---|---|---|---|
 | Watched | The still | "45 min · Sep 24, 2025 · Watched" | Filled |
 | Part way | The still with its bar | "39 min · Oct 15, 2025 · 14 min left" | Ring |
+| Watched, part way again | The still with its bar | "30 min · Aug 14, 2020 · Watched · 11 min left" (`?again=1#show/show-ted-lasso/season-1`) | Filled |
 | To come | Grayed, not a button | "Nov 25, 2026 · Airs tomorrow" in `accent` | None |
 | Not in the library | A dashed frame (`line-control`) with the number in the display face (`faint`, hidden from screen readers), not a button | "Dec 27, 2024 · Not in the library"; title and summary `ink-soft` | Ring, for one seen elsewhere |
 | Two episodes in one file | The first's still | "99 min · May 8, 2024 · Two episodes, one file", under "1–2 Are You Happy in Your Life? / Trip of a Lifetime" | One, for both |
@@ -1220,7 +1221,8 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   word, so the card doesn't use it. If the duration is unknown, show
   "Resume" without a progress bar. Movies without a saved position show
   "Play". Pressing a card resumes from any saved position, even without
-  a duration. A play triangle precedes the label. On touch screens the Home row’s 44px Remove button
+  a duration. A movie or an episode seen before and stopped part way again has the same
+  card, with nothing to say it was seen (`?again=1#home`); its poster and page still say Watched. A play triangle precedes the label. On touch screens the Home row’s 44px Remove button
   aligns with the top of the title, clear of the still.
 - The season count beside a show's title takes focus to the selected season
   or to Episodes on a single-season show.

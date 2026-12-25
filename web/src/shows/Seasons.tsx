@@ -296,12 +296,11 @@ function rowId(show: string, season: number, episode: number): string {
   return `ep-${show}-${season}-${episode}`;
 }
 
-/** How a row is drawn: watched, part way, still to air, missing, or not yet watched. */
-function stateOf(episode: EpisodeInfo): "watched" | "playing" | "upcoming" | "missing" | "unwatched" {
+/** How a row is drawn: watched, still to air, missing, or not yet watched. Its place is apart: either can have one. */
+function stateOf(episode: EpisodeInfo): "watched" | "upcoming" | "missing" | "unwatched" {
   if (episode.state === "to_air") return "upcoming";
   if (episode.watched) return "watched";
   if (episode.state === "missing") return "missing";
-  if (episode.resume && episode.resume.position_ms > 0) return "playing";
   return "unwatched";
 }
 
@@ -325,7 +324,8 @@ function EpisodeRow(props: {
   const last = lastOf(episode);
   const code = episodeCode(season, episode.number, last);
   const title = rowTitle(episode);
-  const resume = kind === "playing" ? episode.resume : null;
+  // Watched or not: one seen before can be part way through again.
+  const resume = kind === "upcoming" || missing ? null : episode.resume;
   const downloadWords = useEpisodeDownloadWords(episode.id);
   const place = share(resume);
   const left = resume?.duration_ms ? timeLeft(resume.position_ms, resume.duration_ms) : null;
@@ -335,13 +335,8 @@ function EpisodeRow(props: {
     episode.date ? airDate(episode.date) : null,
     last != null ? t("row.twoInOne") : null,
     missing ? t("row.notInLibrary") : null,
-    kind === "watched"
-      ? t("row.watched")
-      : kind === "playing"
-        ? left
-        : kind === "upcoming" && episode.date
-          ? airs(episode.date)
-          : null,
+    kind === "watched" ? t("row.watched") : null,
+    kind === "upcoming" && episode.date ? airs(episode.date) : left,
   ].filter(Boolean);
   // The file's path, for administrators, once the row is open.
   const detail = useQuery({
