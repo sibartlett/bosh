@@ -1318,6 +1318,7 @@
     "busyNoteSomeone": "Taking over plays {{name}} on {{device}}, stops their picture, and tells them why.",
     "busyNoteYours": "Taking over plays {{name}} on {{device}}, and stops what you're watching there.",
     "busyKeeps": "{{device}} keeps playing what it was.",
+    "madeWay": "{{device}} stopped what it was playing to make way for it.",
     "stopped": {
       "takenOverYou": "You took over the connection",
       "takenOverYouOn": "You took over the connection on {{on}}",

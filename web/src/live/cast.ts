@@ -75,8 +75,8 @@ export interface CastChannel {
 export type Cast =
   | { kind: "playing"; session: string; channel: CastChannel }
   | { kind: "busy"; connections: Busy[]; channel: CastChannel | null }
-  /** No feed of `channel`'s plays. */
-  | { kind: "offline"; channel: CastChannel }
+  /** No feed of `channel`'s plays. `stopped`: the device's own channel had to stop to make way for it. */
+  | { kind: "offline"; channel: CastChannel; stopped: boolean }
   | { kind: "pairing"; device: string }
   /** This profile's Stop gave it up, from here or another remote. */
   | { kind: "stopped" }
@@ -86,7 +86,13 @@ type Failure =
   | {
       code?: string;
       message?: string;
-      details?: { connections?: Busy[]; channel?: CastChannel; device?: { name: string }; reason?: string };
+      details?: {
+        connections?: Busy[];
+        channel?: CastChannel;
+        device?: { name: string };
+        reason?: string;
+        stopped?: boolean;
+      };
     }
   | undefined;
 
@@ -101,7 +107,7 @@ function answered(
     return { kind: "busy", connections: failure.details?.connections ?? [], channel: failure.details?.channel ?? null };
   if (failure?.code === "pairing_needed") return { kind: "pairing", device: failure.details?.device?.name ?? "" };
   if (response.status === 503 && failure?.details?.reason === "offline" && failure.details.channel)
-    return { kind: "offline", channel: failure.details.channel };
+    return { kind: "offline", channel: failure.details.channel, stopped: !!failure.details.stopped };
   if (failure?.code === "cast_failed" && failure.details?.reason === "stopped") return { kind: "stopped" };
   return { kind: "failed", message: failure?.message ?? response.statusText, status: response.status };
 }

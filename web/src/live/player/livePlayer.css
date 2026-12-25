@@ -581,6 +581,10 @@ html.tv .lv-pg-row:focus-visible {
 
 /* ---------- Casting a channel (DESIGN.md#live-tv, "Casting a channel") ---------- */
 
+/* The blur reaches past the picture: it ends at the frame, not over the small remote's bar. */
+.player.lv-player.is-remote .p-frame {
+  overflow: hidden;
+}
 /* The remote: the picture stands back, and the device it plays on takes the middle. Dark enough that every word over it
    keeps 4.5:1 on an all-white picture, and drawn as it has come. */
 .player.lv-player.is-remote .p-frame > img {

@@ -5611,7 +5611,8 @@ the device plays from live with no pause or seek. The mock's **Live TV
   press ("Starting 13.2 Public 14 on"; "Starting another channel on" until
   its name is known); a next one off air too gets the card for itself.
   While the device plays its old channel the card's note says "Kitchen TV
-  keeps playing what it was."
+  keeps playing what it was."; where that one's connection had to go for
+  it, "Kitchen TV stopped what it was playing to make way for it."
 - **The small player as the remote.** Leaving it shrinks to the small
   player as watching here does: the picture shows the cast icon and the
   device's name, the bar the program and "7.1 Seven · on Kitchen TV" with
