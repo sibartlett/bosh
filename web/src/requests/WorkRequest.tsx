@@ -19,6 +19,7 @@ import {
   useRequestOptions,
   useShownRequests,
   wantedQuery,
+  whatAsked,
   type RequestView,
 } from "./data";
 import {
@@ -95,6 +96,15 @@ function requestForSeason(requests: RequestView[], number: number): RequestView 
   return requests.find((r) => (r.episodes === "all" && number !== SPECIALS) || r.seasons.includes(number));
 }
 
+/**
+ * What `asked` covers, for a season's box: its state and Remove request are
+ * the whole request's, not the season's own. Nothing for a request for that
+ * season alone, which its tab already names.
+ */
+function whatElseAsked(asked: RequestView): string | null {
+  return asked.episodes === "seasons" && asked.seasons.length === 1 ? null : whatAsked(asked);
+}
+
 /** The quiet Request in a show's hero: its choice lists the seasons with episodes missing, not yet asked for. */
 export function ShowRequest({ show }: { show: ShowDetail }) {
   const me = useMe();
@@ -166,7 +176,7 @@ export function SeasonRequest({ show, box }: { show: ShowDetail; box: SeasonBox 
           <p>
             <strong>{words?.head}</strong>
             <StateBar request={asked} label={words?.head ?? ""} />
-            <span>{[words?.sub, whoAsked(asked, me)].filter(Boolean).join(" · ")}</span>
+            <span>{[words?.sub, whatElseAsked(asked), whoAsked(asked, me)].filter(Boolean).join(" · ")}</span>
           </p>
           {asked.state === "failed" && mayAgain && <AgainButton request={asked} title={show.title} />}
           <RemoveRequest request={asked} title={show.title} me={me} />

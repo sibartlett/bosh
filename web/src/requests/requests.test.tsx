@@ -102,6 +102,11 @@ test("a request's state reads in the design's words", () => {
   expect(whatAsked({ kind: "show", episodes: "seasons", seasons: [0] })).toBe("Specials");
   expect(whatAsked({ kind: "show", episodes: "seasons", seasons: [0, 3] })).toBe("Season 3, with specials");
   expect(whatAsked({ kind: "show", episodes: "all", seasons: [0] })).toBe("Every season, with specials");
+  expect(whatAsked({ kind: "show", episodes: "coming", seasons: [] })).toBe("Coming episodes");
+  expect(whatAsked({ kind: "show", episodes: "coming", seasons: [2] })).toBe("Coming episodes and season 2");
+  expect(whatAsked({ kind: "show", episodes: "coming", seasons: [0, 1, 2] })).toBe(
+    "Coming episodes and seasons 1 and 2, with specials",
+  );
   expect(whatAsked({ kind: "movie", episodes: "all", seasons: [] })).toBeNull();
 });
 

@@ -596,10 +596,13 @@
     titleOf(r.ref).kind === "show" && (!r.what || ["Whole show", "Coming episodes"].includes(r.what));
   // Who may remove a request: whoever asked, or an administrator.
   const canRemove = (r) => mine(r) || mock.admin;
-  // A show's request that covers season n; a whole show's leaves its specials (0) out.
+  // What a request for some of a show's seasons says (0 is its specials), and the one that asks for season n.
   const seasonWhat = (n) => (n === 0 ? "Specials" : `Season ${n}`);
-  const seasonRequest = (id, n) =>
-    R.list.find((r) => r.ref === id && (r.what === seasonWhat(n) || (n > 0 && r.what === "Every missing season")));
+  const seasonsWhat = (seasons) =>
+    seasons.length > 1 ? `Seasons ${seasons.slice(0, -1).join(", ")} and ${seasons.at(-1)}` : seasonWhat(seasons[0]);
+  const asksFor = (what, n) =>
+    what === seasonWhat(n) || (/^Seasons /.test(what) && what.match(/\d+/g).includes(String(n)));
+  const seasonRequest = (id, n) => R.list.find((r) => r.ref === id && asksFor(r.what, n));
   const titleOf = (ref) => {
     if (T[ref]) return { kind: T[ref][0], title: T[ref][1], year: T[ref][2], art: T[ref][3] };
     const f = films.find((x) => x[0] === ref);
@@ -741,7 +744,7 @@
                 )
                 .join("") +
               (missing.length > 1
-                ? `<label class="rq-opt"><input type="radio" name="rq-what" value="Every missing season"><span>Everything that isn’t here<small>${missing.map((n) => `Season ${n}`).join(" and ")}</small></span></label>`
+                ? `<label class="rq-opt"><input type="radio" name="rq-what" value="${seasonsWhat(missing)}"><span>Everything that isn’t here<small>${missing.map((n) => `Season ${n}`).join(" and ")}</small></span></label>`
                 : "")
             : `<label class="rq-opt"><input type="radio" name="rq-what" value="Whole show" checked><span>All of it<small>Every season, and new ones as they come</small></span></label>`
         }
@@ -1095,16 +1098,18 @@
     });
     if (!withSpecials.includes(n)) return;
     const st = r && stateText(r);
-    // As on a page: its state, its bar, the sub-line and who asked; Request again once it failed.
+    // As on a page: its state, its bar, the sub-line, what was asked and who asked; Request again once it failed.
     const bar =
       r?.state === "downloading"
         ? `<progress max="100" value="${r.pct}" aria-label="${esc(st.head)}"></progress>`
         : r?.state === "importing" || r?.state === "searching"
           ? `<span class="rq-busy" aria-hidden="true"></span>`
           : "";
+    // The state and Remove are the whole request's: say what it covers, unless that's this season alone.
+    const covers = r && r.what !== seasonWhat(n) && r.what;
     const count = missingCount(show, n);
     const html = r
-      ? `<div class="rq-season btn-set is-${st.tone}">${ic(st.icon)}<p><strong>${esc(st.head)}</strong>${bar}<span>${[st.sub, whoAsked(r)].filter(Boolean).map(esc).join(" · ")}</span></p>${r.state === "failed" && canAgain(r) ? `<button type="button" class="btn primary" data-rq-again="${r.id}">${ic("again")}Request again</button>` : ""}${canRemove(r) ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">${ic("remove")}Remove request</button>` : ""}</div>`
+      ? `<div class="rq-season btn-set is-${st.tone}">${ic(st.icon)}<p><strong>${esc(st.head)}</strong>${bar}<span>${[st.sub, covers, whoAsked(r)].filter(Boolean).map(esc).join(" · ")}</span></p>${r.state === "failed" && canAgain(r) ? `<button type="button" class="btn primary" data-rq-again="${r.id}">${ic("again")}Request again</button>` : ""}${canRemove(r) ? `<button type="button" class="btn quiet small" data-rq-remove="${r.id}">${ic("remove")}Remove request</button>` : ""}</div>`
       : `<div class="rq-season btn-set">${ic("request")}<p><strong>${count === 1 ? "1 episode isn’t here" : `${count} episodes aren’t here`}</strong></p><button type="button" class="btn primary" data-rq-season="${id}/${n}">${ic("request")}${n === 0 ? "Request specials" : `Request season ${n}`}</button></div>`;
     if (!view.querySelector(".rq-season")) view.querySelector(".season-bar")?.insertAdjacentHTML("afterend", html);
     // The box says how many aren't here, so the season's line doesn't say it again.
@@ -1911,7 +1916,7 @@
           form.querySelector("[name=rq-season]")?.focus();
           return;
         }
-        what = picked.length > 1 ? `Seasons ${picked.join(", ")}` : `Season ${picked[0]}`;
+        what = seasonsWhat(picked);
       }
       const library = form.querySelector("[name=rq-lib]:checked")?.value;
       const menu = form.closest("[popover]");

@@ -65,6 +65,8 @@
   "asked": {
     "all": "Every season",
     "coming": "Coming episodes",
+    "comingSeason": "Coming episodes and season {{number}}",
+    "comingSeasons": "Coming episodes and seasons {{numbers}}",
     "season": "Season {{number}}",
     "seasons": "Seasons {{numbers}}",
     "specials": "Specials",

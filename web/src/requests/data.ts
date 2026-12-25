@@ -397,20 +397,22 @@ function minutesLeft(ms: number): string {
   return t("requests:state.hoursLeft", { count: Math.round(minutes / 60) });
 }
 
-/** What was asked: "Season 3", "Seasons 2 and 3", "Specials", "Every season, with specials", or nothing for a film. */
+/**
+ * What was asked: "Season 3", "Seasons 2 and 3", "Specials", "Every season,
+ * with specials", "Coming episodes and season 2", or nothing for a film.
+ */
 export function whatAsked(r: Pick<RequestView, "kind" | "episodes" | "seasons">): string | null {
   if (r.kind !== "show") return null;
   const own = r.seasons.filter((n) => n !== SPECIALS);
   const specials = own.length < r.seasons.length;
   if (specials && r.episodes === "seasons" && own.length === 0) return t("requests:asked.specials");
-  const what =
-    r.episodes === "coming"
-      ? t("requests:asked.coming")
-      : r.episodes === "seasons" && own.length > 0
-        ? own.length === 1
-          ? t("requests:asked.season", { number: own[0] })
-          : t("requests:asked.seasons", { numbers: andList(own.map(String)) })
-        : t("requests:asked.all");
+  const coming = r.episodes === "coming";
+  let what;
+  if (r.episodes === "all" || own.length === 0) what = coming ? t("requests:asked.coming") : t("requests:asked.all");
+  else if (own.length === 1)
+    what = t(coming ? "requests:asked.comingSeason" : "requests:asked.season", { number: own[0] });
+  else
+    what = t(coming ? "requests:asked.comingSeasons" : "requests:asked.seasons", { numbers: andList(own.map(String)) });
   return specials ? t("requests:asked.withSpecials", { what }) : what;
 }
 
