@@ -222,16 +222,17 @@
   position: absolute;
   left: 50%;
   top: 40%;
-  width: clamp(14px, 14cqi, 32px);
-  height: clamp(14px, 14cqi, 32px);
+  width: clamp(14px, 24cqi, 56px);
+  height: clamp(14px, 24cqi, 56px);
   translate: -50% -50%;
   stroke: color-mix(in oklab, var(--color-on-night) 36%, transparent);
-  stroke-width: 1.5;
+  stroke-width: 1.25;
 }
 /* A still's: 16:9 where it's used, the icon a little smaller. */
 .missing-art.is-still .missing-icon {
   width: clamp(14px, 9cqi, 28px);
   height: clamp(14px, 9cqi, 28px);
+  stroke-width: 1.5;
 }
 .badges {
   position: absolute;

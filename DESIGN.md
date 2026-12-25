@@ -546,8 +546,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   picture in. Without artwork: the missing art, the
   empty collection's surface (`forest` toward `night`, grain, a low glow of
   `spring`; see Collections, item 3) with the kind's icon (film, show)
-  small and faint, a little above the middle so it stays clear of the
-  glow, and no title or year: they're under the card, or beside it on a
+  faint, 24% of its width (at most 56px; a still's 9%, at most 28px), a
+  little above the middle so it stays clear of the glow, and no title or year: they're under the card, or beside it on a
   page (`index.html#title/raw-sinners`). Every missing picture is one
   family, and none is taken for the loading card (`#covers` shows them
   side by side). A work the first scan has just found carries Bosh's
