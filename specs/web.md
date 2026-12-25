@@ -713,6 +713,12 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   asked, since the server can't check one; Account → Profile → PIN says
   so for a profile with one. Another profile's downloads stay stored and
   show once online and switched to.
+  - The profile last used is noted whenever one comes into use (Bosh
+    opening, "Who's watching?", a switch in any tab), whether or not it
+    downloads. With no downloads of its own, it's told there are none yet.
+  - Until one is chosen after signing in, it's still the account's last one
+    here. If there's none (a first sign-in, or one after signing out or
+    after someone else), nothing shows.
 - **Playing offline**: the player plays the stored file (its chunks read
   from storage as one `blob:` address), with seeking, and the WebVTT
   subtitles kept beside it as its text tracks, styled, kept above the
