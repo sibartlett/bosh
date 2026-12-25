@@ -326,6 +326,7 @@ async fn a_file_gone_or_back_moves_a_double_files_second() {
     let query = WorksQuery { search: Some("second".into()), sort: WorksSort::Nearest, ..WorksQuery::default() };
     assert_eq!(f.listed(&all, query).await, [SECOND]);
     assert!(f.catalog.played_with_seen(&all, SECOND).await.unwrap().is_empty());
+    assert_eq!(f.catalog.marked_with(&all, SECOND).await.unwrap(), [FIRST], "for an Undo");
     let mut tx = f.db.write().await.unwrap();
     sqlx::query("DELETE FROM files WHERE id = ?1").bind(SECOND_FILE).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();

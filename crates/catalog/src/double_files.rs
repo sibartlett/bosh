@@ -5,7 +5,7 @@
 //! `copies.part_of`. One of those others is in its first's row, unless it
 //! has a file of its own too. Which it is goes by the copies the profile
 //! sees: those in its libraries whose files aren't gone. So a season's
-//! list, Next up, a search, a rule and the watch counts have the same
+//! list, Next up, a query of works, a rule and the watch counts have the same
 //! episodes for one profile, whichever library is browsed.
 //!
 //! Whether a file is gone is read from the copy's own parts, by the rule of

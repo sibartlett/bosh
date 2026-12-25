@@ -261,18 +261,19 @@ Parts cover the cases one file per copy doesn't:
 - **A movie on two files** (CD1, CD2): one copy, two parts.
 - **An audiobook in one file per chapter**: one copy, many parts.
 - **A double episode in one file**: two copies (one per episode), each a
-  part of the same file, with start and end times where chapters say. With
-  no chapters, both copies are the whole file: playing either plays it, and
-  finishing it marks both episodes watched. Built: the first episode's
-  copy holds the file, and each other's is its follower
+  part of the same file, with start and end times where chapters say.
+  With no chapters, both copies are the whole file: playing either plays
+  it, and finishing it marks both episodes watched. Built: the first
+  episode's copy holds the file, and each other's is its follower
   (`copies.part_of`), with the same parts, going when it goes. Such a
-  double file goes by the copies the profile sees (in its libraries, their
-  files not gone), everywhere it's listed: the second episode is in the
-  first's row, or an item of its own when the profile also sees a separate
-  file of it. So a season's list, a library, a collection,
-  a search, a smart rule, Next up, a show's play queue and its watch counts
-  have the same episodes for one profile, whichever library is browsed
-  (`catalog::OWN_FILE_SQL`, `catalog::FOLLOWS_SQL`).
+  double file goes by the copies the profile sees (in its libraries,
+  their files not gone), everywhere it's listed: the second episode is
+  in the first's row, or an item of its own when the profile also sees a
+  separate file of it. So a season's list, a library, a collection, the
+  Jellyfin-compatible API's searches, a smart rule, Next up, a show's
+  play queue and its watch counts have the same episodes for one
+  profile, whichever library is browsed (`catalog::OWN_FILE_SQL`,
+  `catalog::FOLLOWS_SQL`).
 - **An album as one file with a cue sheet**: one copy per track, each a
   part of that file with its times.
 
@@ -1642,8 +1643,7 @@ From Pley's rules:
   again** is when it was seen more than once and so was the one before
   it in order, watched just before it (or it's the show's first); a
   single episode seen again, the one before it not, is a favorite (a
-  double episode is one step here too, when that file is in a library the profile
-  sees).
+  double episode is one step here too, where its two are one row).
 - **Continue Watching** has one card per show: its episode stopped part
   way, seen before or not, when it was stopped after the show's last finished episode, else
   its next episode ("Next episode"), dated by when any of the show's
@@ -1653,8 +1653,8 @@ From Pley's rules:
 - **Two episodes in one file** play as one: finishing the file marks
   both watched, and its place is kept on the episode played. Marking
   either watched or unwatched marks both, where the person sees that file
-  (a half the person may not see apart), and its Undo puts both back, or neither once either's mark
-  has changed since.
+  (a half the person may not see apart), and its Undo puts both back, the
+  file gone since or not, or neither once either's mark has changed since.
   Its row's runtime is the two added up.
 - **A show's Play** plays its card's episode; never started, its first
   episode (its first special if it has only specials); caught up, its

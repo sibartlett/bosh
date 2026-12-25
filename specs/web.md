@@ -1366,7 +1366,8 @@ What it shows and in what order comes with the work from the server:
   be played, and is marked only by its own toggle; a season only partly
   here says how many it lacks. Specials (season 0) are the last tab,
   after the show's seasons. Two episodes in one file with no chapters
-  are one row ("1–2"). An episode has no page of its own: its title
+  are one row ("1–2"), unless the person also sees a separate file of the
+  second ([catalog.md](catalog.md#copies)). An episode has no page of its own: its title
   opens its row, with the whole summary (and its file, for
   administrators), and the show's address with the season and the
   episode (`/works/{show}/season-5/episode-4`) opens the page there.

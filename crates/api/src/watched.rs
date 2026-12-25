@@ -94,8 +94,14 @@ pub(crate) async fn mark(
     let effective = take!(crate::profile_limits::seen(&state, &viewer, work).await);
     let catalog = &state.catalog;
     // An episode sharing a file with another (a double episode) is marked
-    // with it: they play as one.
-    let with = match catalog.played_with_seen(&effective.access, work).await {
+    // with it: they play as one. An Undo puts back both, though the file may
+    // have gone since.
+    let with = if request.restore.is_some() {
+        catalog.marked_with(&effective.access, work).await
+    } else {
+        catalog.played_with_seen(&effective.access, work).await
+    };
+    let with = match with {
         Ok(with) => with,
         Err(err) => return failed(&err),
     };
