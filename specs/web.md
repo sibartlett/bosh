@@ -132,9 +132,10 @@ rows, which follow `home_changed`); "Starring"
 and the best match's works under People in search; uploading artwork;
 splitting copies, merging works and editions; the other library filters (year, resolution, dynamic range, from the browse
 description), saved views;
-choosing a player moving what plays here there; Now playing for players
+Now playing for players
 other than the one chosen, and its seek, tracks and volume; the bar
-under a work's Play saying where it plays now; the player's Play on… and the
+under a work's Play, with its icon and Stop, saying where it plays now (a plain
+line says it for the device Play goes to); the player's Play on… and the
 copy that plays here as it is, offered when the one asked for can't;
 the works a finished first scan made ready, by kind (the scan's status
 counts files, so Home says how many files are ready); Not matched on
@@ -420,7 +421,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   choice. Desktop Tab and pointer entry keep native radio behavior.
   The storage panel splits
   Bosh's use by profile for one who manages, and into "Yours" and
-  "Other profiles" for anyone else. Open the panel from the device name and
+  "Other profiles" for anyone else. Opened offline, it gives only what the
+  profile's own take, "3.4 GB used by your downloads". Open the panel from the device name and
   free space. Start expanded under 2 GB free. On touch screens show a play
   mark on every playable download.
 - **Two tabs**: This device (`#downloads`, the default) and Other
@@ -546,7 +548,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   coming or failed, and "Removed · it goes when Bosh opens there" in the
   menu's row and on Other devices. The title doesn't count that device
   among those it's on, and it can be downloaded to again; there's nothing
-  more to remove.
+  more to remove. A failed one that device is still to remove (the profile
+  lost the title, say) is the same once cleared, and what's announced is
+  when it goes, not that it's cleared; a season's, where any is. On this
+  device it goes at once.
 - **A season's menu** lists every device with some of it, one where every
   download failed too ("2 failed"): Try again asks for each again, one by
   one, as the Downloads page's does, and × clears them. One the server
@@ -712,7 +717,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   and other devices' downloads aren't listed. Downloads open with no PIN
   asked, since the server can't check one; Account → Profile → PIN says
   so for a profile with one. Another profile's downloads stay stored and
-  show once online and switched to.
+  show once online and switched to. Nothing says they're there: the storage
+  panel leaves out the room they take, and Remove all is the profile's own.
   - The profile last used is noted whenever one comes into use (Bosh
     opening, "Who's watching?", a switch in any tab), whether or not it
     downloads. With no downloads of its own, it's told there are none yet.
@@ -1366,7 +1372,8 @@ What it shows and in what order comes with the work from the server:
   be played, and is marked only by its own toggle; a season only partly
   here says how many it lacks. Specials (season 0) are the last tab,
   after the show's seasons. Two episodes in one file with no chapters
-  are one row ("1–2"). An episode has no page of its own: its title
+  are one row ("1–2"), unless the person also sees a separate file of the
+  second ([catalog.md](catalog.md#copies)). An episode has no page of its own: its title
   opens its row, with the whole summary (and its file, for
   administrators), and the show's address with the season and the
   episode (`/works/{show}/season-5/episode-4`) opens the page there.
@@ -1629,7 +1636,9 @@ reports what it sees and does what the server answers.
   of the formats Bosh streams in. What plays as it is still plays.
 - **Controls**: play and pause, seek with previews from the sprite sheets,
   ±10 s, chapters, volume, full screen, picture-in-picture, playback speed
-  (for videos too), and next and previous in a show or playlist.
+  (for videos too), next and previous in a show or playlist, and **the cast
+  button**, which moves what plays to another device
+  ([below](#casting-and-remote-control)).
 - **Resuming**: a work's page and its cards offer Resume (with the
   place) or Play from the start; the player asks "Resume from 1:02:14"
   or "Start over" only when it opens without that choice (a bookmarked
@@ -2180,6 +2189,38 @@ the device name and playback protocol.
   cast button names it; a Play button's ▾ says where Play goes, with
   Change, which opens the cast button's list. The menu stays available for discovery and remote control in TV layout.
   Changing layout never changes where Play goes.
+- **Moving a film or an episode from its player**: the player has a cast
+  button too, as the live player does, while there's a device to move to and
+  the title plays. Its panel, "Watch Heat on", lists This browser, then the
+  devices the cast menu does, without the browsers it folds under More.
+  Choosing one there or in the cast menu does the same:
+  - The title pauses here and a card says it's starting on the device, with
+    Keep watching here. It goes on there from the same place, with the same
+    copy, audio and subtitles, and its queue with it to a Google Cast or
+    AirPlay device (another browser or app doesn't take the queue yet). The
+    quality is the device's own. A device that wants a PIN asks for it over
+    the picture, with Keep watching here until it's typed.
+  - Once it plays there the player closes, back to the page it was opened
+    from, and a screen reader hears "Playing Heat on Kitchen TV." The work's
+    page says so in a line under Play while Play goes to that device.
+  - If the device doesn't play it, or Keep watching here is chosen, it plays
+    on here (paused, if it was) and Play goes back to This browser. A
+    failure says why. Stopped from another remote before it began, it stays
+    paused here and says nothing.
+  - Its session here goes on until the device plays it, but ends as another
+    browser or app is told to play it, or where a limit has no room for both
+    ([casting.md](casting.md#casting-a-title)). To play on here it's then
+    asked for again from its place, once a cast given up has let go; paused,
+    as Play is pressed.
+  - The small player has no button of its own: the cast menu moves what it
+    plays, and a line in it says how that goes. It opens whole only for a PIN.
+  - Closing the player, or playing something else here, while the device
+    starts stops it there. Another device chosen meanwhile takes its place. A channel moved to a
+    device from its remote leaves the title here.
+  - A title played from its download has no button, as the server casts and
+    has no part in that. Nor is there one with nothing to move to, or nothing
+    the profile may use. The server is asked to look for devices as the player opens and
+    while its controls show, at most once a minute.
 - **AirPlay PIN**: when a device wants one, the web client asks the server
   to have it shown and takes the code
   ([casting.md](casting.md#airplay-pairing)).

@@ -29,6 +29,8 @@ import { joinedAt, outputAt, outputsRead, partAt, playsParts } from "./parts";
 import { Details, SettingsPanel, TracksPanel, type PanelName } from "./player/panels";
 import { modeWords, playsAs } from "./player/playbackWords";
 import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
+import { CastButton, CastPanel } from "./player/CastPanel";
+import { answers, decodeFailure, saysNothing, type Failed } from "./player/failures";
 import { Help } from "./player/Help";
 import { PIcon } from "./player/icons";
 import { commandFor, type Command } from "./player/keys";
@@ -47,6 +49,7 @@ import { QueuePanel } from "./player/QueuePanel";
 import { useBesideSubtitles } from "./player/beside";
 import { keepCuesClear, redrawCues } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
+import { useMoving } from "./player/moving";
 import { loadStyle, pipCueSize, saveStyle, SPEEDS, speedLabel, type SubtitleStyle } from "./player/prefs";
 import { useFullScreen, useVolume } from "./player/hooks";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
@@ -174,14 +177,6 @@ function firstAsk(opened: Opened | null): Ask {
   return ask;
 }
 
-/** How a stream failed: whether a decoder refused what it was sent, and whose track, when the browser says. */
-export interface Failed {
-  decode: boolean;
-  track: "audio" | "video" | null;
-  /** How far the stream had been read, in ms, where that's known: what was refused may be ahead of what played. */
-  read?: number;
-}
-
 /** Codecs this browser failed to decode in a work, by the server's names. */
 interface Refused {
   work: string;
@@ -220,129 +215,8 @@ export function withoutRefused(profile: DeviceProfile, refused: { audio: string[
   };
 }
 
-/**
- * A browser's error as a failure: a decode error is a decoder refusing what
- * it was sent; so is a source it can't play whose message names a decoder
- * or codec (Chromium's DEMUXER_ERROR_NO_SUPPORTED_STREAMS, or "Unsupported
- * audio object type" for MP3 in fMP4), but not another (a 404, a corrupt file, or Safari's, which says nothing either
- * way). The message (Chromium's "…audio…") says whose, when it does.
- */
-export function decodeFailure(error: MediaError | null): Failed {
-  const message = error?.message ?? "";
-  const decode =
-    error?.code === 3 ||
-    (error?.code === 4 && /decod|codec|supported_streams|unsupported (audio|video)/i.test(message));
-  const track = /audio/i.test(message) ? "audio" : /video/i.test(message) ? "video" : null;
-  return { decode, track: decode ? track : null };
-}
-
-/**
- * Safari's "can't play this source" (code 4) says nothing, the same for a
- * codec it won't decode as for a source that didn't load. What failed,
- * asked for again, tells them apart: what answers loaded, so its decoder
- * is what refused it.
- */
-export function saysNothing(error: MediaError | null): boolean {
-  return error?.code === 4 && !error.message;
-}
-
 /** A stream that stops this soon after it began to play may have refused a track as it got to it (the picture first, then the sound). */
 const JUST_PLAYED_MS = 5_000;
-
-/** How long what failed is waited for, asked again: the player says nothing meanwhile. */
-const ANSWERS_WITHIN_MS = 5_000;
-
-/**
- * Whether what failed answers, within 5 s, unless `closed` is aborted
- * first (the player letting it go). A file played as it is is asked with a
- * HEAD request, which neither plays nor starts anything; a stream, by what
- * Safari loaded of its first rendition ([`segmentsOf`]). All of it has to:
- * a segment too slow to come may be what failed. Asked the way the player
- * loaded it, over the network.
- */
-export async function answers(src: string, loaded: Loaded | null, closed: AbortSignal): Promise<boolean> {
-  const stop = new AbortController();
-  const giveUp = () => stop.abort();
-  const timer = setTimeout(giveUp, ANSWERS_WITHIN_MS);
-  closed.addEventListener("abort", giveUp);
-  try {
-    if (closed.aborted) return false;
-    const files = loaded ? await segmentsOf(src, loaded, stop.signal) : [src];
-    // The first that fails settles it.
-    await Promise.all(
-      files.map(async (file) => {
-        const request = new Request(file, { method: "HEAD", credentials: "same-origin", signal: stop.signal });
-        const response = await fetch(request);
-        if (!response.ok) throw new Error(`it answered ${response.status}`);
-      }),
-    );
-    return files.length > 0;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timer);
-    stop.abort();
-    closed.removeEventListener("abort", giveUp);
-  }
-}
-
-/** A playlist's lines. */
-async function playlistLines(url: string, signal: AbortSignal): Promise<string[]> {
-  const response = await fetch(new Request(url, { credentials: "same-origin", signal }));
-  if (!response.ok) throw new Error(`the playlist answered ${response.status}`);
-  return (await response.text()).split(/\r?\n/).map((line) => line.trim());
-}
-
-/** What a player had loaded of an HLS stream: from where it starts to how far, in ms, and whether it was reading on. */
-export interface Loaded {
-  from: number;
-  to: number;
-  ahead: boolean;
-}
-
-/** How far a segment's start may be from where the player had loaded to and still be the next: lengths in a playlist are rounded. */
-const BOUNDARY_MS = 100;
-
-/**
- * The files `loaded` takes in of the HLS stream at `master`: its first
- * rendition's, which carries what's copied: the first segment (read for the
- * stream's length), those loaded, and the one after where it was reading
- * on, each after its init section (fMP4; parts joined have one each). None
- * where it starts past the end.
- */
-export async function segmentsOf(master: string, loaded: Loaded, signal: AbortSignal): Promise<string[]> {
-  let url = master;
-  let lines = await playlistLines(url, signal);
-  const variant = lines.findIndex((line) => line.startsWith("#EXT-X-STREAM-INF:"));
-  if (variant >= 0) {
-    const uri = lines.slice(variant + 1).find((line) => line && !line.startsWith("#"));
-    if (!uri) return [];
-    url = new URL(uri, url).href;
-    lines = await playlistLines(url, signal);
-  }
-  let init: string | null = null;
-  const segments: { init: string | null; file: string; start: number; end: number }[] = [];
-  let duration = 0;
-  for (const line of lines) {
-    if (line.startsWith("#EXT-X-MAP:")) {
-      const uri = /URI="([^"]+)"/.exec(line)?.[1];
-      init = uri ? new URL(uri, url).href : null;
-    } else if (line.startsWith("#EXTINF:")) {
-      duration = (Number.parseFloat(line.slice("#EXTINF:".length)) || 0) * 1000;
-    } else if (line && !line.startsWith("#")) {
-      const start = segments.at(-1)?.end ?? 0;
-      segments.push({ init, file: new URL(line, url).href, start, end: start + duration });
-    }
-  }
-  const first = segments.findIndex((s) => loaded.from < s.end);
-  if (first < 0) return [];
-  // Past what it loaded: the one it was reading, which counts too.
-  const reached = loaded.ahead ? loaded.to - BOUNDARY_MS : loaded.to;
-  const past = segments.findIndex((s, i) => i > first && s.start > reached);
-  const read = segments.slice(first, past < 0 ? undefined : past + (loaded.ahead ? 1 : 0));
-  if (first > 0) read.unshift(segments[0]!);
-  return [...new Set(read.flatMap((s) => (s.init ? [s.init, s.file] : [s.file])))];
-}
 
 /** How playing ended: played to the end, ended by the server, or failing too often. */
 interface Ended {
@@ -381,6 +255,8 @@ export function PlayerPage(props: {
   onLeave: () => void;
   /** Stops it and closes the player. */
   onClose: () => void;
+  /** It plays on a device now: as Stop does, and `said` is read out. */
+  onMoved: (said: Sentence) => void;
   /** Brings the small player back over the window. */
   onExpand: (title?: string) => void;
 }) {
@@ -732,15 +608,7 @@ export function PlayerPage(props: {
   const notReady = () => {
     if (!decision || !ask) return;
     setNext(null);
-    setAsk({
-      start_ms: position.current(),
-      replaces: decision.session,
-      quality: ask.quality,
-      audio: ask.audio,
-      audioPicked: ask.audioPicked,
-      subtitles: ask.subtitles,
-      copy: ask.copy,
-    });
+    setAsk({ ...ask, start_ms: position.current(), replaces: decision.session, beside: false });
   };
 
   // ---- What the person sets ----
@@ -785,17 +653,25 @@ export function PlayerPage(props: {
   const [queueOpen, setQueueOpen] = useState(false);
   const queueButton = useRef<HTMLButtonElement>(null);
   const queueFrom = useRef<HTMLElement | null>(null);
+  const castButton = useRef<HTMLButtonElement>(null);
   const tracksButton = useRef<HTMLButtonElement>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   const playButton = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLElement>(null);
   // The seek bar and buttons, which subtitles keep clear of while they show.
   const bottom = useRef<HTMLDivElement>(null);
-  const panelButton = (name: PanelName) => (name === "tracks" ? tracksButton : settingsButton).current;
+  const buttons = { tracks: tracksButton, settings: settingsButton, cast: castButton };
+  const panelButton = (name: PanelName) => buttons[name].current;
   const closePanel = (focus = true) => {
     if (!panel) return;
     if (focus) giveBack([panelButton(panel.name)], { preventScroll: true });
     setPanel(null);
+  };
+  const closeAll = () => {
+    setPanel(null);
+    setDetails(false);
+    setHelp(false);
+    setQueueOpen(false);
   };
   const togglePanel = (name: PanelName) => {
     if (panel?.name === name) return closePanel();
@@ -805,9 +681,7 @@ export function PlayerPage(props: {
   };
   // One panel at a time: the queue, the menus and How it plays close each other.
   const openQueue = (from?: HTMLElement | null) => {
-    setPanel(null);
-    setDetails(false);
-    setHelp(false);
+    closeAll();
     queueFrom.current = from ?? queueButton.current;
     setQueueOpen(true);
   };
@@ -998,6 +872,34 @@ export function PlayerPage(props: {
     if (ended?.why === "end" && nextUp && wasCounting.current) playEntry(nextUp.entry, true);
   }, [ended]);
 
+  // ---- Moving to a device, chosen here or in the cast menu ----
+  const [idle, setIdle] = useState(false);
+  const cast = useMoving({
+    work,
+    title,
+    mini,
+    shown: live && !mini && !idle,
+    handle,
+    // A stream being made ready has the queue already, and the tracks just picked.
+    what: () =>
+      live
+        ? {
+            session: (next ?? decision).session,
+            at: Math.round(position.current()),
+            copy: decision.copy,
+            audio: (busy ? ask?.audio : undefined) ?? audioPlaying,
+            subtitles: busy && ask?.subtitles !== undefined ? ask.subtitles : (decision.subtitles?.track ?? null),
+          }
+        : null,
+    onStart: closeAll,
+    onMoved: props.onMoved,
+    onAgain: again,
+    onNotReady: notReady,
+    onProblem: setNotice,
+    say,
+    onExpand: () => props.onExpand(title ?? undefined),
+  });
+
   // ---- What's shown over the picture ----
   const firstStream = handoff === null && !replaced;
   let card = null;
@@ -1071,7 +973,7 @@ export function PlayerPage(props: {
     );
   } else if (!decision) {
     card = <StartingCard title={title} waiting="answer" onBack={props.onClose} />;
-  }
+  } else card = cast.card;
   // A stream's first picture not come while playing is asked for: it's
   // said, and only pausing does anything meanwhile. A file played as it is
   // shows the browser's own wait.
@@ -1088,7 +990,6 @@ export function PlayerPage(props: {
   const blocked = card !== null || !decision;
 
   // ---- The controls hide while it plays ----
-  const [idle, setIdle] = useState(false);
   const hovering = useRef(false);
   const dragging = useRef(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -1122,6 +1023,7 @@ export function PlayerPage(props: {
 
   // ---- Doing what's asked ----
   const toggle = () => {
+    if (cast.play()) return;
     const video = handle?.video;
     if (!video || (blocked && !starting)) return;
     if (video.paused) void video.play()?.catch(() => undefined);
@@ -1327,7 +1229,7 @@ export function PlayerPage(props: {
   seekToRef.current = seekTo;
   sessionActions.current = {
     play: () => !blocked && void handle?.video.play()?.catch(() => undefined),
-    pause: () => (!blocked || starting) && handle?.video.pause(),
+    pause: () => (!blocked || starting) && (cast.pause(), handle?.video.pause()),
     seekbackward: () => seekBy(-10_000),
     seekforward: () => seekBy(10_000),
     // Autoplay may have started it meanwhile, in a player of its own: that's opened instead.
@@ -1385,10 +1287,7 @@ export function PlayerPage(props: {
   const keepable = !prompt && !error && !ended;
   useEffect(() => {
     if (!mini) return;
-    setPanel(null);
-    setDetails(false);
-    setHelp(false);
-    setQueueOpen(false);
+    closeAll();
     setIdle(false);
     if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
     if (!keepable) props.onClose();
@@ -1468,7 +1367,7 @@ export function PlayerPage(props: {
     switch (command.type) {
       case "pause":
         if (!handle || (blocked && !starting)) return false;
-        handle.video.pause();
+        sessionActions.current.pause?.();
         return true;
       case "resume":
         if (!handle || blocked) return false;
@@ -1581,6 +1480,7 @@ export function PlayerPage(props: {
               onStopped={() => void refreshWatchState(client, work)}
               onPart={(index) => setPart(index !== null && d.parts.length > 1 ? { index, of: d.parts.length } : null)}
               onEnded={(at, why, stop) => {
+                if (why === "gone" && cast.ended(d.session, at, !!stop)) return;
                 endedOn.current = d.copy;
                 setEnded({ at, why, stop });
               }}
@@ -1589,9 +1489,9 @@ export function PlayerPage(props: {
                 // It plays without them, there: guessed right.
                 if (active && played && position.current() >= refused.current.guessedFrom) refused.current.guessed = [];
               }}
-              onFailed={(at, why) => (active ? failed(at, d, why) : notReady())}
+              onFailed={(at, why) => cast.failing(active, at) || (active ? failed(at, d, why) : notReady())}
               onChange={stepped}
-              onNext={(said, at) => active && setNextUp((was) => asQueued(said ?? keptNext(was, at)))}
+              onNext={(said, at) => active && (cast.heard(), setNextUp((was) => asQueued(said ?? keptNext(was, at))))}
               touched={touched}
               onReady={ready}
               waitsForPress={active && d.session === autoplayed}
@@ -1621,7 +1521,7 @@ export function PlayerPage(props: {
       {!mini && (
         <>
           <div className="p-scrim" aria-hidden="true" />
-          {media.waiting && !card && (
+          {(media.waiting || cast.waiting) && !card && (
             <div className="p-spinner" aria-hidden="true">
               <svg viewBox="0 0 48 48">
                 <circle cx="24" cy="24" r="20" />
@@ -1647,6 +1547,9 @@ export function PlayerPage(props: {
               {episodeLine && <p className="p-episode">{episodeLine}</p>}
               {part && <p>{t("player:ui.part", { n: part.index + 1, of: part.of })}</p>}
             </div>
+            {live && !cast.card && (cast.devices.length > 0 || panel?.name === "cast") && (
+              <CastButton ref={castButton} open={panel?.name === "cast"} onClick={() => togglePanel("cast")} />
+            )}
             <button
               type="button"
               className="p-button p-help-button"
@@ -1951,6 +1854,18 @@ export function PlayerPage(props: {
               </div>
             </div>
           </div>
+          {panel?.name === "cast" && (
+            <CastPanel
+              title={title ? t("player:cast.panelTitle", { title }) : t("player:cast.panelTitleUnnamed")}
+              hint={t("player:cast.hint")}
+              devices={cast.devices}
+              onChoose={(target) => {
+                if (!target) closePanel();
+                cast.choose(target);
+              }}
+              onClose={() => closePanel()}
+            />
+          )}
           {panel?.name === "tracks" && decision && (
             <TracksPanel
               view={panel.view}
@@ -2069,6 +1984,7 @@ export function PlayerPage(props: {
           <button type="button" className="p-mini-open" onClick={() => props.onExpand(title ?? undefined)}>
             <span className="sr-only">{t("player:ui.openThe")} </span>
             <strong>{title ?? t("player:ui.playing")}</strong>
+            {cast.line && <small className="p-mini-said">{worded(cast.line)}</small>}
           </button>
           <button type="button" className="p-button" aria-label={playLabel} onClick={toggle}>
             <PIcon name={paused ? "play" : "pause"} />
@@ -2355,8 +2271,10 @@ function Playing(props: {
             const buffer = data.sourceBufferName ?? "";
             const track = buffer === "audio" || buffer === "video" ? buffer : said.track;
             const read = Math.max(readTo(), (data.frag?.start ?? 0) * 1000);
+            // Letting go of the element puts it back at 0.
+            const at = position();
             hls.destroy();
-            on.current.onFailed(position(), { decode, track, read });
+            on.current.onFailed(at, { decode, track, read });
           }
         });
         hls.on(Hls.Events.FRAG_LOADED, (_, data) => {

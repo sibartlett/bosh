@@ -28,6 +28,9 @@ export function useErrorFocus<Form extends HTMLElement = HTMLFormElement>(save: 
   /** What had focus as it was sent. */
   const from = useRef<Element | null>(null);
   const { error, isPending } = save;
+  // Counted, so the form is drawn again each time before focus moves: with the fields a refusal
+  // is of, though the page notes them as it comes, or without what's forgotten.
+  const [checks, setChecks] = useState(0);
   useEffect(() => {
     if (isPending) from.current = document.activeElement;
   }, [isPending]);
@@ -36,16 +39,14 @@ export function useErrorFocus<Form extends HTMLElement = HTMLFormElement>(save: 
     const was = from.current;
     from.current = null;
     // A button that can't be pressed meanwhile may lose focus; one in a question goes with it.
-    if (document.activeElement === was || unchosen() || !was?.isConnected) focusFirst(form.current);
+    if (document.activeElement === was || unchosen() || !was?.isConnected) setChecks((n) => n + 1);
   }, [error]);
-  // Counted, so the form is drawn again each time, without what's forgotten, before focus moves.
-  const [checks, setChecks] = useState(0);
   useEffect(() => {
     if (checks) focusFirst(form.current);
   }, [checks]);
   const toError = () => {
     if (error) save.reset?.();
-    setChecks(checks + 1);
+    setChecks((n) => n + 1);
   };
   return [form, toError];
 }

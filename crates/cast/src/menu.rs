@@ -195,7 +195,7 @@ pub(crate) fn target_error(err: CastError) -> TargetError {
 }
 
 /// A cast's failure, for people.
-pub(crate) fn said(err: &CastError) -> Text {
+pub fn said(err: &CastError) -> Text {
     match err {
         CastError::NotFound => Text::new("casting.said.notFound"),
         CastError::NotCastable => Text::new("casting.notCastable"),

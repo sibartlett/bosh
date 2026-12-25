@@ -8,7 +8,7 @@ import { usePreferences } from "../notices";
 // it's the whole app: what's here, what was coming (still), and a quiet
 // line that the server can't be reached.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { useOpened } from "../ui/useOpened";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, useLocation } from "react-router";
@@ -16,6 +16,7 @@ import { api, call, Failure, usesServerTransport, workQuery } from "../api";
 import { movedOnFrom, profileNow } from "../askedAs";
 import { PlayMark } from "../browse";
 import { ago, andList as andWords, orList, size as bytesWords, timeOfDay } from "../format";
+import { lost, useFocusNearby } from "../focusNearby";
 import { t as i18nOf } from "../i18n";
 import { deviceId } from "../profile";
 import { episodeCode } from "../shows/episodes";
@@ -41,8 +42,10 @@ import { OpenAt } from "../address/Addresses";
 import { askAgain, readHere, removeHere, useHere, type Here } from "./collector";
 import {
   cancelDownload,
+  endDownload,
   downloadsQuery,
   forHere,
+  goesLater,
   hasTwin,
   keepers,
   longName,
@@ -317,6 +320,7 @@ function Row(props: {
   gone?: boolean;
   locked?: boolean;
   end?: ReactNode;
+  ref?: Ref<HTMLLIElement>;
 }) {
   const { t } = useTranslation("downloads");
   const { info } = props;
@@ -338,7 +342,10 @@ function Row(props: {
     </span>
   );
   return (
-    <li className={cx("dl-row", `is-${props.shown}`, props.gone && "is-gone", props.locked && "is-locked")}>
+    <li
+      ref={props.ref}
+      className={cx("dl-row", `is-${props.shown}`, props.gone && "is-gone", props.locked && "is-locked")}
+    >
       {props.play ? (
         <Link
           className="dl-main"
@@ -494,7 +501,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
     // One row's trash doesn't ask while Bosh is reachable; offline it does.
     if (props.online) {
       const by = profileNow();
-      void removeHere(k, true).then(() => {
+      return removeHere(k, true).then(() => {
         // The next profile's page, by now: what this one removed isn't said to it.
         if (movedOnFrom(by)) return;
         void client.invalidateQueries({ queryKey: ["downloads"] });
@@ -502,22 +509,22 @@ export function Downloads(props: { online: boolean; profile?: string }) {
       });
     } else setAsking({ kept: [k], what: named(info, null), split: null });
   };
-  const cancel = (d: Download, said: string) =>
-    void cancelDownload(d).then(
-      () => {
-        void client.invalidateQueries({ queryKey: ["downloads"] });
-        announce(said);
-      },
-      (error: Error) => announce(error.message),
-    );
+  // Another profile's gone may only be this one's to manage no more: not said to be ended.
+  const cancel = (s: Seen, said: string): Ended =>
+    (s.owner ? cancelDownload : endDownload)(s.download)
+      .then(
+        () => announce(said),
+        (error: Error) => announce(error.message),
+      )
+      .then(() => ({ listed: client.invalidateQueries({ queryKey: ["downloads"] }) }));
   const nothing = here.read && !onDevice.length && !coming.length && !keptComing.length && !failed.length;
   const groups = groupsOf(onDevice);
   const owner = lastHere()?.owner ?? null;
   // Where an offline limit holds the profile's: until when they play, or that they wait for Bosh.
   const limit = limitOf(here.kept);
   const anyLocked = here.kept.some((k) => locked(k, now));
-  // Remove all: what's shown; "of yours" where others' are here too and not shown.
-  const othersOnDevice = here.all.some((k) => k.profile !== myProfile && k.state === "on_device");
+  // Remove all: what's shown; "of yours" where others' are here too and not shown (offline, nothing says they are).
+  const othersOnDevice = props.online && here.all.some((k) => k.profile !== myProfile && k.state === "on_device");
   return (
     <div className="dl-page">
       <PageHead manages={manages} whose={whose} onWhose={setWhose} />
@@ -600,7 +607,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
                 here={here}
                 me={everyone ? me : null}
                 behind={s === firstReady ? (manages && behindName ? behindName : "") : null}
-                onCancel={(title) => cancel(s.download, t("said.canceled", { title }))}
+                onCancel={(title) => cancel(s, t("said.canceled", { title }))}
               />
             ))}
             {keptComing.map((k) => (
@@ -618,7 +625,7 @@ export function Downloads(props: { online: boolean; profile?: string }) {
                 seen={s}
                 me={everyone ? me : null}
                 askable={!s.owner}
-                onClear={(title) => cancel(s.download, t("said.cleared", { title }))}
+                onClear={(title) => cancel(s, t("said.cleared", { title }))}
               />
             ))}
           </ul>
@@ -688,6 +695,29 @@ function profileNames(server: Server, me: string): Map<string, string> {
   return names;
 }
 
+/** Answered, what ended goes from the page now, or once the list is read again. */
+type Ended = Promise<{ listed: Promise<void> } | void>;
+
+/** Ends what a row shows, which goes with the button that did: focus goes to the control nearest it. And whether it's ending, till the row goes. */
+function useEnd(end: () => Ended | undefined): [() => void, boolean] {
+  const [ending, setEnding] = useState<"asked" | "answered" | null>(null);
+  useFocusNearby(ending === "asked");
+  const start = () => {
+    if (ending) return;
+    const done = end();
+    // Asked first, the dialog sees to focus.
+    if (!done) return;
+    setEnding("asked");
+    void done
+      .then((answer) => {
+        setEnding("answered");
+        return answer?.listed;
+      })
+      .finally(() => setEnding(null));
+  };
+  return [start, ending !== null];
+}
+
 /** A download on this device: it plays (unless past its offline limit); the trash can removes it. */
 function HereRow(props: {
   kept: Kept;
@@ -699,7 +729,7 @@ function HereRow(props: {
   inReach: boolean;
   /** Whether the server says this device is away from home: its play plays the download then. */
   away: boolean;
-  onRemove: (k: Kept, info: RowInfo) => void;
+  onRemove: (k: Kept, info: RowInfo) => Ended | undefined;
 }) {
   const { t } = useTranslation("downloads");
   const k = props.kept;
@@ -711,6 +741,7 @@ function HereRow(props: {
   const from = playsFrom({ kept: true, casting: false, reachable: props.inReach, away: props.away });
   const path = props.online && from === "downloaded" ? downloadedPath(k.work) : `/play/${k.work}`;
   const name = named(info, props.owner);
+  const [remove, removing] = useEnd(() => props.onRemove(k, info));
   return (
     <Row
       info={info}
@@ -723,9 +754,10 @@ function HereRow(props: {
       end={
         <EndButton
           icon="trash"
+          ending={removing}
           label={t("end.removeHere", { title: name })}
           title={t("row.remove")}
-          onClick={() => props.onRemove(k, info)}
+          onClick={remove}
         />
       }
     />
@@ -740,7 +772,7 @@ function ComingRow(props: {
   me: { id: string; name: string } | null;
   /** Waiting behind another profile's: its name where it's said, "" where not; null where it isn't. */
   behind: string | null;
-  onCancel: (title: string) => void;
+  onCancel: (title: string) => Ended;
 }) {
   const { t } = useTranslation("downloads");
   const s = props.seen;
@@ -753,6 +785,7 @@ function ComingRow(props: {
         ? t("line.behindNamed", { name: props.behind })
         : t("line.behindOther");
   const name = named(info, s.owner);
+  const [cancel, canceling] = useEnd(() => props.onCancel(name));
   return (
     <Row
       info={info}
@@ -766,9 +799,10 @@ function ComingRow(props: {
       end={
         <EndButton
           icon="close"
+          ending={canceling}
           label={t("end.cancelHere", { title: name })}
           title={t("row.cancel")}
-          onClick={() => props.onCancel(name)}
+          onClick={cancel}
         />
       }
     />
@@ -840,7 +874,7 @@ function FailedRow(props: {
   seen: Seen;
   me: { id: string; name: string } | null;
   askable: boolean;
-  onClear: (title: string) => void;
+  onClear: (title: string) => Ended;
 }) {
   const { t } = useTranslation("downloads");
   const s = props.seen;
@@ -848,6 +882,7 @@ function FailedRow(props: {
   const w = wordsOf(s, undefined, null);
   const name = named(info, s.owner);
   const { retrying, retry, refused } = useRetry(s.download, name);
+  const [clear, clearing] = useEnd(() => props.onClear(name));
   return (
     <Row
       info={info}
@@ -862,8 +897,8 @@ function FailedRow(props: {
             <button
               type="button"
               className="dl-small-button is-secondary"
-              aria-disabled={retrying}
-              onClick={() => void retry()}
+              aria-disabled={retrying || clearing}
+              onClick={() => !clearing && void retry()}
             >
               {t("tryAgain")}
             </button>
@@ -871,9 +906,10 @@ function FailedRow(props: {
           <EndButton
             icon="close"
             busy={retrying}
+            ending={clearing}
             label={t("end.clear", { title: name })}
             title={t("row.clear")}
-            onClick={() => props.onClear(name)}
+            onClick={clear}
           />
         </>
       }
@@ -900,6 +936,7 @@ function Section(props: { id: string; title: string; count?: number; className?:
  * Bosh's downloads take against what the browser says is free, split by
  * whose they are (each profile's for one who manages; their own and the
  * rest's for anyone else), removing once watched, and the nudges' switch.
+ * Offline the page is one profile's, so it says only what theirs take.
  */
 function Storage(props: {
   here: Here;
@@ -918,16 +955,16 @@ function Storage(props: {
   const blocked = pushBlocked();
   const [renaming, setRenaming] = useState(false);
   const self = server.devices?.find((d) => d.id === deviceId());
-  const used = here.used;
   const free = here.free;
   const low = (free !== null && free < 2e9) || here.room.size > 0;
   const storage = useOpened(low);
   const device = self ? longName(self.id, server.devices) : deviceName();
   // Each part's tone: this profile's 0, the others' the steps after it; the others together, the lightest.
   const mine = here.byProfile.get(props.me.id) ?? 0;
-  const rest = [...here.byProfile].filter(([id, n]) => id !== props.me.id && n > 0);
+  const rest = online ? [...here.byProfile].filter(([id, n]) => id !== props.me.id && n > 0) : [];
+  const used = online ? here.used : mine;
   const parts = [{ who: t("split.you"), label: t("split.yoursLabel"), n: mine, tone: 0 }];
-  if (online && server.mayManage)
+  if (server.mayManage)
     rest.forEach(([id, n], i) => {
       const name = props.names.get(id) ?? "";
       parts.push({ who: name, label: name, n, tone: Math.min(2, i + 1) });
@@ -942,7 +979,7 @@ function Storage(props: {
   const split = parts.length > 1;
   const whole = used + (free ?? 0);
   const words = [
-    t("storage.used", { used: bytesWords(used) }),
+    t(online ? "storage.used" : "storage.usedYours", { used: bytesWords(used) }),
     split ? ` (${parts.map((x) => `${x.label} ${bytesWords(x.n)}`).join(", ")})` : "",
     free !== null ? `, ${t("storage.free", { free: bytesWords(free) })}` : "",
   ].join("");
@@ -980,7 +1017,7 @@ function Storage(props: {
         )}
       </div>
       <p className="dl-storage-line">
-        <strong>{bytesWords(used)}</strong> {t("storage.usedBy")}
+        <strong>{bytesWords(used)}</strong> {t(online ? "storage.usedBy" : "storage.usedByYours")}
       </p>
       <div className={cx("dl-meter", split && "is-split")} role="img" aria-label={words}>
         {parts
@@ -1414,10 +1451,25 @@ function ElsewhereRow(props: {
   const name = named(info, s.owner);
   const under = STAGE.includes(s.shown);
   const { retrying, retry, refused, forget } = useRetry(s.download, name);
+  // How it ends: canceled; or going from its device once that hears, a failed one still there too; or cleared.
+  const ends = under ? "canceled" : s.shown === "on_device" || goesLater(s.download) ? "goes" : "cleared";
+  // Undo takes the place of what was pressed, and that of Undo: focus stays there.
+  const row = useRef<HTMLLIElement>(null);
+  const pressed = useRef(false);
+  useLayoutEffect(() => {
+    if (!pressed.current) return;
+    pressed.current = false;
+    if (lost()) row.current?.querySelector<HTMLElement>(":scope > button:last-of-type")?.focus({ preventScroll: true });
+  }, [props.gone]);
+  const put = (gone: boolean) => {
+    pressed.current = true;
+    props.onGone(gone);
+  };
   // Removed elsewhere since, it's no longer this page's to undo.
   if (props.gone && s.shown !== "removing")
     return (
       <Row
+        ref={row}
         info={info}
         shown={s.shown}
         withShow
@@ -1426,7 +1478,7 @@ function ElsewhereRow(props: {
         owner={s.owner}
         line={
           <span className={`dl-row-state is-${s.shown}`}>
-            {under ? t("other.canceled") : s.shown === "on_device" ? t("other.removedThere") : t("other.removed")}
+            {ends === "goes" ? t("other.removedThere") : ends === "canceled" ? t("other.canceled") : t("other.removed")}
           </span>
         }
         end={
@@ -1435,7 +1487,7 @@ function ElsewhereRow(props: {
             className="dl-small-button"
             aria-label={under ? t("end.undoCancel", { title: name }) : t("end.undoRemove", { title: name })}
             onClick={() => {
-              props.onGone(false);
+              put(false);
               announce(t("said.undone", { title: name }));
             }}
           >
@@ -1446,17 +1498,18 @@ function ElsewhereRow(props: {
     );
   const said = () => {
     forget();
-    props.onGone(true);
+    put(true);
     announce(
-      s.shown === "failed"
-        ? t("said.cleared", { title: name })
-        : under
+      ends === "goes"
+        ? t("said.removedFrom", { title: name, device: props.device })
+        : ends === "canceled"
           ? t("said.canceled", { title: name })
-          : t("said.removedFrom", { title: name, device: props.device }),
+          : t("said.cleared", { title: name }),
     );
   };
   return (
     <Row
+      ref={row}
       info={info}
       shown={s.shown}
       withShow

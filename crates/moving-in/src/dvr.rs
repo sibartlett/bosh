@@ -7,11 +7,11 @@ use jobs::JobError;
 use live::LiveError;
 use live::recordings::{Asker, Keep, NewRule, RuleKind, RuleMatch, WantedRule};
 
-use crate::MovingIn;
 use crate::plex::{self, PlexError, Subscription};
 use crate::run::{ASK_AGAIN, Reached, Step, brought, failed};
 use crate::store::{Run, Store};
 use crate::types::{MoveStateName, RuleBrought};
+use crate::{MovingIn, SIGN_IN};
 
 /// The longest padding Live TV keeps, in seconds.
 const PADDING_AT_MOST: u32 = 10_800;
@@ -24,13 +24,13 @@ impl MovingIn {
         }
         let (server, token) = match self.server_for(run).await? {
             Reached::Server(reached) => *reached,
-            Reached::NeedsSignIn => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+            Reached::NeedsSignIn => return Ok(Step::Wait(ASK_AGAIN, Some(SIGN_IN))),
             Reached::Unreachable => return Ok(Step::Wait(ASK_AGAIN, Some("plex"))),
         };
         run.progress.care.problems.retain(|p| p != "recording_rules_unread");
         let rules = match server.subscriptions(&token).await {
             Ok(rules) => rules,
-            Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+            Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some(SIGN_IN))),
             Err(PlexError::Unreachable(err)) => {
                 tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
                 return Ok(Step::Wait(ASK_AGAIN, Some("plex")));

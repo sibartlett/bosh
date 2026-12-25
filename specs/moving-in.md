@@ -651,13 +651,18 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   ([Security](#security)), it waits for the administrator to sign in with
   Plex again (Home, the bell and Moving in say so), while what needs
   no Plex (reading new libraries' files) goes on; then it goes on from
-  where it was. Only the account that owns the server the move is from can
+  where it was. They stop asking on every tab as soon as it has a sign-in it
+  can go on with, though the step it's on may take minutes more; if Plex then
+  refuses that one, they ask again. Until that step ends, a restart asks
+  again too, as it forgets the sign-in. Only the account that owns the server the move is from can
   go on with it: signed in to another, one it's shared with included, the
   move still waits, and Home, the bell and Moving in ask for the account that
   owns the server, on every tab and after a reload. They say so at once
   where plex.tv says which servers the account owns, else once the move has
   asked; signing in with that server's address and a token, the form refuses
-  the account instead. If Plex can't be reached it waits, saying so and asking
+  the account instead. Such an account never takes the place of a sign-in the
+  move can go on with: the tab that signed in to it says why, and that the
+  move carries on with the one it has. If Plex can't be reached it waits, saying so and asking
   every minute, until Plex answers or the administrator stops it; **Move
   in again** picks up a stopped move. Its stopped job may still be
   waiting for Plex then: once the move is picked up, that job brings,
@@ -740,13 +745,16 @@ and past 32, those of tabs that never signed in first.
 Only one move runs at a time. Starting it hands that tab's sign-in to the
 job. A move waiting for sign-in takes a fresh one only if it was already
 waiting when the administrator began signing in, even if Plex has gone
-away since, unless another tab gave it one. The tab that resumed it reads
+away since, unless another tab gave it one it can go on with since. One that
+has such a sign-in, its step not over yet, gives it up only for one known to
+be the owner's or, while plex.tv won't say whose either is, for a newer one. The tab that resumed it reads
 as signed in while the move has its sign-in; the one that started it
 doesn't.
 
 `wrong_account` in the move's state, and in Home's line about it, says that whoever is signed in to Plex
 doesn't own the server the move is from: the move's own sign-in while it's
-under way, and the tab's once it has ended.
+under way, and the tab's once it has ended. In a sign-in's answer it says so
+of that sign-in, for the move under way.
 
 Administrators only, in the web client's own session
 (`admin_session`; [api.md](api.md#scopes)), never apps:
@@ -754,7 +762,7 @@ Administrators only, in the web client's own session
 | Method | Path | What |
 |---|---|---|
 | POST | `/api/v1/moving-in/plex/sign-in` | Starts Plex's PIN flow → `{ code, url }`; or `{ token }` signs in with a token |
-| GET | `/api/v1/moving-in/plex/sign-in` | `{ signed_in }`, asked until true |
+| GET | `/api/v1/moving-in/plex/sign-in` | `{ signed_in, wrong_account }`, asked until `signed_in` is true |
 | GET | `/api/v1/moving-in/plex/servers` | The account's servers, owned ones choosable |
 | POST | `/api/v1/moving-in/plex/server` | `{ id }` or `{ address }` → the server chosen |
 | GET | `/api/v1/moving-in/plex/plan` | Libraries with their folders and where they go; Home users with what they'll get |

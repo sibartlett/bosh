@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM show_watch WHERE show_id = ?2\n               AND EXISTS (SELECT 1 FROM copies WHERE work_id = ?1 AND part_of IS NOT NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "1de28b2b5f17923e8a4f5e65a3cb149b294216b33ed61efa00e6aa16a41ff671"
+}

@@ -534,6 +534,12 @@ export function createTransport(
     }
     if (path.startsWith("/api/v1/live/"))
       return (await live.request(request, url)) ?? (method === "GET" ? missing() : unavailable());
+    if (method === "POST" && path === "/api/v1/cast") {
+      const body = (await request.json()) as Schema["CastBody"];
+      if (!data.filmById(body.work)) return missing();
+      const started = await channelCasting?.cast(body);
+      return started ? json(started) : missing();
+    }
     if (method === "POST" && path === "/api/v1/cast/channel") {
       const body = (await request.json()) as Schema["CastChannelBody"];
       const started = channelCasting?.start(body.device, body.channel, body.moves_from);

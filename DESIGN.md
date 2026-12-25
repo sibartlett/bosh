@@ -2364,8 +2364,27 @@ and a Plex library's folder when moving in (`web/src/ui/FolderPicker.tsx`).
 
 All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`) around the picture, as on any screen that shows a film:
 
-- **Top**: back to the small player, the title (and "S5 E4 · Title"),
-  keyboard help, close.
+- **Top**: back to the small player, the title (and "S5 E4 · Title"), the
+  cast button, keyboard help, close.
+- **The cast button** ("Watch on another device") is between the title and
+  Keyboard shortcuts, at every size, as in the live player: the bottom bar has no room for
+  it on a phone. It shows while the title plays here and there's a device to
+  move it to, so a download played offline has none. It opens the player's
+  panel under it (a sheet on phones), "Watch Tenet on"
+  (`#play/film-1538251548/resume/state-cast`): a hint ("It goes on from the
+  same place there, with the same audio and subtitles."), This browser,
+  checked, then each device with its kind and what plays there, in the cast
+  menu's order without the browsers under its More. Focus opens on the
+  checked row, and goes back to the button when the panel is closed.
+- **Moving to a device** (`state-cast-starting`): the picture pauses under a
+  starting card, "Starting Tenet on Kitchen TV", with the place it goes
+  on from and one button, **Keep watching here**, which has the focus. Once it plays there the player closes to
+  the page behind it, which says where it plays. If it doesn't
+  (`state-cast-failed`), it plays on here and the player's notice says why
+  ("Can't play on Kitchen TV: …"). The small player has no cast button; a title moved
+  from it by the top bar's Casting says "Starting on Kitchen TV" under its
+  name, then why if the device didn't play it, read in full over as many
+  lines as it takes.
 - **Bottom**: the seek bar, a `role="slider"` with the time as its value
   text, chapter ticks, and a preview picture over the pointer or the
   thumb, with the intro marked on it as a range of fine
@@ -2833,7 +2852,8 @@ Downloads**, its states by `?dl=…`).
     720p", "Downloaded · 720p · 3.1 GB"); a failed one's reason in
     `danger`, behind the alert icon. A thin bar under the row where it
     moves. One removed says "Removed · it goes when Bosh opens there" until
-    it does, with no actions (`?dl=removed`).
+    it does, with no actions (`?dl=removed`); so does a failed one cleared
+    before its device has removed what it has of it (`?dl=failed-there`).
   - **How long converting has left**, wherever its percentage has a line
     of its own (here, both Downloads tabs, Activity's queue): "about 12
     min", "under a minute" below one, "about 2 hr" from 90 minutes, and
@@ -2967,7 +2987,9 @@ Left from Mine returns to Downloads in the sidebar without changing the choice.
   anyone else, two ("Yours 3.4 GB · Other profiles 15 GB"), whose titles
   it never sees. Yours is `primary`; the others take the charts' steps
   (`chart-2`, then `chart-1`; Other profiles `chart-1`). The meter's
-  name says it all for screen readers. Where the browser didn't promise to keep
+  name says it all for screen readers. Opened offline, it's one
+  profile's: the amount is "3.4 GB used by your downloads", the meter
+  that against the free space, with no word of anyone else's. Where the browser didn't promise to keep
   the site's storage, one line under it: "This browser may remove
   downloads when the device is short of space." (`?dl=unkept`).
 - **On this device**, with its count (the profile's own, or in Everyone
@@ -3058,7 +3080,8 @@ Left from Mine returns to Downloads in the sidebar without changing the choice.
   in Everyone, where that's more than one profile's, the dialog says
   whose: "That frees 21 GB: 6 of yours, 2 of Alex’s and 1 of Robin’s."
   In Mine, on a device holding other profiles' downloads too, the foot
-  says **Remove all of yours from this device**.
+  says **Remove all of yours from this device** (not offline, when the
+  page is one profile's).
   One row's trash can on this page doesn't ask while Bosh is
   reachable; offline it does, since what's removed can't come back until
   then.
@@ -3144,8 +3167,9 @@ or iPad), so each device's line says so.
   whose where it's another profile's, in Everyone ("Remove Robin’s Shrek
   from iPad"). It doesn't ask, but the row stays until the page is left:
   its still gray, its title struck through, "Canceled" (or "Removed · it
-  goes when Bosh opens there" for one on its device, "Removed" for one
-  ended), and **Undo** (quiet, small) where the button was, named
+  goes when Bosh opens there" for one on its device, a failed one its
+  device is still to remove included, "Removed" for any other failed one),
+  and **Undo** (quiet, small) where the button was, named
   "Undo removing Heat" ("Undo canceling Heat" for one canceled),
   which takes focus. The heading's count leaves it out (and goes, at
   none). A TV's remote presses OK easily, and a download
@@ -4973,7 +4997,9 @@ every state below.
   **Sign in with Plex**), the current mark outlined. Signed in to an account
   that doesn't own the server, the notice is "This Plex account doesn't own
   DS920", with **Sign in with another Plex account**, and nothing says the
-  move carries on; **Stopped** says what
+  move carries on. When the owner signed in from another tab meanwhile, the
+  notice says instead that the move carries on with the sign-in it has, with no action;
+  **Stopped** says what
   stayed and offers **Move in again** and the report.
 - **Elsewhere while it runs**: Home's status strip (see
   [Progress and status bars](#progress-and-status-bars)) leads with the
@@ -5503,8 +5529,8 @@ the device plays from live with no pause or seek. The mock's **Live TV
   **Change**, which closes the dialog and opens Casting on the chosen
   device. A channel already playing on a device for this profile opens
   its remote instead: the dialog's button is "Open Kitchen TV's remote".
-- **The live player's cast button**, in the top bar between the title and
-  Keyboard shortcuts: "Watch on another device". It opens the player's
+- **The live player's cast button** is [the films' player's](#the-players-controls),
+  "Watch on another device". It opens the player's
   panel (a sheet on phones), "Watch Seven on": This browser first, then
   each device as a toggle with its kind and what plays there, the chosen
   one checked. Its hint says what the device can't do, once, before the

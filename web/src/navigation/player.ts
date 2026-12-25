@@ -35,7 +35,7 @@ const STARTS = [
   ".p-card-actions .p-first",
   ".p-card-actions :is(button, a)",
   ".p-card :is(input, button)",
-  ".is-remote .lv-castbtn",
+  ".is-remote .p-castbtn",
   // Play on a phone, in the middle.
   ".p-big",
 ];

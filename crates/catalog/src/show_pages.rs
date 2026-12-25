@@ -83,7 +83,7 @@ pub struct EpisodeListed {
     /// Whether it airs after today.
     pub to_air: bool,
     /// The episode whose file it's in (a double episode's first), when
-    /// every copy of it is such a file's.
+    /// every copy of it the profile sees is such a file's.
     pub follows: Option<Uuid>,
 }
 
@@ -259,36 +259,41 @@ impl Catalog {
         let libraries = access.libraries_json();
         let today = self.context.today();
         let episodes = sqlx::query!(
-            r#"SELECT e.id AS "id!: Uuid", e."index" AS "number?: i64", e.title, e.summary, e.date, e.runtime,
-                      (SELECT n.number FROM episode_numbers n WHERE n.work_id = e.id AND n."order" = 'absolute')
+            r#"SELECT w.id AS "id!: Uuid", w."index" AS "number?: i64", w.title, w.summary, w.date, w.runtime,
+                      (SELECT n.number FROM episode_numbers n WHERE n.work_id = w.id AND n."order" = 'absolute')
                         AS "absolute?: f64",
-                      IFNULL((SELECT SUM(lw.copies) FROM library_works lw WHERE lw.work_id = e.id
+                      IFNULL((SELECT SUM(lw.copies) FROM library_works lw WHERE lw.work_id = w.id
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS "copies!: i64",
-                      IFNULL((SELECT SUM(lw.reachable) FROM library_works lw WHERE lw.work_id = e.id
+                      IFNULL((SELECT SUM(lw.reachable) FROM library_works lw WHERE lw.work_id = w.id
                          AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))), 0) AS "reachable!: i64",
-                      (SELECT c.duration FROM visible_copies c WHERE c.work_id = e.id AND c.duration IS NOT NULL
+                      (SELECT c.duration FROM visible_copies c WHERE c.work_id = w.id AND c.duration IS NOT NULL
                          AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
                               JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
                               AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
                          ORDER BY c.added DESC LIMIT 1) AS "duration?: i64",
-                      coalesce(e.date > ?3, 0) AS "to_air!: bool",
-                      (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = e.id
-                         AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL)
-                         AND (?2 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
-                              JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = f.id
-                              AND l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                         ORDER BY m.added LIMIT 1) AS "follows?: Uuid"
-               FROM works e WHERE e.parent_id = ?1 AND e.kind = 'episode'
-                 AND EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
-                   AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+                      coalesce(w.date > ?3, 0) AS "to_air!: bool",
+                      (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of
+                        WHERE f.work_id = w.id AND f.part_of IS NOT NULL
+                          AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+                               AND (?2 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                               FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+                               WHERE p.copy_id = f.id)
+                          AND NOT EXISTS (SELECT 1 FROM copies o WHERE o.work_id = f.work_id AND o.part_of IS NULL
+                               AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+                                    AND (?2 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                                    FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+                                    WHERE p.copy_id = o.id))
+                        ORDER BY m.added, m.id LIMIT 1) AS "follows?: Uuid"
+               FROM works w WHERE w.parent_id = ?1 AND w.kind = 'episode'
+                 AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
-               ORDER BY e."index" IS NULL, e."index", e.date, e.title, e.id"#,
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               ORDER BY w."index" IS NULL, w."index", w.date, w.title, w.id"#,
             season,
             libraries,
             today,
@@ -382,7 +387,7 @@ impl Catalog {
     /// The last number of those of `episodes` whose file holds more after
     /// them in their season ("E1–2"), as `access` sees the file and them:
     /// those a season's list puts in one row with them, having no file of
-    /// their own ([`EpisodeListed::follows`]). One of those has no last
+    /// their own it sees ([`EpisodeListed::follows`]). One of those has no last
     /// number itself.
     pub async fn last_numbers(&self, access: &Access, episodes: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
         if episodes.is_empty() {
@@ -395,7 +400,13 @@ impl Catalog {
                FROM works e CROSS JOIN visible_copies a ON a.work_id = e.id
                CROSS JOIN copies b ON b.part_of = a.id
                CROSS JOIN works w ON w.id = b.work_id AND w.parent_id = e.parent_id AND w."index" > e."index"
-                 AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
+                 AND NOT (SELECT MIN(c.part_of IS NULL) OR EXISTS (
+                      SELECT 1 FROM copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+                        AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+                             AND (?2 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                             FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+                             WHERE p.copy_id = o.id))
+                    FROM copies c WHERE c.work_id = w.id)
                WHERE e.id IN (SELECT unhex(value) FROM json_each(?1)) AND e.kind = 'episode'
                  AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
                       JOIN locations l ON l.id = f.location_id WHERE p.copy_id = a.id

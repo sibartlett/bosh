@@ -51,8 +51,8 @@ pub struct ShowEpisode {
     /// It has a copy in a library the profile sees.
     pub here: bool,
     /// The episode whose file holds it (a double episode's first), when
-    /// every copy of it is such a file's and the profile sees one: it plays,
-    /// and is a step, with that one.
+    /// every copy of it the profile sees is such a file's: it plays, and is
+    /// a step, with that one.
     pub follows: Option<Uuid>,
     pub watched: bool,
     pub times_watched: i64,
@@ -310,8 +310,21 @@ impl Catalog {
         profile: Uuid,
         show: Uuid,
     ) -> Result<Vec<ShowEpisode>, CatalogError> {
+        self.show_episodes_in(access, access, profile, show).await
+    }
+
+    /// [`Catalog::show_episodes`] here in `access`'s libraries. A double
+    /// file's go by all the profile sees (`all`), as they do elsewhere.
+    async fn show_episodes_in(
+        &self,
+        access: &Access,
+        all: &Access,
+        profile: Uuid,
+        show: Uuid,
+    ) -> Result<Vec<ShowEpisode>, CatalogError> {
         let today = self.context.today();
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let all = all.libraries_json();
         let mut read = self.db.read().begin().await?;
         let mut episodes: Vec<ShowEpisode> = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", s."index" AS "season!: i64", w."index" AS "number?: i64", w.title,
@@ -319,12 +332,18 @@ impl Catalog {
                       (w.date IS NULL OR w.date <= ?4) AS "aired!: bool",
                       EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS "here!: bool",
-                      (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = w.id
-                         AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
-                         AND (?2 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
-                              JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = f.id
-                              AND l.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                         ORDER BY m.added, m.id LIMIT 1) AS "follows?: Uuid",
+                      (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of
+                        WHERE f.work_id = w.id AND f.part_of IS NOT NULL
+                          AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+                               AND (?6 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?6))))
+                               FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+                               WHERE p.copy_id = f.id)
+                          AND NOT EXISTS (SELECT 1 FROM copies o WHERE o.work_id = f.work_id AND o.part_of IS NULL
+                               AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+                                    AND (?6 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?6))))
+                                    FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+                                    WHERE p.copy_id = o.id))
+                        ORDER BY m.added, m.id LIMIT 1) AS "follows?: Uuid",
                       COALESCE(st.watched, 0) AS "watched!: bool", COALESCE(st.times_watched, 0) AS "times!: i64",
                       st.last_watched
                FROM works w JOIN works s ON s.id = w.parent_id
@@ -343,7 +362,8 @@ impl Catalog {
             libraries,
             profile,
             today,
-            rules
+            rules,
+            all
         )
         .fetch_all(&mut *read)
         .await?
@@ -442,17 +462,18 @@ impl Catalog {
         {
             libraries.entry(r.work).or_default().push(r.library);
         }
-        // The episodes that others' files hold and that have no copy of their
-        // own: whose file each is in, and the library it's in (none for a copy
-        // without files).
-        let mut held: HashMap<Uuid, Vec<(Uuid, Option<Uuid>)>> = HashMap::new();
+        // Of the episodes that others' files hold, the seen copies: whose file
+        // each is in (none for a file of its own), and the library it's in
+        // (none for a copy without files).
+        let mut held: HashMap<Uuid, Vec<_>> = HashMap::new();
         for r in sqlx::query!(
-            r#"SELECT f.work_id AS "work!: Uuid", m.work_id AS "first!: Uuid", l.library_id AS "library?: Uuid"
-               FROM works w JOIN copies f ON f.work_id = w.id JOIN copies m ON m.id = f.part_of
+            r#"SELECT f.work_id AS "work!: Uuid", m.work_id AS "first?: Uuid", l.library_id AS "library?: Uuid"
+               FROM works w JOIN visible_copies f ON f.work_id = w.id LEFT JOIN copies m ON m.id = f.part_of
                LEFT JOIN copy_parts p ON p.copy_id = f.id LEFT JOIN files pf ON pf.id = p.file_id
                LEFT JOIN locations l ON l.id = pf.location_id
                WHERE w.root_id = ?1 AND w.kind = 'episode'
-                 AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
+                 -- Not an EXISTS, which SQLite would join last, once every file is read.
+                 AND (SELECT MAX(c.part_of IS NOT NULL) FROM copies c WHERE c.work_id = w.id)
                ORDER BY m.added, m.id"#,
             show
         )
@@ -461,12 +482,15 @@ impl Catalog {
         {
             held.entry(r.work).or_default().push((r.first, r.library));
         }
-        // As `show_episodes` reads it: by a file in a library the profile sees.
+        // As `show_episodes` reads it ([`FOLLOWS_SQL`](crate::FOLLOWS_SQL)):
+        // by the files in the libraries the profile sees.
         let follows = |access: &Access, episode: Uuid| {
             let seen = |library: Option<Uuid>| {
                 access.libraries().is_none() || library.is_some_and(|library| access.sees_library(library))
             };
-            held.get(&episode)?.iter().find(|(_, library)| seen(*library)).map(|(first, _)| *first)
+            let mut files = held.get(&episode)?.iter().filter(|(_, library)| seen(*library)).map(|(first, _)| *first);
+            // A file of its own comes first, having none it's part of.
+            files.next().flatten()
         };
         // Labels: the show's, and its seasons' and episodes' own.
         let mut labels: HashMap<Uuid, Vec<String>> = HashMap::new();
@@ -581,10 +605,13 @@ impl Catalog {
     /// Continue Watching for `profile`, as `access` sees it, the latest
     /// first (catalog.md#home-and-rows): movies and other works part way
     /// through, and each show's place, an episode part way or its next
-    /// one. Works and shows taken off it stay off until played again.
+    /// one. Works and shows taken off it stay off until played again. A
+    /// show's next episode goes by all the profile sees (`all`), whichever
+    /// libraries the row is of (`access`).
     pub async fn continue_watching(
         &self,
         access: &Access,
+        all: &Access,
         profile: Uuid,
         limit: u32,
     ) -> Result<Vec<Continuing>, CatalogError> {
@@ -697,7 +724,7 @@ impl Catalog {
                 if !read.insert(show.show) {
                     continue;
                 }
-                let episodes = self.show_episodes(access, profile, show.show).await?;
+                let episodes = self.show_episodes_in(access, all, profile, show.show).await?;
                 if let Some((place, at)) = show_place(&episodes) {
                     let next = matches!(place, ShowPlace::Next(_));
                     // Its next episode is dated by the latest play or mark
@@ -746,24 +773,26 @@ impl Catalog {
     /// The episodes `work` shares a file with (a double episode's other
     /// half) that `access` sees: marked with it, as they play as one.
     pub async fn played_with_seen(&self, access: &Access, work: Uuid) -> Result<Vec<Uuid>, CatalogError> {
-        let mut seen = Vec::new();
-        for other in self.played_with(work).await? {
-            if self.sees(access, other).await? {
-                seen.push(other);
-            }
-        }
-        Ok(seen)
+        let mut with = self.played_with(access, work).await?;
+        let seen = self.sees_all(access, &with).await?;
+        with.retain(|other| seen.contains(other));
+        Ok(with)
     }
 
     /// The works that play together with `episode`: a double episode's other
-    /// half, by its file.
-    async fn played_with(&self, episode: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+    /// half, by its file, in a library `access` sees.
+    async fn played_with(&self, access: &Access, episode: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+        let libraries = access.libraries_json();
         Ok(sqlx::query_scalar!(
             r#"SELECT DISTINCT b.work_id AS "with!: Uuid"
-               FROM copies a JOIN copies b ON b.id <> a.id
+               FROM visible_copies a JOIN copies b ON b.id <> a.id
                  AND (b.part_of = a.id OR a.part_of = b.id OR (a.part_of IS NOT NULL AND b.part_of = a.part_of))
-               WHERE a.work_id = ?1 AND b.work_id <> a.work_id"#,
-            episode
+               WHERE a.work_id = ?1 AND b.work_id <> a.work_id
+                 AND (?2 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                      JOIN locations l ON l.id = f.location_id WHERE p.copy_id = a.id
+                      AND l.library_id IN (SELECT unhex(value) FROM json_each(?2))))"#,
+            episode,
+            libraries
         )
         .fetch_all(self.db.read())
         .await?)

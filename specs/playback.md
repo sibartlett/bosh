@@ -1974,7 +1974,10 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   the work or the copy's library, or whose limits no longer allow
   downloads and conversion,
   gets `not_found`, the download fails with `not_allowed`, and its
-  device is told to remove it.
+  device is told to remove it. Cleared before the device has, it's no
+  longer a failure but a copy to be removed (`on_device`, `removing`), as
+  one removed from that device is: listed, and counted in the device's
+  space, until the device has removed it.
 - **API**: `POST /api/v1/conversions` (works or a copy, its size,
   audio, subtitles, `device`, `from`; no `subtitles`, the profile's
   usual ones; an empty list, none), `POST

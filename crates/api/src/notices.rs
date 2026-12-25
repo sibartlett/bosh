@@ -168,9 +168,22 @@ pub fn short_name(title: &str) -> Option<String> {
     }
 }
 
+/// Where a connection is looked after: Radarr and Sonarr in Automation, the
+/// others, and one since removed, in Connections.
+async fn connection_page(state: &AppState, id: Option<Uuid>) -> &'static str {
+    let connection = match id {
+        Some(id) => state.connections.store().get(id).await.ok().flatten(),
+        None => None,
+    };
+    match connection {
+        Some(connection) if connection.roles.contains(&integrations::Role::Fulfiller) => "/settings/automation",
+        _ => "/settings/connections",
+    }
+}
+
 /// `work` is its title and `run` its episodes in words, both only as the
 /// profile told may see them.
-fn render(
+async fn render(
     state: &AppState,
     story: &Story,
     language: &'static str,
@@ -189,7 +202,7 @@ fn render(
         "download_ready" => ("device", "/downloads"),
         "move_finished" if story.detail == "finished" => ("move", "/settings/moving-in/report"),
         "move_finished" => ("move", "/settings/moving-in"),
-        "connection_unhealthy" => ("connection", "/settings/connections"),
+        "connection_unhealthy" => ("connection", connection_page(state, story.subject).await),
         "away_unreachable" => ("server", "/settings/network/address"),
         "backup_failed" => ("backup", "/settings/backups"),
         "location_offline" | "scan_problems" => ("location", "/settings/libraries"),
@@ -346,14 +359,13 @@ pub(crate) async fn list(
     let next = items.last().filter(|_| more).map(|(s, _)| format!("{}.{}", s.created, s.id));
     let languages = take!(state.accounts.languages(viewer.profile).await.map_err(failed));
     let language = crate::language::for_profile(&state, languages.as_ref(), None).await;
-    let items = items
-        .iter()
-        .map(|(story, ids)| {
-            let name = story.work().and_then(|id| works.get(&id)).map(|work| work.title.as_str());
-            render(&state, story, language, &zone, name, episodes::run(language, ids, &places))
-        })
-        .collect();
-    Json(Page { items, next, unread, cutoff }).into_response()
+    let mut page = Vec::with_capacity(items.len());
+    for (story, ids) in &items {
+        let name = story.work().and_then(|id| works.get(&id)).map(|work| work.title.as_str());
+        let run = episodes::run(language, ids, &places);
+        page.push(render(&state, story, language, &zone, name, run).await);
+    }
+    Json(Page { items: page, next, unread, cutoff }).into_response()
 }
 
 #[derive(Deserialize, ToSchema)]

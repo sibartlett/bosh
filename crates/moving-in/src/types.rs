@@ -42,6 +42,11 @@ pub struct SignInState {
     /// before still holds meanwhile, so `signed_in` alone isn't the new one.
     #[serde(default)]
     pub waiting: bool,
+    /// The account doesn't own the server the move under way is from: the
+    /// move doesn't go on with it, and keeps the owner's sign-in if it has
+    /// one.
+    #[serde(default)]
+    pub wrong_account: bool,
     /// The Plex account's name, once signed in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,

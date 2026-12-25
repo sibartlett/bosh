@@ -57,6 +57,8 @@ use crate::store::{Choices, LibraryChoice, PersonChoice, Store};
 /// The move's job kind: one job per run, listed in Activity → Tasks as the
 /// move, which is stopped in Moving in (moving-in.md#progress-and-the-report).
 pub const MOVE: &str = "moving_in.plex";
+/// What a run waits for ([`Progress::waiting`]) while it needs a sign-in.
+const SIGN_IN: &str = "sign_in";
 /// Why a run stopped when its job failed for good.
 const FAILED: &str = "failed";
 
@@ -225,7 +227,7 @@ struct Session {
     /// In the job's session, the tab whose sign-in it was given.
     from_tab: Option<Arc<Mutex<Session>>>,
     /// In the job's session, the sign-in ([`Session::signed_in_at`]) the
-    /// move last couldn't use: 0 when it had none.
+    /// move last couldn't use: 0 when it had none, or has ended a step since.
     refused: u64,
     /// In the job's session, whether that tab signed in to resume the
     /// move, rather than started it.
@@ -259,6 +261,7 @@ impl Session {
         SignInState {
             signed_in: self.token.is_some(),
             waiting: self.pin.is_some(),
+            wrong_account: false,
             account: self.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
             server: self.chosen.as_ref().map(|c| c.info.clone()),
         }
@@ -266,7 +269,19 @@ impl Session {
 
     /// Whether the account is known not to own `server`.
     fn lacks(&self, server: &str) -> bool {
-        self.resources.as_ref().is_some_and(|resources| own(resources, server).is_none())
+        self.owns(server) == Some(false)
+    }
+
+    /// Whether the account owns `server`, if that's known.
+    fn owns(&self, server: &str) -> Option<bool> {
+        self.resources.as_ref().map(|resources| own(resources, server).is_some())
+    }
+
+    /// In the job's session, whether `run` can go on with the sign-in, as
+    /// far as is known: signed in, not to an account that doesn't own its
+    /// server, nor with one it couldn't use on this step.
+    fn serves(&self, run: &store::Run) -> bool {
+        self.token.is_some() && !self.lacks(&run.server_id) && self.signed_in_at != self.refused
     }
 
     /// Whether nothing is lost by dropping it.
@@ -621,26 +636,42 @@ impl MovingIn {
         };
         let Some((pin, waiting)) = pin else {
             // The answer that said the move goes on may have been lost.
-            return Ok(SignInState { signed_in: state.signed_in || self.handed_over(), ..state });
+            let state = SignInState { signed_in: state.signed_in || self.handed_over(), ..state };
+            return Ok(self.with_wrong_account(state).await);
         };
         let tv = self.tv()?;
         let Some(token) = tv.check_pin(pin).await? else {
             // Not allowed yet: a sign-in before still holds.
-            return Ok(SignInState { waiting: true, ..self.session().sign_in_state() });
+            let state = SignInState { waiting: true, ..self.session().sign_in_state() };
+            return Ok(self.with_wrong_account(state).await);
         };
         let checked = self.whose(&tv.with_tokens(self.inner.context.clone(), &[&token])?, &token).await?;
-        let state = {
+        let (state, taken) = {
             // Checked and taken under one lock: another sign-in started
             // meanwhile (or this one taken by another poll) drops this one.
             let mut session = self.session();
-            if session.pin != Some((pin, waiting)) {
-                return Ok(session.sign_in_state());
+            let taken = session.pin == Some((pin, waiting));
+            if taken {
+                session.sign_in(token, checked, None);
             }
-            session.sign_in(token, checked, None);
-            session.sign_in_state()
+            (session.sign_in_state(), taken)
         };
-        self.resumed(waiting).await?;
+        let state = self.with_wrong_account(state).await;
+        if taken {
+            self.resumed(waiting).await?;
+        }
         Ok(state)
+    }
+
+    /// `state`, saying whether this tab's account doesn't own the server the
+    /// move under way is from, if that's known. Asked before the move may
+    /// take its sign-in, and never what keeps it from that.
+    async fn with_wrong_account(&self, state: SignInState) -> SignInState {
+        let run = self.inner.store.latest().await.ok().flatten().filter(|run| run.state == store::RUNNING);
+        let wrong_account = run.is_some_and(|run| {
+            self.session().lacks(&run.server_id) || (self.handed_over() && self.job_session().lacks(&run.server_id))
+        });
+        SignInState { wrong_account, ..state }
     }
 
     /// Whose `token` is. With a move there already is, also which servers
@@ -661,8 +692,8 @@ impl MovingIn {
     /// goes on until it needs Plex.
     pub(crate) async fn owns(&self, server: &str) -> Result<(), MoveError> {
         let Ok((token, generation)) = self.token() else { return Ok(()) };
-        let known = self.session().resources.clone();
-        if known.as_deref().is_some_and(|resources| own(resources, server).is_some()) {
+        let known = self.session().owns(server);
+        if known == Some(true) {
             return Ok(());
         }
         let owned = match self.listed(&self.tv()?, &token, generation).await {
@@ -695,7 +726,7 @@ impl MovingIn {
             .store
             .latest()
             .await?
-            .filter(|run| run.state == store::RUNNING && run.progress.waiting.as_deref() == Some("sign_in"))
+            .filter(|run| run.state == store::RUNNING && run.progress.waiting.as_deref() == Some(SIGN_IN))
             .map(|run| Waiting { run: run.id, signed_in_at }))
     }
 
@@ -713,23 +744,25 @@ impl MovingIn {
             }
             if self.wizard.is_some() {
                 let Some(waiting) = waiting.filter(|w| w.run == run.id) else { return Ok(()) };
-                // Never over a sign-in another tab gave the move since the
-                // window opened, unless the move couldn't use it. Plex may
-                // have gone away meanwhile: this one is needed once it's back.
-                let state = run.progress.waiting.as_deref();
+                // Taken by a move with no sign-in it can go on with. One it
+                // has gives way to the owner's, and, nobody knowing whose
+                // either is, to a newer one; a sign-in as good that another
+                // tab gave it since this window opened stays. Plex may have
+                // gone away meanwhile: this one is needed once it's back.
+                let owns = self.session().owns(&run.server_id);
                 let needed = {
                     let job = self.job_session();
-                    job.signed_in_at == waiting.signed_in_at
-                        || job.lacks(&run.server_id)
-                        || (state == Some("sign_in") && job.signed_in_at == job.refused)
+                    let known = job.owns(&run.server_id);
+                    let newer = job.signed_in_at == waiting.signed_in_at;
+                    !job.serves(&run) || (owns == Some(true) && known.is_none()) || (owns == known && newer)
                 };
-                if !needed || !matches!(state, Some("sign_in" | "plex")) {
+                if !needed || !matches!(run.progress.waiting.as_deref(), Some(SIGN_IN | "plex")) {
                     return Ok(());
                 }
                 self.hand_over(true);
                 self.job_session().looking = Looking::Not;
                 // Whose sign-in it has may be all that changes.
-                self.changed(state_name(&run), Some(&run.step));
+                self.changed(state_name(&run, self.waits_for(&run)), Some(&run.step));
             }
             run.id
         };
@@ -738,6 +771,20 @@ impl MovingIn {
             let _ = jobs.hurry(MOVE, Some(&id.to_string())).await;
         });
         Ok(())
+    }
+
+    /// What `run`, under way, waits for now: not a sign-in once it has one
+    /// it can go on with. That it waited stays saved until its step ends, so
+    /// a restart, which forgets the sign-in, asks for one again.
+    fn waits_for<'a>(&self, run: &'a store::Run) -> Option<&'a str> {
+        run.progress.waiting.as_deref().filter(|waiting| *waiting != SIGN_IN || !self.job_session().serves(run))
+    }
+
+    /// What is told of as it changes, `run` staying on its step: what it
+    /// waits for, and whether its sign-in is an account's that doesn't own
+    /// its server.
+    fn seen(&self, run: &store::Run) -> (Option<String>, bool) {
+        (self.waits_for(run).map(str::to_owned), self.job_session().lacks(&run.server_id))
     }
 
     // The server ----------------------------------------------------------------
@@ -1612,8 +1659,11 @@ impl MovingIn {
         let _ = self.settle().await;
         let (latest, signed_in, wrong_account) = {
             let _ending = self.inner.ending.read().await;
-            let latest = self.inner.store.latest().await?;
+            let mut latest = self.inner.store.latest().await?;
             let running = latest.as_ref().is_some_and(|run| run.state == store::RUNNING);
+            if let Some(run) = latest.as_mut().filter(|_| running) {
+                run.progress.waiting = self.waits_for(run).map(str::to_owned);
+            }
             let session = if running { self.job_session() } else { self.session() };
             let wrong_account = latest.as_ref().is_some_and(|run| session.lacks(&run.server_id));
             let signed_in = session.token.is_some();
@@ -1630,7 +1680,7 @@ impl MovingIn {
                 undo: None,
             });
         };
-        let state = state_name(&run);
+        let state = state_name(&run, run.progress.waiting.as_deref());
         let report = run.has_report && run.ended.is_some_and(|e| e >= self.now() - REPORT_KEPT_MS);
         let undo = match &run.backup {
             Some(backup) if run.state != store::RUNNING => match self.inner.backups.path_of(backup).await {
@@ -1725,6 +1775,9 @@ impl MovingIn {
     pub async fn home_line(&self, profile: Uuid, admin: bool) -> Result<Option<HomeLine>, MoveError> {
         // A failed move whose stop still can't be saved shows as running.
         let _ = self.settle().await;
+        // The run and the sign-in as one, as in [`Self::state`]. Nobody else
+        // hears of the sign-in, or waits for a move that's ending.
+        let _ending = if admin { Some(self.inner.ending.read().await) } else { None };
         let Some(run) = self.inner.store.latest().await? else { return Ok(None) };
         if run.state != store::RUNNING {
             return Ok(None);
@@ -1733,7 +1786,7 @@ impl MovingIn {
             let done = STEPS.iter().position(|s| *s == run.step).unwrap_or(0) as u32;
             return Ok(Some(HomeLine {
                 step: Some(run.step.clone()),
-                waiting: run.progress.waiting.clone(),
+                waiting: self.waits_for(&run).map(str::to_owned),
                 wrong_account: self.job_session().lacks(&run.server_id),
                 steps_done: Some(done),
                 steps: Some(STEPS.len() as u32),
@@ -1854,11 +1907,11 @@ fn library_choice(
     }))
 }
 
-/// A run's state as the API names it.
-fn state_name(run: &store::Run) -> MoveStateName {
+/// A run's state as the API names it, `waiting` for something.
+fn state_name(run: &store::Run, waiting: Option<&str>) -> MoveStateName {
     match run.state.as_str() {
-        store::RUNNING => match run.progress.waiting.as_deref() {
-            Some("sign_in") => MoveStateName::NeedsSignIn,
+        store::RUNNING => match waiting {
+            Some(SIGN_IN) => MoveStateName::NeedsSignIn,
             Some("plex") => MoveStateName::WaitingForPlex,
             _ => MoveStateName::Running,
         },

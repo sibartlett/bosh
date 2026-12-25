@@ -591,6 +591,25 @@ async fn a_double_episode_is_marked_as_one() {
     let undo = json!({ "watched": true, "restore": marked["undo"] });
     s.put("sam", &format!("/api/v1/works/{s1e2}/watched"), undo).await;
     assert_eq!(watched_of(&s.show_page("sam").await), 1, "the other half put back");
+
+    // Their file gone since, an Undo still puts back both.
+    s.put("sam", &format!("/api/v1/works/{s1e2}/watched"), json!({ "watched": true })).await;
+    let marked = s.put("sam", &format!("/api/v1/works/{s1e2}/watched"), json!({ "watched": false })).await;
+    let marks = async || {
+        let data = s.catalog.people_data(SAM.profile, &[s1e1, s1e2]).await.unwrap();
+        [s1e1, s1e2].map(|id| data.get(&id).is_some_and(|d| d.watched))
+    };
+    assert_eq!(marks().await, [false, false]);
+    let file: Uuid =
+        sqlx::query_scalar("SELECT p.file_id FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE c.work_id = ?1")
+            .bind(s1e2)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    s.catalog.files_missing(&[file]).await.unwrap();
+    let undo = json!({ "watched": true, "restore": marked["undo"] });
+    s.put("sam", &format!("/api/v1/works/{s1e2}/watched"), undo).await;
+    assert_eq!(marks().await, [true, true]);
 }
 
 #[tokio::test]

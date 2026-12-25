@@ -1,7 +1,8 @@
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, serve, start, type Handler } from "../testing";
+import { refused } from "../forms/testing";
+import { at, framesAtOnce, serve, start, type Handler } from "../testing";
 import { forgetDoorShown } from "./Door";
 import { formatInvitation } from "./InvitePage";
 
@@ -125,6 +126,24 @@ test("a password the server turns down is said beside its field, and crossed in 
   ).not.toHaveLength(0);
   expect(screen.getByLabelText("Password").getAttribute("aria-invalid")).toBe("true");
   expect(at.current).toBe(`/invite/${CODE}`);
+});
+
+test("a refused field takes focus with its reason, whenever a frame comes", async () => {
+  const taken = "Someone here already has that name.";
+  invitations(waiting, () => refused({ name: taken }));
+  const user = userEvent.setup();
+  start(`/invite/${CODE}`);
+  const name = await screen.findByLabelText("Sign-in name");
+  const password = screen.getByLabelText("Password");
+  await user.type(name, "robin");
+  framesAtOnce();
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  expect(screen.getByText("Choose a password.")).toBeTruthy();
+  expect(document.activeElement).toBe(password);
+  await user.type(password, "correct horse battery");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
+  expect(await screen.findByText(taken)).toBeTruthy();
+  expect(document.activeElement).toBe(name);
 });
 
 test("an incompatible invitation asks for a replacement without calling it expired", async () => {

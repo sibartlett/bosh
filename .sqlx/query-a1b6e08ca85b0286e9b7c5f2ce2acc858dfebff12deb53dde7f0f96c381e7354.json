@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.work_id AS \"work!: Uuid\", m.work_id AS \"first!: Uuid\", l.library_id AS \"library?: Uuid\"\n               FROM works w JOIN copies f ON f.work_id = w.id JOIN copies m ON m.id = f.part_of\n               LEFT JOIN copy_parts p ON p.copy_id = f.id LEFT JOIN files pf ON pf.id = p.file_id\n               LEFT JOIN locations l ON l.id = pf.location_id\n               WHERE w.root_id = ?1 AND w.kind = 'episode'\n                 AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)\n               ORDER BY m.added, m.id",
+  "query": "SELECT f.work_id AS \"work!: Uuid\", m.work_id AS \"first?: Uuid\", l.library_id AS \"library?: Uuid\"\n               FROM works w JOIN visible_copies f ON f.work_id = w.id LEFT JOIN copies m ON m.id = f.part_of\n               LEFT JOIN copy_parts p ON p.copy_id = f.id LEFT JOIN files pf ON pf.id = p.file_id\n               LEFT JOIN locations l ON l.id = pf.location_id\n               WHERE w.root_id = ?1 AND w.kind = 'episode'\n                 -- Not an EXISTS, which SQLite would join last, once every file is read.\n                 AND (SELECT MAX(c.part_of IS NOT NULL) FROM copies c WHERE c.work_id = w.id)\n               ORDER BY m.added, m.id",
   "describe": {
     "columns": [
       {
@@ -15,7 +15,7 @@
         }
       },
       {
-        "name": "first!: Uuid",
+        "name": "first?: Uuid",
         "ordinal": 1,
         "type_info": "Blob",
         "origin": {
@@ -42,9 +42,9 @@
     },
     "nullable": [
       false,
-      false,
+      true,
       true
     ]
   },
-  "hash": "e6770375b07148e9aa6a3aeb11108faa38be6433b33285d3090a31a75d05ee7b"
+  "hash": "a1b6e08ca85b0286e9b7c5f2ce2acc858dfebff12deb53dde7f0f96c381e7354"
 }
