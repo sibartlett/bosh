@@ -657,7 +657,7 @@ impl Casting {
                 let launched = launched.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 self.close_left_open(&device, launched, cast_id, given_up);
                 return Err(match err {
-                    Some(CastError::Failed(why @ "casting.failed.didntPlay")) => {
+                    Some(CastError::Failed(why @ ("casting.failed.didntPlay" | "casting.failed.noAnswer"))) => {
                         ChannelError::DidntPlay { channel, why }
                     }
                     Some(err) => err.into(),

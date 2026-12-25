@@ -17,6 +17,8 @@
 
 use std::io;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use context::Context;
@@ -388,6 +390,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         let (started, starting) = oneshot::channel();
         let playing = Playing { item, position_ms: media.start_ms, ..Playing::default() };
         let url = media.url.clone();
+        let taken = Arc::new(AtomicBool::new(false));
+        let theirs = taken.clone();
         // Queued by the task that ends the session, so a cast given up or
         // refused meanwhile leaves no player open.
         tokio::spawn(async move {
@@ -398,10 +402,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                     return;
                 }
             }
-            self.drive(playing, url, received, events, started).await;
+            self.drive(playing, url, received, events, started, theirs).await;
         });
         match tokio::time::timeout(LOAD_WITHIN, starting).await {
-            Ok(Ok(Ok(()))) => Ok((Player { commands }, ours)),
+            Ok(Ok(Ok(()))) => {
+                taken.store(true, Ordering::SeqCst);
+                Ok((Player { commands }, ours))
+            }
             Ok(Ok(Err(failure))) => Err(failure),
             Ok(Err(_)) => Err(Failure::Lost),
             Err(_) => Err(Failure::NotStarted("the device didn't start the stream".into())),
@@ -432,7 +439,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
     }
 
     /// Follows the stream until it ends: the device's notices read, the
-    /// remotes' commands sent, the device told the sender is there.
+    /// remotes' commands sent, the device told the sender is there. `taken`,
+    /// once whoever started it has its player.
     async fn drive(
         mut self,
         mut playing: Playing,
@@ -440,6 +448,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         mut commands: mpsc::Receiver<Command>,
         events: mpsc::Sender<Event>,
         started: oneshot::Sender<Result<(), Failure>>,
+        taken: Arc<AtomicBool>,
     ) {
         let mut started = Some(started);
         let mut feedback = tokio::time::interval(FEEDBACK_EVERY);
@@ -451,10 +460,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                 biased;
                 command = commands.recv() => {
                     let done = match command {
-                        // Given up as it loaded; or the cast left the device
-                        // to another.
+                        // Given up as it loaded, or just as it played; or the
+                        // cast left the device to another.
                         None => {
-                            if started.is_some() {
+                            if !taken.load(Ordering::SeqCst) {
                                 self.end().await;
                             }
                             return;
@@ -917,6 +926,44 @@ mod tests {
                 assert_eq!(seen.len(), 2, "nothing more is queued: {seen:?}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_session_given_up_just_as_it_plays_is_ended_on_the_device() {
+        let (session, tell, mut device) = session();
+        let answering = tokio::spawn(async move {
+            let mut seen = Vec::new();
+            while let Ok(request) = device.read().await {
+                device.reply("HTTP/1.1 200 OK", &[], &[]).await.unwrap();
+                seen.push(request.first);
+            }
+            seen
+        });
+        let media = Media {
+            url: "http://192.168.1.2:2674/api/v1/live/streams/k/index.m3u8".into(),
+            content_type: "application/x-mpegurl".into(),
+            start_ms: 0,
+            title: "Seven".into(),
+            subtitle: None,
+            fmp4: false,
+            live: true,
+        };
+        let mut starting = Box::pin(session.start(&media));
+        // Begun, and not looked at again: it plays, and no one has its player.
+        tokio::select! {
+            biased;
+            _ = &mut starting => panic!("nothing has played"),
+            () = std::future::ready(()) => {}
+        }
+        for at in [1.0, 2.0] {
+            tell.send(Some(info(at, 100.0, 1.0))).await.unwrap();
+        }
+        while tell.capacity() < tell.max_capacity() {
+            tokio::task::yield_now().await;
+        }
+        drop(starting);
+        let seen = tokio::time::timeout(Duration::from_secs(10), answering).await.expect("it ends").unwrap();
+        assert!(seen.iter().any(|first| first.starts_with("TEARDOWN")), "{seen:?}");
     }
 
     /// Far more statuses than the cast's follower reads, which is busy
