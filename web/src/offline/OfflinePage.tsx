@@ -29,6 +29,7 @@ import {
   useParams,
 } from "react-router";
 import { Downloads } from "../downloads/DownloadsPage";
+import { showNoOthers } from "../downloads/collector";
 import { lastHere } from "../downloads/device";
 import type { Me } from "../api";
 import { withWords } from "../i18n";
@@ -79,8 +80,12 @@ export function OfflineSwitch({ initial, children }: { initial: boolean; childre
     (whose: string) => {
       left.current = here.current;
       setSwitched(true);
-      setProfile(whose);
-      const owner = lastHere()?.owner;
+      // Another tab may have switched profile, or signed someone else in, and this one not have heard.
+      const last = lastHere();
+      // No note: signed out there, or none can be kept. Then what's still stored is read again.
+      showNoOthers(last?.profile ?? null);
+      setProfile(last ? last.profile : whose);
+      const owner = last?.owner;
       announce(owner ? t("offline.unreachedOwner", { owner }) : t("offline.unreached"));
     },
     [t],
@@ -95,7 +100,10 @@ export function OfflineSwitch({ initial, children }: { initial: boolean; childre
     asking.current = false;
     if (!who || !matchPath("/downloads", here.current.pathname)) return;
     const was = client.getQueryData<Me>(meQuery.queryKey);
-    const same = !who.me || (who.me.account.id === was?.account.id && who.me.profile.id === was.profile.id);
+    // Signed out, it's whoever was offline here: another than was, had another tab switched.
+    const same = who.me
+      ? who.me.account.id === was?.account.id && who.me.profile.id === was.profile.id
+      : profile === was?.profile.id;
     // The same person still sees what they had while it's asked for again
     // (and is told why, if their session ended meanwhile). Another sees none of it, nor the page they were on.
     const kept = was && same;
@@ -118,7 +126,7 @@ export function OfflineSwitch({ initial, children }: { initial: boolean; childre
       comeBackTo(back);
       void navigate(back, { replace: true, state: back.state as unknown });
     }
-  }, [client, navigate]);
+  }, [client, navigate, profile]);
   // Either way the page in use is replaced: focus goes to the new one's content, unless it has a place of its own.
   useEffect(() => {
     if (!switched) return;

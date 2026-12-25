@@ -217,6 +217,19 @@
 .lv-conn + .lv-conn {
   margin-top: 0 !important;
 }
+/* A channel the person can't see: a plate with no logo of its own. */
+.lv-conn-unseen {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--color-on-night) 10%, transparent);
+  color: var(--color-on-night-soft);
+}
+.lv-conn-unseen svg {
+  width: 18px;
+  height: 18px;
+}
 .lv-conn-text {
   flex: 1;
   min-width: 0;
@@ -322,11 +335,19 @@
 }
 .lv-pg-ch {
   display: flex;
+  align-items: center;
   gap: 8px;
   font-size: var(--text-sm);
   overflow: hidden;
   white-space: nowrap;
+}
+.lv-pg-name {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+.lv-player .lv-pg-ch .lv-pregion {
+  margin: 0;
 }
 .lv-pg-ch b {
   color: var(--color-on-night-soft);
@@ -510,9 +531,20 @@
   .lv-pg-row .lv-pg-logo {
     grid-row: 1/3;
   }
+  /* Beside the channel's name, which gives way to it ("On Living Room TV") */
   .lv-pg-here {
-    top: 10px;
+    position: static;
+    grid-column: 3;
+    grid-row: 1;
     transform: none;
+    max-width: 40vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lv-pg-row.is-here .lv-pg-now {
+    grid-column: 2/-1;
+    margin-right: 10px;
   }
   .lv-cornered {
     bottom: 170px;

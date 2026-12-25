@@ -16,7 +16,7 @@ import { HomePage } from "./home";
 import { currentLanguage, i18n, shownLanguage, useLanguage, withWords, type Language } from "./i18n";
 import { AwayCheckPage } from "./address/AwayCheckPage";
 import { DownloadedRoute } from "./downloads/DownloadedRoute";
-import { isPlayer, LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
+import { isPlayer, leftOnSwitch, LiveRoute, PlayerLayer, PlayerRoute, useSentTo } from "./player/layer";
 import { LibraryPage } from "./library";
 import { BoxSetPage, EditBoxSetPage } from "./boxSets/BoxSets";
 import { CollectionPage } from "./collections/CollectionPage";
@@ -43,7 +43,7 @@ import { SignInPage } from "./signin/SignInPage";
 import { ProfilePinPage, WhoIsWatchingPage } from "./signin/WhoIsWatching";
 import { WorkPage } from "./work";
 import { CastPage } from "./aboutWork";
-import { useOpenedFromNudges } from "./downloads/collector";
+import { inUseHere, useOpenedFromNudges } from "./downloads/collector";
 import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 
 // Settings, Activity, Account and Live TV load on demand
@@ -106,15 +106,20 @@ function useAnswersFollowLanguage() {
  * would start what the last one watched as this one. Home instead, in its
  * place, before the page is drawn.
  */
-function usePlayerLeftOnSwitch(profile: string | undefined, pathname: string) {
+function usePlayerLeftOnSwitch(profile: string | undefined) {
   const navigate = useNavigate();
+  const { key } = useLocation();
+  const sentTo = useSentTo();
   const was = useRef(profile);
   useLayoutEffect(() => {
     if (!profile || profile === was.current) return;
     const switched = was.current !== undefined;
     was.current = profile;
-    if (switched && isPlayer(pathname)) void navigate("/", { replace: true });
-  }, [profile, pathname, navigate]);
+    if (!switched) return;
+    const sent = sentTo();
+    leftOnSwitch(key, sent.key);
+    if (isPlayer(sent.pathname)) void navigate("/", { replace: true });
+  }, [profile, key, sentTo, navigate]);
 }
 
 /** The pages before a profile is chosen, or with no one signed in: no event stream there. */
@@ -130,7 +135,7 @@ function SharedEvents({ children }: { children: ReactNode }) {
   // Only read here: the pages ask who's signed in.
   const me = useQuery({ ...meQuery, enabled: false });
   const { pathname } = useLocation();
-  usePlayerLeftOnSwitch(me.data?.profile.id, pathname);
+  usePlayerLeftOnSwitch(me.data?.profile.id);
   // Not while a password an administrator set waits to be changed, or two-step sign-in to be set up
   // where it's required: the server refuses the rest until then.
   const waits = me.data?.account.password_change_needed === true || me.data?.account.two_step_setup_needed === true;
@@ -181,13 +186,16 @@ function Pages() {
       {/* The player over the whole page, out of the shell; it hears the
           events of the stream held above both: who stopped it, a channel
           ended, seek previews made. */}
-      <Route path="/play/:work" element={<SignedIn>{() => <PlayerRoute />}</SignedIn>} />
+      <Route path="/play/:work" element={<SignedIn>{(me) => <PlayerRoute profile={me.profile.id} />}</SignedIn>} />
       {/* A download kept here, played: Play while Bosh can't be reached or away from home, or its ▾. */}
       <Route
         path="/play/:work/downloaded"
         element={<SignedIn>{(me) => <DownloadedRoute key={me.profile.id} profile={me.profile.id} />}</SignedIn>}
       />
-      <Route path="/live/watch/:channel" element={<SignedIn>{() => <LiveRoute />}</SignedIn>} />
+      <Route
+        path="/live/watch/:channel"
+        element={<SignedIn>{(me) => <LiveRoute profile={me.profile.id} />}</SignedIn>}
+      />
       {/* One shell for every page in it, kept as pages change. */}
       <Route element={<InShell />}>
         <Route path="/" element={<WithMe>{(me) => <HomePage me={me} />}</WithMe>} />
@@ -389,9 +397,16 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
     return <TwoStepSetUpPage me={me.data} onCodes={setKeepingCodes} />;
   return (
     <ResumeSetup me={me.data} starting={<Starting />}>
+      {!beforeProfile && <InUse me={me.data} />}
       {children(me.data)}
     </ResumeSetup>
   );
+}
+
+/** Notes the profile the page is drawn for, for the app opened offline. */
+function InUse({ me }: { me: Me }) {
+  useEffect(() => inUseHere(me), [me.account.id, me.profile.id]);
+  return null;
 }
 
 /**

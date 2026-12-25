@@ -201,7 +201,7 @@ test("History lists plays by day, filters them in the address, shows earlier one
                 episode: 1,
                 show: { id: "s", name: "Slow Horses" },
                 // The show's own order isn't the one it aired in.
-                place: { season: 2, number: 6 },
+                place: { season: 2, number: 6, last_number: 7 },
               },
               library: { id: "ls", name: "Shows" },
               method: "direct",
@@ -233,6 +233,18 @@ test("History lists plays by day, filters them in the address, shows earlier one
                 show: { id: "s6", name: "Old Show" },
               },
             }),
+            // Two episodes in one file.
+            play("7", yesterday - 3 * hour, {
+              work: {
+                id: "w7",
+                kind: "episode",
+                title: "Pilot",
+                season: 1,
+                episode: 1,
+                show: { id: "s7", name: "Harbor Lights" },
+                place: { season: 1, number: 1, last_number: 2 },
+              },
+            }),
           ],
           next: "1700000000000.abc",
           choices,
@@ -253,6 +265,7 @@ test("History lists plays by day, filters them in the address, shows earlier one
   expect(rows[2]?.textContent).not.toMatch(/Direct Play/);
   expect(rows[3]?.textContent).toMatch(/Film 5.*iOS.*Played on Plex.*Finished/);
   expect(rows[3]?.textContent).not.toMatch(/Under a minute/);
+  expect(rows[5]?.textContent).toMatch(/Harbor Lights.*S1 E1–2 · “Pilot”/);
   // A row's title is a link to its work; an episode's opens its row on its show's page, by the show's own order.
   expect(within(rows[0]!).getByRole("link", { name: "Film 1" }).getAttribute("href")).toBe("/works/w1");
   expect(within(rows[1]!).getByRole("link", { name: "Slow Horses" }).getAttribute("href")).toBe(

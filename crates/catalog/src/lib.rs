@@ -54,6 +54,7 @@ mod related;
 mod requested;
 mod requests_merged;
 mod rules;
+mod run_time;
 mod scanned;
 mod search;
 mod show_pages;

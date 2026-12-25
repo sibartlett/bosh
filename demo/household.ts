@@ -1,3 +1,4 @@
+import { foundBy } from "../web/src/caseless";
 import type { components } from "../web/src/schema";
 import { showIds } from "./series";
 import { allMovieIds, demoUrl, movies, reasonHidden, shows } from "./catalog";
@@ -355,10 +356,10 @@ export function createHousehold(
             lines: limitLines(limits),
           } satisfies Schema["Sees"];
         case "sees/check": {
-          const q = query.get("q")?.trim().toLowerCase();
+          const q = query.get("q")?.trim();
           if (!q) return noItems;
           const items = titles()
-            .filter(({ title }) => title.toLowerCase().includes(q))
+            .filter(({ title }) => foundBy(title, q))
             .map(({ id, title, year }) => {
               const reason = reasonHidden(lib, limits, id);
               const sees = !reason;

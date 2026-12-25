@@ -12311,7 +12311,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Only those whose name holds these words, as typed; accents and case\ndon't count.",
+            "description": "Only those whose name has this in it, whatever its case, or has a word\nstarting with each of its words, in any order and whatever their\naccents.",
             "required": false,
             "schema": {
               "type": "string"
@@ -30845,6 +30845,14 @@
             "type": "string",
             "description": "`movie`, `episode`, `video`, …"
           },
+          "last_episode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file."
+          },
           "library": {
             "type": [
               "string",
@@ -35231,6 +35239,14 @@
               }
             ]
           },
+          "runtime_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long those run, whole, a show's episodes left out. Only for a\ncollection answered by itself, not in lists; none when nothing says."
+          },
           "sort": {
             "type": "string",
             "description": "The order it lists in by default: `custom` (its own, or its\nrule's), `release`, `title` or `added`."
@@ -36454,7 +36470,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Why it plays this way, as keys: `container`, `video_codec`,\n`video_profile`, `video_size`, `frame_rate`, `bit_depth`,\n`video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,\n`audio_track`, `not_probed`, `several_parts` (the copy is several\nfiles, joined into one stream), `no_streams`,\n`asked_direct`, `asked_stream`, `quality` (a quality below the copy\nwas chosen), `lowered_network` and `lowered_device` (Automatic\nlowered it for the connection, or for the device),\n`started_network` (Automatic started below the Original at what\nthis network carried last time, away from home, and hasn't stepped\nsince; in place of `lowered_network`),\n`subtitle_pictures` (the subtitles are pictures, drawn into the\nvideo), `subtitle_format` (the device shows neither the subtitles'\nformat nor WebVTT: drawn in), `subtitles_left_out` (they can't\nshow here), `copy_unreachable` (the copy asked for is offline or\nout of reach: another plays)."
+            "description": "Why it plays this way, as keys: `container`, `video_codec`,\n`video_profile`, `video_size`, `frame_rate`, `bit_depth`,\n`video_level`, `video_bitrate`, `dynamic_range`, `audio_codec`,\n`audio_channels` (the device decodes the audio's codec, but not\nthat many channels), `audio_track`, `not_probed`, `several_parts` (the copy is several\nfiles, joined into one stream), `no_streams`,\n`asked_direct`, `asked_stream`, `quality` (a quality below the copy\nwas chosen), `lowered_network` and `lowered_device` (Automatic\nlowered it for the connection, or for the device),\n`started_network` (Automatic started below the Original at what\nthis network carried last time, away from home, and hasn't stepped\nsince; in place of `lowered_network`),\n`subtitle_pictures` (the subtitles are pictures, drawn into the\nvideo), `subtitle_format` (the device shows neither the subtitles'\nformat nor WebVTT: drawn in), `subtitles_left_out` (they can't\nshow here), `copy_unreachable` (the copy asked for is offline or\nout of reach: another plays). A client says something general for\none it doesn't know."
           },
           "seekable": {
             "type": "boolean",
@@ -37533,6 +37549,14 @@
           "kind": {
             "$ref": "#/components/schemas/EntryKindName"
           },
+          "last_episode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
+          },
           "season": {
             "type": [
               "integer",
@@ -37844,6 +37868,14 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "last_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
           },
           "number": {
             "type": [
@@ -38831,12 +38863,17 @@
           "integration",
           "position",
           "channels",
-          "used_by"
+          "used_by",
+          "coming_up"
         ],
         "properties": {
           "channels": {
             "type": "integer",
             "format": "int64"
+          },
+          "coming_up": {
+            "type": "boolean",
+            "description": "A channel that's shown has a program to come from it, which is what\na recording rule brought from elsewhere is made from."
           },
           "id": {
             "type": "string",
@@ -43033,6 +43070,14 @@
             "type": "string",
             "format": "uuid"
           },
+          "last_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
+          },
           "number": {
             "type": [
               "integer",
@@ -45461,6 +45506,14 @@
         "type": "object",
         "description": "An episode's season and number in its show's own order, which its show's\npage goes by: not always those it aired as.",
         "properties": {
+          "last_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
+          },
           "number": {
             "type": [
               "integer",
@@ -45717,6 +45770,14 @@
           "rule_unreadable": {
             "type": "boolean",
             "description": "Whether it's a smart one whose rule this version of the server can't\nread (a newer one wrote it): it has no `rule` and holds nothing until\nit's given a new rule, or a server that can read it."
+          },
+          "runtime_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long those run, whole, a show's episodes left out. Only for a\nplaylist answered by itself, not in the list of them; none when\nnothing says."
           },
           "smart": {
             "type": "boolean",
@@ -52064,6 +52125,14 @@
             "type": "string",
             "format": "uuid",
             "description": "The episode: what the play request names, with `from` the show."
+          },
+          "last_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The last episode its file holds, for two episodes in one file\n(\"S1 E1–2\")."
           },
           "number": {
             "type": [

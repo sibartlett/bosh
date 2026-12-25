@@ -59,7 +59,8 @@ export function busyWho(busy: Busy): string {
 
 /**
  * No connection free for the channel: each connection in use (the
- * channel it plays and who, as far as the person may see), Take over
+ * channel it plays, unless it's one the person can't see, and who, as far
+ * as they may see), Take over
  * where the rules allow, and what taking over does.
  */
 export function BusyCard(props: {
@@ -101,9 +102,15 @@ export function BusyCard(props: {
         <ul className="lv-conns">
           {props.connections.map((busy) => (
             <li key={busy.connection} className="lv-conn">
-              <ChannelLogo id={busy.channel.id} name={busy.channel.name} logo className="lv-conn-logo" />
+              {busy.channel ? (
+                <ChannelLogo id={busy.channel.id} name={busy.channel.name} logo className="lv-conn-logo" />
+              ) : (
+                <span className="live-logo lv-conn-unseen">
+                  <PIcon name="tv" />
+                </span>
+              )}
               <span className="lv-conn-text">
-                <strong>{channelLabel(busy.channel)}</strong>
+                <strong>{busy.channel ? channelLabel(busy.channel) : t("busy.unseen")}</strong>
                 <small>
                   {busyWho(busy)}
                   {busy.yours && !busy.recording ? ` · ${t("busy.yours")}` : ""}
@@ -118,7 +125,11 @@ export function BusyCard(props: {
                 <button
                   type="button"
                   className="p-quiet lv-take"
-                  aria-label={t("busy.takeOverFrom", { channel: channelLabel(busy.channel) })}
+                  aria-label={
+                    busy.channel
+                      ? t("busy.takeOverFrom", { channel: channelLabel(busy.channel) })
+                      : t("busy.takeOverUnseen")
+                  }
                   onClick={() => props.onTakeOver(busy.connection)}
                 >
                   {t("busy.takeOver")}

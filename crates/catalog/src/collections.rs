@@ -907,7 +907,7 @@ impl Catalog {
         match &change.rule {
             Some(Some(rule)) => {
                 if before.kind == CollectionKind::Manual
-                    && let Some(refused) = in_use(naming(&mut tx, id).await?, by)
+                    && let Some(refused) = in_use(naming(&mut tx, id).await?, &access, by)
                 {
                     return Err(refused);
                 }

@@ -8,7 +8,7 @@ import { MemoryRouter, useLocation, useNavigate, type NavigateOptions } from "re
 import { App } from "./App";
 import { i18n } from "./i18n";
 import { forgetPins } from "./live/guide/pins";
-import { forgetListWait } from "./player/layer";
+import { forgetPage } from "./player/layer";
 import { newQueryClient } from "./queries";
 import { forgetRemote } from "./remote/socket";
 import { forgetTakenUp, PROFILE, SWITCHED } from "./askedAs";
@@ -85,7 +85,7 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
   // one unless the test set its own (`remoteSockets`).
   forgetRemote();
   forgetTakenUp();
-  forgetListWait();
+  forgetPage();
   forgetPins();
   if (!(globalThis.WebSocket as unknown as { fake?: boolean } | undefined)?.fake) remoteSockets({ answers: true });
   const url = new URL(path, "http://x");
@@ -346,6 +346,9 @@ export function lineBefore(select: HTMLSelectElement): number {
     (option) => lines[0]!.compareDocumentPosition(option) & Node.DOCUMENT_POSITION_FOLLOWING,
   );
 }
+
+/** Makes this a browser that plays the streams Bosh makes, which jsdom isn't. */
+export const playsStreams = () => vi.stubGlobal("MediaSource", { isTypeSupported: () => true });
 
 /** jsdom has no text tracks: one that keeps what it's given, until the test ends. */
 export function textTracks() {

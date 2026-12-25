@@ -5,9 +5,13 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, me, remoteSockets, serve, start, type FakeSocket, type Route } from "../testing";
+import { pages } from "../ahead";
+import { at, me, playsStreams, remoteSockets, serve, start, type FakeSocket, type Route } from "../testing";
 import { held } from "../forms/testing";
 import { closeLive, closePlayer, forgetSession } from "./store";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.live(), pages.player(), import("../live/player/LivePlayer")]);
 
 vi.mock("hls.js", () => ({
   default: class {
@@ -169,6 +173,7 @@ function signedIn(more: Record<string, Route> = {}) {
 beforeEach(() => {
   localStorage.clear();
   vi.stubGlobal("scrollTo", vi.fn());
+  playsStreams();
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
 });

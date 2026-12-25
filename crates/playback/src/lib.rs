@@ -34,6 +34,7 @@ pub mod probe;
 pub mod profile;
 pub mod quality;
 pub mod queue;
+mod reason;
 pub mod sessions;
 pub mod settings;
 pub mod sidecars;
@@ -44,7 +45,7 @@ pub mod transcoder;
 
 pub use automatic::{Downloaded, Lowered, Measures, Wait};
 pub use catalog::language;
-pub use decide::{Asked, Delivery, Method, NoCopy, Reason};
+pub use decide::{Asked, Delivery, Method, NoCopy};
 pub use downloads::Downloads;
 pub use history::{DeviceAbout, DeviceKind, HistoryChoices, HistoryFilter, HistoryPage, Keep, KeptOut, Play, Pruned};
 pub use limits_changes::{LimitsChange, LimitsChanging};
@@ -64,6 +65,7 @@ pub use queue::{
     QueueKind, QueueListener, QueueSummary, QueueUndo, QueueView, Queued, SourceKind, SourceRef, SourceView, TakenOut,
     WhatsNext,
 };
+pub use reason::Reason;
 pub use sessions::{
     Change, Cut, Limit, LimitsNow, OtherStreams, PlayError, PlayLimits, PlayRequest, PlayState, Playback, Played,
     PlayedPart, PlayedQuality, PlayedSubtitles, Report, Reported, SUBTITLES_FILE, SentTo, StreamAnswer, StreamError,

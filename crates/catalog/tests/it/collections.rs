@@ -1491,8 +1491,8 @@ async fn a_list_a_smart_one_names_isnt_made_smart() {
     assert_eq!(make().await.unwrap().unwrap().kind, CollectionKind::Smart);
 }
 
-/// What uses a list, as an administrator with some of the libraries is told:
-/// a smart collection in another isn't named.
+/// What uses a list is told by the libraries seen, by the question before
+/// deleting it and by the refusal to make it smart alike.
 #[tokio::test]
 async fn what_uses_a_collection_is_told_by_the_libraries_seen() {
     let (f, _) = movies().await;
@@ -1506,6 +1506,27 @@ async fn what_uses_a_collection_is_told_by_the_libraries_seen() {
     let elsewhere = Access::new(Some(vec![Uuid::from_u128(77)]), Vec::new());
     let told = f.catalog.collection_uses(&elsewhere, PROFILE, list).await.unwrap();
     assert_eq!((told.collections, told.playlists.len(), told.others), (vec![], 1, 1));
+
+    // The refusal to make it smart tells the same.
+    let make = async |by: (Uuid, Access)| {
+        let rule = SmartRule::parse(&family("is")).unwrap();
+        let change = CollectionChange { by: Some(by), ..made_smart(rule) };
+        refusal(f.catalog.change_collection(list, change).await).2
+    };
+    let said = make((PROFILE, elsewhere.clone())).await;
+    assert!(said.contains("used by your playlist “Tonight” and someone else's playlist."), "{said}");
+    for playlist in f.catalog.playlists(PROFILE).await.unwrap() {
+        f.catalog.remove_playlist(PROFILE, playlist.id).await.unwrap();
+    }
+    for playlist in f.catalog.playlists(Uuid::from_u128(4001)).await.unwrap() {
+        f.catalog.remove_playlist(Uuid::from_u128(4001), playlist.id).await.unwrap();
+    }
+    assert_eq!(
+        make((PROFILE, elsewhere)).await,
+        "A smart rule can't use a smart collection, and this one is used by another rule. \
+         Make a new smart collection instead."
+    );
+    assert!(make((PROFILE, all)).await.contains("used by “Best”."));
 }
 
 /// A list made smart as another list's rule comes to name it: whichever is

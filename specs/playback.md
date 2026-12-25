@@ -265,14 +265,15 @@ The answer is the **decision**:
 - `reasons` say what changed from the file: "The device doesn't play HEVC
   10-bit", "The subtitles are pictures and are drawn into the video",
   "Lowered for your connection". The web client shows them in the player's
-  details; the Quality menu never does.
+  details; the Quality menu never does. A client says something general for
+  a key it doesn't know, never the key.
 
 ## Choosing a copy
 
 A work with several copies plays the first of them, in this order:
 
 1. The **copy asked for**, or the edition the person last chose for this
-   work (kept by the catalog).
+   work (kept by the catalog; to come).
 2. **Reachable**: in a location that is online, on a source that answers.
 3. **Plays without converting video** on this device, at the quality
    chosen.
@@ -352,7 +353,7 @@ The method is the first of these that works:
   with no sound, though it decodes 5.1 AC-3). A track of that codec with
   more channels isn't played or copied into a stream as it is, unless the
   device passes the codec through: it's converted, its reason
-  `audio_codec`. A codec left out decodes whatever its channels, as it
+  `audio_channels`, not `audio_codec`. A codec left out decodes whatever its channels, as it
   does for a device that says nothing of them. Live TV isn't decided
   this way: a channel's AAC is copied whatever its channels
   ([live.md](live.md#as-built-tuning)).
@@ -516,6 +517,29 @@ Without a track asked for, the server chooses, as Pley does:
   never for the file's flags. The WebVTT comes as the transcoder reads it: an answer
   with `X-Bosh-Complete: 0` has the cues read so far, and the player asks
   again.
+- **Placed by the file**: a subtitle the file puts somewhere shows there, so a
+  sign at the top stays at the top.
+  - What says where: a WebVTT file's cue settings (`line`, `position`, `size`,
+    `align`); an ASS or SSA event's `\an`, else its style's alignment; and
+    `{\an8}` and its like in SubRip, alone in their braces. The server puts the last two in the
+    WebVTT as settings
+    ([TRANSCODER.md](../docs/TRANSCODER.md#where-a-cue-goes)).
+  - The web player keeps such a cue inside the picture (not on black bars),
+    a twentieth of its height and width from its edges, below the title and
+    above the controls while they show, clear of the buttons in the middle
+    (a phone's, and the big Play while paused) and of what shows at the bottom
+    right (Skip intro, a notice, Up next) where there's room, and clear of
+    the other cues it shows with, moved toward the picture's middle for any of
+    these. One already showing doesn't move as others come and go, but from under
+    a button. The person's
+    size, color and background apply to it too, and a line too long at that
+    size wraps.
+  - Everything else goes at the foot of the picture, as subtitles without a
+    place do: ASS events put at a point (`\pos`, `\move`), which were drawn for
+    the script's own size; vertical text and WebVTT regions; a WebVTT track
+    inside a film, and SubRip in one the transcoder has to read whole, or ASS
+    where that one is 10 hours or longer or of unknown length. A device cast to
+    places cues in its own way.
 - **Cut short**: subtitles in the file whose reading a disk or share stops part
   way (a bad sector, a share that dropped) show as far as they were read. The
   file is read again a minute later, then half an hour later at the soonest,

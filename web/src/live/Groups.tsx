@@ -39,7 +39,7 @@ import {
 } from "./data";
 import { byRegion, finds, regionNames, tagsWhereAlike, taggedName } from "./region";
 import { Chevron, Grip, LiveTabs, MoveButtons, Pill, RegionTag, Sent, useReorder, useTyped } from "./parts";
-import { NoProvider } from "./Providers";
+import { NoProvider } from "./NoProvider";
 
 type Change = { hidden?: boolean; name?: string; seen?: boolean; start_here?: boolean };
 

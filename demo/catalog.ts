@@ -268,6 +268,9 @@ export function catalog(
   });
 
   const filmById = (id: string) => playable.find((film) => film.id === id);
+  /** How many whole minutes `ids` run in all; a show counts for none, as on the server. */
+  const runTime = (ids: string[]) =>
+    Math.floor(ids.reduce((total, id) => total + (filmById(id)?.duration ?? 0), 0) / 60_000) || undefined;
   const episodes = playable.filter((film) => film.episode);
   const inShow = (id: string, season?: number) =>
     episodes.filter((film) => film.episode?.id === id && (season === undefined || film.episode.season === season));
@@ -812,5 +815,6 @@ export function catalog(
     myList,
     person,
     findPeople,
+    runTime,
   };
 }

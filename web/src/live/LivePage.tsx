@@ -52,7 +52,7 @@ import { ChannelLogo, RegionTag } from "./parts";
 import { twinRegion } from "./region";
 import { timeSpan } from "./player/data";
 import { Menu } from "./guide/Menu";
-import { NoProvider } from "./Providers";
+import { NoProvider } from "./NoProvider";
 import { marksOf, rulesQuery, scheduleQuery, useRecords } from "./recordings/data";
 import { RecordingsPage, type RecordingsTab } from "./recordings/RecordingsPage";
 import { RuleDialog, type RuleOpening } from "./recordings/RuleDialog";

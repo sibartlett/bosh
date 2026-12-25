@@ -703,6 +703,7 @@ async fn home_assistant_shows_an_episode_playing_with_its_show() {
     assert_eq!(playing["SeriesId"], s.show.simple().to_string());
     assert_eq!(playing["ParentIndexNumber"], 1);
     assert_eq!(playing["IndexNumber"], 2);
+    assert!(playing.get("IndexNumberEnd").is_none(), "{playing}");
     assert!(playing["SeriesPrimaryImageTag"].is_string(), "{playing}");
     // Its still is its primary picture; no backdrop of its own, so the
     // picture is the show's backdrop.
@@ -714,6 +715,23 @@ async fn home_assistant_shows_an_episode_playing_with_its_show() {
     let picture = s.send(Method::GET, &image, None, &[]).await;
     assert_eq!(picture.status(), StatusCode::OK);
     assert_eq!(picture.into_body().collect().await.unwrap().to_bytes().to_vec(), s.backdrop);
+
+    // The next episode is in the same file, so its number is given too.
+    let next = Uuid::from_u128(0x7703);
+    let mut tx = s.db.write().await.unwrap();
+    for sql in [
+        r#"INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, "index", origin, seq)
+           SELECT ?1, kind, parent_id, root_id, language, 'Both', 'both', 3, origin, seq FROM works WHERE id = ?2"#,
+        "INSERT INTO copies (id, work_id, origin, added, seq, part_of)
+         SELECT ?1, ?1, origin, added, seq, id FROM copies WHERE work_id = ?2",
+    ] {
+        sqlx::query(sql).bind(next).bind(s.episode).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let sessions = s.get(&token, "/Sessions").await;
+    let session = sessions.as_array().unwrap().iter().find(|s| s["Id"] == web.as_str()).unwrap();
+    assert_eq!(session["NowPlayingItem"]["IndexNumber"], 2, "{session}");
+    assert_eq!(session["NowPlayingItem"]["IndexNumberEnd"], 3, "{session}");
 }
 
 /// An empty collection is an administrator's alone: a member neither

@@ -5,10 +5,14 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { closeLive } from "../player/store";
 import { forgetShellShown } from "../shell/Shell";
 import { broken, held } from "../forms/testing";
 import { at, DROPPED, events, me, serve, settled, start, twoTabs, type Route } from "../testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.live();
 
 const member = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "member" } };
 const HOUR = 3_600_000;
@@ -466,6 +470,7 @@ test("a channel with no feed doesn't suggest raising priority or buying connecti
   start("/live/recordings");
   const clash = await screen.findByRole("region", { name: /Silo will be missed/ });
   await userEvent.click(within(clash).getByRole("button", { name: /Silo will be missed/ }));
+  expect(within(clash).getByText(/The channel has no feed to record from\./)).toBeTruthy();
   expect(within(clash).queryByRole("button", { name: /Raise/ })).toBeNull();
   expect(within(clash).queryByRole("link", { name: /Add a connection/ })).toBeNull();
   expect(within(clash).getByRole("button", { name: /Change the rule/ })).toBeTruthy();

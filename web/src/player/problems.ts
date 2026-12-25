@@ -4,6 +4,7 @@
 import { call, Failure } from "../api";
 import { i18n, t } from "../i18n";
 import type { Words } from "../locales/en";
+import { whyNoStreams, type NoStreams } from "../profile";
 
 /** A play request refused: the server's code and details beside its words. */
 export class Refusal extends Failure {
@@ -43,6 +44,8 @@ export async function askToPlay<T>(request: Promise<{ data?: T; error?: unknown;
 export type Problem =
   /** No copy plays on this device; the server's reasons. */
   | { kind: "not-playable"; reasons: string[] }
+  /** Only a stream would play, and this browser takes none of Bosh's: why, and the reasons it needs one. */
+  | { kind: "no-streams"; why: NoStreams; reasons: string[] }
   /** This device can't play the video as it is, and the server converts no video. */
   | { kind: "no-conversion" }
   /** Every copy is in a location that's offline. */
@@ -64,6 +67,8 @@ export function problemOf(error: Error): Problem {
     const reasons = Array.isArray(error.details.reasons)
       ? error.details.reasons.filter((r): r is string => typeof r === "string")
       : [];
+    const why = reasons.includes("no_streams") && whyNoStreams();
+    if (why) return { kind: "no-streams", why, reasons: reasons.filter((r) => r !== "no_streams") };
     return { kind: "not-playable", reasons };
   }
   if (error.code === "limit_reached") {
@@ -81,9 +86,10 @@ export function problemOf(error: Error): Problem {
   return { kind: "other", message: error.message };
 }
 
-/** One of the server's reasons, in words; the reason itself for one the client doesn't know. */
-export function reasonWords(reason: string): string {
-  return i18n.exists(`player:reasons.${reason}`) ? t(`player:reasons.${reason as Reason}`) : reason;
+/** The server's reasons, in words; something general, once, for those a newer server gives. */
+export function reasonWords(reasons: string[]): string[] {
+  const said = (reason: string) => (i18n.exists(`player:reasons.${reason}`) ? (reason as Reason) : "other");
+  return [...new Set(reasons.map(said))].map((reason) => t(`player:reasons.${reason}`));
 }
 
 type Reason = keyof Words["player"]["reasons"];

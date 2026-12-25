@@ -145,6 +145,15 @@ impl Fixture {
             let expected: &[i64] = if apart { &[2001, 2002, 2003] } else { &[2001, 2003] };
             assert_eq!(years, expected, "the years in {libraries:?}");
         }
+        // Its first's name has both numbers ("E1–2") where the two are one row.
+        let numbers = (!apart).then_some(2);
+        assert_eq!(
+            catalog.last_numbers(access, &ids).await.unwrap(),
+            numbers.map(|n| (FIRST, n)).into_iter().collect()
+        );
+        assert_eq!(catalog.episode_places(access, &ids).await.unwrap()[&FIRST].last_number, numbers);
+        assert_eq!(catalog.queue_titles(access, &[FIRST]).await.unwrap()[0].last_episode, numbers);
+
         let (within, total) = catalog.works_within(access, &[SHOW], &["episode"], true, 0, 10).await.unwrap();
         assert_eq!(within.into_iter().map(|(_, id)| id).collect::<Vec<_>>(), own, "in a list with the show");
         assert_eq!(total, i64::try_from(own.len()).unwrap());
@@ -322,4 +331,22 @@ async fn a_file_gone_or_back_moves_a_double_files_second() {
     tx.commit().await.unwrap();
     let (_, season) = f.catalog.season_episodes(&all, SHOW, 1).await.unwrap().unwrap();
     assert!(season.iter().all(|e| e.follows.is_none()));
+}
+
+/// How long the two run in a list: by the copies the profile sees, and the
+/// one file they share once.
+#[tokio::test]
+async fn a_double_files_episodes_run_as_long_as_the_copies_a_profile_sees() {
+    let f = fixture(APART).await;
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = CASE WHEN id IN (?1, x'02') THEN 3600000 ELSE 1500000 END")
+        .bind(BOTH_FILE)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for (access, _) in &profiles() {
+        let minutes = if access.sees_library(DOUBLE) { 60 } else { 50 };
+        assert_eq!(f.catalog.run_time(access, None, &[FIRST, SECOND]).await.unwrap(), Some(minutes));
+    }
 }

@@ -1,5 +1,5 @@
 // What Settings → Live TV's pages share (DESIGN.md#settings--live-tv): the
-// four tabs with what needs a look, a channel's logo on its plate, the
+// four tabs with what needs attention, a channel's logo on its plate, the
 // numbered step line, a region's tag, a checkbox that can be part-way, the
 // facts under a card, a pill, and reordering by drag or by the arrows.
 import { useQuery } from "@tanstack/react-query";
@@ -9,6 +9,7 @@ import { NavLink } from "react-router";
 import { count } from "../format";
 import { connectionsQuery } from "../settings/tmdb";
 import { Badge, cx, Icon, IconButton, type IconName } from "../ui";
+import { useActiveTab } from "../ui/useActiveTab";
 import { adminGroupsQuery, guidesQuery, healthOf, providersQuery, SD, sdAccountQuery } from "./data";
 export { RegionTag } from "./region";
 
@@ -28,7 +29,7 @@ export function kindIcon(integration: string): IconName {
   }
 }
 
-/** Providers, Guides, Channels and Groups, each with a count of what needs a look. */
+/** Providers, Guides, Channels and Groups, the first two with a count of what needs attention, Groups with its new ones. */
 export function LiveTabs() {
   const { t } = useTranslation("live");
   const providers = useQuery(providersQuery);
@@ -50,13 +51,13 @@ export function LiveTabs() {
       to: "/settings/live-tv",
       label: t("tabs.providers"),
       count: troubled,
-      said: t("tabs.troubleSaid", { count: troubled }),
+      needs: t("tabs.needsAttention", { count: troubled }),
     },
     {
       to: "/settings/live-tv/guides",
       label: t("tabs.guides"),
       count: guideTrouble,
-      said: t("tabs.troubleSaid", { count: guideTrouble }),
+      needs: t("tabs.needsAttention", { count: guideTrouble }),
     },
     { to: "/settings/live-tv/channels", label: t("tabs.channels") },
     {
@@ -68,6 +69,7 @@ export function LiveTabs() {
   ];
   return (
     <nav
+      ref={useActiveTab()}
       aria-label={t("tabs.label")}
       className="tabs -mx-gutter flex gap-1 overflow-x-auto border-b border-line px-gutter [scrollbar-width:none] wide:mx-0 wide:px-0"
     >
@@ -86,12 +88,15 @@ export function LiveTabs() {
           }
         >
           {tab.label}
-          {tab.count ? (
+          {!tab.count ? null : tab.needs ? (
+            // In words: a bare count beside "Providers" reads as how many there are.
+            <Badge tone="caution">{tab.needs}</Badge>
+          ) : (
             <Badge tone="count">
               <span aria-hidden="true">{count(tab.count)}</span>
               <span className="sr-only">{tab.said}</span>
             </Badge>
-          ) : null}
+          )}
         </NavLink>
       ))}
     </nav>

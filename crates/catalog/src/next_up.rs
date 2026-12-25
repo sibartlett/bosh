@@ -332,15 +332,17 @@ impl Catalog {
                       (w.date IS NULL OR w.date <= ?4) AS "aired!: bool",
                       EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
                         AND (?2 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?2)))) AS "here!: bool",
-                      (SELECT m.work_id FROM visible_copies f JOIN copies m ON m.id = f.part_of
+                      (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of
                         WHERE f.work_id = w.id AND f.part_of IS NOT NULL
-                          AND (?6 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
-                               JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = f.id
-                               AND l.library_id IN (SELECT unhex(value) FROM json_each(?6))))
-                          AND NOT EXISTS (SELECT 1 FROM visible_copies o WHERE o.work_id = f.work_id AND o.part_of IS NULL
-                               AND (?6 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
-                                    JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
-                                    AND l.library_id IN (SELECT unhex(value) FROM json_each(?6)))))
+                          AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+                               AND (?6 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?6))))
+                               FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+                               WHERE p.copy_id = f.id)
+                          AND NOT EXISTS (SELECT 1 FROM copies o WHERE o.work_id = f.work_id AND o.part_of IS NULL
+                               AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+                                    AND (?6 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?6))))
+                                    FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+                                    WHERE p.copy_id = o.id))
                         ORDER BY m.added, m.id LIMIT 1) AS "follows?: Uuid",
                       COALESCE(st.watched, 0) AS "watched!: bool", COALESCE(st.times_watched, 0) AS "times!: i64",
                       st.last_watched
@@ -771,38 +773,29 @@ impl Catalog {
     /// The episodes `work` shares a file with (a double episode's other
     /// half) that `access` sees: marked with it, as they play as one.
     pub async fn played_with_seen(&self, access: &Access, work: Uuid) -> Result<Vec<Uuid>, CatalogError> {
-        let mut with = self.played_with(access, &[work]).await?.remove(&work).unwrap_or_default();
+        let mut with = self.played_with(access, work).await?;
         let seen = self.sees_all(access, &with).await?;
         with.retain(|other| seen.contains(other));
         Ok(with)
     }
 
-    /// The works of `episodes` that play together with each: a double
-    /// episode's other half, by its file, in a library `access` sees.
-    pub async fn played_with(
-        &self,
-        access: &Access,
-        episodes: &[Uuid],
-    ) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
-        let (wanted, libraries) = (ids_json(episodes), access.libraries_json());
-        let rows = sqlx::query!(
-            r#"SELECT DISTINCT a.work_id AS "work!: Uuid", b.work_id AS "with!: Uuid"
+    /// The works that play together with `episode`: a double episode's other
+    /// half, by its file, in a library `access` sees.
+    async fn played_with(&self, access: &Access, episode: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+        let libraries = access.libraries_json();
+        Ok(sqlx::query_scalar!(
+            r#"SELECT DISTINCT b.work_id AS "with!: Uuid"
                FROM visible_copies a JOIN copies b ON b.id <> a.id
                  AND (b.part_of = a.id OR a.part_of = b.id OR (a.part_of IS NOT NULL AND b.part_of = a.part_of))
-               WHERE a.work_id IN (SELECT unhex(value) FROM json_each(?1)) AND b.work_id <> a.work_id
+               WHERE a.work_id = ?1 AND b.work_id <> a.work_id
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
                       JOIN locations l ON l.id = f.location_id WHERE p.copy_id = a.id
                       AND l.library_id IN (SELECT unhex(value) FROM json_each(?2))))"#,
-            wanted,
+            episode,
             libraries
         )
         .fetch_all(self.db.read())
-        .await?;
-        let mut with: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-        for row in rows {
-            with.entry(row.work).or_default().push(row.with);
-        }
-        Ok(with)
+        .await?)
     }
 }
 

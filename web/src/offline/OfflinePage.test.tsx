@@ -58,7 +58,7 @@ function open(ask: () => Promise<boolean>, at = "/") {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter initialEntries={[at]}>
-        <OfflinePage profile={lastHere()?.profile} ask={ask} reconnect={reconnect} />
+        <OfflinePage profile={lastHere()?.profile ?? undefined} ask={ask} reconnect={reconnect} />
       </MemoryRouter>
     </QueryClientProvider>,
   );

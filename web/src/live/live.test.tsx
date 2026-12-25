@@ -6,7 +6,8 @@ import { forgetShellShown } from "../shell/Shell";
 import { LOOK_EVERY } from "../shell/liveEntry";
 import { at, DROPPED, me, serve, start, twoTabs, type Handler } from "../testing";
 import { limitsServer } from "../limits/testing";
-import { everyPage } from "./data";
+import { move, progress, run } from "../movingIn/testing";
+import { everyPage, knownTrouble } from "./data";
 import { pages } from "../ahead";
 
 // The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
@@ -92,6 +93,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   forgetShellShown();
 });
 
@@ -1226,4 +1228,179 @@ test("a channel cleared but not released, as another tab switched profile betwee
   await userEvent.click(within(ask).getByRole("button", { name: "Go back" }));
   expect(await screen.findByText(DROPPED)).toBeTruthy();
   expect(done).toEqual([`Sam: PATCH /api/v1/live/lineup/${mine.id}`]);
+});
+
+/** A finished move that left recording rules: waiting for Live TV, made, or not for another reason. */
+const movedWith = (rules: { why?: string; made?: boolean }[], more: object = {}) => {
+  const at = progress();
+  const recording_rules = rules.map((r, i) => ({
+    plex_key: `k${i}`,
+    title: `Rule ${i}`,
+    rule: null,
+    made: false,
+    why: null,
+    channel: null,
+    problem: null,
+    not_kept: [],
+    ...r,
+  }));
+  return move({
+    state: "finished",
+    signed_in: true,
+    report: true,
+    run: run({ step: "report", progress: { ...at, care: { ...at.care, recording_rules } } }),
+    ...more,
+  });
+};
+const WAITS = { why: "live_tv_not_set_up" };
+
+/** Settings → Live TV with a provider, a guide with programs to come for its channels or not, and this move. */
+function movedTo(moved: unknown, coming_up = true) {
+  const guide = { id: "g", name: "Guide", integration: "xmltv", position: 1, channels: 412, used_by: 412, coming_up };
+  return signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [provider()] } }),
+    "GET /api/v1/live/guides": () => ({ status: 200, body: { items: [guide] } }),
+    "GET /api/v1/moving-in/plex": () => ({ status: 200, body: moved }),
+  });
+}
+
+test("rules a move left waiting are offered in Live TV's settings once its guide has programs", async () => {
+  movedTo(movedWith([WAITS, WAITS, { made: true }, { why: "channel_not_found" }]));
+  start("/settings/live-tv");
+  expect(await screen.findByText("Live TV has channels now: 2 recording rules can come over")).toBeTruthy();
+  const again = screen.getByRole("link", { name: "Move in again" });
+  expect(again.getAttribute("href")).toBe("/settings/moving-in/again");
+});
+
+test.each([
+  ["the guide has no programs for its channels yet", movedWith([WAITS]), false],
+  ["none waits for Live TV", movedWith([{ made: true }, { why: "channel_not_found" }]), true],
+  ["another move is under way", movedWith([WAITS], { state: "running" }), true],
+  ["nothing was moved in", move(), true],
+])("no rules are offered in Live TV's settings when %s", async (_, moved, coming_up) => {
+  const sent = movedTo(moved, coming_up);
+  start("/settings/live-tv");
+  await screen.findByRole("heading", { name: "Northwind IPTV" });
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/moving-in/plex")).toBe(true));
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/live/guides")).toBe(true));
+  await act(() => new Promise((done) => setTimeout(done, 0)));
+  expect(screen.queryByText(/can come over/)).toBeNull();
+});
+
+test("the tabs say how many providers and guides need attention, in words", async () => {
+  const guide = (id: string, refresh_error: string | null) => ({
+    id,
+    name: id,
+    integration: "xmltv",
+    position: 1,
+    channels: 3,
+    used_by: 1,
+    refresh_error,
+  });
+  signedIn({
+    "GET /api/v1/live/providers": () => ({
+      status: 200,
+      body: { items: [provider(), provider({ id: "c-2", name: "Two", refresh_error: "live.refused" })] },
+    }),
+    "GET /api/v1/live/guides": () => ({
+      status: 200,
+      body: { items: [guide("a", "live.guide_cut_off"), guide("b", "live.guide_not_fetched"), guide("c", null)] },
+    }),
+  });
+  start("/settings/live-tv");
+  const tabs = within(await screen.findByRole("navigation", { name: "Live TV settings" }));
+  // Shown, not only read out: the count alone reads as how many there are.
+  const providers = await tabs.findByText("1 needs attention");
+  expect(providers.classList).not.toContain("sr-only");
+  expect(await tabs.findByRole("link", { name: /^Guides ?2 need attention$/ })).toBeTruthy();
+});
+
+test("the page's own tab is brought back when what needs attention pushes it out of a phone's row", async () => {
+  // jsdom lays nothing out: a row wider than its window, the last tab past the edge.
+  vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(600);
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(300);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    return this.matches("a[aria-current]") ? new DOMRect(500, 0, 100, 44) : new DOMRect(0, 0, 300, 44);
+  });
+  signedIn();
+  start("/settings/live-tv/groups");
+  const tabs = await screen.findByRole("navigation", { name: "Live TV settings" });
+  await waitFor(() => expect(tabs.scrollLeft).toBe(400));
+});
+
+test("a guide that won't open says why in its dialog", async () => {
+  signedIn({
+    "POST /api/v1/connections": () => ({
+      status: 400,
+      body: {
+        code: "invalid",
+        message: "The connection didn't open. Check its settings.",
+        details: { reason: "live.guide_cut_off" },
+      },
+    }),
+  });
+  start("/settings/live-tv/guides");
+  await userEvent.click((await screen.findAllByRole("button", { name: /Add a guide/ }))[0]!);
+  await userEvent.click(
+    within(await screen.findByRole("dialog", { name: "Add a guide" })).getByRole("button", { name: /XMLTV/ }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: "Add an XMLTV guide" });
+  await userEvent.type(within(dialog).getByRole("textbox", { name: /Address/ }), "https://example.tv/guide.xml");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+  const said = await within(dialog).findByRole("alert");
+  expect(said.textContent).toBe("Its guide stopped part wayThe connection didn't open. Check its settings.");
+});
+
+test("every reason the server gives for a provider's or a guide's trouble has words of its own", () => {
+  // crates/live (`reason`, `guide_reason`, a refresh), live-api, the providers' and guides' own crates, and
+  // integrations' for a connection that isn't open.
+  const sent = [
+    "live.address_not_web",
+    "live.address_or_file",
+    "live.empty_lineup",
+    "live.expired",
+    "live.file_elsewhere",
+    "live.guide_cut_off",
+    "live.guide_not_fetched",
+    "live.limited",
+    "live.malformed",
+    "live.not_a_guide",
+    "live.not_a_guide_source",
+    "live.not_a_playlist",
+    "live.not_a_provider",
+    "live.not_found",
+    "live.not_open",
+    "live.refresh_failed",
+    "live.refused",
+    "live.too_large",
+    "live.unsupported",
+    "hdhomerun.not_a_tuner",
+    "xtream.not_xtream",
+    "schedulesdirect.busy",
+    "schedulesdirect.disabled",
+    "schedulesdirect.lapsed",
+    "schedulesdirect.locked",
+    "schedulesdirect.no_account",
+    "schedulesdirect.no_lineups",
+    "schedulesdirect.refused",
+    "schedulesdirect.service_offline",
+    "schedulesdirect.too_many_sign_ins",
+    "schedulesdirect.unreadable",
+    "schedulesdirect.upgrade_required",
+    "address_not_found",
+    "cant_connect",
+    "dns_down",
+    "integration_missing",
+    "name_not_found",
+    "not_answering",
+    "not_found",
+    "not_readable",
+    "rate_limited",
+    "refused",
+    "secrets_unreadable",
+    "settings_invalid",
+    "stopping",
+    "unreachable",
+  ];
+  expect(sent.filter((key) => !knownTrouble(key))).toEqual([]);
 });

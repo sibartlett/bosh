@@ -9,7 +9,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
 import { api, BACKGROUND, call, Failure, usesServerTransport, type Me } from "../api";
-import { begunFor, profileNow } from "../askedAs";
+import { begunFor, profileNow, profileTakenUp, takingUp } from "../askedAs";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
 import { sayWhatItIs, type Download } from "./data";
@@ -127,8 +127,8 @@ const telling = new Set<string>();
 const notTheirs = new Set<string>();
 /** Moves on as the page is someone else's: what was being read for the one before isn't shown. */
 let turn = 0;
-/** The account this page was last said to be. */
-let pageOf: string | null = null;
+/** The profile whose downloads the page shows, or is about to. */
+let showing: string | null = null;
 /** The account no other's downloads are kept beside, once this page has looked. */
 let aloneHere: string | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
@@ -139,7 +139,8 @@ const handedOver = new Set<string>();
 
 /** Reads the profile's kept downloads, the account's, and the storage again, for the page. */
 export async function readHere(profile = who?.profile, account = who?.account): Promise<void> {
-  // No one's downloads (opened offline, with no one signed in here before): none.
+  showing = profile ?? null;
+  // No one's downloads (opened offline, with no profile used here before): none.
   if (!profile) return show({ ...empty, read: true });
   const mine = turn;
   // The account's, read once; the profile's are among them.
@@ -180,14 +181,13 @@ function usedBy(all: Kept[]): { used: number; byProfile: Map<string, number> } {
 export function startCollecting(me: Me): () => void {
   who = { account: me.account.id, profile: me.profile.id };
   notTheirs.clear();
-  // Opened offline later, these are the downloads to show, and whose server it is; not where another
-  // tab has signed someone else in, which this one is yet to hear of.
-  if (lastHere()?.account === me.account.id) noteHere(me);
   here = empty;
+  const mine = who;
   // Kept by the browser when it's short of room, where it agrees; then read, saying whether it did.
+  // It may ask the person first: by then the page may be offline, or another's.
   void Promise.resolve(navigator.storage?.persist?.())
     .catch(() => undefined)
-    .then(() => readHere());
+    .then(() => (who === mine ? readHere() : undefined));
   // Said once; asked again at the next wake should it not have been heard.
   let registered: Promise<boolean> | null = null;
   let subscribed = false;
@@ -218,7 +218,6 @@ export function startCollecting(me: Me): () => void {
   // The worker filed a file fetched in the background (background.ts).
   const stopFiled = onWorkerMessage(FILED, wake);
   window.addEventListener(CHANGED, wake);
-  const mine = who;
   return () => {
     window.removeEventListener("online", wake);
     document.removeEventListener("visibilitychange", shown);
@@ -551,18 +550,49 @@ export async function leaveHere<T>(account: string | undefined, signOut: () => P
   void late?.finally(forgetAccount);
   // Someone may have signed in in another tab by now.
   if (!account || lastHere()?.account === account) noteLastHere(null);
+  noted = null;
   turn += 1;
   show(empty);
   return out;
 }
 
-const noteHere = (me: Me) =>
+const noteHere = (me: Me, profile: string | null) =>
   noteLastHere({
     account: me.account.id,
-    profile: me.profile.id,
+    profile,
     owner: me.server?.owner ?? null,
     signedIn: true,
   });
+
+/**
+ * The page is `profile`'s now (null: no one's), whichever tab made it so:
+ * collecting for another stops, and what's read or being read of another's
+ * downloads here isn't shown.
+ */
+export function showNoOthers(profile: string | null): void {
+  if (who?.profile !== profile) who = null;
+  if (showing === profile) return;
+  showing = profile;
+  turn += 1;
+  if (here.profile !== profile) show(empty);
+}
+
+/** Which taking up of a profile (`takingUp`) this page last noted. */
+let noted: number | null = null;
+
+/**
+ * `me`'s profile is in use here: chosen, switched to, or the one Bosh
+ * opened as, whether or not it downloads. Opened offline later, it's whose
+ * downloads show; session.ts's `usedHere` is another note, of the one last
+ * chosen, for "Who's watching?" to mark. Noted once each time the page
+ * takes one up, so a page yet to hear of another tab's switch, or of
+ * someone else signing in there, doesn't undo what that tab noted.
+ */
+export function inUseHere(me: Me): void {
+  if (!usesServerTransport() || noted === takingUp()) return;
+  noted = takingUp();
+  if (lastHere()?.account === me.account.id) noteHere(me, me.profile.id);
+}
 
 /** Each of `kept` gone from this browser. */
 async function forgetAll(kept: Kept[]) {
@@ -596,14 +626,12 @@ export function signedInHere(me: Me): void {
     aloneHere = null;
   }
   const last = lastHere();
-  if (last?.account !== account || !last.signedIn) noteHere(me);
-  // This page's own, whichever tab they signed in in.
-  if (pageOf !== account) {
-    pageOf = account;
-    who = null;
-    turn += 1;
-    if (here.all.some((k) => k.account !== account)) show(empty);
-  }
+  // The session may be on a profile no one has chosen yet, so that's `inUseHere`'s to note; but this
+  // page may have it in use already, another tab having signed out and in again since.
+  const inUse = noted === takingUp() && profileTakenUp() === me.profile.id ? me.profile.id : null;
+  const profile = (last?.account === account ? last.profile : null) ?? inUse;
+  if (last?.account !== account || !last.signedIn || last.profile !== profile) noteHere(me, profile);
+  showNoOthers(me.profile.id);
   if (globalThis.isSecureContext && aloneHere !== account) void removeOthers(account);
 }
 
@@ -840,9 +868,20 @@ async function fillIn(k: Kept, told: Told | null = null) {
 
 /** An episode's show, as kept beside it. */
 const keptShow = (
-  show: { id: string; title: string; season?: number | null; number?: number | null } | null | undefined,
+  show:
+    | { id: string; title: string; season?: number | null; number?: number | null; last_number?: number | null }
+    | null
+    | undefined,
 ): Kept["show"] =>
-  show ? { id: show.id, title: show.title, season: show.season ?? null, number: show.number ?? null } : null;
+  show
+    ? {
+        id: show.id,
+        title: show.title,
+        season: show.season ?? null,
+        number: show.number ?? null,
+        last_number: show.last_number ?? null,
+      }
+    : null;
 
 async function keepPicture(id: string, name: string, address: string | null): Promise<boolean> {
   if (!address) return false;
@@ -929,7 +968,8 @@ export async function watchedHere(profile: string, work: string, positionMs: num
 
 /** For tests: this device's downloads, as reading them would show them. */
 export function seeHere(kept: Kept[]) {
-  show({ kept, all: kept, read: true, profile: kept[0]?.profile ?? null });
+  showing = kept[0]?.profile ?? null;
+  show({ kept, all: kept, read: true, profile: showing });
 }
 
 /** For tests: forgets who collects and what was shown. */
@@ -941,7 +981,8 @@ export function forgetCollecting() {
   removedHere.clear();
   telling.clear();
   notTheirs.clear();
-  pageOf = null;
   aloneHere = null;
+  noted = null;
+  showing = null;
   clearTimeout(retry);
 }

@@ -11,6 +11,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { Failure, type Me, type WorkInfo } from "../api";
+import { duration } from "../format";
 import { NothingHere } from "../nothingHere";
 import {
   AskFirst,
@@ -195,6 +196,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
   // Shuffle takes the whole playlist, not only what's loaded.
   const shuffle = () => starts(async (read) => player.shuffle(entries.hasNextPage ? await read(everything()) : works));
   const line = titlesCount(playlist.count);
+  const minutes = playlist.runtime_minutes;
   return (
     <div className="cl-page">
       {live}
@@ -207,7 +209,10 @@ function Playlist_({ id }: { id: string; me: Me }) {
         cover={<PlaylistCover playlist={playlist} />}
         name={name}
         // With no rule to put in words, its line says it's smart, as its row's does.
-        facts={playlist.smart && !words ? t("playlist.yoursSmart", { line }) : t("playlist.yours", { line })}
+        facts={[
+          playlist.smart && !words ? t("playlist.yoursSmart", { line }) : t("playlist.yours", { line }),
+          ...(minutes ? [duration(minutes * 60_000)] : []),
+        ].join(" · ")}
         about={words && <RuleBox words={words} />}
         play={{
           ready: entries.hasNextPage || anyPlays(works),

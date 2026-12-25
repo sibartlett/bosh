@@ -4,11 +4,15 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../ahead";
 import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
 import { playHls } from "./player/stream";
 import { byRegion, regionName, regionNames } from "./region";
-import { at, DROPPED, events, me, serve, start, twoTabs, type Handler } from "../testing";
+import { at, DROPPED, events, me, playsStreams, serve, start, twoTabs, type Handler } from "../testing";
+
+// The pages' code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await Promise.all([pages.live(), import("./player/LivePlayer")]);
 
 // The picture itself: jsdom plays nothing, so the readers are stood in for.
 vi.mock("./player/stream", async (original) => {
@@ -119,6 +123,7 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
 
 beforeEach(() => {
   vi.stubGlobal("scrollTo", vi.fn());
+  playsStreams();
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
 });
@@ -244,6 +249,39 @@ test("with no connection free, who holds them is shown, and Take over asks again
   >;
   expect(second.take_over).toBe("k1");
   await waitFor(() => expect(screen.queryByRole("heading", { name: /^No connection free for/ })).toBeNull());
+});
+
+test("a connection playing a channel the person can't see is shown without it", async () => {
+  const taken: unknown[] = [];
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": (body) => {
+      taken.push((body as { take_over?: string }).take_over);
+      if (taken.length > 1) return { status: 201, body: watching };
+      const connection = {
+        connection: "k1",
+        provider: "Northwind IPTV",
+        channel: null,
+        recording: false,
+        viewers: [{ name: null, device: null, small: false }],
+        people: 1,
+        yours: false,
+        can_take_over: true,
+      };
+      return {
+        status: 409,
+        body: { code: "no_connection_free", message: "No connection is free.", details: { connections: [connection] } },
+      };
+    },
+  });
+  start("/live/watch/ch101");
+  const held = (await screen.findByText("A channel you can't see")).closest("li")!;
+  expect(within(held).getByText("Someone in your home")).toBeTruthy();
+  expect(held.querySelector("img")).toBeNull();
+  await userEvent.click(
+    within(held).getByRole("button", { name: "Take over the connection playing a channel you can't see" }),
+  );
+  expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
+  expect(taken[1]).toBe("k1");
 });
 
 test("a session the server ends says why", async () => {
@@ -665,6 +703,19 @@ test("a channel off air says so; another 503 says what the server said", async (
   expect(screen.getByText(/The server is stopping\./)).toBeTruthy();
 });
 
+test("a browser that plays none of Bosh's streams says why, and takes no connection", async () => {
+  const sent = signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
+  vi.stubGlobal("MediaSource", undefined);
+  start("/live/watch/ch101");
+  expect(await screen.findByRole("heading", { name: "Seven can't play here" })).toBeTruthy();
+  expect(screen.getByText(/^This browser's Media Source Extensions, .* are turned off or missing\./)).toBeTruthy();
+  // Another that has them, but not the formats.
+  vi.stubGlobal("MediaSource", { isTypeSupported: () => false });
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText(/^This browser takes none of the formats Bosh streams in\./)).toBeTruthy();
+  expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(false);
+});
+
 test("leaving while a channel tunes keeps it, small", async () => {
   let answer: (value: unknown) => void = () => {};
   const tuned = new Promise((resolve) => (answer = resolve));
@@ -707,6 +758,26 @@ test("the player's guide says which channels are offline, by name", async () => 
   const guide = await screen.findByRole("complementary", { name: "Guide" });
   await within(guide).findByRole("button", { name: /Nine Offline ?Show 102(?!.*offline)/i });
   within(guide).getByRole("button", { name: /Seven ?Show 101(?!.*offline)/i });
+});
+
+test("the player's guide tells a channel from its twin by region, in words too", async () => {
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
+    "GET /api/v1/live/guide": (_, url) => {
+      const body = rows(url, 101, 3);
+      for (const { channel } of body.rows)
+        Object.assign(channel, { region: channel.name === "Seven" ? "US" : "UK", twin: channel.name === "Nine" });
+      return { status: 200, body };
+    },
+  });
+  start("/live/watch/ch101");
+  await userEvent.click(await screen.findByRole("button", { name: "Guide", expanded: false }));
+  const guide = await screen.findByRole("complementary", { name: "Guide" });
+  const nine = await within(guide).findByRole("button", { name: /Nine, United Kingdom ?Show 102/ });
+  expect(within(nine).getByText("UK").title).toBe("United Kingdom");
+  // A channel with no twin has no tag, though it's from a region.
+  within(guide).getByRole("button", { name: /Seven ?Show 101/ });
+  expect(within(guide).queryByText("US")).toBeNull();
 });
 
 /** Signed in, the watch answered only once `tuned` settles. */

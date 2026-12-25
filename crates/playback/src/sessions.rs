@@ -49,9 +49,7 @@ use uuid::Uuid;
 
 use crate::automatic::{self, Automatic, Lowered, Measures, Observed};
 use crate::choices;
-use crate::decide::{
-    Asked, Converter, Decision, Delivery, Input, Method, NoCopy, NotPlayable, Reason, Subtitles, decide,
-};
+use crate::decide::{Asked, Converter, Decision, Delivery, Input, Method, NoCopy, NotPlayable, Subtitles, decide};
 use crate::history::Record;
 use crate::limits_changes::{LimitsChange, LimitsChanges, LimitsChanging};
 use crate::live::{Client, Live, LiveChange, StopNote};
@@ -61,6 +59,7 @@ use crate::parts;
 use crate::profile::DeviceProfile;
 use crate::quality::{self, CopySize, Offered, Quality, QualityId};
 use crate::queue::{Autoplay, EntryKind, QueueKind, QueueListener, Queued, Queues, Takeover, WhatsNext};
+use crate::reason::Reason;
 use crate::settings::{PictureSubtitles, Settings, SettingsError};
 use crate::sidecars;
 use crate::subtitles::{self, Wanted};

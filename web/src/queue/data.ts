@@ -6,6 +6,7 @@
 import { api, call } from "../api";
 import { duration } from "../format";
 import { t } from "../i18n";
+import { episodeCode as placeCode } from "../shows/episodes";
 import type { components } from "../schema";
 
 export type Queue = components["schemas"]["QueueAnswer"];
@@ -65,10 +66,10 @@ export const change = {
   clear: (session: string) => call(api.DELETE("/api/v1/playback/{session}/queue", at(session))),
 };
 
-/** "S5 E4", where the entry has its numbers. */
-export function episodeCode(entry: Entry): string | null {
+/** "S5 E4" ("S1 E1–2" for two in one file), where the entry has its numbers. */
+export function episodeCode(entry: Pick<Entry, "season" | "episode" | "last_episode">): string | null {
   return entry.season != null && entry.episode != null
-    ? t("queue:episode", { season: entry.season, episode: entry.episode })
+    ? placeCode(entry.season, entry.episode, entry.last_episode)
     : null;
 }
 

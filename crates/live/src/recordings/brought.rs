@@ -28,7 +28,8 @@ pub struct WantedRule {
 pub enum RuleMatch {
     /// The program's next airing: its channel and its start.
     Airing { channel: Uuid, start: i64, on_channel: bool },
-    /// Live TV has no channels yet.
+    /// Live TV has no channels yet, or their guide has no programs yet: it
+    /// may still be on its way.
     NotSetUp,
     /// The channel it names isn't one of this server's.
     NoChannel,
@@ -41,10 +42,7 @@ impl Recordings {
     /// its program, on its channel where it names one.
     pub async fn match_rule(&self, wanted: &WantedRule) -> Result<RuleMatch, LiveError> {
         let db = &self.0.live.0.db;
-        let shown = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM live_channels WHERE shown = 1"#)
-            .fetch_one(db.read())
-            .await?;
-        if shown == 0 {
+        if !self.0.live.guides().await?.iter().any(|g| g.coming_up) {
             return Ok(RuleMatch::NotSetUp);
         }
         let clean = |v: &Option<String>| v.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);

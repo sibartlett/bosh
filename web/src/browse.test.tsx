@@ -1081,7 +1081,7 @@ test("a work's page says how it will play, and plays it as chosen", async () => 
   // An offline copy is listed, and can't be chosen.
   expect((within(menu).getByRole("radio", { name: /4K/ }) as HTMLInputElement).disabled).toBe(true);
   expect(within(menu).getByText("Offline")).toBeTruthy();
-  expect(within(menu).getByText("Bosh remembers these for this movie.")).toBeTruthy();
+  expect(within(menu).getByText("Bosh remembers the subtitles you choose for this movie.")).toBeTruthy();
   await user.click(within(menu).getByRole("radio", { name: "English Stereo · Commentary" }));
   await user.click(within(menu).getByRole("radio", { name: "French · File" }));
   await user.keyboard("{Escape}");
@@ -1095,6 +1095,16 @@ test("a work's page says how it will play, and plays it as chosen", async () => 
   const play = sent.find((s) => s.route === "POST /api/v1/play")?.body;
   // A track is its copy's: the copy is named with it.
   expect(play).toMatchObject({ work: "w1", copy: "c1", audio: 2, subtitles: 4, start_ms: null });
+});
+
+test("How it plays says nothing's remembered where there are no subtitles, as the copy and the audio aren't", async () => {
+  const copies = heatDetail.copies.map((copy) => ({ ...copy, subtitle_tracks: [], subtitles: null }));
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heatDetail, copies } }) });
+  start("/works/w1");
+  await userEvent.click(await screen.findByRole("button", { name: "1080p (4K offline) · English 5.1" }));
+  const menu = screen.getByRole("dialog", { name: "How it plays" });
+  expect(within(menu).getByRole("group", { name: "Audio" })).toBeTruthy();
+  expect(within(menu).queryByText(/remembers/)).toBeNull();
 });
 
 test("a work that isn't there, or that the profile doesn't see, says Nothing here, and marks nowhere in the sidebar", async () => {

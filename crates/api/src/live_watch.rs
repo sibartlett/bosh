@@ -166,7 +166,9 @@ pub(crate) struct BusyConnection {
     /// What `take_over` names.
     connection: Uuid,
     provider: String,
-    channel: LiveChannelBrief,
+    /// Null where the caller's profile doesn't see the channel, and isn't
+    /// an administrator's.
+    channel: Option<LiveChannelBrief>,
     /// A recording holds it: it's never taken over.
     recording: bool,
     /// Its viewers: names to administrators and to whoever it is; for
@@ -187,14 +189,34 @@ pub(crate) struct BusyViewerView {
 }
 
 /// What holds each connection, as `caller` may see it: a device by the name
-/// it has now, as Activity calls it.
+/// it has now, as Activity calls it, and a channel only where they see it.
 pub(crate) async fn busy_views(state: &AppState, busy: Vec<Busy>, caller: &Caller) -> Vec<BusyConnection> {
     let accounts = busy.iter().flat_map(|b| b.viewers.iter().map(|v| v.account)).collect();
     let names = Names::read(state, caller.account, accounts).await;
-    busy.into_iter().map(|b| busy_view(b, caller, &names)).collect()
+    let sight = sight(state, caller).await;
+    let mut views = Vec::with_capacity(busy.len());
+    for held in busy {
+        let sees = match &sight {
+            _ if caller.admin => true,
+            Some((live, seeing)) => live.sees_channel(seeing, held.channel.id).await.unwrap_or_else(|err| {
+                tracing::error!("whether a profile sees a channel can't be read: {err}");
+                false
+            }),
+            None => false,
+        };
+        views.push(busy_view(held, sees, caller, &names));
+    }
+    views
 }
 
-fn busy_view(busy: Busy, caller: &Caller, names: &Names) -> BusyConnection {
+/// What the caller's profile sees of Live TV; none where that can't be read,
+/// so that nothing is named to them.
+async fn sight<'a>(state: &'a AppState, caller: &Caller) -> Option<(&'a live::Live, live::Seeing)> {
+    let effective = crate::profile_limits::effective(state, caller).await.ok()?;
+    Some((state.live.get()?, live::Seeing { profile: caller.profile, groups: effective.live.groups }))
+}
+
+fn busy_view(busy: Busy, sees: bool, caller: &Caller, names: &Names) -> BusyConnection {
     let yours = busy.viewers.iter().any(|v| v.account == caller.account);
     let people = busy.viewers.iter().map(|v| v.profile).collect::<std::collections::HashSet<_>>().len();
     let viewers = busy
@@ -209,7 +231,7 @@ fn busy_view(busy: Busy, caller: &Caller, names: &Names) -> BusyConnection {
     BusyConnection {
         connection: busy.connection,
         provider: busy.provider,
-        channel: LiveChannelBrief::of(&busy.channel),
+        channel: sees.then(|| LiveChannelBrief::of(&busy.channel)),
         recording: busy.recording,
         viewers,
         people: u32::try_from(people).unwrap_or(u32::MAX),

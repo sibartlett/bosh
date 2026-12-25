@@ -40,6 +40,7 @@ import {
 } from "./markers";
 import { Details } from "./panels";
 import { SeekBar } from "./SeekBar";
+import { beside, noteListening, streaming, takeOver, video } from "./testing";
 import type { Entry, NextUp } from "../queue/data";
 
 /** Markers before the server's answer. */
@@ -71,6 +72,7 @@ vi.mock("hls.js", () => ({
 
 beforeEach(() => {
   localStorage.clear();
+  noteListening();
 });
 
 afterEach(() => {
@@ -151,7 +153,6 @@ function signedIn(routes: Record<string, Route>, who: unknown = me) {
 
 const plays = (sent: { route: string; body: unknown }[]) =>
   sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body);
-const video = () => screen.getByLabelText("Video") as HTMLVideoElement;
 const said = () => document.querySelector("section.player > .sr-only[aria-live]")?.textContent;
 const settings = () => screen.getByRole("button", { name: "Settings: quality, speed and details" });
 
@@ -160,33 +161,6 @@ async function pickQuality(user: ReturnType<typeof userEvent.setup>, name: RegEx
   if (!screen.queryByRole("dialog", { name: "Settings" })) await user.click(settings());
   await user.click(await screen.findByRole("button", { name: /^Quality/ }));
   await user.click(screen.getByRole("radio", { name }));
-}
-
-/**
- * The video of the stream given its file, and the controls driving it. They
- * take it a render or two after the file is set (the stream hands itself
- * over in an effect, and the controls read it in another), so the renders
- * those effects set off are let finish too. After a stream failed, not
- * `failed`, its video: that stays on the page for a moment once the next
- * stream is asked for, and what happens to it then is heard by no one.
- */
-async function streaming(failed: HTMLVideoElement | null = null): Promise<HTMLVideoElement> {
-  const playing = await vi.waitFor(() => {
-    const now = video();
-    expect(now).not.toBe(failed);
-    expect(now.src).not.toBe("");
-    return now;
-  });
-  await act(async () => {});
-  return playing;
-}
-
-/** The stream made ready beside the one playing says it can play, and takes over. */
-async function takeOver() {
-  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
-  const beside = [...document.querySelectorAll("video")].find((v) => v.getAttribute("aria-hidden") === "true")!;
-  beside.dispatchEvent(new Event("canplay"));
-  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(1));
 }
 
 test("a work plays from its page, and its player reports where it is", async () => {
@@ -443,9 +417,7 @@ test("a stream that fails is asked for again of any copy, though the page named 
   });
   // Subtitles chosen on a work's page name their copy.
   start("/play/w1", { state: { title: "Heat", copy: "c1", subtitles: 3, resume: true } });
-  const first = (await screen.findByLabelText("Video")) as HTMLVideoElement;
-  // Once it's set going, it hears its failure.
-  await vi.waitFor(() => expect(first.src).not.toBe(""));
+  const first = await streaming();
   first.dispatchEvent(new Event("error"));
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
   const [asked, again] = plays(sent);
@@ -466,8 +438,7 @@ test("How it plays keeps focus as a stream that fails is asked for again under i
   } as never);
   const user = userEvent.setup();
   start("/play/w1");
-  const first = (await screen.findByLabelText("Video")) as HTMLVideoElement;
-  await vi.waitFor(() => expect(first.src).not.toBe(""));
+  const first = await streaming();
   await user.click(settings());
   await user.click(
     within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: /How it plays/ }),
@@ -1396,11 +1367,11 @@ test("subtitles in picture in picture are sized from its window, and back after"
   expect(player.style.getPropertyValue("--p-cue-size")).toBe("");
   // Each time a track is drawn anew, the size it's drawn at.
   const drawn: string[] = [];
-  const track = Object.defineProperty({}, "mode", {
+  const track = Object.defineProperty(new EventTarget(), "mode", {
     get: () => "showing",
     set: (mode) => mode === "showing" && drawn.push(player.style.getPropertyValue("--p-cue-size")),
   });
-  Object.defineProperty(video(), "textTracks", { value: [track, { mode: "disabled" }] });
+  Object.defineProperty(video(), "textTracks", { value: [track, new EventTarget()] });
   const window = Object.assign(new EventTarget(), { width: 480, height: 270 });
   const enter = Object.assign(new Event("enterpictureinpicture"), { pictureInPictureWindow: window });
   act(() => {
@@ -3177,13 +3148,13 @@ test("audio picked whose stream didn't get ready is asked for again, and kept on
   await streaming();
   await user.click(screen.getByRole("button", { name: "Audio and subtitles" }));
   await user.click(await screen.findByRole("radio", { name: "English Stereo · Commentary" }));
-  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
   // The stream beside fails: it's asked for again, outright.
-  const beside = [...document.querySelectorAll("video")].find((v) => v.getAttribute("aria-hidden") === "true")!;
-  beside.dispatchEvent(new Event("error"));
+  const before = video();
+  (await beside()).dispatchEvent(new Event("error"));
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
   expect(plays(sent)[2]).toMatchObject({ audio: 2, keep_previous: false });
-  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(1));
+  await streaming(before);
+  expect(document.querySelectorAll("video")).toHaveLength(1);
   await user.keyboard("{Escape}");
   await pickQuality(user, /^4 Mbps 720p/);
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(4));
@@ -3347,14 +3318,11 @@ test.each([
   await act(async () => openPlayer("w1", { title: "Heat", start_ms: 0, then: ["w2"] }));
   await vi.waitFor(() => expect(added()).toHaveLength(1));
   await pickQuality(user, /^4 Mbps 720p/);
-  await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
+  const next = await beside();
   if (refused === "once it has") await takeOver();
   await act(async () => {
     // Ready, but drawn only once this is over, with the refusal read.
-    if (refused === "just as it does") {
-      const beside = [...document.querySelectorAll("video")].find((v) => v.getAttribute("aria-hidden") === "true")!;
-      beside.dispatchEvent(new Event("canplay"));
-    }
+    if (refused === "just as it does") next.dispatchEvent(new Event("canplay"));
     refuse();
     await new Promise((read) => setTimeout(read));
   });

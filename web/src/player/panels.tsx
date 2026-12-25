@@ -14,7 +14,7 @@ import { PIcon } from "./icons";
 import { chapterAt, type Chapter } from "./markers";
 import { offsetLabel, speedLabel, SPEEDS, SUB_BACKS, SUB_COLORS, SUB_SIZES, type SubtitleStyle } from "./prefs";
 import { reasonWords } from "./problems";
-import { modeWords, outWords, playsAs } from "./playbackWords";
+import { modeWords, outWords, playingWords, playsAs } from "./playbackWords";
 
 type Decision = components["schemas"]["Decision"];
 type CopyInfo = components["schemas"]["CopyInfo"];
@@ -565,8 +565,8 @@ export function Details(props: {
             )
           )}
           {method === "transcode" && decision.method !== "transcode" && <li>{t("details.fellBack")}</li>}
-          {decision.reasons.map((reason) => (
-            <li key={reason}>{reasonWords(reason)}</li>
+          {reasonWords(decision.reasons).map((said) => (
+            <li key={said}>{said}</li>
           ))}
         </ul>
       </section>
@@ -623,7 +623,7 @@ export function Details(props: {
           </div>
           <div>
             <dt>{t("details.playing")}</dt>
-            <dd>{named(quality.playing)}</dd>
+            <dd>{playingWords(quality.playing, named(quality.playing), decision)}</dd>
           </div>
           {quality.chosen === "auto" && !decision.original_only && (
             <div>

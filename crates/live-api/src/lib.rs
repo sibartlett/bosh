@@ -84,6 +84,10 @@ pub enum LiveError {
     /// What the provider sent can't be read.
     #[error("the provider's answer can't be read: {0}")]
     Malformed(String),
+    /// What the provider sent stops part way, as a download that broke off
+    /// does.
+    #[error("the provider's answer stops part way")]
+    CutOff,
     /// What the provider sent is past the size it may be.
     #[error("the provider's answer is too large")]
     TooLarge,
@@ -113,6 +117,16 @@ pub enum GuideError {
     /// or refused this request alone: asking again won't help.
     #[error("the service's answer can't be read: {0}")]
     Malformed(String),
+    /// There's nothing at the guide's address.
+    #[error("the guide isn't there")]
+    NotFound,
+    /// The guide is past the size it may be.
+    #[error("the guide is too large")]
+    TooLarge,
+    /// The guide stops part way: what came before is good, and the next
+    /// read may be whole.
+    #[error("the guide stops part way")]
+    CutOff,
 }
 
 /// What a guide's calls give.
@@ -125,9 +139,10 @@ pub fn guide_error(err: LiveError) -> GuideError {
         LiveError::Unavailable(why) => GuideError::Unavailable(why),
         LiveError::Refused => GuideError::Refused(Reason::new("live.refused")),
         LiveError::Limited => GuideError::RateLimited,
-        LiveError::NotFound => GuideError::Malformed("not found".into()),
+        LiveError::NotFound => GuideError::NotFound,
         LiveError::Malformed(why) => GuideError::Malformed(why),
-        LiveError::TooLarge => GuideError::Malformed("too large".into()),
+        LiveError::CutOff => GuideError::CutOff,
+        LiveError::TooLarge => GuideError::TooLarge,
         LiveError::Unsupported(what) => GuideError::Malformed(format!("can't {what}")),
     }
 }

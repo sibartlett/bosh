@@ -10,7 +10,7 @@ import { PlaceLine, placeName } from "../places";
 import { Face } from "../signin/Face";
 import { Icon, type IconName } from "../ui";
 import { qualityName } from "../quality";
-import { change, entryName, queueQuery, upcoming, type Queue } from "../queue/data";
+import { change, entryName, episodeCode, queueQuery, upcoming, type Queue } from "../queue/data";
 import { QIcon } from "../queue/icons";
 import { useSay } from "../settings/common";
 import {
@@ -23,7 +23,7 @@ import {
   type Session,
   SESSIONS_AGAIN_MS,
 } from "./data";
-import { mbps, modeWords, playsAs } from "../player/playbackWords";
+import { mbps, modeWords, playingWords, playsAs } from "../player/playbackWords";
 
 const deviceIcons: Record<Session["device"]["kind"], IconName> = {
   browser: "computer",
@@ -33,14 +33,10 @@ const deviceIcons: Record<Session["device"]["kind"], IconName> = {
 };
 
 /** The title's line under it: the episode, or the year and library. */
-function workLine(session: Session, t: (key: "card.episode", values: Record<string, unknown>) => string): string {
+function workLine(session: Session): string {
   const { work } = session;
   if (work.show) {
-    const episode =
-      work.season != null && work.episode != null
-        ? t("card.episode", { season: work.season, episode: work.episode })
-        : null;
-    return [episode, work.title !== work.show ? work.title : null].filter(Boolean).join(" · ");
+    return [episodeCode(work), work.title !== work.show ? work.title : null].filter(Boolean).join(" · ");
   }
   return [work.year ? String(work.year) : null, work.library].filter(Boolean).join(" · ");
 }
@@ -104,7 +100,7 @@ export function SessionCard({
           <strong>
             <bdi>{title}</bdi>
           </strong>
-          <small>{workLine(session, t)}</small>
+          <small>{workLine(session)}</small>
         </div>
         {length > 0 && (
           <>
@@ -211,8 +207,8 @@ function HowItPlays({ session, device }: { session: Session; device: string }) {
       <h3>{t("details.why")}</h3>
       <ul>
         <li>{t(`player:details.methods.${methodKey}`)}</li>
-        {session.reasons.map((reason) => (
-          <li key={reason}>{reasonWords(reason)}</li>
+        {reasonWords(session.reasons).map((said) => (
+          <li key={said}>{said}</li>
         ))}
       </ul>
       <h3>{t("player:details.inAndOut")}</h3>
@@ -241,7 +237,7 @@ function HowItPlays({ session, device }: { session: Session; device: string }) {
         <dt>{t("player:details.chosen")}</dt>
         <dd>{qualityName(session.quality.chosen)}</dd>
         <dt>{t("player:details.playing")}</dt>
-        <dd>{qualityName(session.quality.playing)}</dd>
+        <dd>{playingWords(session.quality.playing, qualityName(session.quality.playing), session)}</dd>
         <dt>{t("details.network")}</dt>
         <dd>
           {atHome(session) == null

@@ -741,8 +741,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   are for administrators, a long folder kept to its column, broken after
   its slashes (on phones and TVs too). An offline copy can't be chosen and says why in
   `caution` ("Offline: its folder can't be reached"). Then Audio and
-  Subtitles as radio groups, and "Bosh remembers these for this film."
-  Focus opens on the checked choice; a change says so to screen readers and rewrites the line. While the title
+  Subtitles as radio groups, and, where the copy has subtitles, "Bosh
+  remembers the subtitles you choose for this movie." (the copy and the
+  audio are for this play). Focus opens on the checked choice; a change says so to screen readers and rewrites the line. While the title
   plays on a device, a line under Play says so (the cast icon in
   `accent`, "Playing on **Kitchen TV**", and Stop); casting from the
   work's page doesn't open the cast menu. While the device Play goes to
@@ -1196,7 +1197,8 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
 - **Two episodes in one file** with no chapters to split them are one
   row, numbered "1–2", the titles joined with a slash, the runtime the
   file's, and one toggle (`#show/show-dark-matter/season-1`). Their code
-  is "S1 E1–2" wherever it's written: Play, Continue Watching, the player.
+  is "S1 E1–2" wherever it's written: Play, Continue Watching, the player,
+  search, the queue, Downloads, Activity ("Specials 1–2" for specials).
   With chapters, they're two rows as usual.
 - **A limited profile** sees a smaller show, never a fenced one. An
   episode or season its limits hide (by a label on it; age limits go by
@@ -1262,8 +1264,9 @@ the grid, the bar the Library tab has (`.tools`, ruled above and below):
   (`.cl-find`, up to 280px; on a phone a whole line of its own, first), shown
   only once the library has more collections than fit on a screen (more
   than 24). It finds by name as you type, a moment after the typing
-  stops; accents and case don't count. When nothing has that in its name,
-  one line says so in place of the grid, with **Clear the search**.
+  stops: anything in the name, or words that start the name's, whose order
+  and accents don't count. When nothing has that in its name, one line
+  says so in place of the grid, with **Clear the search**.
 - The count beside it, quiet (`sm`, `muted`): "12 collections", or "3
   found" while searching, said once the whole list has loaded (the server
   doesn't count them, and the grid loads a page at a time as it's
@@ -1592,7 +1595,8 @@ same top section (`ListHead`, and `boshListHead` in the mockup). From the top:
 On a TV or with a controller, the page starts on Play once its list has
 loaded, or on the way back when there's nothing to play. Someone who has
 already moved stays where they are. **Loading** is the same shape in
-skeletons, the way back included.
+skeletons, the way back included. While a collection's new sort loads, the
+order before stays, dimmed, and Sort keeps focus.
 
 #### Choosing a collection's artwork
 
@@ -2419,7 +2423,10 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   appears only in Settings, beside How it plays. A downloaded copy still
   shows its quality in the bar.
 - **Center**: the big play button, and the starting, buffering and error
-  cards.
+  cards. The starting card covers the controls, so while a stream gets ready it
+  has **Pause** (the card's main button, with the icon) before Cancel and go
+  back. Pause takes the focus from the card or a control it covers, not from a
+  panel.
 - Controls hide after 3 s of playing with nothing touched, and come back
   on movement, a tap or a key.
 - Menus are panels on `night-raised` with views that drill in (Quality,
@@ -2429,7 +2436,11 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   the person's size, color and background through `::cue` (kept in the
   browser, as the volume is); a browser that ignores `::cue` draws its own.
   While the controls show, subtitles the file doesn't place itself rise
-  above the seek bar, and go back down as the controls hide.
+  above the seek bar, and go back down as the controls hide. One the file
+  places shows there, 5 % of the picture in from its edges, and moves only as
+  far as it must: below the title, above the seek bar, round the buttons in the
+  middle and what's at the bottom right while they show, and clear of another
+  cue.
 
 ### The queue
 
@@ -5281,7 +5292,10 @@ up** (by day, each day headed with its date), **Recorded**
   which plays that copy from its start; **Download** (secondary) where its
   copy is in a library and downloads are on for the profile, the same control
   and menu as on a film's page, showing its state once asked for; and **Delete**, which asks first ("Its file
-  and its copy in your library go. Its rule won't record it again").
+  and its copy in your library go. Its rule won't record it again"). In a
+  list 760px wide or less the buttons go on a line of their own under the
+  name; in a wider one, only where a long download state ("Converting for
+  MacBook Pro") would leave the name less than 112px.
 - **A scheduled row's action**: **Don't record** for a one-off (its rule
   goes; the `done` notice's **Undo** makes it again), **Skip this one** for a series (the rule stays and skips that
   airing), **Stop** while it records, which asks first (what it wrote
@@ -5315,7 +5329,8 @@ Family".
 - **The guide over the picture** is a band at the foot, up to 62% of the
   height on `night-raised`: "Guide", the sections in view and the time,
   **The whole guide**, and a close; a row a channel with now (and a bar
-  of its progress) and next, the channel playing marked **Watching**.
+  of its progress) and next, the channel playing marked **Watching**. A
+  twin has its region's tag after its name, as in the guide.
 - **Record** is the player's panel with three rows: This program (from
   now, since what aired is in the buffer only), The series, Options (the
   rule dialog). While it records, **Stop** asks first ("Stop recording
@@ -5336,7 +5351,8 @@ Family".
     and The guide.
   - **No connection free for Cinema Classics**: which provider and how
     many at once, then a row for each connection in use (the channel's
-    logo, number and name; who, the device and the program for
+    logo, number and name, or "A channel you can't see" beside a plain
+    plate where the profile doesn't see it; who, the device and the program for
     administrators, "Someone in your home" to a member for another's; a
     recording "A recording is never taken over"; one they can't take,
     "Only they, or an administrator, can end it"), **Take over** where the
@@ -5415,8 +5431,8 @@ channels) or every group.
   ("US: Iravel" is "Iravel"); the provider's own name stays the feed's,
   in the lineup. When two channels' cleaned names are the same from
   different regions ("BBC 1 HD" from UK and CA), each wears its region
-  tag before its name in guide rows, channel cards and the player's top
-  line, except under its own region's heading. Over the picture the tag
+  tag beside its name in guide rows, the player's guide, channel cards and
+  the player's top line, except under its own region's heading. Over the picture the tag
   is white at 18% on the scrim. The lineup editor (Settings → Live TV →
   Channels) is the exception: it lists hidden channels and every region,
   so each channel with a region wears its tag there.
@@ -5614,7 +5630,9 @@ the device plays from live with no pause or seek. The mock's **Live TV
 `/guides`, `/guides/sd[/lineups|/match]`, `/channels`, `/groups`;
 `live-admin.js`, the `lva-` styles in `live.css`, on Settings' parts. The
 mock's **Live TV settings** group has Schedules Direct lapsed. Four tabs
-as the section links, each with a count of what needs a look.
+as the section links. Providers and Guides say how many need attention
+in a `caution` badge ("1 needs attention"): a bare count reads as how many
+there are. Groups counts its new ones.
 
 - **Providers**: a library card each (grip, kind chip, the name in the
   display face, its kind and size, a status pill, ↑ ↓, **Test**,
@@ -5624,6 +5642,9 @@ as the section links, each with a count of what needs a look.
   Subscription; Refreshed. A provider in trouble says so in a `well`
   notice and a `well` pill with the offline icon ("Can't reach it"), not
   danger, so red stays the recording mark's. The line above says the order is the feed order.
+  Recording rules a move left waiting for Live TV are offered above the
+  list once a guide has programs for its channels, with **Move in
+  again**, in Moving in's own notice, gone once none waits.
   Under the cards, **Watching and recording**: the pause buffer (a
   stepper, 1–60 minutes, and what it costs on disk) and the recordings
   folder.

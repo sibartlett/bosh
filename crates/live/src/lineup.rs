@@ -491,7 +491,8 @@ pub(crate) fn reason(err: &live_api::LiveError) -> &'static str {
         live_api::LiveError::Refused => "live.refused",
         live_api::LiveError::Limited => "live.limited",
         live_api::LiveError::NotFound => "live.not_found",
-        live_api::LiveError::Malformed(_) => "live.malformed",
+        // Only a guide says it was cut off, and it words that itself.
+        live_api::LiveError::Malformed(_) | live_api::LiveError::CutOff => "live.malformed",
         live_api::LiveError::TooLarge => "live.too_large",
         live_api::LiveError::Unsupported(_) => "live.unsupported",
     }

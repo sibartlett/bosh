@@ -86,10 +86,11 @@ watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?T) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MIN(c.part_of IS NULL) OR EXISTS (
-               SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
-                 AND (?L IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
-                      JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
-                      AND l.library_id IN (SELECT unhex(value) FROM json_each(?L)))))
+               SELECT 1 FROM copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+                 AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+                      AND (?L IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?L))))
+                      FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+                      WHERE p.copy_id = o.id))
              FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?P AND p.work_id = w.id) AS played
@@ -336,10 +337,11 @@ watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?3) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MIN(c.part_of IS NULL) OR EXISTS (
-               SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
-                 AND (?4 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
-                      JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
-                      AND l.library_id IN (SELECT unhex(value) FROM json_each(?4)))))
+               SELECT 1 FROM copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+                 AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+                      AND (?4 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?4))))
+                      FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+                      WHERE p.copy_id = o.id))
              FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?2 AND p.work_id = w.id) AS played
@@ -565,10 +567,11 @@ watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?3) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
            (SELECT MIN(c.part_of IS NULL) OR EXISTS (
-               SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
-                 AND (?4 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
-                      JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
-                      AND l.library_id IN (SELECT unhex(value) FROM json_each(?4)))))
+               SELECT 1 FROM copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+                 AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+                      AND (?4 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?4))))
+                      FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+                      WHERE p.copy_id = o.id))
              FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?2 AND p.work_id = w.id) AS played

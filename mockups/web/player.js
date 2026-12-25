@@ -795,7 +795,7 @@
       html = `<div class="p-card p-starting" role="status"><svg class="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg>
       <h2 id="p-overlay-title">Starting <bdi${titleLangOf(it.id)}>${escapeText(it.kind === "episode" ? it.line : it.title)}</bdi></h2>
       <p>${P.state === "converting" ? "Converting the video for this browser. This takes a few seconds." : "Asking the server how this plays here…"}</p>
-      <div class="p-card-actions">${back.replace("Back to", "Cancel and go back to")}</div></div>`;
+      <div class="p-card-actions">${P.state === "converting" ? `<button class="p-action" data-p="pause-start">${pIcon("pause")}Pause</button>` : ""}${back.replace("Back to", "Cancel and go back to")}</div></div>`;
     } else if (P.state === "error") {
       const e = P.error;
       html = `<div class="p-card p-error"><span class="p-error-mark${P.errorKind === "unavailable" ? " is-trouble" : ""}">${pIcon(P.errorKind === "unavailable" ? "offline" : "alert")}</span><h2 id="p-overlay-title">${e.title}</h2><p>${e.message}</p>
@@ -832,7 +832,7 @@
         "Video",
         c.video + ` · ${c.mbps} Mbps`,
         convertsVideo
-          ? `H.264 · ${outLines === 2160 ? "4K" : outLines + "p"} · ${reduced ? qInfo[2] : Math.round(c.mbps * 0.8)} Mbps${c.range !== "SDR" ? " · HDR to SDR" : ""}`
+          ? `H.264 · ${outLines === 2160 ? "4K" : outLines + "p"} · ${reduced ? qInfo[2] - 0.2 : Math.round(c.mbps * 0.8)} Mbps${c.range !== "SDR" ? " · HDR to SDR" : ""}`
           : c.convertsAudio
             ? "Copied"
             : "Direct Play",
@@ -862,7 +862,7 @@
       <div><dt>File</dt><dd class="p-path">${escapeText(it.copy.path)}</dd></div></dl></section>
     <section><h3>Quality</h3><dl class="p-facts">
       <div><dt>Chosen</dt><dd>${P.quality === "auto" ? "Automatic" : qLabel(P.quality)}</dd></div>
-      <div><dt>Playing</dt><dd>${qLabel(q)}</dd></div>
+      <div><dt>Playing</dt><dd>${qLabel(q)}${reduced ? ", sound included" : ""}</dd></div>
       ${P.quality === "auto" ? `<div><dt>Last step</dt><dd>${step ? `Down to ${qLabel(step.to)} at ${fmt(step.at)}: ${step.reason}` : P.remembered ? `Started at ${qLabel(q)}, what this network carried last time.` : "None yet. Automatic plays the original while it plays well."}</dd></div>` : ""}</dl></section>
     <section><h3>Right now</h3><dl class="p-facts">
       <div><dt>Buffered</dt><dd>${P.state === "buffering" ? "Under 1 s, waiting for data" : `${Math.min(40, Math.round(it.duration - P.time))} s ahead`}</dd></div>
@@ -1012,6 +1012,16 @@
     P.playing = !P.playing;
     sync();
     poke();
+  }
+  // From the starting card, which covers the controls: they show, paused.
+  function pauseStart() {
+    clearTimeout(startTimer);
+    P.state = "playing";
+    P.playing = false;
+    overlay();
+    sync();
+    poke();
+    focusPlayer();
   }
   function notice(text) {
     const n = $(".p-notice");
@@ -1808,6 +1818,7 @@
         start(it.resumeAt);
       },
       "start-over": startOver,
+      "pause-start": pauseStart,
       // Try again looks for the folder again, so it shows a moment's Starting before saying.
       retry: () => {
         P.hold = false;

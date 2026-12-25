@@ -25,7 +25,7 @@ import { refreshWatchState } from "./watchState";
 import { audioLabel, clock, timeLeft } from "./format";
 import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
 import { Measurer } from "./measure";
-import { cuesOfPart, joinedAt, outputAt, outputsRead, partAt, playsParts, type Part } from "./parts";
+import { joinedAt, outputAt, outputsRead, partAt, playsParts } from "./parts";
 import { Details, SettingsPanel, TracksPanel, type PanelName } from "./player/panels";
 import { modeWords, playsAs } from "./player/playbackWords";
 import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
@@ -44,7 +44,8 @@ import {
   type Previews,
 } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
-import { CUES_CHANGED, keepCuesClear, redrawCues } from "./player/cueLift";
+import { useBesideSubtitles } from "./player/beside";
+import { keepCuesClear, redrawCues } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
 import { loadStyle, pipCueSize, saveStyle, SPEEDS, speedLabel, type SubtitleStyle } from "./player/prefs";
 import { useFullScreen, useVolume } from "./player/hooks";
@@ -94,7 +95,7 @@ import { downloadedPath, keptFor, useAway } from "./downloads/playHere";
 import type { DownloadedChoice } from "./play";
 import { answerWithin, within } from "./offline/keep";
 import { reachable } from "./offline/reach";
-import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
+import { subtitleLabel } from "./subtitles";
 import { episodeCode } from "./shows/episodes";
 import "./player/player.css";
 import { BareButton, matches, usePageTitle } from "./ui";
@@ -119,8 +120,6 @@ const READY_WITHIN_MS = 20_000;
 const RETRIES = 2;
 /** Played this far past where it or a part started, a stream's earlier failures are forgotten. */
 const RECOVERED_AFTER_MS = 30_000;
-/** Subtitles that fail to come are asked for this many times more. */
-const SUBTITLE_RETRIES = 3;
 /** The controls hide after this long playing with nothing touched. */
 const HIDE_AFTER_MS = 3_000;
 /** A notice in the corner shows this long. */
@@ -420,7 +419,7 @@ export function PlayerPage(props: {
   const episodeLine =
     place && info.data
       ? place.season != null
-        ? `${episodeCode(place.season, place.number)} · ${info.data.title}`
+        ? `${episodeCode(place.season, place.number, place.last_number)} · ${info.data.title}`
         : info.data.title
       : null;
   // The window's title, while the player covers it: what plays, as its heading has it.
@@ -1077,13 +1076,12 @@ export function PlayerPage(props: {
   // said, and only pausing does anything meanwhile. A file played as it is
   // shows the browser's own wait.
   const starting = !card && !!decision && decision.method !== "direct" && firstStream && !media.loaded && !media.paused;
-  // Not focused: Space, pressed to pause meanwhile, mustn't press Back.
   if (starting)
     card = (
       <StartingCard
         title={title}
         waiting={playsAs(decision) === "transcode" ? "conversion" : "stream"}
-        focus={false}
+        onPause={() => toggle()}
         onBack={props.onClose}
       />
     );
@@ -1576,6 +1574,7 @@ export function PlayerPage(props: {
               prefs={prefs}
               offset={offset}
               controls={bottom}
+              pip={pipHeight}
               lifted={!idle && !mini && !blocked}
               poster={artwork}
               onActive={setHandle}
@@ -2104,80 +2103,6 @@ export function PlayerPage(props: {
   );
 }
 
-/**
- * Subtitles beside the stream, as cues of one text track of `video`'s:
- * fetched again while the server is still reading them, the cues read
- * since added as they come, moved by the person's timing (`offset`, in
- * seconds). Not before `ready`: hls.js clears the video's text tracks as
- * it attaches.
- */
-function useBesideSubtitles(
-  video: { current: HTMLVideoElement | null },
-  url: string | null,
-  ready: boolean,
-  part: Part | null,
-  offset: number,
-) {
-  // A part of several, played as it is: its own cues, at its own times.
-  const partStart = part?.start_ms ?? null;
-  const partLength = part?.duration_ms ?? null;
-  const offsetNow = useRef(offset);
-  offsetNow.current = offset;
-  // The cues shown, by their times in the file, to move when the timing does.
-  const showing = useRef<Shown<VTTCue> | null>(null);
-  useEffect(() => {
-    const media = video.current;
-    if (!url || !ready || !media || typeof media.addTextTrack !== "function" || typeof VTTCue === "undefined") return;
-    const track = media.addTextTrack("subtitles", t("player:panels.subtitles"));
-    track.mode = "showing";
-    const shown: Shown<VTTCue> = new Map();
-    showing.current = shown;
-    const abort = new AbortController();
-    let failures = 0;
-    let again: ReturnType<typeof setTimeout> | undefined;
-    const load = () => {
-      fetchSubtitles(url, abort.signal).then(
-        ({ text, complete }) => {
-          if (abort.signal.aborted) return;
-          failures = 0;
-          const cues = parseCues(text);
-          const own = partStart === null ? cues : cuesOfPart(cues, { start_ms: partStart, duration_ms: partLength });
-          addCues(track, shown, own, (cue) => {
-            const by = offsetNow.current;
-            return new VTTCue(Math.max(0, cue.start + by), Math.max(0, cue.end + by), cue.text);
-          });
-          // Placed clear of the controls before they show, not as they do.
-          media.dispatchEvent(new Event(CUES_CHANGED));
-          if (!complete) again = setTimeout(load, AGAIN_EVERY_MS);
-        },
-        () => {
-          if (abort.signal.aborted) return;
-          failures += 1;
-          if (failures <= SUBTITLE_RETRIES) again = setTimeout(load, AGAIN_EVERY_MS);
-        },
-      );
-    };
-    load();
-    return () => {
-      abort.abort();
-      clearTimeout(again);
-      showing.current = null;
-      track.mode = "disabled";
-    };
-  }, [video, url, ready, partStart, partLength]);
-  // The timing moved: every cue shown moves with it, from its time in the file.
-  useEffect(() => {
-    for (const [key, together] of showing.current ?? []) {
-      const [start = 0, end = 0] = key.split(" ").map(Number);
-      for (const { cue } of together) {
-        cue.startTime = Math.max(0, start + offset);
-        cue.endTime = Math.max(0, end + offset);
-      }
-    }
-    video.current?.dispatchEvent(new Event(CUES_CHANGED));
-  }, [video, offset]);
-}
-
 /** Seconds loaded past the playhead's, where it ends; `null` when the browser can't say. */
 function bufferedEnd(video: HTMLVideoElement): number | null {
   const ranges = video.buffered;
@@ -2207,6 +2132,8 @@ function Playing(props: {
   controls: { current: HTMLElement | null };
   /** …while they show. */
   lifted: boolean;
+  /** The picture-in-picture window's height, while it plays in one. */
+  pip: number | null;
   /** The work's picture, until the video's first comes. */
   poster: string | null;
   /** It's the one playing now: what the controls drive. */
@@ -2248,12 +2175,12 @@ function Playing(props: {
     list ? (decision.parts[part] ?? null) : null,
     props.offset,
   );
-  // Subtitles rise above the controls while they show, and go back down as they hide.
+  // Subtitles rise above the controls while they show, and go back down as they hide; those their file places go there.
   useEffect(() => {
     const video = ref.current;
     if (!video || !active) return;
-    return keepCuesClear(video, props.controls.current, props.lifted);
-  }, [active, props.lifted, props.controls, tracksReady]);
+    return keepCuesClear(video, props.controls.current, props.lifted, props.pip);
+  }, [active, props.lifted, props.controls, props.pip, tracksReady]);
   // Moves the playhead to a time in the copy, in ms: into another part where it's there.
   const seekTo = useRef<(ms: number, own?: boolean) => void>(() => {});
   // Where it is, in ms, as the stream's own effect works it out.

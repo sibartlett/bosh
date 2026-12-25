@@ -16,7 +16,7 @@ import {
   takingUp,
 } from "../askedAs";
 import { endAsking } from "../confirm/confirmation";
-import { anothersHere, signedInHere } from "../downloads/collector";
+import { anothersHere, showNoOthers, signedInHere } from "../downloads/collector";
 import { forgetGone, goneOf } from "../downloads/gone";
 import { forgetRefusal } from "../downloads/push";
 import { t } from "../i18n";
@@ -92,8 +92,9 @@ export function useSignIn<T>(send: (fields: T) => Promise<Me>, done: (me: Me) =>
   return useMutation({
     mutationFn: send,
     onSuccess: (me) => {
-      signedInHere(me);
+      // First, so a profile this page had in use before isn't taken as chosen again.
       takeUp(me.profile.id);
+      signedInHere(me);
       client.setQueryData(setupQuery.queryKey, { needed: false });
       client.setQueryData(meQuery.queryKey, me);
       return done(me);
@@ -250,6 +251,7 @@ async function switchTo(profile: string, pin: string | undefined): Promise<{ me:
 export function nowWatching(client: QueryClient, me: Me, inAnotherTab = false) {
   takeUp(me.profile.id, inAnotherTab);
   if (forgetGone()) noteDropped();
+  showNoOthers(me.profile.id);
   endAsking();
   forgetRefusal();
   closePlayer();

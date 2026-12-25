@@ -784,7 +784,7 @@ impl RuleScope {
     /// in some looks nowhere else, so a title's copies, date added and
     /// episodes' dates elsewhere don't count. Watch state goes by all the
     /// profile sees.
-    fn libraries(self, rule: &SmartRule) -> Option<Vec<Uuid>> {
+    pub fn libraries(self, rule: &SmartRule) -> Option<Vec<Uuid>> {
         match self {
             Self::Library(id) => Some(vec![id]),
             Self::Everywhere => only_in(&rule.matching),
@@ -1129,10 +1129,11 @@ impl Catalog {
                WHERE v.library_id = ?1 AND v.kind = ?2
                  -- An episode with a copy of its own: a double file's second is its first's.
                  AND (w.kind <> 'episode' OR (v.copies > 0 AND (SELECT MIN(c.part_of IS NULL) OR EXISTS (
-                     SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
-                       AND (?4 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
-                            JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
-                            AND l.library_id IN (SELECT unhex(value) FROM json_each(?4)))))
+                     SELECT 1 FROM copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+                       AND (SELECT IFNULL(MIN(pf.missing_since IS NULL OR pf.drive_id IS NOT NULL OR l.holding <> 0), 1)
+                            AND (?4 IS NULL OR MAX(l.library_id IN (SELECT unhex(value) FROM json_each(?4))))
+                            FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
+                            WHERE p.copy_id = o.id))
                    FROM copies c WHERE c.work_id = w.id)))
                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
