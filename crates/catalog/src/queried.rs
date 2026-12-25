@@ -47,7 +47,8 @@ pub enum WorksSort {
     AudienceRating,
     /// The critics' rating.
     CriticRating,
-    /// Its longest copy's length, else its expected runtime.
+    /// Its longest copy's length, of those in the libraries asked for, else
+    /// its expected runtime.
     Runtime,
     /// How many times the profile watched it (a show or a season, its
     /// episodes).
@@ -578,9 +579,11 @@ season_watch AS MATERIALIZED (
                        WHEN 'audience' THEN w.audience_rating
                        WHEN 'critic' THEN w.critic_rating
                        WHEN 'runtime' THEN COALESCE((SELECT MAX(c.duration) FROM visible_copies c WHERE c.work_id = w.id
-                                                              AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                                              AND ((?3 IS NULL AND ?2 IS NULL) OR NOT EXISTS (
+                                                                   SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
                                                                    JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
-                                                                   AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?3))))),
+                                                                   AND ((?3 IS NOT NULL AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?3)))
+                                                                        OR (?2 IS NOT NULL AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))))),
                                                     w.runtime)
                        -- A show's by its watch state (catalog.md#a-shows-watch-state), a season's by its episodes';
                        -- others, their own.

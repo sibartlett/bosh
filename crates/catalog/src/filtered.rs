@@ -170,10 +170,11 @@ watch AS MATERIALIZED (
                        WHEN 'added' THEN lw.added
                        WHEN 'audience' THEN w.audience_rating
                        WHEN 'critic' THEN w.critic_rating
+                       -- By its longest copy in the library.
                        WHEN 'runtime' THEN COALESCE((SELECT MAX(c.duration) FROM visible_copies c WHERE c.work_id = w.id
-                                                              AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
-                                                                   JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
-                                                                   AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))),
+                                                              AND NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                                                  JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
+                                                                  AND l.library_id <> +?1)),
                                                     w.runtime)
                        -- A show's by its watch state (catalog.md#a-shows-watch-state); others, their own.
                        WHEN 'times' THEN CASE WHEN w.kind = 'show'
