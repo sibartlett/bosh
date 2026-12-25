@@ -367,7 +367,14 @@ and balance; numbers that change in place (times, counts) are tabular.
     each destination a 44px square with its 20px icon, current ones
     `tint` as before; "Libraries" becomes a hairline (`line`); a library
     whose icon another shares adds its initial (a 15px `primary` badge
-    at its corner, as on the TV); Settings at the foot.
+    at its corner; on the TV, 20px), and where they start alike, the letters
+    where their names part: "M" and "M4" for Movies and Movies 4K, "Mo" and
+    "Mu" for Movies and Musicals, "M" and "M2" for two called Movies;
+    Settings at the foot.
+  - *A short window*: the destinations scroll between the logo and the
+    foot, which stay in sight, whether it's open or collapsed. A 10px shade
+    at the list's edge says there's more past it. The arrow keys go through
+    the whole list, then the foot.
   - *The control*: a 36px icon button beside the logo in the open sidebar
     and a 44px button below the app icon in the collapsed rail. The icon
     is a panel with a chevron

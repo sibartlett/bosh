@@ -604,7 +604,8 @@ function useRailTips(collapsed: boolean, moving: boolean) {
       const el = tipFor.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      const box = rail.current?.getBoundingClientRect();
+      // Out of the list's sight, for one of its icons: the list scrolls on its own.
+      const box = (el.closest(".rail-nav") ?? rail.current)?.getBoundingClientRect();
       const at = placed(el);
       if (!wants(el) || !box || !at || r.bottom <= box.top || r.top >= box.bottom) return hide();
       setTip((now) =>

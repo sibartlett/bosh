@@ -565,6 +565,15 @@
       align-items: stretch;
       gap: 4px;
       overflow-y: auto;
+      /* A shade at an edge says there's more past it: a cover that moves with the rows hides it once they end there. */
+      --rail-cover: linear-gradient(var(--color-sunken), var(--color-sunken));
+      --rail-shade: color-mix(in srgb, var(--color-ink) 16%, transparent), transparent;
+      background:
+        var(--rail-cover) top / 100% 12px local,
+        var(--rail-cover) bottom / 100% 12px local,
+        linear-gradient(var(--rail-shade)) 0 1px / 100% 10px,
+        linear-gradient(to top, var(--rail-shade)) 0 calc(100% - 1px) / 100% 10px;
+      background-repeat: no-repeat;
     }
     .rail nav a {
       display: flex;

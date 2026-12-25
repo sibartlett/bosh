@@ -16,6 +16,30 @@
 .rail-brand {
   min-width: 0;
 }
+/* The list scrolls on its own, so the foot (Activity, Settings) stays in
+   sight in a short window; one too short even for a few of its rows scrolls
+   the sidebar whole. The room round it is its focus rings'. A shade at an
+   edge says there's more past it: a cover that moves with the rows hides it
+   once they end there, a pixel more than the shade each way, as a list may
+   end partway through one. */
+.rail-nav {
+  --rail-cover: linear-gradient(var(--color-sunken), var(--color-sunken));
+  --rail-shade: color-mix(in srgb, var(--color-ink) 16%, transparent), transparent;
+  min-height: 104px;
+  margin: -6px;
+  padding: 6px;
+  overflow: hidden auto;
+  scroll-padding-block: 6px;
+  background:
+    var(--rail-cover) top / 100% 12px local,
+    var(--rail-cover) bottom / 100% 12px local,
+    linear-gradient(var(--rail-shade)) 0 1px / 100% 10px,
+    linear-gradient(to top, var(--rail-shade)) 0 calc(100% - 1px) / 100% 10px;
+  background-repeat: no-repeat;
+}
+.rail-nav > * {
+  flex-shrink: 0;
+}
 .rail-foot {
   margin-top: auto;
 }
@@ -127,6 +151,8 @@ html.tv .rail:focus-within .rail-name.rail-count {
     width: var(--rail-width);
     height: calc(100 * var(--dvh));
     padding-inline: 12px;
+  }
+  html.tv :is(.rail, .rail-nav) {
     scroll-padding-block: 12px;
     scrollbar-width: none;
   }
@@ -180,13 +206,15 @@ html.tv .rail:focus-within .rail-name.rail-count {
      focus still scroll it). */
   .shell[data-rail="collapsed"] .rail {
     padding-inline: 8px 7px;
+  }
+  .shell[data-rail="collapsed"] :is(.rail, .rail-nav) {
     scrollbar-width: none;
   }
-  .shell[data-rail="collapsed"] .rail::-webkit-scrollbar {
+  .shell[data-rail="collapsed"] :is(.rail, .rail-nav)::-webkit-scrollbar {
     display: none;
   }
   .shell[data-rail="collapsed"] .rail-nav {
-    padding-inline: 6px;
+    margin-inline: 0;
   }
   .shell[data-rail="collapsed"] .rail-head {
     flex-direction: column;

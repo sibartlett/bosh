@@ -228,7 +228,6 @@
       if (outward(key)) return here === "page" ? [of("page", "list", "rail")] : [of("rail")];
       return here === "rail" ? [of("list", "page")] : [of("page")];
     }
-    if (here === "rail") return [of("rail")];
     if (here === "bar") return key === "ArrowUp" ? [] : [of("page"), of("list")];
     return key === "ArrowUp" ? [of(here), of("bar")] : [of(here)];
   }
@@ -375,6 +374,12 @@
       return back ? currentOf(back) : null;
     }
     if (key === "ArrowDown" && part(from) === "bar" && currentArea()) return currentArea();
+    // The rail is one column. Its list scrolls under the foot, so what's drawn nearest isn't always what's next.
+    if (vertical(key) && part(from) === "rail") {
+      const way = key === "ArrowDown" ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+      const ahead = all.filter((el) => part(el) === "rail" && from.compareDocumentPosition(el) & way);
+      return ahead.at(key === "ArrowDown" ? 0 : -1) ?? null;
+    }
     const row = alongRows(from, key);
     if (row !== undefined) return row;
     // A library's own row of tools moves sideways along it, however far apart they are.
