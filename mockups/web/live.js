@@ -2949,6 +2949,7 @@
     LP.failedOver = false;
     LP.smallHolds = false;
     LP.notice = "";
+    LP.madeWay = sample === "cast-made-way";
     clearInterval(LP.timer);
     if (!S.recent.includes(c.id)) S.recent = [c.id, ...S.recent].slice(0, 6);
     if (["cast-taken-over", "cast-taken-back", "cast-offline", "cast-lost", "cast-change-failed"].includes(sample)) {
@@ -3411,7 +3412,7 @@
     if (s === "switching")
       return `<div class="p-card" role="status"><svg class="p-card-spinner" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20"/></svg><h2>Switching to another feed…</h2><p>Northwind IPTV stopped sending ${esc(c.name)}. Bosh is trying its HDHomeRun feed, at the same place.</p></div>`;
     if (s === "offline")
-      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h2>${esc(c.name)} isn’t on air right now</h2><p>None of its feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p>${LP.cast !== null ? `<p class="lv-noconn-note">${esc(devName(LP.cast))} keeps playing what it was.</p>` : ""}<div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon("chUp")}Next channel${LP.cast !== null ? ` on ${esc(devName(LP.cast))}` : ""}</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
+      return `<div class="p-card" role="alert">${icon("offline", "lv-card-icon")}<h2>${esc(c.name)} isn’t on air right now</h2><p>None of its feeds is playing. Bosh tries them again in the background, and it’s back in the guide when one plays.</p>${LP.cast !== null ? `<p class="lv-noconn-note">${esc(devName(LP.cast))} ${LP.madeWay ? "stopped what it was playing to make way for it" : "keeps playing what it was"}.</p>` : ""}<div class="p-card-actions"><button class="p-action" data-lv-p="ch-up">${icon("chUp")}Next channel${LP.cast !== null ? ` on ${esc(devName(LP.cast))}` : ""}</button><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === "taken-over")
       return `<div class="p-card" role="alert">${icon("swap", "lv-card-icon")}<h2>Simon took over this connection</h2><p>They’re watching Cinema Classics, and Northwind IPTV plays only 2 channels at once. Channels from your HDHomeRun still play.</p><div class="p-card-actions"><a class="p-action" href="#live/watch/seven${staySuffix()}">${icon("play")}Watch 7.1 Seven</a><a class="p-quiet" href="#live">The guide</a></div></div>`;
     if (s === "taken-back")
@@ -4265,6 +4266,7 @@
     <a href="#live/watch/seven/on-0">The remote for an Apple TV (no volume)</a>
     <a href="#live/watch/public/on-1/state-cast-changing">Channel up: starting 13.1 Public 13</a>
     <a href="#live/watch/racing/on-1">Channel up to one that’s off air</a>
+    <a href="#live/watch/racing/on-1/state-cast-made-way">The same, its provider’s one connection let go for it</a>
     <a href="#live/watch/seven/on-1/state-cast-stop-failed">Stop or Watch here that didn’t stop Kitchen TV</a>
     <a href="#live/watch/seven/on-1" data-lv-mock-menu>The cast menu with a channel in Now playing</a>
     <a href="#live/watch/seven/on-1" data-lv-mock-mini="0">The small player as the remote</a>

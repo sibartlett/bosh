@@ -80,7 +80,8 @@ export type Cast =
   | { kind: "pairing"; device: string }
   /** This profile's Stop gave it up, from here or another remote. */
   | { kind: "stopped" }
-  | { kind: "failed"; message: string; status: number };
+  /** `channel`: which, where the server came to one the device didn't play. */
+  | { kind: "failed"; message: string; status: number; channel: CastChannel | null };
 
 type Failure =
   | {
@@ -109,11 +110,21 @@ function answered(
   if (response.status === 503 && failure?.details?.reason === "offline" && failure.details.channel)
     return { kind: "offline", channel: failure.details.channel, stopped: !!failure.details.stopped };
   if (failure?.code === "cast_failed" && failure.details?.reason === "stopped") return { kind: "stopped" };
-  return { kind: "failed", message: failure?.message ?? response.statusText, status: response.status };
+  return {
+    kind: "failed",
+    message: failure?.message ?? response.statusText,
+    status: response.status,
+    channel: failure?.details?.channel ?? null,
+  };
 }
 
 function thrown(failed: unknown): Cast {
-  return { kind: "failed", message: failed instanceof Error ? failed.message : String(failed), status: 0 };
+  return {
+    kind: "failed",
+    message: failed instanceof Error ? failed.message : String(failed),
+    status: 0,
+    channel: null,
+  };
 }
 
 /**
