@@ -127,6 +127,16 @@ export function onceAnswered(client: QueryClient, libraries: readonly string[] |
 }
 
 /**
+ * Reads `queryKey` again, as what it holds just changed. Its first answer
+ * may still be on its way, and from before that: invalidating leaves such a
+ * read alone, so it's dropped, for one asked now.
+ */
+export async function readAgain(client: QueryClient, queryKey: QueryKey) {
+  await client.cancelQueries({ queryKey });
+  await client.invalidateQueries({ queryKey });
+}
+
+/**
  * A listing read a page at a time (specs/api.md#listings): the first page
  * asks with no `after` (`""`), each one after from where the last said the
  * next starts, and a page without `next` is the last.

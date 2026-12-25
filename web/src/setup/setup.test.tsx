@@ -298,7 +298,8 @@ test("too many wrong codes says how long to wait, and Continue waits", async () 
   start("/setup");
   await user.type(await screen.findByLabelText("Setup code"), code);
   await user.click(screen.getByRole("button", { name: "Continue" }));
-  expect((await screen.findByRole("alert")).textContent).toBe("Too many tries. Try again in 12 minutes.");
+  // The alert is in the page, empty, from the start.
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Too many tries. Try again in 12 minutes."));
   expect(screen.getByRole("button", { name: "Continue" }).getAttribute("aria-disabled")).toBe("true");
 });
 
@@ -513,7 +514,7 @@ describe("Your server, as another tab switches profile between its settings and 
     switchAfter(SETTINGS, client);
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText(DROPPED)).toBeTruthy();
-    expect(at.current).toBe("/");
+    await waitFor(() => expect(at.current).toBe("/"));
     expect(done).toEqual([`Sam: ${SETTINGS}`]);
     expect(refused).toEqual([]);
   });
@@ -524,7 +525,8 @@ describe("Your server, as another tab switches profile between its settings and 
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText(DROPPED)).toBeTruthy();
     expect(at.current).toBe("/setup/server");
-    expect((screen.getByLabelText("TMDB API key (optional)") as HTMLInputElement).value).toBe("");
+    // The step is read again for Alex, and what's said is there before it.
+    expect((await screen.findByLabelText<HTMLInputElement>("TMDB API key (optional)")).value).toBe("");
     expect(done).toEqual([`Sam: ${SETTINGS}`]);
     await userEvent.click(screen.getByRole("button", { name: "Skip for now" }));
     expect(await screen.findByRole("heading", { name: "How do you want to start?" })).toBeTruthy();
@@ -612,6 +614,20 @@ test("a step change names only that step, even with another step already done", 
   await waitFor(() =>
     expect(sentTo(sent, "PUT /api/v1/server/setup")[0]?.body).toMatchObject({ changed: ["libraries"] }),
   );
+});
+
+test("a step finished is saved once, with the next as where to come back to", async () => {
+  const { sent } = midway({});
+  const { client } = start("/setup/server");
+  // It goes on once the server's settings are saved, not as it's pressed.
+  await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { name: "How do you want to start?" })).toBeTruthy();
+  await settled(client);
+  // Never the step just left, where a page closed between two saves would come back to.
+  expect(sentTo(sent, "PUT /api/v1/server/setup").map(({ body }) => (body as Progress).at)).toEqual(["start"]);
+  // Another opened from the list is saved too.
+  await userEvent.click(screen.getByRole("link", { name: /Server/ }));
+  await waitFor(() => expect(readProgress(me.account.id)?.at).toBe("server"));
 });
 
 test("a step the server didn't keep goes with the next change, even after setup was left", async () => {
@@ -711,7 +727,7 @@ test("Playback: what was found, limits changed, and Finish setup arrives", async
   await user.click(screen.getByRole("button", { name: "Finish setup" }));
   expect(await screen.findByText(/is ready/)).toBeTruthy();
   expect(sentTo(sent, "PATCH /api/v1/playback/settings")[0]?.body).toEqual({ video_conversions: 5 });
-  expect(readProgress(me.account.id)?.finished).toBe(true);
+  await waitFor(() => expect(readProgress(me.account.id)?.finished).toBe(true));
 });
 
 test("Playback's limits left as they are aren't sent, so they follow the hardware", async () => {
@@ -970,8 +986,8 @@ test("a lock with no wait (restart for a new code) ends with a new code", async 
   const field = await screen.findByLabelText("Setup code");
   await user.type(field, code);
   await user.click(screen.getByRole("button", { name: "Continue" }));
-  expect((await screen.findByRole("alert")).textContent).toBe(
-    "Too many wrong setup codes. Restart the server for a new one.",
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe("Too many wrong setup codes. Restart the server for a new one."),
   );
   expect(screen.getByRole("button", { name: "Continue" }).getAttribute("aria-disabled")).toBe("true");
   // The server restarted: a new code.
@@ -1001,7 +1017,9 @@ test("too many tries as the account is sent keeps the account's fields, and says
   expect(await screen.findByText("Too many tries. Try again in 5 minutes.")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Create your account" })).toBeTruthy();
   expect((screen.getByLabelText("Sign-in name") as HTMLInputElement).value).toBe("Sam");
-  expect(screen.getByRole("button", { name: "Create account" }).getAttribute("aria-disabled")).toBe("true");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Create account" }).getAttribute("aria-disabled")).toBe("true"),
+  );
 });
 
 test("focus goes to each new screen's title: the account, and the end", async () => {
@@ -1086,7 +1104,9 @@ test("a step that can't load still lets setup go on", async () => {
   await user.click(screen.getByRole("button", { name: "Finish setup" }));
   expect(await screen.findByRole("heading", { name: "Bosh is ready" })).toBeTruthy();
   // Nothing was confirmed: Playback is left skipped.
-  expect(readProgress(me.account.id)).toMatchObject({ finished: true, skipped: ["server", "playback"] });
+  await waitFor(() =>
+    expect(readProgress(me.account.id)).toMatchObject({ finished: true, skipped: ["server", "playback"] }),
+  );
 });
 
 test("a library added closes its form at once, so it isn't sent twice", async () => {
@@ -1098,7 +1118,7 @@ test("a library added closes its form at once, so it isn't sent twice", async ()
   await user.click(await screen.findByRole("button", { name: "Use this folder" }));
   await user.click(screen.getByRole("button", { name: "Add library" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Add library" })).toBeNull());
-  expect(within(screen.getByRole("main")).getByText(/Added Movies\. Its first scan has started/)).toBeTruthy();
+  expect(await within(screen.getByRole("main")).findByText(/Added Movies\. Its first scan has started/)).toBeTruthy();
   expect(sentTo(sent, "POST /api/v1/libraries")).toHaveLength(1);
 });
 
@@ -1354,7 +1374,7 @@ test("bringing a Plex server over: Your Plex server takes Libraries' place, and 
   const steps = screen.getByRole("navigation", { name: "Setup" });
   expect(within(steps).queryByText("Libraries")).toBeNull();
   expect(within(steps).getByText("Plex server")).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Use an address and token" }));
+  await user.click(await screen.findByRole("button", { name: "Use an address and token" }));
   await user.type(await screen.findByLabelText("Plex server address"), "192.168.1.20:32400");
   await user.type(screen.getByLabelText("Plex token"), "token");
   await user.click(screen.getByRole("button", { name: "Connect" }));

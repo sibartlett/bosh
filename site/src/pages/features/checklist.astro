@@ -145,6 +145,7 @@ const description = "Check what Bosh supports today and what is planned, from pl
     let revealed: HTMLElement | undefined;
     let followed = "";
     let arrived = false;
+    let onTheWay = false;
     let settling: ReturnType<typeof setTimeout>;
 
     // Scroll only the box around the links: scrollIntoView could move the page too.
@@ -187,20 +188,26 @@ const description = "Check what Bosh supports today and what is planned, from pl
     };
 
     // Leave the index still while the page moves, and while a mouse or keyboard focus is in it, so
-    // its links don't move away from the reader.
+    // its links don't move away from the reader. Scrolling it can also stop the page short of a topic
+    // whose link was followed, and a slow browser can pause on the way for longer than this waits: the
+    // browser says when that scroll is over, or it's given longer where it doesn't.
+    const saysWhenOver = "onscrollend" in window;
     let mouseOver = false;
     const settle = () => {
       clearTimeout(settling);
       settling = setTimeout(() => {
+        if (onTheWay && saysWhenOver) return;
+        onTheWay = false;
         if (current === revealed || mouseOver || index.querySelector(":focus-visible")) return;
         reveal(index);
         revealed = current;
-      }, 200);
+      }, onTheWay ? 1000 : 200);
     };
-    const follow = (hash: string) => {
+    const follow = (hash: string, going = false) => {
       followed = hash;
       arrived = false;
       mark();
+      onTheWay = going && !arrived;
       settle();
     };
 
@@ -227,7 +234,8 @@ const description = "Check what Bosh supports today and what is planned, from pl
       if (target?.hasAttribute("data-roadmap")) filter.value = "planned";
       else if (target?.hasAttribute("data-topic") && filter.value === "planned") filter.value = "all";
       update();
-      follow(location.hash);
+      // A link followed changes the address too. Back or an edited address ends the way there.
+      follow(location.hash, onTheWay && !!followed && location.hash === followed);
     };
     index.classList.add("enhanced");
     filter.parentElement!.hidden = false;
@@ -257,7 +265,8 @@ const description = "Check what Bosh supports today and what is planned, from pl
       link.addEventListener("click", event => {
         // Following the link already in the address fires no hashchange. A new tab leaves this
         // page as it is.
-        if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) follow(link.hash);
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        follow(link.hash, true);
       });
     }
     menu.addEventListener("toggle", () => reveal(list));
@@ -279,6 +288,10 @@ const description = "Check what Bosh supports today and what is planned, from pl
       mark();
       settle();
     }, { passive: true });
+    window.addEventListener("scrollend", () => {
+      onTheWay = false;
+      settle();
+    });
     window.addEventListener("resize", () => {
       mark();
       revealed = undefined;

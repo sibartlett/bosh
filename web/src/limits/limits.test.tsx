@@ -398,7 +398,7 @@ test("labels: collapsed while none are set; with an age limit, also show as well
   expect(screen.getByRole("heading", { name: "Also show works with these labels" })).toBeTruthy();
   await userEvent.selectOptions(screen.getByLabelText("Add a label to show"), "Family Night");
   await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ shown: ["Family Night"], show: "as_well" }));
-  expect(screen.getByText("Hides 1 label · Shows 1 past the age limit")).toBeTruthy();
+  expect(await screen.findByText("Hides 1 label · Shows 1 past the age limit")).toBeTruthy();
   expect(screen.getByText("If a work has labels in both lists, it stays hidden.")).toBeTruthy();
   await userEvent.click(screen.getByLabelText(/Instead of the rest/));
   await waitFor(() => expect(puts(sent).at(-1)?.show).toBe("instead"));

@@ -143,6 +143,13 @@ try {
   await scrollTo(1e6);
   await topic((await topics()).at(-1));
   // A short window scrolls the index to the current topic, and leaves the page where it was.
+  const indexShows = (id) =>
+    page.waitForFunction((hash) => {
+      const link = document.querySelector(".checklist-index-wide [aria-current]");
+      const box = link.closest(".checklist-index").getBoundingClientRect();
+      const { top, bottom } = link.getBoundingClientRect();
+      return link.hash === hash && top >= box.top && bottom <= box.bottom;
+    }, "#" + id);
   await page.setViewportSize({ width: 1000, height: 380 });
   await page.goto(origin + checklist + "?short#" + all.at(-1));
   await topic(all.at(-1));
@@ -154,7 +161,8 @@ try {
     const landing = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop);
     return top >= box.top && bottom <= box.bottom && Math.abs(landed - landing) <= 2;
   });
-  // The link just clicked stays put while the page scrolls smoothly to its topic.
+  // The link just clicked stays put while the page scrolls smoothly to its topic, and the page gets
+  // there, even on a slow computer.
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto(origin + checklist + "?smooth");
   await topic(all[0]);
@@ -163,7 +171,12 @@ try {
     box.scrollTop = box.scrollHeight;
     const from = box.scrollTop;
     let least = from;
+    // The index is about to catch up with the page, and the browser pauses for longer than that takes.
+    window.dispatchEvent(new Event("resize"));
     link.click();
+    await new Promise(requestAnimationFrame);
+    const paused = performance.now() + 400;
+    while (performance.now() < paused);
     const deadline = performance.now() + 8000;
     while (!link.hasAttribute("aria-current")) {
       if (performance.now() > deadline) throw Error("The clicked topic never became current");
@@ -173,6 +186,23 @@ try {
     return from - least;
   });
   assert.equal(moved, 0, "Keep the clicked topic under the pointer");
+  // Once there, and after Back on the way there, the index follows the page again.
+  await page.locator("#playback").evaluate((el) => el.scrollIntoView({ behavior: "instant" }));
+  await indexShows("playback");
+  await page.locator(`.checklist-index-wide a[href="#${all.at(-2)}"]`).evaluate(async (link) => {
+    link.closest(".checklist-index").scrollTop = 1e6;
+    const from = scrollY;
+    link.click();
+    const deadline = performance.now() + 8000;
+    while (scrollY === from) {
+      if (performance.now() > deadline) throw Error("The page never left for the clicked topic");
+      await new Promise(requestAnimationFrame);
+    }
+    history.back();
+  });
+  await page.waitForURL("**#" + all.at(-1));
+  await scrollTo(0);
+  await indexShows(all[0]);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(origin + checklist + "?phone#offline");

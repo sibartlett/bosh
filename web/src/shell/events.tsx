@@ -46,7 +46,7 @@ import { known } from "./look";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { savingRows } from "../collections/data";
 import { optionsQuery, refreshRequests } from "../requests/data";
-import { onceAnswered } from "../queries";
+import { onceAnswered, readAgain } from "../queries";
 
 /** How long after the stream drops it's opened again, at first. */
 export const reopenAfter = 5000;
@@ -184,7 +184,7 @@ function refreshLibrary(client: QueryClient, library: string) {
 
 /** `library`'s folders in Settings, with their files, and the files with problems, are read again. */
 function refreshFolders(client: QueryClient, library: string) {
-  void client.invalidateQueries({ queryKey: ["settings", "library", library] });
+  void readAgain(client, ["settings", "library", library]);
   void client.invalidateQueries({ queryKey: ["settings", "problems"] });
 }
 
@@ -235,6 +235,14 @@ function worksChanged(client: QueryClient, libraries: readonly string[] | undefi
   });
 }
 
+/** Anything may have changed: a scan's end too, since its status or its folder was first asked for ({@link readAgain}). */
+function everythingChanged(client: QueryClient) {
+  void Promise.all([
+    client.cancelQueries({ queryKey: ["scan"] }),
+    client.cancelQueries({ queryKey: ["settings", "library"] }),
+  ]).then(() => client.invalidateQueries());
+}
+
 /**
  * The events of `profile`: a switch of profile opens the stream afresh, as
  * the new one. None while there's no profile (no one signed in yet).
@@ -267,7 +275,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
         case "reset":
           // The scans running follow it.
           setScans(new Map());
-          onceAnswered(client, undefined, () => void client.invalidateQueries());
+          onceAnswered(client, undefined, () => everythingChanged(client));
           return;
         case "library_changed":
           onceAnswered(client, named(library), () => libraryChanged(client, library, data.files === true));
@@ -315,15 +323,15 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           if (typeof library !== "string" || scan === undefined) return;
           setScans((was) => (was.get(scan) === library ? was : new Map(was).set(scan, library)));
           // Its status, which is asked for again while it runs.
-          void client.invalidateQueries({ queryKey: ["scan", library] });
+          void readAgain(client, ["scan", library]);
           return;
         case "scan_queued":
           // A folder's scan joined or left the queue: the library's status,
           // and its folders in Settings, which say it's queued.
           if (typeof library !== "string") return;
           onceAnswered(client, [library], () => {
-            void client.invalidateQueries({ queryKey: ["scan", library] });
-            void client.invalidateQueries({ queryKey: ["settings", "library", library] });
+            void readAgain(client, ["scan", library]);
+            void readAgain(client, ["settings", "library", library]);
           });
           return;
         case "scan_finished":
@@ -343,7 +351,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           // check and counts, and what it couldn't read. Titles it changed
           // have a `works_changed` of their own.
           onceAnswered(client, [library], () => {
-            void client.invalidateQueries({ queryKey: ["scan", library] });
+            void readAgain(client, ["scan", library]);
             refreshFolders(client, library);
           });
           return;
@@ -591,7 +599,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
     const returned = () => {
       if (!away) return;
       away = false;
-      if (last === null) void client.invalidateQueries();
+      if (last === null) everythingChanged(client);
       // Hidden still: opened as it's shown, as any hidden page's.
       if (document.visibilityState === "hidden") return;
       wait = reopenAfter;
