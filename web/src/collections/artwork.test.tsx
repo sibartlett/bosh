@@ -351,6 +351,30 @@ test.each([
   await waitFor(() => expect(said(part)).toEqual([words]));
 });
 
+test("a picture that comes while Discard changes? is asked is said once it's answered", async () => {
+  const adding = held();
+  const { part } = await collectionDialog({ "POST /api/v1/artwork/pictures": adding.route });
+  upload(part);
+  await adding.sent();
+  await waitFor(() => expect(off(addTile(part))).toBe(true));
+  await userEvent.click(within(part).getByRole("button", { name: "Cancel" }));
+  const keep = await screen.findByRole("button", { name: "Keep editing" });
+  // Nothing under the question is heard, so nothing may be put there yet.
+  const early: string[] = [];
+  const region = within(part).getByRole("status");
+  const watch = new MutationObserver(() => {
+    if (keep.isConnected && region.textContent) early.push(region.textContent);
+  });
+  watch.observe(region, { childList: true, characterData: true, subtree: true });
+  await adding.answer({ status: 201, body: picture("/new.png") });
+  // A frame, as words are put there in one.
+  await act(async () => void (await new Promise((done) => requestAnimationFrame(done))));
+  expect(early).toEqual([]);
+  await userEvent.click(keep);
+  await waitFor(() => expect(said(part)).toEqual(["Added. It’s chosen; Save to use it."]));
+  watch.disconnect();
+});
+
 test("a picture that's the one shown already is said to be, as there's nothing to save", async () => {
   const own = { ...side, chosen: "own", own: picture("/mine.png") };
   const { part } = await collectionDialog({
@@ -358,7 +382,7 @@ test("a picture that's the one shown already is said to be, as there's nothing t
     "POST /api/v1/artwork/pictures": () => ({ status: 201, body: picture("/mine.png") }),
   });
   upload(part);
-  await waitFor(() => expect(said(part)).toEqual(["Added. It’s the one chosen already."]));
+  await waitFor(() => expect(said(part)).toEqual(["Added. It’s chosen, as it was before."]));
   expect(off(within(part).getByRole("button", { name: "Save" }))).toBe(true);
 });
 

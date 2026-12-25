@@ -1095,8 +1095,11 @@
   font: inherit;
 }
 .art-add:is(:disabled, [aria-disabled="true"]) {
-  opacity: 0.6;
   cursor: default;
+}
+/* Not its line, which can say what it waits for. */
+.art-add:is(:disabled, [aria-disabled="true"]) :is(.art-auto, strong) {
+  opacity: 0.6;
 }
 .art-add:focus-visible {
   outline: 0;

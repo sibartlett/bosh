@@ -24,6 +24,7 @@ import {
 } from "../ui";
 import { collectionQuery, refreshCollections, type Collection } from "./data";
 import { useSay } from "./say";
+import { lastOpened, onModals } from "../ui/modal";
 import "../work.css";
 
 export type ArtworkPick = components["schemas"]["ArtworkPick"];
@@ -359,7 +360,7 @@ export function cameWords(
 ): string {
   return [
     picture.link ? t("art.fetched") : t("art.added"),
-    samePick(before, pickOf(picture)) ? t("art.chosenAlready") : next,
+    samePick(before, pickOf(picture)) ? t("art.chosenAsBefore") : next,
   ].join(" ");
 }
 
@@ -388,6 +389,16 @@ export function CollectionArtworkDialog({
   const [added, setAdded] = useState<Record<ArtworkKind, Added[]>>({ poster: [], backdrop: [] });
   const [adding, setAdding] = useState<ArtworkKind | null>(null);
   const { say, live } = useSay();
+  const tabs = useRef<HTMLDivElement>(null);
+  /** Says it from this dialog, once "Discard changes?" isn't over it: nothing under that is heard. */
+  const sayHere = (words: string) => {
+    if (lastOpened("dialog[open]")?.contains(tabs.current)) return say(words);
+    const stop = onModals((opened) => {
+      if (opened) return;
+      stop();
+      say(words);
+    });
+  };
   const ids = useId();
   const kinds: ArtworkKind[] = ["poster", "backdrop"];
   const changed = art.data
@@ -451,7 +462,7 @@ export function CollectionArtworkDialog({
         <Spinner />
       ) : (
         <>
-          <div className="art-tabs" role="tablist" aria-label={t("art.kind")} onKeyDown={move}>
+          <div ref={tabs} className="art-tabs" role="tablist" aria-label={t("art.kind")} onKeyDown={move}>
             {kinds.map((k) => (
               <button
                 key={k}
@@ -486,7 +497,7 @@ export function CollectionArtworkDialog({
                 onChoose={(pick) => setDraft((now) => ({ ...now, [k]: pick }))}
                 onAdd={(picture) => {
                   setAdded((now) => ({ ...now, [k]: withAdded(now[k], picture) }));
-                  say(
+                  sayHere(
                     cameWords(t as (key: string) => string, picture, {
                       before: initial?.[k] ?? savedPick(art.data[k]),
                       next: onUse ? t("art.chosenUse") : t("art.chosenSave"),
