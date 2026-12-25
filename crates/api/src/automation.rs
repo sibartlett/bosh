@@ -244,14 +244,17 @@ async fn choices_of(
     })
 }
 
-/// Why a service's choices can't be read.
-fn unreadable(err: &automation_api::FulfillerError) -> Response {
-    let message = match err {
+/// Why a service's choices can't be read, by its message's key.
+fn why_unreadable(err: &automation_api::FulfillerError) -> &'static str {
+    match err {
         automation_api::FulfillerError::Refused => "connections.fulfiller.keyRefused",
         automation_api::FulfillerError::Failing(_) => "connections.fulfiller.failing",
         _ => "connections.fulfiller.unavailable",
-    };
-    ApiError::new(ErrorCode::Unavailable, message).into_response()
+    }
+}
+
+fn unreadable(err: &automation_api::FulfillerError) -> Response {
+    ApiError::new(ErrorCode::Unavailable, why_unreadable(err)).into_response()
 }
 
 /// A Radarr or Sonarr to try, as typed.
@@ -314,7 +317,8 @@ pub(crate) async fn test(
     match state.connections.test_reading(&integration, None, settings, read).await {
         Ok((summary, Ok(choices))) => Json(TestedFulfiller { facts: summary.facts, choices }).into_response(),
         Ok((_, Err(err))) => {
-            tracing::info!(integration, "a tested fulfiller's choices can't be read: {err}");
+            // Not in its own words, which could repeat the key.
+            tracing::info!(integration, "a tested fulfiller's choices can't be read: {}", why_unreadable(&err));
             unreadable(&err)
         }
         Err(err) => {
