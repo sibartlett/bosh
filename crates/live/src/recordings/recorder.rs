@@ -17,7 +17,7 @@ use sources_api::SourcePath;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-use super::{CANCELED, GOING, Inner, Keep, RecordingState, Recordings, STARTING, partial_path};
+use super::{CANCELED, ENDED, GOING, Inner, Keep, RecordingState, Recordings, STARTING, partial_path};
 use crate::LiveError;
 use crate::tuning::TuneError;
 
@@ -90,7 +90,7 @@ impl Recordings {
             let path_s = path.to_string_lossy().into_owned();
             // Held, starting, before it's marked under way, so a delete
             // meanwhile stops it rather than missing it. The delete reads it
-            // once its cancel is written: finding it starting, it swaps in
+            // as it writes its cancel: finding it starting, it swaps in
             // CANCELED and leaves the cleaning up to this side, which sees
             // that as it starts the task, or as it lets go.
             let stop = Arc::new(AtomicU8::new(STARTING));
@@ -182,7 +182,7 @@ impl Recordings {
             Ok(file) => file,
             Err(err) => {
                 tracing::error!(recording = %job.id, "a recording's file can't be written: {err}");
-                self.end(&job, &path, false, Some("folder")).await;
+                self.end(&job, &path, &stop, false, Some("folder")).await;
                 return;
             }
         };
@@ -194,13 +194,7 @@ impl Recordings {
         loop {
             match stop.load(Ordering::SeqCst) {
                 GOING => {}
-                CANCELED => {
-                    drop(claim);
-                    drop(file);
-                    let _ = tokio::fs::remove_file(&path).await;
-                    self.canceled(&job).await;
-                    return;
-                }
+                CANCELED => break,
                 _ => {
                     // The server stops: the file stays, to be taken up.
                     let _ = file.flush().await;
@@ -266,13 +260,7 @@ impl Recordings {
         drop(claim);
         let _ = file.flush().await;
         drop(file);
-        // Deleted as it ended: nothing's imported.
-        if stop.load(Ordering::SeqCst) == CANCELED {
-            let _ = tokio::fs::remove_file(&path).await;
-            self.canceled(&job).await;
-            return;
-        }
-        self.end(&job, &path, incomplete, reason).await;
+        self.end(&job, &path, &stop, incomplete, reason).await;
     }
 
     /// A recording a delete canceled as a tick was taking it up, which
@@ -309,8 +297,15 @@ impl Recordings {
 
     /// The airing ended: what was written is imported, or the recording
     /// failed.
-    async fn end(&self, job: &Job, path: &Path, incomplete: bool, reason: Option<&'static str>) {
+    async fn end(&self, job: &Job, path: &Path, stop: &AtomicU8, incomplete: bool, reason: Option<&'static str>) {
         let inner = &self.0;
+        // From here on it has ended, and a stop is refused; unless one came
+        // first: then nothing's imported.
+        if stop.try_update(Ordering::SeqCst, Ordering::SeqCst, |s| (s != CANCELED).then_some(ENDED)).is_err() {
+            let _ = tokio::fs::remove_file(path).await;
+            self.canceled(job).await;
+            return;
+        }
         let size = tokio::fs::metadata(path).await.map(|m| m.len()).unwrap_or(0);
         let why = if size == 0 {
             let _ = tokio::fs::remove_file(path).await;

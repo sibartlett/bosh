@@ -52,6 +52,8 @@ pub const RULE_EXISTS: &str = "liveTv.invalid.ruleExists";
 /// Why a recording can't be put back while its stop is still finishing,
 /// which a moment later it may not be.
 pub const STILL_STOPPING: &str = "liveTv.invalid.stillStopping";
+/// Why a recording can't be stopped or skipped once it has ended.
+pub const RECORDING_ENDED: &str = "liveTv.invalid.recordingEnded";
 /// The most recordings an answer lists.
 pub const LISTED_AT_MOST: i64 = 500;
 
@@ -589,6 +591,19 @@ const CANCELED: u8 = 1;
 const PAUSED: u8 = 2;
 /// A tick is marking it under way: not yet going.
 const STARTING: u8 = 3;
+/// It has ended, and what it wrote is being imported: only a delete still
+/// cancels it.
+const ENDED: u8 = 4;
+
+/// What a stop found.
+enum Stopped {
+    /// Canceled; whether its task was there to drop what it wrote.
+    Canceled { by_task: bool },
+    /// Its state is another by now: it's to be read again.
+    Changed,
+    /// It had ended, and stays.
+    Ended,
+}
 
 impl Recordings {
     /// Recordings through `tuning`, imported into `catalog`; the default
@@ -1196,24 +1211,45 @@ impl Recordings {
         Ok(view)
     }
 
-    /// Deletes a recording `asker` sees: one scheduled is taken off the
-    /// schedule, one under way is stopped and what it wrote goes, one
-    /// recorded loses its file and its copy. Its rule doesn't record the
-    /// program again.
+    /// Deletes a recording `asker` sees, whatever became of it: one that
+    /// hasn't ended as [`Recordings::stop_recording`] does, one recorded
+    /// with its file and its copy. Its rule doesn't record the program
+    /// again.
     pub async fn remove_recording(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
         let _removing = Removing::new(&self.0.removing, id);
-        self.remove_now(asker, id).await
+        self.remove_now(asker, id, true).await
     }
 
-    async fn remove_now(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
+    /// Stops or skips a recording `asker` sees: one scheduled is taken off
+    /// the schedule, one under way is stopped and what it wrote goes. Its
+    /// rule doesn't record the program again. One that has ended is refused
+    /// ([`RECORDING_ENDED`]) and stays whole, whenever it ended: whoever
+    /// stops it saw it recording. One stopped already stays so.
+    pub async fn stop_recording(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
+        let _removing = Removing::new(&self.0.removing, id);
+        self.remove_now(asker, id, false).await
+    }
+
+    /// `ended`: one that has ended goes too, rather than being refused.
+    async fn remove_now(&self, asker: &Asker, id: Uuid, ended: bool) -> Result<(), LiveError> {
         let view = self.recording(asker, id).await?;
         let inner = &self.0;
+        if !ended {
+            match view.state {
+                RecordingState::Canceled => return Ok(()),
+                RecordingState::Scheduled | RecordingState::Conflict | RecordingState::Recording
+                    if view.stop > inner.live.now() => {}
+                _ => return Err(invalid("id", RECORDING_ENDED)),
+            }
+        }
         match view.state {
             RecordingState::Scheduled | RecordingState::Conflict => {
-                // Unless it started meanwhile: then it's stopped as one
-                // under way.
-                if !inner.cancel_waiting(id).await? {
-                    return Box::pin(self.remove_now(asker, id)).await;
+                match inner.cancel_waiting(id, ended).await? {
+                    Stopped::Canceled { .. } => {}
+                    // It started meanwhile: then it's stopped as one under
+                    // way.
+                    Stopped::Changed => return Box::pin(self.remove_now(asker, id, ended)).await,
+                    Stopped::Ended => return Err(invalid("id", RECORDING_ENDED)),
                 }
                 if let Some(want) = inner.want_of(id).await? {
                     let _ = inner.catalog.drop_want(want).await;
@@ -1222,25 +1258,18 @@ impl Recordings {
                 self.schedule_or_soon("a recording was skipped").await;
             }
             RecordingState::Recording => {
-                // Written at once, so an import finishing meanwhile can't
-                // write it recorded; unless it ended first: then it's
-                // deleted as one recorded.
-                if !inner.cancel_recording(id).await? {
-                    return Box::pin(self.remove_now(asker, id)).await;
-                }
-                // Read once the cancel is written, so a tick taking it up
-                // after a restart is either seen here, or finds it canceled.
-                let stop = inner.running.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned();
-                // Its task stops, and drops its file, as does a tick that
-                // was starting it; unless a server stopping paused it first:
-                // then it's as one paused.
-                let stopping = stop.is_some_and(|stop| stop.swap(CANCELED, Ordering::SeqCst) != PAUSED);
+                let by_task = match inner.stop_under_way(id, ended).await? {
+                    Stopped::Canceled { by_task } => by_task,
+                    // It ended first, or another stopped it.
+                    Stopped::Changed => return Box::pin(self.remove_now(asker, id, ended)).await,
+                    Stopped::Ended => return Err(invalid("id", RECORDING_ENDED)),
+                };
                 // Its want goes now: its rule may go before its task stops.
                 if let Some(want) = inner.want_of(id).await? {
                     let _ = inner.catalog.drop_want(want).await;
                 }
                 // Paused by a stop, its task gone: what it wrote goes.
-                if !stopping {
+                if !by_task {
                     if let Some(path) = inner.path_of(id).await? {
                         let _ = tokio::fs::remove_file(path).await;
                     }
@@ -1257,7 +1286,7 @@ impl Recordings {
     }
 
     /// Undoes a skip or a stop: a recording `asker` sees, taken off the
-    /// schedule or stopped ([`Recordings::remove_recording`]), is forgotten,
+    /// schedule or stopped ([`Recordings::stop_recording`]), is forgotten,
     /// so its rule may record the program again, and the schedule is worked
     /// out again. Only one canceled, whose rule is still there, whose
     /// program hasn't ended, and whose stop has finished (its want dropped).
@@ -1556,39 +1585,89 @@ impl Inner {
             .flatten())
     }
 
+    /// Stops a recording under way, its cancel written and its task told in
+    /// one step, so its end comes before both or after. One that has ended,
+    /// by the clock or by its task ([`ENDED`]), is left as it is unless
+    /// `ended`.
+    async fn stop_under_way(&self, id: Uuid, ended: bool) -> Result<Stopped, LiveError> {
+        let mut tx = self.live.0.db.write().await?;
+        if !self.write_cancel(&mut tx, id, ended).await? {
+            return Ok(Stopped::Changed);
+        }
+        // Read while this holds the one writer, so a tick taking it up after
+        // a restart is either seen here, or finds it canceled.
+        let stop = self.running.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned();
+        let was = stop.map(|stop| {
+            stop.try_update(Ordering::SeqCst, Ordering::SeqCst, |s| (ended || s != ENDED).then_some(CANCELED))
+        });
+        let by_task = match was {
+            // The cancel isn't kept.
+            Some(Err(_)) => return Ok(Stopped::Ended),
+            // Its task drops its file, as does a tick that was starting it;
+            // unless a server stopping paused it first: then it's as one
+            // paused.
+            Some(Ok(was)) => was != PAUSED,
+            None => false,
+        };
+        tx.commit().await?;
+        Ok(Stopped::Canceled { by_task })
+    }
+
     /// Cancels a recording under way, or one already canceled; whether it
     /// was.
     async fn cancel_recording(&self, id: Uuid) -> Result<bool, LiveError> {
-        let now = self.live.now();
         let mut tx = self.live.0.db.write().await?;
+        let canceled = self.write_cancel(&mut tx, id, true).await?;
+        tx.commit().await?;
+        Ok(canceled)
+    }
+
+    /// Writes the cancel of a recording under way, or of one already
+    /// canceled, its time not over unless `ended`; whether it was.
+    async fn write_cancel(&self, tx: &mut sqlx::SqliteConnection, id: Uuid, ended: bool) -> Result<bool, LiveError> {
+        let now = self.live.now();
         let done = sqlx::query!(
             "UPDATE live_recordings SET state = 'canceled', reason = 'stopped', ended = COALESCE(ended, ?2)
-             WHERE id = ?1 AND state IN ('recording', 'canceled')",
+             WHERE id = ?1 AND state IN ('recording', 'canceled') AND (?3 OR stop > ?2)",
             id,
-            now
+            now,
+            ended
         )
-        .execute(&mut *tx)
+        .execute(tx)
         .await?
         .rows_affected();
-        tx.commit().await?;
         Ok(done > 0)
     }
 
-    /// Cancels a recording still waiting to start; whether it was.
-    async fn cancel_waiting(&self, id: Uuid) -> Result<bool, LiveError> {
-        let now = self.live.now();
+    /// Cancels a recording still waiting to start, or sharing another under
+    /// way. One whose time is over, or that shares one that has ended, is
+    /// left as it is unless `ended`.
+    async fn cancel_waiting(&self, id: Uuid, ended: bool) -> Result<Stopped, LiveError> {
         let mut tx = self.live.0.db.write().await?;
-        let done = sqlx::query!(
-            "UPDATE live_recordings SET state = 'canceled', reason = 'stopped', ended = ?2
-             WHERE id = ?1 AND state IN ('scheduled', 'conflict')",
+        let now = self.live.now();
+        let Some(shares) = sqlx::query_scalar!(
+            r#"UPDATE live_recordings SET state = 'canceled', reason = 'stopped', ended = ?2
+               WHERE id = ?1 AND state IN ('scheduled', 'conflict') AND (?3 OR stop > ?2)
+               RETURNING shares AS "s: Uuid""#,
             id,
-            now
+            now,
+            ended
         )
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?
-        .rows_affected();
+        else {
+            return Ok(Stopped::Changed);
+        };
+        let over = shares.is_some_and(|other| {
+            let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+            running.get(&other).is_some_and(|stop| stop.load(Ordering::SeqCst) == ENDED)
+        });
+        if over && !ended {
+            // The cancel isn't kept: it's recorded with the other.
+            return Ok(Stopped::Ended);
+        }
         tx.commit().await?;
-        Ok(done > 0)
+        Ok(Stopped::Canceled { by_task: false })
     }
 
     async fn set_state(&self, id: Uuid, state: RecordingState, reason: Option<&str>) -> Result<(), LiveError> {
