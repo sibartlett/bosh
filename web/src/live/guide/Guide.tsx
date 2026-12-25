@@ -603,12 +603,14 @@ export function Guide(props: {
     return unit ? `${row}:${unit.start}` : `${row}:c`;
   };
   const drawnRows = items.filter((i): i is Extract<typeof i, { kind: "row" }> => i.kind === "row");
-  // Below the row of times, which covers the rows scrolled past.
-  const visibleRows = drawnRows.filter((i) => i.top + rowH > view.top && i.top < view.top + view.height - timesH);
+  // Below the row of times, which covers the rows scrolled past: those whole first, then those cut off.
+  const inView = { top: view.top, foot: view.top + view.height - timesH };
+  const visibleRows = drawnRows.filter((i) => i.top + rowH > inView.top && i.top < inView.foot);
+  const whole = visibleRows.filter((i) => i.top >= inView.top && i.top + rowH <= inView.foot);
   let stop: string | null = active ? keyIn(active.row, active.at) : null;
   if (!stop || !drawnRows.some((i) => i.row === active?.row)) {
     stop = null;
-    for (const item of visibleRows.length ? visibleRows : drawnRows) {
+    for (const item of visibleRows.length ? [...whole, ...visibleRows] : drawnRows) {
       stop = keyIn(item.row, at);
       if (stop) break;
     }
@@ -618,7 +620,8 @@ export function Guide(props: {
   // keeps its room.
   const stopCell = stop !== null && onTv() ? cellOf(stop) : null;
   const stopRow = stopCell && rowData(stopCell.row);
-  const stopProgram = stopRow && typeof stopCell.at === "number" ? programAt(stopRow.programs, stopCell.at) : null;
+  const stopProgram = stopRow && unitsIn(stopRow.programs).find((p) => p.start === stopCell.at);
+  const stopUnder = stopCell && sections[drawnRows.find((i) => i.row === stopCell.row)?.section ?? -1]?.region;
   /** Scrolls row `row` into view (with `time`'s cell where there's one). */
   const reveal = (row: number, time: Active["at"], center = false) => {
     const scroll = scroller.current;
@@ -852,7 +855,11 @@ export function Guide(props: {
             ) : (
               stopRow && (
                 <>
-                  <bdi>{stopRow.channel.name}</bdi> <span>{stopRow.channel.number}</span>
+                  <bdi>
+                    <RegionTag region={twinRegion(stopRow.channel, stopUnder)} className="lv-region" />
+                    {stopRow.channel.name}
+                  </bdi>{" "}
+                  <span>{stopRow.channel.number}</span>
                 </>
               )
             )}

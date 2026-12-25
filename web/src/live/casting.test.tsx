@@ -377,6 +377,12 @@ test.each([
     "Watch 101 Seven on Kitchen TV",
   ],
   [
+    { reason: "taken_over", by: "Sam", by_you: true, taken_channel: null },
+    "You took over the connection",
+    "Seven stopped on Kitchen TV, because you took its connection.",
+    "Watch 101 Seven on Kitchen TV",
+  ],
+  [
     { reason: "taken_over", by: "Sam", by_you: true, taken_channel: "Cinema Classics", taken_on: "Living Room TV" },
     "You took over the connection on Living Room TV",
     "Seven stopped on Kitchen TV, because you took its connection for Cinema Classics.",

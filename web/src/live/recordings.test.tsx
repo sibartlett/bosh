@@ -1157,9 +1157,13 @@ test("a one-off's Undo whose schedule can't be read says it's put back, and make
   expect(made).toBe(1);
 });
 
-test("a one-off to come whose rule was dropped elsewhere has nothing left to stop", async () => {
+test.each([
+  ["was dropped elsewhere", 404],
+  ["stayed as the guide changed", 204],
+])("a one-off to come that's gone, its rule one that %s, isn't recorded", async (_, status) => {
   let items = [recording()];
-  signedIn({
+  const sent = signedIn({
+    "DELETE /api/v1/live/rules/r1": () => (status === 204 ? { status } : { status, body: { code: "not_found" } }),
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items } }),
     "DELETE /api/v1/live/recordings/rec1": () => {
@@ -1171,4 +1175,24 @@ test("a one-off to come whose rule was dropped elsewhere has nothing left to sto
   await userEvent.click(await screen.findByRole("button", { name: "Don’t record: Silo" }));
   expect(await screen.findByText("Won’t record Silo.", { selector: ".lv-notice span" })).toBeTruthy();
   expect(screen.queryByText("Not found.")).toBeNull();
+  expect(sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route)).toEqual([
+    "DELETE /api/v1/live/recordings/rec1",
+    "DELETE /api/v1/live/rules/r1",
+  ]);
+});
+
+test("a series' airing the guide has scheduled anew isn't said to be skipped", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ kind: "series" })] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording()] } }),
+    "DELETE /api/v1/live/recordings/rec1": () => ({
+      status: 404,
+      body: { code: "not_found", message: "Not found." },
+    }),
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: /^(Skip this one|Don’t record): Silo/ }));
+  expect(await screen.findByText("Not found.")).toBeTruthy();
+  expect(screen.queryByText(/^Won’t record/)).toBeNull();
+  expect(sent.filter((s) => s.route === "DELETE /api/v1/live/rules/r1")).toEqual([]);
 });

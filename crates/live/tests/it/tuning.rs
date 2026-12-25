@@ -1372,6 +1372,58 @@ async fn whats_said_as_a_channel_ends_goes_by_the_channels_the_profile_sees() {
     check(&held, &watchers);
 }
 
+/// Lets a session go as the first profile's access is read.
+struct LeavesAsRead(Mutex<Option<(Tuning, Uuid, Uuid)>>);
+
+impl Allowed for LeavesAsRead {
+    fn seeing<'a>(
+        &'a self,
+        profile: Uuid,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<Seeing>, String>> + Send + 'a>> {
+        if let Some((tuning, who, session)) = self.0.lock().unwrap().take() {
+            tuning.leave(who, session, true).unwrap();
+        }
+        Box::pin(std::future::ready(Ok(Some(Seeing { profile, groups: None }))))
+    }
+}
+
+#[tokio::test]
+async fn a_connection_let_go_as_its_taken_over_is_the_takers() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let (sam, ana) = (viewer(1, false, "Sam"), viewer(2, true, "Ana"));
+    let held = s.watch(&sam, news, 1).await.unwrap();
+    let Err(TuneError::NoConnectionFree(busy)) = s.watch(&ana, films, 2).await else { panic!("a connection free") };
+    s.tuning.set_allowed(Arc::new(LeavesAsRead(Mutex::new(Some((s.tuning.clone(), sam.profile, held.session))))));
+    let mut taking = watch(&ana, films, 2);
+    taking.take_over = Some(busy[0].connection);
+    s.tuning.watch(taking).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_connection_someone_is_still_joining_isnt_anyones_to_take() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    s.tuning.set_allowed(Arc::new(Access::default()));
+    s.mode("News", Mode::Hang);
+    let joining = tokio::spawn({
+        let (tuning, taking) = (s.tuning.clone(), watch(&viewer(3, true, "Owner"), news, 1));
+        async move { tuning.watch(taking).await }
+    });
+    until("the owner's joining", || s.open("News") == 1).await;
+    let sam = viewer(1, false, "Sam");
+    let Err(TuneError::NoConnectionFree(busy)) = s.watch(&sam, films, 2).await else { panic!("a connection free") };
+    let mut taking = watch(&sam, films, 2);
+    taking.take_over = Some(busy[0].connection);
+    assert!(matches!(s.tuning.watch(taking).await, Err(TuneError::NotYours)));
+    assert!(!joining.is_finished());
+    joining.abort();
+}
+
 #[tokio::test]
 async fn a_tuner_failing_over_never_takes_the_connection_a_background_retry_holds() {
     let s = setup().await;

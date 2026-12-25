@@ -2,7 +2,7 @@
 //! is told goes by the channels its profile sees
 //! (live.md#taking-over-among-local-viewers).
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use uuid::Uuid;
 
@@ -15,13 +15,16 @@ impl Inner {
     /// [`Inner::end_taken`]: read first, so nothing waits between deciding
     /// to take the connection and ending who's on it.
     pub(super) async fn who_sees(&self, tuner: &Tuner, channel: &ChannelRow) -> Vec<Uuid> {
-        let watching: HashMap<Uuid, bool> = {
-            let state = self.state();
-            let on_it = state.sessions.values().filter(|s| s.tuner.id == tuner.id);
-            on_it.map(|s| (s.viewer.profile, s.viewer.admin)).collect()
-        };
+        let mut asked = HashSet::new();
         let mut sees = Vec::new();
-        for (profile, admin) in watching {
+        // Asked again after each, for one that joins meanwhile.
+        let next = |asked: &HashSet<Uuid>| {
+            let state = self.state();
+            let mut on_it = state.sessions.values().filter(|s| s.tuner.id == tuner.id).map(|s| &s.viewer);
+            on_it.find(|v| !asked.contains(&v.profile)).map(|v| (v.profile, v.admin))
+        };
+        while let Some((profile, admin)) = next(&asked) {
+            asked.insert(profile);
             let seeing = match self.allowed.get() {
                 Some(allowed) => allowed.seeing(profile).await.unwrap_or_else(|err| {
                     tracing::warn!(%profile, "a profile's Live TV access can't be read: no channel is named to it: {err}");

@@ -86,11 +86,17 @@ impl HealthView {
 
 /// Why a connection didn't open, for an error's `details`: `reason`, a key
 /// the client words, and `reason_values`, what goes in its words, when it
-/// has any.
-fn why_not_open(err: &OpenFailed) -> serde_json::Value {
+/// has any. Empty where only the server's log says.
+pub(crate) fn why_not_open(err: &OpenFailed) -> serde_json::Value {
+    let plain = |key: &str| (key.to_owned(), BTreeMap::new());
     let (key, values) = match err {
         OpenFailed::Open(open) => (open.reason.key.clone(), open.reason.values.clone()),
-        _ => ("cant_connect".to_owned(), BTreeMap::new()),
+        OpenFailed::Outside(err) => (err.reason().key, BTreeMap::new()),
+        OpenFailed::Store(StoreError::Unreadable(_)) => plain("secrets_unreadable"),
+        OpenFailed::Store(StoreError::Settings(_)) => plain("settings_invalid"),
+        OpenFailed::Stopping => plain("stopping"),
+        OpenFailed::UnknownIntegration(_) => plain("integration_missing"),
+        _ => return serde_json::json!({}),
     };
     if values.is_empty() {
         serde_json::json!({ "reason": key })

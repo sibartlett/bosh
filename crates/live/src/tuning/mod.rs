@@ -2429,7 +2429,8 @@ impl Inner {
             });
             let Some((index, taken)) = target else { return Err(TuneError::NotYours) };
             let sees = self.who_sees(&taken, channel).await;
-            if !self.busy(&taken, viewer).can_take_over {
+            // One let go meanwhile is nobody's to refuse.
+            if !self.busy(&taken, viewer).can_take_over && !self.unwatched(&taken) {
                 return Err(TuneError::NotYours);
             }
             // The viewer's own session this gives way to ends as replaced,

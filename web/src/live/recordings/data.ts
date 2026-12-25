@@ -109,10 +109,19 @@ export async function unrecord(recording: Recording, known: Rule | undefined): P
       const id = recording.rule;
       if (!rule && id) rule = await unlessGone(call(api.GET("/api/v1/live/rules/{id}", { params: { path: { id } } })));
     },
-    () => {
-      const stop = call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
-      // One still to come may have gone with its rule already, dropped elsewhere.
-      return recording.state === "recording" ? stop : unlessGone(stop);
+    async () => {
+      const dropRule = forNow((id: string) =>
+        call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id } } })),
+      );
+      try {
+        await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
+      } catch (error) {
+        // One still to come may have gone since the page read it: with its rule, or as the guide changed, which
+        // leaves its rule. A one-off's goes too; a series' may have scheduled the airing anew.
+        const series = rule && !isOneOff(rule);
+        if (!isGone(error) || recording.state === "recording" || series) throw error;
+        if (rule) await unlessGone(dropRule(rule.id));
+      }
     },
   ]);
   return rule;
@@ -123,12 +132,18 @@ export function hasEnded(error: unknown): boolean {
   return error instanceof Failure && error.status === 422 && error.reason === "recording_ended";
 }
 
-/** What `asked` answers; nothing for what's gone (`404`). */
+/** Whether a rule is for one program or movie, not a series. */
+const isOneOff = (rule: Pick<Rule, "kind">) => rule.kind === "program" || rule.kind === "movie";
+
+/** Whether what was asked for is gone (`404`). */
+const isGone = (error: unknown) => error instanceof Failure && error.status === 404;
+
+/** What `asked` answers; nothing for what's gone. */
 async function unlessGone<T>(asked: Promise<T>): Promise<T | undefined> {
   try {
     return await asked;
   } catch (error) {
-    if (error instanceof Failure && error.status === 404) return undefined;
+    if (isGone(error)) return undefined;
     throw error;
   }
 }

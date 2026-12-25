@@ -301,6 +301,20 @@ async fn live_tv_through_the_api_within_each_profiles_limits() {
 }
 
 #[tokio::test]
+async fn a_providers_test_says_why_it_didnt_open_whether_or_not_it_was_asked() {
+    let s = server().await;
+    let test = async |body: Value| {
+        let (status, refused) = s.json("owner", Method::POST, "/api/v1/live/providers/test", Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        refused["details"]["reason"].clone()
+    };
+    // Settings that can't be used, so nothing was asked.
+    assert_eq!(test(json!({ "integration": "m3u", "settings": { "address": 5 } })).await, "settings_invalid");
+    let elsewhere = format!("{}/none.m3u", s.base);
+    assert_eq!(test(json!({ "integration": "m3u", "settings": { "address": elsewhere } })).await, "live.not_found");
+}
+
+#[tokio::test]
 async fn a_provider_whose_limit_the_database_refuses_is_not_added() {
     let s = server().await;
     let mut tx = s.db.write().await.unwrap();
