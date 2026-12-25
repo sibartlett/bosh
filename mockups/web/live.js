@@ -2406,7 +2406,7 @@
     return `${days
       .map(
         (d) =>
-          `<section class="lv-sday" aria-labelledby="rd-${-d}"><h2 id="rd-${-d}">${dayOf(d)}</h2><ul class="lv-slist">${list
+          `<section class="lv-sday" aria-labelledby="rd-${-d}"><h2 id="rd-${-d}">${dayOf(d)}</h2><ul class="lv-slist is-recorded">${list
             .filter((x) => x.d === d)
             .map(row)
             .join("")}</ul></section>`,

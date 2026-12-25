@@ -3414,6 +3414,23 @@ html.tv .lv-jump {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* In a window too narrow for a recording and its buttons on one line,
+   the buttons go on the next, under its name. */
+.lv-slist.is-recorded {
+  container-type: inline-size;
+}
+@container (max-width: 760px) {
+  .is-recorded > .lv-srow {
+    row-gap: 6px;
+  }
+  .lv-sstate {
+    grid-column: 4 / -1;
+  }
+  .lv-srow-acts {
+    grid-column: 3 / -1;
+    flex-wrap: wrap;
+  }
+}
 @media (max-width: 680px) {
   /* A long download state ("Waiting for iPhone") sends Delete to the next
      line; one wider than the row is cut short, as on a film's page. */

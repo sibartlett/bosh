@@ -1940,6 +1940,7 @@ a.prof-row:hover .nav-go {
   font-weight: 400;
 }
 .bk-list {
+  container-type: inline-size;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -2015,6 +2016,26 @@ a.prof-row:hover .nav-go {
   height: 16px;
   margin-top: 1px;
   color: var(--color-danger);
+}
+/* On a phone, and in a list too narrow for four columns, two lines. */
+@container (max-width: 480px) {
+  .bk-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "when size" "health act";
+    row-gap: 6px;
+  }
+  .bk-when {
+    grid-area: when;
+  }
+  .bk-health {
+    grid-area: health;
+  }
+  .bk-size {
+    grid-area: size;
+  }
+  .bk-act {
+    grid-area: act;
+  }
 }
 .bk-row.is-fresh {
   animation: bk-in 0.5s cubic-bezier(0.16, 1, 0.3, 1);
@@ -2374,23 +2395,6 @@ body.is-restoring {
     display: flex;
     gap: 8px;
     align-items: center;
-  }
-  .bk-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "when act" "health size";
-    row-gap: 6px;
-  }
-  .bk-when {
-    grid-area: when;
-  }
-  .bk-act {
-    grid-area: act;
-  }
-  .bk-health {
-    grid-area: health;
-  }
-  .bk-size {
-    grid-area: size;
   }
   .who-row {
     flex-direction: column;
