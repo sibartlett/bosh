@@ -303,19 +303,17 @@ function butFailed(what: string, { failed }: Run): string {
   return failed > 0 ? t("activity:tasks.did.butFailed", { what, count: failed, shown: count(failed) }) : what;
 }
 
+/** Kinds with words of their own for what they count. */
+const COUNTED = ["previews", "reading", "identifying", "artwork"] as const satisfies WorkId[];
+
 /** What a run counted, by its kind's way of counting, or its own line; null for neither. One that did none says only what failed. */
 function didWords(run: Run): string | null {
   const work = workOf(run.kind);
-  const done = run.done;
-  const shown = count(done);
-  if (work === "previews" && done > 0) return butFailed(t("activity:tasks.did.previews", { count: done, shown }), run);
-  if (work === "reading" && done > 0) return butFailed(t("activity:tasks.did.reading", { count: done, shown }), run);
-  if (work === "identifying" && done > 0)
-    return butFailed(t("activity:tasks.did.identifying", { count: done, shown }), run);
-  if (work === "artwork" && done > 0) return butFailed(t("activity:tasks.did.artwork", { count: done, shown }), run);
+  const own = COUNTED.find((id) => id === work);
   // The server's own line says what failed itself: "The guide couldn't be read".
-  if (run.summary) return run.summary;
-  if (done > 0) return butFailed(t("activity:tasks.did.done", { count: done, shown }), run);
+  if (run.summary && !(own && run.done > 0)) return run.summary;
+  if (run.done > 0)
+    return butFailed(t(`activity:tasks.did.${own ?? "done"}`, { count: run.done, shown: count(run.done) }), run);
   return run.failed > 0 ? failsWords(work, run.failed) : null;
 }
 
@@ -378,10 +376,12 @@ export function inQuiet(hour: number, from: number, to: number): boolean {
   return (((hour - from) % 24) + 24) % 24 < len;
 }
 
+const underASecond = (ms: number) => Math.round(ms / 1000) < 1;
+
 /** Minutes as History's figures say them: "1 min 47 s", "4 s", "3 h 30 min". */
 export function spanWords(ms: number): string {
   const seconds = Math.round(ms / 1000);
-  if (seconds < 1) return t("activity:tasks.took.underASecond");
+  if (underASecond(ms)) return t("activity:tasks.took.underASecond");
   if (seconds < 60) return t("activity:tasks.took.seconds", { s: seconds });
   const minutes = Math.floor(seconds / 60);
   if (minutes < 10) return t("activity:tasks.took.minutesSeconds", { m: minutes, s: seconds % 60 });
@@ -394,7 +394,7 @@ export function spanWords(ms: number): string {
 /** The same, of a figure worked out over many: "about 4 s", but "under a second" as it is. */
 export function aboutSpan(ms: number): string {
   const n = spanWords(ms);
-  return Math.round(ms / 1000) < 1 ? n : t("activity:tasks.stats.about", { n });
+  return underASecond(ms) ? n : t("activity:tasks.stats.about", { n });
 }
 
 /** A time in Coming up: the time, for today and tonight; "Tomorrow, 6:00 AM"; "Dec 3, 3:00 AM". */

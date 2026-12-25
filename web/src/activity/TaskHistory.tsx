@@ -961,7 +961,6 @@ function StatStrip({ kind, stats }: { kind: WorkId; stats: KindStats }) {
   const runs = week.reduce((n, d) => n + d.runs, 0);
   const busy = week.reduce((n, d) => n + d.busy_ms, 0);
   const fails = stats.failed_runs;
-  const failsWords = fails ? count(fails) : t("tasks.stats.none");
   const cells: [string, string][] = [];
   if (kind === "previews") {
     const nights = (stats.nights ?? []).filter((n) => n.done > 0);
@@ -979,7 +978,7 @@ function StatStrip({ kind, stats }: { kind: WorkId; stats: KindStats }) {
     ]);
     cells.push([t("tasks.stats.each"), done ? aboutSpan(busy / done) : "–"]);
   }
-  cells.push([t("tasks.stats.failed"), failsWords]);
+  cells.push([t("tasks.stats.failed"), fails ? count(fails) : t("tasks.stats.none")]);
   return (
     <dl className="stat-strip tk-stats" aria-label={t("tasks.stats.label", { kind: workName(kind) })}>
       {cells.map(([term, value]) => (

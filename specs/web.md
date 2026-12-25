@@ -3081,7 +3081,8 @@ confirmed web-client session:
   control Left came from, else the page's first (the current tab, where
   tabs come first); Left from the page
   lands on the current area, and Left from the list on the sidebar.
-  The areas' forms and every dialog move by rows: Up and Down to the
+  The areas' forms, Activity's Tasks (its other tabs go by distance) and
+  every dialog move by rows: Up and Down to the
   row above or below, Left and Right along it and no further, so no
   control depends on distances to be reached. Left and Right never land
   in the top bar, nor on a part of the page out of sight. A question over

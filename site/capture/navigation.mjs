@@ -747,6 +747,10 @@ for (const engine of [chromium, webkit]) {
       await key("ArrowLeft", ".act-tabs a:not([aria-current])");
       await key("ArrowLeft", '[data-tv=rail] a[href$="/activity"]');
       await key("ArrowRight", '.act-tabs a[href$="/activity/tasks"][aria-current=page]');
+      // With no kind of work to list, what's under the list is next: the last 24 hours' table.
+      await page.locator(".tasks-sec summary").waitFor();
+      await key("ArrowDown", ".tasks-sec summary");
+      await key("ArrowUp", '.act-tabs a[href$="/activity/tasks"]');
     });
     await journey(browser, "activity tasks", "activity/tasks", true, async ({ page, focus, key, until }) => {
       // The list's only actions are at the far right, and are met all the same: Down from the tabs, then Up again.
@@ -770,13 +774,6 @@ for (const engine of [chromium, webkit]) {
       await key("ArrowUp", row("scans"));
       await key("ArrowUp", row("moving"));
       await key("ArrowUp", tab);
-    });
-    await journey(browser, "activity without tasks", "activity/tasks", true, async ({ page, focus, key }) => {
-      await page.locator(".tasks-sec summary").waitFor();
-      // With no kind to list, what's under the list is next: the last 24 hours' table.
-      await focus('.act-tabs a[href$="/activity/tasks"]');
-      await key("ArrowDown", ".tasks-sec summary");
-      await key("ArrowUp", '.act-tabs a[href$="/activity/tasks"]');
     });
     await journey(browser, "settings rows", "settings/playback", true, async ({ page, focus, key, until }) => {
       await focus('[data-tv=list] a[href$="/settings/playback"]');

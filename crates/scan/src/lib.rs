@@ -1312,21 +1312,21 @@ fn report_scan(job: &JobCx, s: &Scanned) {
     job.done((s.added + s.changed + s.moved + s.returned) as u64);
     job.failed(newly as u64);
     job.skipped((s.settling + s.unreadable - newly) as u64);
+    let plural = |n: usize| if n == 1 { "" } else { "s" };
     let mut notes: Vec<_> = (!said.is_empty()).then(|| format!("Files: {}", said.join(", "))).into_iter().collect();
     if let Some((first, more)) = s.newly_unreadable.split_first() {
         // Said alone by a scan that found nothing else.
         let cant = if notes.is_empty() { "Can't" } else { "can't" };
         notes.push(match more.len() {
             0 => format!("{cant} read {first}"),
-            1 => format!("{cant} read {first} and 1 other folder"),
-            n => format!("{cant} read {first} and {n} other folders"),
+            n => format!("{cant} read {first} and {n} other folder{}", plural(n)),
         });
     }
     if s.settling > 0 {
         notes.push(format!("{} still being written", s.settling));
     }
-    if s.unreadable > newly {
-        notes.push(format!("{} still unreadable", s.unreadable - newly));
+    if let n @ 1.. = s.unreadable - newly {
+        notes.push(format!("{n} folder{} still unreadable", plural(n)));
     }
     job.summary(notes.join("; "));
 }
