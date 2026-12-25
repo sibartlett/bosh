@@ -2386,7 +2386,7 @@ async fn a_nearly_full_collection_found_again_takes_what_fits() {
 }
 
 /// Alex's playlist Films on Plex.
-fn films_playlist(items: Vec<String>) -> FakePlaylist {
+pub(crate) fn films_playlist(items: Vec<String>) -> FakePlaylist {
     FakePlaylist {
         person: "1".into(),
         rating_key: "602".into(),

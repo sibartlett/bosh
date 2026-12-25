@@ -288,9 +288,6 @@ pub struct CollectionChange {
     /// A rule makes it smart; `Some(None)` makes a smart one manual,
     /// keeping what it found then.
     pub rule: Option<Option<SmartRule>>,
-    /// Why the rule can't be saved ([`Catalog::check_rule`]), unless it's
-    /// the one the collection has: that one stays, and the rest is saved.
-    pub refused: Option<RuleProblem>,
     pub sort: Option<String>,
     /// The tool that changed it, which keeps it from now on.
     pub kept_by: Option<(Uuid, String)>,
@@ -870,9 +867,6 @@ impl Catalog {
         };
         // The rule it has stays as it is, whatever it names that's gone.
         let rule = change.rule.filter(|rule| rule.is_none() || *rule != before.rule);
-        if let (Some(Some(_)), Some(refused)) = (&rule, change.refused) {
-            return Err(CatalogError::Rule(Box::new(refused)));
-        }
         let now = self.context.now_ms();
         // What a row shows changes: its title, its works or their order.
         let shown = title.as_ref().is_some_and(|t| *t != before.title)

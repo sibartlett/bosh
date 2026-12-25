@@ -4,26 +4,22 @@
 
 #![allow(clippy::unwrap_used)]
 
+use std::time::Duration;
+
 use catalog::Access;
 use moving_in::fake::{FakePlaylist, FakePlex};
 use moving_in::{BroughtAs, PlaylistBrought, StartRequest};
 use uuid::Uuid;
 
-use crate::plex::{Server, four_films, without_sam};
+use crate::plex::{Server, films_playlist, four_films, without_sam};
 
 /// A filter with no rule like it here, and one with: Arrival is from 2016.
 const UNTRANSLATED: &str = "/library/sections/1/all?type=1&title%3C=The";
 const TRANSLATED: &str = "/library/sections/1/all?type=1&year=2016";
 
 fn on_plex(content: Option<&str>, items: &[&str]) -> FakePlaylist {
-    FakePlaylist {
-        person: "1".into(),
-        rating_key: "602".into(),
-        title: "Films".into(),
-        kind: "video".into(),
-        content: content.map(str::to_owned),
-        items: items.iter().map(|&i| i.to_owned()).collect(),
-    }
+    let items = items.iter().map(|&i| i.to_owned()).collect();
+    FakePlaylist { content: content.map(str::to_owned), ..films_playlist(items) }
 }
 
 impl Server {
@@ -71,6 +67,7 @@ async fn a_smart_playlist_brought_as_a_list_is_made_smart_unless_changed_here() 
         assert_eq!(s.playlist(s.profile, "Films").await.1, [up, arrival, heat]);
 
         let everything = Access::everything();
+        s.clock.advance(Duration::from_secs(1));
         match changed {
             Some("titles") => {
                 s.catalog.add_to_playlist(&everything, s.profile, id, &[alien], None).await.unwrap();
@@ -112,6 +109,7 @@ async fn a_list_an_earlier_version_brought_is_made_smart_unless_changed_here() {
         s.execute("UPDATE moving_in_brought SET value = json_remove(value, '$.unedited') WHERE kind = 'playlist'")
             .await;
         if changed {
+            s.clock.advance(Duration::from_secs(1));
             s.catalog.add_to_playlist(&Access::everything(), s.profile, id, &[heat], None).await.unwrap();
         }
         fake.change_playlist("602", |p| p.content = Some(TRANSLATED.into()));
@@ -137,6 +135,7 @@ async fn a_playlist_changed_as_plex_is_asked_stays_a_list() {
     fake.hold_path(Some("playlists/602/items"));
     s.begin(&fake, StartRequest { again: true, ..without_sam() }).await;
     s.asked_held(&fake).await;
+    s.clock.advance(Duration::from_secs(1));
     s.catalog.add_to_playlist(&Access::everything(), s.profile, id, &[heat], None).await.unwrap();
     fake.hold_path(None);
     let care = s.care().await;

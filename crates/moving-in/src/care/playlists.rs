@@ -179,8 +179,9 @@ impl MovingIn {
             }
             return Ok(made);
         }
-        let (mut earlier, mut unedited) = (None, false);
-        if let Some(thing) = self.inner.store.brought_thing(&run.server_id, "playlist", &key).await?
+        let brought = self.inner.store.brought_thing(&run.server_id, "playlist", &key).await?;
+        let mut earlier = None;
+        if let Some(thing) = &brought
             && let Some(id) = thing.target
         {
             earlier = catalog.playlist(profile, id).await?;
@@ -188,7 +189,7 @@ impl MovingIn {
             // person's profile another now): it stays removed.
             if earlier.is_none()
                 && catalog.playlist_owner(id).await?.is_none()
-                && Self::container_of(&thing) == Some(profile)
+                && Self::container_of(thing) == Some(profile)
             {
                 outcome.how = BroughtAs::RemovedHere;
                 return Ok(outcome);
@@ -210,11 +211,11 @@ impl MovingIn {
             // Brought as Plex listed it by an earlier move, unchanged here
             // since, and its filter translates now: made smart in place,
             // keeping its id.
-            if item.smart
-                && !earlier.smart()
-                && self.as_a_move_listed(run, "playlist", &key, earlier.id, earlier.created, earlier.updated, 0).await?
-            {
-                unedited = true;
+            let mut unedited = false;
+            if let Some(thing) = brought.filter(|_| item.smart && !earlier.smart()) {
+                unedited = self.as_a_move_listed(&thing, earlier.id, earlier.created, earlier.updated, 0).await?;
+            }
+            if unedited {
                 let smart = self.make_smart(run, server, token, item, &key, &earlier, outcome.clone(), tags).await?;
                 if let Some(outcome) = smart {
                     return Ok(outcome);
@@ -320,12 +321,12 @@ impl MovingIn {
         (outcome.how, outcome.made_smart) = (BroughtAs::Smart, true);
         let made = async {
             let mut tx = self.inner.store.db().write().await?;
-            let written = self
+            let made = self
                 .inner
                 .catalog
                 .make_moved_playlist_smart(&mut tx, earlier.profile, earlier.id, earlier.updated, &rule)
                 .await?;
-            if written.is_none() {
+            if !made {
                 return Ok(None);
             }
             record_playlist(&mut tx, run, key, earlier.profile, earlier.id, &outcome, None).await?;

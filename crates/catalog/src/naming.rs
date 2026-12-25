@@ -55,6 +55,22 @@ pub struct CollectionUses {
     pub others: usize,
 }
 
+impl CollectionUses {
+    /// `naming`, as `profile`, with `access`, is told of them.
+    fn told(naming: Vec<Naming>, access: &Access, profile: Uuid) -> Self {
+        let mut uses = Self::default();
+        for user in naming {
+            match (user.library, user.profile) {
+                (Some(library), _) if access.sees_library(library) => uses.collections.push(user.title),
+                (Some(_), _) => {}
+                (None, Some(whose)) if whose == profile => uses.playlists.push(user.title),
+                (None, _) => uses.others += 1,
+            }
+        }
+        uses
+    }
+}
+
 impl Catalog {
     /// The smart collections and playlists whose rules name collection
     /// `id`, as `profile` is told of them.
@@ -64,16 +80,8 @@ impl Catalog {
         profile: Uuid,
         id: Uuid,
     ) -> Result<CollectionUses, CatalogError> {
-        let mut uses = CollectionUses::default();
-        for user in naming(&mut *self.db.read().acquire().await?, id).await? {
-            match (user.library, user.profile) {
-                (Some(library), _) if access.sees_library(library) => uses.collections.push(user.title),
-                (Some(_), _) => {}
-                (None, Some(whose)) if whose == profile => uses.playlists.push(user.title),
-                (None, _) => uses.others += 1,
-            }
-        }
-        Ok(uses)
+        let naming = naming(&mut *self.db.read().acquire().await?, id).await?;
+        Ok(CollectionUses::told(naming, access, profile))
     }
 }
 
@@ -112,20 +120,17 @@ pub(crate) async fn is_named(tx: &mut Tx, id: Uuid) -> Result<bool, CatalogError
 /// names the collections and its own playlists, and only counts other
 /// profiles', which nobody else sees. Nothing for one that none use.
 pub(crate) fn in_use(naming: Vec<Naming>, by: Uuid) -> Option<CatalogError> {
-    let (seen, others): (Vec<_>, Vec<_>) = naming.into_iter().partition(|n| n.profile.is_none_or(|p| p == by));
-    let mut users: Vec<Text> = seen
-        .into_iter()
-        .map(|n| match n.profile {
-            Some(_) => Text::new("catalog.collections.usedByPlaylist").with("name", n.title),
-            None => Text::new("catalog.collections.usedBy").with("name", n.title),
-        })
+    let CollectionUses { collections, playlists, others } = CollectionUses::told(naming, &Access::everything(), by);
+    let named = |key, titles: Vec<String>| titles.into_iter().map(move |title| Text::new(key).with("name", title));
+    let mut users: Vec<Text> = named("catalog.collections.usedBy", collections)
+        .chain(named("catalog.collections.usedByPlaylist", playlists))
         .collect();
     if users.len() > USERS_NAMED {
         let more = users.split_off(USERS_NAMED - 1).len();
         users.push(Text::new("catalog.collections.usedByMore").count(more as u64));
     }
-    if !others.is_empty() {
-        users.push(Text::new("catalog.collections.usedByOthers").count(others.len() as u64));
+    if others > 0 {
+        users.push(Text::new("catalog.collections.usedByOthers").count(others as u64));
     }
     let why = Text::new("catalog.collections.inUse").with_words("users", listed(users)?);
     Some(CatalogError::Rule(Box::new(RuleProblem::at(&[], "rule", why))))

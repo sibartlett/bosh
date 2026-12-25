@@ -66,10 +66,9 @@ mod tests {
     use super::{sources, squashed};
 
     /// A show's newest episode is the first that counts, read by date from
-    /// the newest back. The statistics Bosh gathers read only an index's
-    /// first thousand entries, which may all be movies, each its own root:
-    /// SQLite then takes a show to have one episode, and reads and compares
-    /// them all.
+    /// the newest back. Among movies, each its own root, the database's
+    /// statistics have a show of one episode, so SQLite left to choose
+    /// reads and compares them all.
     #[test]
     fn a_shows_newest_episode_is_read_by_date() {
         let newest = "SELECT MAX(e.date) FROM works e ";

@@ -102,7 +102,7 @@ export function collectionQuery(id: string) {
 /** What uses a collection in its rule, for administrators: asked again each time it matters. */
 export function collectionUsesQuery(id: string) {
   return {
-    queryKey: ["collections", "uses", id],
+    queryKey: ["collection-uses", id],
     queryFn: () => call(api.GET("/api/v1/collections/{id}/uses", { params: { path: { id } } })),
     staleTime: 0,
   };

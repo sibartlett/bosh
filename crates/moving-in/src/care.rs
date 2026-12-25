@@ -1021,34 +1021,31 @@ impl MovingIn {
         if collection.kind != CollectionKind::Manual || collection.kept_by.is_some_and(|t| !t.is_nil()) {
             return Ok(false);
         }
+        let Some(earlier) = self.inner.store.brought_thing(&run.server_id, "collection", key).await? else {
+            return Ok(false);
+        };
         let Collection { id, created, updated, .. } = *collection;
-        self.as_a_move_listed(run, "collection", key, id, created, updated, MADE_WITHIN_MS).await
+        self.as_a_move_listed(&earlier, id, created, updated, MADE_WITHIN_MS).await
     }
 
-    /// Whether `id`, the ordinary collection or playlist (`kind`) made at
-    /// `created` and last changed at `updated`, is what an earlier move made
-    /// from Plex's `key` as Plex listed it, unchanged here since. One
+    /// Whether `id`, the ordinary collection or playlist made at `created`
+    /// and last changed at `updated`, is what an earlier move brought as
+    /// Plex listed it, unchanged here since. One
     /// brought before moves kept that is, if it last changed `made_within`
     /// milliseconds of being made: a move runs on for hours after, and a
     /// change made meanwhile is the owner's.
-    #[expect(clippy::too_many_arguments, reason = "a collection or a playlist, as both keep it")]
     async fn as_a_move_listed(
         &self,
-        run: &Run,
-        kind: &str,
-        key: &str,
+        earlier: &store::BroughtThing,
         id: Uuid,
         created: i64,
         updated: i64,
         made_within: i64,
     ) -> Result<bool, Halt> {
-        let Some(earlier) = self.inner.store.brought_thing(&run.server_id, kind, key).await? else {
-            return Ok(false);
-        };
         if earlier.target != Some(id) {
             return Ok(false);
         }
-        let Some(value) = earlier.value.and_then(|v| serde_json::from_str::<Value>(&v).ok()) else {
+        let Some(value) = earlier.value.as_deref().and_then(|v| serde_json::from_str::<Value>(v).ok()) else {
             return Ok(false);
         };
         // Kept since moves have said: when it last changed by a move, for

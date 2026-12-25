@@ -350,6 +350,8 @@ impl Catalog {
         let kinds = serde_json::Value::from(query.kinds.clone()).to_string();
         let scope = query.libraries.as_deref().map(ids_json);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        // Where the copies a title's run time is of are: both of those.
+        let copies_in = access.and(&Access::new(query.libraries.clone(), Vec::new())).libraries_json();
         let people = (!query.people.is_empty()).then(|| {
             serde_json::Value::Array(
                 query
@@ -579,11 +581,9 @@ season_watch AS MATERIALIZED (
                        WHEN 'audience' THEN w.audience_rating
                        WHEN 'critic' THEN w.critic_rating
                        WHEN 'runtime' THEN COALESCE((SELECT MAX(c.duration) FROM visible_copies c WHERE c.work_id = w.id
-                                                              AND ((?3 IS NULL AND ?2 IS NULL) OR NOT EXISTS (
-                                                                   SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
-                                                                   JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
-                                                                   AND ((?3 IS NOT NULL AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?3)))
-                                                                        OR (?2 IS NOT NULL AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))))),
+                                                              AND (?40 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                                                  JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
+                                                                  AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?40))))),
                                                     w.runtime)
                        -- A show's by its watch state (catalog.md#a-shows-watch-state), a season's by its episodes';
                        -- others, their own.
@@ -910,7 +910,8 @@ season_watch AS MATERIALIZED (
                 whole,
                 begun,
                 onwards,
-                as_many
+                as_many,
+                copies_in
             )
             .fetch_all(self.db.read())
         };

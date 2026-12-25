@@ -374,8 +374,7 @@
   // What a profile sees of a collection: only in the libraries it sees, only
   // the works its limits let through. A collection with none isn't listed.
   const libOf = (c) => accessibleLibraries.find((l) => l.id === c.library);
-  // One added in Settings → Libraries says its kind (admin.js).
-  const ofShows = (lib) => (lib?.kind ? lib.kind === "shows" : lib?.id === "shows");
+  const ofShows = (lib) => lib?.kind === "shows";
   const allOf = (c) => (c.kind === "smart" ? c.pick() : c.items).filter(seen);
   // One made for whoever is looking that leaves this profile nothing is still
   // listed (its page says so), and administrators see empty ones too; only a
@@ -706,7 +705,7 @@
 
   /* ---------- Pages a library draws ---------- */
   const libRoute = (parts) => accessibleLibraries.find((l) => l.id === parts[0] && l.id !== "playlists");
-  const kindWord = (lib) => (lib.id === "shows" ? "show" : "film");
+  const kindWord = (lib) => (ofShows(lib) ? "show" : "film");
   // The library's Collections tab: one grid, A to Z unless another order is
   // chosen; a search once there are more than a screen holds.
   const TAB_ORDERS = [

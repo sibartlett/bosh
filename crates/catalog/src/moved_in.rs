@@ -318,9 +318,8 @@ impl Catalog {
     }
 
     /// Makes `profile`'s playlist `id`, a list, smart in place, unless it
-    /// changed here after `unchanged_since`, when it's left as it is:
-    /// `None`, as when there's no such playlist. Refused for a rule that
-    /// names what a rule can't. The caller records it in the same
+    /// changed here after `unchanged_since` or is gone: whether it did.
+    /// Refused for a rule that names what a rule can't. The caller records it in the same
     /// transaction.
     pub async fn make_moved_playlist_smart(
         &self,
@@ -329,15 +328,14 @@ impl Catalog {
         id: Uuid,
         unchanged_since: i64,
         rule: &SmartRule,
-    ) -> Result<Option<PlaylistWritten>, CatalogError> {
-        let Some(playlist) = read_playlist(&mut **tx, profile, id).await? else { return Ok(None) };
+    ) -> Result<bool, CatalogError> {
+        let Some(playlist) = read_playlist(&mut **tx, profile, id).await? else { return Ok(false) };
         if playlist.smart() || playlist.updated != unchanged_since {
-            return Ok(None);
+            return Ok(false);
         }
         set_playlist_rule(tx, id, rule).await?;
-        let updated = self.context.now_ms();
-        touch(tx, id, updated).await?;
-        Ok(Some(PlaylistWritten { id, was: unchanged_since, updated, left_out: 0, no_room: 0 }))
+        touch(tx, id, self.context.now_ms()).await?;
+        Ok(true)
     }
 
     /// Adds to the end of `profile`'s playlist `id`, an ordinary one, those

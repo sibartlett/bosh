@@ -11,7 +11,7 @@ export function caseless(text: string): string {
 }
 
 /** Letters also written with plain ones, as search spells them (catalog.md#search). */
-const PLAIN: Record<string, string> = { œ: "oe", æ: "ae", ß: "ss", ł: "l", ø: "o", đ: "d", ı: "i" };
+const PLAIN: Record<string, string> = { œ: "oe", æ: "ae", ß: "ss", ł: "l", ø: "o", đ: "d", ı: "i", ς: "σ", ſ: "s" };
 
 /** A name's words as search compares them: "L’été d’Amélie" is lete, damelie. */
 function words(text: string): string[] {
@@ -22,7 +22,7 @@ function words(text: string): string[] {
     .replace(/([A-Za-z])\p{M}+/gu, "$1")
     .normalize("NFC")
     .toLowerCase()
-    .replace(/[œæßłøđı]/g, (c) => PLAIN[c] ?? c)
+    .replace(/[œæßłøđıςſ]/g, (c) => PLAIN[c] ?? c)
     .split(/[^\p{L}\p{N}\p{M}]+/u)
     .filter(Boolean);
 }

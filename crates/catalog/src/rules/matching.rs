@@ -614,15 +614,14 @@ watch AS MATERIALIZED (
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))) END
                         -- A show's: those of its episodes the profile sees.
-                        WHEN 'edition' THEN (
+                        WHEN 'edition' THEN CASE WHEN w.kind = 'show' THEN (
                             SELECT group_concat(lower(c.edition), char(10)) FROM works e JOIN visible_copies c ON c.work_id = e.id
-                            WHERE (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode'))
-                              AND c.edition IS NOT NULL
+                            WHERE e.root_id = w.id AND e.kind = 'episode' AND c.edition IS NOT NULL
                               AND (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
                                    JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
                                    AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?8))))
-                              AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
-    EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
+                              -- The episode, as `w` here for the rules' text, hiding the outer `w`.
+                              AND (?5 IS NULL OR EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
     AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
@@ -630,7 +629,13 @@ watch AS MATERIALIZED (
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))))
+                          ELSE (
+                            SELECT group_concat(lower(c.edition), char(10)) FROM visible_copies c
+                            WHERE c.work_id = w.id AND c.edition IS NOT NULL
+                              AND (?8 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                   JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
+                                   AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?8))))) END
                         WHEN 'watch_state' THEN CASE WHEN w.kind = 'show' THEN
                             IFNULL((SELECT CASE WHEN ws.files > 0 AND ws.files_watched >= ws.files THEN 'watched'
                                                 WHEN ws.files_watched > 0 OR ws.last_played IS NOT NULL

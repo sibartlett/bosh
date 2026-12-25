@@ -19,7 +19,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::{
     Access, CatalogError, Collection, CollectionChange, CollectionOrder, CollectionPlace, CollectionsAfter, MoveTo,
-    NewCollection, RowPlace, RulePlace, RuleProblem, SmartRule, SortKey, WorksAfter,
+    NewCollection, RowPlace, RulePlace, SmartRule, SortKey, WorksAfter,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -601,10 +601,9 @@ pub(crate) async fn add(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    let rule = match request.rule.as_ref().map(|rule| checked_rule(&state, rule, library)) {
+    let rule = match request.rule.as_ref().map(|rule| checked_rule(&state, rule, library, None)) {
         Some(checked) => match checked.await {
-            Ok((rule, None)) => Some(rule),
-            Ok((_, Some(problem))) => return ApiError::rule(&problem).into_response(),
+            Ok(rule) => Some(rule),
             Err(response) => return *response,
         },
         None => None,
@@ -632,27 +631,22 @@ pub(crate) async fn add(
     answer_one(&state, language, &viewer, made.id, StatusCode::CREATED).await
 }
 
-/// Reads `rule` as an administrator saves it for a collection in
-/// `library`, with why it can't be, if a name in it isn't here.
+/// Reads and checks `rule` as an administrator saves it for a collection in
+/// `library`, unless it's the one it has (`kept`): that one stays, whatever
+/// it names that's gone.
 async fn checked_rule(
     state: &AppState,
     rule: &serde_json::Value,
     library: Uuid,
-) -> Result<(SmartRule, Option<RuleProblem>), Box<Response>> {
+    kept: Option<&SmartRule>,
+) -> Result<SmartRule, Box<Response>> {
     let rule = SmartRule::parse(rule).map_err(|problem| Box::new(ApiError::rule(&problem).into_response()))?;
-    let scope = catalog::RuleScope::Library(library);
-    let refused = refusal(state.catalog.check_rule(&Access::everything(), &rule, scope, true).await)?;
-    Ok((rule, refused))
-}
-
-/// Why `checked`'s rule can't be saved, for a change to weigh: the rule a
-/// list has already stays, whatever it names.
-pub(crate) fn refusal(checked: Result<(), CatalogError>) -> Result<Option<RuleProblem>, Box<Response>> {
-    match checked {
-        Ok(()) => Ok(None),
-        Err(CatalogError::Rule(problem)) => Ok(Some(*problem)),
-        Err(err) => Err(Box::new(failed(&err))),
+    if kept != Some(&rule) {
+        let scope = catalog::RuleScope::Library(library);
+        let checked = state.catalog.check_rule(&Access::everything(), &rule, scope, true).await;
+        checked.map_err(|err| Box::new(failed(&err)))?;
     }
+    Ok(rule)
 }
 
 /// A catalog refusal as its answer: a field or a rule that can't be
@@ -749,19 +743,18 @@ pub(crate) async fn change(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
-    let (rule, refused) = match request.rule {
-        Some(Some(rule)) => match checked_rule(&state, &rule, before.library).await {
-            Ok((rule, refused)) => (Some(Some(rule)), refused),
+    let rule = match request.rule {
+        Some(Some(rule)) => match checked_rule(&state, &rule, before.library, before.rule.as_ref()).await {
+            Ok(rule) => Some(Some(rule)),
             Err(response) => return *response,
         },
-        Some(None) => (Some(None), None),
-        None => (None, None),
+        Some(None) => Some(None),
+        None => None,
     };
     let change = CollectionChange {
         title: request.title,
         summary: request.summary,
         rule,
-        refused,
         sort: request.sort,
         kept_by: None,
         by: Some((viewer.profile, take!(crate::profile_limits::effective(&state, &viewer).await).access)),
