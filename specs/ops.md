@@ -863,15 +863,24 @@ Docker's image and the Synology package use `/health/ready`, through
 The server watches free space where it writes and acts before it runs
 out. The rows are planned except where they say built:
 
-| Folder | Below 5 GB (or 5%) | Below 1 GB |
+| Folder | Low: below 5 GB (or 5%), as set | Below 1 GB |
 |---|---|---|
 | Data folder | Warns administrators (built, and for the disks of `transcode/`, `backups/` and libraries); background work pauses | Refuses new scans' writes and uploads; playback and sign-in go on |
 | `transcode/` | The transcoder prunes old segments first | New conversions refused with `no_space`; direct play goes on |
 | Recordings' folder | Warns, naming the recordings coming up | New recordings don't start, and say why in the guide |
 | `backups/` | Older backups beyond the newest 3 removed | Backups fail, and health says so |
-| `conversions/` (on the data folder's disk) | Files kept after their devices collected them go, then new converted downloads wait (built) | Converted downloads in progress stop, back in the queue, and their people are told, below 1 GB or the first threshold where that's less (built) |
+| `conversions/` (on the data folder's disk) | Files kept after their devices collected them go, then new converted downloads wait (built) | Converted downloads in progress stop, back in the queue, and their people are told, below 1 GB or 5% of the disk where that's less (built) |
 
-- The thresholds are settings (planned).
+- **When a disk is low** is set in Settings → Playback → Low disk space
+  (built): a size, 1 to 1,000 GB (5 GB unless set), and a share of the
+  disk, 1 to 50% (5% unless set); the smaller applies to each disk. It's
+  one setting for the administrators' warning, Activity's Free space and
+  the wait of new converted downloads. There's no environment variable for it.
+- **Where converted downloads in progress stop** isn't a setting: 1 GB,
+  or 5% of the disk where that's less, so a download never fills the disk
+  the database is on. A disk counts as low by then at the latest, however
+  low the setting: 5% of a 10 GB disk is 500 MB, and with the share set to
+  1% it's low at 500 MB still.
 - Activity shows each disk's free space, and a folder below its first
   threshold with what it does about it ([web.md](web.md#activity)).
 - Database writes never fail half-done: SQLite rolls back, and the

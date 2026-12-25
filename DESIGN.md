@@ -2790,7 +2790,7 @@ Downloads**, its states by `?dl=…`).
   | Short of room | storage (two drives) | Needs room |
   | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's) |
   | Failed | warning, `danger` | Download failed |
-  | Removed from another device, which hasn't opened Bosh since | phone | Removed from iPad (or 2 devices) |
+  | Removed from another device, which hasn't opened Bosh since | phone | Removed from iPad (or 2 devices); on phones, Removed |
 
   Never a plain check: that's Watched's. The control's name says it whole
   ("Converting, 42%: Tenet").
@@ -2806,7 +2806,9 @@ Downloads**, its states by `?dl=…`).
   33 minutes ago"): the menu says which. Where the quiet actions share one
   row under Play (phones), each label is one line; a longer one ("Converting
   for MacBook Pro") is cut with an ellipsis inside its slot, as the row's
-  others would be, and never runs over My List or Rate.
+  others would be, and never runs over My List or Rate. "Removed from
+  iPad" is **Removed** there and on any phone, since cut it would hide
+  where from; the control's name says it whole, and so does its menu's row.
 - **Choosing Download** opens its menu under the button (a sheet from the
   bottom on phones, with Cancel), headed "Download Tenet"
   (`?dl=menu#title/film-1538251548`). Opened before it's known which
@@ -2818,14 +2820,18 @@ Downloads**, its states by `?dl=…`).
     this device is chosen, with a `tint` **Suggested** pill; the chosen
     row is `tint-soft` with a check.
   - **Original** heads the list where the copy's video can be copied as
-    it is (H.264, SDR, one file, and no picture subtitle chosen, which
-    would be burned in): "Original · 1080p", the copy's picture in the
+    it is and the device chosen in **For** plays it (H.264, or HEVC on a
+    device that says it plays it; SDR, one file, and no picture subtitle
+    chosen, which would be burned in): "Original · 1080p", the copy's picture in the
     words people use, its size from the copy's own bitrate, often well
     above 1080p's. It's ready in a minute or two, as only the audio is
     converted. Never suggested, never chosen for the person. Choosing a
     picture subtitle takes it out of the list, and back once another is
-    chosen (in the mockup, Español is pictures); a copy whose video can't
-    be copied (`?copy=hevc`) has none. A download made so says
+    chosen (in the mockup, Español is pictures). A film in HEVC
+    (`?copy=hevc`) has it for the MacBook Pro and the iPhone, not the
+    iPad: changing For adds or takes it out, a size picked that's gone giving way
+    to the suggested one, and Download waits while a device's sizes are
+    fetched. A copy whose video can't be copied (`?copy=hdr`) has none. A download made so says
     "Original" wherever its size is said ("Downloaded · Original ·
     9.6 GB"; `?dl=original` shows one converting).
   - **For**: only the devices this profile may download to. A select,
@@ -2928,6 +2934,7 @@ Downloads**, its states by `?dl=…`).
     "Remove Tenet from this device", "Remove Tenet from Mac · Bosh app
     (opened 3 weeks ago)", "Cancel Tenet for iPhone · Bosh app", "Clear
     Tenet for iPad · Bosh app", "Try again: Tenet for iPad · Bosh app".
+    On phones Try again goes under the reason, × staying at the row's end.
   - **Removing another device's copy asks first**, the menu closing for
     the dialog: "Remove Tenet from iPad · Bosh app?" (an episode as "Slow
     Horses S5 E1"), "The file on iPad goes the next time Bosh opens there.
@@ -2973,7 +2980,14 @@ Downloads**, its states by `?dl=…`).
   now; the failed ones it replaces go) as a small `primary-strong` action
   with the download icon right under the line, "720p · about 2.1 GB"
   `muted` beside it; for this device, the trash can at the row's end
-  ("Remove season 5 from this device", asked first). A device where every
+  ("Remove season 5 from this device", asked first). Another device's row
+  has the same at its end: × for what's on its way there ("Cancel the 2
+  episodes coming to iPad · Bosh app"), at once, then the trash can for
+  what's there ("Remove season 5 from iPad · Bosh app"), which asks first:
+  "The 3 files on iPad go the next time Bosh opens there. They can be
+  downloaded again while Bosh is reachable. The 2 still on their way
+  aren’t canceled.", Cancel and a filled danger **Remove 3 downloads**.
+  Neither does anything while a switch of profile is asked for. A device where every
   one asked for failed has a row too: "2 failed" in `danger` behind the
   alert icon, no bar, and at the row's end **Try again**, for each of them, and ×, as a
   title's failed one has (`?dl=season-failed`); Download the other 4, for
@@ -3102,7 +3116,9 @@ Left from Mine returns to Downloads in the sidebar without changing the choice.
   and ×; another
   profile's, in Everyone, × alone, as asking again is its own. On Other
   devices, **Try again** stays in the row while the profile can still
-  send to that device. It keeps the destination and quality. Refused,
+  send to that device. On phones it goes under the reason, from where the
+  words start, as Recorded's actions do, so a long reason has the row's
+  width; × keeps its column (`?dl=failed`). It keeps the destination and quality. Refused,
   the server's reason takes the failure's place in the row, drawn the
   same (`?dl=refused`).
 - **Remove downloads once watched**: a switch in the storage panel,
@@ -3205,6 +3221,13 @@ or iPad), so each device's line says so.
   in, short of room, ready, converting, queued, cleared), then what's on
   it, then failed. A device with none says "No downloads." There's no
   "Any of your devices" group: a download is always for one device.
+- **An older device of a name another has** (`?twins=old`): under its
+  line, for a profile that manages, one `ink-soft` line, "Another iPhone
+  opened Bosh 2 hours ago. If this one isn’t used any more, remove it.",
+  and **Remove** (secondary, small; named "Remove iPhone · Bosh app
+  (opened last month)"), which opens the question its ⋯ menu does. Only
+  where Bosh hasn't opened there for 30 days, another of the name opened within
+  7, and nobody named either ([web.md](specs/web.md#offline-downloads)).
 - **A row** is the page's row, with the device left out of its words, as
   the heading says it: "Queued on the server", "Converting 42% · about
   12 min" and "Downloading 35%" with the thin bar,
@@ -3312,6 +3335,17 @@ the same space in it and saves nothing. Out of range, the field's error:
 "Enter from 1 GB to 100 TB." Changed, **Use the default, 50 GB**
 (quiet) follows. The area's line becomes "How media plays on each
 device, and what's converted for it."
+
+**When a disk is low** (`index.html#settings/playback`): **Low disk
+space**, after Downloads, saving on its own. The line "When a disk has
+less free than the smaller of these, administrators are told and new
+downloads wait.", then two fields side by side (stacked on phones), 16rem
+each: **Free space, in GB** and **Share of the disk, in %**, 5 and 5
+until changed. The hint: "Downloads under way stop at 1 GB free, or at 5%
+of a disk smaller than 20 GB. That can't be changed, and a disk counts as
+low by then at the latest." Each saves as it's left. Out of range, its
+error: "Enter from 1 to 1,000 GB.", "Enter from 1 to 50%." Changed, **Use
+the defaults, 5 GB and 5%** (quiet) follows.
 
 **Nudges** (web push): a browser can't download in the background
 everywhere (an iPhone never does), so the server nudges the device that

@@ -1582,7 +1582,8 @@ reads it. Decided by the owner (#482, 2026-12-19).
   app", from a browser that keeps downloads, `PUT /api/v1/devices/{id}`),
   else its browser and system as the server words them ("Chrome on Mac");
   the name the person gave it, if any; when it was last used; whether it
-  keeps downloads (`keeps`), and whether it removes them once watched
+  keeps downloads (`keeps`), what HEVC it then plays (`decodes`, in no
+  answer), and whether it removes them once watched
   ([Converted downloads](#converted-downloads)); for an app's, the app's
   name and its `DeviceId`.
 - **Its name**: the one the person gave it (1 to 40 characters, spaces
@@ -1684,7 +1685,7 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
 ([jellyfin.md](jellyfin.md#not-offered)).
 
 - **What it makes**: an MP4 of H.264 and stereo AAC, which every device
-  plays, at a size from the ladder in [Several sizes](#several-sizes)
+  plays (an [original](#converted-downloads) can be HEVC), at a size from the ladder in [Several sizes](#several-sizes)
   (1080p, 720p, 540p, 360p; never bigger than the copy), with HDR tone
   mapped to SDR. The audio track and subtitles are the person's choice,
   by language (its commentary where that's all the language has; else
@@ -1743,7 +1744,8 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   copy's video as it is, only the audio converted to stereo AAC, in the
   same MP4, ready in a minute or two where a conversion of the video
   takes most of the film's length. Offered only where the video can be
-  copied and every browser plays it: one part, H.264 in 8 bits, SDR,
+  copied and the device it's for plays it: one part, H.264 in 8 bits, or
+  HEVC where that device says so (below), SDR,
   neither interlaced nor turned, and
   no picture subtitle to burn in for this download (a text one comes
   beside it as WebVTT, as ever). A work's copy says so
@@ -1751,13 +1753,32 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
   less the other streams', else the file's size over its length), and
   `downloads` gives its size's bitrate, as the ladder's; it may be
   much larger than 1080p, and is never suggested. Asked for where it
-  can't be (a season's HEVC or HDR episode, a picture subtitle), the
+  can't be (a season's HDR episode, one in HEVC for a device that doesn't
+  play it, a picture subtitle), the
   download is the ladder's largest within the copy instead. So is one
   whose copy can no longer be copied when its turn comes (its file
   replaced since): its file and downloads are recorded at that size, and
   where a file of that kind is there already, its downloads take that
-  one, as a download asked for then would. HEVC isn't
-  offered yet: Chrome on Windows and Firefox don't all play it.
+  one, as a download asked for then would.
+- **An original in HEVC** is only for a device that plays it, as not every
+  browser does (Chrome on Windows and Firefox don't all). A device says
+  what it plays with what it is (`decodes` in `PUT /api/v1/devices/{id}`:
+  `hevc` for 8 bits, `hevc10` for 10, two names at most and no others),
+  each time it does; one that has said nothing plays none. Bosh copies
+  Main and Main 10 in 4:2:0, SDR, up to level 5.1, 4096 × 2304 and 60
+  frames a second, tagged `hvc1`, which Apple's players need.
+  - **Offered**: a work's `downloads` is what any device plays, so it never
+    has one. `GET /conversions/sizes` (`work`, `device`, `from`) gives the
+    sizes for one device, refused as asking for a download there would be.
+    `GET /conversions/usual` takes `device` and `from` for the same reason.
+  - **Enforced**: as the download is asked for or tried again, by what its device
+    last said, and once more as its turn to convert comes. Where the
+    device no longer plays it, it's made at a size of the ladder. Files are shared, so each
+    records what its video needs (`download_files.video`), and a device is
+    never given one it can't play.
+  - **Kept**: a device that stops saying so keeps the downloads it has.
+  - **Private**: what a device plays is in no answer, not even its own
+    account's; only the sizes offered follow from it.
 - **Its log lines**: as a conversion starts, the transcoder says what it
   makes and with what, as a job's line does ("conversion started: video
   copy h264→h264 1920x1080→1920x1080, audio truehd→aac 2ch", or, made
@@ -2061,11 +2082,11 @@ support converted downloads. Native apps are planned. Jellyfin's apps only downl
     in, so two devices don't evict each other's files in turn. The hourly
     job keeps to the budget too, so lowering it frees space within the
     hour.
-  - **Disk space**: below the data folder's first disk-space threshold,
-    kept files go, the oldest kept first, until it's above it again, at
+  - **Disk space**: where the data folder's disk is low, as set
+    (5 GB or 5% unless changed), kept files go, the oldest kept first, until it's above it again, at
     each clear-up and before a conversion starts, none unless letting
-    them all go would be enough; only then do new conversions wait. Below 1 GB (or the first threshold, where that's
-    less), kept files go the same, then one under way stops, back to
+    them all go would be enough; only then do new conversions wait. Below 1 GB (or 5% of the disk, where that's
+    less), which isn't a setting, kept files go the same, then one under way stops, back to
     `queued`, and its people are told
     by `conversion_changed` ([ops.md](ops.md#disk-space)). A file a
     device has still to collect is never let go for the disk. A conversion

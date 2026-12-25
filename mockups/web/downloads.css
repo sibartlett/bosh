@@ -43,7 +43,26 @@
 /* Where the quiet actions share one row under Play, each label is one line
    in its slot: a longer one ("Converting for MacBook Pro") is cut short,
    never running over My List or Rate. */
+.dl-control .dl-short {
+  display: none;
+}
+/* "Removed from iPad" is "Removed" where it has no room: on a phone, and in
+   that shared row; the control's name still says where. */
+@media (max-width: 680px) {
+  .dl-control .dl-full {
+    display: none;
+  }
+  .dl-control .dl-short {
+    display: inline;
+  }
+}
 @container actions (max-width: 600px) {
+  .dl-control .dl-full {
+    display: none;
+  }
+  .dl-control .dl-short {
+    display: inline;
+  }
   .sheet-actions .dl-control > span {
     max-width: 100%;
     overflow: hidden;
@@ -649,7 +668,17 @@
 .dl-nowrap {
   white-space: nowrap;
 }
-.dl-dev-head h2 .dl-count {
+.dl-dev-head h2 /* An older device of a name another has: that it can be removed. */
+.dl-older {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 0 10px;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+.dl-count {
   margin-left: 4px;
 }
 .dl-dev-menu .dl-danger,
@@ -915,6 +944,33 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
   .dl-main {
     gap: 12px;
     padding-inline: 0;
+  }
+  /* Try again goes under why it failed, from where the words start, past the
+     80px picture and its gap, as Recorded's do: beside it, a long reason has
+     no room. × keeps its column. */
+  .dl-row:has(> [data-dl-again]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .dl-row > [data-dl-again] {
+    grid-area: 2 / 1;
+    justify-self: start;
+    margin-block-end: 12px;
+    margin-inline-start: 92px;
+  }
+  .dl-where-main:has(.dl-small-button) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .dl-where-main:has(.dl-small-button) .dl-where-end {
+    display: contents;
+  }
+  .dl-where-main .dl-small-button {
+    grid-area: 2 / 1;
+    justify-self: start;
+  }
+  .dl-where-main:has(.dl-small-button) .dl-x {
+    margin-inline-end: -4px;
   }
   /* An ended row opens its menu, which holds Download again. */
   .dl-row > .btn.secondary {

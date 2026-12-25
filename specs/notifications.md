@@ -128,7 +128,7 @@ themselves, except where marked. Not built yet ([Phases](#phases)):
 | Area | Kind | When |
 |---|---|---|
 | Backups | `backup_failed` (can't be turned off) | A backup failed, or none has succeeded in 2 days ([ops.md](ops.md#backups)) |
-| Disks | `disk_low` (can't be turned off) | Free space below ops.md's thresholds ([ops.md](ops.md#disk-space)) |
+| Disks | `disk_low` (can't be turned off) | Free space below what's set as low, 5 GB or 5% of the disk unless changed ([ops.md](ops.md#disk-space)) |
 | Libraries | `location_offline` | A location has been offline for 10 minutes ([scanning.md](scanning.md#finding-changes)) |
 | Libraries | `scan_problems` | Files with problems (unreadable, and `.strm` addresses refused once [those files](scanning.md#strm-files) are read; [scanning.md](scanning.md#errors)); in the daily summary |
 | Libraries | `move_finished` | A move from Plex finished, with its report, or failed ([moving-in.md](moving-in.md#progress-and-the-report)) |

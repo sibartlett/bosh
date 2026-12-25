@@ -44,6 +44,12 @@
 //                   what it has of it: cleared, it goes as ?dl=removed's does
 //   ?dl=rows        Tenet here, on two devices of one name, coming to one
 //                   more and failed on another: the menu's rows
+//   ?dl=season-there
+//                   Slow Horses season 5 on the iPad (the iPhone on an iPad)
+//                   too: three episodes there, two on their way
+//   ?copy=hevc      the film's video is HEVC: Original only for a device
+//                   that says it plays it (not the iPad, in the sample)
+//   ?copy=hdr       its video can't be copied: no Original for any
 //   ?dl=season-failed
 //                   two of Slow Horses season 5 failed on the iPad (the
 //                   iPhone on an iPad), with nothing else of it there
@@ -145,6 +151,15 @@
   const accountDevices = (H.devices[account] ||= []);
   if (params.get("twins") === "1" || params.get("dl") === "rows")
     accountDevices.push({ id: "iphone-old", name: "iPhone · Bosh app", free: 4, seen: "3 weeks ago" });
+  // ?twins=old: one not opened for over a month, beside another in use: its removal is suggested.
+  if (params.get("twins") === "old")
+    accountDevices.push({
+      id: "iphone-old",
+      name: "iPhone · Bosh app",
+      free: 4,
+      seen: "last month",
+      replaced: "iphone",
+    });
   // ?twins=2: two more of one name that last opened Bosh at the same time.
   if (params.get("twins") === "2")
     accountDevices.push(
@@ -284,11 +299,12 @@
     ["360p", 0.9],
   ];
   // The original: the copy's video as it is, its audio converted, offered
-  // where the video can be copied (H.264, SDR, one file, no picture
-  // subtitle burned in). The sample's copies are; ?copy=hevc shows one
-  // that isn't. Its size from the copy's own bitrate; never suggested.
+  // where the video can be copied and the device it's for plays it (H.264,
+  // or HEVC where the device says so; SDR, one file, no picture subtitle
+  // burned in). Its size from the copy's own bitrate; never suggested.
   const ORIGINAL = ["Original", 12.4];
-  const canOriginal = () => params.get("copy") !== "hevc" && !["Español", "Unknown"].includes(subsShown());
+  const playsCopy = () => params.get("copy") !== "hdr" && (params.get("copy") !== "hevc" || choice?.device !== "ipad");
+  const canOriginal = () => playsCopy() && !["Español", "Unknown"].includes(subsShown());
   // The subtitles a download has with none picked, as the server says: with
   // English audio none, with another, English's.
   const usualSubs = () =>
@@ -453,6 +469,12 @@
       state: "failed",
       reason: "The copy it was made from is no longer in the library.",
     });
+    if (dlParam === "season-there")
+      [1, 2, 3, 4, 5].forEach((n) =>
+        add(`show-slow-horses/5/${n}`, "720p", n < 4 ? { state: "on_device" } : { state: "queued" }, {
+          device: here() === "ipad" ? "iphone" : "ipad",
+        }),
+      );
     if (dlParam === "season-failed")
       [1, 2].forEach((n) =>
         add(
@@ -591,7 +613,7 @@
           : { icon: ic("kept"), label: `On ${who}`, line: `On ${esc(longName(target(d)))} · ${d.quality}` };
       // Until it next opens Bosh: then it's gone from there, and from here.
       case "removing":
-        return { icon: ic("phone"), label: `Removed from ${who}`, line: elsewhereWords(d) };
+        return { icon: ic("phone"), label: `Removed from ${who}`, short: "Removed", line: elsewhereWords(d) };
       case "failed":
         return { icon: ic("alert"), label: "Download failed", line: esc(d.reason), failed: true };
     }
@@ -607,7 +629,12 @@
     const live = list.filter(isThere);
     const where = new Set(live.map(target));
     if (list.length > 1 && list.every((d) => d.state === "removing"))
-      return { icon: ic("phone"), label: `Removed from ${list.length} devices`, state: "removing" };
+      return {
+        icon: ic("phone"),
+        label: `Removed from ${list.length} devices`,
+        short: "Removed",
+        state: "removing",
+      };
     const one =
       live.find(forHere) ||
       (where.size === 1 ? live[0] : null) ||
@@ -628,13 +655,16 @@
   // The sample's children's profiles have downloads off in their limits.
   const limitsAllow = () => rights().to !== "off";
   const shown = () => !offline && limitsAllow();
+  // A control's words, or on a phone the shorter ones where there are any: its name has them in full.
+  const labelled = (text, short) =>
+    short ? `<span class="dl-full">${text}</span><span class="dl-short">${short}</span>` : text;
   function control(key, label) {
     if (!shown()) return "";
     const w = summary(entries(key));
     if (!w)
       return `<button type="button" class="sheet-secondary dl-control" data-dl-open="${esc(key)}" aria-haspopup="dialog" aria-label="Download ${esc(label)}">${ic("download")}<span>Download</span></button>`;
     const pct = w.pct != null ? ` <span class="dl-pct">${w.pct}%</span>` : "";
-    return `<button type="button" class="sheet-secondary dl-control is-${w.state}" data-dl-open="${esc(key)}" aria-haspopup="dialog" aria-label="${esc(w.label)}${w.pct != null ? `, ${w.pct}%` : ""}: ${esc(label)}">${w.icon}<span>${esc(w.label)}${pct}</span></button>`;
+    return `<button type="button" class="sheet-secondary dl-control is-${w.state}" data-dl-open="${esc(key)}" aria-haspopup="dialog" aria-label="${esc(w.label)}${w.pct != null ? `, ${w.pct}%` : ""}: ${esc(label)}">${w.icon}<span>${labelled(esc(w.label), w.short)}${pct}</span></button>`;
   }
   window.downloadControl = (id, name) => control(id, name);
   // The offline player says the size it was downloaded at.
@@ -695,7 +725,7 @@
       return `<button type="button" class="sheet-secondary dl-control dl-season is-failed" data-dl-open="${key}" aria-haspopup="dialog" aria-label="Download failed: ${name}">${ic("alert")}<span>Download failed</span></button>`;
     if (!all_.length && every.length) {
       const text = `Removed from ${every.length > 1 ? `${every.length} devices` : esc(shortOf(every[0].device))}`;
-      return `<button type="button" class="sheet-secondary dl-control dl-season" data-dl-open="${key}" aria-haspopup="dialog" aria-label="${text}: ${name}">${ic("phone")}<span>${text}</span></button>`;
+      return `<button type="button" class="sheet-secondary dl-control dl-season" data-dl-open="${key}" aria-haspopup="dialog" aria-label="${text}: ${name}">${ic("phone")}<span>${labelled(text, "Removed")}</span></button>`;
     }
     if (!all_.length)
       return `<button type="button" class="sheet-secondary dl-control dl-season" data-dl-open="${key}" aria-haspopup="dialog" aria-label="Download ${name}">${ic("download")}<span>Download ${name}</span></button>`;
@@ -1018,8 +1048,16 @@
             under,
           });
         }
-        const end =
-          x.done && here_
+        // Another device's: × for what's on its way there, at once, then the trash can for what's there, asked first.
+        const to = esc(longName(x.device));
+        const button = (what, label, title, icon) =>
+          `<button type="button" class="dl-x" data-dl-${what}="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="${label}" title="${title}">${ic(icon)}</button>`;
+        const end = !x.mine
+          ? (x.coming
+              ? button("cancel-season", `Cancel the ${plural(x.coming, "episode")} coming to ${to}`, "Cancel", "close")
+              : "") +
+            (x.done ? button("remove-season-from", `Remove season ${s.season} from ${to}`, "Remove", "trash") : "")
+          : x.done && here_
             ? `<button type="button" class="dl-x" data-dl-remove-season="${esc(key)}" aria-label="Remove season ${s.season} from this device" title="Remove">${ic("trash")}</button>`
             : "";
         return whereRow(x.device, x.mine, {
@@ -1216,6 +1254,24 @@
       redraw(`The rest of the season is queued for ${deviceName(target({ device }))}.`, key);
       return;
     }
+    const cancelSeason = e.target.closest("[data-dl-cancel-season]");
+    if (cancelSeason) {
+      const key = cancelSeason.dataset.dlCancelSeason;
+      const to = cancelSeason.dataset.dlTo;
+      const list = shares(key)
+        .find((x) => x.device === to)
+        .ds.filter((d) => d.state !== "on_device");
+      list.forEach(drop);
+      menu().hidePopover();
+      redraw(`Canceled ${plural(list.length, "episode")} for ${shortName(to)}.`, key);
+      return;
+    }
+    const seasonFrom = e.target.closest("[data-dl-remove-season-from]");
+    if (seasonFrom) {
+      menu().hidePopover();
+      askRemoveSeasonFrom(seasonFrom.dataset.dlRemoveSeasonFrom, seasonFrom.dataset.dlTo);
+      return;
+    }
     const removeSeason = e.target.closest("[data-dl-remove-season]");
     if (removeSeason) {
       menu().hidePopover();
@@ -1339,6 +1395,35 @@
       false,
     );
   }
+  // What another device has of a season, from its menu.
+  function askRemoveSeasonFrom(key, to) {
+    const { done, coming } = shares(key).find((x) => x.device === to);
+    const files = done === 1 ? "The file" : `The ${done} files`;
+    const [go, they] = done === 1 ? ["goes", "It"] : ["go", "They"];
+    const left = coming
+      ? ` The ${coming} still on ${coming === 1 ? "its way isn’t" : "their way aren’t"} canceled.`
+      : "";
+    window.boshAdmin.openDialog(
+      `<h2 id="adm-dialog-title">Remove season ${key.split("/")[1]} from ${esc(longName(to))}?</h2><div class="dialog-lede"><p>${files} on ${esc(plainOf(to))} ${go} the next time Bosh opens there. ${they} can be downloaded again while Bosh is reachable.${left}</p></div><div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn danger-fill" data-dl-confirm-season-from="${esc(key)}" data-dl-to="${esc(to)}">Remove${done === 1 ? "" : ` ${done} downloads`}</button></div>`,
+      false,
+    );
+  }
+  document.addEventListener("click", (e) => {
+    const from = e.target.closest("[data-dl-confirm-season-from]");
+    if (!from) return;
+    const { dlConfirmSeasonFrom: key, dlTo: to } = from.dataset;
+    const list = shares(key)
+      .find((x) => x.device === to)
+      .ds.filter((d) => d.state === "on_device");
+    list.forEach((d) => (d.state = "removing"));
+    from.closest("dialog").close();
+    setTimeout(() =>
+      redraw(
+        `${plural(list.length, "download")} ${list.length === 1 ? "goes" : "go"} from ${shortName(to)} the next time Bosh opens there.`,
+        key,
+      ),
+    );
+  });
   document.addEventListener("click", (e) => {
     const from = e.target.closest("[data-dl-confirm-from]");
     if (!from) return;
@@ -1603,6 +1688,11 @@
         const line = twinNote(g.id)
           ? "As it was when Bosh last opened there."
           : `As it was when Bosh last opened there, ${devices[g.id].seen}.`;
+        // Not opened for a month, with another of its name in use: that it can go. Only said, to those who manage.
+        const newer = manager() && devices[g.id].replaced;
+        const older = newer
+          ? `<p class="dl-older"><span>Another ${esc(shortOf(newer))} opened Bosh ${esc(devices[newer].seen)}. If this one isn’t used any more, remove it.</span><button type="button" class="btn secondary small" data-dl-forget="${g.id}" aria-label="Remove ${esc(longName(g.id))}">Remove</button></p>`
+          : "";
         const where = (d) => ` ${PENDING.includes(d.state) ? "for" : "from"} ${shortName(g.id)}`;
         const rows = g.list
           .map((d) => {
@@ -1629,7 +1719,7 @@
                 });
           })
           .join("");
-        return `<section class="dl-section dl-dev" aria-labelledby="dl-dev-${g.id}-h">${head}<p class="dl-section-line">${line}</p>${rows ? `<ul class="dl-list">${rows}</ul>` : '<p class="dl-none is-small">No downloads.</p>'}</section>`;
+        return `<section class="dl-section dl-dev" aria-labelledby="dl-dev-${g.id}-h">${head}<p class="dl-section-line">${line}</p>${older}${rows ? `<ul class="dl-list">${rows}</ul>` : '<p class="dl-none is-small">No downloads.</p>'}</section>`;
       })
       .join("")}${appsGroup()}`;
   }
@@ -2026,6 +2116,8 @@
     [
       link(`?#title/${TENET}`, "Film: Download"),
       link(`?dl=menu#title/${TENET}`, "Film: Download’s menu"),
+      link(`?dl=menu&copy=hevc#title/${TENET}`, "Film: Download’s menu, in HEVC (no Original for the iPad)"),
+      link(`?dl=menu&copy=hdr#title/${TENET}`, "Film: Download’s menu, its video can’t be copied"),
       link(`?dl=menu&subs=unknown#title/${TENET}`, "Film: Download’s menu, subtitles with no language"),
       link(`?dl=loading#title/${TENET}`, "Film: Download’s menu, before it’s known where it is"),
       link(`?dl=queued${t}`, "Film: queued"),
@@ -2045,6 +2137,7 @@
       link(`?http=1#title/${TENET}`, "At a plain http:// address"),
       "<hr>",
       link("?#show/show-slow-horses/season-5", "A season and its episodes"),
+      link("?dl=season-there#show/show-slow-horses/season-5", "A season: here and on another device"),
       link("?dl=season-failed#show/show-slow-horses/season-5", "A season: failed on another device"),
       "<hr>",
       link(`?dl=ask${t}`, "Film: the notifications ask, at a first download"),
@@ -2078,6 +2171,7 @@
       link("?offline=1&dl=locked#downloads", "Offline, past the offline limit (as Robin)", "robin"),
       link("?watched=remove#downloads", "Downloads: removing them once watched"),
       link("?twins=1#downloads/other", "Other devices: two of one name"),
+      link("?twins=old#downloads/other", "Other devices: an older one of a name another has"),
       link("?twins=2#downloads/other", "Other devices: two of one name, opened at the same time"),
       link("?offline=1#play/show-slow-horses/5/2/resume/state-offline", "Playing offline"),
       link("?offline=1#play/show-slow-horses/5/2/resume/state-offline-settings", "Playing offline: Settings"),
