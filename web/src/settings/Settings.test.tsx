@@ -959,7 +959,7 @@ test("a country nothing follows is just said, and library names keep their case"
   expect(screen.queryByText("Looking up again in the background")).toBeNull();
   refetch = [{ what: "ratings", libraries: ["l3"] }];
   await userEvent.selectOptions(country, "IE");
-  expect(await screen.findByText(/^iTunes now follows United Kingdom/)).toBeTruthy();
+  expect(await screen.findByText(/^iTunes now follows the United Kingdom/)).toBeTruthy();
 });
 
 test("the creation form follows the server's scan capabilities", async () => {

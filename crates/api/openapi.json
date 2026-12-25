@@ -54657,7 +54657,7 @@
           },
           "path": {
             "type": "string",
-            "description": "Its first file, by its whole path; a show's folder."
+            "description": "Its first file, by its whole path; a show's folder, where it has one."
           },
           "title": {
             "type": "string",

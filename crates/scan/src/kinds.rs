@@ -160,15 +160,13 @@ pub(crate) fn name_from_location(guess: &mut Guess, root: &str, max_year: i32) {
     if !guess.title.is_empty() || !episode.show_folder.is_empty() {
         return;
     }
-    let folder = root.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or_default();
-    let (title, year) = names::title_and_year(folder, max_year);
-    guess.title = title;
-    guess.year = guess.year.or(year);
+    let location = episodes::location_name(root, max_year);
+    guess.title = location.title;
+    guess.year = guess.year.or(location.year);
     if guess.ids.is_empty() {
-        let (tmdb, imdb) = names::extract_ids(folder);
-        guess.ids.extend(tmdb.map(|id| ("tmdb", id.to_string())));
-        guess.ids.extend(episodes::tvdb_of(folder).map(|id| ("tvdb", id.to_string())));
-        guess.ids.extend(imdb.map(|id| ("imdb", id)));
+        guess.ids.extend(location.tmdb_id.map(|id| ("tmdb", id.to_string())));
+        guess.ids.extend(location.tvdb_id.map(|id| ("tvdb", id.to_string())));
+        guess.ids.extend(location.imdb_id.map(|id| ("imdb", id)));
     }
 }
 

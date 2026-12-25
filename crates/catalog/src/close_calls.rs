@@ -72,7 +72,7 @@ impl Catalog {
     /// The close calls a page at a time, by keyset (api.md#listings): at
     /// most `limit` after `after` (a call's time matched and id). A copy's
     /// is in the library of its first file there, a show's in its library
-    /// first by name.
+    /// first by name, of those with a file of it.
     pub async fn close_calls_after(
         &self,
         library: Option<Uuid>,
@@ -93,7 +93,8 @@ impl Catalog {
                     JOIN locations o ON o.id = f.location_id
                     WHERE cp.copy_id = c.copy_id AND (?1 IS NULL OR o.library_id = ?1) ORDER BY cp.position LIMIT 1),
                    (SELECT lw.library_id FROM library_works lw JOIN libraries x ON x.id = lw.library_id
-                    WHERE c.copy_id IS NULL AND lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1)
+                    WHERE c.copy_id IS NULL AND lw.work_id = w.id AND lw.copies > 0
+                      AND (?1 IS NULL OR lw.library_id = ?1)
                     ORDER BY x.name, x.id LIMIT 1))
                WHERE w.origin = 'provider' AND (?3 IS NULL OR (c.decided, c.id) < (?2, ?3))
                  AND (c.copy_id IS NULL OR c.copy_id NOT IN (SELECT copy_id FROM hidden_copies))
@@ -113,7 +114,8 @@ impl Catalog {
                               JOIN locations o ON o.id = f.location_id
                               WHERE cp.copy_id = c.copy_id AND (?1 IS NULL OR o.library_id = ?1))
                       OR EXISTS (SELECT 1 FROM library_works lw
-                                 WHERE c.copy_id IS NULL AND lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1)))"#,
+                                 WHERE c.copy_id IS NULL AND lw.work_id = w.id AND lw.copies > 0
+                                   AND (?1 IS NULL OR lw.library_id = ?1)))"#,
             library
         )
         .fetch_one(&mut *read)

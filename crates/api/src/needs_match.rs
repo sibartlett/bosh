@@ -63,12 +63,14 @@ pub(crate) struct ParsedName {
 }
 
 /// Where a work is kept, by its first file at `path` under `root`, and what
-/// that says of it: a movie's file and its name; a show's folder, and its
-/// name there or, without one, in its episode's.
+/// that says of it: a movie's file and its name; a show's folder and its
+/// name there, or its file's own path where it's loose among other shows'.
 fn named(state: &AppState, show: bool, root: &str, path: &str) -> (String, ParsedName) {
     let max_year = context::time::max_year(state.context.clock().now());
     if show {
-        let name = scan::episodes::parse_episode(path, max_year);
+        let name = scan::episodes::parse_episode_in(root, path, max_year);
+        let loose = !path.contains('/') && !scan::episodes::parse_episode(path, max_year).show.is_empty();
+        let kept = if loose { whole_path(root, path) } else { show_path(root, &name.show_folder) };
         let parsed = ParsedName {
             year: name.year,
             edition: None,
@@ -78,7 +80,7 @@ fn named(state: &AppState, show: bool, root: &str, path: &str) -> (String, Parse
             tvdb_id: name.tvdb_id,
             title: name.show,
         };
-        return (show_path(root, &name.show_folder), parsed);
+        return (kept, parsed);
     }
     let name = scan::names::parse_movie(path, max_year);
     let parsed = ParsedName {
@@ -111,7 +113,7 @@ pub(crate) struct WaitingInfo {
     /// As its files' names say.
     title: String,
     year: Option<i64>,
-    /// Its first file, by its whole path; a show's folder.
+    /// Its first file, by its whole path; a show's folder, where it has one.
     path: String,
     /// What that file's name, or that folder's, says.
     parsed: ParsedName,

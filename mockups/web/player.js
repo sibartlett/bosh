@@ -314,7 +314,8 @@
       copy: {
         ...copyFor(copyRes === "4K" ? "4K" : "1080p", copyRange || "SDR"),
         path:
-          rawPath(id) ||
+          (rawPath(id) &&
+            `${rawPath(id)}/${rawPath(id).split("/").pop()}.S01E${String(entry.ep[0]).padStart(2, "0")}.mkv`) ||
           `/volume1/media/TV/${show.title}/Season ${String(entry.season).padStart(2, "0")}/${show.title} - S${String(entry.season).padStart(2, "0")}E${String(entry.ep[0]).padStart(2, "0")}${pairedWith(show, entry.season, entry.ep) ? "-E" + String(pairedWith(show, entry.season, entry.ep)[0]).padStart(2, "0") : ""}.mkv`,
       },
     };

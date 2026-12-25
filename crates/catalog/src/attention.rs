@@ -41,9 +41,9 @@ pub struct Waiting {
     /// episodes'.
     pub files: i64,
     /// Other movies waiting whose files are in the same folder, named alike
-    /// (the same title and year): a choice can be theirs too. None for a
-    /// show, which is matched whole.
-    pub alike: Vec<Uuid>,
+    /// (the same title and year), each with its revision: a choice can be
+    /// theirs too. None for a show, which is matched whole.
+    pub alike: Vec<(Uuid, i64)>,
 }
 
 /// A page of the works waiting, how many there are in all, and where the
@@ -224,10 +224,11 @@ impl Catalog {
         .fetch_one(&mut *read)
         .await?;
         let next = rows.get(limit).and(rows.get(limit.saturating_sub(1))).map(|r| (r.added, r.id));
-        let alike = MoviesWaiting::read(&mut read).await?;
+        let movies = MoviesWaiting::read(&mut read).await?;
         let mut items = Vec::with_capacity(limit);
         for row in rows.into_iter().take(limit) {
-            if let Some(waiting) = waiting_in(&mut read, row.id, library, &alike).await? {
+            if let Some(mut waiting) = waiting_in(&mut read, row.id, library).await? {
+                waiting.alike = movies.alike(&waiting);
                 items.push(waiting);
             }
         }
@@ -238,8 +239,11 @@ impl Catalog {
     /// merged, made the owner's own or gone meanwhile).
     pub async fn waiting_work(&self, work: Uuid) -> Result<Option<Waiting>, CatalogError> {
         let mut read = self.db.read().begin().await?;
-        let alike = MoviesWaiting::read(&mut read).await?;
-        waiting_in(&mut read, work, None, &alike).await
+        let Some(mut waiting) = waiting_in(&mut read, work, None).await? else { return Ok(None) };
+        if waiting.work.kind == "movie" {
+            waiting.alike = MoviesWaiting::read(&mut read).await?.alike(&waiting);
+        }
+        Ok(Some(waiting))
     }
 
     /// The blob a candidate's poster, `provider`'s picture named `file`,
@@ -658,12 +662,12 @@ async fn unplayable_in(
 }
 
 /// Work `work` as it waits in Needs a match, in `library` (its latest
-/// otherwise); `None` if it isn't waiting there, or has no file.
+/// otherwise); `None` if it isn't waiting there, or has no file. Those named
+/// alike are left to [`MoviesWaiting`].
 async fn waiting_in(
     read: &mut Transaction<'static, Sqlite>,
     work: Uuid,
     library: Option<Uuid>,
-    movies: &MoviesWaiting,
 ) -> Result<Option<Waiting>, CatalogError> {
     let row = sqlx::query!(
         r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS "added!: i64",
@@ -691,10 +695,6 @@ async fn waiting_in(
     )
     .fetch_one(&mut **read)
     .await?;
-    let alike = match row.kind.as_str() {
-        "show" => Vec::new(),
-        _ => movies.alike(work, (&row.title, row.year), first.location, &first.path),
-    };
     let ids = ids_of(read, work).await?;
     Ok(Some(Waiting {
         work: Unmatched {
@@ -714,13 +714,12 @@ async fn waiting_in(
         root: first.root,
         path: first.path,
         files,
-        alike,
+        alike: Vec::new(),
     }))
 }
 
 /// A work's first file ([`first_file`]).
 pub(crate) struct FirstFile {
-    pub location: Uuid,
     /// Its location's root.
     pub root: String,
     /// Its path there.
@@ -737,7 +736,7 @@ pub(crate) async fn first_file(
 ) -> Result<Option<FirstFile>, CatalogError> {
     Ok(sqlx::query_as!(
         FirstFile,
-        r#"SELECT f.location_id AS "location!: Uuid", l.root, f.path
+        r#"SELECT l.root, f.path
            FROM works w JOIN visible_copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id
            JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
            WHERE w.root_id = ?1 AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))
@@ -750,39 +749,42 @@ pub(crate) async fn first_file(
 }
 
 /// The movies waiting, by where each has a file and what it's called: the
-/// location, the folder there, the title folded and the year. Read once for
-/// a page of them: a folder may hold a whole library's files, so asking the
-/// folder for each would read them all each time.
-struct MoviesWaiting(HashMap<(Uuid, String, Vec<String>, Option<i64>), Vec<Uuid>>);
+/// library, the location's root, the folder there, the title folded and the year. Read
+/// once for a page of them: a folder may hold a whole library's files, so
+/// asking the folder for each would read them all each time.
+struct MoviesWaiting(HashMap<(Uuid, String, String, Vec<String>, Option<i64>), Vec<(Uuid, i64)>>);
 
 impl MoviesWaiting {
     async fn read(read: &mut Transaction<'static, Sqlite>) -> Result<Self, CatalogError> {
         // From those waiting, whatever SQLite makes of the files' numbers.
         let rows = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid", w.title, w.year, f.location_id AS "location!: Uuid", f.path
-               FROM match_attempts a CROSS JOIN works w ON w.id = a.work_id CROSS JOIN copies c ON c.work_id = w.id
-               CROSS JOIN copy_parts p ON p.copy_id = c.id CROSS JOIN files f ON f.id = p.file_id
+            r#"SELECT w.id AS "id!: Uuid", w.title, w.year, w.revision,
+                      l.library_id AS "library!: Uuid", l.root, f.path
+               FROM match_attempts a CROSS JOIN works w ON w.id = a.work_id
+               CROSS JOIN visible_copies c ON c.work_id = w.id CROSS JOIN copy_parts p ON p.copy_id = c.id
+               CROSS JOIN files f ON f.id = p.file_id CROSS JOIN locations l ON l.id = f.location_id
                WHERE w.origin = 'unidentified' AND w.kind = 'movie' ORDER BY w.id"#
         )
         .fetch_all(&mut **read)
         .await?;
-        let mut waiting: HashMap<_, Vec<Uuid>> = HashMap::new();
+        let mut waiting: HashMap<_, Vec<(Uuid, i64)>> = HashMap::new();
         for row in rows {
-            let named = (row.location, folder_of(&row.path).to_owned(), fold(&row.title), row.year);
+            let named = (row.library, row.root, folder_of(&row.path).to_owned(), fold(&row.title), row.year);
             let works = waiting.entry(named).or_default();
             // In order, so one with several files there is beside itself.
-            if works.last() != Some(&row.id) {
-                works.push(row.id);
+            if works.last().is_none_or(|&(last, _)| last != row.id) {
+                works.push((row.id, row.revision));
             }
         }
         Ok(Self(waiting))
     }
 
-    /// Those but `work` with a file in the folder of `path` in `location`,
-    /// titled and dated as it is.
-    fn alike(&self, work: Uuid, (title, year): (&str, Option<i64>), location: Uuid, path: &str) -> Vec<Uuid> {
-        let named = (location, folder_of(path).to_owned(), fold(title), year);
-        self.0.get(&named).into_iter().flatten().copied().filter(|&id| id != work).collect()
+    /// The others with a file in the folder of `one`'s first, titled and
+    /// dated as it is.
+    fn alike(&self, one: &Waiting) -> Vec<(Uuid, i64)> {
+        let folder = folder_of(&one.path).to_owned();
+        let named = (one.library, one.root.clone(), folder, fold(&one.work.title), one.work.year);
+        self.0.get(&named).into_iter().flatten().copied().filter(|&(id, _)| id != one.work.id).collect()
     }
 }
 

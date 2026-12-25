@@ -62,14 +62,21 @@ async fn a_show_waiting_is_listed_once_by_its_folder() {
 }
 
 #[tokio::test]
-async fn a_show_without_a_folder_of_its_own_is_its_locations() {
-    let s = server().await;
-    waiting(&s, "Lantern", &[("Season 1/Lantern S01E01.mkv", &[1])], 20).await;
-    let list = s.get(LIST).await;
-    assert_eq!(
-        (&list["items"][0]["path"], &list["items"][0]["parsed"]["title"]),
-        (&json!("/shows"), &json!("Lantern"))
-    );
+async fn a_show_without_a_folder_of_its_own_is_its_location_or_its_file() {
+    // Its season's folder at the location's root, its files named after it
+    // or not: the location is the show, and names it where they don't. A
+    // file loose there, beside other shows', is named itself.
+    for (path, at, title) in [
+        ("Season 1/Lantern S01E01.mkv", "/shows", "Lantern"),
+        ("Season 1/S01E01.mkv", "/shows", "shows"),
+        ("S01E01.mkv", "/shows", "shows"),
+        ("Lantern S01E01.mkv", "/shows/Lantern S01E01.mkv", "Lantern"),
+    ] {
+        let s = server().await;
+        waiting(&s, "Lantern", &[(path, &[1])], 20).await;
+        let item = &s.get(LIST).await["items"][0];
+        assert_eq!((&item["path"], &item["parsed"]["title"]), (&json!(at), &json!(title)), "{path}");
+    }
 }
 
 #[tokio::test]
@@ -137,4 +144,21 @@ async fn a_shows_close_call_is_a_shows() {
     let call = &calls["items"][0];
     assert_eq!((&call["path"], &call["parsed"]["title"]), (&json!("/shows/Severance"), &json!("Severance")), "{call}");
     assert_eq!(call["chosen"]["kind"], "show");
+
+    // Asked for in a library before that one by name, which has none of its
+    // files: it's in the one that has.
+    let mut tx = s.db.write().await.unwrap();
+    for sql in [
+        "INSERT INTO libraries (id, name, kind, language, country, position, created, seq)
+         SELECT ?1, 'Anime', kind, language, country, 9, created, seq FROM libraries",
+        "INSERT INTO library_works (library_id, work_id, root_id, kind) VALUES (?1, ?1, ?1, 'show')",
+    ] {
+        sqlx::query(sql).bind(show).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let calls = s.get("/api/v1/libraries/close-calls").await;
+    assert_eq!((&calls["items"][0]["library"]["name"], &calls["total"]), (&call["library"]["name"], &json!(1)));
+    assert_eq!(calls["items"][0]["path"], "/shows/Severance");
+    let there = s.get(&format!("/api/v1/libraries/close-calls?library={show}")).await;
+    assert_eq!(there, json!({ "items": [], "total": 0 }));
 }

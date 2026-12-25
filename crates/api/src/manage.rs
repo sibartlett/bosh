@@ -509,15 +509,7 @@ pub(crate) async fn match_by_hand(
     let mut alike_works = Vec::new();
     if alike {
         match state.catalog.waiting_work(work).await {
-            Ok(Some(waiting)) => {
-                for other in waiting.alike {
-                    match state.catalog.waiting_work(other).await {
-                        Ok(Some(other)) => alike_works.push((other.work.id, other.work.revision)),
-                        Ok(None) => {}
-                        Err(err) => return Err(Box::new(internal(&err))),
-                    }
-                }
-            }
+            Ok(Some(waiting)) => alike_works = waiting.alike,
             Ok(None) => {}
             Err(err) => return Err(Box::new(internal(&err))),
         }

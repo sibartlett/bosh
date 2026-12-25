@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.root, f.path\n           FROM works w JOIN visible_copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id\n           JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n           WHERE w.root_id = ?1 AND (?2 IS NULL OR l.library_id IN (SELECT unhex(value) FROM json_each(?2)))\n           ORDER BY c.added, c.id, p.position LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "root",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "root"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "bebf5aa35770f08554a637b04a1123d0bcdc6e698041b583e82ea715ad2dd4c9"
+}

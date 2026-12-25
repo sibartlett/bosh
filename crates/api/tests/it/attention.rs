@@ -669,6 +669,18 @@ async fn a_choice_goes_to_the_works_named_alike_in_its_folder() {
     };
     assert_eq!(alike(s.beast), 1, "{list}");
     assert_eq!(alike(others[1]), 0);
+    // One whose file has gone isn't listed, so it isn't offered either.
+    s.write("UPDATE files SET missing_since = 1 WHERE path LIKE '%Extras.mkv'").await;
+    assert_eq!(
+        s.get("/api/v1/libraries/needs-match").await["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == s.beast.to_string())
+            .unwrap()["alike"],
+        0
+    );
+    s.write("UPDATE files SET missing_since = NULL").await;
 
     let uri = format!("/api/v1/works/{}/match", s.beast);
     let answer = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "1094473", "alike": true }))).await;

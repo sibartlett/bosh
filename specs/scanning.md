@@ -835,7 +835,8 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   when the provider was last asked, how many other works waiting in the
   same folder share its folded title and year, and the candidates the
   last attempt kept. A show has its folder's path (the location's,
-  where the location is the show) and what `scan::episodes` reads of the
+  where the location is the show; its first file's, where that's loose in
+  the location, its name saying which show) and what `scan::episodes` reads of the
   show from it, how many files its episodes have in that library, and none
   named alike: a choice, or Mark as the owner's own, is of the whole show.
   Each candidate keeps its poster's address and why
