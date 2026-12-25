@@ -1088,8 +1088,9 @@ listed, so its works follow the library:
   "today" and a date's day begin at its midnight. A language is found by any
   of its codes, whichever a file's tracks have (`fr`, `fre`, `fra`), and in
   every region (`pt-BR` and `pt_BR` are Portuguese), and a group of languages
-  by each of its own ("is Norwegian" finds Bokmål, `nob`, and Nynorsk, `nno`),
-  as Jellyfin apps' filters find a track's
+  by each of its own ("is Norwegian" finds Bokmål, `nob`, and Nynorsk, `nno`).
+  One of those is found with the group's code before it too ("is Cantonese"
+  finds `yue` and `zh-yue`), as Jellyfin apps' filters find a track's
   ([jellyfin.md](jellyfin.md#browsing)); "is not" leaves the same titles out. A
   rule names no region. Subtitle languages count the subtitle files beside a
   video as well as the tracks in it.
@@ -1706,6 +1707,8 @@ From Pley's search, which finds what people mean through slips.
   tracks, then what the person watched and what is available. People: the
   most credited first. A channel's number typed in full counts as its
   whole name.
+  A search from Jellyfin's apps lists titles in that order too, with every
+  word but the last a whole one ([jellyfin.md](jellyfin.md#browsing)).
 - **Slips**: a word that nothing has stands for the closest words that
   exist, the query's other words choosing between them:
   - one letter added, dropped, changed or two swapped from 4 letters, two

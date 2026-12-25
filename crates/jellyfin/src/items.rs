@@ -811,6 +811,12 @@ impl Listed {
         }
     }
 
+    /// What it's called, for a search: a double file's episode by its
+    /// second's title too.
+    fn titles(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.title).chain(self.episode.iter().flat_map(|e| &e.others))
+    }
+
     /// A season's or an episode's place in its show, specials first, as the
     /// catalog has it; none for a movie or a show.
     fn place(&self) -> Option<i64> {
@@ -1356,9 +1362,7 @@ async fn gathered(
         works.retain(|w| shows::is_virtual(w) == missing);
     }
     if let Some(term) = search_term(q) {
-        // A double file's episode by its second's title too.
-        let others = |w: &Listed| w.episode.iter().flat_map(|e| &e.others).any(|t| catalog::alike(t).contains(&term));
-        works.retain(|w| catalog::alike(&w.title).contains(&term) || others(w));
+        works.retain(|w| w.titles().any(|title| catalog::found_by(title, &term)));
     }
     // By the sort name, as Jellyfin does: "The Matrix" is under M, and a
     // movie or show its owner filed under another letter is under that.
@@ -1428,20 +1432,29 @@ async fn sort_gathered(
     works.sort_by(|a, b| a.sort_key.cmp(&b.sort_key).then(a.id.cmp(&b.id)));
     // None the catalog has: by name.
     let by_name = [(WorksSort::Name, browse::first_descends(q))];
-    let sorts = if sorts.is_empty() { &by_name[..] } else { sorts };
-    if matches!(sorts, [(WorksSort::Name, false)]) {
+    let sorts = if browse::none_asked(sorts) { [sorts, &by_name].concat() } else { sorts.to_vec() };
+    if matches!(sorts[..], [(WorksSort::Name, false)]) {
         return Ok(());
     }
     let mut keys = browse::Keys::with_capacity(sorts.len());
-    for sort in sorts {
+    let term = search_term(q).unwrap_or_default();
+    for sort in &sorts {
         if sort.0 == WorksSort::Random {
             // The last: what's alike by those before it stays as shuffled.
             browse::shuffle(works, browse::seed_for(jellyfin, caller, q), |w| w.id);
+        } else if sort.0 == WorksSort::Nearest {
+            // As the catalog has it, by the names known here.
+            let near = |w: &Listed| {
+                let names = w.titles().chain((!w.sort_title.is_empty()).then_some(&w.sort_title));
+                let tier = names.map(|name| catalog::nearness(name, &term)).min().unwrap_or(u8::MAX);
+                (i64::from(tier) * 2) + i64::from(matches!(w.kind.as_str(), "season" | "episode"))
+            };
+            keys.push(works.iter().map(|w| (w.id, SortKey::Int(near(w)))).collect());
         } else {
             keys.push(keys_of(jellyfin, caller, works, *sort).await?);
         }
     }
-    works.sort_by(|a, b| browse::by_keys(sorts, &keys, a.id, b.id));
+    works.sort_by(|a, b| browse::by_keys(&sorts, &keys, a.id, b.id));
     Ok(())
 }
 

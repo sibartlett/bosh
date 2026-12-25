@@ -156,10 +156,9 @@ enum Capitals {
 /// Whether `token` is written as codes are: in lower case, or in capitals
 /// as `capitals` allows (`en`, `ENG`), its region in capitals or its script
 /// capitalized (`pt-BR`, `zh-Hant`): a lower-case word after a hyphen is a
-/// title's (`lo-fi`, `co-op`).
+/// title's (`lo-fi`, `co-op`), but for a language of the first's (`zh-yue`).
 fn is_written_as_code(token: &str, capitals: Capitals) -> bool {
-    let mut parts = token.split('-');
-    let language = parts.next().unwrap_or_default();
+    let (language, mut parts) = parts_of(token);
     let lower = language.bytes().all(|b| b.is_ascii_lowercase());
     let in_capitals =
         capitals == Capitals::ThreeLetters && language.len() == 3 && language.bytes().all(|b| b.is_ascii_uppercase());
@@ -168,16 +167,27 @@ fn is_written_as_code(token: &str, capitals: Capitals) -> bool {
 
 /// Whether `token` is a language's code ([`crate::languages`]), with a
 /// region (two letters or three digits) or a script (four letters) after a
-/// hyphen (`pt-BR`, `es-419`, `zh-Hant`): a word that only looks like one
-/// (`The`, `Cut`, `Non-English`) isn't.
+/// hyphen (`pt-BR`, `es-419`, `zh-Hant`), or a language of its own
+/// (`zh-yue`): a word that only looks like one (`The`, `Cut`,
+/// `Non-English`) isn't.
 fn is_language(token: &str) -> bool {
-    let mut parts = token.split('-');
+    let (language, mut parts) = parts_of(token);
     let subtag = |p: &str| match p.len() {
         2 | 4 => p.bytes().all(|b| b.is_ascii_alphabetic()),
         3 => p.bytes().all(|b| b.is_ascii_digit()),
         _ => false,
     };
-    crate::languages::is_code(parts.next().unwrap_or_default()) && parts.all(subtag)
+    crate::languages::is_code(language) && parts.all(subtag)
+}
+
+/// `token`'s first part, the language, and those after it, but for the
+/// language of the first's they may start with (`yue` in `zh-yue-HK`).
+fn parts_of(token: &str) -> (&str, impl Iterator<Item = &str>) {
+    let (language, after) = token.split_once('-').map_or((token, None), |(language, after)| (language, Some(after)));
+    let after: Vec<&str> = after.into_iter().flat_map(|after| after.split('-')).collect();
+    let regions = catalog::language::after_group(token).map(|own| own.split('-').count() - 1);
+    let named = regions.map_or(0, |regions| after.len().saturating_sub(regions));
+    (language, after.into_iter().skip(named))
 }
 
 #[cfg(test)]
@@ -355,6 +365,10 @@ mod tests {
             ("Heat (1995).IT.srt", Some("IT"), None),
             ("Heat (1995).Eng.srt", Some("Eng"), None),
             ("Heat (1995).yue.srt", Some("yue"), None),
+            ("Heat (1995).zh-yue.srt", Some("zh-yue"), None),
+            ("Heat (1995).Commentary.zh-yue-HK.srt", Some("zh-yue-HK"), Some("Commentary")),
+            ("Heat (1995).zh-min-nan.Commentary.srt", Some("zh-min-nan"), Some("Commentary")),
+            ("Heat (1995).en-yue.srt", None, Some("en-yue")),
             ("Heat (1995).iw.srt", Some("iw"), None),
         ] {
             let read = named(name);

@@ -411,6 +411,11 @@ async fn tracks_are_found_by_any_code_of_their_language() {
             ("nb", "nob", [("nor", true), ("no", true), ("nob", true), ("nno", false), ("dan", false)]),
             ("nno", "nno", [("nor", true), ("NO", true), ("nn", true), ("nb", false), ("swe", false)]),
             ("nor", "nor", [("nor", true), ("no", true), ("nob", false), ("nn", false), ("nb-NO", false)]),
+            // With its group's code before it.
+            ("zh-yue", "yue", [("yue", true), ("zh", true), ("chi-yue", true), ("cmn", false), ("yue-HK", false)]),
+            ("zho_yue_HK", "yue", [("yue", true), ("chi", true), ("yue-HK", true), ("zh-yue", true), ("nan", false)]),
+            ("no-nob", "nob", [("nb", true), ("nor", true), ("no-nb", true), ("nno", false), ("nb-NO", false)]),
+            ("zh-min-nan", "nan", [("nan", true), ("zh", true), ("zh-nan", true), ("hak", false), ("yue", false)]),
         ] {
             tag_track(&s, first, kind, tag).await;
             for (code, is) in asked {

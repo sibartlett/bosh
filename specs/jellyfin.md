@@ -601,7 +601,9 @@ finds none.
   of languages finds each of them too: `no` finds Bokmål (`nob`) and Nynorsk
   (`nno`), and `zh` finds Mandarin (`cmn`) and Cantonese (`yue`). One of the
   group's own codes finds that language alone, not tracks tagged with the
-  group's.
+  group's, and finds it with the group's code before it too: `yue` finds
+  `zh-yue` and `zh-yue-HK`, and `nob` finds `no-nb`. Asked for that way
+  (`zh-yue`), it finds the same.
   Names are joined by `|` or the parameter repeated, as Jellyfin takes
   them (a name may hold a comma): Jellyfin's web client joins them by
   `|`, and its Kotlin and Swift SDKs repeat the parameter. A genre asked for by name and by id (or
@@ -738,11 +740,28 @@ finds none.
 - **Search** by `IncludeItemTypes`, as Swiftfin searches each type: movies,
   shows, episodes, and (for profiles that watch Live TV) channels and programs;
   `BoxSet` finds collections and box sets, and `Playlist` the profile's
-  playlists, by name. Programs are those on now or later, on every channel the
+  playlists, by name. A list's name is read as a title is: "amelie lete" finds
+  a playlist called "Amélie & l’été". Programs are those on now or later, on every channel the
   profile lists. A list of them that asks for more than their kinds and names
   looks through the first 20,000 found by those, in the order asked for. With no
   `SearchTerm`, every channel or program is listed, as Roku's channel grid and
   guide and Jellyfin web's favorite channels ask, at most 2,000 to an answer.
+- **A search lists the nearest names first**: the whole name, then its start,
+  then a word of it onwards, then the rest, as the catalog's search ranks them
+  ([catalog.md](catalog.md#search)), by any of a title's names. Of those as
+  near, movies and shows come before seasons and episodes, so a show's many
+  episodes don't fill the hundred places Roku's app reads. Then come the first
+  three of `SortBy`'s sorts, and then the name. A shuffle shuffles what's as
+  near. What a collection, a box set or a playlist holds keeps the list's own
+  order where it's as near, and titles named by `Ids` with no `SortBy` keep the
+  order asked.
+  - Jellyfin 12 does the same with an exact name, a start, a whole word and the
+    rest (`SqlSearchProvider`, `OrderMapper.MapSearchRelevanceOrder`), its
+    sorts after that (`BaseItemRepository.ApplyOrder`), without telling the
+    types apart. Its `/Items` drops `SortBy` where its search provider answers
+    (`ItemsController`); Bosh keeps it for what's as near.
+  - Channels and programs keep [their own order](#browsing), and people come by
+    their credits.
 - **A search for several types at once**, titles with `BoxSet`, `Playlist` or
   `TvChannel`, finds each of them, as Roku's app asks (movies, shows, episodes
   and music) and jellyfin-web (those, photos and books). It's paged and counted

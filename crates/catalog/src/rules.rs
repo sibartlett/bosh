@@ -1456,10 +1456,13 @@ impl<'a> Evaluation<'a> {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
-                             -- As `WorksQuery`'s filters: `pt` finds `pt-BR` (or `pt_BR`).
+                             -- As `WorksQuery`'s filters: `pt` finds `pt-BR` (or `pt_BR`), and `yue`, `zh-yue`.
                              AND (EXISTS (SELECT 1 FROM file_tracks ft WHERE ft.file_id = f.id AND ft.kind = ?2
                                           AND (lower(replace(ft.language, '_', '-')) IN (SELECT value FROM json_each(?3))
                                                OR lower(substr(ft.language, 1, instr(replace(ft.language, '_', '-') || '-', '-') - 1))
+                                                   IN (SELECT value FROM json_each(?3))
+                                               OR lower(substr(replace(ft.language, '_', '-') || '-', 1, instr(replace(ft.language, '_', '-') || '-', '-')
+                                                   + instr(substr(replace(ft.language, '_', '-') || '-', instr(replace(ft.language, '_', '-') || '-', '-') + 1), '-')))
                                                    IN (SELECT value FROM json_each(?3))))
                                   -- Or a subtitle file beside it, by the same.
                                   OR (?2 = 'subtitle' AND EXISTS (
@@ -1468,6 +1471,10 @@ impl<'a> Evaluation<'a> {
                                             AND (lower(json_extract(b.value, '$.language')) IN (SELECT value FROM json_each(?3))
                                                  OR lower(substr(json_extract(b.value, '$.language'), 1,
                                                         instr(json_extract(b.value, '$.language') || '-', '-') - 1))
+                                                     IN (SELECT value FROM json_each(?3))
+                                                 OR lower(substr(json_extract(b.value, '$.language') || '-', 1, instr(json_extract(b.value, '$.language') || '-', '-')
+                                                     + instr(substr(json_extract(b.value, '$.language') || '-',
+                                                        instr(json_extract(b.value, '$.language') || '-', '-') + 1), '-')))
                                                      IN (SELECT value FROM json_each(?3)))))))"#,
                     kind,
                     track,

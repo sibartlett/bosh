@@ -255,13 +255,26 @@ pub(crate) fn first_descends(q: &Q) -> bool {
 /// whether it's descending: by its own `SortOrder`, else the first, as
 /// Jellyfin reads them. The first [`SORTS_AT_MOST`] of them, and a shuffle
 /// wherever it is: what comes after it sorts nothing.
+///
+/// A search's nearest matches come first, before any of them, as in
+/// Jellyfin 12 (`BaseItemRepository.ApplyOrder`, by
+/// `OrderMapper.MapSearchRelevanceOrder`): they sort what's as near.
 pub(crate) fn sorts_of(q: &Q) -> Vec<(WorksSort, bool)> {
     let mut sorts = sorts_by(q, sort_named);
+    if items::search_term(q).is_some() {
+        sorts.insert(0, (WorksSort::Nearest, false));
+    }
     let shuffle = sorts.iter().position(|(sort, _)| *sort == WorksSort::Random);
     let shuffle = shuffle.and_then(|at| sorts.split_off(at).into_iter().next());
     sorts.truncate(SORTS_AT_MOST);
     sorts.extend(shuffle);
     sorts
+}
+
+/// Whether `sorts`, of [`sorts_of`], has none that `SortBy` asks for: none,
+/// or a search's own alone.
+pub(crate) fn none_asked(sorts: &[(WorksSort, bool)]) -> bool {
+    sorts.iter().all(|(sort, _)| *sort == WorksSort::Nearest)
 }
 
 /// Every sort `SortBy` names that `named` has, once each, in turn, with
@@ -690,7 +703,7 @@ pub(crate) async fn query(
     let random = sorts.pop_if(|(sort, _)| *sort == WorksSort::Random).is_some();
     let except = except_after(&mut query, random && start > 0);
     // By name when none is asked for that the catalog has.
-    if sorts.is_empty() && !random {
+    if none_asked(&sorts) && !random {
         sorts.push((WorksSort::Name, first_descends(q)));
     }
     if let Some((first, then)) = sorts.split_first() {
@@ -1125,6 +1138,11 @@ mod tests {
         // One said twice sorts once, and what follows a shuffle nothing.
         assert_eq!(sorts("SeriesSortName,SortName", ""), [(WorksSort::Name, false)]);
         assert_eq!(sorts("Random,SortName", ""), [(WorksSort::Random, false)]);
+        // A search's nearest come before what's asked.
+        let searched = |by: &str| sorts_of(&Q::from_pairs(&[("searchTerm", "heat"), ("sortBy", by)]));
+        assert_eq!(searched(""), [(WorksSort::Nearest, false)]);
+        assert_eq!(searched("Random"), [(WorksSort::Nearest, false), (WorksSort::Random, false)]);
+        assert_eq!(searched("IsFolder,ProductionYear,Studio,Runtime").len(), SORTS_AT_MOST);
         // Four at most, and the shuffle after them.
         let many: Vec<WorksSort> =
             sorts("IsFolder,ProductionYear,Studio,Runtime,PlayCount,Random", "").into_iter().map(|(s, _)| s).collect();
