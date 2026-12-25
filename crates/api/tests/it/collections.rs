@@ -764,7 +764,8 @@ async fn a_list_in_use_isnt_made_smart_and_nobodys_playlist_is_told() {
 }
 
 /// A collection and a playlist say how long they run, of what the asker may
-/// watch, where they're answered by themselves (catalog.md#how-long-a-list-runs).
+/// watch: a collection where it's answered by itself, and a playlist among
+/// the others too (catalog.md#how-long-a-list-runs).
 #[tokio::test]
 async fn a_list_says_how_long_it_runs() {
     let s = server().await;
@@ -818,11 +819,49 @@ async fn a_list_says_how_long_it_runs() {
     assert_eq!(made["runtime_minutes"], 404);
     let playlist = format!("/api/v1/playlists/{}", made["id"].as_str().unwrap());
     assert_eq!(s.ok("sam", Method::GET, &playlist, None).await["runtime_minutes"], 404);
-    let listed = s.ok("sam", Method::GET, "/api/v1/playlists", None).await;
-    assert!(listed["items"].as_array().unwrap().iter().all(|p| p.get("runtime_minutes").is_none()), "{listed}");
     // Nothing in it, nothing said.
     let empty = json(s.send("sam", Method::POST, "/api/v1/playlists", Some(json!({ "title": "Later" }))).await).await;
     assert!(empty.get("runtime_minutes").is_none(), "{empty}");
+
+    // A smart one looks in the libraries its rule names, so a longer copy in another counts only for the rest.
+    let named = json!({ "version": 1, "kind": "movie", "limit": 1,
+        "match": { "all": [ { "field": "library", "op": "is", "values": [library] } ] }, "sort": { "by": "title", "descending": false } });
+    let named = json!({ "title": "One library", "rule": named });
+    s.send("sam", Method::POST, "/api/v1/playlists", Some(named)).await;
+    longer_elsewhere(&s, alien, 200).await;
+    let listed = s.ok("sam", Method::GET, "/api/v1/playlists", None).await;
+    let lengths = |listed: &Value| -> Vec<(String, Option<i64>)> {
+        let items = listed["items"].as_array().unwrap();
+        items.iter().map(|p| (p["title"].as_str().unwrap().to_owned(), p["runtime_minutes"].as_i64())).collect()
+    };
+    let expected = [("First two", Some(316)), ("Later", None), ("Mine", Some(404)), ("One library", Some(117))];
+    assert_eq!(lengths(&listed), expected.map(|(title, minutes)| (title.to_owned(), minutes)));
+    for playlist in listed["items"].as_array().unwrap() {
+        let uri = format!("/api/v1/playlists/{}", playlist["id"].as_str().unwrap());
+        assert_eq!(&s.ok("sam", Method::GET, &uri, None).await, playlist, "the same by itself");
+    }
+}
+
+/// Another library, with a copy of `work` that runs `minutes`.
+async fn longer_elsewhere(s: &Server, work: Uuid, minutes: i64) {
+    let mut tx = s.db.write().await.unwrap();
+    let id = Uuid::from_u128(11).simple().to_string();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (x'{id}', 'Elsewhere', 'movies', 2, 'en', 'US', 0, 0);
+         INSERT INTO locations (id, library_id, connection_id, root, position)
+         VALUES (x'{id}', x'{id}', x'{id}', '/', 1);
+         INSERT INTO files (id, location_id, path, size, change_seq, added)
+         VALUES (x'{id}', x'{id}', 'longer.mkv', 1, 0, 0);
+         INSERT INTO copies (id, work_id, origin, added, seq, duration)
+         VALUES (x'{id}', x'{}', 'scanned', 1, 0, {minutes} * 60000);
+         INSERT INTO copy_parts (copy_id, position, file_id) VALUES (x'{id}', 1, x'{id}');",
+        work.simple(),
+    )))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
 }
 
 /// What uses a list is told before it's deleted: the smart collections and

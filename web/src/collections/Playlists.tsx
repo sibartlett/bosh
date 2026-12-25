@@ -1,11 +1,12 @@
 // Playlists (DESIGN.md#collections-and-playlists): the sidebar's Playlists,
-// one list of the profile's own, each a square cover, its name and how
-// many ("Updates itself · …" for a smart one), with New playlist at the
-// head; and a playlist's page: the square cover in the collection's place,
-// "Your playlist · 5 titles", Play, Shuffle and More (Rename, Make it
-// update itself, Delete the playlist), then its entries as the ordered
-// list, films, episodes and shows mixed. A smart playlist's entries are
-// numbered rows without Move or Remove, its rule in words above them.
+// one list of the profile's own, each a square cover, its name, how many
+// and how long they run ("Updates itself · …" for a smart one), with New
+// playlist at the head; and a playlist's page: the square cover in the
+// collection's place, "Your playlist · 5 titles · 7 hr 8 min", Play, Shuffle
+// and More (Rename, Make it update itself, Delete the playlist), then its
+// entries as the ordered list, films, episodes and shows mixed. A smart
+// playlist's entries are numbered rows without Move or Remove, its rule in
+// words above them.
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -65,10 +66,15 @@ function RowsSkeleton() {
   );
 }
 
-/** A playlist's line: "5 titles", or "Updates itself · 5 titles". */
+/** `words`, then how long the playlist runs, where something says: "5 titles · 7 hr 8 min". */
+function withLength(words: string, { runtime_minutes: minutes }: Playlist): string {
+  return minutes ? `${words} · ${duration(minutes * 60_000)}` : words;
+}
+
+/** A playlist's line: "5 titles · 7 hr 8 min", or "Updates itself · 5 titles · 7 hr 8 min". */
 function lineOf(playlist: Playlist, t: (key: "playlists.updatesItself", options: { line: string }) => string): string {
   const titles = titlesCount(playlist.count);
-  return playlist.smart ? t("playlists.updatesItself", { line: titles }) : titles;
+  return withLength(playlist.smart ? t("playlists.updatesItself", { line: titles }) : titles, playlist);
 }
 
 export function PlaylistsPage(_props: { me: Me }) {
@@ -196,7 +202,6 @@ function Playlist_({ id }: { id: string; me: Me }) {
   // Shuffle takes the whole playlist, not only what's loaded.
   const shuffle = () => starts(async (read) => player.shuffle(entries.hasNextPage ? await read(everything()) : works));
   const line = titlesCount(playlist.count);
-  const minutes = playlist.runtime_minutes;
   return (
     <div className="cl-page">
       {live}
@@ -209,10 +214,10 @@ function Playlist_({ id }: { id: string; me: Me }) {
         cover={<PlaylistCover playlist={playlist} />}
         name={name}
         // With no rule to put in words, its line says it's smart, as its row's does.
-        facts={[
+        facts={withLength(
           playlist.smart && !words ? t("playlist.yoursSmart", { line }) : t("playlist.yours", { line }),
-          ...(minutes ? [duration(minutes * 60_000)] : []),
-        ].join(" · ")}
+          playlist,
+        )}
         about={words && <RuleBox words={words} />}
         play={{
           ready: entries.hasNextPage || anyPlays(works),

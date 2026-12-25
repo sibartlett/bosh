@@ -708,7 +708,33 @@ async fn lists(dir: &Path, lib: &Library) {
     ] {
         ok(&api, &Call { method: Method::POST, body: Some(body), ..Call::get("long list", uri) }).await;
     }
+    many_playlists(&api, lib).await;
     db.close().await;
+}
+
+/// Three hundred playlists of one profile: most chosen by hand, from none to
+/// a thousand titles each, films and episodes; one in ten smart, long and
+/// short.
+async fn many_playlists(api: &Router, lib: &Library) {
+    let titles: Vec<Uuid> = lib.movies.iter().chain(&lib.episodes).map(|(w, _)| *w).collect();
+    for n in 0..300 {
+        let title = format!("List {n}");
+        let body = if n % 10 == 9 {
+            let kind = if n % 20 == 9 { "movie" } else { "episode" };
+            let mut rule = json!({ "version": 1, "kind": kind, "sort": { "by": "title" },
+                "match": { "all": [ { "field": "year", "op": "between", "values": [1960 + n / 10, 2026] } ] } });
+            if n % 30 != 9 {
+                rule["limit"] = json!(50);
+            }
+            json!({ "title": title, "rule": rule })
+        } else {
+            let most = [0, 8, 25, 60, 200, 1000][n % 6];
+            let works: Vec<Uuid> = (0..most).map(|at| titles[(n * 997 + at * 31) % titles.len()]).collect();
+            json!({ "title": title, "works": works })
+        };
+        let call = Call::get("playlist", "/api/v1/playlists".into()).by(1);
+        ok(api, &Call { method: Method::POST, body: Some(body), ..call }).await;
+    }
 }
 
 /// The calls timed: what the web client asks for on each main page.
@@ -829,6 +855,7 @@ async fn calls(api: &Router, lib: &Library) -> Vec<Call> {
         Call::get("Collection's works", format!("/api/v1/collections/{picks}/works")),
         Call::get("Collection: 50 films", format!("/api/v1/collections/{picks}")),
         Call::get("Collection: every film", format!("/api/v1/collections/{}", id_of(&pinned, "Every Film"))),
+        Call::get("Playlists: 300", "/api/v1/playlists".into()).by(1),
         Call::get("Playlist: by hand", format!("/api/v1/playlists/{}", id_of(&playlists, "By Hand"))),
         Call::get("Playlist: every episode", format!("/api/v1/playlists/{}", id_of(&playlists, "Every Episode"))),
         Call::get("Movie details", format!("/api/v1/works/{movie}")),

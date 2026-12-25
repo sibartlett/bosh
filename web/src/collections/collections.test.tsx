@@ -938,21 +938,28 @@ test("a show's latest episode reads in words", () => {
   });
 });
 
-test("Playlists lists the profile's own, and an empty one says what a playlist is", async () => {
+test("Playlists lists the profile's own and how long each runs, and says what a playlist is with none", async () => {
+  const row = (id: string, title: string, count: number, rest: object) => {
+    return { id, title, count, covers: [], smart: false, created: 1, updated: 1, ...rest };
+  };
   signedIn({
     "GET /api/v1/playlists": () => ({
       status: 200,
       body: {
         items: [
-          { id: "p1", title: "Family Night", count: 5, covers: [], smart: false, created: 1, updated: 1 },
-          { id: "p2", title: "Short ones", count: 3, covers: [], smart: true, created: 1, updated: 1 },
+          row("p1", "Family Night", 5, { runtime_minutes: 428 }),
+          row("p2", "Later", 0, {}),
+          row("p3", "One Show", 1, {}),
+          row("p4", "Short ones", 3, { smart: true, runtime_minutes: 45 }),
         ],
       },
     }),
   });
   start("/playlists");
-  expect(await screen.findByRole("link", { name: "Family Night 5 titles" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Short ones Updates itself · 3 titles" })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Family Night 5 titles · 7 hr 8 min" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Later 0 titles" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "One Show 1 title" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Short ones Updates itself · 3 titles · 45 min" })).toBeTruthy();
   cleanup();
   signedIn({ "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }) });
   start("/playlists");

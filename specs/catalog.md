@@ -997,7 +997,8 @@ places, show orders, Next up or Continue Watching is checked against it.
 ### How long a list runs
 
 The top of a collection's, a playlist's and a box set's page says how long
-what it holds runs, in whole minutes:
+what it holds runs, in whole minutes, and so does each row of the Playlists
+page:
 
 - **Only what the profile sees** in the list counts, as its count does, so
   the length tells nothing of the rest.
@@ -1015,10 +1016,9 @@ what it holds runs, in whole minutes:
   added up whole: there's no size past which it says nothing.
 - With nothing to add up, nothing is said.
 
-It's worked out when one list is asked for by itself, not for the listings
-of many: the length DESIGN.md gives each of the Playlists page's rows isn't
-there yet.
-
+It's worked out when the lists are asked for, never kept. For all of a
+profile's playlists at once, each title's length is read once, however many
+of them it's in. The listings of collections don't say it.
 
 ### A collection's cover
 
