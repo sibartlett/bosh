@@ -718,11 +718,20 @@
     TAB_ORDERS.find(([k]) => k === new URLSearchParams(location.search).get("order"))?.[0] || "title";
   let tabFind = "";
   const fold = (text) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase().replace(/[’']/g, "");
+  // As the server finds a title: with the search in it, or each of its words starting one of the name's.
+  const foundBy = (name, find) => {
+    const words = (text) => fold(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const [asked, named] = [words(find), words(name)];
+    return (
+      name.toLowerCase().includes(find.toLowerCase()) ||
+      (asked.length > 0 && asked.every((word) => named.some((other) => other.startsWith(word))))
+    );
+  };
   function tabList(lib) {
     const order = tabOrder();
-    const words = fold(tabFind.trim());
+    const find = tabFind.trim();
     return visible()
-      .filter((c) => c.library === lib.id && (!words || fold(c.name).includes(words)))
+      .filter((c) => c.library === lib.id && (!find || foundBy(c.name, find)))
       .sort(
         (a, b) =>
           (order === "added" ? a.added - b.added : order === "updated" ? a.updated - b.updated : 0) ||

@@ -162,8 +162,8 @@ pub(crate) struct CollectionsQuery {
     /// `title` (A to Z, the default), `added` (newest first) or `updated`
     /// (last changed first).
     sort: Option<String>,
-    /// Only those whose name holds these words, as typed; accents and case
-    /// don't count.
+    /// Only those whose name has this in it, or each of its words starting
+    /// one of the name's, in any order; accents and case don't count.
     q: Option<String>,
     /// 1 to 200; 50 unless asked.
     limit: Option<i64>,
@@ -323,10 +323,6 @@ pub(crate) async fn list(
     if wanted.chars().count() > catalog::QUERY_AT_MOST {
         return ApiError::invalid("q", "catalog.collections.queryTooLong").into_response();
     }
-    // A search with nothing a name could hold (only punctuation) finds
-    // nothing, rather than everything.
-    let searching = !wanted.is_empty();
-    let wanted = catalog::fold(wanted).join(" ");
     if !access.sees_library(library) {
         return ApiError::not_found().into_response();
     }
@@ -338,9 +334,8 @@ pub(crate) async fn list(
     let answer = async {
         let collections = state.catalog.library_collections_after(library, order, after.as_ref()).await?;
         // By the name people read: a built-in one's in their language.
-        let mut found = collections.into_iter().filter(|c| {
-            !searching || (!wanted.is_empty() && catalog::fold(&title_of(c, language)).join(" ").contains(&wanted))
-        });
+        let mut found =
+            collections.into_iter().filter(|c| wanted.is_empty() || catalog::found_by(&title_of(c, language), wanted));
         // What each holds for the profile is read a few at a time, to one
         // more than the page, so one left with nothing is passed over.
         let mut read: HashMap<Uuid, Collection> = HashMap::new();

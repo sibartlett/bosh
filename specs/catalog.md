@@ -966,8 +966,9 @@ places, show orders, Next up or Continue Watching is checked against it.
   `collection_works`, `playlists`, `playlist_entries`),
   in backups as every table is; a removed profile's playlists go with
   it. Routes: `/api/v1/libraries/{id}/collections` (`sort`: `title`, the
-  default, `added` or `updated`; `q`: the words a name holds, accents and
-  case aside),
+  default, `added` or `updated`; `q`: what a name has in it, or words that
+  each start one of its own, in any order, accents and case aside, as
+  search reads [a title](#search)),
   `/api/v1/collections/{id}` (and `/works`, `/works/{work}`,
   `/works/{work}/position`: a move in one listed in another order, by
   title say, is from the order it's listed in, which becomes its own

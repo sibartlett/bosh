@@ -958,8 +958,12 @@ async fn a_library_lists_its_collections_in_the_order_asked_and_finds_them_by_na
     assert_eq!(Server::titles(&found), ["Zoë’s Picks"]);
     let found = s.ok("owner", Method::GET, &format!("{uri}?q=recently&sort=title"), None).await;
     assert_eq!(Server::titles(&found), ["Recently Added", "Recently Released"]);
-    let found = s.ok("owner", Method::GET, &format!("{uri}?q=evenings%20autumn"), None).await;
-    assert!(Server::titles(&found).is_empty(), "the words as typed, in order");
+    for q in ["evenings%20autumn", "EVE%20aut", "utumn"] {
+        let found = s.ok("owner", Method::GET, &format!("{uri}?q={q}"), None).await;
+        assert_eq!(Server::titles(&found), ["Autumn Évenings"], "{q}");
+    }
+    let found = s.ok("owner", Method::GET, &format!("{uri}?q=evenings%20winter"), None).await;
+    assert!(Server::titles(&found).is_empty(), "every word is asked for");
     let found = s.ok("owner", Method::GET, &format!("{uri}?q=%21%21%21"), None).await;
     assert!(Server::titles(&found).is_empty(), "punctuation alone finds nothing");
     // An order there isn't, or too long a search, is refused.

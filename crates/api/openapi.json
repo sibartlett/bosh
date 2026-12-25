@@ -12311,7 +12311,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Only those whose name holds these words, as typed; accents and case\ndon't count.",
+            "description": "Only those whose name has this in it, or each of its words starting\none of the name's, in any order; accents and case don't count.",
             "required": false,
             "schema": {
               "type": "string"

@@ -1,4 +1,5 @@
 import type { components } from "../web/src/schema";
+import { foundBy } from "../web/src/caseless";
 import { newUuid } from "../web/src/profile";
 import type { catalog } from "./catalog";
 import type { Collection, LibraryState } from "./library";
@@ -85,12 +86,12 @@ export function collections(lib: LibraryState, data: ReturnType<typeof catalog>,
     if (id && !c) return missing();
     if (method === "GET") {
       if (!c) {
-        const q = query.get("q")?.trim().toLowerCase() ?? "";
+        const q = query.get("q")?.trim() ?? "";
         const sort = query.get("sort");
         const at = (c: Collection) => (sort === "added" ? c.created : sort === "updated" ? c.updated : 0);
         const items = lib.collections
           .filter(visible)
-          .filter((item) => item.library === library && item.title.toLowerCase().includes(q))
+          .filter((item) => item.library === library && foundBy(item.title, q))
           .sort((a, b) => at(b) - at(a) || a.title.localeCompare(b.title))
           .map(info);
         return json({ items, total: items.length });
