@@ -14,11 +14,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { type CopyInfo, isAdmin, type Me, workQuery } from "./api";
+import { type CopyInfo, isAdmin, type Me, workQuery, type WorkDetail } from "./api";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
 import { sizeWords } from "./downloads/data";
+import { toldOf, type Turn } from "./downloads/inTurn";
 import type { Kept } from "./downloads/kept";
 import { downloadedPath, playsFrom, useAway, useKeptHere, useReachable, type PlaysFrom } from "./downloads/playHere";
 import { readAhead } from "./player/ahead";
@@ -45,7 +46,7 @@ export interface PlayChoice {
 /** The address and state that open the player on `work`: its stream, or the download kept here. */
 export function usePlay(work: string) {
   const navigate = useNavigate();
-  return (choice: PlayChoice, downloaded = false, plays = work) => {
+  return (choice: PlayChoice, downloaded = false, plays = work, turn?: Turn) => {
     // One plays at a time: what streams stops first, rather than drawing small over the download.
     if (downloaded) closePlayer();
     return downloaded
@@ -53,6 +54,7 @@ export function usePlay(work: string) {
           state: {
             fromStart: choice.start_ms === 0,
             ...(choice.start_ms ? { fromMs: choice.start_ms } : {}),
+            ...(turn ? { turn } : {}),
             back: true,
           } satisfies DownloadedChoice,
         })
@@ -69,6 +71,8 @@ export interface DownloadedChoice {
    * from there where that's later than where it got to on this device.
    */
   fromMs?: number;
+  /** Come to after another title, or by its show's Play: from the start where that place is an old rewatch's. */
+  turn?: Turn;
   /** Opened from a page here: leaving goes back there, else to the work's page. */
   back?: boolean;
 }
@@ -131,7 +135,10 @@ export function usePlayWhere(props: {
     if (way === "downloaded" && kept) {
       setSaid(null);
       const at = start_ms ?? downloads?.resumeMs;
-      play({ title: props.title, ...(at === undefined ? {} : { start_ms: at }) }, true);
+      // With no place to resume, an episode is its show's Play's: an old rewatch's place is passed by.
+      const { told } = toldOf(client.getQueryData<WorkDetail>(workQuery(props.work).queryKey));
+      const turn = at === undefined && kept.show ? { finished: false, told } : undefined;
+      play({ title: props.title, ...(at === undefined ? {} : { start_ms: at }) }, true, props.work, turn);
       return;
     }
     if (way !== from) here = true;

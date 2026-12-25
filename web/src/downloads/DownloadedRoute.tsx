@@ -7,11 +7,13 @@
 import { lazy, Suspense, useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { workQuery } from "../api";
 import { withWords } from "../i18n";
 import { reachable, useAnswers } from "../offline/reach";
 import type { DownloadedChoice } from "../play";
 import { closeLive, closePlayer, type Opened } from "../player/store";
 import { playable, seasonQuery } from "../shows/progress";
+import { beginsInTurn, toldOf } from "./inTurn";
 import type { Kept } from "./kept";
 import { downloadedPath, type NextPlay } from "./playHere";
 
@@ -60,6 +62,10 @@ export function nextToPlay(keptNext: Kept | null, next: Episode | null): NextPla
   return next ? { stream: next.id } : null;
 }
 
+/** What Bosh says of `work` as it's come to, asked afresh; nothing where it can't be read. */
+const tellOf = (client: QueryClient, work: string) =>
+  client.fetchQuery({ ...workQuery(work), staleTime: 0 }).then(toldOf, () => ({}));
+
 export function DownloadedRoute({ profile }: { profile: string }) {
   const { work = "" } = useParams();
   const location = useLocation();
@@ -86,11 +92,13 @@ export function DownloadedRoute({ profile }: { profile: string }) {
         pathOf={downloadedPath}
         leave={leave}
         onStream={(at) => stream(work, { start_ms: at })}
-        whatNext={async (kept, keptNext) =>
+        whatNext={async (kept, keptNext) => {
           // Asked afresh: the answer every 10 seconds may be out of date by the end.
-          (await reachable()) ? nextToPlay(keptNext, await episodeAfter(client, kept)) : "unreached"
-        }
-        onStreamNext={(next) => stream(next, { resume: true })}
+          if (!(await reachable())) return "unreached";
+          const next = nextToPlay(keptNext, await episodeAfter(client, kept));
+          return next && { ...next, ...(await tellOf(client, "download" in next ? next.download : next.stream)) };
+        }}
+        onStreamNext={(next, turn) => stream(next, beginsInTurn(turn) ? { start_ms: 0 } : { resume: true })}
       />
     </Suspense>
   );

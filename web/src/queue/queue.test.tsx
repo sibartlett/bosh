@@ -510,6 +510,41 @@ test("autoplay's download starts from where the server says it got to elsewhere,
   await vi.waitFor(() => expect(downloaded.opened.at(-1)).toEqual({ fromMs: 1_500_000 }));
 });
 
+test("autoplay's download of an episode is told whether the one before it was of its show, and what the server says", async () => {
+  storeKept(keptDownload({ work: "w4" }));
+  const [third, fourth] = [3, 4].map((episode) => ({ ...missiles, id: `e${episode}`, show_id: "s", episode }));
+  const place = { position_ms: 1_500_000, duration_ms: 6_000_000 };
+  for (const now of [{ ...third!, work: "w1" }, nowHeat]) {
+    const server = queueServer([fourth!], { now });
+    const next = { entry: fourth!, from_source: false, autoplay: true, count_s: 10, still_watching: false };
+    signedIn({
+      ...server.routes,
+      "GET /api/v1/me": () => ({ status: 200, body: { ...me, server: { home: false } } }),
+      "POST /api/v1/playback/s1/report": () => ({ status: 200, body: { next } }),
+      "GET /api/v1/works/w4": () => ({
+        status: 200,
+        body: { ...heat, id: "w4", watched: true, begins_in_turn: false, resume: place },
+      }),
+    });
+    onTestFinished(() => {
+      forgetCollecting();
+      forgetStored();
+    });
+    const { client } = start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+    await vi.waitFor(() => expect(video().src).not.toBe(""));
+    video().dispatchEvent(new Event("playing"));
+    await vi.waitFor(() => expect(client.getQueryData(workQuery("w4").queryKey)).toBeTruthy());
+    video().dispatchEvent(new Event("ended"));
+    await vi.waitFor(() =>
+      expect(downloaded.opened.at(-1)).toEqual({
+        fromMs: 1_500_000,
+        turn: { finished: now !== nowHeat, told: { watched: true, begins_in_turn: false } },
+      }),
+    );
+    cleanup();
+  }
+});
+
 test("autoplay streams at home though the pages behind the player last found Bosh lost", async () => {
   storeKept(keptDownload({ work: "w2" }));
   onTestFinished(forgetPageVersion);

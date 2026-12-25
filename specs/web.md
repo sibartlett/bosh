@@ -637,8 +637,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   is asked for again, three times at most; then the download is reported
   `failed`. Then its WebVTT subtitles, and it's reported `on_device`. The
   film's poster, or the episode's still and the show's poster, are kept
-  with it, with its title, show, season and number, length and resume
-  point, for the page and the player offline.
+  with it, with its title, show, season and number, length, resume
+  point, whether it was watched and whether that point is an old rewatch's,
+  for the page and the player offline.
 - **Background Fetch** where the browser has it (Chrome and Edge, on
   computers and Android): a file not begun is handed to the browser,
   which carries on with the app closed and shows its own progress; the
@@ -781,6 +782,16 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   streams, as before. A player opened at its address reads what's kept
   here itself. Stopped offline, once Bosh answers it goes on to
   what's next; with Bosh answering and nothing after it, it leaves.
+- **Where a download reached in turn starts** (what follows a download, a
+  queue's title played from its download, a show's Play): where the stream
+  would ([catalog.md](catalog.md#next-up)), so one left part way the first
+  time resumes, and an old rewatch's place is passed by. While Bosh answers,
+  its word goes. With Bosh out of reach, the download goes by what's kept
+  with it: whether it was watched, and whether its place was an old
+  rewatch's, when it was collected; whether it was finished or played here
+  since; and whether the episode before it was just finished. What was watched on
+  another device since isn't known here, and a download collected before
+  this was kept resumes.
 - **Progress offline**: where it got to and how long it played, kept in
   IndexedDB as it plays, and sent at the next check-in
   (`POST /api/v1/devices/{id}/played`) with when it was watched, so the

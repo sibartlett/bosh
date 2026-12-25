@@ -70,6 +70,10 @@ export interface Kept {
   durationMs: number | null;
   /** Where the profile had got to, in ms. */
   resumeMs: number | null;
+  /** Whether it was watched before, as the server said when it was kept, or here since. */
+  watched?: boolean;
+  /** Whether that place was an old rewatch's then, which an episode come to in turn doesn't go on from (inTurn.ts). */
+  oldRewatch?: boolean;
   /** Whether a picture is kept: a film's poster, an episode's still. */
   art: boolean;
   /** For an episode, whether its show's poster is kept. */

@@ -309,7 +309,7 @@ const serveMe = (routes: Parameters<typeof serve>[0]) =>
 
 describe("checking in", () => {
   it("sends what was played offline first, renews what's kept, and removes what the server says", async () => {
-    store.kept.set("d1", kept());
+    store.kept.set("d1", kept({ watched: true, oldRewatch: true, resumeMs: 5_000 }));
     store.kept.set("d2", kept({ id: "d2", work: "w2" }));
     store.played.set("p1/w1", { profile: "p1", work: "w1", copy: "c1", positionMs: 5_000, playedMs: 4_000, at: 10 });
     const until = Date.now() + 40 * DAY;
@@ -345,8 +345,27 @@ describe("checking in", () => {
     expect(store.kept.get("d1")?.keepUntil).toBe(until);
     // The days the limit gives at a time, as the server says them.
     expect(store.kept.get("d1")?.limitDays).toBe(30);
+    // Where it got to here isn't an old rewatch's place, though it's the same one.
+    expect(store.kept.get("d1")).toMatchObject({ resumeMs: 5_000, watched: true, oldRewatch: false });
     expect(store.kept.has("d2")).toBe(false);
     expect(sent.find((s) => s.route.endsWith("/downloads/d2"))?.body).toEqual({ state: "removed" });
+  });
+
+  it("keeps with a download whether it was watched, and whether its place is an old rewatch's", async () => {
+    const file = { bytes: 4, chunk_bytes: 4, chunks: ["00"], url: "/api/v1/downloads/key/file", subtitles: [] };
+    const about = { duration_ms: 60_000, resume_ms: 20_000, watched: true, begins_in_turn: true };
+    serveMe({
+      ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
+      ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
+        status: 200,
+        body: { downloads: [{ download: download({ state: "ready" }), action: "collect", file, about }], others: [] },
+      }),
+      "GET /api/v1/downloads/key/file": () => new Promise(() => {}),
+    });
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(store.kept.has("d1")).toBe(true));
+    stop();
+    expect(store.kept.get("d1")).toMatchObject({ resumeMs: 20_000, watched: true, oldRewatch: true });
   });
 
   it("tells the server a removal made offline: canceled, then gone from here", async () => {

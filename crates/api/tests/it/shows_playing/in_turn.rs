@@ -165,6 +165,20 @@ async fn a_shows_play_resumes_an_episode_left_part_way_the_first_time() {
     assert_eq!(next.get("resume"), None);
 }
 
+/// A title's page says whether a queue would begin it though it has a
+/// place, for a client that plays it from a download instead.
+#[tokio::test]
+async fn a_titles_page_says_whether_it_begins_in_turn() {
+    let s = server().await;
+    let [first, third] = s.seen_again().await;
+    let page = async || s.get("sam", &format!("/api/v1/works/{third}")).await;
+    // The last thing played: resumed.
+    assert_eq!(page().await["begins_in_turn"], false);
+    s.watched(SAM.profile, first).await;
+    let old = page().await;
+    assert_eq!((old["begins_in_turn"].clone(), old["resume"]["position_ms"].clone()), (json!(true), json!(200_000)));
+}
+
 /// A show in a list begins its episode as the show's page does.
 #[tokio::test]
 async fn a_list_begins_its_shows_episode_as_the_shows_page_does() {

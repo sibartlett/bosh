@@ -91,8 +91,8 @@ import type { components } from "./schema";
 import { dialogUnsaved } from "./ui/backOut";
 import { keptBy } from "./downloads/collector";
 import { givenName, thisDeviceQuery } from "./downloads/data";
+import { comesAfter } from "./downloads/inTurn";
 import { downloadedPath, keptFor, useAway } from "./downloads/playHere";
-import type { DownloadedChoice } from "./play";
 import { answerWithin, within } from "./offline/keep";
 import { reachable } from "./offline/reach";
 import { subtitleLabel } from "./subtitles";
@@ -952,12 +952,9 @@ export function PlayerPage(props: {
       if (asking.current !== entry) return;
       asking.current = null;
       if (!plays) return streamEntry(entry, true);
-      // From where the server last said it got to, if that's later than here.
-      const fromMs = client.getQueryData<WorkDetail>(workQuery(entry.work).queryKey)?.resume?.position_ms;
-      void navigate(downloadedPath(entry.work), {
-        replace: true,
-        state: { fromMs } satisfies DownloadedChoice,
-      });
+      // From where the server last said it got to, if that's later than here, but not from an old rewatch's place.
+      const told = client.getQueryData<WorkDetail>(workQuery(entry.work).queryKey);
+      void navigate(downloadedPath(entry.work), { replace: true, state: comesAfter(queue.data?.now, entry, told) });
       closePlayer();
     });
   };

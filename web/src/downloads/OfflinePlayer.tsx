@@ -27,6 +27,7 @@ import { usePageTitle } from "../ui";
 import { giveBack } from "../ui/modal";
 import { watchedHere } from "./collector";
 import { sizeWords } from "./data";
+import { beginsInTurn, finishedAt, sameRun, type Told, type Turn } from "./inTurn";
 import type { NextPlay } from "./playHere";
 import { keptOf, notePlayed, playable, playedOf, readFile, subtitleName, wholeFile, type Kept } from "./kept";
 import "../player/player.css";
@@ -52,6 +53,8 @@ export function playableHere(kept: Kept[], work: string, now = Date.now()): { ke
   return { kept: found, next };
 }
 
+const placeOf = (kept: Kept) => ({ show: kept.show?.id, season: kept.show?.season });
+
 export function OfflinePlayer(props: {
   profile: string;
   work: string;
@@ -69,18 +72,25 @@ export function OfflinePlayer(props: {
    * stream; "unreached" when Bosh doesn't answer after all.
    */
   whatNext?: (kept: Kept, keptNext: Kept | null) => Promise<NextPlay | "unreached">;
-  /** Streams another work, in this one's place. */
-  onStreamNext?: (work: string) => void;
+  /** Streams another work, come to by `turn`, in this one's place. */
+  onStreamNext?: (work: string, turn: Turn) => void;
 }) {
   const { t } = useTranslation(["player", "downloads", "queue"]);
   const pathOf = props.pathOf ?? ((work: string) => `/play/${work}`);
   const location = useLocation();
   const opened = location.state as DownloadedChoice | null;
   const navigate = useNavigate();
-  // Where it was asked to start (Play's From the start, or the page's
-  // place): once, and for the work it was asked for, so a reload, coming
-  // back here or the next episode goes on from where it got to.
-  const asked = useRef({ work: props.work, fromStart: opened?.fromStart === true, fromMs: opened?.fromMs });
+  // Where it was asked to start (Play's From the start, the page's place, or
+  // how it was come to): once, and for the work it was asked for, so a
+  // reload or coming back here goes on from where it got to.
+  const asking = () => ({
+    work: props.work,
+    fromStart: opened?.fromStart === true,
+    fromMs: opened?.fromMs,
+    turn: opened?.turn,
+  });
+  const asked = useRef(asking());
+  if (asked.current.work !== props.work) asked.current = asking();
   const [found, setFound] = useState<{ kept: Kept | null; next: Kept | null } | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -172,16 +182,17 @@ export function OfflinePlayer(props: {
     const start = () =>
       void playedOf(props.profile).then((plays) => {
         if (gone) return;
-        const wanted = asked.current.work === kept.work ? asked.current : { fromStart: false, fromMs: undefined };
+        const wanted = asked.current;
         // This device's unsent play, the newest it did; else the later of where
         // it got to when kept or last sent and where the page said it got to
         // (watched elsewhere since), as the server's place says not when.
         const unsent = plays.find((p) => p.work === kept.work)?.positionMs;
         const here = unsent ?? Math.max(kept.resumeMs ?? 0, wanted.fromMs ?? 0);
-        const at = wanted.fromStart ? 0 : here;
-        if (wanted.fromStart || wanted.fromMs !== undefined) {
-          asked.current = { work: kept.work, fromStart: false, fromMs: undefined };
-          const { fromMs: _, ...rest } = opened ?? {};
+        const begins = wanted.fromStart || (!!wanted.turn && beginsInTurn(wanted.turn, kept, unsent !== undefined));
+        const at = begins ? 0 : here;
+        if (wanted.fromStart || wanted.fromMs !== undefined || wanted.turn) {
+          asked.current = { work: kept.work, fromStart: false, fromMs: undefined, turn: undefined };
+          const { fromMs: _from, turn: _turn, ...rest } = opened ?? {};
           void navigate(location.pathname, { replace: true, state: { ...rest, fromStart: false } });
         }
         const length = Number.isFinite(v.duration) ? v.duration * 1000 : (kept.durationMs ?? 0);
@@ -286,11 +297,13 @@ export function OfflinePlayer(props: {
   };
   const seekBy = (ms: number) => handle?.seek(Math.max(0, media.time + ms));
   const next = found?.next ?? null;
-  // The next download in place of this one, leaving to where this was opened from.
-  const goNext = () => {
-    if (!next) return;
+  // The next download in place of this one, played to its end or left, leaving to where this was opened from.
+  const goNext = (ended = false, said: { told?: Told; fromMs?: number } = {}) => {
+    if (!next || !kept) return;
     ending.current += 1;
-    void navigate(pathOf(next.work), { replace: true, state: { back: opened?.back } satisfies DownloadedChoice });
+    const finished = sameRun(placeOf(next), placeOf(kept)) && (ended || finishedAt(kept, media.time));
+    const state = { back: opened?.back, fromMs: said.fromMs, turn: { finished, told: said.told } };
+    void navigate(pathOf(next.work), { replace: true, state: state satisfies DownloadedChoice });
   };
   const toggleFullScreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.();
@@ -304,25 +317,20 @@ export function OfflinePlayer(props: {
   // an episode with nothing after it.
   const afterEnd = () => {
     if (!kept?.show) return back();
-    const offline = () => (next ? goNext() : setStopped(true));
+    const offline = () => (next ? goNext(true) : setStopped(true));
     if (!props.online) return offline();
     // Bosh answers, and the app was opened offline: back in Downloads, it can be opened whole again.
-    if (!props.whatNext) return next ? goNext() : back();
+    if (!props.whatNext) return next ? goNext(true) : back();
     const asked = ++ending.current;
     void props.whatNext(kept, next).then((plays) => {
       // Left, or on to something else, meanwhile.
       if (asked !== ending.current) return;
       if (plays === "unreached") offline();
       else if (plays === null) back();
-      else if ("download" in plays) {
+      else if ("download" in plays) goNext(true, plays);
+      else {
         ending.current += 1;
-        void navigate(pathOf(plays.download), {
-          replace: true,
-          state: { back: opened?.back } satisfies DownloadedChoice,
-        });
-      } else {
-        ending.current += 1;
-        props.onStreamNext?.(plays.stream);
+        props.onStreamNext?.(plays.stream, { finished: true, told: plays.told });
       }
     });
   };
@@ -510,7 +518,7 @@ export function OfflinePlayer(props: {
                 className="p-button"
                 aria-label={t("queue:next", { title: next.title })}
                 title={t("player:ui.withKey", { what: t("player:ui.next"), key: "N" })}
-                onClick={goNext}
+                onClick={() => goNext()}
               >
                 <PIcon name="next" />
               </button>

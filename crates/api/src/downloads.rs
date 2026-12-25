@@ -1218,6 +1218,11 @@ pub(crate) struct OfflineAboutView {
     duration_ms: Option<i64>,
     /// Where the profile had got to, in milliseconds.
     resume_ms: Option<i64>,
+    /// Whether the profile had watched it.
+    watched: bool,
+    /// Whether a queue begins it though it has that place, as the title's
+    /// page says it (`begins_in_turn`).
+    begins_in_turn: bool,
     /// The picture kept with it, to fetch: a film's poster; an episode's
     /// still, else its backdrop.
     picture: Option<String>,
@@ -1262,6 +1267,12 @@ async fn offline_about(
         let show_ids: Vec<Uuid> = shows.values().map(|s| s.show).collect();
         let show_posters = catalog.chosen_pictures(&show_ids, "poster").await?;
         let address = crate::artwork::work_address;
+        let mut old = HashSet::new();
+        for (&work, _) in data.iter().filter(|(_, d)| d.watched && d.resume.is_some()) {
+            if catalog.begins_in_turn(access, profile, work).await? {
+                old.insert(work);
+            }
+        }
         Ok::<_, catalog::CatalogError>(
             works
                 .iter()
@@ -1281,6 +1292,8 @@ async fn offline_about(
                         }),
                         duration_ms: durations.get(&work).copied(),
                         resume_ms: data.get(&work).and_then(|d| d.resume.as_ref()).map(|r| r.position),
+                        watched: data.get(&work).is_some_and(|d| d.watched),
+                        begins_in_turn: old.contains(&work),
                         picture: picture.map(|p| address(work, p)),
                         show_poster: show.and_then(|s| show_posters.get(&s.show).map(|p| address(s.show, p))),
                     };

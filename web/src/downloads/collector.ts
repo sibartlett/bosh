@@ -16,6 +16,7 @@ import { sayWhatItIs, type Download } from "./data";
 import { FILED, handOver, inBackground, stopBackground } from "./background";
 import { collectChunks, Mismatch } from "./chunks";
 import { lastHere, noteLastHere } from "./device";
+import { finishedAt } from "./inTurn";
 import { OPEN, pathOf } from "./nudges";
 import { onWorkerMessage } from "./workerMessages";
 import { askPushAfresh, keepSubscribed, leavePush } from "./push";
@@ -508,7 +509,8 @@ async function sendPlayed(profile: string) {
   const last = new Map(plays.map((p) => [p.work, p.positionMs]));
   for (const k of await keptOf(profile)) {
     const at = last.get(k.work);
-    if (at !== undefined && k.resumeMs !== at) await keepStill({ ...k, resumeMs: at });
+    if (at !== undefined && (k.resumeMs !== at || k.oldRewatch))
+      await keepStill({ ...k, resumeMs: at, oldRewatch: false });
   }
   await sentPlayed(plays);
 }
@@ -835,6 +837,8 @@ async function fillIn(k: Kept, told: Told | null = null) {
     k.show = keptShow(about.show);
     k.durationMs = about.duration_ms ?? null;
     k.resumeMs = about.resume_ms ?? null;
+    k.watched = about.watched;
+    k.oldRewatch = about.begins_in_turn;
     [k.art, k.showArt] = await Promise.all([
       keepPicture(k.id, ART, about.picture ?? null),
       keepPicture(k.id, SHOW_ART, about.show_poster ?? null),
@@ -849,6 +853,8 @@ async function fillIn(k: Kept, told: Told | null = null) {
   k.show = keptShow(show);
   k.durationMs = work.duration_ms ?? null;
   k.resumeMs = work.resume?.position_ms ?? null;
+  k.watched = work.watched;
+  k.oldRewatch = work.begins_in_turn;
   // The pictures the page shows: a film's poster; an episode's still, and its show's poster.
   let still = show ? null : (work.poster?.address ?? null);
   let showPoster: string | null = null;
@@ -955,12 +961,17 @@ export async function removeHere(k: Kept, reachable: boolean, by = profileNow() 
  * Played here past where this device counts a download as watched (its
  * `watchedFrom`, given only where it removes downloads once watched):
  * removed, and the server told at the next check-in. The next
- * episode's is left alone.
+ * episode's is left alone. Finished and not removed, it's kept as watched
+ * (inTurn.ts).
  */
 export async function watchedHere(profile: string, work: string, positionMs: number): Promise<boolean> {
   const kept = await keptOf(profile).catch(() => [] as Kept[]);
   const k = kept.find((x) => x.work === work && x.state === "on_device");
-  if (!k || k.watchedFrom == null || positionMs < k.watchedFrom) return false;
+  if (!k || !finishedAt(k, positionMs)) return false;
+  if (k.watchedFrom == null) {
+    if (!k.watched) await keepStill({ ...k, watched: true });
+    return false;
+  }
   // Played offline: Bosh can't be reached, so it's told at the next check-in.
   await removeHere(k, false);
   return true;

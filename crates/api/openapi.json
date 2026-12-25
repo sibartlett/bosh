@@ -42946,7 +42946,15 @@
       "OfflineAboutView": {
         "type": "object",
         "description": "What a device keeps beside a download to show it offline.",
+        "required": [
+          "watched",
+          "begins_in_turn"
+        ],
         "properties": {
+          "begins_in_turn": {
+            "type": "boolean",
+            "description": "Whether a queue begins it though it has that place, as the title's\npage says it (`begins_in_turn`)."
+          },
           "duration_ms": {
             "type": [
               "integer",
@@ -42987,6 +42995,10 @@
               "null"
             ],
             "description": "For an episode, its show's poster, to fetch."
+          },
+          "watched": {
+            "type": "boolean",
+            "description": "Whether the profile had watched it."
           }
         }
       },
@@ -54975,6 +54987,7 @@
               "origin",
               "available",
               "watched",
+              "begins_in_turn",
               "in_my_list",
               "listable",
               "copies",
@@ -54996,6 +55009,10 @@
                     "type": "null"
                   }
                 ]
+              },
+              "begins_in_turn": {
+                "type": "boolean",
+                "description": "Whether what comes to it in turn (a queue, its show's Play) begins it\nthough it has a `resume`: an episode seen before and part way through\nagain, another of its show finished since."
               },
               "content_rating": {
                 "type": [

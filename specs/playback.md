@@ -1319,8 +1319,8 @@ all see and change the same one.
   ([catalog.md](catalog.md#next-up)); the title played before it counts as
   finished once it's past its end, written or not. The old place goes as
   that play is kept, as it does whenever one starts over; until then the
-  episode's own row resumes it. A download that autoplay plays instead
-  still goes on from the place it has. One played already and asked for
+  episode's own row resumes it. A download played instead starts as the
+  stream would ([web.md](web.md#offline-downloads)). One played already and asked for
   again (a reload) resumes, or in its first minute begins again.
 - **Ends**: playing the queue's last title to its end with no source
   ends the session as now. A session that ends any other way (stopped,

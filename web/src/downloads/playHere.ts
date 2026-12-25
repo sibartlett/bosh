@@ -9,6 +9,7 @@ import { hearOnline } from "../offline/reach";
 import { useServerLost } from "../shell/serverReach";
 import { meQuery } from "../signin/session";
 import { useHereOf } from "./collector";
+import type { Told } from "./inTurn";
 import { playable, type Kept } from "./kept";
 
 /** Where Play plays from: the server's stream, or the download kept here. */
@@ -23,8 +24,8 @@ export function playsFrom(here: { kept: boolean; casting: boolean; reachable: bo
   return here.kept && !here.casting && (!here.reachable || here.away) ? "downloaded" : "stream";
 }
 
-/** What plays after an episode while Bosh answers: a download kept here, a stream, or nothing. */
-export type NextPlay = { download: string } | { stream: string } | null;
+/** What plays after an episode while Bosh answers: a download kept here, a stream, or nothing; and what Bosh says of it. */
+export type NextPlay = (({ download: string } | { stream: string }) & { told?: Told; fromMs?: number }) | null;
 
 /** The address that plays `work`'s download in the online app. */
 export const downloadedPath = (work: string) => `/play/${work}/downloaded`;
