@@ -134,6 +134,26 @@ test("retry asks the server again for a failed download, from this device", asyn
   );
 });
 
+test("another device's rows say about how long a conversion has left, and a failed one has the alert icon", async () => {
+  signedIn(alexMe, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      body: {
+        downloads: [
+          download("x1", IPHONE, "Arrival", "converting", { progress: 0.4, left_ms: 12 * 60_000 }),
+          download("x4", IPAD, "Charge", "failed", { error: "conversion" }),
+        ],
+        others: [],
+      },
+    }),
+  });
+  start("/downloads");
+  expect(await screen.findByText("Converting 40% · about 12 min")).toBeTruthy();
+  // The bar's name doesn't change with the time.
+  expect(screen.getByRole("progressbar", { name: "Converted so far" })).toBeTruthy();
+  expect(screen.getByText("The server couldn’t convert it.").querySelector("svg")).toBeTruthy();
+});
+
 test("why Try again was refused shows in another device's row until the row is cleared", async () => {
   signedIn(alexMe, {
     "GET /api/v1/conversions": () => ({
@@ -151,6 +171,7 @@ test("why Try again was refused shows in another device's row until the row is c
   // Focus stays on it, to press it again.
   expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Try again/ }));
   expect(why.className).toContain("is-failed");
+  expect(why.querySelector("svg")).toBeTruthy();
   expect(screen.queryByText("The server couldn’t convert it.")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Clear Charge" }));
   await userEvent.click(screen.getByRole("button", { name: /^Undo/ }));

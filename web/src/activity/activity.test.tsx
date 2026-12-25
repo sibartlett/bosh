@@ -523,6 +523,7 @@ test("Downloads lists the queue by day: what converts, what waits for which devi
       size: "720p",
       state: "converting",
       progress: 0.42,
+      left_ms: 12 * 60_000,
       asked: asked.toISOString(),
       picture: { address: "/api/v1/works/w1/artwork/backdrop?v=1", width: 1280, height: 720, hash: "1" },
     },
@@ -560,6 +561,7 @@ test("Downloads lists the queue by day: what converts, what waits for which devi
   expect(screen.getByText("The Night Desk")).toBeTruthy();
   expect(screen.getByText("Downloading · 25 %")).toBeTruthy();
   expect(screen.getByText("Converting · 42 %")).toBeTruthy();
+  expect(screen.getByText("about 12 min")).toBeTruthy();
   expect(screen.getByText(/iPhone · Bosh app \(opened 3 weeks ago\)/)).toBeTruthy();
   // The queue changes: asked again on the event.
   items = items.slice(1);

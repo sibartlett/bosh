@@ -35,7 +35,7 @@ import {
 } from "../ui";
 import { carryOut, useGone } from "./gone";
 import { useAccess, useMainName, type Access } from "./access";
-import { EndButton, RemoveAsk, useDownloads, whyIcon } from "./Control";
+import { EndButton, RemoveAsk, useDownloads, Went, whyIcon } from "./Control";
 import { RenameDevice } from "./rename";
 import { OpenAt } from "../address/Addresses";
 import { askAgain, readHere, removeHere, useHere, type Here } from "./collector";
@@ -850,7 +850,11 @@ function FailedRow(props: {
       withShow
       me={props.me}
       owner={s.owner}
-      line={<span className="dl-row-state is-failed">{refused ?? w.line}</span>}
+      line={
+        <span className="dl-row-state is-failed">
+          <Went>{refused ?? w.line}</Went>
+        </span>
+      }
       end={
         <>
           {props.askable && (
@@ -1455,10 +1459,14 @@ function ElsewhereRow(props: {
       shown={s.shown}
       withShow
       pct={s.shown === "converting" || s.shown === "collecting" ? s.pct : null}
-      pctLabel={elsewhereWords(s)}
+      pctLabel={s.shown === "converting" ? t("convertedSoFar") : t("downloadedSoFar")}
       me={props.me}
       owner={s.owner}
-      line={<span className={`dl-row-state is-${s.shown}`}>{refused ?? elsewhereWords(s)}</span>}
+      line={
+        <span className={`dl-row-state is-${s.shown}`}>
+          {s.shown === "failed" ? <Went>{refused ?? elsewhereWords(s)}</Went> : elsewhereWords(s)}
+        </span>
+      }
       end={
         s.shown === "failed" ? (
           <>

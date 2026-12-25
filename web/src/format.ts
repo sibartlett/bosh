@@ -266,6 +266,18 @@ export function scanLeft(seconds: number | null | undefined): string {
   return t("scanLeft.hours", { count: Math.round(minutes / 60) });
 }
 
+/**
+ * About how long something under way has left, on a line that says what:
+ * "about 12 min", "about 2 hr", "under a minute"; null until it's known.
+ */
+export function aboutLeft(ms: number | null | undefined): string | null {
+  if (ms == null) return null;
+  if (ms < 60_000) return t("duration.underAMinute");
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 90) return t("aboutLeft.minutes", { minutes });
+  return t("aboutLeft.hours", { hours: Math.round(minutes / 60) });
+}
+
 /** How long ago a time was, as people say it: "2 hours ago", "3 weeks ago", "yesterday". */
 export function ago(at: number, now = Date.now()): string {
   const words = new Intl.RelativeTimeFormat(locale(), { numeric: "auto" });

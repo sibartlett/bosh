@@ -134,10 +134,36 @@
   padding: 0 4px 4px;
 }
 .dl-menu .menu-top h2 {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   font-size: var(--text-md);
   font-weight: 600;
   line-height: 1.3;
+}
+/* Back to the menu's list, in the chooser opened from it. */
+.dl-menu.more-menu .dl-back {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  min-height: 36px;
+  margin: -4px 0 -4px -8px;
+  padding: 0;
+  border-radius: var(--radius-full);
+  color: var(--color-ink-soft);
+}
+.dl-menu.more-menu .dl-back .icon {
+  margin: 0;
+  color: inherit;
+}
+[dir="rtl"] .dl-back .icon {
+  transform: scaleX(-1);
+}
+@media (pointer: coarse) {
+  .dl-menu.more-menu .dl-back {
+    width: 44px;
+    height: 44px;
+  }
 }
 .dl-subject {
   margin: 0 4px 8px;
@@ -354,6 +380,17 @@
 }
 .dl-where.is-failed .dl-where-line {
   color: var(--color-danger);
+}
+/* What went wrong, in a failed download's line: the alert icon before its words. */
+.dl-went.icon,
+.dl-menu.more-menu .dl-went.icon {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  margin: 0;
+  margin-inline-end: 5px;
+  vertical-align: -0.2em;
+  color: inherit;
 }
 /* Where two devices share a name: when this one last opened Bosh, and Rename. */
 .dl-where-twin {
