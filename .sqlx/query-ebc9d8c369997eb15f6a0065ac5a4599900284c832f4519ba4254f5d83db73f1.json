@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE moving_in_titles SET found = 'pending', work_id = NULL, copy_id = NULL, how = NULL\n             WHERE run_id = ?1 AND found = 'found' AND how = 'ids'\n               AND NOT EXISTS (SELECT 1 FROM works w WHERE w.id = moving_in_titles.work_id\n                               AND w.root_id NOT IN (SELECT unhex(value) FROM json_each(?2)))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "ebc9d8c369997eb15f6a0065ac5a4599900284c832f4519ba4254f5d83db73f1"
+}

@@ -160,6 +160,15 @@ impl Server {
         assert_eq!(fixed, metadata::fix::Fixed::Matched);
     }
 
+    /// Marks `work` watched here by the profile moving in.
+    async fn watch(&self, work: Uuid) {
+        let mut tx = self.db.write().await.unwrap();
+        let watched =
+            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, seq) VALUES (?1, ?2, 1, 1, 1)";
+        sqlx::query(watched).bind(self.profile).bind(work).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
     async fn has_watched(&self, work: Uuid) -> bool {
         sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM work_states WHERE work_id = ?1 AND profile_id = ?2 AND watched)",
@@ -341,6 +350,116 @@ async fn a_match_tmdb_doesnt_know_is_told_and_left_to_bosh() {
     }
 }
 
+/// What TMDB didn't know once is asked for again when moving in again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_match_tmdb_learns_of_comes_the_next_time() {
+    let (fake, tmdb) = (plex_with(&["tmdb://329865"]).await, tmdb().await);
+    severance(&fake, &["tmdb://8002"]);
+    let s = server_with(&fake, None, Some(&tmdb)).await;
+    s.connect().await;
+    let matches = s.moved(&fake).await;
+    assert_eq!(matches["not_kept"][0]["why"], "unknown", "{matches}");
+    s.match_all().await;
+    assert_eq!(s.matched(EPISODE).await.2.as_deref(), Some("95396"));
+    tmdb.add_show(FakeShow::new(8002, "Severance, Again", "2025-01-17"));
+    let matches = s.again(&fake).await;
+    assert_eq!(matches, json!({ "matched": 2, "changed": 1, "kept_here": 0 }));
+    assert_eq!(s.matched(EPISODE).await.2.as_deref(), Some("8002"));
+}
+
+/// Two of Plex's films with one file, as when two of its libraries read a
+/// folder, matched differently there: one's match is taken, the work's own
+/// first, and the other is told.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_films_with_one_file_take_one_match() {
+    for (other, takes, matched) in
+        [("tmdb://7002", ON_PLEX, 1), ("tmdb://329865", BY_NAME, 1), ("none://1", ON_PLEX, 1)]
+    {
+        let (fake, tmdb) = (plex_with(&["tmdb://7001"]).await, tmdb().await);
+        fake.add_title(film("102", "Arrival", &[other], "Arrival (2016)/Arrival (2016).mkv", 7));
+        let s = server_with(&fake, None, Some(&tmdb)).await;
+        s.connect().await;
+        s.match_all().await;
+        s.watch(s.arrival).await;
+        let matches = s.moved(&fake).await;
+        assert_eq!(matches["matched"], matched, "{other}: {matches}");
+        let why = if other == "none://1" { Value::Null } else { "together".into() };
+        assert_eq!(matches["not_kept"][0]["why"], why, "{other}: {matches}");
+        let (work, _, id, _) = s.matched(ARRIVAL).await;
+        assert_eq!((work, id.as_deref()), (s.arrival, Some(takes)), "{other}");
+        assert!(s.has_watched(work).await, "{other}");
+    }
+}
+
+/// A title whose file isn't here is found by its ids on the works as they
+/// are matched after: not on one that had them before, and on one that has
+/// them now.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_with_no_file_here_is_found_by_the_matches_brought() {
+    for (id, found) in [("tmdb://329865", false), ("tmdb://7001", true)] {
+        for key in [true, false] {
+            let (fake, tmdb) = (plex_with(&["tmdb://7001"]).await, tmdb().await);
+            fake.add_title(film("102", "In 4K", &[id], "Elsewhere/In 4K.mkv", 99));
+            fake.watched("1", "102", FakeState { views: 1, last_viewed: Some(1_790_000_000), ..FakeState::default() });
+            let s = server_with(&fake, None, Some(&tmdb)).await;
+            if key {
+                s.connect().await;
+                s.match_all().await;
+            }
+            let matches = s.moved(&fake).await;
+            assert_eq!(matches["matched"], 1, "{id} {key}: {matches}");
+            assert_eq!(s.has_watched(s.matched(ARRIVAL).await.0).await, found, "{id} {key}");
+        }
+    }
+}
+
+/// Two of Plex's films with one match, one work here: each is known as
+/// brought, so one matched again on Plex since is told from a choice made
+/// here.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_title_of_a_work_is_known_as_brought() {
+    let (fake, tmdb) = (plex_with(&["tmdb://7001"]).await, tmdb().await);
+    let second = "Arrival (2016)/Arrival (2016) - Second.mkv";
+    fake.add_title(film("102", "In 4K", &["tmdb://7001"], second, 6));
+    let s = server_with(&fake, None, Some(&tmdb)).await;
+    s.films(&[(second, "second")]).await;
+    s.connect().await;
+    s.match_all().await;
+    assert_eq!(s.moved(&fake).await, json!({ "matched": 2, "changed": 2, "kept_here": 0 }));
+    fake.set_extra("102", json!({ "Guid": [{ "id": "tmdb://7002" }] }));
+    let matches = s.again(&fake).await;
+    assert_eq!((&matches["matched"], &matches["kept_here"]), (&json!(2), &json!(0)), "{matches}");
+    assert_eq!(s.matched(ARRIVAL).await.2.as_deref(), Some(ON_PLEX));
+    assert_eq!(s.matched("Second.mkv").await.2.as_deref(), Some("7002"));
+}
+
+/// A film looked for in vain by an id in its name takes the ids Plex has
+/// besides, on its own or joining another that waits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_film_looked_for_in_vain_takes_the_rest_of_plexs_ids() {
+    for joins in [false, true] {
+        let (fake, tmdb) = (plex_with(&["tmdb://7001", "imdb://tt9990001"]).await, tmdb().await);
+        let file = "Wang {imdb-tt9990001}/Wang {imdb-tt9990001}.mkv";
+        if !joins {
+            fake.add_title(film("101", "Wang", &["tmdb://7001", "imdb://tt9990001"], file, 4));
+        }
+        let s = server_with(&fake, None, Some(&tmdb)).await;
+        s.films(&[(file, "wang")]).await;
+        let named = "Wang {imdb-tt9990001}.mkv";
+        // Looked for in vain, and Arrival not yet.
+        s.execute(
+            "INSERT INTO match_attempts (work_id, provider, tried, candidates)
+             SELECT id, 'tmdb', 9e15, '[]' FROM works WHERE title LIKE 'Wang%'",
+        )
+        .await;
+        let matches = s.moved(&fake).await;
+        s.connect().await;
+        s.match_all().await;
+        assert_eq!(matches["matched"], 1, "{joins}: {matches}");
+        assert_eq!(s.matched(named).await.2.as_deref(), Some(ON_PLEX), "{joins}");
+    }
+}
+
 /// An older agent's guid is a match; one of no agent's isn't, and leaves
 /// the work to Bosh, without a word.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -435,7 +554,8 @@ async fn a_film_that_is_two_here_joins() {
 }
 
 /// Films matched to each other's match here end as Plex has them, never as
-/// one; so does one whose match is on a film that's to change first.
+/// one, each with who watched it here; so does one whose match is on a film
+/// that's to change first.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn films_that_swap_matches_stay_two() {
     for (dune, arrives_as) in [("329865", "438631"), ("7002", "438631")] {
@@ -446,11 +566,14 @@ async fn films_that_swap_matches_stay_two() {
         s.films(&[(file, "dune")]).await;
         s.connect().await;
         s.match_all().await;
-        assert_eq!(s.matched("Dune (2021).mkv").await.2.as_deref(), Some("438631"));
+        let (work, _, was, _) = s.matched("Dune (2021).mkv").await;
+        assert_eq!(was.as_deref(), Some("438631"));
+        s.watch(work).await;
         let matches = s.moved(&fake).await;
         assert_eq!(matches["matched"], 2, "{matches}");
-        assert_eq!(s.matched(ARRIVAL).await.2.as_deref(), Some(arrives_as));
-        assert_eq!(s.matched("Dune (2021).mkv").await.2.as_deref(), Some(dune));
+        let (first, second) = (s.matched(ARRIVAL).await, s.matched("Dune (2021).mkv").await);
+        assert_eq!((first.2.as_deref(), second.2.as_deref()), (Some(arrives_as), Some(dune)));
+        assert_eq!((s.has_watched(first.0).await, s.has_watched(second.0).await), (false, true), "{dune}");
     }
 }
 

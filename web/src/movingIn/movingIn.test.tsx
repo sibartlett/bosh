@@ -958,7 +958,7 @@ test("the report: its sections, and the titles not found with why and what to do
       /^TMDB doesn't know what Plex matched 21 titles to\. .*: Heat \(1995\),? and Ran \(1985\) and 19 more\.$/,
     ),
   ).toBeTruthy();
-  expect(screen.getByText(/^1 show on Plex is one with another here.*: Dune\.$/)).toBeTruthy();
+  expect(screen.getByText(/^1 title on Plex is one with another here.*: Dune\.$/)).toBeTruthy();
   expect(screen.getByText("1 match didn't come over: Up (2009).")).toBeTruthy();
   const rules = screen.getByRole("region", { name: "Recording rules" });
   expect(within(rules).getByText("Plex wouldn't give its recording rules.")).toBeTruthy();

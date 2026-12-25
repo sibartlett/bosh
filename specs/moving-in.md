@@ -219,17 +219,25 @@ left to this server's own matching.
   says so.
 - **Two of one title** join, as in this server's own matching, unless
   someone keeps the two apart. Where one title's match is on a work that is
-  itself to change, that one changes first, so films whose matches are
-  swapped don't become one.
+  itself to change, that one changes first. Where each waits for another,
+  as when two films' matches are swapped, one takes the ids from the
+  other, which then takes its own: they never become one, and each keeps
+  who watched it here.
 - **TMDB away**: the move looks again every 30 seconds, while there's a
   key, for as long as TMDB is still to be asked, up to 30 minutes, and
-  then goes on. Stopping it doesn't wait for TMDB's answer.
+  then goes on; longer while titles with no file found are still looked
+  for ([above](#finding-plexs-titles)). Stopping it doesn't wait for TMDB's
+  answer.
+- **Titles found by their ids** are looked for again once matches change,
+  as the ids are on other works then.
 - **Not kept**, listed in the report by why, with the first 20 titles of
   each: TMDB doesn't know the ids (`unknown`), so a work waiting for its
   match is looked for by name
-  ([scanning.md](scanning.md#identifying)) and another keeps its match; the
+  ([scanning.md](scanning.md#identifying)) and another keeps its match, and
+  moving in again asks once more; the
   title is kept apart here from the one that has the match (`apart`); Plex
-  has several shows that are one here, which isn't split (`together`); or
+  has several shows that are one here, which isn't split, or several films
+  with one file, of which one's match is taken (`together`); or
   TMDB couldn't be asked (`not_asked`). A movie known by TheTVDB's id alone
   is `unknown`: TMDB doesn't look movies up by it.
 - **What's kept** of each match brought, by the title's Plex key: the ids,

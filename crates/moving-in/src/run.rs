@@ -1256,38 +1256,26 @@ impl MovingIn {
         let settled_before = !waits || !self.settling(run).await?;
         let locations = self.locations().await?;
         let matching = run.choices.bring.matches_and_edits;
-        let mut after = String::new();
-        loop {
-            let pending = self.inner.store.pending(run.id, &after, BATCH).await.map_err(failed)?;
-            let Some(last) = pending.last() else { break };
-            after = last.rating_key.clone();
-            for title in &pending {
-                if let Some((work, how)) = self.find_title(title, &locations).await? {
-                    let found = self.inner.store.found(run.id, &title.rating_key, work.work, work.copy, how);
-                    self.write(run, found).await?.map_err(failed)?;
-                }
-            }
-            // With Plex's matches coming, once those are on their works: a
-            // copy may leave for another.
-            if !matching {
-                self.bring_found(run).await?;
-            }
-            if job.should_stop() || self.stopped(run).await? {
-                return Ok(Step::Wait(Duration::ZERO, None));
-            }
+        if !self.find_pending(run, job, &locations).await? {
+            return Ok(Step::Wait(Duration::ZERO, None));
         }
-        let (read, found, pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
+        let (read, mut found, mut pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
         let given_up = run.progress.matching_since.is_some_and(|since| now - since >= MATCHES_AT_MOST_MS);
         // Looked at again only for more titles while files are still read
         // and identified: it reads every title.
         let look = settled_before || given_up || run.progress.matches_looked != Some(found);
-        let matches = match (matching, look) {
+        let (matches, changed) = match (matching, look) {
             (true, true) => self.matches(run, job, &locations).await?,
-            (true, false) => Matching::Waits,
-            (false, _) => Matching::Done,
+            (true, false) => (Matching::Waits, false),
+            (false, _) => (Matching::Done, false),
         };
-        if matches == Matching::Stopped {
+        // Ids are on other works now: titles without a file here are looked
+        // for by them again.
+        if matches == Matching::Stopped || (changed && !self.find_pending(run, job, &locations).await?) {
             return Ok(Step::Wait(Duration::ZERO, None));
+        }
+        if changed {
+            (_, found, pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
         }
         run.progress.matches_looked = matching.then_some(found);
         self.bring_found(run).await?;
@@ -1326,6 +1314,30 @@ impl MovingIn {
         brought(run, "found", found);
         brought(run, "not_found", pending);
         Ok(Step::Next)
+    }
+
+    /// Finds the titles not found yet, bringing each person's state as it
+    /// goes; with Plex's matches coming, that waits for them to be on their
+    /// works, as a copy may leave for another. `false` when it's to stop.
+    async fn find_pending(&self, run: &mut Run, job: &JobCx, locations: &[(Uuid, PathBuf)]) -> Result<bool, JobError> {
+        let mut after = String::new();
+        loop {
+            let pending = self.inner.store.pending(run.id, &after, BATCH).await.map_err(failed)?;
+            let Some(last) = pending.last() else { return Ok(true) };
+            after = last.rating_key.clone();
+            for title in &pending {
+                if let Some((work, how)) = self.find_title(title, locations).await? {
+                    let found = self.inner.store.found(run.id, &title.rating_key, work.work, work.copy, how);
+                    self.write(run, found).await?.map_err(failed)?;
+                }
+            }
+            if !run.choices.bring.matches_and_edits {
+                self.bring_found(run).await?;
+            }
+            if job.should_stop() || self.stopped(run).await? {
+                return Ok(false);
+            }
+        }
     }
 
     /// Whether the move's libraries' files are still being read or

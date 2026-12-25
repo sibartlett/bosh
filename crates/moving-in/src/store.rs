@@ -680,15 +680,34 @@ impl Store {
         Ok(movies.chain(shows).collect())
     }
 
-    /// Titles whose copy went to another work, the one it was in staying:
-    /// found as the work it's in now. One whose work was merged into
+    /// Titles found by their ids in `works` (movies and shows, whose match
+    /// changed), or in one gone since, are looked for again.
+    pub async fn look_again_by_ids(&self, run: Uuid, works: &[Uuid]) -> Result<(), db::DbError> {
+        let works = json(&works.iter().map(|work| work.simple().to_string()).collect::<Vec<_>>());
+        let mut tx = self.db.write().await?;
+        sqlx::query!(
+            "UPDATE moving_in_titles SET found = 'pending', work_id = NULL, copy_id = NULL, how = NULL
+             WHERE run_id = ?1 AND found = 'found' AND how = 'ids'
+               AND NOT EXISTS (SELECT 1 FROM works w WHERE w.id = moving_in_titles.work_id
+                               AND w.root_id NOT IN (SELECT unhex(value) FROM json_each(?2)))",
+            run,
+            works
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Titles found by a file whose copy went to another work, the one it
+    /// was in staying: found as the work it's in now. One whose work was merged into
     /// another keeps it, as [`Self::to_bring`] and [`Self::found_titles`]
     /// tell those apart.
     pub async fn follow_copies(&self, run: Uuid) -> Result<(), db::DbError> {
         // Seldom any: looked for without holding the writer.
         let any = sqlx::query_scalar!(
             r#"SELECT 1 AS "x!: i64" FROM moving_in_titles t JOIN copies c ON c.id = t.copy_id
-               WHERE t.run_id = ?1 AND t.found = 'found' AND c.work_id IS NOT t.work_id
+               WHERE t.run_id = ?1 AND t.found = 'found' AND t.how = 'file' AND c.work_id IS NOT t.work_id
                  AND EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id) LIMIT 1"#,
             run
         )
@@ -700,7 +719,8 @@ impl Store {
         let mut tx = self.db.write().await?;
         sqlx::query!(
             "UPDATE moving_in_titles AS t SET work_id = c.work_id FROM copies c
-             WHERE t.run_id = ?1 AND t.found = 'found' AND c.id = t.copy_id AND c.work_id IS NOT t.work_id
+             WHERE t.run_id = ?1 AND t.found = 'found' AND t.how = 'file' AND c.id = t.copy_id
+               AND c.work_id IS NOT t.work_id
                AND EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id)",
             run
         )
@@ -1000,15 +1020,15 @@ impl Store {
 
     /// Forgets, as a move ends, what only that move needed (the works it
     /// labeled, to count them again after a halt; the matches it couldn't
-    /// bring) and what was brought to works gone since (their edits,
-    /// pictures and matches): what stays is what moving in again needs. How
+    /// bring) and what was brought to works gone since (their edits
+    /// and pictures): what stays is what moving in again needs. How
     /// many records went.
     pub async fn prune_brought(&self, server: &str) -> Result<u64, db::DbError> {
         let mut tx = self.db.write().await?;
         let pruned = sqlx::query!(
             "DELETE FROM moving_in_brought WHERE server_id = ?1
                AND (kind IN ('labels', 'match_tried')
-                    OR (kind IN ('edit', 'picture', 'match') AND target IS NOT NULL
+                    OR (kind IN ('edit', 'picture') AND target IS NOT NULL
                         AND NOT EXISTS (SELECT 1 FROM works w WHERE w.id = moving_in_brought.target)))",
             server
         )

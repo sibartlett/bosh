@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::collections::Tx;
 use crate::local::{add_ids, held_elsewhere, local_artwork};
-use crate::matched::{as_read, ids_put, kept_apart, merge, owners_copies};
+use crate::matched::{as_read, ids_of, ids_put, kept_apart, merge, owners_copies};
 use crate::{Catalog, CatalogError, Unmatched, ids_json, next_seq};
 
 /// What a movie or a show is matched to.
@@ -143,6 +143,22 @@ impl Catalog {
         Ok(holder.map_or(MatchPut::Stale, MatchPut::On))
     }
 
+    /// Takes the ids of `works`, movies and shows (their seasons' and
+    /// episodes' too), for another work to have them: each is to be matched
+    /// to something else next, which gives it its own. Its details stay.
+    pub async fn free_ids(&self, tx: &mut Tx, works: &[Uuid]) -> Result<(), CatalogError> {
+        for work in works {
+            sqlx::query!("DELETE FROM work_ids WHERE work_id IN (SELECT id FROM works WHERE root_id = ?1)", work)
+                .execute(&mut **tx)
+                .await?;
+            let seq = next_seq(tx).await?;
+            sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
+                .execute(&mut **tx)
+                .await?;
+        }
+        Ok(())
+    }
+
     /// `ids` on `work`, waiting for its match, or `work` in `holder`, which
     /// has one of them: the work they're on.
     #[allow(clippy::too_many_arguments, reason = "one transaction's state, passed down")]
@@ -161,6 +177,19 @@ impl Catalog {
         sqlx::query!("DELETE FROM work_ids WHERE work_id = ?1", work).execute(&mut **tx).await?;
         if let Some(holder) = holder {
             merge(tx, work, holder, seq, now).await?;
+            // Waiting too, it's looked for by those it lacks as well.
+            let waits = sqlx::query_scalar!(
+                r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1 AND origin = 'unidentified'"#,
+                holder
+            )
+            .fetch_optional(&mut **tx)
+            .await?;
+            if waits.is_some() {
+                let has = ids_of(tx, holder).await?;
+                let lacks: Vec<_> = ids.iter().filter(|(p, _)| !has.iter().any(|(h, _)| h == p)).cloned().collect();
+                sqlx::query!("DELETE FROM match_attempts WHERE work_id = ?1", holder).execute(&mut **tx).await?;
+                add_ids(tx, holder, kind, &lacks, seq).await?;
+            }
             local_artwork(tx, &self.context, holder).await?;
             return Ok(holder);
         }
@@ -175,7 +204,7 @@ impl Catalog {
     /// looked for by its name: the provider's own id first,
     /// leaving any others; then those, and the match is no longer the
     /// owner's. Whether it had any to take back: ids from its files' names
-    /// or an NFO stay, for the owner to look at.
+    /// or an NFO are no move's, and stay for the owner to look at.
     pub async fn take_back_ids(&self, work: &Unmatched, provider: &str) -> Result<bool, CatalogError> {
         let mut tx = self.db.write().await?;
         if work.ids.is_empty() || !ids_put(&mut tx, work.id).await? || !as_read(&mut tx, work).await? {

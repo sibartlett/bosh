@@ -603,7 +603,7 @@ pub struct MatchCounts {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct MatchesNotKept {
     /// As a code: `unknown` (TMDB doesn't know it), `apart` (kept apart
-    /// here from the title that has it), `together` (Plex has several shows
+    /// here from the title that has it), `together` (Plex has several titles
     /// that are one here) or `not_asked` (TMDB couldn't be asked).
     pub why: String,
     /// How many there are.

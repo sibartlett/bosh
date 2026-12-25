@@ -53,7 +53,7 @@ pub mod tmdb_lists;
 pub mod tone;
 mod webp;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -360,6 +360,7 @@ impl Matcher {
         // Ids moving in put on some weren't known: looked for again, once
         // the rest are, by what's left (scanning.md#identifying).
         let mut again = false;
+        let mut held_here: HashSet<Uuid> = HashSet::new();
         loop {
             if stop() {
                 matched.stopped = true;
@@ -437,7 +438,7 @@ impl Matcher {
                             Written::Stale => matched.stale += 1,
                         }
                     }
-                    Ok(Outcome::Later) => matched.held += 1,
+                    Ok(Outcome::Later) => matched.held += usize::from(held_here.insert(work.id)),
                     Ok(Outcome::Waiting(none))
                         if none.is_empty() && self.catalog.take_back_ids(work, provider.provider()).await? =>
                     {
