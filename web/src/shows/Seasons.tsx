@@ -297,11 +297,10 @@ function rowId(show: string, season: number, episode: number): string {
 }
 
 /** How a row is drawn: watched, part way, still to air, missing, or not yet watched. */
-function stateOf(episode: EpisodeInfo): "watched" | "playing" | "upcoming" | "missing" | "unwatched" {
+function stateOf(episode: EpisodeInfo): "watched" | "upcoming" | "missing" | "unwatched" {
   if (episode.state === "to_air") return "upcoming";
   if (episode.watched) return "watched";
   if (episode.state === "missing") return "missing";
-  if (episode.resume && episode.resume.position_ms > 0) return "playing";
   return "unwatched";
 }
 
@@ -325,8 +324,8 @@ function EpisodeRow(props: {
   const last = lastOf(episode);
   const code = episodeCode(season, episode.number, last);
   const title = rowTitle(episode);
-  // One seen before and part way through again shows both, and resumes there.
-  const resume = kind === "playing" || (kind === "watched" && !missing) ? episode.resume : null;
+  // Watched or not: one seen before can be part way through again.
+  const resume = kind === "upcoming" || missing ? null : episode.resume;
   const downloadWords = useEpisodeDownloadWords(episode.id);
   const place = share(resume);
   const left = resume?.duration_ms ? timeLeft(resume.position_ms, resume.duration_ms) : null;

@@ -808,74 +808,57 @@ test("a profile changes its own look and autoplay, which show wherever its profi
 });
 
 test("Continue Watching follows the next episode on Home and in TV Shows", async () => {
-  const fetch = transport();
-  const send = (path: string, method: string, body: object) => fetch(url(path), { method, body: JSON.stringify(body) });
-  const episodes = async (path = "/home") => {
-    const { rows } = await (await fetch(url(path))).json();
-    return rows.find(({ kind }) => kind === "continue_watching").items.filter((item) => item.episode);
-  };
-  const stop = async (work: string, position_ms: number) => {
-    const { session } = await (await send("/play", "POST", { work })).json();
-    expect((await send(`/playback/${session}/report`, "POST", { state: "stopped", position_ms })).ok).toBe(true);
-  };
+  const { change, stop, episodeCards } = libraryVisit();
   await stop("gran-dillama", 100_000);
   for (const path of ["/home", "/libraries/shows/home"]) {
-    expect(await episodes(path)).toMatchObject([{ id: "llamigos", episode: { next: true }, resume: null }]);
+    expect(await episodeCards(path)).toMatchObject([{ id: "llamigos", episode: { next: true }, resume: null }]);
   }
-  expect(await episodes("/libraries/movies/home")).toEqual([]);
-  await send("/works/llamigos/hidden", "PUT", { hidden: true });
-  expect(await episodes()).toEqual([]);
-  await send("/works/llamigos/hidden", "PUT", { hidden: false });
-  expect(await episodes()).toHaveLength(1);
+  expect(await episodeCards("/libraries/movies/home")).toEqual([]);
+  await change("/works/llamigos/hidden", "PUT", { hidden: true });
+  expect(await episodeCards()).toEqual([]);
+  await change("/works/llamigos/hidden", "PUT", { hidden: false });
+  expect(await episodeCards()).toHaveLength(1);
   await stop("llamigos", 20_000);
-  expect(await episodes()).toMatchObject([
+  expect(await episodeCards()).toMatchObject([
     { id: "llamigos", episode: { next: false }, resume: { position_ms: 20_000 } },
   ]);
   await stop("llamigos", 100_000);
-  expect(await episodes()).toEqual([]);
+  expect(await episodeCards()).toEqual([]);
 });
 
-test("a rewatch stopped part way stays watched, and stands for its show while it's the last play", async () => {
-  const fetch = transport();
-  const send = (path: string, method: string, body: object) => fetch(url(path), { method, body: JSON.stringify(body) });
-  const get = async (path: string) => (await fetch(url(path))).json();
-  const card = async () => {
-    const { rows } = await get("/home");
-    const items = rows.find(({ kind }) => kind === "continue_watching").items.filter((item) => item.episode);
-    expect(items.length).toBeLessThan(2);
-    return items[0];
-  };
-  const stop = async (work: string, position_ms: number) => {
-    const { session } = await (await send("/play", "POST", { work })).json();
-    expect((await send(`/playback/${session}/report`, "POST", { state: "stopped", position_ms })).ok).toBe(true);
-  };
-  await stop("gran-dillama", 100_000);
-  expect(await card()).toMatchObject({ id: "llamigos", episode: { next: true } });
-  await Bun.sleep(2);
-  await stop("gran-dillama", 20_000);
-  expect(await card()).toMatchObject({
-    id: "gran-dillama",
-    watched: true,
-    episode: { next: false },
-    resume: { position_ms: 20_000 },
-  });
-  // Finishing another episode moves the show on.
-  await Bun.sleep(2);
-  await stop("llama-drama", 10_000_000);
-  expect(await card()).toMatchObject({ id: "llamigos", episode: { next: true } });
+test("a rewatch stopped part way stays watched, and stands for its show while it's the last play", () =>
+  timed(async (later) => {
+    const { get, change, stop, episodeCards } = libraryVisit();
+    await stop("gran-dillama", 100_000);
+    expect(await episodeCards()).toMatchObject([{ id: "llamigos", episode: { next: true } }]);
+    later(1000);
+    await stop("gran-dillama", 20_000);
+    expect(await episodeCards()).toMatchObject([
+      { id: "gran-dillama", watched: true, episode: { next: false }, resume: { position_ms: 20_000 } },
+    ]);
+    // Another stopped part way since, then one finished: the show goes on from each.
+    later(2000);
+    await stop("llamigos", 30_000);
+    expect(await episodeCards()).toMatchObject([{ id: "llamigos", resume: { position_ms: 30_000 } }]);
+    later(3000);
+    await stop("gran-dillama", 25_000);
+    expect(await episodeCards()).toMatchObject([{ id: "gran-dillama", resume: { position_ms: 25_000 } }]);
+    later(4000);
+    await stop("llama-drama", 100_000);
+    expect(await episodeCards()).toMatchObject([{ id: "llamigos" }]);
 
-  // A movie: Resume is offered, and marking it watched holds the place until Undo.
-  await send("/works/sintel/watched", "PUT", { watched: true });
-  expect((await get("/works/sintel")).resume).toBeNull();
-  await Bun.sleep(2);
-  await stop("sintel", 50_000);
-  expect(await get("/works/sintel")).toMatchObject({ watched: true, resume: { position_ms: 50_000 } });
-  await Bun.sleep(2);
-  const { undo } = await (await send("/works/sintel/watched", "PUT", { watched: true })).json();
-  expect((await get("/works/sintel")).resume).toBeNull();
-  await send("/works/sintel/watched", "PUT", { restore: undo });
-  expect((await get("/works/sintel")).resume).toMatchObject({ position_ms: 50_000 });
-});
+    // A movie: a play after its mark is resumed, and marking it again holds the place until Undo.
+    await change("/works/sintel/watched", "PUT", { watched: true });
+    expect((await get("/works/sintel")).resume).toBeNull();
+    later(5000);
+    await stop("sintel", 50_000);
+    expect(await get("/works/sintel")).toMatchObject({ watched: true, resume: { position_ms: 50_000 } });
+    later(6000);
+    const { undo } = await change("/works/sintel/watched", "PUT", { watched: true });
+    expect((await get("/works/sintel")).resume).toBeNull();
+    await change("/works/sintel/watched", "PUT", { restore: undo });
+    expect((await get("/works/sintel")).resume).toMatchObject({ position_ms: 50_000 });
+  }));
 
 test("three titles autoplayed in a row ask whether anyone's still watching, until something is touched", async () => {
   const fetch = transport();
@@ -1117,7 +1100,17 @@ function libraryVisit(clock?: DemoClock) {
     return response.status === 204 ? null : response.json();
   };
   const switchTo = (profile: string) => change("/auth/switch", "POST", { profile });
-  return { send, get, change, switchTo, moving: fetch.moving };
+  /** Plays `work` and stops it at `position_ms`. */
+  const stop = async (work: string, position_ms: number) => {
+    const { session } = await change("/play", "POST", { work });
+    await change(`/playback/${session}/report`, "POST", { state: "stopped", position_ms });
+  };
+  /** The shows' cards in Continue Watching. */
+  const episodeCards = async (path = "/home") => {
+    const { rows } = await get(path);
+    return rows.find(({ kind }) => kind === "continue_watching").items.filter((item) => item.episode);
+  };
+  return { send, get, change, switchTo, stop, episodeCards, moving: fetch.moving };
 }
 
 test("manual collection order, membership and pinned rows stay together", async () => {

@@ -796,9 +796,9 @@ Kept per profile, on works, never on copies or files:
   times watched back to none. A work marked watched part way through
   keeps its place, held: its resume points from before the mark aren't
   offered and leave Continue Watching, and marking it unwatched brings
-  them back. A play after the mark is a rewatch: it's resumed and listed in Continue
-  Watching as usual, and the work stays watched, with its date and times
-  watched as they were until the rewatch is finished. A play
+  them back. A play after the mark is a rewatch, resumed as usual: the work
+  stays watched, its date and times unchanged until the rewatch is
+  finished. A play
   that names no start begins at the start, not at a held place. Undo
   puts the mark back exactly as it was, times and when included, and is
   refused once the mark has changed since (another mark, a play that

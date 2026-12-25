@@ -437,11 +437,12 @@ export function catalog(
   }
 
   // The show's Play button and its single Continue Watching card agree.
-  // A seen episode's place counts while it's the show's last play.
+  // The newest place, seen before or not, unless an episode was finished since; else the first unseen.
   const nextEpisode = (list: typeof episodes) => {
-    const last = Math.max(0, ...list.map((film) => state.watch[film.id]?.at ?? 0));
-    const again = list.find((film) => seen(film.id) && resume(film.id) && (state.watch[film.id]?.played ?? 0) > last);
-    return again ?? list.find((film) => !seen(film.id) && resume(film.id)) ?? list.find((film) => !seen(film.id));
+    const played = (film: (typeof episodes)[number]) => state.watch[film.id]?.played ?? 0;
+    const finished = Math.max(0, ...list.map((film) => state.watch[film.id]?.at ?? 0));
+    const [place] = list.filter((film) => resume(film.id)).sort((a, b) => played(b) - played(a));
+    return place && played(place) >= finished ? place : list.find((film) => !seen(film.id));
   };
   function comingFor(id: string) {
     const parts = episodesOf(id);

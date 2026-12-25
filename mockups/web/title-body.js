@@ -127,7 +127,7 @@
       const sum = showSummary(show);
       add("Watched", `${sum.watched} of ${sum.aired.length} episodes`);
       if (sum.missing) add("In the library", `${sum.aired.length} of ${sum.aired.length + sum.missing} aired episodes`);
-    } else if (formats[id][0] === "Watched" || seenAgain.has(id)) add("Watch status", "Watched");
+    } else if (filmWatched(id)) add("Watch status", "Watched");
 
     const bylines = [];
     if (mode !== "sparse") {
