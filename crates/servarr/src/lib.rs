@@ -321,7 +321,7 @@ pub fn open_failed(app: App, cx: &ConnectionContext, err: &FulfillerError) -> Op
 fn why_not(err: &FulfillerError) -> &'static str {
     match err {
         FulfillerError::Refused => "fulfiller.key_refused",
-        FulfillerError::Failing(_) => "fulfiller.failing",
+        FulfillerError::Failing(_) => automation_api::FAILING,
         // Something answered, but not as the service would.
         FulfillerError::Malformed(_) | FulfillerError::NotFound | FulfillerError::Rejected(_) => {
             "fulfiller.not_as_the_service"

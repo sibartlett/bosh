@@ -753,6 +753,14 @@ async fn calls(api: &Router, lib: &Library) -> Vec<Call> {
                                 { "field": "audio_language", "op": "is_not", "values": ["fra"] } ] } },
             "library": library })
     };
+    let latest_rule = json!({ "rule": { "version": 1, "kind": "show",
+        "match": { "all": [ { "field": "latest_episode", "op": "not_in_last", "values": [1], "unit": "years" } ] },
+        "sort": { "by": "latest_episode", "descending": true } }, "library": tv });
+    // A playlist's: it looks everywhere but for the library it names.
+    let in_library = json!({ "rule": { "version": 1, "kind": "movie",
+        "match": { "all": [ { "field": "library", "op": "is", "values": [films] },
+                            { "field": "title", "op": "contains", "values": ["the"] } ] },
+        "sort": { "by": "audience_rating", "descending": true } } });
     vec![
         Call::get("Home", "/api/v1/home".into()),
         Call::get("Home (another profile)", "/api/v1/home".into()).by(1),
@@ -762,6 +770,8 @@ async fn calls(api: &Router, lib: &Library) -> Vec<Call> {
         Call::get("Library home: shows", format!("/api/v1/libraries/{tv}/home")),
         Call::get("Browse movies", format!("/api/v1/libraries/{films}/works?limit=60")),
         Call::get("Browse shows", format!("/api/v1/libraries/{tv}/works?limit=60")),
+        Call::get("Browse shows: latest episode", format!("/api/v1/libraries/{tv}/works?limit=60&sort=latest_episode")),
+        Call::get("Browse shows: released", format!("/api/v1/libraries/{tv}/works?limit=60&sort=released")),
         Call::get("Browse movies: genre", format!("/api/v1/libraries/{films}/works?limit=60&genre=Drama")),
         Call::get("Browse movies: not started", format!("/api/v1/libraries/{films}/works?limit=60&watch=not_started")),
         Call::get("Browse shows: started", format!("/api/v1/libraries/{tv}/works?limit=60&watch=started")),
@@ -792,6 +802,16 @@ async fn calls(api: &Router, lib: &Library) -> Vec<Call> {
             method: Method::POST,
             body: Some(copies_rule("show", tv)),
             ..Call::get("Shows by what their files aren't (rule)", "/api/v1/rules/count".into())
+        },
+        Call {
+            method: Method::POST,
+            body: Some(latest_rule),
+            ..Call::get("Shows by their latest episode (rule)", "/api/v1/rules/count".into())
+        },
+        Call {
+            method: Method::POST,
+            body: Some(in_library),
+            ..Call::get("Movies in a library (rule)", "/api/v1/rules/count".into())
         },
         Call::get("Collection's works", format!("/api/v1/collections/{picks}/works")),
         Call::get("Movie details", format!("/api/v1/works/{movie}")),

@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { me, serve, start, type Handler, type Route } from "../testing";
 import { askAgain, forgetCollecting, readHere, type Here } from "./collector";
-import { controlWords, downloadsOf, goneOf, menuTitle, seasonShares, seasonWords } from "./Control";
+import { menuTitle } from "./Control";
 import { seen, type Download, type AccountDevice } from "./data";
 import { deviceId } from "../profile";
+import { controlWords, downloadsOf, goneOf, seasonShares, seasonWords } from "./states";
 import { forgetStored, keptDownload, storeKept } from "./testing";
 
 // The player isn't tested here.
@@ -109,6 +110,35 @@ describe("the control's words", () => {
     );
     expect(controlWords(of, twins, null)?.words.label).toBe("On iPad");
     expect(controlWords(of.slice(0, 1), twins, null)?.words.label).toBe("Download failed");
+  });
+});
+
+describe("a copy its device is to remove", () => {
+  const going = (id: string, on: string, more = {}) => download(id, on, "on_device", { removing: true, ...more });
+  const said = (...list: Download[]) => controlWords(downloadsOf("w1", list, nothingHere, true), twins, null);
+
+  it("is removed from there, unless the title is on another device, coming to one, or failed", () => {
+    expect(said(going("x1", IPAD))?.words.label).toBe("Removed from iPad");
+    expect(said(going("x1", IPAD), going("x2", MAC))?.words.label).toBe("Removed from 2 devices");
+    expect(said(going("x1", IPAD), download("x2", MAC, "on_device"))?.words.label).toBe("On Mac");
+    expect(said(going("x1", IPAD), download("x2", MAC, "failed"))?.words.label).toBe("Download failed");
+    // Asked for there again.
+    expect(said(going("x1", IPAD), download("x2", IPAD, "queued"))?.words.label).toBe("Queued for iPad");
+    expect(said(going("x1", IPAD), download("x2", IPAD, "failed"))?.words.label).toBe("Download failed");
+  });
+
+  it("isn't counted in a season", () => {
+    const ep = (id: string) => ({ id, available: true, state: "available" }) as never;
+    const season = (...list: Download[]) => seasonShares([ep("e1"), ep("e2")], list, nothingHere, false);
+    const words = (...list: Download[]) => seasonWords(season(...list), 2, 5, twins).text;
+    const both = [going("x1", IPAD, { work: "e1" }), going("x2", IPAD, { work: "e2" })];
+    expect(words(...both)).toBe("Removed from iPad");
+    // Its name alone, as a title's: the menu tells two of one name apart.
+    const old = [going("x1", OLD_MAC, { work: "e1" })];
+    expect(words(...old)).toBe(controlWords(downloadsOf("e1", old, nothingHere, false), twins, null)!.words.label);
+    expect(words(both[0]!, download("x3", IPAD, "on_device", { work: "e2" }))).toBe("1 of 2 on iPad");
+    expect(words(...both, download("x3", MAC, "failed", { work: "e2" }))).toBe("Download failed");
+    expect(words(...both, download("x3", MAC, "queued", { work: "e2" }))).toBe("0 of 2 on Mac");
   });
 });
 
@@ -274,6 +304,7 @@ const tenet = {
     { size: "540p", copy: "c1", kbps: 2_192 },
     { size: "360p", copy: "c1", kbps: 892 },
   ],
+  downloads_for: [],
 };
 
 function signedIn(downloads: Download[], more: Record<string, Route> = {}, devices = twins) {
@@ -615,6 +646,160 @@ describe("a film's Download menu", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  test.each([
+    ["film", "/works/w1", "Download Tenet", "Tenet · on Mac", {}],
+    ["season", "/works/s1/season-1", "Download season 1", "Season 1 · for Mac", "season"],
+  ])("a %s's pressed before the downloads are known waits for them, then lists its devices", async (...of) => {
+    const [, page, named, title, routes] = of;
+    let answer = (): void => undefined;
+    const known = new Promise<void>((done) => (answer = done));
+    const downloads = [download("x1", MAC, "on_device", routes === "season" ? { work: "e1" } : {})];
+    signedIn([], {
+      ...(routes === "season" ? seasonRoutes : {}),
+      "GET /api/v1/conversions": async () => {
+        await known;
+        return { status: 200, body: { downloads, others: [] } };
+      },
+    });
+    const user = userEvent.setup();
+    start(page);
+    await user.click(await screen.findByRole("button", { name: named }));
+    const menu = screen.getByRole("dialog", { name: named });
+    // Nothing to choose until it's known where it is; focus is in the menu meanwhile.
+    expect(within(menu).queryByRole("radio")).toBeNull();
+    expect(menu.contains(document.activeElement)).toBe(true);
+    answer();
+    const heading = await screen.findByRole("heading", { name: title });
+    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+    // The chooser then has its way back.
+    await user.click(another());
+    expect(await screen.findByRole("button", { name: "Back" })).toBeTruthy();
+  });
+
+  test.each([
+    ["none are", { status: 200, body: { downloads: [], others: [] } }],
+    ["the server couldn't say", { status: 500, body: { code: "internal", message: "Something went wrong." } }],
+  ])("pressed before the downloads are known, the chooser comes once %s, focus on its size", async (_, said) => {
+    let answer = (): void => undefined;
+    const known = new Promise<void>((done) => (answer = done));
+    signedIn([], {
+      "GET /api/v1/conversions": async () => {
+        await known;
+        return said;
+      },
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "Download Tenet" }));
+    answer();
+    const size = await screen.findByRole("radio", { checked: true });
+    await vi.waitFor(() => expect(document.activeElement).toBe(size));
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  test("pressed before the devices are known, the chooser waits for them too", async () => {
+    let answer = (): void => undefined;
+    const known = new Promise<void>((done) => (answer = done));
+    signedIn([], {
+      "GET /api/v1/devices": async () => {
+        await known;
+        return {
+          status: 200,
+          body: { devices: twins, any_device: true, may_send: true, may_manage: true, chosen: [] },
+        };
+      },
+    });
+    start("/works/w1");
+    await userEvent.click(await screen.findByRole("button", { name: "Download Tenet" }));
+    const menu = screen.getByRole("dialog");
+    expect(await within(menu).findByRole("heading", { name: "Download Tenet" })).toBeTruthy();
+    expect(within(menu).queryByLabelText("For")).toBeNull();
+    answer();
+    expect(within(await within(menu).findByLabelText("For")).getAllByRole("option").length).toBeGreaterThan(1);
+  });
+
+  /** Try again pressed on the iPad's failed download, and what the server then says once `answer` is called. */
+  async function askedAgain(said: { status: number; body: unknown }) {
+    let there = [download("x1", IPAD, "failed", { error: "conversion" })];
+    let answer = (): void => undefined;
+    const asked = new Promise<void>((done) => (answer = done));
+    const sent = signedIn([], {
+      "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: there, others: [] } }),
+      "POST /api/v1/conversions/x1/again": async () => {
+        await asked;
+        if (said.status < 300) there = [download("x2", IPAD, "queued")];
+        return said;
+      },
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    const control = await screen.findByRole("button", { name: "Download failed: Tenet" });
+    await user.click(control);
+    await user.click(await screen.findByRole("button", { name: /^Try again/ }));
+    return { user, sent, answer, control };
+  }
+
+  test("Try again answered in the chooser leaves it open, focus and choices where they were", async () => {
+    const { user, answer } = await askedAgain({ status: 201, body: { downloads: [] } });
+    await user.click(another());
+    const size = await screen.findByRole<HTMLInputElement>("radio", { name: /^360p/ });
+    await user.click(size);
+    answer();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Tenet asked for again."));
+    // As the control has it, once the list is read again.
+    await screen.findByRole("button", { name: "Queued for iPad: Tenet" });
+    expect(screen.getByRole("group", { name: "Download Tenet" }).contains(size)).toBe(true);
+    expect(size.checked).toBe(true);
+    expect(document.activeElement).toBe(size);
+  });
+
+  test("Try again refused while in the chooser is said there", async () => {
+    const { user, answer } = await askedAgain({ status: 409, body: { code: "full", message: "There's no room." } });
+    await user.click(another());
+    await screen.findByRole("radio", { name: /^360p/ });
+    answer();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("There's no room."));
+    expect(screen.getByRole("group", { name: "Download Tenet" })).toBeTruthy();
+  });
+
+  test("Try again answered in the menu closed and opened since leaves it open", async () => {
+    const { user, answer, control } = await askedAgain({ status: 201, body: { downloads: [] } });
+    await user.keyboard("{Escape}");
+    await user.click(control);
+    answer();
+    expect(await screen.findByRole("heading", { name: "Tenet · for iPad" })).toBeTruthy();
+    // Pressed and left alone, it closes the menu as it did.
+    cleanup();
+    const again = await askedAgain({ status: 201, body: { downloads: [] } });
+    again.answer();
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Queued for iPad: Tenet" }));
+  });
+
+  test("a copy removed from another device says it goes when Bosh opens there, and can be asked for there again", async () => {
+    const sent = signedIn([download("x1", IPAD, "on_device", { removing: true })], {
+      "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "Removed from iPad: Tenet" }));
+    // On no device, as its title says; nothing more to remove.
+    const menu = await screen.findByRole("dialog");
+    expect(within(menu).getByRole("heading", { name: "Tenet" })).toBeTruthy();
+    const ipad = screen.getByRole("group", { name: "iPad · Bosh app" });
+    expect(within(ipad).getByText("Removed · it goes when Bosh opens there")).toBeTruthy();
+    expect(within(ipad).queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download to another device" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Download" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    expect(within(choose).getByRole("button", { name: "Back" })).toBeTruthy();
+    await user.selectOptions(within(choose).getByLabelText("For"), IPAD);
+    await user.click(within(choose).getByRole("button", { name: "Download" }));
+    await vi.waitFor(() =>
+      expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({ device: IPAD }),
+    );
+  });
+
   test("removing another device's copy asks first, naming it and the device; Cancel leaves it", async () => {
     let there = [download("x1", IPAD, "on_device")];
     const answers = [
@@ -843,10 +1028,19 @@ describe("a film's Size list", () => {
     expect(body.audio ?? []).not.toContain("de");
   });
 
+  const german = { ...copy.audio_tracks[0]!, language: "de" };
+  /** The original's copy taken at every size, as the server says it is for what only that one has. */
+  const allOfIt = [
+    { size: "original", copy: "c1", kbps: 9_692 },
+    { size: "1080p", copy: "c1", kbps: 8_192 },
+    { size: "720p", copy: "c1", kbps: 4_192 },
+  ];
+
   test("picture subtitles picked on the original stay though the next size's copy has none, and leave a way back to it", async () => {
     const works = {
       ...withOriginal,
-      copies: [{ ...copy, id: "c4k", width: 3840, height: 2160 }, withOriginal.copies[0]!],
+      // It sounds otherwise, so the server doesn't take the other for the subtitles alone.
+      copies: [{ ...copy, id: "c4k", width: 3840, height: 2160, audio_tracks: [german] }, withOriginal.copies[0]!],
       downloads: [
         { size: "original", copy: "c1", kbps: 9_692 },
         { size: "1080p", copy: "c4k", kbps: 8_192 },
@@ -869,6 +1063,44 @@ describe("a film's Size list", () => {
     expect(await asked()).toMatchObject({ copy: "c1", size: "1080p", subtitles: ["fr"] });
   });
 
+  test("made of the original's copy, no size is larger than it", async () => {
+    const works = {
+      ...withOriginal,
+      copies: [
+        // The usual ones, without the subtitles: the smaller sizes' sounds otherwise.
+        { ...copy, id: "big" },
+        { ...withOriginal.copies[0]!, width: 1280, height: 720 },
+        { ...copy, id: "small", width: 960, height: 540, audio_tracks: [german] },
+      ],
+      downloads: [
+        { size: "original", copy: "big", kbps: 9_692 },
+        { size: "1080p", copy: "big", kbps: 8_192 },
+        { size: "720p", copy: "big", kbps: 4_192 },
+        { size: "540p", copy: "small", kbps: 2_192 },
+      ],
+      downloads_for: [
+        {
+          audio: null,
+          subtitles: ["fr"],
+          downloads: [
+            { size: "original", copy: "c1", kbps: 5_192 },
+            { size: "720p", copy: "c1", kbps: 4_192 },
+            { size: "540p", copy: "small", kbps: 2_192 },
+          ],
+        },
+      ],
+    };
+    const { user, choose, asked, subtitles } = await choosingOf(works);
+    await user.click(await within(choose).findByRole("radio", { name: /^Original/ }));
+    await user.selectOptions(subtitles, "fr");
+    const sizes = () =>
+      within(choose)
+        .getAllByRole<HTMLInputElement>("radio")
+        .map((radio) => radio.value);
+    expect(sizes()).toEqual(["720p", "540p", "360p"]);
+    expect(await asked()).toMatchObject({ copy: "c1", size: "720p", subtitles: ["fr"] });
+  });
+
   test("audio and picture subtitles both picked on the original stay, though the next size's copy has the audio", async () => {
     const japanese = [copy.audio_tracks[0]!, { ...copy.audio_tracks[0]!, id: 2, language: "ja", default: false }];
     const works = {
@@ -881,6 +1113,10 @@ describe("a film's Size list", () => {
         { size: "original", copy: "c1", kbps: 9_692 },
         { size: "1080p", copy: "c4k", kbps: 8_192 },
       ],
+      downloads_for: [
+        { audio: null, subtitles: ["fr"], downloads: allOfIt },
+        { audio: "ja", subtitles: ["fr"], downloads: allOfIt },
+      ],
     };
     const { user, choose, asked } = await choosingOf(works);
     const original = await within(choose).findByRole<HTMLInputElement>("radio", { name: /^Original/ });
@@ -888,7 +1124,10 @@ describe("a film's Size list", () => {
     await user.selectOptions(within(choose).getByLabelText("Audio"), "ja");
     expect(original.checked).toBe(true);
     await user.selectOptions(within(choose).getByLabelText("Subtitles"), "fr");
-    expect(await asked()).toMatchObject({ copy: "c1", size: "1080p", audio: "ja", subtitles: ["fr"] });
+    const body = await asked();
+    expect(body).toMatchObject({ size: "1080p", audio: "ja", subtitles: ["fr"] });
+    // The server takes that copy for the two.
+    expect("copy" in body).toBe(false);
   });
 
   test("the usual picture subtitles, picked again on the original, stay though the next size's copy has none", async () => {
@@ -931,6 +1170,7 @@ describe("a film's Size list", () => {
         { size: "original", copy: "c1", kbps: 9_692 },
         { size: "1080p", copy: "c4k", kbps: 8_192 },
       ],
+      downloads_for: [{ audio: "ja", subtitles: [], downloads: allOfIt }],
     };
     const sent = signedIn([download("x1", MAC, "on_device")], {
       "GET /api/v1/works/w1": () => ({ status: 200, body: works }),
@@ -952,8 +1192,9 @@ describe("a film's Size list", () => {
     await user.click(within(choose).getByRole("button", { name: "Download" }));
     await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/conversions")).toBe(true));
     const { body } = sent.find((s) => s.route === "POST /api/v1/conversions")!;
-    // Of the copy that has it, which the server wouldn't take for the size.
-    expect(body).toMatchObject({ copy: "c1", size: "1080p", audio: "ja" });
+    // Of the copy that has it, which the server takes for the audio.
+    expect(body).toMatchObject({ size: "1080p", audio: "ja" });
+    expect("copy" in (body as object)).toBe(false);
   });
 
   test("the audio picked on the original stays when a device chosen next has another size suggested", async () => {
@@ -973,6 +1214,7 @@ describe("a film's Size list", () => {
         { size: "1080p", copy: "c1", kbps: 8_192 },
         { size: "720p", copy: "small", kbps: 4_192 },
       ],
+      downloads_for: [{ audio: "ja", subtitles: [], downloads: allOfIt }],
     };
     signedIn([download("x1", MAC, "on_device")], { "GET /api/v1/works/w1": () => ({ status: 200, body: works }) });
     const user = userEvent.setup();
@@ -1026,6 +1268,145 @@ describe("a film's Size list", () => {
     const choose = await screen.findByRole("group", { name: "Download Tenet" });
     await within(choose).findByRole("radio", { name: /^1080p/ });
     expect(within(choose).queryByRole("radio", { name: /^Original/ })).toBeNull();
+  });
+});
+
+describe("the Download menu's languages, of the copies the server says it takes", () => {
+  beforeEach(() => vi.stubGlobal("isSecureContext", true));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    forgetShellShown();
+  });
+
+  const copy = tenet.copies[0]!;
+  const track = (id: number, language: string) => ({ ...copy.audio_tracks[0]!, id, language, default: id === 1 });
+  const all = (of: string) => tenet.downloads.map((d) => ({ ...d, copy: of }));
+  const texts = (select: HTMLElement) =>
+    within(select)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+
+  // The usual copy has French only as commentary, and Spanish subtitles; the other, French sound and German subtitles.
+  const talked = {
+    ...tenet,
+    copies: [
+      {
+        ...copy,
+        audio_tracks: [track(1, "eng"), { ...track(2, "fre"), title: "Commentary", commentary: true }],
+        download_subtitles: [{ language: "spa", burned: false }],
+      },
+      {
+        ...copy,
+        id: "c2",
+        audio_tracks: [track(1, "fr"), track(2, "de")],
+        download_subtitles: [{ language: "ger", burned: false }],
+      },
+    ],
+    downloads_for: [
+      { audio: "fre", subtitles: [], downloads: all("c2") },
+      { audio: "fr", subtitles: [], downloads: all("c2") },
+      { audio: "de", subtitles: [], downloads: all("c2") },
+    ],
+  };
+
+  test("subtitles picked go where the audio picked next takes a copy without them, as shown", async () => {
+    const { user, choose, asked, subtitles } = await choosingOf(talked);
+    const audio = within(choose).getByLabelText<HTMLSelectElement>("Audio");
+    // Every language some copy has, each once; subtitles as they go with the audio.
+    expect(texts(audio)).toEqual(["English", "French", "German"]);
+    expect(texts(subtitles)).toEqual(["Off", "Spanish"]);
+    await user.selectOptions(subtitles, "Spanish");
+    await user.selectOptions(audio, "French");
+    expect(audio.selectedOptions[0]!.textContent).toBe("French");
+    expect(texts(audio)).toEqual(["English", "French", "German"]);
+    expect(texts(subtitles)).toEqual(["Off", "German"]);
+    expect(subtitles.selectedOptions[0]!.textContent).toBe("Off");
+    await user.selectOptions(subtitles, "German");
+    const body = await asked();
+    expect(body).toMatchObject({ size: "1080p", audio: "fr", subtitles: ["ger"] });
+    // The server takes it: no copy is named.
+    expect("copy" in body).toBe(false);
+  });
+
+  test("subtitles let go don't come back with the audio before", async () => {
+    const { user, choose, asked, subtitles } = await choosingOf(talked);
+    const audio = within(choose).getByLabelText<HTMLSelectElement>("Audio");
+    await user.selectOptions(subtitles, "Spanish");
+    await user.selectOptions(audio, "French");
+    await user.selectOptions(audio, "English");
+    expect(subtitles.selectedOptions[0]!.textContent).toBe("Off");
+    expect("subtitles" in (await asked())).toBe(false);
+  });
+
+  test("subtitles in another script are offered only where the copy taken has that script", async () => {
+    const chinese = {
+      ...tenet,
+      copies: [
+        { ...copy, download_subtitles: [{ language: "zh-Hant", burned: false }] },
+        // It sounds otherwise: with no audio picked, it isn't taken for its subtitles.
+        {
+          ...copy,
+          id: "c2",
+          audio_tracks: [track(1, "zh")],
+          download_subtitles: [{ language: "zh-Hans", burned: false }],
+        },
+      ],
+      downloads_for: [{ audio: "zh", subtitles: [], downloads: all("c2") }],
+    };
+    const { user, choose, subtitles } = await choosingOf(chinese);
+    expect(texts(subtitles)).toEqual(["Off", "Traditional Chinese"]);
+    await user.selectOptions(within(choose).getByLabelText("Audio"), "Chinese");
+    expect(texts(subtitles)).toEqual(["Off", "Simplified Chinese"]);
+  });
+
+  test("audio the file names no language for is the usual audio, not another copy's", async () => {
+    const { user, choose, asked } = await choosingOf({
+      ...tenet,
+      copies: [
+        { ...copy, audio_tracks: [{ ...copy.audio_tracks[0]!, language: null }] },
+        { ...copy, id: "c2", audio_tracks: [track(1, "fre")] },
+      ],
+      downloads_for: [{ audio: "fre", subtitles: [], downloads: all("c2") }],
+    });
+    const audio = within(choose).getByLabelText<HTMLSelectElement>("Audio");
+    expect(texts(audio)).toEqual(["The usual audio", "French"]);
+    expect(audio.value).toBe("");
+    await user.selectOptions(audio, "French");
+    await user.selectOptions(audio, "The usual audio");
+    expect(audio.value).toBe("");
+    await user.selectOptions(audio, "French");
+    expect(await asked()).toMatchObject({ audio: "fre" });
+  });
+
+  test("subtitles another copy has are offered, and the sizes are that copy's", async () => {
+    const small = tenet.downloads.slice(1).map((d) => ({ ...d, copy: "c2" }));
+    const { user, choose, asked, subtitles } = await choosingOf({
+      ...tenet,
+      copies: [
+        { ...copy, download_subtitles: [{ language: "eng", burned: false }] },
+        {
+          ...copy,
+          id: "c2",
+          width: 1280,
+          height: 720,
+          download_subtitles: [
+            { language: "en", burned: false },
+            { language: "ita", burned: false },
+          ],
+        },
+      ],
+      downloads_for: [{ audio: null, subtitles: ["ita"], downloads: small }],
+    });
+    expect(texts(subtitles)).toEqual(["Off", "English", "Italian"]);
+    await user.selectOptions(subtitles, "Italian");
+    expect(subtitles.selectedOptions[0]!.textContent).toBe("Italian");
+    expect(within(choose).queryByRole("radio", { name: /^1080p/ })).toBeNull();
+    expect(within(choose).getByRole<HTMLInputElement>("radio", { name: /^720p/ }).checked).toBe(true);
+    // English is still the usual copy's.
+    await user.selectOptions(subtitles, "English");
+    expect(within(choose).getByRole<HTMLInputElement>("radio", { name: /^1080p/ }).checked).toBe(true);
+    expect(await asked()).toMatchObject({ size: "1080p", subtitles: ["eng"] });
   });
 });
 
@@ -1198,10 +1579,16 @@ describe("a season's Download menu", () => {
     expect(within(ipad).queryByRole("button", { name: /^Remove/ })).toBeNull();
   });
 
-  test("the audio picked on the original moves to a size whose copy has it, the server choosing the copies", async () => {
+  test("the audio picked on the original keeps the size suggested, whose copy the server then takes has it", async () => {
     const copy = tenet.copies[0]!;
     const english = copy.audio_tracks[0]!;
-    // The first episode: a small copy with English alone makes 720p; Japanese comes with pictures.
+    const sizes = (small: string) => [
+      { size: "original", copy: "c1", kbps: 9_692 },
+      { size: "1080p", copy: "c1", kbps: 8_192 },
+      { size: "720p", copy: small, kbps: 4_192 },
+    ];
+    // The first episode: a small copy with English alone makes 720p; Japanese, which comes with pictures, takes the
+    // larger copy there too, as the server says.
     const first = {
       ...tenet,
       id: "e1",
@@ -1214,11 +1601,8 @@ describe("a season's Download menu", () => {
           download_usual: [{ audio: "ja", subtitles: { language: "fr", forced: false, burned: true } }],
         },
       ],
-      downloads: [
-        { size: "original", copy: "c1", kbps: 9_692 },
-        { size: "1080p", copy: "c1", kbps: 8_192 },
-        { size: "720p", copy: "small", kbps: 4_192 },
-      ],
+      downloads: sizes("small"),
+      downloads_for: [{ audio: "ja", subtitles: [], downloads: sizes("c1") }],
     };
     const sent = signedIn([], {
       ...seasonRoutes,
@@ -1231,49 +1615,43 @@ describe("a season's Download menu", () => {
     await user.click(await screen.findByRole("button", { name: "Download season 1" }));
     const choose = await screen.findByRole("group", { name: /^Download/ });
     await within(choose).findByRole("radio", { name: /^Original/ });
-    // Suggested for a phone: 720p.
     await user.selectOptions(within(choose).getByLabelText("For"), IPHONE);
-    expect(within(choose).getByRole("radio", { name: /^720p ?Suggested/ })).toBeTruthy();
+    const audio = within(choose).getByLabelText<HTMLSelectElement>("Audio");
+    const checked = () => choose.querySelector<HTMLInputElement>("input:checked")!.value;
+    // Offered at the size suggested, though its usual copy hasn't it.
+    expect(within(audio).getAllByRole("option")).toHaveLength(2);
     await user.click(within(choose).getByRole("radio", { name: /^Original/ }));
-    await user.selectOptions(within(choose).getByLabelText("Audio"), "ja");
-    expect(within(choose).getByRole<HTMLInputElement>("radio", { name: /^1080p/ }).checked).toBe(true);
-    expect(within(choose).getByLabelText<HTMLSelectElement>("Audio").value).toBe("ja");
+    await user.selectOptions(audio, "ja");
+    expect([checked(), audio.value]).toEqual(["720p", "ja"]);
     await user.click(within(choose).getByRole("button", { name: /^Download 2/ }));
     await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/conversions")).toBe(true));
     const body = sent.find((s) => s.route === "POST /api/v1/conversions")!.body as Record<string, unknown>;
-    expect(body).toMatchObject({ works: ["e1", "e2"], size: "1080p", audio: "ja" });
+    expect(body).toMatchObject({ works: ["e1", "e2"], size: "720p", audio: "ja" });
     expect("copy" in body).toBe(false);
   });
 
-  // Japanese and French pictures picked at Original; 720p suggested. What the copies that make the sizes have of the two.
+  // French pictures picked at Original; 720p suggested. Which sizes' copies have them: each sounds otherwise, so the
+  // server doesn't take another for the subtitles alone.
   test.each([
-    ["the size suggested, where its copy has both", ["", "both", ""], "720p", "ja", "fr"],
-    [
-      "else the largest whose copy has both, over the one suggested with the audio alone",
-      ["both", "ja", "both"],
-      "1080p",
-      "ja",
-      "fr",
-    ],
-    ["else one with the audio, over one with the subtitles", ["fr", "fr", "ja"], "540p", "ja", ""],
-    ["else one with the subtitles", ["", "", "fr"], "540p", "en", "fr"],
-    ["else the size suggested", ["", "", ""], "720p", "en", ""],
-  ])("audio and picture subtitles picked on the original move to %s", async (_, has, size, audio, subtitles) => {
+    ["the size suggested, where its copy has them", [false, true, false], "720p", "fr"],
+    ["else the largest whose copy has them", [true, false, true], "1080p", "fr"],
+    ["else the size suggested, without them", [false, false, false], "720p", ""],
+  ])("picture subtitles picked on the original move to %s", async (_, has, size, subtitles) => {
     const copy = tenet.copies[0]!;
-    const english = copy.audio_tracks[0]!;
-    const having = (id: string, what: string) => ({
+    const having = (id: string, language: string, french: boolean) => ({
       ...copy,
       id,
-      audio_tracks: ["both", "ja"].includes(what)
-        ? [english, { ...english, id: 2, language: "ja", default: false }]
-        : [english],
-      download_subtitles: ["both", "fr"].includes(what) ? [{ language: "fr", burned: true }] : [],
+      audio_tracks: [{ ...copy.audio_tracks[0]!, language }],
+      download_subtitles: french ? [{ language: "fr", burned: true }] : [],
     });
     const rungs = ["1080p", "720p", "540p"];
     const first = {
       ...tenet,
       id: "e1",
-      copies: [{ ...having("c0", "both"), original_kbps: 9_500 }, ...rungs.map((rung, i) => having(rung, has[i]!))],
+      copies: [
+        { ...having("c0", "en", true), original_kbps: 9_500 },
+        ...rungs.map((rung, i) => having(rung, ["de", "it", "ja"][i]!, has[i]!)),
+      ],
       downloads: [
         { size: "original", copy: "c0", kbps: 9_692 },
         ...rungs.map((rung) => ({ size: rung, copy: rung, kbps: 1_000 })),
@@ -1291,12 +1669,9 @@ describe("a season's Download menu", () => {
     const original = await within(choose).findByRole<HTMLInputElement>("radio", { name: /^Original/ });
     await user.selectOptions(within(choose).getByLabelText("For"), IPHONE);
     await user.click(original);
-    await user.selectOptions(within(choose).getByLabelText("Audio"), "ja");
-    expect(original.checked).toBe(true);
     await user.selectOptions(within(choose).getByLabelText("Subtitles"), "fr");
-    const value = (label: string) => within(choose).getByLabelText<HTMLSelectElement>(label).value;
     expect(choose.querySelector<HTMLInputElement>("input:checked")!.value).toBe(size);
-    expect([value("Audio"), value("Subtitles")]).toEqual([audio, subtitles]);
+    expect(within(choose).getByLabelText<HTMLSelectElement>("Subtitles").value).toBe(subtitles);
   });
 
   const failed = (id: string, on: string, work: string) =>

@@ -23,6 +23,7 @@ import {
   fieldName,
   fieldSpec,
   isGroup,
+  kindsIn,
   LANGUAGES,
   newCondition,
   newKey,
@@ -49,6 +50,10 @@ export interface BuilderContext {
   kind?: string;
   /** The library's collections, for "Collection is …". */
   collections: Collection[];
+  /** The libraries this profile sees, for "Library is …" in a playlist's; none till they're read. */
+  libraries?: { id: string; name: string; kind: string }[];
+  /** What a collection or a library is called, by its id. */
+  names: (id: string) => string | undefined;
   /** What's wrong with a condition, by its key. */
   problems: Record<string, string>;
 }
@@ -61,6 +66,11 @@ function decades(): number[] {
   return out;
 }
 
+/** The libraries that hold what the rule lists. */
+function librariesFor(context: BuilderContext) {
+  return (context.libraries ?? []).filter((l) => kindsIn(l.kind).includes(context.kind ?? ""));
+}
+
 /** The fields this rule may offer. */
 function offered(context: BuilderContext): { name: string; fields: string[] }[] {
   return FIELD_GROUPS.map((group) => ({
@@ -69,6 +79,8 @@ function offered(context: BuilderContext): { name: string; fields: string[] }[] 
       (field) =>
         (field !== "label" || context.labels) &&
         (field !== "collection" || !!context.library) &&
+        // A collection is one library's already.
+        (field !== "library" || (!context.library && librariesFor(context).length > 0)) &&
         (fieldSpec(field)?.kinds?.includes(context.kind ?? "") ?? true),
     ),
   })).filter((group) => group.fields.length > 0);
@@ -188,7 +200,7 @@ function ConditionRow(props: {
   const groups = offered(context);
   // A field this profile isn't offered (a label, from another's rule) still shows as it is.
   const known = groups.some((g) => g.fields.includes(condition.field));
-  const removing = conditionWords(condition, (cid) => context.collections.find((c) => c.id === cid)?.title);
+  const removing = conditionWords(condition, context.names);
   return (
     <div
       className={["cl-cond", spec?.viewer ? "viewer" : null, problem ? "bad" : null].filter(Boolean).join(" ")}
@@ -449,13 +461,28 @@ function ValueEditor(props: {
         label={label}
         values={values}
         aria={aria}
-        shown={(v) => context.collections.find((c) => c.id === v)?.title ?? String(v)}
+        shown={(v) => context.names(String(v)) ?? t("rules.aCollection")}
         onChange={set}
         picker={{
           options: context.collections
             .filter((c) => c.made?.kind !== "smart")
             .map((c) => ({ value: c.id, label: c.title })),
           choose: t("builder.chooseCollection"),
+        }}
+      />
+    );
+  if (spec.values === "library")
+    return (
+      <Chips
+        id={id}
+        label={label}
+        values={values}
+        aria={aria}
+        shown={(v) => context.names(String(v)) ?? t("builder.missingLibrary")}
+        onChange={set}
+        picker={{
+          options: librariesFor(context).map((l) => ({ value: l.id, label: l.name })),
+          choose: t("builder.chooseLibrary"),
         }}
       />
     );

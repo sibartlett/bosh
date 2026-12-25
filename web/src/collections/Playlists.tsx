@@ -44,9 +44,10 @@ import {
 import { CardWithMenu } from "./CardMenu";
 import { PlaylistCardMenu } from "./listMenus";
 import { OrderedList } from "./OrderedList";
+import { librariesQuery } from "../shell";
 import { onTv } from "../shell/tv";
 import { usePlayList } from "./playing";
-import { readRule, ruleWords } from "./rules";
+import { libraryNames, readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
 import { UnreadableRuleArea } from "./UnreadableRule";
 import "./collections.css";
@@ -174,6 +175,8 @@ function Playlist_({ id }: { id: string; me: Me }) {
   }, [shown]);
   const { say, live } = useSay();
   const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
+  // What a rule names by its id.
+  const libraries = useQuery(librariesQuery);
   if (info.error instanceof Failure && info.error.status === 404) return <NothingHere />;
   if (info.error && !info.data) return <Problem error={info.error} retry={() => void info.refetch()} />;
   const playlist = info.data;
@@ -195,7 +198,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
   const works = rows.map((row) => row.work);
   const name = playlist.title;
   const rule = playlist.smart && playlist.rule ? readRule(playlist.rule) : null;
-  const words = rule ? ruleWords(rule) : null;
+  const words = rule ? ruleWords(rule, libraryNames(libraries.data?.items)) : null;
   const refresh = () => Promise.all([entries.refetch(), refreshPlaylists(client)]);
   const playAt = async (at: number) => {
     setNote(null);

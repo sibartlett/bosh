@@ -10,11 +10,12 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { api, call } from "./api";
 import { Field, Icon, IconButton } from "./ui";
-import { SORTS, startsDescending, type Sort } from "./workSorts";
+import { sortsFor, startsDescending, type Sort } from "./workSorts";
 
-export function useOrder() {
+/** The order in the address, among those a library has: `shows`, one of shows. */
+export function useOrder(shows: boolean) {
   const [params, setParams] = useSearchParams();
-  const sort = SORTS.find((value) => value === params.get("sort")) ?? "title";
+  const sort = sortsFor(shows).find((value) => value === params.get("sort")) ?? "title";
   const descending = params.get("descending") === "1";
   function change(value: Sort, reverse: boolean) {
     const next = new URLSearchParams(params);
@@ -27,9 +28,10 @@ export function useOrder() {
   return { sort, descending, change };
 }
 
-function LibrarySort() {
+function LibrarySort({ shows }: { shows: boolean }) {
   const { t } = useTranslation("library");
-  const { sort, descending, change } = useOrder();
+  const { sort, descending, change } = useOrder(shows);
+  const sorts = sortsFor(shows);
   return (
     <div className="library-sort">
       <Field label={t("sort")} className="library-sort-field">
@@ -38,11 +40,11 @@ function LibrarySort() {
             id={id}
             value={sort}
             onChange={(event) => {
-              const next = SORTS.find((value) => value === event.target.value);
+              const next = sorts.find((value) => value === event.target.value);
               if (next) change(next, startsDescending(next));
             }}
           >
-            {SORTS.map((value) => (
+            {sorts.map((value) => (
               <option key={value} value={value}>
                 {t(`sorts.${value}`)}
               </option>
@@ -100,12 +102,15 @@ export function filtering(filters: Filters): boolean {
 /** The button and its panel, and the chosen filters as chips. */
 export function LibraryFilters({
   library,
+  shows,
   filters,
   onChange,
   count,
   end,
 }: {
   library: string;
+  /** Whether it's a library of shows, which has a sort of its own. */
+  shows: boolean;
   filters: Filters;
   onChange: (next: Filters) => void;
   count: string;
@@ -137,7 +142,7 @@ export function LibraryFilters({
   return (
     <>
       <div className="tools filter-tools" data-nav-toolbar="">
-        <LibrarySort />
+        <LibrarySort shows={shows} />
         <button
           ref={toggle}
           type="button"

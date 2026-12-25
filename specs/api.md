@@ -536,13 +536,14 @@ GET /api/v1/libraries/{id}/works?sort=added&descending=true&genre=Drama&watch=no
   many).
 - **Library order**: `GET /libraries/{id}/works` takes `sort` (default
   `title`) and `descending` (default false). The choices are `title`, `year`,
-  `released`, `added`, `audience_rating`, `critic_rating`, `content_rating`,
-  `duration`, `times_watched`, `last_watched` and `random`
+  `released`, `latest_episode`, `added`, `audience_rating`, `critic_rating`,
+  `content_rating`, `duration`, `times_watched`, `last_watched` and `random`
   ([catalog order](catalog.md#libraries)).
 - **Jumping**: `GET /libraries/{id}/letters` takes the same sort, direction
   and filters. It returns an array of `{ "value": "M", "count": 12 }` in
   listing order. Title order includes # and A to Z, even when empty.
-  Year, release date, date added and last watched give the years present.
+  Year, release date, latest episode, date added and last watched give the
+  years present.
   Other orders give an empty array. On `/works`, pass a value as `from`
   (encode # as `%23`) for the first match at or past that stop in this
   direction. Date sorts also accept `YYYY-MM-DD`. The page's `start` counts

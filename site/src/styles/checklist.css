@@ -119,8 +119,13 @@
   padding-block: 7px;
   color: var(--muted);
 }
-.checklist-index a:hover {
+/* The guides mark the current section in On this page the same way. */
+.checklist-index a:is(:hover, [aria-current]) {
   color: var(--green);
+}
+/* Nothing is marked without JavaScript, so the links keep their underlines there. */
+.checklist-index.enhanced a:not(:hover, [aria-current]) {
+  text-decoration: none;
 }
 .checklist-content {
   display: grid;

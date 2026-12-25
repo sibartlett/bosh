@@ -9335,7 +9335,7 @@
     const showSorts = {
       title: ["Title", (a, b) => byTitle(a.title, b.title), (s) => letter(s.title)],
       aired: [
-        "Recently aired",
+        "Latest episode",
         (a, b) => showSummary(b).lastAired.localeCompare(showSummary(a).lastAired),
         (s) => showSummary(s).lastAired.slice(0, 4),
       ],

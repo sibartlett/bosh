@@ -256,8 +256,13 @@ fn refused(err: ::automation::RequestError) -> Response {
         RequestError::Invalid { field, why } => ApiError::invalid(field, why).into_response(),
         RequestError::NoLibrary => ApiError::new(ErrorCode::NoLibrary, "requests.noLibrary").into_response(),
         RequestError::AlreadyHere => ApiError::new(ErrorCode::AlreadyHere, "requests.alreadyHere").into_response(),
-        RequestError::ConnectionDown { connection, name } => {
-            ApiError::new(ErrorCode::ConnectionDown, Text::new("requests.connectionDown").with("name", name))
+        RequestError::ConnectionDown { connection, name, failing } => {
+            let words = if failing {
+                Text::new("requests.connectionFailing").with("name", name)
+            } else {
+                Text::new("requests.connectionDown").with("name", name)
+            };
+            ApiError::new(ErrorCode::ConnectionDown, words)
                 .with_details(serde_json::json!({ "connection": connection }))
                 .into_response()
         }
@@ -282,7 +287,7 @@ fn refused(err: ::automation::RequestError) -> Response {
         (status = 404, description = "No such work the profile sees; for `tmdb`, no such title kept, or TMDB no longer has it", body = ApiError),
         (status = 409, description = "`already_here`: nothing to get, or the profile asked already; for `tmdb`, a work here, which `details.work` names", body = ApiError),
         (status = 422, description = "`invalid` (`seasons` and `episodes` together, either on a movie, more than one library to pick from, `tmdb` without a `kind` of `movie` or `show`, or not an id), or `no_library`", body = ApiError),
-        (status = 503, description = "`connection_down`: Radarr or Sonarr can't be reached, `details.connection` names it; for `tmdb`, `unavailable`: TMDB can't be asked", body = ApiError),
+        (status = 503, description = "`connection_down`: Radarr or Sonarr can't be reached, or is busy or failing, `details.connection` names it; for `tmdb`, `unavailable`: TMDB can't be asked", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -595,7 +600,7 @@ pub(crate) async fn list(
         (status = 204, description = "Removed"),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "No such request of the profile's", body = ApiError),
-        (status = 503, description = "`connection_down`: Radarr or Sonarr can't be reached, so nothing changed", body = ApiError),
+        (status = 503, description = "`connection_down`: Radarr or Sonarr can't be reached, or is busy or failing, so nothing changed", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]

@@ -1059,12 +1059,15 @@ test.each([
   const user = userEvent.setup();
   start("/setup/server");
   await user.type(await screen.findByLabelText("TMDB API key (optional)"), "abc");
+  // A frame can come before the reason is on the page: focus doesn't count on one.
+  vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => (frame(0), 0));
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByText(words)).toBeTruthy();
   const key = screen.getByLabelText("TMDB API key (optional)");
-  // Only a key that's refused is the field's, which takes focus.
+  const pressed = await screen.findByRole("button", { name: "Continue" });
+  // Only a key that's refused is the field's, which takes focus: it stays where it was otherwise.
   expect(key.getAttribute("aria-invalid")).toBe(where === "beside the key" ? "true" : null);
-  expect(document.activeElement === key).toBe(where === "beside the key");
+  await waitFor(() => expect(document.activeElement).toBe(where === "beside the key" ? key : pressed));
   await user.type(key, "d");
   expect(screen.queryByText("The connection didn't open.")).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();

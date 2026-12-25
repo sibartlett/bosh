@@ -70,6 +70,10 @@ see its report. You can also go to **Settings → Moving in → See the report**
 The report stays available for a week. If the move stopped, open
 **Settings → Moving in** to see why and what came over.
 
+If Bosh restarts during the import, sign in with Plex again to carry on.
+Use the account that owns the Plex server. An account the server is only
+shared with can’t carry on the move or start it again.
+
 Check each person’s totals and look for missing titles. Under **Edits and artwork**,
 you can see how many titles kept the earlier date you added them to Plex.
 
@@ -126,6 +130,10 @@ Resume a movie you started in Plex and check a favorite playlist.
 A collection holds up to 10,000 titles and a playlist up to 5,000. If one
 from Plex has more, Bosh brings as many as fit, in Plex’s order, and the
 report tells you which list is full.
+
+A smart playlist keeps its Plex filter where Bosh can match it, and looks
+only in the library it used on Plex. The report says which ones came as
+an ordinary list instead, and why.
 
 If a smart collection lists unwatched shows, you’ll still see a show
 you’ve started until you’ve watched every episode in your library.

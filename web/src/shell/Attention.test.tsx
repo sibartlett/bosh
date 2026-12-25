@@ -200,6 +200,35 @@ test("all tasks expands the list independently of read state and the filter", as
   expect(screen.getByText("Source 3")).toBeTruthy();
 });
 
+test("Radarr or Sonarr that's busy or failing is having trouble, not offline", async () => {
+  const items = [
+    { id: "r", name: "Radarr 4K", integration: "radarr", health: { state: "offline", reason: "fulfiller.failing" } },
+    { id: "s", name: "Sonarr", integration: "sonarr", health: { state: "offline", reason: "fulfiller.failing" } },
+    { id: "d", name: "Radarr", integration: "radarr", health: { state: "offline", reason: "cant_connect" } },
+  ];
+  signedIn({ "GET /api/v1/connections": () => ({ status: 200, body: { items } }) });
+  start("/account/sessions");
+  await userEvent.click(await screen.findByRole("button", { name: /Notifications, 2 unread, 3/ }));
+  const panel = within(screen.getByRole("dialog"));
+  expect(panel.getByRole("link", { name: /Radarr 4K is having trouble.*Requests for films wait/ })).toBeTruthy();
+  expect(panel.getByRole("link", { name: /Sonarr is having trouble.*Requests for shows wait/ })).toBeTruthy();
+  expect(panel.getAllByText("Connection offline")).toHaveLength(1);
+  for (const link of panel.getAllByRole("link", { name: /trouble|offline/ }))
+    expect(link.getAttribute("href")).toBe("/settings/automation");
+});
+
+test("a move signed in to for with an account that doesn't own its server asks for the one that does", async () => {
+  const waiting = { state: "needs_sign_in", signed_in: false, report: false };
+  let move: object = waiting;
+  signedIn({ "GET /api/v1/moving-in/plex": () => ({ status: 200, body: move }) });
+  const { client } = start("/account/sessions");
+  await userEvent.click(await screen.findByRole("button", { name: /Notifications, 2 unread, 1/ }));
+  expect(await screen.findByText("Sign in again to continue.")).toBeTruthy();
+  move = { ...waiting, signed_in: true, wrong_account: true };
+  await client.invalidateQueries({ queryKey: ["moving-in"], exact: true });
+  expect(await screen.findByText("Sign in with the account that owns the server.")).toBeTruthy();
+});
+
 test("a late save cannot replace the next profile's notification choices", async () => {
   const prefs = { kinds: { requests: { bosh: true, push: true } }, summary_at: 540 };
   let finish!: () => void;

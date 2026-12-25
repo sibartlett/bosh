@@ -24,7 +24,8 @@ its own history, so make sure you’re using the same one as last time.
 
 Choose **Sort** to put the newest arrivals first with **Date added**, or
 choose **Title** to browse alphabetically. Use **Reverse sort order** to
-switch direction.
+switch direction. In a library of shows, **Latest episode** puts those
+with the newest episodes first.
 
 Select a letter or year to jump to its first title. On a phone, swipe
 along the bar. On TV, move left or right and press OK. The bar appears

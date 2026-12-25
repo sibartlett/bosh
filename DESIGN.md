@@ -1454,6 +1454,15 @@ has the room it needs and a phone gets the whole screen. Its title at
     takes two lines, the field and how it compares side by side, then
     the value; All | Any keeps its own width, so "of these" stays on its
     line.
+  - **Library**, under The title, is offered for a playlist alone, once the
+    profile sees a library holding what the rule lists; its libraries are
+    chips, as collections are. One that's been deleted, or that the profile
+    no longer sees, is a chip reading "A library that isn’t here", with ×,
+    and in words "library is one that isn’t here".
+  - A rule listing shows has **Any episode’s release date** and **Latest
+    episode’s release date** under Dates, and "newest episode first" and
+    "longest without a new episode first" under In order of. Listing
+    something else, it goes back to newest first by release date.
   - Between rows, the group's word in a small `well` pill, **and** or
     **or**, so the rule reads down the page as a sentence.
   - **Add a condition** and **Add a group** at each group's foot. A group
@@ -1883,7 +1892,8 @@ mock's **Requests (RQ1, RQ9, RQ12)** group links every state below, sets Dune:
 Part Two's request to each state, and has See it as Alex (may request,
 sees only their own requests), Kids (limited) and Simon. `?rq=off` is a
 server with no Radarr or Sonarr, `?rq=radarr` one with only Radarr,
-`?rq=trouble` one whose Radarr can't be reached, `?rq=empty` one with no
+`?rq=trouble` one whose Radarr can't be reached, `?rq=failing` one whose
+Radarr is busy or failing, `?rq=empty` one with no
 requests; `?lists=none` TMDB's lists not fetched yet, `?lists=thin` only
 one row with a line's worth, `?lists=done` every title on them here or
 requested, `?lists=slow` a See all still loading, `?tmdb=off` no TMDB
@@ -1919,6 +1929,10 @@ request sees its Request.
     to put it in, the control isn't drawn at all; the title keeps its
     "Not here". An administrator sees **Add Sonarr** in its place, to
     Automation's form.
+  - *Radarr or Sonarr can't take it*: nothing is requested, and what's said
+    names it for whoever asked, without its address: "Radarr can't be
+    reached. Try again later.", or, busy or failing, "Radarr answered, but
+    it's having trouble. Try again in a moment."
 - **Its states**, the same words everywhere, each with an icon:
   Requested (`clock`; "Out December 18" for a title not out yet, "As each
   one airs" for coming episodes, otherwise "Waiting for a copy"), Looking
@@ -2634,6 +2648,7 @@ Downloads**, its states by `?dl=…`).
   | Short of room | storage (two drives) | Needs room |
   | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's) |
   | Failed | warning, `danger` | Download failed |
+  | Removed from another device, which hasn't opened Bosh since | phone | Removed from iPad (or 2 devices) |
 
   Never a plain check: that's Watched's. The control's name says it whole
   ("Converting, 42%: Tenet").
@@ -2642,7 +2657,8 @@ Downloads**, its states by `?dl=…`).
   device's ("On Mac", "Queued for iPad"), or how many: **On 2 devices**
   (phone with a check, `primary-strong`) once each is there, **For 2
   devices** (phone) while any is still coming. A failed one is said only
-  where there's nothing else.
+  where there's nothing else, and one removed only where none failed
+  either.
 - **A device's name in the words** is its short name alone ("On Mac"),
   never the long name nor what tells two of one name apart ("2nd, opened
   33 minutes ago"): the menu says which. Where the quiet actions share one
@@ -2651,7 +2667,9 @@ Downloads**, its states by `?dl=…`).
   others would be, and never runs over My List or Rate.
 - **Choosing Download** opens its menu under the button (a sheet from the
   bottom on phones, with Cancel), headed "Download Tenet"
-  (`?dl=menu#title/film-1538251548`):
+  (`?dl=menu#title/film-1538251548`). Opened before it's known which
+  devices the title is on, it holds that heading, focused, over three
+  skeleton rows (`?dl=loading`), then the list or the chooser:
   - **Size**: the ladder's four (1080p, 720p, 540p, 360p; never bigger
     than the copy) as radio rows, each with its size estimated from its
     bitrate and the length, tabular, at the end. The one suggested for
@@ -2713,7 +2731,9 @@ Downloads**, its states by `?dl=…`).
     is redrawn with what's left, the first chosen (or Nowhere from
     here's words, and "Nothing was queued." alone, when nothing is).
   - **Audio** and **Subtitles**, side by side, the profile's usual
-    choices chosen. Subtitles shows those the download will have, which
+    choices chosen. Audio lists every language of the copies that asking
+    for would get, once each; the sizes and Subtitles follow the copy the
+    audio picked takes. Subtitles shows those the download will have, which
     can change with the audio picked, and Off turns them off. Those with
     no language named read "Unknown", and forced ones say so, as in the
     player ("English · Forced").
@@ -2741,7 +2761,8 @@ Downloads**, its states by `?dl=…`).
     42% · about 12 min · 1080p", "Ready · it comes when Bosh opens there ·
     720p", "Downloaded · 720p · 3.1 GB"); a failed one's reason in
     `danger`, behind the alert icon. A thin bar under the row where it
-    moves.
+    moves. One removed says "Removed · it goes when Bosh opens there" until
+    it does, with no actions (`?dl=removed`).
   - **How long converting has left**, wherever its percentage has a line
     of its own (here, both Downloads tabs, Activity's queue): "about 12
     min", "under a minute" below one, "about 2 hr" from 90 minutes, and
@@ -2779,7 +2800,8 @@ Downloads**, its states by `?dl=…`).
   in the menu's place, its For limited to the devices the profile may
   download to that don't have the work or have it on the way (a failed
   one's device is left out too: it has Try again). Where no such device
-  is left, the button isn't there. Permissions are as for Download: this
+  is left, the button isn't there; where the work is only to be removed
+  from devices, it says **Download**. Permissions are as for Download: this
   device only where it keeps the profile's downloads, others only with
   sending on. Opened from here the chooser has **Back**, a round icon
   button before its title (36px, 44px to a finger): it, Escape and a TV's
@@ -2798,7 +2820,7 @@ Downloads**, its states by `?dl=…`).
   and check once all are; on several, "On 2 devices" (the phone and
   check) only once each has all of it, else "For 2 devices" (the phone).
   Where every one asked for failed, "Download failed" with the alert icon,
-  as a title's.
+  and where all are only to be removed, "Removed from iPad", as a title's.
   Its menu is a row for each device's share, this device's first, as a
   title's, titled the same way ("Season 5 · on 2 devices" only once each
   has all of it, else "… for 2 devices"): "3 of 6 episodes downloaded ·
@@ -3042,6 +3064,7 @@ or iPad), so each device's line says so.
   12 min" and "Downloading 35%" with the thin bar,
   "Ready · it comes when Bosh opens there", "Cleared before it came ·
   made again when Bosh opens there", "Downloaded · 720p · 1.0 GB",
+  "Removed · it goes when Bosh opens there" (with nothing at its end),
   a failure's reason in `danger` behind the alert icon. Episodes name
   their show. × at the end cancels one under
   way or clears one failed ("Clear Heat"); the trash can removes one that's there (the
@@ -4868,13 +4891,17 @@ every state below.
   a row per person, ticked, reading with a bar, or next), the rest with a
   clock in `muted`. **Waiting for Plex** and **the Plex sign-in
   ended** are `trouble` notices at the top (offline icon; key icon with
-  **Sign in with Plex**), the current mark outlined; **Stopped** says what
+  **Sign in with Plex**), the current mark outlined. Signed in to an account
+  that doesn't own the server, the notice is "This Plex account doesn't own
+  DS920", with **Sign in with another Plex account**, and nothing says the
+  move carries on; **Stopped** says what
   stayed and offers **Move in again** and the report.
 - **Elsewhere while it runs**: Home's status strip (see
   [Progress and status bars](#progress-and-status-bars)) leads with the
   move for administrators ("Moving in from Plex", the step, the first scan
-  it waits on as its progress, **See how it's going**; waiting or signed
-  out, the reason and the action), and a profile whose history is coming
+  it waits on as its progress, **See how it's going**; waiting, signed out
+  or signed in to an account that doesn't own the server, the reason and the
+  action), and a profile whose history is coming
   sees one quiet line ("What you watched on Plex is on its way."); Needs attention lists
   the move only while it waits for Plex or a new sign-in; Activity → Tasks gives it a card of its
   own while it runs, first, with **Open** in place of Pause,
@@ -4916,7 +4943,9 @@ every state below.
   Picking up a stopped
   move (the same page, "Pick up the move") lists what's still to come
   from the step it stopped on, naming the people chosen on People, and
-  makes no backup of its own.
+  makes no backup of its own. Signed in to an account that doesn't own the
+  server, either page is that same notice in place of all this, since
+  nothing on it could be started.
 - **Backups** lists each run's backup in its own group, **Before moving
   in** ("Before moving in from Plex", "Before catching up with Plex"),
   each kept a month.
@@ -6477,7 +6506,8 @@ until the underlying work is resolved. Omit it entirely for other profiles
 and when there is nothing to do. Each row links to the relevant screen.
 Group unmatched copies and file problems by kind. Keep separate rows for
 offline locations, connection failures, blocked moves and other people's
-failed requests. Use the existing `danger` and `caution` icons with a short
+failed requests. A Radarr or Sonarr that answers but is busy or failing "is
+having trouble", as in [Automation](#requests), never offline. Use the existing `danger` and `caution` icons with a short
 explanation. “Couldn't get Past Lives” names who asked and when and opens
 Everyone's at that request. Only the owner sees a [proxy to trust](#reverse-proxies).
 

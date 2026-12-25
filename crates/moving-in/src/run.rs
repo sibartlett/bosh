@@ -23,7 +23,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::folders;
-use crate::plex::{self, Item, PlexError, PlexServer, legacy_episode};
+use crate::plex::{self, Item, PlexError, PlexServer, Resource, legacy_episode};
 use crate::store::{self, Run, State, Title};
 use crate::types::{
     Becomes, Bring, LibraryProgress, MoveStateName, PersonProgress, PersonState, PinOutcome, Progress, StepProgress,
@@ -55,7 +55,7 @@ pub(crate) struct Mover(pub(crate) MovingIn);
 /// The Plex server a run reads, as it can be reached now.
 pub(crate) enum Reached {
     Server(Box<(PlexServer, Secret)>),
-    /// No sign-in (a restart forgot it), or not the account's server.
+    /// No sign-in (a restart forgot it), or the account doesn't own it.
     NeedsSignIn,
     /// It doesn't answer at the run's address.
     Unreachable,
@@ -196,6 +196,7 @@ impl MovingIn {
             };
             let began = *began.get_or_insert_with(|| Mark::of(index, run.choices.bring, &run.progress));
             started(&mut run, self.now());
+            let lacked = self.session().lacks(&run.server_id);
             if run.progress.pictures_again {
                 self.pictures_again(&mut run).await?;
             }
@@ -240,7 +241,10 @@ impl MovingIn {
                     if waiting == Some("sign_in") {
                         self.couldnt_sign_in(run.id);
                     }
-                    let changed = run.progress.waiting.as_deref() != waiting;
+                    // Or found out, waiting still, that the account
+                    // doesn't own the server.
+                    let changed =
+                        run.progress.waiting.as_deref() != waiting || self.session().lacks(&run.server_id) != lacked;
                     run.progress.waiting = waiting.map(str::to_owned);
                     self.save(&run).await?;
                     // Stopped meanwhile: Stop said so already.
@@ -544,6 +548,10 @@ impl MovingIn {
             (session.token.clone(), session.account.clone())
         };
         let pictures = if needs_pictures {
+            // Only the owner's Home has them.
+            if matches!(self.owns(&run.server_id).await, Err(crate::MoveError::NotOwned)) {
+                return Ok(Step::Wait(ASK_AGAIN, Some("sign_in")));
+            }
             match self.thumbs(token, account).await? {
                 Ok(pictures) => Some(pictures),
                 Err(wait) => return Ok(wait),
@@ -910,9 +918,9 @@ impl MovingIn {
     /// The server, and the token it's read with, for this run: the
     /// sign-in's, which a restart forgets.
     pub(crate) async fn server_for(&self, run: &Run) -> Result<Reached, JobError> {
-        let (token, chosen, resources) = {
+        let (token, chosen, resources, generation) = {
             let session = self.session();
-            (session.token.clone(), session.chosen.clone(), session.resources.clone())
+            (session.token.clone(), session.chosen.clone(), session.resources.clone(), session.generation)
         };
         let Some(token) = token else { return Ok(Reached::NeedsSignIn) };
         if let Some(chosen) = chosen
@@ -920,9 +928,31 @@ impl MovingIn {
         {
             return Ok(Reached::Server(Box::new((chosen.server, chosen.token))));
         }
-        // Signed in again without choosing the server: it's asked which it
-        // is first, without a token, then read with its own.
+        // Signed in again without choosing the server. Whether the account
+        // owns it comes first: with another's, waiting for the server to
+        // answer would get nowhere.
         let Ok(address) = url::Url::parse(&run.address) else { return Ok(Reached::NeedsSignIn) };
+        let ours = |resources: &[Resource]| crate::own(resources, &run.server_id).cloned();
+        let tv = self.tv().map_err(failed)?;
+        let ask = async || match self.listed(&tv, &token, generation).await {
+            Ok(listed) => ours(&listed).ok_or(Reached::NeedsSignIn),
+            // plex.tv won't list the account's servers: signed in again,
+            // perhaps as another account.
+            Err(PlexError::Refused | PlexError::Forbidden) => Err(Reached::NeedsSignIn),
+            Err(_) => Err(Reached::Unreachable),
+        };
+        let known = resources.as_deref().and_then(ours);
+        let asked = match &known {
+            Some(_) => None,
+            None => match ask().await {
+                Ok(resource) => Some(resource),
+                // Known not to own it, when plex.tv last said.
+                Err(_) if resources.is_some() => return Ok(Reached::NeedsSignIn),
+                Err(why) => return Ok(why),
+            },
+        };
+        // It's asked which it is first, without a token, then read with its
+        // own.
         let unknown = PlexServer::new(
             self.inner.context.clone(),
             address.clone(),
@@ -936,21 +966,15 @@ impl MovingIn {
             Ok(id) if id == run.server_id => {}
             Ok(_) | Err(_) => return Ok(Reached::Unreachable),
         }
-        let resources = if resources.is_empty() {
-            match self.tv().map_err(failed)?.servers(&token).await {
-                Ok(resources) => resources,
-                // plex.tv won't list the account's servers: signed in
-                // again, perhaps as another account.
-                Err(PlexError::Refused | PlexError::Forbidden) => return Ok(Reached::NeedsSignIn),
-                Err(_) => return Ok(Reached::Unreachable),
-            }
-        } else {
-            resources
+        // Listed anew once the server answers: its token may have changed.
+        let resource = match (asked, known) {
+            (Some(resource), _) => resource,
+            (None, known) => match (ask().await, known) {
+                (Ok(resource), _) | (Err(Reached::Unreachable), Some(resource)) => resource,
+                (Err(why), _) => return Ok(why),
+            },
         };
-        let Some(resource) = resources.iter().find(|r| r.client_identifier == run.server_id && r.owned) else {
-            return Ok(Reached::NeedsSignIn);
-        };
-        let token = crate::server_token(resource, &token);
+        let token = crate::server_token(&resource, &token);
         let server = PlexServer::new(
             self.inner.context.clone(),
             address,
