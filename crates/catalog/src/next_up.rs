@@ -214,6 +214,13 @@ fn finished_since(episodes: &[ShowEpisode], this: &ShowEpisode, when: i64) -> bo
         .any(|e| e.special() == this.special() && e.watched && e.last_watched.is_some_and(|other| other > when))
 }
 
+/// Whether the place kept in `this` one is an old rewatch's: the episode was
+/// seen before, and another of its kind was finished since. What comes to it
+/// in turn (the show's Play, a queue) begins it.
+fn old_rewatch(episodes: &[ShowEpisode], this: &ShowEpisode) -> bool {
+    this.watched && this.resume.is_some_and(|r| finished_since(episodes, this, r.updated))
+}
+
 /// The show's place for Continue Watching, and when it was made: the
 /// episode it last stopped part way, when it stopped there after it last
 /// finished one, else its next episode. One being seen again counts while
@@ -223,9 +230,8 @@ pub fn show_place(episodes: &[ShowEpisode]) -> Option<(ShowPlace, i64)> {
     let resumed = episodes
         .iter()
         .enumerate()
-        .filter(|(_, e)| e.here)
+        .filter(|(_, e)| e.here && !old_rewatch(episodes, e))
         .filter_map(|(at, e)| e.resume.map(|r| (r.updated, at)))
-        .filter(|(when, at)| !episodes[*at].watched || !finished_since(episodes, &episodes[*at], *when))
         .max();
     let last = last_watched(episodes).and_then(|at| episodes[at].last_watched);
     match (resumed, last) {
@@ -378,6 +384,21 @@ impl Catalog {
             }
         }
         Ok(episodes)
+    }
+
+    /// Whether `work`, come to in turn as a queue's next title, begins from
+    /// its start though `profile` has a place in it: an old rewatch's, which
+    /// its show's Play passes by too (catalog.md#next-up). A film has no such
+    /// place, nor has an episode not seen before, which a queue resumes
+    /// though its show's Play begins it once another was finished since.
+    pub async fn begins_in_turn(&self, access: &Access, profile: Uuid, work: Uuid) -> Result<bool, CatalogError> {
+        let data = self.people_data(profile, &[work]).await?;
+        if !data.get(&work).is_some_and(|d| d.watched && d.resume.is_some()) {
+            return Ok(false);
+        }
+        let Some((_, show)) = self.parents(&[work]).await?.remove(&work) else { return Ok(false) };
+        let episodes = self.show_episodes(access, profile, show).await?;
+        Ok(episodes.iter().find(|e| e.id == work).is_some_and(|e| old_rewatch(&episodes, e)))
     }
 
     /// `show`'s episodes for each of `profiles`, as [`Catalog::show_episodes`]
@@ -953,6 +974,22 @@ mod tests {
         // A copy gone from here has no place to offer.
         let gone = ShowEpisode { here: false, ..part(seen(ep(1, 1), 10), 50) };
         assert_eq!(show_place(&[gone, seen(ep(1, 2), 20), ep(1, 3)]), Some((ShowPlace::Next(2), 20)));
+    }
+
+    #[test]
+    fn only_a_place_the_show_has_gone_on_past_is_an_old_rewatchs() {
+        // Come to in turn, the seen one stopped before another was finished begins again.
+        let episodes = vec![seen(ep(1, 1), 60), part(seen(ep(1, 2), 20), 50), ep(1, 3)];
+        assert!(old_rewatch(&episodes, &episodes[1]));
+        // Stopped since: this viewing's place.
+        let episodes = vec![seen(ep(1, 1), 60), part(seen(ep(1, 2), 20), 70), ep(1, 3)];
+        assert!(!old_rewatch(&episodes, &episodes[1]));
+        // Not seen before, it's a first viewing's place whenever that was; without one there's none.
+        let episodes = vec![seen(ep(1, 1), 60), part(ep(1, 2), 50), seen(ep(1, 3), 10)];
+        assert!(!old_rewatch(&episodes, &episodes[1]) && !old_rewatch(&episodes, &episodes[2]));
+        // A special finished since is no going on.
+        let episodes = vec![part(seen(ep(1, 1), 10), 50), seen(ep(0, 1), 60)];
+        assert!(!old_rewatch(&episodes, &episodes[0]));
     }
 
     #[test]
