@@ -61,7 +61,8 @@ For the public website and its guides, start with the [site instructions](../sit
 - For words people see, use the [server catalog](../crates/i18n/locales/en.json) or
   [client catalogs](../web/src/locales/en/). The [client entry point](../web/src/main.tsx)
   selects online or offline startup. [mount.tsx](../web/src/mount.tsx) sets up routing and shared providers.
-- Look beside the implementation for unit tests. Rust integration tests share a crate's `tests/it/main.rs`.
+- Look beside the implementation for unit tests, except the API crate's, which are in
+  [parts](../crates/api/tests/it/parts.rs) ([why](../specs/practices.md#testing)). Rust integration tests share a crate's `tests/it/main.rs`.
   For example, [the API test program](../crates/api/tests/it/main.rs) includes
   [download tests](../crates/api/tests/it/downloads.rs). For browser behavior see
   [the client test helpers](../web/src/testing.tsx) and [hand checks](../specs/hand-checks.md#clients).

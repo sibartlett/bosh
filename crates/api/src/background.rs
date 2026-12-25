@@ -37,13 +37,13 @@ const PACE_OVER_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// A kind of background work, as routes name it.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum BackgroundKindName {
+pub enum BackgroundKindName {
     /// Seek previews: sprite sheets for the seek bar.
     Previews,
 }
 
 impl BackgroundKindName {
-    fn parse(name: &str) -> Option<Self> {
+    pub fn parse(name: &str) -> Option<Self> {
         match name {
             "previews" => Some(Self::Previews),
             _ => None,
@@ -994,16 +994,5 @@ pub(crate) fn previews_answer(stream: &str, key: &str, set: &catalog::PreviewSet
         sheets: (0..set.sheets)
             .map(|n| format!("{stream}/{key}/{}?v={}", playback::preview_sheet(n), set.made))
             .collect(),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn kinds_are_named() {
-        assert_eq!(BackgroundKindName::parse("previews"), Some(BackgroundKindName::Previews));
-        assert_eq!(BackgroundKindName::parse("markers"), None);
     }
 }

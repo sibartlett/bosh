@@ -17,21 +17,21 @@
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, State};
-use axum::routing::post;
 use catalog::{CatalogError, Mark, RATING_LEAST, RATING_MOST};
 
 use crate::client::{Body, Q};
+use crate::erased::{erased, post};
 use crate::items::{DISLIKE, LIKE, UserData, check_user, item_user_data};
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
 pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
-        .route("/userfavoriteitems/{id}", post(favorite).delete(unfavorite))
-        .route("/users/{user}/favoriteitems/{id}", post(user_favorite).delete(user_unfavorite))
-        .route("/useritems/{id}/rating", post(rate).delete(unrate))
-        .route("/users/{user}/items/{id}/rating", post(user_rate).delete(user_unrate))
-        .route("/useritems/{id}/userdata", post(set_data).get(get_data))
-        .route("/users/{user}/items/{id}/userdata", post(user_set_data).get(user_get_data))
+        .route("/userfavoriteitems/{id}", post(favorite).delete(erased(unfavorite)))
+        .route("/users/{user}/favoriteitems/{id}", post(user_favorite).delete(erased(user_unfavorite)))
+        .route("/useritems/{id}/rating", post(rate).delete(erased(unrate)))
+        .route("/users/{user}/items/{id}/rating", post(user_rate).delete(erased(user_unrate)))
+        .route("/useritems/{id}/userdata", post(set_data).get(erased(get_data)))
+        .route("/users/{user}/items/{id}/userdata", post(user_set_data).get(erased(user_get_data)))
 }
 
 /// What a request changes.

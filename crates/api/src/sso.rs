@@ -42,7 +42,7 @@ const CALLBACK_AT_MOST: usize = 16 * 1024;
 
 /// The browser's flow bindings, from its cookies: each flow takes the one
 /// its saved address calls for.
-fn flow_binding(headers: &HeaderMap) -> Binding<'_> {
+pub fn flow_binding(headers: &HeaderMap) -> Binding<'_> {
     let read = |name| {
         crate::auth::cookie(headers, &[name]).filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
     };
@@ -64,7 +64,7 @@ fn flow_cookies_again(headers: &HeaderMap, renew: bool, cookies: &mut HeaderMap)
 /// for a saved address on HTTPS when `https`. `SameSite=Lax`: the
 /// provider sends the browser back by a top-level navigation, which Lax
 /// cookies go with.
-fn flow_cookie(binding: &str, https: bool) -> HeaderValue {
+pub fn flow_cookie(binding: &str, https: bool) -> HeaderValue {
     let max_age = if binding.is_empty() { 0 } else { accounts::sso::FLOW_LASTS.as_secs() };
     set_cookie(if https { FLOW_COOKIE.secure } else { FLOW_COOKIE.plain }, binding, max_age, https)
 }
@@ -77,7 +77,7 @@ fn is_https(address: &str) -> bool {
 /// another address (a LAN one, the tailnet's) can't finish where the
 /// provider sends it back. Behind a named proxy that rewrites `Host`, the
 /// host it forwards counts too ([`proxies::Client`]).
-pub(crate) fn at_saved_address(headers: &HeaderMap, asked: &proxies::Client, address: &str) -> bool {
+pub fn at_saved_address(headers: &HeaderMap, asked: &proxies::Client, address: &str) -> bool {
     let Ok(saved) = url::Url::parse(address) else { return false };
     let hosts = [headers.get(header::HOST).and_then(|v| v.to_str().ok()), asked.host.as_deref()];
     hosts.into_iter().flatten().any(|host| {
@@ -90,7 +90,7 @@ pub(crate) fn at_saved_address(headers: &HeaderMap, asked: &proxies::Client, add
 
 /// Whether a request that starts a flow came from a page at the saved
 /// address, by its `Origin`, which a browser sends with every `POST`.
-pub(crate) fn from_saved_address(headers: &HeaderMap, address: &str) -> bool {
+pub fn from_saved_address(headers: &HeaderMap, address: &str) -> bool {
     let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
     origin.is_some_and(|o| Some(o.to_ascii_lowercase()) == accounts::sso::address_origin(address))
 }
@@ -224,7 +224,7 @@ fn see_other(location: &str) -> Response {
 }
 
 /// `path` with `sso=<code>` added to its query.
-fn with_outcome(path: &str, code: &str) -> String {
+pub fn with_outcome(path: &str, code: &str) -> String {
     let joiner = if path.contains('?') { '&' } else { '?' };
     format!("{path}{joiner}sso={code}")
 }
@@ -308,7 +308,7 @@ pub(crate) async fn start_sign_in(
 /// navigation again as `same-origin`). Another site may still send the
 /// browser here by a link (the sign-in page at another address), so only
 /// what another site loads by itself is refused.
-fn followed_as_a_page(headers: &HeaderMap) -> bool {
+pub fn followed_as_a_page(headers: &HeaderMap) -> bool {
     let header = |name: &str| headers.get(name).map(HeaderValue::as_bytes);
     let is = |name: &str, value: &str| header(name).is_none_or(|v| v == value.as_bytes());
     header("sec-fetch-site") == Some(b"same-origin".as_slice())
@@ -1233,81 +1233,5 @@ pub(crate) async fn remove_provider(
     match state.accounts.remove_sign_in_provider(&viewer, id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => error(err),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_host_is_compared_with_the_saved_address() {
-        let direct = proxies::Client::default();
-        let mut headers = HeaderMap::new();
-        headers.insert(header::HOST, HeaderValue::from_static("bosh.example"));
-        assert!(at_saved_address(&headers, &direct, "https://bosh.example"));
-        headers.insert(header::HOST, HeaderValue::from_static("BOSH.example:443"));
-        assert!(at_saved_address(&headers, &direct, "https://bosh.example"));
-        headers.insert(header::HOST, HeaderValue::from_static("192.168.1.5:2674"));
-        assert!(!at_saved_address(&headers, &direct, "https://bosh.example"));
-        assert!(at_saved_address(&headers, &direct, "http://192.168.1.5:2674"));
-        // Behind a named proxy that rewrites `Host`: the host it forwards.
-        let proxied = proxies::Client { host: Some("bosh.example".to_owned()), ..proxies::Client::default() };
-        assert!(at_saved_address(&headers, &proxied, "https://bosh.example"));
-    }
-
-    #[test]
-    fn a_start_comes_from_a_page_at_the_saved_address() {
-        let mut headers = HeaderMap::new();
-        assert!(!from_saved_address(&headers, "https://bosh.example"), "no Origin");
-        headers.insert(header::ORIGIN, HeaderValue::from_static("https://bosh.example"));
-        assert!(from_saved_address(&headers, "https://bosh.example/bosh"));
-        headers.insert(header::ORIGIN, HeaderValue::from_static("http://bosh.example"));
-        assert!(!from_saved_address(&headers, "https://bosh.example"));
-    }
-
-    #[test]
-    fn only_a_page_followed_starts_a_sign_in() {
-        let with = |pairs: &[(&'static str, &'static str)]| {
-            let mut headers = HeaderMap::new();
-            for (name, value) in pairs {
-                headers.insert(*name, HeaderValue::from_static(value));
-            }
-            followed_as_a_page(&headers)
-        };
-        assert!(with(&[]), "a browser that sends none");
-        assert!(with(&[
-            ("sec-fetch-dest", "document"),
-            ("sec-fetch-mode", "navigate"),
-            ("sec-fetch-site", "cross-site")
-        ]));
-        assert!(!with(&[("sec-fetch-dest", "image"), ("sec-fetch-mode", "no-cors")]));
-        assert!(!with(&[("sec-fetch-dest", "iframe"), ("sec-fetch-mode", "navigate")]));
-        assert!(!with(&[("sec-fetch-dest", "empty"), ("sec-fetch-mode", "cors"), ("sec-fetch-site", "cross-site")]));
-        // The service worker's fetch again of a navigation.
-        assert!(with(&[
-            ("sec-fetch-dest", "empty"),
-            ("sec-fetch-mode", "same-origin"),
-            ("sec-fetch-site", "same-origin")
-        ]));
-    }
-
-    #[test]
-    fn the_flow_cookie_is_host_only_and_secure_on_https() {
-        let cookie = flow_cookie(&"a".repeat(64), true);
-        let cookie = cookie.to_str().unwrap();
-        assert!(cookie.starts_with("__Host-bosh_sso=") && cookie.contains("; Path=/;") && cookie.ends_with("; Secure"));
-        let mut headers = HeaderMap::new();
-        headers.insert(header::COOKIE, HeaderValue::from_str(&format!("bosh_sso={}", "b".repeat(64))).unwrap());
-        let binding = flow_binding(&headers);
-        assert_eq!((binding.secure, binding.plain), (None, Some("b".repeat(64).as_str())));
-        headers.insert(header::COOKIE, HeaderValue::from_static("bosh_sso=short"));
-        assert_eq!(flow_binding(&headers).plain, None);
-    }
-
-    #[test]
-    fn an_outcome_joins_the_return_addresss_query() {
-        assert_eq!(with_outcome("/account/sign-in", "linked"), "/account/sign-in?sso=linked");
-        assert_eq!(with_outcome("/invite/X?a=1", "join"), "/invite/X?a=1&sso=join");
     }
 }

@@ -27,7 +27,6 @@ use std::collections::{HashMap, HashSet};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
 use axum::{Json, Router};
 use catalog::{
     Access, ArtChoice, BOX_SET_LISTED_FROM, BoxSetPart, BoxSetView, CatalogError, Collection, CollectionLook,
@@ -38,6 +37,7 @@ use uuid::Uuid;
 
 use crate::browse::{self, Held};
 use crate::client::{Body, Q};
+use crate::erased::{erased, get, post};
 use crate::ids::{hex, parse};
 use crate::items::{
     Fields, Folder, Item, LIMIT_AT_MOST, LISTED_KINDS, QueryResult, asks_episodes, build, check_user, excluded,
@@ -52,14 +52,17 @@ const CONTENTS_AT_MOST: u32 = 5000;
 pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
         .route("/collections", post(create_collection))
-        .route("/collections/{id}/items", post(add_to_collection).delete(remove_from_collection))
+        .route("/collections/{id}/items", post(add_to_collection).delete(erased(remove_from_collection)))
         .route("/items/{id}/collections", get(holding))
         .route("/playlists", post(create_playlist))
-        .route("/playlists/{id}", get(get_playlist).post(update_playlist))
-        .route("/playlists/{id}/items", get(playlist_items).post(add_to_playlist).delete(remove_from_playlist))
+        .route("/playlists/{id}", get(get_playlist).post(erased(update_playlist)))
+        .route(
+            "/playlists/{id}/items",
+            get(playlist_items).post(erased(add_to_playlist)).delete(erased(remove_from_playlist)),
+        )
         .route("/playlists/{id}/items/{entry}/move/{index}", post(move_in_playlist))
         .route("/playlists/{id}/users", get(playlist_users))
-        .route("/playlists/{id}/users/{user}", get(playlist_user).post(share).delete(unshare))
+        .route("/playlists/{id}/users/{user}", get(playlist_user).post(erased(share)).delete(erased(unshare)))
 }
 
 /// The box sets the caller sees, in `library` or every library it sees:

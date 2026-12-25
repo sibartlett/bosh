@@ -273,7 +273,7 @@ pub(crate) fn undo_unreadable() -> Response {
 /// changed after it, as Undo carries them: `w1.3.1795000000123.w0.0.-.4`:
 /// each watched or not, times watched, and when last (`-` for never), to
 /// the millisecond, as a place held is told from a rewatch by it.
-pub(crate) fn undo(was: WatchedMark, after: WatchedMark, changes: i64) -> String {
+pub fn undo(was: WatchedMark, after: WatchedMark, changes: i64) -> String {
     let one = |m: WatchedMark| {
         let last = m.last_watched.map_or_else(|| "-".to_owned(), |t| t.to_string());
         format!("w{}.{}.{last}", u8::from(m.watched), m.times_watched)
@@ -282,7 +282,7 @@ pub(crate) fn undo(was: WatchedMark, after: WatchedMark, changes: i64) -> String
 }
 
 /// What [`undo`] wrote.
-pub(crate) fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, i64)> {
+pub fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, i64)> {
     let mut parts = token.split('.');
     let mut one = || -> Option<WatchedMark> {
         let watched = match parts.next()? {
@@ -312,32 +312,4 @@ pub(crate) fn failed(err: &CatalogError) -> Response {
     }
     tracing::error!("a mark can't be kept: {err}");
     ApiError::new(ErrorCode::Internal, "watched.notKept").into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn undo_reads_back_what_it_wrote() {
-        let watched = WatchedMark { watched: true, times_watched: 3, last_watched: Some(1_795_000_000_123) };
-        for (was, after) in [(WatchedMark::default(), watched), (watched, WatchedMark::default())] {
-            assert_eq!(from_undo(&undo(was, after, 4)), Some((was, after, 4)));
-        }
-        for bad in [
-            "",
-            "w1",
-            "w2.0.-.w0.0.-.0",
-            "w1.-1.-.w0.0.-.0",
-            "w1.1.-5.w0.0.-.0",
-            "w1.1.-.w0.0.-.x",
-            "w1.1.-.w0.0.-.-1",
-            "w1.1.-.w0.0.-.0.0",
-            "x1.1.-.w0.0.-.0",
-            "w0.0.-",
-            "w0.0.-.w0.0.-",
-        ] {
-            assert_eq!(from_undo(bad), None, "{bad}");
-        }
-    }
 }

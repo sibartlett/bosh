@@ -91,6 +91,19 @@ function checkFile(file, errors) {
   }
 }
 
+// Cargo doesn't build a library's own tests under `test = false`, so one
+// written there would never run, and say nothing (specs/practices.md#testing).
+export function unbuiltTestErrors(paths, read = (file) => readFileSync(file, "utf8")) {
+  const untested = paths
+    .filter((file) => /^crates\/[^/]+\/Cargo\.toml$/.test(file))
+    .filter((file) => /^\[lib\]\n(?:(?!\[).*\n)*?test\s*=\s*false\b/m.test(read(file)))
+    .map((file) => file.replace("Cargo.toml", "src/"));
+  return paths
+    .filter((file) => file.endsWith(".rs") && untested.some((folder) => file.startsWith(folder)))
+    .filter((file) => /^\s*#\[(?:test\]|tokio::test\b|cfg\(test\)\])/m.test(read(file)))
+    .map((file) => file + " has tests that never run. Move them to the crate's tests/it.");
+}
+
 export function checkRules(pr) {
   const errors = [];
   // Main may have gained a newer migration since this branch forked.
@@ -109,6 +122,7 @@ export function checkRules(pr) {
   ];
   const files = paths.filter((file) => checked.some((path) => file === path || file.startsWith(path + "/")));
   errors.push(...checkDocuments(paths));
+  errors.push(...unbuiltTestErrors(paths));
   errors.push(
     ...migrationErrors(
       git("ls-tree", "-r", "--name-only", "-z", base, "--", migrations).split("\0"),

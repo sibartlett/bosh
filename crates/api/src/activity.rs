@@ -46,7 +46,7 @@ pub(crate) struct ActivitySessions {
 
 /// The totals over the sessions listed: nothing of those left out.
 #[derive(Serialize, ToSchema, Default, Debug, PartialEq, Eq)]
-pub(crate) struct ActivityTotals {
+pub struct ActivityTotals {
     /// Sessions, paused ones among them.
     playing: u32,
     paused: u32,
@@ -694,7 +694,7 @@ async fn first_pictures(state: &AppState, works: &[Uuid], kinds: [&str; 2]) -> H
     found
 }
 
-fn totals(live: &[Live], home: &places::Home) -> ActivityTotals {
+pub fn totals(live: &[Live], home: &places::Home) -> ActivityTotals {
     let mut t = ActivityTotals::default();
     for s in live {
         t.playing += 1;
@@ -1043,15 +1043,5 @@ pub(crate) async fn device_renamed(state: &AppState, account: Uuid, device: Uuid
         if matches!(audience, Audience::Activity { account: theirs, .. } if theirs == account) {
             state.hub.publish(session_event(session, "changed", audience));
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn totals_count_only_what_is_listed() {
-        assert_eq!(totals(&[], &places::Home::default()), ActivityTotals::default());
     }
 }

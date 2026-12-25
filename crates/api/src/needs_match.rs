@@ -132,7 +132,7 @@ fn on_windows(root: &str) -> bool {
 
 /// The whole path of a file, for showing: its location's `root` and its
 /// `path` there ([`path_in`]).
-pub(crate) fn whole_path(root: &str, path: &str) -> String {
+pub fn whole_path(root: &str, path: &str) -> String {
     if on_windows(root) {
         return format!("{}\\{}", root.trim_end_matches(['\\', '/']), path_in(root, path));
     }
@@ -141,7 +141,7 @@ pub(crate) fn whole_path(root: &str, path: &str) -> String {
 
 /// A file's `path` in its location, for showing: it's kept with `/` between
 /// its names whatever the system, and written as the `root`'s writes paths.
-pub(crate) fn path_in(root: &str, path: &str) -> String {
+pub fn path_in(root: &str, path: &str) -> String {
     if on_windows(root) { path.replace('/', "\\") } else { path.to_owned() }
 }
 
@@ -494,34 +494,4 @@ fn changed() -> Response {
 
 fn internal(err: &str) -> Response {
     internal_error!("errors.internal", "Needs a match can't be read or written: {err}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_files_whole_path_is_its_root_and_its_path() {
-        assert_eq!(whole_path("/media/Movies", "Heat (1995)/Heat.mkv"), "/media/Movies/Heat (1995)/Heat.mkv");
-        assert_eq!(whole_path("/", "Heat.mkv"), "/Heat.mkv");
-        // A backslash is part of a name there.
-        assert_eq!(whole_path(r"/media/odd\", r"a\b/Heat.mkv"), r"/media/odd\/a\b/Heat.mkv");
-        assert_eq!(path_in(r"/media/odd\", r"a\b/Heat.mkv"), r"a\b/Heat.mkv");
-    }
-
-    #[test]
-    fn a_whole_path_on_windows_is_written_as_windows_writes_it() {
-        for (root, whole) in [
-            (r"D:\", r"D:\Heat (1995)\Heat.mkv"),
-            (r"D:\Films", r"D:\Films\Heat (1995)\Heat.mkv"),
-            (r"\\nas\films", r"\\nas\films\Heat (1995)\Heat.mkv"),
-            (r"\\nas\films\", r"\\nas\films\Heat (1995)\Heat.mkv"),
-            // A share typed with slashes is kept so.
-            (r"//nas/films\", r"//nas/films\Heat (1995)\Heat.mkv"),
-        ] {
-            assert_eq!(whole_path(root, "Heat (1995)/Heat.mkv"), whole, "{root}");
-            assert_eq!(path_in(root, "Heat (1995)/Heat.mkv"), r"Heat (1995)\Heat.mkv", "{root}");
-        }
-        assert_eq!(whole_path(r"D:\", "Heat.mkv"), r"D:\Heat.mkv");
-    }
 }

@@ -21,6 +21,7 @@ mod browse;
 mod client;
 mod cues;
 pub mod discovery;
+mod erased;
 mod favorites;
 mod ids;
 mod items;

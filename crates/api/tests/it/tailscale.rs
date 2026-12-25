@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use accounts::Accounts;
 use api::Api;
-use api::serving::LocalAddress;
+use api::LocalAddress;
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Method, Request, StatusCode, header};

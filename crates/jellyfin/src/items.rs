@@ -14,7 +14,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
 use axum::{Extension, Json, Router};
 use catalog::{
     CopyToPlay, EpisodesOf, Having, Library, PeopleData, PersonDetail, ShowCounts, SortKey, WorkSummary, WorksSort,
@@ -26,6 +25,7 @@ use uuid::Uuid;
 
 use crate::browse;
 use crate::client::Q;
+use crate::erased::{erased, get};
 use crate::ids::{hex, parse};
 use crate::live_tv::Asks;
 use crate::play::Named;
@@ -85,7 +85,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/library/mediafolders", get(media_folders))
         .route("/items", get(items))
         .route("/users/{user}/items", get(user_items))
-        .route("/items/{id}", get(item).delete(delete_item))
+        .route("/items/{id}", get(item).delete(erased(delete_item)))
         .route("/users/{user}/items/{id}", get(user_item))
         .route("/useritems/resume", get(resume))
         .route("/users/{user}/items/resume", get(user_resume))
@@ -100,10 +100,10 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/items/{id}/intros", get(crate::recordings::none))
         .route("/users/{user}/items/{id}/intros", get(crate::recordings::none))
         .route("/items/{id}/ancestors", get(ancestors))
-        .route("/items/{id}/images/{kind}", get(image).head(image))
-        .route("/items/{id}/images/{kind}/{index}", get(image_at).head(image_at))
-        .route("/persons/{name}/images/{kind}", get(named_image).head(named_image))
-        .route("/persons/{name}/images/{kind}/{index}", get(named_image_at).head(named_image_at))
+        .route("/items/{id}/images/{kind}", get(image).head(erased(image)))
+        .route("/items/{id}/images/{kind}/{index}", get(image_at).head(erased(image_at)))
+        .route("/persons/{name}/images/{kind}", get(named_image).head(erased(named_image)))
+        .route("/persons/{name}/images/{kind}/{index}", get(named_image_at).head(erased(named_image_at)))
 }
 
 /// Jellyfin's list answer.

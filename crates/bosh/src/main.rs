@@ -857,7 +857,7 @@ fn run_once(
         ));
         tokio::spawn(tell_jellyfin_library_changes(api.hub().library_changes(), jellyfin.clone()));
         tokio::spawn(end_what_ratings_keep_out(ratings_changes, moving_in.ratings_written(), api.clone()));
-        tokio::spawn(api::backups::send_changes(backups.changes(), api.hub().clone()));
+        tokio::spawn(api::send_backup_changes(backups.changes(), api.hub().clone()));
         tokio::spawn(api::moving_in::send_changes(moving_in.changes(), api.hub().clone()));
         // Activity's live sessions, and stops told to the Jellyfin apps
         // playing them (web.md#activity).
@@ -1068,13 +1068,13 @@ async fn wait_for_keys(
     let was_unlocked = unlocked.clone();
     // No proxy is named while the keys are locked (the list is in the
     // database), and the home is told by its address alone.
-    let serving = api::serving::serve(
+    let serving = api::serve(
         listener,
         router,
         async move {
             let _ = ending.wait_for(|&done| done).await;
         },
-        api::serving::Peer::by_address,
+        api::Peer::by_address,
     );
     tracing::warn!(
         "Bosh started from a backup copied into place, and its keys are missing. Unlock them with the backup's \
