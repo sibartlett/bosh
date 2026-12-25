@@ -17,12 +17,12 @@
 //!   one after it is unwatched; through a rewatch, the one after it, seen or
 //!   not; otherwise the first unwatched after the furthest watched.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
 use crate::ids_json;
-use crate::played::Resume;
+use crate::played::{PeopleData, Resume};
 use crate::{Access, Catalog, CatalogError, ShowCounts, WorkAccess};
 
 /// Shows looked at for Continue Watching at a time, for each card it
@@ -193,15 +193,16 @@ pub fn first_episode(episodes: &[ShowEpisode]) -> Option<usize> {
 pub enum ShowPlace {
     /// Part way through: resume it.
     Resume(usize),
-    /// Its next episode, not begun.
-    Next(usize),
+    /// Its next episode, resumed when it was left part way before the one
+    /// last finished, else begun.
+    Next { at: usize, resumes: bool },
 }
 
 impl ShowPlace {
     /// The episode it names.
     pub fn at(self) -> usize {
         match self {
-            Self::Resume(at) | Self::Next(at) => at,
+            Self::Resume(at) | Self::Next { at, .. } => at,
         }
     }
 }
@@ -243,10 +244,9 @@ pub fn show_place(episodes: &[ShowEpisode]) -> Option<(ShowPlace, i64)> {
     let last = last_watched(episodes).and_then(|at| episodes[at].last_watched);
     match (resumed, last) {
         (Some((when, at)), last) if last.is_none_or(|last| when >= last) => Some((ShowPlace::Resume(at), when)),
-        (_, Some(last)) => next_up(episodes).map(|at| {
-            let resumed = goes_on(episodes, &episodes[at]);
-            (if resumed { ShowPlace::Resume(at) } else { ShowPlace::Next(at) }, last)
-        }),
+        (_, Some(last)) => {
+            next_up(episodes).map(|at| (ShowPlace::Next { at, resumes: goes_on(episodes, &episodes[at]) }, last))
+        }
         _ => None,
     }
 }
@@ -403,12 +403,28 @@ impl Catalog {
     /// finished since.
     pub async fn begins_in_turn(&self, access: &Access, profile: Uuid, work: Uuid) -> Result<bool, CatalogError> {
         let data = self.people_data(profile, &[work]).await?;
-        if !data.get(&work).is_some_and(|d| d.watched && d.resume.is_some()) {
-            return Ok(false);
+        Ok(self.begin_in_turn(access, profile, &data).await?.contains(&work))
+    }
+
+    /// Those of the works in `data`, as [`Catalog::people_data`] read it for
+    /// `profile`, that [`Catalog::begins_in_turn`]: each show read once.
+    pub async fn begin_in_turn(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        data: &HashMap<Uuid, PeopleData>,
+    ) -> Result<HashSet<Uuid>, CatalogError> {
+        let again: Vec<Uuid> = data.iter().filter(|(_, d)| d.watched && d.resume.is_some()).map(|(w, _)| *w).collect();
+        if again.is_empty() {
+            return Ok(HashSet::new());
         }
-        let Some((_, show)) = self.parents(&[work]).await?.remove(&work) else { return Ok(false) };
-        let episodes = self.show_episodes(access, profile, show).await?;
-        Ok(episodes.iter().find(|e| e.id == work).is_some_and(|e| old_rewatch(&episodes, e)))
+        let shows: HashSet<Uuid> = self.parents(&again).await?.into_values().map(|(_, show)| show).collect();
+        let mut begin = HashSet::new();
+        for show in shows {
+            let episodes = self.show_episodes(access, profile, show).await?;
+            begin.extend(episodes.iter().filter(|e| again.contains(&e.id) && old_rewatch(&episodes, e)).map(|e| e.id));
+        }
+        Ok(begin)
     }
 
     /// `show`'s episodes for each of `profiles`, as [`Catalog::show_episodes`]
@@ -639,7 +655,7 @@ impl Catalog {
         let mut offset = 0_i64;
         let mut found = 0;
         // A show moved up between pages is read once.
-        let mut read = std::collections::HashSet::new();
+        let mut read = HashSet::new();
         for _ in 0..SHOW_PAGES {
             if found >= limit {
                 break;
@@ -709,12 +725,12 @@ impl Catalog {
                 }
                 let episodes = self.show_episodes(access, profile, show.show).await?;
                 if let Some((place, at)) = show_place(&episodes) {
-                    let next = matches!(place, ShowPlace::Next(_));
                     // Its next episode is dated by the latest play or mark
-                    // of the episodes it sees, specials' too, begun before or
-                    // not; one stopped last, by when it was.
-                    let stopped = episodes[place.at()].resume.is_some_and(|r| r.updated == at);
-                    let at = if stopped { at } else { at.max(latest(&episodes)) };
+                    // of the episodes it sees, specials' too.
+                    let (next, at) = match place {
+                        ShowPlace::Resume(_) => (false, at),
+                        ShowPlace::Next { resumes, .. } => (!resumes, at.max(latest(&episodes))),
+                    };
                     cards.push(Continuing { work: episodes[place.at()].id, show: Some(show.show), next, at });
                     found += 1;
                 }
@@ -807,14 +823,16 @@ pub enum NextWhy {
 /// first time.
 pub fn show_next(episodes: &[ShowEpisode]) -> Option<ShowNext> {
     let (at, why) = match show_place(episodes) {
-        Some((ShowPlace::Resume(at), _)) => (at, NextWhy::Resume),
-        Some((ShowPlace::Next(at), _)) => (at, NextWhy::Next),
+        Some((ShowPlace::Resume(at) | ShowPlace::Next { at, resumes: true }, _)) => (at, NextWhy::Resume),
+        Some((ShowPlace::Next { at, resumes: false }, _)) => (at, NextWhy::Next),
         None => {
             let first = first_episode(episodes)?;
-            let why = match started(episodes) {
-                _ if goes_on(episodes, &episodes[first]) => NextWhy::Resume,
-                true => NextWhy::CaughtUp,
-                false => NextWhy::Start,
+            let why = if goes_on(episodes, &episodes[first]) {
+                NextWhy::Resume
+            } else if started(episodes) {
+                NextWhy::CaughtUp
+            } else {
+                NextWhy::Start
             };
             (first, why)
         }
@@ -913,7 +931,7 @@ mod tests {
         let episodes = vec![missing.clone(), seen(ep(0, 1), 10), seen(ep(0, 2), 20), ep(0, 3)];
         assert!(specials_are_the_run(&episodes) && started(&episodes));
         assert_eq!(code(&episodes, next_up(&episodes)), Some((0, 3)));
-        assert!(matches!(show_place(&episodes), Some((ShowPlace::Next(3), 20))));
+        assert!(matches!(show_place(&episodes), Some((ShowPlace::Next { at: 3, resumes: false }, 20))));
         // Past a seen one, to the first unwatched.
         let episodes = vec![missing, seen(ep(0, 1), 10), seen(ep(0, 2), 5), ep(0, 3)];
         assert_eq!(code(&episodes, next_up(&episodes)), Some((0, 3)));
@@ -963,10 +981,14 @@ mod tests {
         assert_eq!(show_place(&episodes), Some((ShowPlace::Resume(2), 50)));
         // Finished another since: its next episode.
         let episodes = vec![seen(ep(1, 1), 10), seen(ep(1, 2), 90), part(ep(1, 3), 50), ep(1, 4)];
-        assert_eq!(show_place(&episodes), Some((ShowPlace::Resume(2), 90)), "resumed where it was left");
+        assert_eq!(
+            show_place(&episodes),
+            Some((ShowPlace::Next { at: 2, resumes: true }, 90)),
+            "resumed where it was left"
+        );
         // The next one never begun, whatever was left elsewhere.
         let episodes = vec![part(ep(1, 1), 50), seen(ep(1, 2), 90), ep(1, 3)];
-        assert_eq!(show_place(&episodes), Some((ShowPlace::Next(2), 90)));
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Next { at: 2, resumes: false }, 90)));
         // Never started: none.
         assert_eq!(show_place(&[ep(1, 1)]), None);
     }
@@ -980,7 +1002,7 @@ mod tests {
         assert_eq!(following(&episodes, None, 3, |_| false), vec![0, 1, 2], "on through it, seen or not");
         // Another finished since: the show goes on from that one.
         let episodes = vec![part(seen(ep(1, 1), 10), 50), seen(ep(1, 2), 60), ep(1, 3)];
-        assert_eq!(show_place(&episodes), Some((ShowPlace::Next(2), 60)));
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Next { at: 2, resumes: false }, 60)));
         // Another stopped part way since: that one.
         let episodes = vec![part(seen(ep(1, 1), 10), 50), seen(ep(1, 2), 20), part(ep(1, 3), 70)];
         assert_eq!(show_place(&episodes), Some((ShowPlace::Resume(2), 70)));
@@ -991,7 +1013,10 @@ mod tests {
         assert_eq!(show_place(&episodes), None);
         // A copy gone from here has no place to offer.
         let gone = ShowEpisode { here: false, ..part(seen(ep(1, 1), 10), 50) };
-        assert_eq!(show_place(&[gone, seen(ep(1, 2), 20), ep(1, 3)]), Some((ShowPlace::Next(2), 20)));
+        assert_eq!(
+            show_place(&[gone, seen(ep(1, 2), 20), ep(1, 3)]),
+            Some((ShowPlace::Next { at: 2, resumes: false }, 20))
+        );
     }
 
     #[test]
@@ -1020,9 +1045,9 @@ mod tests {
         let episodes = vec![seen(ep(1, 1), 10), ep(1, 2), special.clone(), ep(0, 2)];
         assert_eq!(show_place(&episodes), Some((ShowPlace::Resume(2), 50)));
         let episodes = vec![seen(ep(1, 1), 10), ep(1, 2), special.clone(), seen(ep(0, 2), 60)];
-        assert_eq!(show_place(&episodes), Some((ShowPlace::Next(1), 10)));
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Next { at: 1, resumes: false }, 10)));
         let episodes = vec![seen(ep(1, 1), 60), ep(1, 2), special, ep(0, 2)];
-        assert_eq!(show_place(&episodes), Some((ShowPlace::Next(1), 60)));
+        assert_eq!(show_place(&episodes), Some((ShowPlace::Next { at: 1, resumes: false }, 60)));
     }
 
     #[test]

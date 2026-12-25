@@ -93,9 +93,10 @@ export function usePlayWhere(props: {
   /**
    * Plays a download kept here while Bosh can't be reached or away from
    * home (`away`, as the server says): Play on a work's page, which says
-   * so. `resumeMs`: where the page says it got to.
+   * so. `resumeMs`: where the page says it got to. `inTurn`: it's a show's
+   * Play, so with no place there an old rewatch's here is passed by.
    */
-  downloads?: { away: boolean; resumeMs?: number };
+  downloads?: { away: boolean; resumeMs?: number; inTurn?: boolean };
 }) {
   // Drawn again as the language changes: what's said is worded as it's drawn.
   useTranslation("player");
@@ -135,9 +136,8 @@ export function usePlayWhere(props: {
     if (way === "downloaded" && kept) {
       setSaid(null);
       const at = start_ms ?? downloads?.resumeMs;
-      // With no place to resume, an episode is its show's Play's: an old rewatch's place is passed by.
       const { told } = toldOf(client.getQueryData<WorkDetail>(workQuery(props.work).queryKey));
-      const turn = at === undefined && kept.show ? { finished: false, told } : undefined;
+      const turn = at === undefined && downloads?.inTurn ? { finished: false, told } : undefined;
       play({ title: props.title, ...(at === undefined ? {} : { start_ms: at }) }, true, props.work, turn);
       return;
     }
@@ -259,6 +259,8 @@ export function PlayButton(props: {
    * and its time, "“Missiles” · 14 min left" (DESIGN.md#hero-and-banner).
    */
   note?: ReactNode;
+  /** A show's Play: `work` is come to in turn, not chosen itself. */
+  inTurn?: boolean;
   /** What an administrator's Forget takes when it can't play: a show, for its next episode's Play; else the work. */
   forgets?: { work: string; title: string };
 }) {
@@ -268,7 +270,7 @@ export function PlayButton(props: {
   const away = useAway();
   const { start, where, status, kept, from, reachable } = usePlayWhere({
     ...props,
-    downloads: { away, resumeMs: props.resume?.position_ms },
+    downloads: { away, resumeMs: props.resume?.position_ms, inTurn: props.inTurn },
   });
   const downloaded = from === "downloaded";
   // Playable: a copy on the server, or the download Play plays; the ▾ also offers a download kept here.

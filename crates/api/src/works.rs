@@ -1102,7 +1102,9 @@ async fn detail(
         return Ok(None);
     };
     let page = catalog.page_facts(id).await?.unwrap_or_default();
-    let data = catalog.people_data(profile, &[id]).await?.remove(&id).unwrap_or_default();
+    let mut data = catalog.people_data(profile, &[id]).await?;
+    let begins_in_turn = catalog.begin_in_turn(access, profile, &data).await?.contains(&id);
+    let data = data.remove(&id).unwrap_or_default();
     let settings = catalog.tracks_wanted(profile).await;
     let subtitles = playback::subtitles::wanted(catalog, profile, id, settings.subtitles).await;
     let audio_languages = settings.audio.languages(work.original_language.as_deref());
@@ -1191,7 +1193,7 @@ async fn detail(
         library: library.map(WorkLibrary::from),
         show,
         watched: data.watched,
-        begins_in_turn: data.watched && data.resume.is_some() && catalog.begins_in_turn(access, profile, id).await?,
+        begins_in_turn,
         resume: data.resume.map(ResumeInfo::from),
         held: data.held.map(ResumeInfo::from),
         duration_ms: work.copies.iter().find_map(|c| c.duration),

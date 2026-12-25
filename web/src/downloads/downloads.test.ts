@@ -353,7 +353,13 @@ describe("checking in", () => {
 
   it("keeps with a download whether it was watched, and whether its place is an old rewatch's", async () => {
     const file = { bytes: 4, chunk_bytes: 4, chunks: ["00"], url: "/api/v1/downloads/key/file", subtitles: [] };
-    const about = { duration_ms: 60_000, resume_ms: 20_000, watched: true, begins_in_turn: true };
+    const about = {
+      duration_ms: 60_000,
+      resume_ms: 20_000,
+      watched_from_ms: 50_000,
+      watched: true,
+      begins_in_turn: true,
+    };
     serveMe({
       ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
       ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
@@ -365,7 +371,12 @@ describe("checking in", () => {
     const stop = startCollecting(me);
     await vi.waitFor(() => expect(store.kept.has("d1")).toBe(true));
     stop();
-    expect(store.kept.get("d1")).toMatchObject({ resumeMs: 20_000, watched: true, oldRewatch: true });
+    expect(store.kept.get("d1")).toMatchObject({
+      resumeMs: 20_000,
+      finishedFrom: 50_000,
+      watched: true,
+      oldRewatch: true,
+    });
   });
 
   it("tells the server a removal made offline: canceled, then gone from here", async () => {

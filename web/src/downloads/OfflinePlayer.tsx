@@ -83,14 +83,8 @@ export function OfflinePlayer(props: {
   // Where it was asked to start (Play's From the start, the page's place, or
   // how it was come to): once, and for the work it was asked for, so a
   // reload or coming back here goes on from where it got to.
-  const asking = () => ({
-    work: props.work,
-    fromStart: opened?.fromStart === true,
-    fromMs: opened?.fromMs,
-    turn: opened?.turn,
-  });
-  const asked = useRef(asking());
-  if (asked.current.work !== props.work) asked.current = asking();
+  const asked = useRef({ work: props.work, choice: opened });
+  if (asked.current.work !== props.work) asked.current = { work: props.work, choice: opened };
   const [found, setFound] = useState<{ kept: Kept | null; next: Kept | null } | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -182,18 +176,18 @@ export function OfflinePlayer(props: {
     const start = () =>
       void playedOf(props.profile).then((plays) => {
         if (gone) return;
-        const wanted = asked.current;
+        const { fromStart, fromMs, turn } = asked.current.choice ?? {};
         // This device's unsent play, the newest it did; else the later of where
         // it got to when kept or last sent and where the page said it got to
         // (watched elsewhere since), as the server's place says not when.
         const unsent = plays.find((p) => p.work === kept.work)?.positionMs;
-        const here = unsent ?? Math.max(kept.resumeMs ?? 0, wanted.fromMs ?? 0);
-        const begins = wanted.fromStart || (!!wanted.turn && beginsInTurn(wanted.turn, kept, unsent !== undefined));
+        const here = unsent ?? Math.max(kept.resumeMs ?? 0, fromMs ?? 0);
+        const begins = fromStart || (!!turn && beginsInTurn(turn, kept, unsent !== undefined));
         const at = begins ? 0 : here;
-        if (wanted.fromStart || wanted.fromMs !== undefined || wanted.turn) {
-          asked.current = { work: kept.work, fromStart: false, fromMs: undefined, turn: undefined };
-          const { fromMs: _from, turn: _turn, ...rest } = opened ?? {};
-          void navigate(location.pathname, { replace: true, state: { ...rest, fromStart: false } });
+        if (fromStart || fromMs !== undefined || turn) {
+          asked.current = { work: kept.work, choice: null };
+          const state = { back: opened?.back } satisfies DownloadedChoice;
+          void navigate(location.pathname, { replace: true, state });
         }
         const length = Number.isFinite(v.duration) ? v.duration * 1000 : (kept.durationMs ?? 0);
         if (at > 0 && at < length - NEAR_END_MS) v.currentTime = at / 1000;

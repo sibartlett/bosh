@@ -196,6 +196,7 @@ it("a play past where it counts as watched finishes it, and keeps it as watched"
   expect(finishedAt(kept, LENGTH * 0.9 - 1)).toBe(false);
   expect(finishedAt(kept, LENGTH * 0.9)).toBe(true);
   expect(finishedAt({ ...kept, watchedFrom: 1000 }, 1000)).toBe(true);
+  expect(finishedAt({ ...kept, finishedFrom: 1000 }, 1000)).toBe(true);
   expect(finishedAt({ ...kept, durationMs: null }, LENGTH)).toBe(false);
   storeKept(kept);
   expect(await watchedHere("p", kept.work, 1000)).toBe(false);

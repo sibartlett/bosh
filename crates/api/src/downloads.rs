@@ -1218,6 +1218,9 @@ pub(crate) struct OfflineAboutView {
     duration_ms: Option<i64>,
     /// Where the profile had got to, in milliseconds.
     resume_ms: Option<i64>,
+    /// The position past which it counts as watched, in milliseconds (the
+    /// credits, or most of its length).
+    watched_from_ms: Option<i64>,
     /// Whether the profile had watched it.
     watched: bool,
     /// Whether a queue begins it though it has that place, as the title's
@@ -1267,12 +1270,7 @@ async fn offline_about(
         let show_ids: Vec<Uuid> = shows.values().map(|s| s.show).collect();
         let show_posters = catalog.chosen_pictures(&show_ids, "poster").await?;
         let address = crate::artwork::work_address;
-        let mut old = HashSet::new();
-        for (&work, _) in data.iter().filter(|(_, d)| d.watched && d.resume.is_some()) {
-            if catalog.begins_in_turn(access, profile, work).await? {
-                old.insert(work);
-            }
-        }
+        let begin = catalog.begin_in_turn(access, profile, &data).await?;
         Ok::<_, catalog::CatalogError>(
             works
                 .iter()
@@ -1292,8 +1290,9 @@ async fn offline_about(
                         }),
                         duration_ms: durations.get(&work).copied(),
                         resume_ms: data.get(&work).and_then(|d| d.resume.as_ref()).map(|r| r.position),
+                        watched_from_ms: None,
                         watched: data.get(&work).is_some_and(|d| d.watched),
-                        begins_in_turn: old.contains(&work),
+                        begins_in_turn: begin.contains(&work),
                         picture: picture.map(|p| address(work, p)),
                         show_poster: show.and_then(|s| show_posters.get(&s.show).map(|p| address(s.show, p))),
                     };
@@ -1370,11 +1369,14 @@ impl CheckInView {
                 .downloads
                 .into_iter()
                 .map(|c| CheckedInDownloadView {
-                    about: c.collect.as_ref().and_then(|_| about.get(&c.download.work).cloned()),
+                    about: c.collect.as_ref().and_then(|_| {
+                        let about = about.get(&c.download.work)?.clone();
+                        Some(OfflineAboutView { watched_from_ms: c.watched_from, ..about })
+                    }),
                     download: DownloadView::of(c.download),
                     action: DownloadAction::of(c.action),
                     file: c.collect.map(DownloadFileView::of),
-                    watched_from: c.watched_from,
+                    watched_from: c.watched_from.filter(|_| check_in.remove_watched),
                 })
                 .collect(),
             others: check_in

@@ -638,8 +638,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   `failed`. Then its WebVTT subtitles, and it's reported `on_device`. The
   film's poster, or the episode's still and the show's poster, are kept
   with it, with its title, show, season and number, length, resume
-  point, whether it was watched and whether that point is an old rewatch's,
-  for the page and the player offline.
+  point, where it counts as watched, whether it was watched and whether that
+  resume point is an old rewatch's, for the page and the player offline.
 - **Background Fetch** where the browser has it (Chrome and Edge, on
   computers and Android): a file not begun is handed to the browser,
   which carries on with the app closed and shows its own progress; the

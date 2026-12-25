@@ -659,6 +659,7 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
     assert_eq!(entry["about"]["show"], Value::Null);
     assert_eq!(entry["about"]["duration_ms"], 600_000);
     assert_eq!(entry["about"]["resume_ms"], Value::Null);
+    assert_eq!((&entry["about"]["watched_from_ms"], &entry["watched_from"]), (&json!(540_000), &Value::Null));
     assert_eq!(entry["about"]["watched"], false);
     assert_eq!(entry["about"]["begins_in_turn"], false);
     let file = &entry["file"];

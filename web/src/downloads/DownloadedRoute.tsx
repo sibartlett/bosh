@@ -64,7 +64,7 @@ export function nextToPlay(keptNext: Kept | null, next: Episode | null): NextPla
 
 /** What Bosh says of `work` as it's come to, asked afresh; nothing where it can't be read. */
 const tellOf = (client: QueryClient, work: string) =>
-  client.fetchQuery({ ...workQuery(work), staleTime: 0 }).then(toldOf, () => ({}));
+  client.fetchQuery({ ...workQuery(work), staleTime: 0, retry: false }).then(toldOf, () => ({}));
 
 export function DownloadedRoute({ profile }: { profile: string }) {
   const { work = "" } = useParams();

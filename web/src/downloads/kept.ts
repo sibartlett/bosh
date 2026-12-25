@@ -60,6 +60,8 @@ export interface Kept {
   limitDays?: number | null;
   /** Where this device removes downloads once watched: the position, in ms, past which it's watched. */
   watchedFrom?: number | null;
+  /** Where it counts as watched, in ms, whether or not it's removed then. */
+  finishedFrom?: number | null;
   subtitles: KeptSubtitle[];
   /** The audio's language, as asked for. */
   audio: string | null;

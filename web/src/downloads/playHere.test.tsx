@@ -124,7 +124,7 @@ describe("Play on a work's page", () => {
   it("offline, says the place Play passed by to the download of a show's next episode", async () => {
     onLine = false;
     seeHere([kept("w1", { show: slowHorses(1, 2) })]);
-    draw({ code: "S1 E2" });
+    draw({ code: "S1 E2", inTurn: true });
     expect(play().textContent).toBe("Play S1 E2 · downloaded");
     await userEvent.click(play());
     expect(opened()).toBe('/play/w1/downloaded {"fromStart":false,"turn":{"finished":false},"back":true}');

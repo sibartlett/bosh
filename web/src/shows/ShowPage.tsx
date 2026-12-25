@@ -227,6 +227,7 @@ function Loaded({
             choice={choice}
             code={going ? code : undefined}
             note={playNote}
+            inTurn
             forgets={{ work: show.id, title: show.title }}
           />
         ) : count.here === 0 && !caughtUp ? (

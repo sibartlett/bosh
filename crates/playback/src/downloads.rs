@@ -497,8 +497,8 @@ pub struct CheckedIn {
     pub download: Download,
     pub action: Action,
     pub collect: Option<Collect>,
-    /// Where it counts as watched, in milliseconds, for a device that
-    /// removes downloads once watched: past it, the device removes it.
+    /// Where it counts as watched, in milliseconds: for one to collect, and
+    /// any kept on a device that removes downloads once watched.
     pub watched_from: Option<i64>,
 }
 
@@ -1583,9 +1583,8 @@ impl Downloads {
         for id in order {
             let Some(download) = listed.remove(&id) else { continue };
             let Some((action, collect)) = actions.remove(&id) else { continue };
-            // Where it counts as watched, for a device that removes it then.
             let watched_from = match (remove_watched, action) {
-                (true, Action::Collect | Action::Keep) => match watched.entry(download.copy) {
+                (_, Action::Collect) | (true, Action::Keep) => match watched.entry(download.copy) {
                     Entry::Occupied(known) => *known.get(),
                     Entry::Vacant(new) => *new.insert(self.watched_from(download.copy).await?),
                 },

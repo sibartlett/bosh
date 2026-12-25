@@ -42999,6 +42999,14 @@
           "watched": {
             "type": "boolean",
             "description": "Whether the profile had watched it."
+          },
+          "watched_from_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The position past which it counts as watched, in milliseconds (the\ncredits, or most of its length)."
           }
         }
       },

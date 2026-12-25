@@ -837,6 +837,7 @@ async function fillIn(k: Kept, told: Told | null = null) {
     k.show = keptShow(about.show);
     k.durationMs = about.duration_ms ?? null;
     k.resumeMs = about.resume_ms ?? null;
+    k.finishedFrom = about.watched_from_ms ?? null;
     k.watched = about.watched;
     k.oldRewatch = about.begins_in_turn;
     [k.art, k.showArt] = await Promise.all([

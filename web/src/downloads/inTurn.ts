@@ -7,6 +7,7 @@
 import type { WorkDetail } from "../api";
 import type { DownloadedChoice } from "../play";
 import type { Entry } from "../queue/data";
+import { SPECIALS } from "../shows/episodes";
 import type { Kept } from "./kept";
 
 /** What the server says of a title come to in turn. */
@@ -27,11 +28,12 @@ interface Place {
 }
 
 /** Whether both are episodes of one show, and of its own seasons or its specials alike. */
-export const sameRun = (a: Place, b: Place) => !!a.show && a.show === b.show && (a.season === 0) === (b.season === 0);
+export const sameRun = (a: Place, b: Place) =>
+  !!a.show && a.show === b.show && (a.season === SPECIALS) === (b.season === SPECIALS);
 
-/** Whether a play of `kept` got past where it counts as watched: as its device was told, else most of its length. */
+/** Whether a play of `kept` got past where it counts as watched: as the server said, else most of its length. */
 export function finishedAt(kept: Kept, positionMs: number): boolean {
-  const from = kept.watchedFrom ?? (kept.durationMs ? kept.durationMs * 0.9 : Infinity);
+  const from = kept.watchedFrom ?? kept.finishedFrom ?? (kept.durationMs ? kept.durationMs * 0.9 : Infinity);
   return positionMs >= from;
 }
 
