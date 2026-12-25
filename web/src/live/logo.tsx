@@ -108,9 +108,7 @@ export function ChannelLogo(props: {
             const { naturalWidth: w, naturalHeight: h } = img;
             let now = read.get(props.id);
             if (now?.w !== w || now.h !== h) {
-              // One edged in white or in dark ink, as the server read it, is no box: its pixels aren't read again.
-              const edged = plate === "dark" || plate === "light";
-              now = { w, h, box: !edged && filled(img, w, h) };
+              now = { w, h, box: filled(img, w, h) };
               read.set(props.id, now);
             }
             // Read now, or by the same channel's logo in another place since this was drawn.
