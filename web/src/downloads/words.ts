@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { aboutLeft, size } from "../format";
 import type { IconName } from "../ui";
 import {
+  goesAtOnce,
   goesLater,
   longName,
   plainName,
@@ -188,12 +189,33 @@ export function elsewhereWords(s: Seen): string {
 }
 
 /**
- * What's said once `failed`, all for one device, are cleared: that they are,
- * or, with some that device is still to remove, when they go from it.
+ * How a download ends as its row's button is pressed: canceled on its way;
+ * gone from its device at once, or once that hears (one that failed there
+ * too); or, with nothing there, cleared.
  */
+export type Ending = "canceled" | "removed" | "goes" | "cleared";
+export function endsAs(s: Seen): Ending {
+  if (s.shown === "failed") return goesLater(s.download) ? "goes" : "cleared";
+  if (s.shown === "on_device") return goesAtOnce(s.download) ? "removed" : "goes";
+  return s.shown === "removing" ? "goes" : "canceled";
+}
+
+/** What's said as it ends, `device` its device's short name. */
+export function endedWords(ending: Ending, title: string, device: string): string {
+  switch (ending) {
+    case "canceled":
+      return t("downloads:said.canceled", { title });
+    case "removed":
+      return t("downloads:said.removed", { title });
+    case "goes":
+      return t("downloads:said.removedFrom", { title, device });
+    case "cleared":
+      return t("downloads:said.cleared", { title });
+  }
+}
+
+/** What's said once `failed`, all for one device, are cleared: when they go from it, where any is still there. */
 export function clearedWords(title: string, failed: Download[], devices: AccountDevice[] | undefined): string {
   const going = failed.find(goesLater);
-  return going
-    ? t("downloads:said.removedFrom", { title, device: shortName(going.device, devices) })
-    : t("downloads:said.cleared", { title });
+  return endedWords(going ? "goes" : "cleared", title, going ? shortName(going.device, devices) : "");
 }

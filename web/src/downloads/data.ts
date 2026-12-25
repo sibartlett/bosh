@@ -9,7 +9,7 @@ import { t } from "../i18n";
 import { languageCode, languageName } from "../names";
 import { deviceId } from "../profile";
 import { qualityName } from "../quality";
-import { cantKeep, deviceName } from "./device";
+import { deviceName, keepsNone } from "./device";
 import type { components } from "../schema";
 import type { Here } from "./collector";
 import type { Kept, Rung, Size } from "./kept";
@@ -66,8 +66,11 @@ export const endDownload = (d: Pick<Download, "id">) =>
     if (!(error instanceof Failure && error.status === 404)) throw error;
   });
 
-/** Whether a failed download, cleared, is still listed until its other device has removed what it has of it; this one does so at once. */
-export const goesLater = (d: Pick<Download, "removing" | "device">) => d.removing && !forHere(d);
+/** Whether a download asked to go does so at once: this device's, while it keeps downloads. Any other goes as its device next checks in. */
+export const goesAtOnce = (d: Pick<Download, "device">) => forHere(d) && !keepsNone();
+
+/** Whether a download its device is to remove, a failed one cleared as well, is listed as going until that device has. */
+export const goesLater = (d: Pick<Download, "removing" | "device">) => d.removing && !goesAtOnce(d);
 
 /**
  * This browser's record among the account's devices, with the name given it:
@@ -281,15 +284,15 @@ export interface Seen {
  * the server: for this device, waiting its turn to come in; for another,
  * waiting for that device to open Bosh. `waiting` is one whose file was
  * cleared before its device came for it. `removing` is one its device is
- * to remove, as it next opens Bosh; this one does so as it hears, and until
- * it has, it's still here.
+ * to remove, as it next opens Bosh; this one does so as it hears (unless it
+ * keeps no downloads now), and until it has, it's still here.
  */
 export function seen(d: Download, here: Here, owner: Owner | null = null, device = deviceId()): Seen {
   const mine = forHere(d, device);
   const kept = mine ? (here.all.find((k) => k.id === d.id) ?? null) : null;
   const base = { download: d, mine, owner, kept, pct: null, needs: null };
   if (d.state === "failed") return { ...base, shown: "failed" };
-  if (kept?.state === "on_device") return { ...base, shown: "on_device" };
+  if (kept?.state === "on_device" && !goesLater(d)) return { ...base, shown: "on_device" };
   if (d.removing) return { ...base, shown: "removing" };
   if (mine && here.room.has(d.id)) return { ...base, shown: "room", needs: here.room.get(d.id) ?? null };
   const fetching = d.state === "ready" || d.state === "collecting";
@@ -353,7 +356,7 @@ function twinNote(
   const when = ago(d.seen);
   const me = deviceId();
   const same = devices
-    .filter((o) => (o.id !== me || !o.may_download || cantKeep()) && of(o) === of(d) && ago(o.seen) === when)
+    .filter((o) => (o.id !== me || !o.may_download || keepsNone()) && of(o) === of(d) && ago(o.seen) === when)
     .map((o) => o.id);
   if (!same.includes(d.id) || same.length < 2)
     return t(line ? "downloads:device.openedLine" : "downloads:device.opened", { when });

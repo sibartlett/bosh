@@ -4,7 +4,7 @@
 import { t } from "../i18n";
 import type { EpisodeInfo } from "../shows/episodes";
 import type { Here } from "./collector";
-import { plainName, seen, type AccountDevice, type Download, type Seen } from "./data";
+import { goesLater, plainName, seen, type AccountDevice, type Download, type Seen } from "./data";
 import { wordsOf, type Words } from "./words";
 
 /** This device's first, where it keeps downloads; the rest as they come. */
@@ -32,7 +32,7 @@ function bestOf(list: Download[], here: Here, key: (d: Download) => string): See
   for (const d of list) {
     const s = seen(d, here);
     // Removed here, the server still to hear of it, or to be, with nothing kept: there no more.
-    if (s.kept?.state === "removed" || (s.mine && s.shown === "removing")) continue;
+    if (s.kept?.state === "removed" || (s.shown === "removing" && !goesLater(d))) continue;
     const had = best.get(key(d));
     if (!had || rank(s) > rank(had)) best.set(key(d), s);
   }
@@ -129,13 +129,13 @@ export interface SeasonShare {
   coming: number;
 }
 
-/** Failed, or cleared here by the browser, whatever the server last heard: to be downloaded again, in its place. */
-const isGone = (here: Here) => (s: Seen) =>
-  s.shown === "failed" || (s.mine && here.read && s.shown === "on_device" && s.kept?.state !== "on_device");
+/** Cleared here by the browser, whatever the server last heard: as if never asked for. */
+const isCleared = (here: Here) => (s: Seen) =>
+  s.mine && here.read && s.shown === "on_device" && s.kept?.state !== "on_device";
 
-/** The downloads of `works` that asking for them again takes the place of. */
-export const goneOf = (list: Download[] | undefined, works: string[], here: Here): Download[] =>
-  (list ?? []).filter((d) => works.includes(d.work) && isGone(here)(seen(d, here)));
+/** The downloads of `works` the browser cleared here, which new ones take the place of; the server sees to the failed. */
+export const clearedOf = (list: Download[] | undefined, works: string[], here: Here): Download[] =>
+  (list ?? []).filter((d) => works.includes(d.work) && isCleared(here)(seen(d, here)));
 
 /**
  * Each device's share of a season, this device's first where it keeps
@@ -150,7 +150,7 @@ export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, h
     here,
     (d) => `${d.device} ${d.work}`,
   );
-  const gone = isGone(here);
+  const cleared = isCleared(here);
   const shares = new Map<string, SeasonShare>();
   const shareOf = ({ download: { device }, mine }: Seen) => {
     const share = shares.get(device) ?? { device, mine, downloads: [], failed: [], cleared: [], done: 0, coming: 0 };
@@ -158,7 +158,7 @@ export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, h
     return share;
   };
   for (const s of best) {
-    if (gone(s) || s.shown === "removing") continue;
+    if (cleared(s) || !isThere(s)) continue;
     const share = shareOf(s);
     share.downloads.push(s.download);
     if (s.shown === "on_device") share.done++;
@@ -168,7 +168,7 @@ export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, h
   for (const s of best) if (s.shown === "failed") shareOf(s).failed.push(s.download);
   for (const s of best) if (s.shown === "removing") shareOf(s);
   // With only what the browser cleared there, it's as if never asked for.
-  for (const s of best) if (gone(s) && s.shown !== "failed") shares.get(s.download.device)?.cleared.push(s.download);
+  for (const s of best) if (cleared(s)) shares.get(s.download.device)?.cleared.push(s.download);
   return hereFirst([...shares.values()], (x) => x.mine, keeps);
 }
 

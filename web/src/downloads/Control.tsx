@@ -57,10 +57,10 @@ import { allowPush, pushAnswer, pushPossible, refusePush } from "./push";
 import { RenameDevice } from "./rename";
 import { OpenAt } from "../address/Addresses";
 import {
+  clearedOf,
   controlWords,
   downloadable,
   downloadsOf,
-  goneOf,
   isLive,
   isTaken,
   isThere,
@@ -68,7 +68,7 @@ import {
   seasonWords,
   type SeasonShare,
 } from "./states";
-import { clearedWords, elsewhereWords, wordsOf, type Words } from "./words";
+import { clearedWords, elsewhereWords, endedWords, endsAs, wordsOf, type Words } from "./words";
 import "./downloads.css";
 
 /** The server's downloads and devices, and this device's own. */
@@ -465,7 +465,7 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
               listed={shares.length > 0}
               onBack={() => menu.back(shares.length > 0)}
               skip={taken}
-              failed={goneOf(list, subject.works, here)}
+              cleared={clearedOf(list, subject.works, here)}
               onShown={menu.stay}
               onClose={menu.close}
             />
@@ -689,8 +689,8 @@ function Chooser(props: {
   skip: string[];
   /** The menu has a list of devices, which it was opened from. */
   listed: boolean;
-  /** The profile's failed downloads of a season's episodes, and those cleared here by the browser, on any device: those on the one chosen go once it's asked for again. */
-  failed?: Download[];
+  /** The profile's downloads of these the browser cleared here: they go once they're asked for again on this device. */
+  cleared?: Download[];
   /** What's picked, kept by the menu while its list is shown. */
   picks: Picks;
   onPick: (some: Partial<Picks>) => void;
@@ -930,7 +930,7 @@ function Chooser(props: {
         }),
       );
       setSentTo(device);
-      await clearReplaced((props.failed ?? []).filter((d) => d.device === device));
+      if (device === me) await clearReplaced(props.cleared ?? []);
       await client.invalidateQueries({ queryKey: ["downloads"] });
       if (device === me) void checkIn();
       const whom = device === me ? t("forThis") : shortName(device, props.devices);
@@ -1517,6 +1517,11 @@ function Entry(props: {
   const cancel = () => endDownload(d);
   const title = nameOf(props.subject);
   const device = s.mine ? t("menu.thisDevice") : longName(d.device, props.devices);
+  const ended = endedWords(
+    s.shown === "on_device" && s.kept ? "removed" : endsAs(s),
+    title,
+    shortName(d.device, props.devices),
+  );
   const bytes = d.bytes ?? s.kept?.bytes ?? null;
   // This device's state in full; another's as Other devices says it, with its quality while it's on its way.
   let line = w.line;
@@ -1532,9 +1537,7 @@ function Entry(props: {
         label={t("end.removeFrom", { title, device })}
         busy={busy}
         onClick={() =>
-          s.mine
-            ? void act(s.kept ? () => removeHere(s.kept!, true) : cancel, t("said.removed", { title }))
-            : props.onRemove(s)
+          s.mine ? void act(s.kept ? () => removeHere(s.kept!, true) : cancel, ended) : props.onRemove(s)
         }
       />,
     );
@@ -1546,7 +1549,7 @@ function Entry(props: {
         askable={props.askable}
         busy={busy}
         onAgain={() => void act(() => askAgain(d), t("said.again", { title }))}
-        onClear={() => void act(cancel, clearedWords(title, [d], props.devices))}
+        onClear={() => void act(cancel, ended)}
       />,
     );
   // One to be removed has nothing more to be done with it.
@@ -1558,7 +1561,7 @@ function Entry(props: {
         title={t("row.cancel")}
         label={t("end.cancelFor", { title, device })}
         busy={busy}
-        onClick={() => void act(cancel, t("said.canceled", { title }))}
+        onClick={() => void act(cancel, ended)}
       />,
     );
   return (
@@ -1623,8 +1626,9 @@ function SeasonStatus(props: {
   );
 }
 
-/** The profile's failed downloads, and those the browser cleared, that new ones were just asked for in place of: they're cleared. */
-const clearReplaced = (failed: Download[]) => Promise.all(failed.map((d) => cancelDownload(d).catch(() => undefined)));
+/** The profile's downloads the browser cleared here, now that new ones are asked for in their place: they're cleared on the server too. */
+const clearReplaced = (cleared: Download[]) =>
+  Promise.all(cleared.map((d) => cancelDownload(d).catch(() => undefined)));
 
 /**
  * One device's share of a season: how much is there, the rest offered
@@ -1684,7 +1688,7 @@ function SeasonEntry(props: {
         body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId() },
       }),
     );
-    await clearReplaced([...share.failed, ...share.cleared].filter((d) => rest.some((e) => e.id === d.work)));
+    await clearReplaced(share.cleared);
     if (share.device === deviceId()) void checkIn();
   };
   // Each by itself, as on the Downloads page: one refused stays as it was, and why is said, the others going on.

@@ -213,6 +213,59 @@ test("a failed one whose copy is still there, cleared, says when it goes, before
   expect(screen.queryByText("Sprite")).toBeNull();
 });
 
+test("a failed one just cleared keeps no color of a failure, whether its device is still to remove it or not", async () => {
+  signedIn(alexMe, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      body: {
+        downloads: [
+          download("x4", IPAD, "Charge", "failed", { error: "not_allowed", removing: true }),
+          download("x5", IPAD, "Sprite", "failed", { error: "conversion" }),
+        ],
+        others: [],
+      },
+    }),
+  });
+  start("/downloads");
+  for (const [title, words] of [
+    ["Charge", "Removed · it goes when Bosh opens there"],
+    ["Sprite", "Removed"],
+  ] as const) {
+    await userEvent.click(await screen.findByRole("button", { name: `Clear ${title}` }));
+    const row = screen.getByText(title).closest("li")!;
+    expect([...row.classList]).not.toContain("is-failed");
+    expect([...within(row).getByText(words).classList]).not.toContain("is-failed");
+    // Undone, it's a failure again.
+    await userEvent.click(screen.getByRole("button", { name: `Undo removing ${title}` }));
+    expect([...screen.getByText(title).closest("li")!.classList]).toContain("is-failed");
+  }
+});
+
+test("a browser that can't keep downloads now says its own failed one goes later, as it's then listed", async () => {
+  localStorage.setItem("bosh.device", IPAD);
+  let list = [download("x4", IPAD, "Charge", "failed", { error: "not_allowed", removing: true })];
+  signedIn(alexMe, {
+    "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: list, others: [] } }),
+    "DELETE /api/v1/conversions/x4": () => {
+      list = [download("x4", IPAD, "Charge", "on_device", { removing: true })];
+      return { status: 204 };
+    },
+  });
+  start("/downloads");
+  await userEvent.click(await screen.findByRole("button", { name: "Clear Charge" }));
+  expect(screen.getByText("Removed · it goes when Bosh opens there")).toBeTruthy();
+  await waitFor(() =>
+    expect(document.getElementById("announce")!.textContent).toBe(
+      "Charge goes from iPad the next time Bosh opens there.",
+    ),
+  );
+  const main = within(screen.getByRole("navigation", { name: "Main navigation" }));
+  await userEvent.click(main.getByRole("link", { name: "Home" }));
+  await waitFor(() => expect(list[0]!.state).toBe("on_device"));
+  await userEvent.click(main.getByRole("link", { name: "Downloads" }));
+  expect(await screen.findByText("Removed · it goes when Bosh opens there")).toBeTruthy();
+});
+
 test("removing a device says whose downloads end and where a profile's chosen devices are left", async () => {
   const sent = signedIn(alexMe, { [`DELETE /api/v1/devices/${IPAD}`]: () => ({ status: 204 }) });
   start("/downloads");

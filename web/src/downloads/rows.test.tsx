@@ -10,6 +10,7 @@ import { forgetTakenUp, onSwitchedElsewhere, PROFILE, SWITCHED, takeUp } from ".
 import { deviceId } from "../profile";
 import { meQuery } from "../signin/session";
 import * as push from "./push";
+import * as thisDevice from "./device";
 import { me, serve, type Route } from "../testing";
 import { forgetCollecting, readHere } from "./collector";
 import { RemoveAsk } from "./Control";
@@ -227,6 +228,7 @@ test("a download still listed after a refusal that found nothing says why in its
 });
 
 test("cleared, one failed on this device goes, and focus goes to the control nearest it", async () => {
+  vi.spyOn(thisDevice, "keepsNone").mockReturnValue(false);
   let there = true;
   const ronin = { id: "x4", work: "w4", copy: "c4", title: "Ronin", device: deviceId(), size: "720p" };
   await rowPlays(true, {
