@@ -744,7 +744,8 @@ pub(crate) struct WorkDetail {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct DownloadSizeInfo {
     size: DownloadSize,
-    /// The copy it's made of, where the request names none.
+    /// The copy it's made of, where the request names none, nor audio it
+    /// hasn't.
     copy: Uuid,
     /// Its bitrate, picture and sound, in kbit/s: its file's size is about
     /// this for as long as the work runs.
