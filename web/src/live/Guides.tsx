@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { api, call, Failure } from "../api";
+import { api, call } from "../api";
 import { count, when } from "../format";
 import { AreaHead, asError, fieldError, Section, useFlash, useSay } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
@@ -40,11 +40,11 @@ import {
   liveSettingsQuery,
   SD,
   sdAccountQuery,
-  knownTrouble,
   troubleWords,
   type Connection,
   type Guide,
 } from "./data";
+import { OpenProblem } from "./OpenProblem";
 import { Facts, Grip, kindIcon, LiveTabs, MoveButtons, Pill, useReorder } from "./parts";
 
 function isSd(integration: string) {
@@ -386,7 +386,6 @@ function XmltvDialog({
     setEmpty(missing);
     if (!missing && !save.isPending) save.mutate();
   };
-  const why = save.error instanceof Failure ? knownTrouble(save.error.reason) : null;
   if (removing && guide) {
     return (
       <AskFirst
@@ -468,16 +467,7 @@ function XmltvDialog({
             )}
           </>
         )}
-        {save.error != null &&
-          !fieldError(save.error, "settings") &&
-          // Why it didn't open, where the server says: what's at the address isn't a guide, or it stopped part way.
-          (why ? (
-            <Notice tone="problem" alert title={why}>
-              {asError(save.error).message}
-            </Notice>
-          ) : (
-            <Problem error={asError(save.error)} />
-          ))}
+        {save.error != null && !fieldError(save.error, "settings") && <OpenProblem error={save.error} />}
         <DialogFoot sticky>
           {guide && <DialogRemove onClick={() => setRemoving(true)}>{t("guides.remove")}</DialogRemove>}
           <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>

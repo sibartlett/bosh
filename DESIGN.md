@@ -5640,8 +5640,9 @@ there are. Groups counts its new ones.
   use) and who holds them; Limit ("2, from the account", "4, the tuner's
   count", "1, set here · Change"); Kept for this home (the reserve);
   Subscription; Refreshed. A provider in trouble says so in a `well`
-  notice and a `well` pill with the offline icon ("Can't reach it"), not
-  danger, so red stays the recording mark's. The line above says the order is the feed order.
+  notice and a `well` pill with the offline icon, not danger, so red stays
+  the recording mark's. The pill agrees with the notice: "Can't reach it"
+  where nothing answered, else "Needs attention". The line above says the order is the feed order.
   Recording rules a move left waiting for Live TV are offered above the
   list once a guide has programs for its channels, with **Move in
   again**, in Moving in's own notice, gone once none waits.
@@ -5652,7 +5653,9 @@ there are. Groups counts its new ones.
   HDHomeRun), then its form: Xtream's server, user name and password; a
   playlist by address or file with its guide's address; an HDHomeRun
   found on the network after a moment (radios, "Already added" grayed),
-  or Not listed? Enter its address. **Test**, then **Add**.
+  or Not listed? Enter its address. **Test**, then **Add**. Where one
+  doesn't open, added, edited or tested, the `problem` notice leads with
+  why ("It refused the sign-in"), as a guide's does.
 - **Guides**: a card each, the provider's own guides, XMLTV by address
   (kept as a secret) or file, Schedules Direct; each with what it lists
   and when it was fetched, **Fetch now** and **Edit**. **Days kept ahead**

@@ -16,7 +16,7 @@ import { AreaHead, asError, useSay } from "../settings/common";
 import { serverSettingsQuery } from "../settings/ServerArea";
 import { countryName } from "../names";
 import { Button, buttonClass, cx, EmptyState, Field, Problem, Skeleton } from "../ui";
-import { choiceQuery, LISTED_AT_MOST, liveKey, providersQuery, type Choice } from "./data";
+import { choiceQuery, lineupWords, LISTED_AT_MOST, liveKey, providersQuery, type Choice } from "./data";
 import { finds, regionNames, RegionTag, tagsWhereAlike } from "./region";
 import { Chevron, Sent, Steps, TriBox, useTyped } from "./parts";
 
@@ -70,9 +70,7 @@ function Chooser(props: { id: string; name: string; choosing: boolean; choice: C
   const chosenChannels = chosenGroups.reduce((n, g) => n + g.channels, 0);
   const saveAndGo = () => {
     const sums = {
-      channels: count(chosenChannels),
-      groups: count(chosenGroups.length),
-      count: chosenGroups.length,
+      lineup: lineupWords(chosenChannels, chosenGroups.length),
       rest: count(total - chosenChannels),
     };
     const flash = isNew ? t("choose.addedFlash", { name: props.name, ...sums }) : t("choose.savedFlash", sums);
@@ -200,9 +198,9 @@ function Chooser(props: { id: string; name: string; choosing: boolean; choice: C
         back={{ to: "/settings/live-tv", label: t("area") }}
         line={t("choose.line", {
           name: props.name,
-          channels: count(total),
-          groups: count(all.length),
+          lineup: lineupWords(total, all.length),
           regions: count(regionCount),
+          count: regionCount,
         })}
       />
       {isNew && <Steps steps={[t("add.steps.connect"), t("add.steps.choose")]} at={1} />}
@@ -255,9 +253,7 @@ function Chooser(props: { id: string; name: string; choosing: boolean; choice: C
               <>
                 <strong className="font-semibold">
                   {t(isNew ? "choose.bringing" : "choose.showing", {
-                    channels: count(chosenChannels),
-                    groups: count(chosenGroups.length),
-                    count: chosenGroups.length,
+                    lineup: lineupWords(chosenChannels, chosenGroups.length),
                   })}
                 </strong>{" "}
                 <span className="text-ink-soft">

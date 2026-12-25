@@ -39,13 +39,17 @@ import {
   adminGroupsQuery,
   BUFFER,
   BUFFER_MB_A_MINUTE,
+  channelsWords,
   factsLine,
   healthOf,
   kindName,
+  lineupWords,
   liveKey,
   liveSettingsQuery,
+  outOfReach,
   providersQuery,
   troubleWords,
+  whyNotOpen,
   day,
   type Connection,
   type Fact,
@@ -54,6 +58,7 @@ import {
   type Provider,
 } from "./data";
 import { NoProvider } from "./NoProvider";
+import { OpenProblem } from "./OpenProblem";
 import { Facts, Grip, kindIcon, LiveTabs, MoveButtons, Pill, useReorder } from "./parts";
 
 type ConnectionUse = components["schemas"]["ConnectionUse"];
@@ -202,7 +207,7 @@ function ProviderCard(props: {
         api.POST("/api/v1/live/providers/test", { body: { integration: p.integration, provider: p.id, settings: {} } }),
       ),
     onSuccess: (answer) => say(factsLine(answer.facts as Fact[])),
-    onError: (error) => say(asError(error).message),
+    onError: (error) => say(whyNotOpen(error) ?? asError(error).message),
   });
   const health = healthOf(props.connection);
   const lapsed = p.subscription === "expired" || p.subscription === "disabled";
@@ -214,7 +219,7 @@ function ProviderCard(props: {
   ) : lapsed ? (
     <Pill icon="offline">{t("providers.status.lapsed")}</Pill>
   ) : trouble ? (
-    <Pill icon="offline">{t("providers.status.trouble")}</Pill>
+    <Pill icon="offline">{t(outOfReach(trouble) ? "providers.status.trouble" : "providers.status.attention")}</Pill>
   ) : p.refreshed === null || p.refreshed === undefined ? (
     <Pill icon="clock">{t("providers.status.reading")}</Pill>
   ) : (
@@ -223,12 +228,7 @@ function ProviderCard(props: {
   const line =
     p.integration === "hdhomerun" || p.groups === 0
       ? t("providers.lineChannels", { kind: kindName(p.integration), count: p.channels, shown: count(p.channels) })
-      : t("providers.line", {
-          kind: kindName(p.integration),
-          channels: count(p.channels),
-          groups: count(p.groups),
-          count: p.groups,
-        });
+      : t("providers.line", { kind: kindName(p.integration), lineup: lineupWords(p.channels, p.groups) });
   // As the server counts: set here, else the provider's own, else 1.
   const limit = p.connection_limit || p.own_limit || 1;
   const used = p.in_use.length;
@@ -296,9 +296,10 @@ function ProviderCard(props: {
             value: (
               <span>
                 {t("providers.shown", {
-                  channels: count(shownGroups.reduce((n, g) => n + g.channels, 0)),
+                  channels: channelsWords(shownGroups.reduce((n, g) => n + g.channels, 0)),
                   shown: count(shownGroups.length),
                   groups: count(p.groups),
+                  count: p.groups,
                 })}{" "}
                 <Link
                   to={`/settings/live-tv/providers/${p.id}/choose`}
@@ -390,7 +391,7 @@ function ProviderCard(props: {
       {test.data && (
         <Notice tone="good" title={factsLine(test.data.facts as Fact[]) || t("providers.testedOk")} live={false} />
       )}
-      {test.error != null && <Notice tone="problem" title={asError(test.error).message} live={false} />}
+      {test.error != null && <OpenProblem error={test.error} alert={false} />}
       {p.choosing && (
         <Notice
           tone="trouble"
@@ -403,7 +404,7 @@ function ProviderCard(props: {
             </Link>
           }
         >
-          {t("providers.choosingLine", { channels: count(p.channels), groups: count(p.groups) })}
+          {t("providers.choosingLine", { lineup: lineupWords(p.channels, p.groups) })}
         </Notice>
       )}
       {!p.choosing && (trouble || lapsed) && (
@@ -628,7 +629,7 @@ function EditProvider({
               ))}
           </select>
         </div>
-        {save.error != null && <Problem error={asError(save.error)} />}
+        {save.error != null && <OpenProblem error={save.error} />}
         <DialogFoot sticky>
           <DialogRemove onClick={() => setRemoving(true)}>{t("providers.remove")}</DialogRemove>
           <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
