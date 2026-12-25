@@ -1,6 +1,7 @@
 import { asksFirst, leaveThen } from "../collections/leaving";
 import { lost } from "../focusNearby";
-import { dialogUnsaved } from "../ui/backOut";
+import { announce, dialogUnsaved } from "../ui/backOut";
+import { lastOpened } from "../ui/modal";
 import { openPlayer, type Opened } from "./store";
 
 /**
@@ -11,6 +12,17 @@ import { openPlayer, type Opened } from "./store";
 export const skipThen = (go: () => void) => (dialogUnsaved() ? go() : leaveThen(go));
 
 /**
+ * Opens a player over the window, as `open` does, which nobody here pressed
+ * anything for: one that has something to say, say. Not over a page, or a
+ * dialog, with changes not saved (false): what's small stays so.
+ */
+export function openUnpressed(open: () => void): boolean {
+  if (dialogUnsaved() || asksFirst()) return false;
+  open();
+  return true;
+}
+
+/**
  * Plays `work`, which nobody here pressed anything for: Autoplay's next
  * title, or Play from another device. It opens over the window as `whole`
  * does; over a page, or a dialog, with changes not saved, which there's
@@ -18,11 +30,14 @@ export const skipThen = (go: () => void) => (dialogUnsaved() ? go() : leaveThen(
  * it is.
  */
 export function playUnpressed(work: string, opened: Opened, whole: () => void) {
-  if (!dialogUnsaved() && !asksFirst()) return whole();
+  if (openUnpressed(whole)) return;
   const inside = document.activeElement?.closest(".player.mini");
   openPlayer(work, opened);
   if (inside) giveFocus(inside);
 }
+
+/** Says what a small player waits to show: over a dialog, the page behind isn't heard. */
+export const sayOver = (words: string) => announce(words, lastOpened("dialog[open]"));
 
 /** How many frames the next small player may take to be drawn: a film's code loads as the first one plays. */
 const FRAMES = 300;

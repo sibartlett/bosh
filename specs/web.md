@@ -1530,7 +1530,8 @@ they ask **Leave without saving?** before they're left
   Cancel and the way back don't. Closing or reloading the tab asks as the browser does.
 - What nobody here pressed doesn't ask: Autoplay's next title, and Play from
   another device, start in the small player and the editor stays as it is
-  (`web/src/player/unpressed.ts`). Opening that player asks. Under a dialog
+  (`web/src/player/unpressed.ts`). A channel that stops in the small player, here
+  or on a device, waits there with a sign rather than opening to say why. Opening that player asks. Under a dialog
   with changes of its own, the system's Next doesn't ask either. If it was asked
   before Autoplay moved on, Leave opens what plays now.
 - Leave does what was asked for; Back goes where it would have, however
@@ -1925,7 +1926,10 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     - A film or an episode starting stops the channel: one thing plays
       at a time. Opening a channel stops a film's small player.
     - A player showing a card (no connection free, offline, taken over)
-      has nothing playing, so leaving it stops it.
+      has nothing playing, so leaving it stops it. One that arrives in the
+      small player opens it, to say why; over a page or a dialog with changes
+      not saved it waits there, "Not playing" in place of the channel's state,
+      until it's opened.
   - **Reports** to the server every 10 s keep the session, from a
     worker's timer, so a tab in the background (whose own timers the
     browser holds to once a minute) doesn't lose it; where a worker can't

@@ -470,6 +470,25 @@
   font: 600 var(--text-xs)/1.2 var(--font-sans);
   color: var(--color-ink-soft);
 }
+/* A card waits for the player to be opened: its sign, in place of what plays. */
+.player.mini .lv-mini-not {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font: 600 var(--text-xs)/1.2 var(--font-sans);
+  color: var(--color-danger);
+}
+.lv-mini-not span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.player.mini.lv-player .lv-mini-not .p-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
 .player.mini .lv-mini-tolive {
   display: inline-flex;
   align-items: center;
@@ -559,6 +578,13 @@
   }
   .player.mini .lv-mini-tolive span {
     display: none;
+  }
+  /* The picture is a thumbnail there: the logo alone, as the bar beside it says what's on */
+  .player.lv-player.mini .lv-plate > span:not(.lv-plate-logo) {
+    display: none;
+  }
+  .player.lv-player.mini .lv-plate .lv-plate-logo {
+    --logo-w: 48px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

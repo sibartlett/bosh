@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { initialOf, isEmoji } from "./initial";
+import { initialOf, initialsOf, isEmoji } from "./initial";
 import { initial } from "./signin/Face";
 
 // The names as code points, as no emoji goes in the client's files (AGENTS.md).
@@ -28,6 +28,32 @@ test("a library's initial is found the same way, and is nothing where its name i
   expect(initialOf("ıstanbul", "tr")).toBe("I");
   expect(initialOf("istanbul", "tr")).toBe("İ");
   expect(initialOf(" ", "en")).toBe("");
+});
+
+test("libraries that start alike are told apart by the letters where their names part", () => {
+  const told = (...names: string[]) => initialsOf(names, "en");
+  expect(told("Movies", "Kids Movies")).toEqual(["M", "K"]);
+  expect(told("Movies", "Movies 4K")).toEqual(["M", "M4"]);
+  expect(told("Movies", "Musicals")).toEqual(["Mo", "Mu"]);
+  expect(told("Movies", "Movies 4K", "Movies (Kids)", "Anime")).toEqual(["M", "M4", "MK", "A"]);
+  // Two letters each, unless that leaves two alike.
+  expect(told("Movies", "Movies 4K", "Musicals")).toEqual(["Mo", "M4", "Mu"]);
+  expect(told("Films A", "Films B", "Family A", "Family B")).toEqual(["FiA", "FiB", "FaA", "FaB"]);
+  // Letters and numbers only, never what stands between words, nor a letter's capital alone.
+  expect(told("Movies", "Movies & Shows")).toEqual(["M", "MS"]);
+  expect(told("Movies", "Movies | Kids", "Movies + Extras")).toEqual(["M", "MK", "ME"]);
+  expect(told("Sci-Fi", "Scifi")).toEqual(["S", "S2"]);
+  expect(told("(Kids) A", "(Movies) B", "!!")).toEqual(["K", "M", "!"]);
+  expect(told("\u2665 Films", "\u2605 Films")).toEqual(["\u2665", "\u2605"]);
+  expect(told("Mom's", "Momo")).toEqual(["Ms", "Mo"]);
+  // The same name with its accent as a letter of its own, as some folders are named.
+  expect(told("S\u00e9ries", "Se\u0301ries")).toEqual(["S", "S2"]);
+  // Only capitals, spaces or nothing apart: numbered from the second.
+  expect(told("Movies", "movies ", "MOVIES")).toEqual(["M", "M2", "M3"]);
+  // A number another has already is passed over, once.
+  expect(told("Movies", "movies", "MOVIES", "Movies 2")).toEqual(["M", "M3", "M4", "M2"]);
+  expect(told(japan + " Anime", japan + " Films")).toEqual([japan + "A", japan + "F"]);
+  expect(told()).toEqual([]);
 });
 
 test("a browser that can't tell letters apart shows the first character", () => {

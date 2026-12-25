@@ -23,7 +23,7 @@ import { InDialog } from "./DialogFoot";
 import { DialogHead } from "./DialogHead";
 import { focusFirst, useStayed } from "./errorFocus";
 import { Icon, type IconName } from "./Icon";
-import { closeModal, isOwn, showModal } from "./modal";
+import { closeModal, dialogSurface, isOwn, showModal } from "./modal";
 
 /** What a dialog that edits says of its changes. */
 export type Editor = {
@@ -169,7 +169,8 @@ export function Dialog(props: {
       onPointerDown={editing ? out.handlers.onPointerDown : undefined}
       onClick={editing ? out.handlers.onClick : undefined}
       className={cx(
-        "m-auto rounded-lg border border-line bg-raised p-6 text-ink shadow-lg backdrop:bg-night/50",
+        "m-auto rounded-lg p-6",
+        dialogSurface,
         props.narrow ? "w-[min(26rem,calc(100vw-32px))]" : "w-[min(32rem,calc(100vw-32px))]",
         props.className,
       )}
