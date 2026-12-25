@@ -103,13 +103,9 @@ export function ChannelLogo(props: {
           loading="lazy"
           decoding="async"
           className={box ? "is-box" : undefined}
-          style={box ? ({ "--box": box } as CSSProperties) : undefined}
+          style={box ? ({ "--ratio": box } as CSSProperties) : undefined}
           onLoad={(event) => {
-            if (!boxes.has(props.id)) {
-              // Edged in white or in dark ink, the server says: it's no box.
-              const edged = plate === "dark" || plate === "light";
-              boxes.set(props.id, edged ? undefined : boxRatio(event.currentTarget));
-            }
+            if (!boxes.has(props.id)) boxes.set(props.id, boxRatio(event.currentTarget));
             // Read now, or by the same channel's logo in another place since this was drawn.
             if (boxes.get(props.id) !== box) redraw();
           }}

@@ -24,11 +24,11 @@
 .live-logo > img.is-box {
   inset: 0;
   margin: auto;
-  width: min(100% - 2 * var(--logo-pad), (var(--logo-w, 48px) * 5 / 8 - 2 * var(--logo-pad)) * var(--box));
+  width: min(100% - 2 * var(--logo-pad), (var(--logo-w, 48px) * 5 / 8 - 2 * var(--logo-pad)) * var(--ratio));
   height: auto;
-  aspect-ratio: var(--box);
+  aspect-ratio: var(--ratio);
   /* Less on a thin strip, which would be a pill. */
-  border-radius: min(var(--radius-xs), (var(--logo-w, 48px) - 2 * var(--logo-pad)) / var(--box) / 4);
+  border-radius: min(var(--radius-xs), (var(--logo-w, 48px) - 2 * var(--logo-pad)) / var(--ratio) / 4);
 }
 /* The plate follows the logo, as the server read its edge: the theme's
    night surface for a logo drawn white or light, its light plate for dark

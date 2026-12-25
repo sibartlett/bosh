@@ -78,7 +78,6 @@ test("a logo filled to its corners has them rounded, in every place it's drawn; 
     box: [255, 255, 255, 255],
     badge: [0, 0, 0, 0],
     slanted: [0, 255, 255, 0],
-    white: [255, 255, 255, 255],
   };
   let drawn = "";
   const read = vi.fn(() => ({ data: corners[drawn]!.flatMap((alpha) => [9, 9, 9, alpha]) }));
@@ -93,7 +92,6 @@ test("a logo filled to its corners has them rounded, in every place it's drawn; 
       <ChannelLogo id="box" name="Box" logo plate="panel" />
       <ChannelLogo id="badge" name="Badge" logo plate="panel" />
       <ChannelLogo id="slanted" name="Slanted" logo plate="panel" />
-      <ChannelLogo id="white" name="White" logo plate="dark" />
     </>,
   );
   const images = [...container.querySelectorAll("img")];
@@ -101,9 +99,9 @@ test("a logo filled to its corners has them rounded, in every place it's drawn; 
     Object.defineProperties(img, { naturalWidth: { value: 160 }, naturalHeight: { value: 100 } });
     fireEvent.load(img);
   }
-  expect(images.map((img) => img.className)).toEqual(["is-box", "is-box", "", "", ""]);
-  expect(images[0]!.style.getPropertyValue("--box")).toBe("1.6");
-  // Once for each channel, and never where the server has said it's edged in white.
+  expect(images.map((img) => img.className)).toEqual(["is-box", "is-box", "", ""]);
+  expect(images[0]!.style.getPropertyValue("--ratio")).toBe("1.6");
+  // Once for each channel.
   expect(read).toHaveBeenCalledTimes(3);
   // Drawn again, it's rounded before it loads.
   expect(render(<ChannelLogo id="box" name="Box" logo />).container.querySelector("img")?.className).toBe("is-box");

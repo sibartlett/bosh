@@ -2667,20 +2667,20 @@ html.tv .lv-card-main:focus-visible .lv-card-art {
    web client makes only the cells near the edge sticky, as each sticky
    title is a layer.) */
 .lv-cell-clip {
-  --fade: 24px;
+  --fade-most: 24px;
   flex: 1 1 0;
   align-self: stretch;
   min-width: 0;
   margin-right: calc(-1 * var(--pr));
   display: flex;
   align-items: center;
-  /* No wider than the words can go: the cell less those 72px. A narrow cell gives them the rest of its room. */
-  --clear: clamp(var(--pr), 100% + var(--pl) - 72px, var(--fade));
-  -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--clear));
-  mask-image: linear-gradient(to left, transparent, #000 var(--clear));
+  /* No wider than the words can go, the cell less those 72px: a narrow cell gives them the rest of its room. */
+  --fade: clamp(var(--pr), 100% + var(--pl) - 72px, var(--fade-most));
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--fade));
+  mask-image: linear-gradient(to left, transparent, #000 var(--fade));
 }
 html.tv .lv-cell-clip {
-  --fade: 32px;
+  --fade-most: 32px;
 }
 .lv-cell-words {
   position: sticky;
@@ -2693,7 +2693,7 @@ html.tv .lv-cell-clip {
   line-height: 1.3;
   box-sizing: border-box;
   width: 100%;
-  padding-right: var(--clear);
+  padding-right: var(--fade);
   margin-right: calc(72px - var(--pl) - 100%);
 }
 .lv-cell-words > :is(strong, small) {
@@ -3888,11 +3888,11 @@ html.tv .lv-jump {
 .lv-logo.has-art img.is-box {
   inset: 0;
   margin: auto;
-  width: min(100% - 2 * var(--logo-pad), (var(--logo-w) * 5 / 8 - 2 * var(--logo-pad)) * var(--box));
+  width: min(100% - 2 * var(--logo-pad), (var(--logo-w) * 5 / 8 - 2 * var(--logo-pad)) * var(--ratio));
   height: auto;
-  aspect-ratio: var(--box);
+  aspect-ratio: var(--ratio);
   /* Less on a thin strip, which would be a pill. */
-  border-radius: min(var(--radius-xs), (var(--logo-w) - 2 * var(--logo-pad)) / var(--box) / 4);
+  border-radius: min(var(--radius-xs), (var(--logo-w) - 2 * var(--logo-pad)) / var(--ratio) / 4);
 }
 :root {
   /* About midway between white and black, the same in both themes (#272): for a logo edged in both. */
@@ -4242,8 +4242,7 @@ dialog.lv-menu-dlg {
   .lv-chan .lv-oncast span {
     display: none;
   }
-  /* A program: its title on up to two lines, then the time; tags and pictures are the detail's. The lines
-     break between words: one wider than the cell ends in "…" (text-overflow, above), never on the next line. */
+  /* A program: its title on up to two lines, then the time; tags and pictures are the detail's. */
   .lv-cell {
     align-items: center;
     --pr: 6px;
@@ -4347,7 +4346,7 @@ dialog.lv-menu-dlg {
 
 /* After the critique. */
 @media (max-width: 680px) {
-  /* The number and the name as one centered block on up to two lines, never a half-word on one (a word wider than the cell ends in "…"). */
+  /* The number and the name as one centered block on up to two lines, never a half-word on one. */
   .lv-chan-text {
     display: -webkit-box;
     -webkit-box-orient: vertical;

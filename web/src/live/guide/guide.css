@@ -878,20 +878,20 @@ html:not(.tv) .lv-item {
    coming to it stick (data-edge, Guide.tsx), as each sticky title is a
    layer. */
 .lv-cell-clip {
-  --fade: 24px;
+  --fade-most: 24px;
   flex: 1 1 0;
   align-self: stretch;
   min-width: 0;
   margin-right: calc(-1 * var(--pr));
   display: flex;
   align-items: center;
-  /* No wider than the words can go: the cell less those 72px. A narrow cell gives them the rest of its room. */
-  --clear: clamp(var(--pr), 100% + var(--pl) - 72px, var(--fade));
-  -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--clear));
-  mask-image: linear-gradient(to left, transparent, #000 var(--clear));
+  /* No wider than the words can go, the cell less those 72px: a narrow cell gives them the rest of its room. */
+  --fade: clamp(var(--pr), 100% + var(--pl) - 72px, var(--fade-most));
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--fade));
+  mask-image: linear-gradient(to left, transparent, #000 var(--fade));
 }
 html.tv .lv-cell-clip {
-  --fade: 32px;
+  --fade-most: 32px;
 }
 /* The title over the time line, the tags beside both (a column of their
    own only where there are some). */
@@ -904,7 +904,7 @@ html.tv .lv-cell-clip {
   line-height: 1.3;
   box-sizing: border-box;
   width: 100%;
-  padding-right: var(--clear);
+  padding-right: var(--fade);
   margin-right: calc(72px - var(--pl) - 100%);
 }
 .lv-cell-words > :is(strong, small) {
@@ -2207,7 +2207,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
     min-height: 36px;
     padding-block: 6px;
   }
-  /* The number and the name as one centered block on up to two lines, never a half-word on one (a word wider than the cell ends in "…"); a twin's region in place of its name. */
+  /* The number and the name as one centered block on up to two lines, never a half-word on one; a twin's region in place of its name. */
   .lv-chan-text {
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -2275,8 +2275,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
   .lv-chan .lv-oncast span {
     display: none;
   }
-  /* A program: its title on up to two lines, then the time; tags and pictures are the detail's. The lines
-     break between words: one wider than the cell ends in "…" (text-overflow, above), never on the next line. */
+  /* A program: its title on up to two lines, then the time; tags and pictures are the detail's. */
   .lv-cell strong {
     display: -webkit-box;
     -webkit-box-orient: vertical;

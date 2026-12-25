@@ -1252,7 +1252,7 @@
   // The logo fitted whole on the neutral plate, whatever its shape; the initials on a tone where there's none.
   const logo = (c, cls = "") =>
     LOGOS[c.id]
-      ? `<span class="lv-logo has-art${PLATE[c.id] ? " plate-" + PLATE[c.id] : ""}${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true"><img${BOX[c.id] ? ` class="is-box" style="--box:${BOX[c.id]}"` : ""} src="${LOGOS[c.id]}" alt=""></span>`
+      ? `<span class="lv-logo has-art${PLATE[c.id] ? " plate-" + PLATE[c.id] : ""}${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true"><img${BOX[c.id] ? ` class="is-box" style="--ratio:${BOX[c.id]}"` : ""} src="${LOGOS[c.id]}" alt=""></span>`
       : `<span class="lv-logo tone-${c.tone}${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true">${esc(c.mono)}</span>`;
   // Twins: the names shown in more than one region (no region counts as one), over what this profile
   // sees; worked out again only when that changes (the lineup, the profile, its groups).
