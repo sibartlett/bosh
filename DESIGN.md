@@ -1594,7 +1594,8 @@ same top section (`ListHead`, and `boshListHead` in the mockup). From the top:
 On a TV or with a controller, the page starts on Play once its list has
 loaded, or on the way back when there's nothing to play. Someone who has
 already moved stays where they are. **Loading** is the same shape in
-skeletons, the way back included.
+skeletons, the way back included. While a collection's new sort loads, the
+order before stays, dimmed, and Sort keeps focus.
 
 #### Choosing a collection's artwork
 
