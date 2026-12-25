@@ -383,10 +383,12 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
       const { height, top, from } = anchor.current;
       anchor.current = null;
       scrollQuietly(el, el.scrollHeight - height + top);
-      // Load earlier lines goes, or goes out of sight above them: focus goes on up to the nearest it brought.
+      // Load earlier lines goes, or goes out of sight above them: focus goes on up to the nearest it
+      // brought, or with no lines at all, to what can be done about that.
       if (from !== undefined) {
-        const rows = scrollRef.current?.querySelectorAll<HTMLElement>(".lg-row");
-        rows?.[Math.max(from - 1, 0)]?.focus();
+        const area = scrollRef.current;
+        const row = area?.querySelectorAll<HTMLElement>(".lg-row")[Math.max(from - 1, 0)];
+        (row ?? area?.querySelector<HTMLElement>(".lg-none button") ?? area)?.focus();
         // As going up to it with the arrows: the lines stay where it is.
         if (followingRef.current) setFollowing(false);
       }
