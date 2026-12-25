@@ -1,0 +1,137 @@
+// On a phone, bars lie over the page: the top bar and the server's under it, the bottom bar, the small player, and
+// what a page holds there itself (Logs' filters, Save for a collection). What has focus stays clear of them
+// (DESIGN.md#focus-and-keyboard). The bars are found as they're drawn, so a new one needs nothing here.
+import { matches, PHONE } from "../ui";
+import { topOfPage } from "../ui/focusable";
+import { directional, ringOf } from "./tv";
+
+/** Frames a page's own scrolling holds still for before it counts as over. */
+const STILL = 6;
+
+/** Keeps what focus goes to, by a key or as a dialog gives it back, clear of a phone's bars. Returns how to stop. */
+export function keepClearOfBars(): () => void {
+  let frame = 0;
+  let tabbed = false;
+  let pressed: EventTarget | null = null;
+  let left: Element | null = null;
+  const stop = () => cancelAnimationFrame(frame);
+  const onPress = (event: PointerEvent) => {
+    stop();
+    pressed = event.target;
+    tabbed = false;
+  };
+  const onKey = (event: KeyboardEvent) => {
+    pressed = null;
+    tabbed = event.key === "Tab";
+  };
+  const onLeave = () => (left = document.activeElement);
+  const onFocus = (event: FocusEvent) => {
+    stop();
+    const now = tabbed;
+    tabbed = false;
+    // The window has focus again, which nothing on the page moved.
+    const back = event.target === left;
+    left = null;
+    // A controller's arrows bring what they reach into sight themselves (tv.ts).
+    if (back || !matches(PHONE) || directional()) return;
+    const el = drawnOf(event.target as HTMLElement);
+    // What was pressed stays under the pointer.
+    if (pressed instanceof Node && [el, ...labelsOf(event.target)].some((at) => at.contains(pressed as Node))) return;
+    let top = NaN;
+    let still = 0;
+    let done = 0;
+    const step = () => {
+      const at = el.getBoundingClientRect().top;
+      still = at === top ? still + 1 : 0;
+      top = at;
+      // What a page puts focus on it may be scrolling to, smoothly: that goes first. Cleared twice, as Safari scrolls
+      // to what Tab reaches a moment later, and scrolling can bring a bar of its own (Logs' Jump to newest).
+      if (now || still >= STILL) {
+        clear(el);
+        if (++done === 2) return;
+      }
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+  };
+  const off = new AbortController();
+  const how = { capture: true, passive: true, signal: off.signal };
+  document.addEventListener("pointerdown", onPress, how);
+  document.addEventListener("keydown", onKey, how);
+  document.addEventListener("wheel", stop, how);
+  document.addEventListener("focusin", onFocus, how);
+  window.addEventListener("blur", onLeave, how);
+  return () => {
+    stop();
+    off.abort();
+  };
+}
+
+const labelsOf = (el: EventTarget | null) => [...((el as HTMLInputElement | null)?.labels ?? [])];
+
+/** What shows that it has focus: a choice's label, where the radio button or checkbox itself may not be drawn. */
+const drawnOf = (el: HTMLElement) =>
+  (el.matches("[type=radio], [type=checkbox]") && el.closest<HTMLElement>("label")) || el;
+
+function clear(el: HTMLElement) {
+  const at = document.activeElement;
+  // Only where focus is drawn: a button tapped shows none, and nothing moves.
+  if (!el.contains(at) || !at?.matches("main :focus-visible") || el.closest(OVER_PAGE)) return;
+  const ring = ringOf(el);
+  let foot = true;
+  // Clear of one bar, it can be behind another above it.
+  for (let i = 0; i < 4; i++) {
+    const box = el.getBoundingClientRect();
+    // Out of sight, it's yet to be scrolled to.
+    if (box.bottom <= 0 || box.top >= innerHeight) return;
+    const [top, bottom] = [box.top - ring, box.bottom + ring];
+    const bars = barsOver(el, top, bottom);
+    const head = Math.max(...bars.filter((bar) => !atFoot(bar)).map((bar) => bar.bottom));
+    let by = Math.floor(top - head);
+    // With no room between them, its top shows.
+    if (by < 0) foot = false;
+    else if (foot) {
+      const low = Math.min(...bars.filter(atFoot).map((bar) => bar.top));
+      by = Math.max(0, Math.min(Math.ceil(bottom - low), Math.floor(top - topOfPage())));
+    } else by = 0;
+    if (!by) return;
+    const from = scrollY;
+    window.scrollBy({ top: by, behavior: "instant" });
+    // It's in a bar itself, so the page moved for nothing.
+    if (scrollY !== from && el.getBoundingClientRect().top === box.top) {
+      window.scrollTo({ top: from, behavior: "instant" });
+      return;
+    }
+  }
+}
+
+const atFoot = (bar: DOMRect) => bar.top + bar.bottom > innerHeight;
+
+const OVER_PAGE = "dialog, [role=dialog]";
+
+/** Closer than any bar is tall. */
+const STEP = 24;
+
+/** The bars drawn over the middle of `el`, from `top` to `bottom`. */
+function barsOver(el: HTMLElement, top: number, bottom: number): DOMRect[] {
+  const { left, right } = el.getBoundingClientRect();
+  const x = (Math.max(left, 0) + Math.min(right, innerWidth)) / 2;
+  const [from, to] = [Math.max(top, 0), Math.min(bottom, innerHeight - 1)];
+  const bars = new Set<Element>();
+  for (let y = from; y < to + STEP; y += STEP)
+    for (const hit of document.elementsFromPoint(x, Math.min(y, to))) {
+      if (el.contains(hit)) break;
+      if (hit.closest(OVER_PAGE)) continue;
+      for (let at: Element | null = hit; at && !at.contains(el); at = at.parentElement) if (staysPut(at)) bars.add(at);
+    }
+  return [...bars].map((bar) => bar.getBoundingClientRect());
+}
+
+/** Whether it stays where it is as the page scrolls. What sticks in a list that scrolls, such as the guide's times, doesn't. */
+function staysPut(el: Element): boolean {
+  const { position } = getComputedStyle(el);
+  if (position !== "sticky") return position === "fixed";
+  for (let at = el.parentElement; at && at !== document.body; at = at.parentElement)
+    if (/auto|scroll/.test(getComputedStyle(at).overflowY)) return false;
+  return true;
+}

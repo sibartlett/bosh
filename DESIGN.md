@@ -6541,6 +6541,14 @@ What the mockup uses, and the rules for the client:
   action on the page. An empty page with no action returns focus to its
   sidebar link, or to the top bar when the sidebar is hidden. Left can
   reach the sidebar while the page loads. A dialog keeps focus inside it.
+- **Clear of a phone's bars**: what focus goes to stops clear of whatever
+  is drawn over the page, with its ring: the top bar and the server's
+  under it, the bottom bar, the small player and what a page holds in
+  place itself, such as Save for a collection or Logs' filters. So it is
+  whether Tab takes focus there or a closed dialog gives it back. A dialog
+  closed by touch moves nothing, as no ring shows.
+  [clearOfBars.ts](web/src/shell/clearOfBars.ts) finds the bars as they're
+  drawn, so a new one needs nothing more.
 - **Inside**: tabs and segmented choices move with the arrows; menus close
   with Escape and give focus back to their trigger; dialogs trap focus and
   return it; reordering a list has up and down buttons beside its drag
