@@ -19,6 +19,7 @@ import { forward } from "../navigation/direction";
 import { EpisodeDownload, SeasonDownload, useEpisodeDownloadWords } from "../downloads/Control";
 import { usePlayWhere } from "../play";
 import { BareButton, cx, Icon, Problem, Spinner, UndoNote, type Note } from "../ui";
+import { useActiveTab } from "../ui/useActiveTab";
 import { BrokenPath } from "../work";
 import { SeasonRequest, useSeasonBox, useSeasonMarks } from "../requests/WorkRequest";
 import {
@@ -57,7 +58,7 @@ export function Episodes({
   const { state } = useLocation();
   const heading = useId();
   const ids = useId();
-  const tabs = useRef<HTMLDivElement>(null);
+  const tabs = useActiveTab();
   const seasons = show.seasons;
   const choose = (number: number, focus = false) => {
     navigate(episodePath(show.id, number), { replace: true, state });
@@ -77,15 +78,6 @@ export function Episodes({
     const next = seasons[(to + seasons.length) % seasons.length];
     if (next) choose(next.number, true);
   };
-  // The chosen tab in view, in a row of tabs that scrolls on a phone.
-  useEffect(() => {
-    const row = tabs.current;
-    const tab = row?.querySelector<HTMLElement>("[aria-selected=true]");
-    if (!row || !tab || typeof tab.scrollIntoView !== "function") return;
-    const a = tab.getBoundingClientRect();
-    const b = row.getBoundingClientRect();
-    row.scrollLeft = Math.max(0, row.scrollLeft + a.left - b.left - (row.clientWidth - a.width) / 2);
-  }, [season]);
   if (seasons.length === 0) return null;
   // People know a season by its poster: tiles when every season has one.
   const tiles = seasons.every((s) => s.poster);
@@ -98,6 +90,7 @@ export function Episodes({
       </div>
       {seasons.length > 1 ? (
         <div
+          key={show.id}
           className={tiles ? "season-tabs has-posters" : "season-tabs"}
           role="tablist"
           aria-label={t("episodes.seasons")}

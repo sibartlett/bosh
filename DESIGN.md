@@ -1996,7 +1996,8 @@ request sees its Request.
     it's having trouble. Try again in a moment."
 - **Its states**, the same words everywhere, each with an icon:
   Requested (`clock`; "Out December 18" for a title not out yet, "As each
-  one airs" for coming episodes, otherwise "Waiting for a copy"), Looking
+  one airs" for coming episodes, unless a season asked for beside them has
+  something out that isn't here; otherwise "Waiting for a copy"), Looking
   for a copy (`search`), On its way · 42% (an arrow into a frame; "About
   25 min left"), Adding to Movies ("Almost ready"), Ready to watch
   (`check`), Couldn't get it (`alert`, `danger`, with why: administrators
@@ -2039,10 +2040,12 @@ request sees its Request.
     reads "Not here" and its tile goes gray. Its panel adds a box after the
     season bar: "2 episodes aren't here" with **Request season 2**
     (primary: the box's one action), or the request's state as on a page
-    (its words, its bar, then the sub-line, what was asked and who asked),
+    (its words, its bar, then the sub-line, what was asked and who made it),
     **Request again** (primary) once it failed, and Remove request. The state
     and Remove request are the whole request's, so what was asked is said when
-    it's more than that season ("Every season, with specials"). All this is
+    it's more than that season ("Every season, with specials"). Who made it
+    is named alone: others who share some of its episodes may not have asked
+    for the rest, and All requests names them. All this is
     said once there and not again on each missing episode, nor in the season
     bar's line above it, which keeps "1 not in the library" only where there's
     no box. The hero adds a quiet Request whose popover lists
@@ -2051,6 +2054,10 @@ request sees its Request.
     with **Request specials**, even with the whole show asked for (which
     leaves them out); their tile is marked only once they're asked for, and
     the hero's Request doesn't offer them (`#show/show-ted-lasso/season-0`).
+    Tabs without posters widen as the marks arrive: the chosen one stays in
+    view, unless the person has scrolled the row or moved focus to another
+    tab. Another tab chosen, or a phone turned, brings the chosen one back;
+    it also stays in view while a remote or the keyboard is on it.
   - *A box set's missing films* (`#box-set/hunger-games`): the empty
     frames stay; Request (or the state) sits under the title and year.
     Once requested, the state takes Request's focus (it isn't announced

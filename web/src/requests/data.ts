@@ -328,7 +328,8 @@ export interface StateWords {
 
 /** What a request's state says, in the words DESIGN.md gives it. */
 export function stateWords(
-  r: Pick<RequestView, "state" | "progress" | "done_at" | "failure" | "note" | "episodes" | "library">,
+  r: Pick<RequestView, "state" | "progress" | "done_at" | "failure" | "note" | "episodes" | "library"> &
+    Partial<Pick<RequestView, "seasons_waiting">>,
   opts: { admin: boolean; library?: string; date?: string | null; now?: number },
 ): StateWords {
   const now = opts.now ?? Date.now();
@@ -375,10 +376,13 @@ export function stateWords(
       return { head: t("requests:state.failed"), short: t("requests:state.failed"), sub, tone: "bad", icon: "alert" };
     }
     default: {
-      // Requested: not out yet, as each one airs, or waiting for a copy.
+      // Requested: not out yet, as each one airs (but for seasons asked for
+      // beside them that are out), or waiting for a copy.
       const out =
         opts.date && Date.parse(opts.date) > now ? t("requests:state.out", { date: longDate(opts.date) }) : null;
-      const sub = out ?? (r.episodes === "coming" ? t("requests:state.asEach") : t("requests:state.waiting"));
+      const sub =
+        out ??
+        (r.episodes === "coming" && !r.seasons_waiting ? t("requests:state.asEach") : t("requests:state.waiting"));
       return {
         head: t("requests:state.requested"),
         short: t("requests:state.requested"),
@@ -425,9 +429,9 @@ export function namesOf(r: Pick<RequestView, "by" | "names">, ids: string[], me:
   return andList(own !== undefined && ids.includes(own) ? [...names, t("requests:you")] : names);
 }
 
-/** "Requested by Simon and you", "Requested by you". */
-export function whoAsked(r: Pick<RequestView, "by" | "names">, me: Me | undefined): string {
-  const names = namesOf(r, r.by, me);
+/** "Requested by Simon and you", "Requested by you": everyone who asked, or `ids` of them. */
+export function whoAsked(r: Pick<RequestView, "by" | "names">, me: Me | undefined, ids = r.by): string {
+  const names = namesOf(r, ids, me);
   return names ? t("requests:requestedBy", { names }) : t("requests:requested");
 }
 
