@@ -173,19 +173,9 @@ export default function CastRemote(props: {
       : phase.kind === "stopped" && phase.stopped.reason === "off_air"
         ? phase.stopped.channel
         : null;
-  /**
-   * The channel any card is about, where the device doesn't play the
-   * remote's: channel up and down go on from that one.
-   */
+  /** The channel any card is about: channel up and down go on from that one, whatever the device plays. */
   const tried =
-    offAir ??
-    (target?.state.channel?.id === channel && target.state.playing !== "idle"
-      ? null
-      : phase.kind === "busy"
-        ? phase.channel
-        : phase.kind === "failed"
-          ? (phase.step?.to ?? null)
-          : null);
+    offAir ?? (phase.kind === "busy" ? phase.channel : phase.kind === "failed" ? (phase.step?.to ?? null) : null);
   const neighbors = useQuery({
     ...neighborsQuery(
       tried?.id ?? channel,
@@ -212,6 +202,8 @@ export default function CastRemote(props: {
   const stopping = useRef(false);
   /** The device was stopped: this remote closes, whatever its cast then answers. */
   const stopped = useRef(false);
+  /** The last cast or change of channel asked for, counted. */
+  const asking = useRef(0);
   /** What a cast answered while its Stop was asked for: shown if it didn't stop it. */
   const unshown = useRef<{ answer: Cast; show: () => void } | null>(null);
   const stopAgain = (answer: Cast) => {
@@ -222,7 +214,9 @@ export default function CastRemote(props: {
    * gave up. One that plays all the same (the server heard Stop before the
    * cast) is stopped again.
    */
-  const heardCast = (answer: Cast, show: () => void) => {
+  const heardCast = (asked: number, answer: Cast, show: () => void) => {
+    // A later one took its place, whose answer says how it went.
+    if (asked !== asking.current && !stopped.current) return;
     if (stopped.current) stopAgain(answer);
     else if (stopping.current) unshown.current = { answer, show };
     else show();
@@ -328,11 +322,12 @@ export default function CastRemote(props: {
           return;
       }
     };
+    const asked = ++asking.current;
     void castChannel(on, channel, { takeOver: attempt.takeOver, replaces, movesFrom: leaving.current }).then(
       (answer) => {
         // Handed over for the cast to end, which it hasn't: also once the remote has closed.
         if (answer.kind !== "playing" && replaces) void stopSession(replaces, true);
-        heardCast(answer, () => show(answer));
+        heardCast(asked, answer, () => show(answer));
       },
     );
     return () => {
@@ -461,11 +456,12 @@ export default function CastRemote(props: {
           return;
         case "failed": {
           const why = answer.message;
-          // One reason: that its channel stopped for this one says it all.
-          if (dropped.current) setPhase({ kind: "stopped", stopped: dropped.current });
-          // From a channel off air, nothing of the remote's may play there.
-          else if (from && !playsHere())
-            setPhase({ kind: "failed", message: why, step: { ...taking, to: answer.channel ?? to } });
+          const tried = answer.channel ?? to;
+          // One reason: that its channel stopped for this one says it all. A stop for one tried before is late news.
+          const other = tried && dropped.current?.changed_to && dropped.current.changed_to !== tried.name;
+          if (dropped.current && !other) setPhase({ kind: "stopped", stopped: dropped.current });
+          // Pressed on a card, a card says how it went, to go on from.
+          else if (from) setPhase({ kind: "failed", message: why, step: { ...taking, to: tried } });
           else {
             setPhase({ kind: "playing" });
             // It stays on its channel; or, where the change reached it, it may have just dropped that one, which its
@@ -479,7 +475,8 @@ export default function CastRemote(props: {
         }
       }
     };
-    void stepChannel(on, direction, { from, takeOver }).then((answer) => heardCast(answer, () => show(answer)));
+    const asked = ++asking.current;
+    void stepChannel(on, direction, { from, takeOver }).then((answer) => heardCast(asked, answer, () => show(answer)));
   };
   const step = (direction: "next" | "previous") => {
     if (!["playing", "busy", "failed"].includes(phase.kind) && !offAir) return;

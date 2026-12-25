@@ -1782,6 +1782,63 @@ test("Page Up goes on past each channel that fails in turn, off a card with noth
   );
 });
 
+test("a run of channels goes on past one off air, busy or refused, though the device plays its own on", async () => {
+  const sockets = remoteSockets();
+  const answers = [offAir(nine), busy(third), refusedOf(seven), refusedOf(nine)];
+  const sent = signedIn({ "POST /api/v1/cast/channel/step": () => answers.shift()! });
+  start("/live/watch/ch101?on=t-kitchen");
+  await connected(sockets, [playing(kitchen)]);
+  await screen.findByText("Playing on");
+  for (const card of [
+    "Nine isn't on air right now",
+    /No connection free/,
+    "Kitchen TV couldn't play Seven",
+    "Kitchen TV couldn't play Nine",
+  ]) {
+    await userEvent.keyboard("{PageUp}");
+    await screen.findByRole("heading", { name: card });
+  }
+  const step = { device: "t-kitchen", direction: "next" };
+  expect(stepsSent(sent)).toEqual([step, ...["ch102", "ch103", "ch101"].map((from) => ({ ...step, from }))]);
+});
+
+test("a change of channel given up for the next isn't taken for how that one went", async () => {
+  const sockets = remoteSockets();
+  const stream = events();
+  const [first, second] = [starting(), starting()];
+  const handlers = [first.handler, second.handler];
+  const sent = signedIn({ "POST /api/v1/cast/channel/step": () => handlers.shift()!() });
+  start("/live/watch/ch101?on=t-kitchen");
+  const socket = await connected(sockets, [playing(kitchen)]);
+  await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
+  await vi.waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));
+  act(() => stream.send("cast_stopped", stopOf({ reason: "off_air" })));
+  act(() => socket.say({ type: "target", target: kitchen }));
+  await userEvent.click(await screen.findByRole("button", { name: "Next channel on Kitchen TV" }));
+  await vi.waitFor(() => expect(stepsSent(sent)).toHaveLength(2));
+  await first.answer(refused);
+  expect(screen.getByText("Starting 102 Nine on")).toBeTruthy();
+  await second.answer(refusedOf(nine));
+  await screen.findByRole("heading", { name: "Kitchen TV couldn't play Nine" });
+});
+
+test("a stop for the channel tried before isn't said of the one refused after it", async () => {
+  const sockets = remoteSockets();
+  const stream = events();
+  const change = starting();
+  const handlers = [async () => offAir(nine), change.handler];
+  const sent = signedIn({ "POST /api/v1/cast/channel/step": () => handlers.shift()!() });
+  start("/live/watch/ch101?on=t-kitchen");
+  await connected(sockets, [playing(kitchen)]);
+  await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Next channel on Kitchen TV" }));
+  await vi.waitFor(() => expect(stepsSent(sent)).toHaveLength(2));
+  await vi.waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));
+  act(() => stream.send("cast_stopped", stopOf({ reason: "change_failed", changed_to: "Nine" })));
+  await change.answer(refusedOf(third));
+  await screen.findByRole("heading", { name: "Kitchen TV couldn't play Channel 103" });
+});
+
 test("a channel that stopped for one of its own reasons keeps its card, whatever its change then came to", async () => {
   const sockets = remoteSockets();
   const stream = events();
