@@ -2,7 +2,7 @@
 // screen reader reads the field with what's wrong
 // (DESIGN.md#form-fields-and-errors). A dialog that edits does it itself.
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { lost } from "../focusNearby";
+import { unchosen } from "../focusNearby";
 
 /**
  * To the first field in error, as the page shows them: one marked
@@ -12,9 +12,6 @@ import { lost } from "../focusNearby";
 export function focusFirst(form: ParentNode | null) {
   form?.querySelector<HTMLElement>("[aria-invalid=true], [data-in-error]")?.focus();
 }
-
-/** Whether nobody chose where focus is: a page or a dialog closing puts it on its start too. */
-const unchosen = () => lost() || !!document.activeElement?.matches("main, h1");
 
 /**
  * For a form: its ref, and what takes focus to the first field in error
