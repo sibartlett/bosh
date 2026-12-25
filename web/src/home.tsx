@@ -67,8 +67,9 @@ type Libraries = components["schemas"]["LibraryInfo"][];
 
 /**
  * Whether the profile has watched every title in the libraries its Home
- * shows, as Home is `empty` then with its rows taken off: undefined until
- * that's known, and false where it can't be told.
+ * shows, or every one that plays now and at least one, as Home is `empty`
+ * then with its rows taken off: undefined until that's known, and false
+ * where it can't be told.
  */
 function useAllWatched(empty: boolean, libraries: Libraries = []): boolean | undefined {
   const shown = libraries.filter((library) => !library.hidden);
@@ -79,11 +80,21 @@ function useAllWatched(empty: boolean, libraries: Libraries = []): boolean | und
     queryFn: async ({ signal }) => {
       const all = await Promise.all(
         filled.map(async ({ id, works }) => {
-          const params = { path: { id }, query: { watch: "watched", limit: 1 } };
-          return (await call(api.GET("/api/v1/libraries/{id}/works", { params, signal }))).total === works;
+          const count = async (query: { watch?: "watched"; available?: true }) => {
+            const params = { path: { id }, query: { ...query, limit: 1 } };
+            return (await call(api.GET("/api/v1/libraries/{id}/works", { params, signal }))).total;
+          };
+          const watched = await count({ watch: "watched" });
+          if (watched === works) return { every: true, some: true };
+          // The rest may be titles that can't play.
+          const [playing, seen] = await Promise.all([
+            count({ available: true }),
+            count({ available: true, watch: "watched" }),
+          ]);
+          return { every: playing === seen, some: watched > 0 };
         }),
       );
-      return all.every(Boolean);
+      return all.every(({ every }) => every) && all.some(({ some }) => some);
     },
     enabled: ask,
     // An empty Home doesn't wait long for one that can't be told.

@@ -1622,10 +1622,13 @@ test("a stream that starts afresh says which scans are running, and reset reload
 describe("Home with nothing on it, though its libraries have titles", () => {
   const TITLE = "You've watched everything here";
   const shows = { id: "l2", kind: "shows", name: "TV Shows" };
-  const of = (watched: Record<string, number>, items: unknown[]) => {
+  /** How many of each library's titles are watched, and of those that play now, how many there are and are watched. */
+  const of = (watched: Record<string, number>, items: unknown[], plays: Record<string, [number, number]> = {}) => {
     const asked = (id: string) => (_: unknown, url: URL) => {
-      expect(url.searchParams.get("watch")).toBe("watched");
-      return { status: 200, body: { items: [], total: watched[id] } };
+      const seen = url.searchParams.get("watch") === "watched";
+      const [playing, playedOut] = plays[id] ?? [NaN, NaN];
+      const total = !url.searchParams.has("available") ? watched[id] : seen ? playedOut : playing;
+      return { status: 200, body: { items: [], total } };
     };
     return signedIn({
       "GET /api/v1/libraries": () => ({ status: 200, body: { items } }),
@@ -1653,14 +1656,32 @@ describe("Home with nothing on it, though its libraries have titles", () => {
     await waitFor(() => expect(screen.queryByText(TITLE)).toBeNull());
   });
 
-  test.each([
-    ["one title isn't watched", { l1: 2, l2: 2 }, 3],
-    ["a library's titles couldn't be counted", { l1: 2, l2: 3 }, null],
-  ])("says what it did where %s", async (_, watched, works) => {
-    of(watched, [
-      { ...movies, works: 2 },
-      { ...shows, works },
-    ]);
+  test("says it's all watched where all that isn't can't play", async () => {
+    of(
+      { l1: 2, l2: 0 },
+      [
+        { ...movies, works: 3 },
+        { ...shows, works: 1 },
+      ],
+      { l1: [2, 2], l2: [0, 0] },
+    );
+    start("/");
+    expect(await screen.findByRole("heading", { name: TITLE })).toBeTruthy();
+  });
+
+  test.each<[string, Record<string, number>, number | null, Record<string, [number, number]>]>([
+    ["one title that plays isn't watched", { l1: 2, l2: 2 }, 3, { l2: [3, 2] }],
+    ["nothing plays, or was watched", { l1: 0, l2: 0 }, 3, { l1: [0, 0], l2: [0, 0] }],
+    ["a library's titles couldn't be counted", { l1: 2, l2: 3 }, null, {}],
+  ])("says what it did where %s", async (_, watched, works, plays) => {
+    of(
+      watched,
+      [
+        { ...movies, works: 2 },
+        { ...shows, works },
+      ],
+      plays,
+    );
     start("/");
     expect(await screen.findByRole("heading", { name: "Nothing here yet" })).toBeTruthy();
     expect(screen.getByText("Titles appear as Bosh scans your libraries.")).toBeTruthy();
