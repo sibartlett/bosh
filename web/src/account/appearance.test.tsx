@@ -7,11 +7,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Me } from "../api";
-import { forgetTakenUp, isDropped, takeUp } from "../askedAs";
+import { forgetTakenUp, isDropped, noteDropped, takeUp } from "../askedAs";
 import { forgetLook, savingFor } from "../shell/look";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
-import { at, events, serve, start, type Handler } from "../testing";
+import { nowWatching } from "../signin/session";
+import { at, DROPPED, events, nextFrame, serve, start, type Handler } from "../testing";
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
 const SIMON = "p0000000-0000-4000-8000-000000000001";
@@ -406,6 +407,25 @@ test("a theme still settling as another tab switches profile is said not to be s
   client.setQueryData<Me>(["me"], (me) => me && { ...me, profile: { ...me.profile, id: KIDS } });
   cleanup();
   expect(isDropped()).toBe(true);
+  forgetTakenUp();
+});
+
+test("what a switch of profile dropped is said at the top, which Appearance opened by itself doesn't scroll past", async () => {
+  household("simon", { simon: bosh, kids: bosh });
+  const { client } = start("/account/profile/appearance");
+  await waitFor(() => expect(scrolled).toHaveBeenCalled());
+  const simons = await screen.findByRole("region", { name: "Appearance" });
+  scrolled.mockClear();
+  const kids = client.getQueryData<Me>(["me"])!;
+  await act(async () => {
+    nowWatching(client, { ...kids, profile: { ...kids.profile, id: KIDS, name: "Kids" } }, true);
+    noteDropped();
+  });
+  expect(await screen.findByText(DROPPED)).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("region", { name: "Appearance" })).not.toBe(simons));
+  await nextFrame();
+  await nextFrame();
+  expect(scrolled).not.toHaveBeenCalled();
   forgetTakenUp();
 });
 
