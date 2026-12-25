@@ -287,6 +287,12 @@ pub struct MediaStream {
     /// second refuses the frames. `None`: not looked for (other streams).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hdr10_metadata: Option<bool>,
+    /// The brightness (cd/m²) that static metadata gives, as FFmpeg's tone
+    /// mappers take it: the content's brightest pixel (MaxCLL) where it is
+    /// said, else the mastering display's. `tonemapx`, which is told its
+    /// peak, is given it. `None`: not looked for, or neither is said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hdr10_peak: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_transfer: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -639,8 +645,18 @@ pub enum Tonemapper {
     Libplacebo,
     /// GPU via OpenCL (`tonemap_opencl`).
     Opencl,
-    /// CPU via zimg (`zscale` + `tonemap`).
+    /// The CPU's: zimg (`zscale` + `tonemap`), or `tonemapx` and
+    /// `tonemap_lut` in its place where FFmpeg has them
+    /// ([`Capabilities::tonemapx`], [`Capabilities::tonemap_lut`]). A job's
+    /// [`VideoPlan::tonemap`] says which: this one there is zimg.
     Zscale,
+    /// The CPU's via `tonemapx` (Pley's FFmpeg, jellyfin-ffmpeg): the
+    /// transcoder's choice, never one to ask for; a job's
+    /// [`VideoPlan::tonemap`] says it.
+    Tonemapx,
+    /// The CPU's via `tonemap_lut` (Pley's FFmpeg), as [`Tonemapper::Tonemapx`].
+    #[serde(rename = "tonemap_lut")]
+    TonemapLut,
     /// Intel's GPU via Quick Sync's scaler (`vpp_qsv`), in place of
     /// libplacebo where the GPU falls behind: the transcoder's choice, never
     /// one to ask for; a job's [`VideoPlan::tonemap`] says it.
@@ -665,6 +681,8 @@ impl Tonemapper {
             Tonemapper::Libplacebo => "libplacebo",
             Tonemapper::Opencl => "opencl",
             Tonemapper::Zscale => "zscale",
+            Tonemapper::Tonemapx => "tonemapx",
+            Tonemapper::TonemapLut => "tonemap_lut",
             Tonemapper::QuickSync => "vpp_qsv",
             Tonemapper::Cuda => "tonemap_cuda",
             Tonemapper::Videotoolbox => "tonemap_videotoolbox",
@@ -855,7 +873,8 @@ pub struct Capabilities {
     pub hwaccels: Vec<String>,
     /// Working tone mappers, best first.
     pub tonemappers: Vec<Tonemapper>,
-    /// Dolby Vision profile 5 can be rendered correctly (requires libplacebo).
+    /// Dolby Vision profile 5 can be rendered correctly: by libplacebo,
+    /// OpenCL with BT.2390's curve, or Pley's FFmpeg's `tonemapx` on the CPU.
     pub dolby_vision: bool,
     /// Codecs the GPU decodes straight into Vulkan memory, enabling a
     /// zero-copy decode → libplacebo tone mapping pipeline.
@@ -954,6 +973,15 @@ pub struct Capabilities {
     /// FFmpeg): it then tone maps by the stream's own metadata and applies
     /// Dolby Vision's reshaping, and is given that curve.
     pub opencl_bt2390: bool,
+    /// `tonemapx` tone maps on the CPU (Pley's FFmpeg, jellyfin-ffmpeg):
+    /// BT.2390 in place of zimg's chain for HDR10 and Dolby Vision, at
+    /// about half the CPU time in 4K. A start-up test.
+    pub tonemapx: bool,
+    /// `tonemap_lut` tone maps on the CPU (Pley's FFmpeg): libplacebo's
+    /// picture from a table, the one the Mac's GPU reads. In place of zimg's
+    /// chain and `tonemapx`; only where that GPU tone maps
+    /// ([`Capabilities::vt_tonemap`]). A start-up test.
+    pub tonemap_lut: bool,
     /// AMF encoders get frames FFmpeg uploaded to the AMD GPU (Direct3D 11)
     /// rather than frames in system memory, which AMF copies over itself
     /// several times slower (Windows).

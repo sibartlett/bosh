@@ -19,7 +19,7 @@
 5022 crates/playback/src/sessions.rs
 3342 crates/playback/tests/it/play.rs
 2046 crates/scan/src/lib.rs
-2476 crates/transcoder-api/src/lib.rs
+2504 crates/transcoder-api/src/lib.rs
 2700 web/src/Player.tsx
 2140 web/src/collections/collections.css
 2375 web/src/live/guide/guide.css

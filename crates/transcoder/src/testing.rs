@@ -69,13 +69,32 @@ pub fn has_filter(name: &str) -> bool {
     has_ffmpeg() && has_named(&listed("-filters"), name, "filter")
 }
 
+/// Whether FFmpeg and ffprobe are here and FFmpeg has the filter `name`
+/// that only some builds have (`tonemapx`: Pley's FFmpeg and
+/// jellyfin-ffmpeg); skipped either way, saying so, where it hasn't.
+#[track_caller]
+pub fn has_build_filter(name: &str) -> bool {
+    if !has_ffmpeg() {
+        return false;
+    }
+    let found = lists(&listed("-filters"), name);
+    if !found {
+        eprintln!("FFmpeg without the {name} filter, which only some builds have: skipped");
+    }
+    found
+}
+
 #[track_caller]
 fn has_named(list: &str, name: &str, kind: &str) -> bool {
-    let found = names(list).any(|listed| listed == name);
+    let found = lists(list, name);
     if !found {
         skip(&format!("FFmpeg without the {name} {kind}"));
     }
     found
+}
+
+fn lists(list: &str, name: &str) -> bool {
+    names(list).any(|listed| listed == name)
 }
 
 /// The names `-encoders` or `-filters` lists, each after its flags.

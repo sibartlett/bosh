@@ -373,9 +373,10 @@ pub struct JobManager {
     /// goes there. A file that can't be read fails there too.
     opencl_failed: Mutex<HashMap<String, Instant>>,
     /// Whether the video of files probed before probes looked for HDR10's
-    /// static metadata carries it, as their first frames said, by path, size
-    /// and time of change: read once a file rather than at each job's start.
-    hdr10_metadata: Mutex<HashMap<String, Option<bool>>>,
+    /// static metadata carries it, and the peak it gives, as their first
+    /// frames said, by path, size and time of change: read once a file rather
+    /// than at each job's start.
+    hdr10_metadata: Mutex<HashMap<String, Hdr10Said>>,
     /// Whether the CPU may decode for a GPU that falls behind (see
     /// [`crate::share`]).
     cpu_decode: AtomicBool,
@@ -388,6 +389,10 @@ pub struct JobManager {
     /// how many there are.
     crowd: Mutex<adaptive::Crowd>,
 }
+
+/// What a video's first frames said of HDR10's static metadata
+/// ([`transcoder_api::MediaStream::hdr10_metadata`], `hdr10_peak`).
+type Hdr10Said = (Option<bool>, Option<u32>);
 
 /// The kinds of job whose presets' speeds are kept ([`JobManager::preset_speeds`]):
 /// past that many, those that tell nothing any more go.
@@ -1179,8 +1184,8 @@ impl JobManager {
         // Quick Sync's tone mapping does nothing without it (see
         // `Plan::quick_sync_could_tonemap`), and OpenCL's HDR10 curve takes
         // 1000 cd/m² where it's missing rather than PQ's 10,000, so the
-        // first frames say now, before the GPU's share is known. NVIDIA's
-        // tone mapper, which does the same, is in the plan (below).
+        // first frames say now, before the GPU's share is known. The other
+        // tone mappers that want it are in the plan (below).
         let unknown = |v: &MediaStream| v.has_hdr10_base() && v.hdr10_metadata.is_none();
         let told = self.ff.caps.qsv_tonemap || self.ff.caps.qsv_opencl_hdr10;
         let read_early = told && !wants_copy && media.video().is_some_and(unknown);
@@ -1202,10 +1207,7 @@ impl JobManager {
         };
         let mut plan = build(&media)?;
         // Once a job: a read that found no frames isn't tried again.
-        if !read_early
-            && plan.video.as_ref().is_some_and(|v| v.tonemap == Some(transcoder_api::Tonemapper::Cuda))
-            && media.video().is_some_and(unknown)
-        {
+        if !read_early && plan.wants_hdr10_metadata(&media) {
             let probing = Instant::now();
             media = Arc::new(self.with_hdr10_metadata(&found, &media).await);
             probed += probing.elapsed();
@@ -2219,35 +2221,35 @@ impl JobManager {
         Some(Share { quality, cpu_decode, quick_sync, base_layer, opencl })
     }
 
-    /// `media` with whether its video carries HDR10's static metadata, from
-    /// its first frames: read once a file (as long as it doesn't change),
+    /// `media` with whether its video carries HDR10's static metadata, and
+    /// the peak it gives, from its first frames: read once a file (as long as it doesn't change),
     /// since the server keeps the media info it was given.
     async fn with_hdr10_metadata(&self, file: &Found, media: &MediaInfo) -> MediaInfo {
         let mut known = media.clone();
         let read_before = self.hdr10_metadata.lock().get(&file.key).copied();
-        let has = match read_before {
-            Some(has) => has,
+        let said = match read_before {
+            Some(said) => said,
             None => {
                 // Only this of what the frames say: the rest stays as the
                 // server has it, which is all the file's later jobs get.
                 let mut read = media.clone();
-                self.prober.read_first_frames(&file.path, &mut read).await;
-                let has = read.video().and_then(|v| v.hdr10_metadata);
+                let found = self.prober.read_first_frames(&file.path, &mut read).await;
+                let said = read.video().map(|v| (v.hdr10_metadata, v.hdr10_peak)).unwrap_or_default();
                 // A read that found no frames (a share that didn't answer in
                 // time) is tried again by the file's next job.
-                if has.is_some() {
+                if found {
                     let mut cache = self.hdr10_metadata.lock();
                     // A library's worth, then started again.
                     if cache.len() >= 4096 {
                         cache.clear();
                     }
-                    cache.insert(file.key.clone(), has);
+                    cache.insert(file.key.clone(), said);
                 }
-                has
+                said
             }
         };
         if let Some(video) = known.streams.iter_mut().find(|s| s.kind == transcoder_api::StreamKind::Video) {
-            video.hdr10_metadata = has;
+            (video.hdr10_metadata, video.hdr10_peak) = said;
         }
         known
     }
@@ -4905,6 +4907,85 @@ mod tests {
         )
     }
 
+    /// HDR10 tone mapped on the CPU by tonemapx comes out SDR: 8-bit H.264
+    /// in BT.709. Media info from before probes read HDR10's peak, as the
+    /// server keeps it, has the first frames read for it. Needs FFmpeg with
+    /// libx264, libx265 and tonemapx on the PATH, and is skipped without
+    /// tonemapx either way.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn hdr10_tone_mapped_by_tonemapx_comes_out_sdr() {
+        use crate::plan::CpuTonemap;
+        use transcoder_api::{StreamKind, Tonemapper, VideoRequest};
+        if !crate::testing::has_encoder("libx264")
+            || !crate::testing::has_encoder("libx265")
+            || !crate::testing::has_build_filter("tonemapx")
+        {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let input = dir.path().join("hdr10.mkv");
+        // Mastered at 4000 cd/m², its brightest pixel at 1500.
+        let x265 = "log-level=error:keyint=25:min-keyint=25:scenecut=0:hdr10=1:repeat-headers=1:colorprim=bt2020:\
+                    transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)\
+                    WP(15635,16450)L(40000000,50):max-cll=1500,400";
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=640x360:rate=25:duration=4")
+            .args(["-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le", "-x265-params", x265])
+            .arg(&input)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let caps = transcoder_api::Capabilities {
+            ffmpeg_available: true,
+            ffprobe_available: true,
+            encoders: vec![transcoder_api::EncoderInfo {
+                name: "libx264".into(),
+                codec: transcoder_api::VideoCodec::H264,
+                hardware: false,
+                accel: transcoder_api::HwAccel::None,
+                main10: false,
+                low_power: false,
+                max_sizes: Vec::new(),
+                reorder_frames: None,
+            }],
+            tonemappers: vec![Tonemapper::Zscale],
+            tonemapx: true,
+            ..Default::default()
+        };
+        let ff = Ffmpeg { ffmpeg: "ffmpeg".into(), ffprobe: "ffprobe".into(), caps, segment_times_relative: true };
+        let jobs = manager_with(dir.path(), ff);
+        let mut media = (*jobs.prober.probe(&input).await.unwrap()).clone();
+        let video = media.streams.iter_mut().find(|s| s.kind == StreamKind::Video).unwrap();
+        assert_eq!((video.hdr10_metadata, video.hdr10_peak), (Some(true), Some(1500)));
+        video.hdr10_peak = None;
+        let created = jobs
+            .create(JobRequest {
+                input: input.to_string_lossy().into_owned(),
+                media: Some(media),
+                video: Some(VideoRequest { max_height: Some(180), ..Default::default() }),
+                segment_seconds: Some(2.0),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(created.video.as_ref().unwrap().tonemap, Some(Tonemapper::Tonemapx));
+        let job = jobs.get(&created.id).unwrap();
+        let told = job.plan.video.as_ref().unwrap().cpu_tonemap;
+        assert_eq!(told, CpuTonemap::Tonemapx { peak: Some(1500), reshape: false });
+        let segment = jobs.segment(&job, 0).await.unwrap();
+        let out = std::process::Command::new("ffprobe")
+            .args(["-v", "error", "-select_streams", "v:0", "-show_entries"])
+            .arg("stream=codec_name,pix_fmt,color_transfer,color_primaries,color_space")
+            .args(["-of", "csv=p=0"])
+            .arg(&segment)
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&out.stdout);
+        assert!(shown.lines().any(|l| l.trim() == "h264,yuv420p,bt709,bt709,bt709"), "{shown}");
+        jobs.remove(&created.id).await;
+    }
+
     /// HDR10's static metadata, read from a file's first frames where the
     /// server's media info predates it, is read once a file: later jobs take
     /// it from what was read, until the file changes.
@@ -4922,10 +5003,17 @@ mod tests {
         let read = mgr.with_hdr10_metadata(&Found::now(&input), &media).await;
         assert_eq!(read.video().unwrap().hdr10_metadata, None);
         assert!(mgr.hdr10_metadata.lock().is_empty());
+        // Nor is what was known lost, where only the peak was wanted.
+        let mut known = media.clone();
+        known.streams[0].hdr10_metadata = Some(true);
+        let read = mgr.with_hdr10_metadata(&Found::now(&input), &known).await;
+        assert_eq!(read.video().unwrap().hdr10_metadata, Some(true));
+        assert!(mgr.hdr10_metadata.lock().is_empty());
         // What a read said is what the next job gets, unread.
-        mgr.hdr10_metadata.lock().insert(Found::now(&input).key, Some(true));
+        mgr.hdr10_metadata.lock().insert(Found::now(&input).key, (Some(true), Some(4000)));
         let again = mgr.with_hdr10_metadata(&Found::now(&input), &media).await;
-        assert_eq!(again.video().unwrap().hdr10_metadata, Some(true));
+        let video = again.video().unwrap();
+        assert_eq!((video.hdr10_metadata, video.hdr10_peak), (Some(true), Some(4000)));
         // A changed file is read again.
         std::fs::write(&input, b"another film, longer than the first").unwrap();
         let changed = mgr.with_hdr10_metadata(&Found::now(&input), &media).await;

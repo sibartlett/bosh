@@ -314,6 +314,8 @@ converts on the processor.
 
 - Intel's drivers are in the x86-64 image only; Rockchip's MPP and RGA in
   the ARM64 image only.
+- Where no GPU tone maps, the processor does, in 4K at about half the
+  work it takes FFmpeg as released, Dolby Vision profile 5 in its colors.
 - Rockchip needs Rockchip's own kernel, which has `/dev/mpp_service`
   (board makers' images, Armbian's vendor ones). Without it, and on other
   ARM64 boards such as the Raspberry Pi, Bosh converts on the processor.
