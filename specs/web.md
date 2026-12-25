@@ -787,11 +787,12 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   time resumes, and an old rewatch's place is passed by. What was played here
   and not sent yet is this viewing's place, unless that finished it. While
   Bosh answers, its word goes, asked as the title is come to (for 2 seconds).
-  With Bosh out of reach, the download goes by what the last check-in said of
+  With Bosh out of reach, in an app opened offline, and for a show's Play,
+  the download goes by what the last check-in said of
   it (its resume point, whether it was watched, whether a queue would begin
   it, and where it counts as watched), whether it was finished here since,
-  and whether the episode before it was just finished. What was watched on
-  another device since that check-in isn't known here.
+  and whether the episode before it was just finished. What was streamed or
+  watched on another device since that check-in isn't known here.
 - **Progress offline**: where it got to and how long it played, kept in
   IndexedDB as it plays, and sent at the next check-in
   (`POST /api/v1/devices/{id}/played`) with when it was watched, so the

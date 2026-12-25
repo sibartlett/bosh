@@ -371,15 +371,20 @@ describe("checking in", () => {
     expect(store.kept.get("d1")).toMatchObject(noted);
   });
 
-  it("follows what was played elsewhere since, at every check-in", async () => {
-    store.kept.set("d1", kept({ resumeMs: 5_000, watched: false }));
+  it.each([
+    ["kept here", "keep", "on_device"],
+    ["still coming in", "collect", "ready"],
+  ] as const)("%s, follows what was played elsewhere since, at every check-in", async (_, action, state) => {
+    store.kept.set("d1", kept({ resumeMs: 5_000, watched: false, state: action === "keep" ? state : "collecting" }));
+    const file = { bytes: 10, chunk_bytes: 4, chunks: [], url: "/api/v1/downloads/key/file", subtitles: [] };
     const viewing = { resume_ms: null, watched_from_ms: 50_000, watched: true, begins_in_turn: false };
     serveMe({
       ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
       ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
         status: 200,
-        body: { downloads: [{ download: download({ state: "on_device" }), action: "keep", viewing }], others: [] },
+        body: { downloads: [{ download: download({ state }), action, file, viewing }], others: [] },
       }),
+      "GET /api/v1/downloads/key/file": () => new Promise(() => {}),
     });
     const stop = startCollecting(me);
     const noted = { resumeMs: null, finishedFrom: 50_000, watched: true, oldRewatch: false };

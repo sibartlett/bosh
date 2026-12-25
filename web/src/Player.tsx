@@ -953,7 +953,7 @@ export function PlayerPage(props: {
       asking.current = null;
       if (!plays) return streamEntry(entry, true);
       // Where its stream would start, as the server said when it was named.
-      const told = nextSaid.current?.id === entry.work ? nextSaid.current : undefined;
+      const told = nextSaid.current.get(entry.work);
       void navigate(downloadedPath(entry.work), { replace: true, state: comesAfter(info.data, entry, told) });
       closePlayer();
     });
@@ -980,13 +980,13 @@ export function PlayerPage(props: {
   const goNext = () => (coming ? playEntry(coming.entry) : say(t("queue:upNextCard.nothingNext")));
   // Where a kept one got to is asked as it's named, near the end, so that it needn't wait for Bosh at its turn.
   const nextWork = nextUp?.entry.work;
-  const nextSaid = useRef<WorkDetail | null>(null);
+  const nextSaid = useRef(new Map<string, WorkDetail>());
   useEffect(() => {
     if (!nextWork) return;
     void isKept(nextWork).then((kept) => {
       if (!kept) return;
       const ask = client.fetchQuery({ ...workQuery(nextWork), staleTime: 0 });
-      void ask.then((work) => (nextSaid.current = work)).catch(() => undefined);
+      void ask.then((work) => nextSaid.current.set(nextWork, work)).catch(() => undefined);
     });
   }, [nextWork]);
   // Counted once the video says where it is: from the 0 before, the count would be over at once.

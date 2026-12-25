@@ -128,19 +128,6 @@ describe("Play on a work's page", () => {
     expect(play().textContent).toBe("Play S1 E2 · downloaded");
     await userEvent.click(play());
     expect(opened()).toBe('/play/w1/downloaded {"fromStart":false,"turn":{"finished":false},"back":true}');
-    // Bosh answering, away from home, the page's word goes: it begins.
-    cleanup();
-    onLine = true;
-    draw({ code: "S1 E2", inTurn: true }, false);
-    await waitFor(() => expect(play().textContent).toBe("Play S1 E2 · downloaded"));
-    await userEvent.click(play());
-    expect(opened()).toContain('"turn":{"finished":false,"told":{"watched":false,"begins":true}}');
-    // One it resumes is come to in turn too, so a finish here since is known.
-    cleanup();
-    draw({ code: "S1 E2", inTurn: true, resume: { position_ms: 30_000, duration_ms: 60_000 } }, false);
-    await waitFor(() => expect(play().textContent).toBe("Resume S1 E2 · downloaded"));
-    await userEvent.click(play());
-    expect(opened()).toContain('"fromMs":30000,"turn":{"finished":false,"told":{"watched":false,"begins":false}}');
   });
 
   it("offline, plays the download, saying so, and its ▾ offers no stream", async () => {

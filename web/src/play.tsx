@@ -94,7 +94,7 @@ export function usePlayWhere(props: {
    * Plays a download kept here while Bosh can't be reached or away from
    * home (`away`, as the server says): Play on a work's page, which says
    * so. `resumeMs`: where the page says it got to. `inTurn`: it's a show's
-   * Play, which starts where its stream would.
+   * Play, which passes by an old rewatch's place.
    */
   downloads?: { away: boolean; resumeMs?: number; inTurn?: boolean };
 }) {
@@ -136,9 +136,8 @@ export function usePlayWhere(props: {
     if (way === "downloaded" && kept) {
       setSaid(null);
       const at = start_ms ?? downloads?.resumeMs;
-      // The page's word while Bosh answers; else what's kept with the download goes.
-      const told = reachable ? { watched: false, begins: at === undefined } : undefined;
-      const turn = downloads?.inTurn && start_ms === undefined ? { finished: false, told } : undefined;
+      // With no place on the page, whether one kept here is passed by is as the last check-in said.
+      const turn = at === undefined && downloads?.inTurn ? { finished: false } : undefined;
       play({ title: props.title, ...(at === undefined ? {} : { start_ms: at }) }, true, props.work, turn);
       return;
     }

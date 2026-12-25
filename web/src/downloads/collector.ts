@@ -733,6 +733,10 @@ async function collect(mine: Who, entry: Collecting, known: Kept | undefined) {
     } catch {
       return;
     }
+  } else if (entry.told?.viewing) {
+    // Some of it here already: what's been seen of it since.
+    note(k, entry.told.viewing);
+    await keepStill(k);
   }
   if (who !== mine) return;
   show({ collecting: d.id });
