@@ -458,10 +458,10 @@ export function catalog(
     const [place] = list.filter((film) => resume(film.id)).sort((a, b) => played(b) - played(a));
     if (place && played(place) >= finished) return place;
     // The one after the last finished, or the first unseen after the furthest seen.
-    const last = finished ? list.findLastIndex((film) => state.watch[film.id]?.at === finished) : -1;
+    const last = finished ? list.map((film) => state.watch[film.id]?.at).lastIndexOf(finished) : -1;
     const next = list[last + 1];
     if (next && !seen(next.id)) return next;
-    return list.slice(list.findLastIndex((film) => seen(film.id)) + 1)[0];
+    return list[list.map((film) => seen(film.id)).lastIndexOf(true) + 1];
   };
   function comingFor(id: string) {
     const parts = episodesOf(id);

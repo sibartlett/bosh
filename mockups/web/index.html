@@ -10492,7 +10492,11 @@
             else delete heldPlace[id];
           };
           if (on && was === "In progress") heldPlace[id] = true;
-          formats[id][0] = on ? "Watched" : heldPlace[id] || again || was === "In progress" ? "In progress" : "Unwatched";
+          formats[id][0] = on
+            ? "Watched"
+            : heldPlace[id] || again || was === "In progress"
+              ? "In progress"
+              : "Unwatched";
           if (!on) {
             delete heldPlace[id];
             seenAgain.delete(id);
