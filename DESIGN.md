@@ -5563,9 +5563,14 @@ the device plays from live with no pause or seek. The mock's **Live TV
   back and makes This browser where Play goes. Choosing a device in the top bar's
   Casting while a channel plays here does the same.
 - **The player becomes the device's remote** (`#live/watch/seven/on-1`):
-  - the picture stands back (the still blurred and dimmed; the browser
-    plays nothing) and the middle says where: the cast icon in `spring`,
-    "Playing on", the device's name in the display face, its kind;
+  - the picture stands back (the program's still, or a film's backdrop,
+    blurred and dimmed; the browser plays nothing) and the middle says
+    where: the cast icon in `spring`, "Playing on", the device's name in
+    the display face, its kind. The still is dimmed to 32% brightness, so
+    every word over it keeps 4.5:1 on an all-white picture. It fades in
+    over 0.4 s once it has come (at once with reduced motion), and nothing
+    moves for it. A card in the middle hides it. A program with no picture
+    leaves the remote plain, and so does a browser set to save data;
   - the top keeps the channel's logo, the program and its line; the cast
     button is `spring`, with the device's name beside it from 900px
     ("Playing on Kitchen TV: choose where it plays"); Stop is a square
@@ -5598,7 +5603,15 @@ the device plays from live with no pause or seek. The mock's **Live TV
   channel order, wrapping at the ends, as on a remote. The middle says
   "Starting 13.1 Public 13 on" with the spinner while the device starts
   it, then "Playing on" again, said to screen readers ("Public 13 is
-  playing on Kitchen TV."). The old viewer ends as the new one starts.
+  playing on Kitchen TV."). The old viewer ends as the new one starts. A
+  channel the device refuses while it plays its own on is said in the
+  player's notice, over the remote.
+- **A channel that's off air, on the remote**: the off-air card, with
+  **Next channel on Kitchen TV**, which goes on from that channel, one a
+  press ("Starting 13.2 Public 14 on"; "Starting another channel on" until
+  its name is known); a next one off air too gets the card for itself.
+  While the device plays its old channel the card's note says "Kitchen TV
+  keeps playing what it was."
 - **The small player as the remote.** Leaving it shrinks to the small
   player as watching here does: the picture shows the cast icon and the
   device's name, the bar the program and "7.1 Seven · on Kitchen TV" with
@@ -5647,12 +5660,14 @@ the device plays from live with no pause or seek. The mock's **Live TV
   - **the device lost** (turned off, another app took its screen, nothing
     fetched for 45 seconds): "Kitchen TV stopped playing", "Bosh lost
     touch with it…", Play on Kitchen TV again, Watch here and The guide;
-  - **a change of channel that didn't start**, where its one connection
-    had gone to the new channel: "Nine didn't start on Kitchen TV",
-    "Seven stopped on Kitchen TV: its connection went to Nine, which
-    didn't start, so the device was stopped.", Watch 7.1 Seven on Kitchen
-    TV and The guide. Casting's row says "Nine didn't start, and it
-    couldn't go back".
+  - **something else that didn't start**, a channel or a title, where the
+    device had let its channel go for it: "Nine didn't start on Kitchen
+    TV", "Seven stopped on Kitchen TV to make way for Nine, which didn't
+    start.", Watch 7.1 Seven on Kitchen TV and The guide. Casting's row
+    says "Nine didn't start, and it couldn't go back". Another profile's
+    that this one may not see isn't named: "Seven stopped on Kitchen TV",
+    "It made way for something else, which didn't start.", and in the row
+    "What was to play next didn't start, and it couldn't go back".
 
   Casting's Now playing keeps the row, "Stopped · You took over its
   connection on the Living Room TV" in `caution`, wrapping, never cut, with a Dismiss ×, until it's dismissed or the

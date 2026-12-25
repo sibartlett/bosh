@@ -1791,3 +1791,42 @@ test("a channel chosen over another the device then drops says how its own cast 
   await act(async () => answer!({ status: 503, body: { code: "cast_failed", message: "It didn't play it." } }));
   await screen.findByRole("heading", { name: "Kitchen TV couldn't play Nine" });
 });
+
+/** The guide with a work behind each channel's program: 101's a film, 102's an episode, 103's none. */
+const matched = (_: unknown, url: URL) => {
+  const body = rows(url);
+  for (const row of body.rows)
+    Object.assign(
+      row.programs[0]!,
+      { ch101: { work: "w-film", movie: true }, ch102: { work: "w-episode" } }[row.channel.id],
+    );
+  return { status: 200, body };
+};
+
+test("the remote draws the program's picture behind where it plays, and stays plain without one", async () => {
+  const sockets = remoteSockets();
+  signedIn({ "GET /api/v1/live/guide": matched });
+  start("/live/watch/ch101?on=t-kitchen");
+  const socket = await connected(sockets, [playing(kitchen)]);
+  await screen.findByText("Playing on");
+  const picture = () => document.querySelector<HTMLImageElement>(".p-frame > img");
+  await waitFor(() => expect(picture()?.getAttribute("src")).toMatch(/w-film\/artwork\/backdrop\?width=/));
+  // It's drawn as it comes, not in strips, and says nothing the title doesn't.
+  expect(picture()!.classList.contains("is-in")).toBe(false);
+  fireEvent.load(picture()!);
+  expect(picture()!.classList.contains("is-in")).toBe(true);
+  expect(picture()!.alt).toBe("");
+  // The next channel's is its own program's, not drawn until it's come.
+  act(() => socket.say({ type: "target", target: playing(kitchen, nine) }));
+  await waitFor(() => expect(picture()?.getAttribute("src")).toMatch(/w-episode\/artwork\/thumb/));
+  expect(picture()!.classList.contains("is-in")).toBe(false);
+  // No picture of the work's to be had: plain, with nothing in its place.
+  fireEvent.error(picture()!);
+  fireEvent.error(picture()!);
+  expect(document.querySelector(".p-frame > :not(.lv-castframe-mark)")).toBeNull();
+  // A program that's no work of the library's.
+  act(() => socket.say({ type: "target", target: playing(kitchen, third) }));
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch103?on=t-kitchen"));
+  await screen.findByRole("heading", { name: /Show 103/ });
+  expect(document.querySelector(".p-frame > :not(.lv-castframe-mark)")).toBeNull();
+});

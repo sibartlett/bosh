@@ -3511,7 +3511,7 @@ html.tv .lv-jump {
 
 /* The remote: the picture stands back, and the device it plays on takes the middle. */
 .player.lv-player.is-remote .p-frame > img {
-  filter: blur(18px) saturate(0.7) brightness(0.45);
+  filter: blur(18px) saturate(0.7) brightness(0.32);
   transform: scale(1.08);
 }
 .player.lv-player.is-remote:not(.is-paused) .p-center > * {

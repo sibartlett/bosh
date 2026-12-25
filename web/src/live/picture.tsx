@@ -20,6 +20,8 @@ export function ProgramPicture(props: {
   className?: string;
   /** Drawn when there's no picture. */
   fallback?: ReactNode;
+  /** Marks the picture `is-in` once it has come, for the class to fade it in. */
+  fades?: boolean;
   /** Drawn beside the picture while it shows (a card's logo badge). */
   beside?: ReactNode;
 }) {
@@ -39,6 +41,7 @@ export function ProgramPicture(props: {
         loading="lazy"
         decoding="async"
         className={props.className}
+        onLoad={props.fades ? (event) => event.currentTarget.classList.add("is-in") : undefined}
         onError={() => setFailed({ work: props.work, tries: tries + 1 })}
       />
       {props.beside}

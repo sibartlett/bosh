@@ -11,6 +11,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { savesData } from "../../ahead";
 import { PIcon } from "../../player/icons";
 import type { WatchOpened } from "../../player/store";
 import { currentRemote, useRemote, type Target } from "../../remote/socket";
@@ -30,6 +31,7 @@ import {
   type CastStopped,
 } from "../cast";
 import { ChannelLogo } from "../logo";
+import { ProgramPicture } from "../picture";
 import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRecord";
 import { channelLabel, end as endSession, stop as stopSession, type Busy } from "../watch";
 import { BusyCard, Card, EndedCard, FailedCard, OfflineCard } from "./cards";
@@ -63,6 +65,9 @@ const REASON_WITHIN_MS = 2000;
 const DROPPED_WITHIN_MS = 1000;
 /** The volume sent at most this often while the slider moves. */
 const VOLUME_EVERY_MS = 200;
+
+/** The pixels across of the program's picture: few, as it's drawn blurred. */
+const PICTURE_WIDTH = 640;
 
 /** The remote's controls never hide, so a question from Record needs nothing of it. */
 const ignore = () => {};
@@ -738,6 +743,15 @@ export default function CastRemote(props: {
       aria-labelledby="lv-p-title"
     >
       <div className="p-frame lv-castframe" onClick={() => mini && props.onExpand()}>
+        {/* The program's picture, standing back. */}
+        {!savesData() && (
+          <ProgramPicture
+            work={now.now?.work}
+            movie={now.now?.movie ?? false}
+            width={PICTURE_WIDTH / (globalThis.devicePixelRatio || 1)}
+            fades
+          />
+        )}
         <span className="lv-castframe-mark" aria-hidden="true">
           <PIcon name="cast" />
           <span>{device}</span>
