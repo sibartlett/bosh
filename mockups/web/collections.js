@@ -720,7 +720,10 @@
   const fold = (text) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase().replace(/[’']/g, "");
   // As the server finds a title: with the search in it, or each of its words starting one of the name's.
   const foundBy = (name, find) => {
-    const words = (text) => fold(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const words = (text) =>
+      fold(text)
+        .split(/[^\p{L}\p{N}]+/u)
+        .filter(Boolean);
     const [asked, named] = [words(find), words(name)];
     return (
       name.toLowerCase().includes(find.toLowerCase()) ||
