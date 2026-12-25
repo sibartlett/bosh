@@ -428,6 +428,69 @@ async fn a_double_files_item_is_found_by_either_episode() {
     finds(&s, &token, &[(missing, &["The Grim Barbarity"])]).await;
 }
 
+/// A double file's second episode is an item of its own when the profile sees
+/// a file of its own of it, in every list, the counts and Next Up; else it's
+/// in its first's.
+#[tokio::test]
+async fn a_double_files_second_is_an_item_by_the_copies_a_profile_sees() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let severance = work(&s.db, "show", "Severance").await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let season_1 = hex(season(&s.db, severance, 1).await);
+    // Severance's first two, each in a file of its own in the first library,
+    // in one file in a library of its own.
+    let two = Uuid::from_u128(0x7702);
+    for sql in [
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'More TV', 'shows', 9, 'en', 'US', 0, 0)",
+        "INSERT INTO locations (id, library_id, connection_id, root, position)
+         SELECT ?1, ?1, connection_id, '/more', 1 FROM locations LIMIT 1",
+        "INSERT INTO files (id, location_id, path, size, change_seq, added) VALUES (?1, ?1, 'both.mkv', 1, 0, 0)",
+        "INSERT INTO copies (id, work_id, origin, added, seq)
+         SELECT ?1, id, 'scanned', 0, 0 FROM works WHERE title = 'Good News About Hell'",
+        "INSERT INTO copies (id, work_id, origin, added, seq, part_of)
+         SELECT id, id, 'scanned', 0, 0, ?1 FROM works WHERE title = 'Half Loop'",
+        "INSERT INTO copy_parts (copy_id, position, file_id)
+         SELECT id, 1, ?1 FROM copies WHERE id = ?1 OR part_of = ?1",
+        "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
+         SELECT ?1, id, parent_id, root_id, kind, 1, 1, 0 FROM works
+         WHERE title IN ('Severance', 'Good News About Hell', 'Half Loop')",
+    ] {
+        run(&s.db, sql, two).await;
+    }
+    s.catalog.mark_watched(Uuid::parse_str(&user).unwrap(), first, catalog::Mark::Watched).await.unwrap();
+
+    let apart = &["Good News About Hell", "Half Loop", "In Perpetuity"][..];
+    let joined = &["Good News About Hell"][..];
+    let show = hex(severance);
+    for (libraries, listed, unwatched, next) in [
+        (None, apart, 2, &["Half Loop"][..]),
+        (Some(vec![s.library, two]), apart, 2, &["Half Loop"][..]),
+        (Some(vec![two]), joined, 0, &[][..]),
+        (Some(vec![s.library]), apart, 2, &["Half Loop"][..]),
+    ] {
+        limit(&s, &user, limits::Limits { libraries: libraries.clone(), ..limits::Limits::default() }).await;
+        finds(
+            &s,
+            &token,
+            &[
+                (format!("/Shows/{show}/Episodes?seasonId={season_1}&isMissing=false"), listed),
+                (format!("/Items?ParentId={season_1}&IsMissing=false"), listed),
+                (
+                    format!("/Items?ParentId={season_1}&Recursive=true&IncludeItemTypes=Episode&SortBy=IndexNumber"),
+                    listed,
+                ),
+                (format!("/Shows/NextUp?seriesId={show}"), next),
+            ],
+        )
+        .await;
+        let user_data = s.get(&token, &format!("/Items/{show}")).await["UserData"].clone();
+        assert_eq!(user_data["UnplayedItemCount"], unwatched, "{libraries:?}");
+        assert_eq!(user_data["Played"], unwatched == 0, "{libraries:?}");
+    }
+}
+
 /// The filters apps send that Bosh once left out, listing everything
 /// (Jellyfin 12's `BaseItemRepository.TranslateQuery`).
 #[tokio::test]

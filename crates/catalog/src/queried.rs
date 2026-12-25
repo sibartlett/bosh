@@ -458,7 +458,12 @@ watch_kept AS MATERIALIZED (
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?24) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
-           (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
+           (SELECT CASE MIN(c.part_of IS NULL) WHEN 0 THEN EXISTS (
+               SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+                 AND (?3 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
+                      JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
+                      AND l.library_id IN (SELECT unhex(value) FROM json_each(?3)))))
+             ELSE MIN(c.part_of IS NULL) END FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?18 AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
@@ -508,7 +513,12 @@ season_watch AS MATERIALIZED (
                  LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = +?18
                  WHERE n.kind = 'season' AND 'season' IN (SELECT value FROM json_each(?1))
                    AND (?25 IS NULL OR n.id IN (SELECT unhex(value) FROM json_each(?25)))
-                   AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
+                   AND (SELECT CASE MIN(c.part_of IS NULL) WHEN 0 THEN EXISTS (
+                       SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+                         AND (?3 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
+                              JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
+                              AND l.library_id IN (SELECT unhex(value) FROM json_each(?3)))))
+                     ELSE MIN(c.part_of IS NULL) END FROM copies c WHERE c.work_id = w.id)
                    AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
                                AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
                    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
@@ -532,7 +542,7 @@ season_watch AS MATERIALIZED (
                  by_second AS MATERIALIZED (
                  -- A double file's episode by its second's names too.
                  SELECT id, MIN(tier) AS tier FROM (
-                     SELECT a.work_id AS id, x.tier FROM copies b
+                     SELECT a.work_id AS id, x.tier FROM visible_copies b
                      CROSS JOIN named x ON x.id = b.work_id CROSS JOIN copies a ON a.id = b.part_of
                      WHERE b.part_of IS NOT NULL AND a.work_id <> x.id
                        -- In a library asked for, and seen. `tier` is there so
@@ -588,25 +598,20 @@ season_watch AS MATERIALIZED (
                        -- A show's by its watch state (catalog.md#a-shows-watch-state), a season's by its episodes';
                        -- others, their own.
                        WHEN 'times' THEN CASE WHEN w.kind = 'show'
-                         THEN IFNULL((SELECT ws.times_watched FROM watch ws WHERE ws.show_id = w.id), 0)
-                         WHEN w.kind = 'season'
-                         THEN IFNULL((SELECT sw.times_watched FROM season_watch sw WHERE sw.season_id = w.id), 0)
+                         THEN IFNULL(ws.times_watched, 0)
+                         WHEN w.kind = 'season' THEN IFNULL(sw.times_watched, 0)
                          ELSE (SELECT IFNULL(SUM(st.times_watched), 0) FROM work_states st
                                WHERE st.profile_id = +?18 AND st.work_id = w.id) END
                        WHEN 'played_at' THEN CASE WHEN w.kind = 'show'
-                         THEN (SELECT NULLIF(max(IFNULL(ws.last_watched, 0), IFNULL(ws.last_played, 0)), 0)
-                               FROM watch ws WHERE ws.show_id = w.id)
-                         WHEN w.kind = 'season'
-                         THEN (SELECT sw.played_at FROM season_watch sw WHERE sw.season_id = w.id)
+                         THEN NULLIF(max(IFNULL(ws.last_watched, 0), IFNULL(ws.last_played, 0)), 0)
+                         WHEN w.kind = 'season' THEN sw.played_at
                          ELSE NULLIF(max((SELECT IFNULL(MAX(st.last_watched), 0) FROM work_states st
                                           WHERE st.profile_id = +?18 AND st.work_id = w.id),
                                          (SELECT IFNULL(MAX(pr.updated), 0) FROM progress pr
                                           WHERE pr.profile_id = +?18 AND pr.work_id = w.id)), 0) END
                        WHEN 'watched' THEN CASE WHEN w.kind = 'show'
-                         THEN IFNULL((SELECT ws.files > 0 AND ws.files_watched >= ws.files FROM watch ws
-                                      WHERE ws.show_id = w.id), 0)
-                         WHEN w.kind = 'season'
-                         THEN IFNULL((SELECT sw.watched FROM season_watch sw WHERE sw.season_id = w.id), 0)
+                         THEN IFNULL(ws.files > 0 AND ws.files_watched >= ws.files, 0)
+                         WHEN w.kind = 'season' THEN IFNULL(sw.watched, 0)
                          ELSE (SELECT IFNULL(MAX(st.watched), 0) FROM work_states st
                                WHERE st.profile_id = +?18 AND st.work_id = w.id) END
                        WHEN 'age' THEN COALESCE(w.min_age, -1)
@@ -638,10 +643,15 @@ season_watch AS MATERIALIZED (
                      END AS sort_key
                    FROM works w CROSS JOIN sorts s LEFT JOIN named nm ON nm.id = w.id
                         LEFT JOIN by_second bs ON bs.id = w.id
+                        LEFT JOIN watch ws ON ws.show_id = w.id LEFT JOIN season_watch sw ON sw.season_id = w.id
                    WHERE w.kind IN (SELECT value FROM json_each(?1)) AND w.kind IN ('movie', 'show', 'season', 'episode')
                      -- An episode with a copy of its own: a double file's second is its first's.
-                     AND (?33 OR w.kind <> 'episode' OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
-                                                                AND c.part_of IS NULL))
+                     AND (?33 OR w.kind <> 'episode' OR (SELECT CASE MIN(c.part_of IS NULL) WHEN 0 THEN EXISTS (
+                         SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+                           AND (?3 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
+                                JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
+                                AND l.library_id IN (SELECT unhex(value) FROM json_each(?3)))))
+                       ELSE MIN(c.part_of IS NULL) END FROM copies c WHERE c.work_id = w.id))
                      AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                  AND (?33 OR w.kind <> 'episode' OR v.copies > 0)
                                  AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
@@ -659,7 +669,7 @@ season_watch AS MATERIALIZED (
                           SELECT 1 FROM credits c
                           WHERE (c.work_id = w.id
                                  OR (w.kind = 'episode' AND c.work_id IN (SELECT b.work_id FROM copies a
-                                                                          JOIN copies b ON b.part_of = a.id
+                                                                          JOIN visible_copies b ON b.part_of = a.id
                                                                           WHERE a.work_id = w.id
                                                                             -- In a library asked for, and seen.
                                                                             AND ((?3 IS NULL AND ?2 IS NULL) OR EXISTS (
@@ -804,7 +814,7 @@ season_watch AS MATERIALIZED (
                                       WHERE search_words MATCH ?23 AND sn.kind = 'work')
                           -- A double file's episode by its second's names too.
                           OR (w.kind = 'episode' AND EXISTS (
-                              SELECT 1 FROM copies a JOIN copies b ON b.part_of = a.id JOIN works x ON x.id = b.work_id
+                              SELECT 1 FROM copies a JOIN visible_copies b ON b.part_of = a.id JOIN works x ON x.id = b.work_id
                               WHERE a.work_id = w.id AND x.id <> w.id
                                 -- In a library asked for, and seen. `x` is there so that
                                 -- only one found is looked at.
@@ -958,8 +968,12 @@ season_watch AS MATERIALIZED (
                         COALESCE(w.content_rating, (SELECT s.content_rating FROM works s WHERE s.id = w.root_id)) AS rating
                  FROM works w
                  WHERE w.kind IN (SELECT value FROM json_each(?1)) AND w.kind IN ('movie', 'show', 'episode')
-                   AND (w.kind <> 'episode' OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id
-                                                       AND c.part_of IS NULL))
+                   AND (w.kind <> 'episode' OR (SELECT CASE MIN(c.part_of IS NULL) WHEN 0 THEN EXISTS (
+                       SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+                         AND (?3 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
+                              JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
+                              AND l.library_id IN (SELECT unhex(value) FROM json_each(?3)))))
+                     ELSE MIN(c.part_of IS NULL) END FROM copies c WHERE c.work_id = w.id))
                    AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                AND (w.kind <> 'episode' OR v.copies > 0)
                                AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))

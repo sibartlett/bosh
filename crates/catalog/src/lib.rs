@@ -17,6 +17,7 @@ mod browse;
 mod close_calls;
 mod collections;
 mod covers;
+mod double_files;
 mod editions;
 mod edits;
 mod filtered;
@@ -95,6 +96,7 @@ pub use covers::{
     ArtChoice, ArtSet, COVER_LAYOUT, COVER_WORKS, CollectionArt, CollectionLook, ComposedCover, Cover, CoverShape,
     FIRST_WITH_PICTURES, SQUARE_LAYOUT, WIDE_LAYOUT, first_works,
 };
+pub use double_files::{FOLLOWS_SQL, OWN_FILE_SQL};
 pub use edits::{ArtworkChoice, ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
 pub use having::{Having, PictureSize};

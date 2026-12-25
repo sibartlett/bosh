@@ -9,8 +9,8 @@
 //!   episode once.
 //! - **Its run**: those of its own seasons, or its specials when it has
 //!   none of its own here.
-//! - **Watched**: every episode of the run with a file of its own (a
-//!   double episode's second is in its first's) watched, and at least one.
+//! - **Watched**: every episode of the run with a file of its own they see
+//!   (a double episode's second is in its first's) watched, and at least one.
 //!   **Started**: not watched, and one of those watched, or a place kept
 //!   in an episode of the run. **Not started**: neither.
 //! - **Times watched**: the run's files', added up. **Last watched**: the
@@ -85,7 +85,12 @@ pub const WATCH_SQL: &str = r#"watch_kept AS MATERIALIZED (
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?T) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
-           (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
+           (SELECT CASE MIN(c.part_of IS NULL) WHEN 0 THEN EXISTS (
+               SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+                 AND (?L IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
+                      JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
+                      AND l.library_id IN (SELECT unhex(value) FROM json_each(?L)))))
+             ELSE MIN(c.part_of IS NULL) END FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?P AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
@@ -330,7 +335,12 @@ watch_kept AS MATERIALIZED (
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?3) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
-           (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
+           (SELECT CASE MIN(c.part_of IS NULL) WHEN 0 THEN EXISTS (
+               SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+                 AND (?4 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
+                      JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
+                      AND l.library_id IN (SELECT unhex(value) FROM json_each(?4)))))
+             ELSE MIN(c.part_of IS NULL) END FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?2 AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
@@ -554,7 +564,12 @@ watch_kept AS MATERIALIZED (
 watch_episodes AS MATERIALIZED (
     SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= ?3) AS aired,
            IFNULL(s."index", 0) > 0 AS numbered,
-           (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
+           (SELECT CASE MIN(c.part_of IS NULL) WHEN 0 THEN EXISTS (
+               SELECT 1 FROM visible_copies o WHERE o.work_id = w.id AND o.part_of IS NULL
+                 AND (?4 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files pf ON pf.id = p.file_id
+                      JOIN locations l ON l.id = pf.location_id WHERE p.copy_id = o.id
+                      AND l.library_id IN (SELECT unhex(value) FROM json_each(?4)))))
+             ELSE MIN(c.part_of IS NULL) END FROM copies c WHERE c.work_id = w.id) AS file,
            IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
            (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = +?2 AND p.work_id = w.id) AS played
     FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'

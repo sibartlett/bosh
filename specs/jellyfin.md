@@ -472,7 +472,8 @@ same limits as the server's own API: an episode is seen where its show is.
 - **Specials** are season 0. `AirsBeforeSeasonNumber` and the like aren't
   sent: the catalog has no such data yet.
 - **A file of two episodes** is one item, the first's, with
-  `IndexNumberEnd`.
+  `IndexNumberEnd`. The second is an item of its own when the profile sees
+  a file of its own of it ([catalog.md](catalog.md#copies)).
 - **Fields**: `SeriesId`, `SeriesName`, `SeasonId`, `SeasonName`,
   `ParentIndexNumber`, `IndexNumber`, `ChildCount` (a show's seasons
   here, a season's episodes here), `PremiereDate`, `RunTimeTicks`,
