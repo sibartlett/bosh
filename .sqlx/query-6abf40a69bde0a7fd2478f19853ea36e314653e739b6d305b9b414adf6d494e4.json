@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT b.work_id AS \"work!: Uuid\" FROM copies a\n           CROSS JOIN copies b ON b.id = COALESCE(a.part_of, a.id) OR b.part_of = COALESCE(a.part_of, a.id)\n           WHERE a.id = ?1 AND b.work_id <> a.work_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6abf40a69bde0a7fd2478f19853ea36e314653e739b6d305b9b414adf6d494e4"
+}

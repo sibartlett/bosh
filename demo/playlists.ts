@@ -42,15 +42,10 @@ function playlistView(list: DemoPlaylist, data: ReturnType<typeof catalog>): Sch
     count: entries.length,
     smart: false,
     rule_unreadable: false,
+    runtime_minutes: data.runTime(entries.map(({ work }) => work)),
     covers: entries.slice(0, 4).flatMap(({ work }) => data.detail(work)?.poster ?? []),
   };
 }
-
-/** One answered by itself says how long it runs. */
-const whole = (list: DemoPlaylist, data: ReturnType<typeof catalog>) => ({
-  ...playlistView(list, data),
-  runtime_minutes: data.runTime(visibleEntries(list, data).map(({ work }) => work)),
-});
 
 export const playlistPath = /^\/api\/v1\/playlists(?:\/([^/]+)(\/entries(?:\/([^/]+)(\/position)?)?)?)?$/;
 const missing = () => notFound("There’s no such playlist or entry.");
@@ -84,7 +79,7 @@ export function playlistRequest(
       const items = [...lists].sort((a, b) => a.title.localeCompare(b.title)).map((item) => playlistView(item, data));
       return json({ items });
     }
-    if (!entries) return json(whole(list, data));
+    if (!entries) return json(playlistView(list, data));
     if (entry) return missing();
     const all = visibleEntries(list, data);
     const after = query.get("after");
@@ -110,7 +105,7 @@ export function playlistRequest(
       list.title = title;
       list.updated = Date.now();
       save();
-      return json(whole(list, data));
+      return json(playlistView(list, data));
     }
     return createPlaylist(lists, title, body.works ?? [], data, save);
   }
@@ -175,5 +170,5 @@ export function createPlaylist(
   const made = { id: newUuid(), title: name, entries: added, created: now, updated: now };
   lists.push(made);
   save();
-  return json(whole(made, data), { status: 201 });
+  return json(playlistView(made, data), { status: 201 });
 }

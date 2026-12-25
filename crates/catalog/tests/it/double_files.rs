@@ -446,3 +446,23 @@ async fn a_double_files_episodes_run_as_long_as_the_copies_a_profile_sees() {
         assert_eq!(f.catalog.run_time(access, None, &[FIRST, SECOND]).await.unwrap(), Some(minutes));
     }
 }
+
+#[tokio::test]
+async fn what_plays_with_an_episode_goes_by_every_copy_a_profile_sees() {
+    let f = fixture(APART).await;
+    for (libraries, double) in [(None, false), (Some(vec![DOUBLE]), true), (Some(vec![APART]), false)] {
+        let access = Access::new(libraries.clone(), Vec::new());
+        let mut with = f.catalog.always_play_with(&access, &[SECOND, FIRST, THIRD, FIRST]).await.unwrap();
+        let mut either = |work| with.remove(&work).unwrap_or_default();
+        let (first, second) = if double { (vec![SECOND], vec![FIRST]) } else { (Vec::new(), Vec::new()) };
+        assert_eq!((either(FIRST), either(SECOND), either(THIRD)), (first, second, Vec::new()), "{libraries:?}");
+    }
+    // In the same library, the second's own file leaves only the first always playing both.
+    let f = fixture(DOUBLE).await;
+    let with =
+        f.catalog.always_play_with(&Access::new(Some(vec![DOUBLE]), Vec::new()), &[FIRST, SECOND]).await.unwrap();
+    assert_eq!(with.into_iter().collect::<Vec<_>>(), [(FIRST, vec![SECOND])]);
+    // Once a copy plays, its file says.
+    assert_eq!(f.catalog.in_file_of(BOTH_FILE).await.unwrap(), [SECOND]);
+    assert_eq!(f.catalog.in_file_of(SECOND_FILE).await.unwrap(), [] as [Uuid; 0]);
+}

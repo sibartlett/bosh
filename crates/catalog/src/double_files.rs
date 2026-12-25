@@ -15,6 +15,15 @@
 //!
 //! SQLx checks each query as it's written, so every query that asks has the
 //! text here ([`OWN_FILE_SQL`], [`FOLLOWS_SQL`]), and tests compare them.
+//!
+//! What plays goes by the file, not the lists: an episode with a file of its
+//! own is on its own in a list, and still plays with the double file.
+
+use std::collections::HashMap;
+
+use uuid::Uuid;
+
+use crate::{Access, Catalog, CatalogError};
 
 /// Whether the episode `w` has a file of its own, for access whose libraries
 /// are the parameter `?L`. Only for an episode with a copy in one of those
@@ -45,6 +54,65 @@ pub const FOLLOWS_SQL: &str = "(SELECT m.work_id FROM copies f JOIN copies m ON 
               FROM copy_parts p JOIN files pf ON pf.id = p.file_id JOIN locations l ON l.id = pf.location_id
               WHERE p.copy_id = o.id))
   ORDER BY m.added, m.id LIMIT 1)";
+
+impl Catalog {
+    /// The works that play with each of `works` whichever of its copies
+    /// `access` sees plays: those every one of them has in its file. An
+    /// episode in a double file and in a file of its own has none, as which
+    /// of the two plays isn't known. Works that play alone are left out.
+    pub async fn always_play_with(
+        &self,
+        access: &Access,
+        works: &[Uuid],
+    ) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
+        let (works, libraries) = (crate::ids_json(works), access.libraries_json());
+        let mut with: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for row in sqlx::query!(
+            r#"WITH seen AS MATERIALIZED (
+                 SELECT c.work_id, c.id, COALESCE(c.part_of, c.id) AS file,
+                        COUNT(*) OVER (PARTITION BY c.work_id) AS copies
+                 FROM (SELECT DISTINCT unhex(value) AS id FROM json_each(?1)) a
+                 CROSS JOIN visible_copies c ON c.work_id = a.id
+                 WHERE ?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
+                       JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
+                       AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
+               SELECT s.work_id AS "work!: Uuid", b.work_id AS "with!: Uuid"
+               FROM seen s CROSS JOIN copies b ON b.id = s.file OR b.part_of = s.file
+               WHERE b.work_id <> s.work_id GROUP BY s.work_id, b.work_id
+               HAVING COUNT(DISTINCT s.id) = s.copies"#,
+            works,
+            libraries
+        )
+        .fetch_all(self.db.read())
+        .await?
+        {
+            with.entry(row.work).or_default().push(row.with);
+        }
+        Ok(with)
+    }
+
+    /// The other works in `copy`'s file ([`in_file_of`]).
+    pub async fn in_file_of(&self, copy: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(in_file_of(self.db.read(), copy).await?)
+    }
+}
+
+/// The other works in `copy`'s file, a double file's other episodes: they
+/// play as it plays, so a queue passes over them, and they're watched once
+/// it's finished.
+pub(crate) async fn in_file_of(
+    db: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
+    copy: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT DISTINCT b.work_id AS "work!: Uuid" FROM copies a
+           CROSS JOIN copies b ON b.id = COALESCE(a.part_of, a.id) OR b.part_of = COALESCE(a.part_of, a.id)
+           WHERE a.id = ?1 AND b.work_id <> a.work_id"#,
+        copy
+    )
+    .fetch_all(db)
+    .await
+}
 
 #[cfg(test)]
 mod tests {

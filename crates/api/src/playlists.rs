@@ -4,12 +4,14 @@
 //! is one entry that plays on from the profile's next episode. Up next can
 //! be saved as one.
 
+use std::collections::{HashMap, HashSet};
+
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::{Access, CatalogError, Playlist, PlaylistPlace, SmartRule};
+use catalog::{Access, CatalogError, Playlist, PlaylistEntry, PlaylistPlace, SmartRule};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -41,8 +43,7 @@ pub(crate) struct PlaylistInfo {
     rule_unreadable: bool,
     /// How many entries it has that the profile may see.
     count: usize,
-    /// How long those run, whole, a show's episodes left out. Only for a
-    /// playlist answered by itself, not in the list of them; none when
+    /// How long those run, whole, a show's episodes left out; none when
     /// nothing says.
     #[serde(skip_serializing_if = "Option::is_none")]
     runtime_minutes: Option<i64>,
@@ -101,17 +102,24 @@ pub(crate) struct EntriesQuery {
 /// One playlist by itself, with how long it runs.
 async fn whole(state: &AppState, access: &Access, playlist: Playlist) -> Result<PlaylistInfo, CatalogError> {
     let entries = state.catalog.playlist_entries(access, &playlist).await?;
-    let works: Vec<Uuid> = entries.iter().map(|entry| entry.work).collect();
-    let libraries = playlist.rule.as_ref().and_then(|rule| catalog::RuleScope::Everywhere.libraries(rule));
-    let minutes = state.catalog.run_time(access, libraries, &works).await?;
+    let minutes = state.catalog.run_time(access, looks_in(&playlist), &works_of(&entries)).await?;
     info(state, access, playlist, &entries, minutes).await
+}
+
+/// The libraries a smart one's rule looks in; `None` for everywhere.
+fn looks_in(playlist: &Playlist) -> Option<Vec<Uuid>> {
+    playlist.rule.as_ref().and_then(|rule| catalog::RuleScope::Everywhere.libraries(rule))
+}
+
+fn works_of(entries: &[PlaylistEntry]) -> Vec<Uuid> {
+    entries.iter().map(|entry| entry.work).collect()
 }
 
 async fn info(
     state: &AppState,
     access: &Access,
     playlist: Playlist,
-    entries: &[catalog::PlaylistEntry],
+    entries: &[PlaylistEntry],
     runtime_minutes: Option<i64>,
 ) -> Result<PlaylistInfo, CatalogError> {
     let firsts = catalog::first_works(entries);
@@ -147,10 +155,24 @@ async fn info(
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let answer = async {
-        let mut items = Vec::new();
+        let (mut items, mut holds) = (Vec::new(), Vec::new());
+        // Titles are often in several, so how long each runs is asked once
+        // for all the lists that look in the same libraries.
+        let mut asked: HashMap<Option<Vec<Uuid>>, HashSet<Uuid>> = HashMap::new();
         for playlist in state.catalog.playlists(viewer.profile).await? {
             let entries = state.catalog.playlist_entries(&access, &playlist).await?;
+            let (libraries, works) = (looks_in(&playlist), works_of(&entries));
+            asked.entry(libraries.clone()).or_default().extend(&works);
+            holds.push((libraries, works));
             items.push(info(&state, &access, playlist, &entries, None).await?);
+        }
+        let mut run_times = HashMap::new();
+        for (libraries, works) in asked {
+            let works: Vec<Uuid> = works.into_iter().collect();
+            run_times.insert(libraries.clone(), state.catalog.run_times(&access, libraries, &works).await?);
+        }
+        for (item, (libraries, works)) in items.iter_mut().zip(holds) {
+            item.runtime_minutes = run_times.get(&libraries).and_then(|times| times.minutes(&works));
         }
         Ok::<_, CatalogError>(PlaylistList { items })
     };

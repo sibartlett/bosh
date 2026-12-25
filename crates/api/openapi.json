@@ -45918,7 +45918,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "How long those run, whole, a show's episodes left out. Only for a\nplaylist answered by itself, not in the list of them; none when\nnothing says."
+            "description": "How long those run, whole, a show's episodes left out; none when\nnothing says."
           },
           "smart": {
             "type": "boolean",

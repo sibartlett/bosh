@@ -1,40 +1,76 @@
 //! How long a list of titles runs
 //! ([catalog.md](../../../specs/catalog.md#how-long-a-list-runs)): what the
-//! top of a collection's, a playlist's and a box set's page says.
+//! top of a collection's, a playlist's and a box set's page says, and each
+//! row of the playlists.
+
+use std::collections::HashMap;
 
 use uuid::Uuid;
 
 use crate::{Access, Catalog, CatalogError};
 
-impl Catalog {
+/// How long each of some titles runs, to add up lists of them.
+#[derive(Default)]
+pub struct RunTimes(HashMap<Uuid, Length>);
+
+struct Length {
+    ms: i64,
+    /// The first copy of the file it's in, which two episodes there share;
+    /// none for what its metadata expects.
+    file: Option<Uuid>,
+}
+
+impl RunTimes {
     /// How long `works` run in all, in whole minutes, a title there twice
-    /// counted twice; `None` where nothing says. `access` sees all of them.
+    /// counted twice, and two episodes in one file once; `None` where
+    /// nothing says.
+    #[must_use]
+    pub fn minutes(&self, works: &[Uuid]) -> Option<i64> {
+        let mut times: HashMap<&Uuid, i64> = HashMap::new();
+        for work in works {
+            *times.entry(work).or_default() += 1;
+        }
+        let (mut ms, mut files) = (0, HashMap::<Uuid, (i64, i64)>::new());
+        for (work, times) in times {
+            let Some(length) = self.0.get(work) else { continue };
+            if let Some(file) = length.file {
+                let (longest, most) = files.entry(file).or_default();
+                (*longest, *most) = ((*longest).max(length.ms), (*most).max(times));
+            } else {
+                ms += length.ms * times;
+            }
+        }
+        ms += files.values().map(|(longest, most)| longest * most).sum::<i64>();
+        Some(ms / 60_000).filter(|minutes| *minutes > 0)
+    }
+}
+
+impl Catalog {
+    /// How long each of `works` runs. `access` sees all of them.
     ///
     /// Each counts as a sort by run time has it
     /// ([`WorksSort::Runtime`](crate::WorksSort::Runtime)): its longest copy
     /// among those `access` sees in `libraries`, where the list looks (`None`
     /// for everywhere), else what its metadata expects. A show counts for
     /// nothing, as how much of it plays depends on who's watching, and so
-    /// does a title nothing gives a length for. Two episodes in one file
-    /// count once.
-    pub async fn run_time(
+    /// does a title nothing gives a length for.
+    pub async fn run_times(
         &self,
         access: &Access,
         libraries: Option<Vec<Uuid>>,
         works: &[Uuid],
-    ) -> Result<Option<i64>, CatalogError> {
+    ) -> Result<RunTimes, CatalogError> {
         if works.is_empty() {
-            return Ok(None);
+            return Ok(RunTimes::default());
         }
         let works = crate::ids_json(works);
         let libraries = access.and(&Access::new(libraries, Vec::new())).libraries_json();
-        let ms = sqlx::query_scalar!(
-            r#"WITH asked AS MATERIALIZED (
-                 SELECT unhex(value) AS id, COUNT(*) AS times FROM json_each(?1) GROUP BY value),
+        let rows = sqlx::query!(
+            r#"WITH asked AS MATERIALIZED (SELECT DISTINCT unhex(value) AS id FROM json_each(?1)),
                -- Each one's longest copy, and the first copy of its file, which two episodes in it share; of
                -- several as long, the same file for both.
-               held AS MATERIALIZED (SELECT id, times, length, file FROM (
-                 SELECT a.id, a.times, c.duration AS length, COALESCE(c.part_of, c.id) AS file,
+               held AS MATERIALIZED (SELECT id, length, file FROM (
+                 SELECT a.id, c.duration AS length, COALESCE(c.part_of, c.id) AS file,
                         ROW_NUMBER() OVER (PARTITION BY a.id ORDER BY c.duration DESC, COALESCE(c.part_of, c.id)) AS nth
                  FROM asked a CROSS JOIN visible_copies c ON c.work_id = a.id
                  WHERE c.duration > 0
@@ -42,16 +78,25 @@ impl Catalog {
                         JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id
                         AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))
                  ) WHERE nth = 1)
-               SELECT CAST(TOTAL(ms) AS INTEGER) AS "ms!: i64" FROM (
-                 SELECT MAX(length) * MAX(times) AS ms FROM held GROUP BY file
-                 UNION ALL
-                 SELECT w.runtime * a.times FROM asked a CROSS JOIN works w ON w.id = a.id
-                 WHERE w.kind <> 'show' AND w.runtime > 0 AND a.id NOT IN (SELECT id FROM held))"#,
+               SELECT id AS "work!: Uuid", length AS "ms!: i64", file AS "file: Uuid" FROM held
+               UNION ALL
+               SELECT w.id, w.runtime, NULL FROM asked a CROSS JOIN works w ON w.id = a.id
+               WHERE w.kind <> 'show' AND w.runtime > 0 AND a.id NOT IN (SELECT id FROM held)"#,
             works,
             libraries
         )
-        .fetch_one(self.db.read())
+        .fetch_all(self.db.read())
         .await?;
-        Ok(Some(ms / 60_000).filter(|minutes| *minutes > 0))
+        Ok(RunTimes(rows.into_iter().map(|row| (row.work, Length { ms: row.ms, file: row.file })).collect()))
+    }
+
+    /// How long `works` run in all, as [`RunTimes::minutes`] adds them up.
+    pub async fn run_time(
+        &self,
+        access: &Access,
+        libraries: Option<Vec<Uuid>>,
+        works: &[Uuid],
+    ) -> Result<Option<i64>, CatalogError> {
+        Ok(self.run_times(access, libraries, works).await?.minutes(works))
     }
 }

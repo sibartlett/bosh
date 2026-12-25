@@ -32,6 +32,7 @@ use uuid::Uuid;
 
 use crate::Served;
 
+mod double_files;
 mod in_turn;
 mod rewatch;
 
@@ -148,6 +149,11 @@ fn info() -> MediaInfo {
 }
 
 async fn server() -> Server {
+    server_with(&[]).await
+}
+
+/// With `more` files beside [`FILES`].
+async fn server_with(more: &[&str]) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
@@ -170,7 +176,7 @@ async fn server() -> Server {
     connections.open(info_id).await.unwrap();
     let catalog = Catalog::new(context.clone(), db.clone());
     let media = tempfile::tempdir().unwrap();
-    for name in FILES {
+    for name in FILES.iter().chain(more) {
         write(media.path(), name);
     }
     let added = catalog

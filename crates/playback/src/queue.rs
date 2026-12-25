@@ -27,7 +27,9 @@ use uuid::Uuid;
 
 use crate::sessions::{FORGOTTEN_AFTER, LimitsUnread, Playback};
 
+mod files;
 mod found;
+mod source;
 pub(crate) use found::Turn;
 
 /// Entries Up next holds at most.
@@ -113,6 +115,12 @@ pub struct Entry {
     /// Put in to follow a list's first title (shuffled, or in another order
     /// than its own), not added by hand: the next list played takes its place.
     pub from_list: bool,
+    /// Nobody chose where it is: a list put it there, or Shuffle. A move by
+    /// hand does choose.
+    unplaced: bool,
+    /// In the file that plays, which is passed over as that ends ([`files`]):
+    /// not shown, and gone with the next title.
+    passed: bool,
 }
 
 impl Entry {
@@ -134,6 +142,8 @@ impl Entry {
             duration_ms: title.duration,
             added_by,
             from_list: false,
+            unplaced: false,
+            passed: false,
         }
     }
 
@@ -148,7 +158,8 @@ impl Entry {
     /// As the catalog reads its title now.
     fn refreshed(&mut self, title: &QueueTitle) {
         let added_by = self.added_by.take();
-        *self = Self { from_list: self.from_list, ..Self::of(self.id, title, added_by) };
+        let (from_list, unplaced, passed) = (self.from_list, self.unplaced, self.passed);
+        *self = Self { from_list, unplaced, passed, ..Self::of(self.id, title, added_by) };
     }
 }
 
@@ -335,7 +346,16 @@ pub(crate) struct Queue {
     kind: QueueKind,
     held_by: HeldBy,
     now: Option<Entry>,
+    /// The other works in the file it plays ([`files`]), or in the one an
+    /// extra interrupted.
+    with: Vec<Uuid>,
     next: Vec<Entry>,
+    /// The entry that came after the title playing, if that was one of
+    /// `next`'s.
+    after: Option<Uuid>,
+    /// It was given what follows a title about to be sent to play, which may
+    /// be the one playing ([`Playback::queue_to_follow`]).
+    staged: bool,
     source: Option<Source>,
     /// The profile's access as its session started: the limits, read
     /// again where they can be.
@@ -368,6 +388,8 @@ struct Source {
     /// (a title can be in a playlist twice): the source carries on after
     /// it.
     last: Option<(Uuid, Option<usize>)>,
+    /// The other works in the file that played as `last`.
+    last_with: Vec<Uuid>,
     /// When `last` began to play, in milliseconds since 1970: an episode
     /// watched before then is being seen again, before its play has a
     /// place kept.
@@ -408,11 +430,13 @@ impl Queue {
             self.next.insert(0, gone_on_to);
         }
         self.now = was.now;
+        self.after = was.after;
         self.source = was.source;
+        self.passes_over(was.with);
     }
 
     fn visible<'a>(&'a self, entries: &'a [Entry]) -> impl Iterator<Item = &'a Entry> {
-        entries.iter().filter(|e| !self.hidden.contains(&e.work))
+        entries.iter().filter(|e| !e.passed && !self.hidden.contains(&e.work))
     }
 
     fn summary(&self, session: Uuid) -> QueueSummary {
@@ -465,7 +489,7 @@ impl Queue {
     /// take the place of the rest and of the source.
     fn put_list(&mut self, stays: Vec<Entry>, entries: Vec<Entry>) -> Change {
         let added = entries.iter().map(|e| e.id).collect();
-        let listed = entries.into_iter().map(|e| Entry { from_list: true, ..e });
+        let listed = entries.into_iter().map(|e| Entry { from_list: true, unplaced: true, ..e });
         let next = std::mem::replace(&mut self.next, stays.into_iter().chain(listed).collect());
         let (source, listed) = (self.source.take(), self.listed);
         self.list_played();
@@ -513,6 +537,8 @@ pub(crate) struct Takeover {
     pub device: Uuid,
     pub kind: QueueKind,
     pub work: Uuid,
+    /// The other works in the file it plays.
+    pub with: Vec<Uuid>,
     pub entry_kind: EntryKind,
     pub title: String,
     pub duration_ms: Option<i64>,
@@ -548,6 +574,9 @@ pub(crate) struct Waited {
     /// one too, and from no other's.
     device: Uuid,
     now: Option<Entry>,
+    /// The other works in the file it played.
+    with: Vec<Uuid>,
+    after: Option<Uuid>,
     /// Up next's entries.
     next: Vec<Uuid>,
     source: Option<Source>,
@@ -630,13 +659,16 @@ impl Queues {
                     kind,
                     held_by: HeldBy::Server,
                     now: None,
+                    with: Vec::new(),
                     next: Vec::new(),
+                    after: None,
                     source: None,
                     access,
                     group: Vec::new(),
                     run: 0,
                     hidden: Vec::new(),
                     after_extra: false,
+                    staged: false,
                     interrupted: None,
                     stamp: 0,
                 });
@@ -702,6 +734,7 @@ impl Queues {
 
     fn take_back(&mut self, change: Change) -> Option<Uuid> {
         let queue = self.all.iter_mut().find(|q| q.key == change.key)?;
+        queue.staged = false;
         let changed = match change.replaced {
             Some(replaced) if replaced.version == queue.version => {
                 queue.next = replaced.next;
@@ -786,13 +819,16 @@ impl Queues {
                     kind: takeover.kind,
                     held_by: if takeover.app { HeldBy::App } else { HeldBy::Server },
                     now: None,
+                    with: Vec::new(),
                     next: Vec::new(),
+                    after: None,
                     source: None,
                     access: takeover.access.clone(),
                     group: Vec::new(),
                     run: 0,
                     hidden: Vec::new(),
                     after_extra: false,
+                    staged: false,
                     interrupted: None,
                     stamp: 0,
                 },
@@ -809,7 +845,7 @@ impl Queues {
             queue.next.retain(|e| !e.from_list);
             queue.list_played();
         }
-        let said = Some(queue.visible(&queue.next).count()).filter(|n| picked_up && !queue.quiet && *n > 0);
+        let says = picked_up && !queue.quiet;
         // The same title again (a step of Automatic, a track or quality
         // change, a move to a cast, a reload) keeps its source. Autoplay's
         // run goes on only through a hand-over: a queue picked up from
@@ -843,7 +879,7 @@ impl Queues {
             Some((source.shown[at].clone(), source.shown_at.get(at).copied()))
         });
         // A play of one of its entries knows the queue: nothing to say.
-        let said = said.filter(|_| from_next.is_none() && from_source.is_none());
+        let says = says && from_next.is_none() && from_source.is_none();
         let source_at = from_source.as_ref().map(|(_, at)| *at);
         // An entry named that's gone (the source worked out again
         // meanwhile): one of the source's titles still moves it on.
@@ -864,6 +900,8 @@ impl Queues {
                 duration_ms: takeover.duration_ms,
                 added_by: None,
                 from_list: false,
+                unplaced: false,
+                passed: false,
             },
         };
         // The entry named may be of another work than what plays (a work
@@ -884,6 +922,7 @@ impl Queues {
                     id: from.id,
                     title,
                     last: Some((takeover.work, from.at)),
+                    last_with: Vec::new(),
                     last_since: takeover.at_ms,
                     shown: Vec::new(),
                     shown_at: Vec::new(),
@@ -917,11 +956,28 @@ impl Queues {
             if again && takeover.anew && source.last.is_some_and(|(work, _)| work == takeover.work) {
                 source.last_since = takeover.at_ms;
             }
+            if source.last.is_some_and(|(work, _)| work == takeover.work) {
+                source.last_with.clone_from(&takeover.with);
+            }
             source.shown.clear();
             source.shown_at.clear();
         }
+        // The title played before goes on, by a play of its own or after an
+        // extra: in the same file, what was put after it since stays.
+        let goes_on = (again || back) && from_next.is_none() && source_at.is_none();
+        if !takeover.extra && !goes_on {
+            queue.after = from_next.and_then(|at| queue.next[at..].iter().find(|e| !e.passed)).map(|e| e.id);
+            queue.next.retain(|e| !e.passed);
+        }
+        if !takeover.extra {
+            let staged = std::mem::take(&mut queue.staged);
+            if !goes_on || takeover.anew || staged || queue.with != takeover.with {
+                queue.passes_over(takeover.with);
+            }
+        }
         queue.now = Some(playing);
         queue.changed();
+        let said = Some(queue.visible(&queue.next).count()).filter(|n| says && *n > 0);
         self.all.push(queue);
         said
     }
@@ -937,6 +993,8 @@ impl Queues {
                 key: queue.key,
                 device: queue.device,
                 now: queue.now.clone(),
+                with: queue.with.clone(),
+                after: queue.after,
                 next: queue.next.iter().map(|e| e.id).collect(),
                 source: queue.source.clone(),
             }
@@ -1171,23 +1229,25 @@ impl Playback {
     /// over, as [`Playback::queue`] gives it: what a change made to it
     /// answers.
     pub async fn queue_held(&self, session: Uuid) -> Result<QueueView, QueueError> {
-        let (profile, access, works, source) = {
+        let (profile, access, works, mut skipped, with, source) = {
             let state = self.queues();
             let queue = state.queues.held(session).ok_or(QueueError::NotFound)?;
             let works: Vec<Uuid> = queue.now.iter().chain(&queue.next).map(|e| e.work).collect();
-            let source = queue.source.as_ref().map(|s| (s.kind, s.id, s.last, s.last_since));
-            (queue.profile, queue.access.clone(), works, source)
+            let plays: Vec<Uuid> = queue.next.iter().filter(|e| !e.passed).map(|e| e.work).collect();
+            (queue.profile, queue.access.clone(), works, plays, queue.with.clone(), queue.source.clone())
         };
         let access = self.queue_access(profile, access).await?;
         let titles = self.inner_catalog().queue_titles(&access, &works).await?;
         let next_of_source = match source {
-            Some((kind, id, last, since)) => {
-                // Up next's titles are skipped, and the one playing unless
-                // it's the source's own at a known place (a title in a
-                // playlist twice).
-                let placed = matches!(last, Some((work, Some(_))) if works.first() == Some(&work));
-                let skipped = if placed { &works[1..] } else { &works[..] };
-                self.source_next(profile, &access, kind, id, last, since, skipped).await?
+            Some(source) => {
+                // Up next's titles are skipped, and what the file playing
+                // holds unless it's of the source's own at a known place (a
+                // title in a playlist twice).
+                let placed = matches!(source.last, Some((work, Some(_))) if works.first() == Some(&work));
+                if !placed {
+                    skipped.extend(works.first().into_iter().chain(&with));
+                }
+                self.source_next(profile, &access, &source, &skipped).await?
             }
             None => Vec::new(),
         };
@@ -1214,136 +1274,6 @@ impl Playback {
             }
         }
         Ok(view(queue.session.unwrap_or(session), queue, autoplay))
-    }
-
-    /// The source's next titles after `last` (which began to play at
-    /// `since`), as `access` sees them: those already in the queue
-    /// skipped, [`SOURCE_SHOWN`] at most.
-    #[allow(clippy::too_many_arguments)]
-    async fn source_next(
-        &self,
-        profile: Uuid,
-        access: &Access,
-        kind: SourceKind,
-        id: Uuid,
-        last: Option<(Uuid, Option<usize>)>,
-        since: i64,
-        queued: &[Uuid],
-    ) -> Result<Vec<(usize, QueueTitle)>, QueueError> {
-        let items = match kind {
-            SourceKind::Show => {
-                return self.show_next(profile, access, id, last.map(|(work, _)| (work, since)), queued).await;
-            }
-            SourceKind::Playlist => self.inner_catalog().list_items(access, profile, ListKind::Playlist, id).await?,
-            SourceKind::BoxSet => self.inner_catalog().list_items(access, profile, ListKind::BoxSet, id).await?,
-            SourceKind::Collection => {
-                self.inner_catalog().list_items(access, profile, ListKind::Collection, id).await?
-            }
-        };
-        let Some(items) = items else { return Ok(Vec::new()) };
-        // After where the last played is, else its first place in it. An
-        // episode played for a whole show in it stands at the show's place,
-        // whichever of its episodes stands there now (playback.md#the-queue).
-        let show_of_last = match last {
-            Some((work, at)) if at.is_none_or(|at| items.works.get(at) != Some(&work)) => {
-                let titles = self.inner_catalog().queue_titles(access, &[work]).await?;
-                titles.into_iter().find(|t| t.id == work).and_then(|t| t.show_id)
-            }
-            _ => None,
-        };
-        // Where it was played, as itself or for its whole show; else its
-        // own place wherever it is now, else its show's.
-        let own = |at: &usize, work: Uuid| items.works.get(*at) == Some(&work);
-        let show = |at: &usize| show_of_last.is_some_and(|show| items.listed.get(*at) == Some(&show));
-        let at = last.and_then(|(work, at)| {
-            at.filter(|at| own(at, work))
-                .or_else(|| at.filter(show))
-                .or_else(|| (0..items.works.len()).find(|at| own(at, work)))
-                .or_else(|| (0..items.works.len()).find(show))
-        });
-        let after = at.map_or(0, |at| at + 1);
-        let candidates: Vec<(usize, Uuid)> =
-            items.works.iter().copied().enumerate().skip(after).filter(|(_, w)| !queued.contains(w)).collect();
-        let today = today(self.inner_context());
-        let mut next = Vec::new();
-        // In pages, as some may not be queueable (an extra in a
-        // collection, a show with nothing left).
-        for page in candidates.chunks(SOURCE_SHOWN * 4) {
-            let works: Vec<Uuid> = page.iter().map(|(_, w)| *w).collect();
-            let titles = self.inner_catalog().queue_titles(access, &works).await?;
-            for (at, work) in page {
-                if let Some(title) = titles.iter().find(|t| t.id == *work).filter(|t| queueable(t, &today)) {
-                    next.push((*at, title.clone()));
-                }
-            }
-            if next.len() >= SOURCE_SHOWN {
-                break;
-            }
-        }
-        next.truncate(SOURCE_SHOWN);
-        Ok(next)
-    }
-
-    /// A show source's next episodes (catalog.md#next-up) after `last`, the
-    /// last of its episodes played and when it began, as `access` sees
-    /// them: from a special, the next special; from one being seen again,
-    /// on in order; else its next unwatched. Worked out when it's reached, so an episode added by
-    /// hand and played has moved it on; those in `queued` are passed over.
-    /// From none of its episodes, the show's place, else its first.
-    async fn show_next(
-        &self,
-        profile: Uuid,
-        access: &Access,
-        show: Uuid,
-        last: Option<(Uuid, i64)>,
-        queued: &[Uuid],
-    ) -> Result<Vec<(usize, QueueTitle)>, QueueError> {
-        let catalog = self.inner_catalog();
-        let episodes = catalog.show_episodes(access, profile, show).await?;
-        let from = last.and_then(|(work, since)| {
-            let at = episodes.iter().position(|e| e.id == work)?;
-            Some((at, seen_again(&episodes[at], since)))
-        });
-        let found = catalog::following(&episodes, from, SOURCE_SHOWN, |id| queued.contains(&id));
-        let ids: Vec<Uuid> = found.iter().map(|at| episodes[*at].id).collect();
-        let titles = catalog.queue_titles(access, &ids).await?;
-        let today = today(self.inner_context());
-        Ok(found
-            .into_iter()
-            .filter_map(|at| {
-                let title = titles.iter().find(|t| t.id == episodes[at].id).filter(|t| queueable(t, &today))?;
-                Some((at, title.clone()))
-            })
-            .collect())
-    }
-
-    /// The episodes a show or a season adds to a queue, as `access` sees
-    /// them: a show, what its Play plays, or with `whole` (Play shuffled)
-    /// all its episodes; a season, its episodes. Those with a copy here, in
-    /// order (a double episode once). `None` for a work that's neither.
-    async fn episodes_added(
-        &self,
-        profile: Uuid,
-        access: &Access,
-        title: &QueueTitle,
-        whole: bool,
-    ) -> Result<Option<Vec<Uuid>>, QueueError> {
-        let catalog = self.inner_catalog();
-        match title.kind.as_str() {
-            "show" => {
-                let episodes = catalog.show_episodes(access, profile, title.id).await?;
-                if whole {
-                    return Ok(Some(episodes.into_iter().filter(|e| e.playable()).map(|e| e.id).collect()));
-                }
-                Ok(Some(catalog::show_next(&episodes).map(|next| next.episode.id).into_iter().collect()))
-            }
-            "season" => {
-                let Some(show) = catalog.show_of_season(title.id).await? else { return Ok(Some(Vec::new())) };
-                let episodes = catalog.show_episodes(access, profile, show.0).await?;
-                Ok(Some(episodes.into_iter().filter(|e| e.season == show.1 && e.playable()).map(|e| e.id).collect()))
-            }
-            _ => Ok(None),
-        }
     }
 
     /// The titles `works` add, as `access` (and each of `group`'s) sees
@@ -1387,19 +1317,15 @@ impl Playback {
                 break;
             }
             if let Some(title) = found.iter().find(|t| t.id == *work) {
-                if let Some(mut episodes) = self.episodes_added(profile, access, title, shuffled).await? {
-                    if shuffled {
-                        shuffle(&mut episodes, self.inner_context());
-                    }
-                    let items = catalog.queue_titles(access, &episodes).await?;
-                    let before = titles.len();
-                    titles.extend(items.into_iter().filter(|t| queueable(t, &today)).take(room));
+                if let Some(episodes) = self.episodes_added(profile, access, title, shuffled).await? {
+                    let items = self.titles_in(access, episodes, shuffled).await?;
                     // Nothing to play in it: as a title never queued, alone;
                     // among others (a list's shows put in Up next), passed
                     // over.
-                    if titles.len() == before && works.len() == 1 {
+                    if items.is_empty() && works.len() == 1 {
                         return Err(QueueError::NotQueueable);
                     }
+                    titles.extend(items.into_iter().take(room));
                     continue;
                 }
                 if !queueable(title, &today) {
@@ -1408,7 +1334,7 @@ impl Playback {
                 titles.push(title.clone());
                 continue;
             }
-            let mut list = match catalog.list_items(access, profile, ListKind::Collection, *work).await? {
+            let list = match catalog.list_items(access, profile, ListKind::Collection, *work).await? {
                 Some(list) => list,
                 None => match catalog.list_items(access, profile, ListKind::Playlist, *work).await? {
                     Some(list) => list,
@@ -1420,16 +1346,11 @@ impl Playback {
             };
             // In its order, a title in it twice added twice, a whole show
             // as its next episode.
-            if shuffled {
-                shuffle(&mut list.works, self.inner_context());
-            }
-            let items = catalog.queue_titles(access, &list.works).await?;
-            let items: Vec<&QueueTitle> = items.iter().filter(|t| queueable(t, &today)).collect();
-            titles.extend(
-                list.works.iter().filter_map(|w| items.iter().find(|t| t.id == *w)).map(|t| (*t).clone()).take(room),
-            );
+            titles.extend(self.titles_in(access, list.works, shuffled).await?.into_iter().take(room));
         }
-        if shuffled {
+        if shuffled && works.len() > 1 {
+            // Titles named one by one, or in two of them.
+            titles = self.each_file_once(access, titles, true).await?;
             shuffle(&mut titles, self.inner_context());
             titles.truncate(ADD_AT_MOST);
         }
@@ -1443,6 +1364,26 @@ impl Playback {
             }
         }
         Ok(titles)
+    }
+
+    /// Those of `works`, all in one show, season or list, that can be
+    /// queued, as `access` sees them, each file once: in their order, or
+    /// `shuffled`.
+    async fn titles_in(
+        &self,
+        access: &Access,
+        mut works: Vec<Uuid>,
+        shuffled: bool,
+    ) -> Result<Vec<QueueTitle>, QueueError> {
+        if shuffled {
+            shuffle(&mut works, self.inner_context());
+        }
+        let today = today(self.inner_context());
+        let found = self.inner_catalog().queue_titles(access, &works).await?;
+        let found: HashMap<Uuid, QueueTitle> =
+            found.into_iter().filter(|t| queueable(t, &today)).map(|t| (t.id, t)).collect();
+        let titles = works.iter().filter_map(|work| found.get(work).cloned()).collect();
+        self.each_file_once(access, titles, shuffled).await
     }
 
     /// Adds `works` to `session`'s queue (Play next or Add to queue), by
@@ -1478,6 +1419,7 @@ impl Playback {
         for (place, entry) in added.iter_mut().enumerate() {
             // A film or an episode, as an entry is, stands where it was named.
             entry.from_list = taken.from_list.contains(&place) && works.get(place) == Some(&entry.work);
+            entry.unplaced = entry.from_list;
         }
         let changed = {
             let mut state = self.queues();
@@ -1541,6 +1483,8 @@ impl Playback {
         let (profile, access, group) = self.queue_change_start(session, changer, true)?;
         let access = self.queue_access(profile, access).await?;
         let titles = self.titles_then(profile, &access, &group, works).await?;
+        let mut titles = self.each_file_once(&access, titles, true).await?;
+        self.without_playing(session, &mut titles, true);
         drop(self.put_beside(session, changer, None, &titles, Some(At::Then))?);
         Ok(())
     }
@@ -1564,7 +1508,9 @@ impl Playback {
         changer: &Changer,
         works: &[Uuid],
     ) -> Result<QueueUndo, QueueError> {
-        self.queue_beside(session, changer, works, Some(At::Next)).await
+        let undo = self.queue_beside(session, changer, works, At::Next).await?;
+        self.staged(session);
+        Ok(undo)
     }
 
     async fn queue_beside(
@@ -1572,25 +1518,38 @@ impl Playback {
         session: Uuid,
         changer: &Changer,
         works: &[Uuid],
-        at: Option<At>,
+        at: At,
     ) -> Result<QueueUndo, QueueError> {
         let (profile, access, group) = self.queue_change_start(session, changer, true)?;
         let access = self.queue_access(profile, access).await?;
         let titles = self.titles_to_add(profile, &access, &group, works).await?;
-        self.put_beside(session, changer, None, &titles, at)
+        self.put_beside(session, changer, None, &titles, Some(at))
     }
 
-    /// What follows the first title of a Play shuffled (Jellyfin's
-    /// `PlayShuffle`), which `session` plays by now, `works` in the order
-    /// [`Playback::queue_shuffled`] gave: in place of its queue, as
+    /// What `session`'s queue was given follows a title not sent to play yet.
+    fn staged(&self, session: Uuid) {
+        if let Some(queue) = self.queues().queues.held_mut(session) {
+            queue.staged = true;
+        }
+    }
+
+    /// What follows the first title of several sent to play, which `session`
+    /// plays by now: first in its queue, as [`Playback::queue_to_follow`]
+    /// has them; or `shuffled` (Jellyfin's `PlayShuffle`), `works` in the
+    /// order [`Playback::queue_shuffled`] gave, in place of its queue, as
     /// [`Playback::queue_replace_shuffled`] has it.
-    pub async fn queue_shuffled_after(
+    pub async fn queue_after(
         &self,
         session: Uuid,
         changer: &Changer,
         works: &[Uuid],
+        shuffled: bool,
     ) -> Result<(), QueueError> {
-        self.queue_beside(session, changer, works, None).await.map(drop)
+        let (profile, access, group) = self.queue_change_start(session, changer, true)?;
+        let access = self.queue_access(profile, access).await?;
+        let mut titles = self.titles_to_add(profile, &access, &group, works).await?;
+        self.without_playing(session, &mut titles, shuffled);
+        self.put_beside(session, changer, None, &titles, (!shuffled).then_some(At::Next)).map(drop)
     }
 
     /// Puts `titles` in `session`'s queue and the one of the other kind its
@@ -1686,15 +1645,13 @@ impl Playback {
             let to_after = after.map(|a| queue.next.iter().position(|e| e.id == a));
             match (from, to_after) {
                 (Some(_), Some(_)) if after == Some(entry) => Some(false),
-                (Some(from), None) => {
-                    let moving = queue.next.remove(from);
-                    queue.next.insert(0, moving);
-                    queue.changed();
-                    Some(true)
-                }
-                (Some(from), Some(Some(_))) => {
-                    let moving = queue.next.remove(from);
-                    let at = queue.next.iter().position(|e| Some(e.id) == after).map_or(queue.next.len(), |a| a + 1);
+                (Some(from), None | Some(Some(_))) => {
+                    let moving = Entry { unplaced: false, ..queue.next.remove(from) };
+                    // It no longer comes after the title playing: the one after it does.
+                    if queue.after == Some(entry) {
+                        queue.after = queue.next.get(from).map(|e| e.id);
+                    }
+                    let at = queue.next.iter().position(|e| Some(e.id) == after).map_or(0, |a| a + 1);
                     queue.next.insert(at, moving);
                     queue.changed();
                     Some(true)
@@ -1739,9 +1696,13 @@ impl Playback {
         let shuffled = {
             let mut state = self.queues();
             let queue = state.queues.changeable(session, changer, true)?;
-            let some = queue.next.len() > 1;
+            let some = queue.next.iter().filter(|e| !e.passed).count() > 1;
             if some {
                 shuffle(&mut queue.next, self.inner_context());
+                queue.next.iter_mut().for_each(|e| e.unplaced = true);
+                queue.after = None;
+                let with = std::mem::take(&mut queue.with);
+                queue.passes_over(with);
                 queue.changed();
             }
             some
@@ -1769,7 +1730,9 @@ impl Playback {
         let access = self.queue_access(profile, access).await?;
         let titles = self.titles_of(profile, &access, &group, works, true).await?;
         let (first, rest) = titles.split_first().ok_or(QueueError::NotFound)?;
-        Ok((first.id, self.put_beside(session, changer, QueueKind::of(&first.kind), rest, None)?))
+        let undo = self.put_beside(session, changer, QueueKind::of(&first.kind), rest, None)?;
+        self.staged(session);
+        Ok((first.id, undo))
     }
 
     /// The titles Play shuffled plays of `works` for `profile`, in a random
@@ -1842,7 +1805,7 @@ impl Playback {
     ) -> Result<QueueUndo, QueueError> {
         if let Some(session) = self.live_session_of(profile, device) {
             let changer = Changer::Own { device: device_name.to_owned() };
-            return self.queue_beside(session, &changer, works, Some(at)).await;
+            return self.queue_beside(session, &changer, works, at).await;
         }
         {
             let now = self.now_elapsed();
@@ -1908,6 +1871,8 @@ impl Playback {
                         duration_ms: None,
                         added_by: None,
                         from_list: false,
+                        unplaced: false,
+                        passed: false,
                     })
                     .collect();
                 queue.changed();
@@ -2007,14 +1972,6 @@ impl Playback {
     }
 }
 
-/// Whether `episode`, which began to play at `since`, is being seen
-/// again: seen more than once, a place kept since it was seen, or seen
-/// before this play began (its first minute keeps no place).
-fn seen_again(episode: &catalog::ShowEpisode, since: i64) -> bool {
-    episode.times_watched > 1
-        || (episode.watched && (episode.resume.is_some() || episode.last_watched.is_some_and(|at| at < since)))
-}
-
 /// The works of `works` not `seen`, each once, in one order: two lists
 /// of them compare alike.
 fn unseen(works: &[Uuid], seen: impl Fn(&Uuid) -> bool) -> Vec<Uuid> {
@@ -2053,23 +2010,6 @@ fn view(session: Uuid, queue: &Queue, autoplay: bool) -> QueueView {
 mod tests {
     use super::*;
 
-    #[test]
-    fn an_episode_seen_before_its_play_began_is_seen_again_from_the_start() {
-        let seen = |times: i64, at: i64| catalog::ShowEpisode {
-            watched: true,
-            times_watched: times,
-            last_watched: Some(at),
-            ..catalog::ShowEpisode::default()
-        };
-        // Its first minute: no place yet, but seen before the play began.
-        assert!(seen_again(&seen(1, 100), 200));
-        // Seen for the first time in this play: not again.
-        assert!(!seen_again(&seen(1, 300), 200));
-        assert!(!seen_again(&catalog::ShowEpisode::default(), 200));
-        // Seen again to its end.
-        assert!(seen_again(&seen(2, 300), 200));
-    }
-
     fn takeover(session: u128, device: u128, work: u128) -> Takeover {
         Takeover {
             session: Uuid::from_u128(session),
@@ -2077,6 +2017,7 @@ mod tests {
             device: Uuid::from_u128(device),
             kind: QueueKind::Video,
             work: Uuid::from_u128(work),
+            with: Vec::new(),
             entry_kind: EntryKind::Film,
             title: "Heat".into(),
             duration_ms: Some(1000),
@@ -2107,6 +2048,8 @@ mod tests {
             duration_ms: None,
             added_by: None,
             from_list: false,
+            unplaced: false,
+            passed: false,
         }
     }
 
@@ -2452,6 +2395,63 @@ mod tests {
         assert!(matches!(queue.put(vec![entry(1, 101); QUEUE_AT_MOST + 1], Some(At::Last)), Err(QueueError::Full)));
         let track = Entry { kind: EntryKind::Track, ..entry(1, 101) };
         assert!(matches!(queue.put(vec![track], Some(At::Last)), Err(QueueError::Kind)));
+    }
+
+    /// The file goes by the title that plays, through a trailer, a step to
+    /// another file and back.
+    #[test]
+    fn what_a_file_holds_is_passed_over_while_it_plays() {
+        let mut queues = Queues::default();
+        let now = Duration::from_secs(1);
+        let shown = |queues: &Queues, session: u128| -> Vec<u128> {
+            let queue = queues.of(Uuid::from_u128(session)).unwrap();
+            queue.visible(&queue.next).map(|e| e.work.as_u128()).collect()
+        };
+        let plays = |queues: &mut Queues, session: u128, work: u128, with: &[u128], more: fn(&mut Takeover)| {
+            let mut play = takeover(session, 1, work);
+            play.with = with.iter().copied().map(Uuid::from_u128).collect();
+            play.from_sessions = vec![Uuid::from_u128(session - 1)];
+            more(&mut play);
+            queues.take_over(play, now, ids());
+        };
+        plays(&mut queues, 10, 100, &[], |_| {});
+        let queue = queues.of_mut(Uuid::from_u128(10)).unwrap();
+        let next = [(1, 109), (2, 101), (3, 102), (4, 101), (5, 103), (6, 101)].map(|(id, work)| entry(id, work));
+        drop(queue.put(next.into(), Some(At::Last)).unwrap());
+        // From further down: after where it was, and first of all, past one
+        // no longer seen.
+        queue.hidden = vec![Uuid::from_u128(109)];
+        plays(&mut queues, 11, 102, &[101], |play| play.entry = Some(Uuid::from_u128(3)));
+        queues.of_mut(Uuid::from_u128(11)).unwrap().hidden.clear();
+        assert_eq!(shown(&queues, 11), [109, 103, 101], "one apart from it stays");
+        // Added since by hand, it stays: in another quality, and after a trailer.
+        drop(queues.of_mut(Uuid::from_u128(11)).unwrap().put(vec![entry(7, 101)], Some(At::Next)).unwrap());
+        plays(&mut queues, 12, 102, &[101], |_| {});
+        plays(&mut queues, 13, 200, &[], |play| play.extra = true);
+        plays(&mut queues, 14, 102, &[101], |_| {});
+        assert_eq!(shown(&queues, 14), [101, 109, 103, 101]);
+        // From a file of its own, what was passed over comes again, and from
+        // the first one it doesn't; a title seen again now stands between.
+        plays(&mut queues, 15, 102, &[], |_| {});
+        assert_eq!(shown(&queues, 15), [101, 109, 101, 101, 103, 101]);
+        plays(&mut queues, 16, 102, &[101], |_| {});
+        assert_eq!(shown(&queues, 16), [109, 101, 103, 101]);
+        // Gone for good with the next title.
+        plays(&mut queues, 17, 109, &[], |play| play.entry = Some(Uuid::from_u128(1)));
+        assert_eq!(queues.of(Uuid::from_u128(17)).unwrap().next.len(), 3);
+        // Put where nobody chose, it goes from anywhere.
+        let queue = queues.of_mut(Uuid::from_u128(17)).unwrap();
+        drop(queue.put(vec![entry(8, 104), entry(9, 105), entry(10, 106)], Some(At::Then)).unwrap());
+        plays(&mut queues, 18, 300, &[101, 106], |_| {});
+        assert_eq!(shown(&queues, 18), [103, 101, 104, 105]);
+        // Sent again from its start with more after it, they go by its file too.
+        drop(queues.of_mut(Uuid::from_u128(18)).unwrap().put(vec![entry(11, 101)], Some(At::Next)).unwrap());
+        plays(&mut queues, 19, 300, &[101, 106], |play| play.anew = true);
+        assert_eq!(shown(&queues, 19), [103, 101, 104, 105]);
+        // An app's own list is what it says it is.
+        queues.of_mut(Uuid::from_u128(19)).unwrap().held_by = HeldBy::App;
+        plays(&mut queues, 20, 301, &[103], |play| play.app = true);
+        assert_eq!(shown(&queues, 20), [103, 101, 104, 105]);
     }
 
     #[test]

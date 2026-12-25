@@ -1,0 +1,40 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH asked AS MATERIALIZED (SELECT DISTINCT unhex(value) AS id FROM json_each(?1)),\n               -- Each one's longest copy, and the first copy of its file, which two episodes in it share; of\n               -- several as long, the same file for both.\n               held AS MATERIALIZED (SELECT id, length, file FROM (\n                 SELECT a.id, c.duration AS length, COALESCE(c.part_of, c.id) AS file,\n                        ROW_NUMBER() OVER (PARTITION BY a.id ORDER BY c.duration DESC, COALESCE(c.part_of, c.id)) AS nth\n                 FROM asked a CROSS JOIN visible_copies c ON c.work_id = a.id\n                 WHERE c.duration > 0\n                   AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id\n                        JOIN locations l ON l.id = f.location_id WHERE p.copy_id = c.id\n                        AND l.library_id NOT IN (SELECT unhex(value) FROM json_each(?2))))\n                 ) WHERE nth = 1)\n               SELECT id AS \"work!: Uuid\", length AS \"ms!: i64\", file AS \"file: Uuid\" FROM held\n               UNION ALL\n               SELECT w.id, w.runtime, NULL FROM asked a CROSS JOIN works w ON w.id = a.id\n               WHERE w.kind <> 'show' AND w.runtime > 0 AND a.id NOT IN (SELECT id FROM held)",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": "Expression"
+      },
+      {
+        "name": "ms!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "duration"
+          }
+        }
+      },
+      {
+        "name": "file: Uuid",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "4198a699c6a2de233edfa3a49833b78c670b11351b58ba0011fad1fa5e0353d8"
+}

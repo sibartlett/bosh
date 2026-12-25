@@ -1390,12 +1390,16 @@ test("search leaves accents and the words' order aside, for collections as for t
   expect((await get("/search?q=evening")).titles).toEqual((await get("/search?q=ÉVENING")).titles);
 });
 
-test("a collection and a playlist say how long they run where each is asked for by itself", async () => {
+test("a collection asked for by itself, and every playlist, say how long they run", async () => {
   const { get } = libraryVisit();
   const { items } = await get("/libraries/movies/collections");
   expect(items[0].runtime_minutes).toBeUndefined();
   for (const list of ["/collections/demo-open-movies", "/playlists/demo-animation"])
     expect((await get(list)).runtime_minutes, list).toBeGreaterThan(0);
+  const { items: playlists } = await get("/playlists");
+  for (const list of playlists)
+    expect(list.runtime_minutes, list.id).toBe((await get(`/playlists/${list.id}`)).runtime_minutes);
+  expect(playlists[0].runtime_minutes).toBeGreaterThan(0);
 });
 
 test("collections sort by when they were made and last changed", async () => {
