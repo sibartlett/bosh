@@ -472,8 +472,6 @@ function EditProvider({
   const [removing, setRemoving] = useState(false);
   // What it opened with, to tell a change; a refetch under it isn't one.
   const [opened] = useState(() => ({ name, own, limit, reserve, hours }));
-  const limitsChanged =
-    own !== opened.own || limit !== opened.limit || reserve !== opened.reserve || hours !== opened.hours;
   // An M3U playlist doesn't say how many it allows: its limit is always set here.
   const byHand = p.integration === "m3u" || !own;
   // Shown one that isn't set yet, Save sets it.
@@ -482,6 +480,11 @@ function EditProvider({
   // known here, so only the server's bound holds then.
   const most = byHand ? limit : 1001;
   const kept = Math.min(reserve, Math.max(0, most - 1));
+  // As it's saved: 0 is the provider's own limit.
+  const limitSet = byHand ? limit : 0;
+  const limitChanged = limitSet !== (opened.own && !unset ? 0 : opened.limit);
+  const setsLimit = unset || limitChanged;
+  const limitsChanged = limitChanged || reserve !== opened.reserve || hours !== opened.hours;
   const save = useMutation({
     mutationFn: () => {
       const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v.trim()));
@@ -499,13 +502,18 @@ function EditProvider({
         call(
           api.PATCH("/api/v1/live/providers/{id}", {
             params: { path: { id: p.id } },
-            // The reserve shown is held under the limit; so is the one saved.
-            body: { connection_limit: byHand ? limit : 0, reserve: kept, refresh_hours: hours },
+            // Only what was changed, so what another administrator changed meanwhile stays.
+            body: {
+              connection_limit: setsLimit ? limitSet : undefined,
+              // Held under a limit it's saved with, as it's shown.
+              reserve: (setsLimit ? kept : reserve) !== opened.reserve ? kept : undefined,
+              refresh_hours: hours !== opened.hours ? hours : undefined,
+            },
           }),
         );
       const connects = name.trim() !== opened.name || Object.keys(typed).length > 0;
       // Not sent as they were after the rest: dropped, there'd be nothing of the change left to lose.
-      return inTurn([...(connects ? [connection] : []), ...(unset || limitsChanged ? [limits] : [])]);
+      return inTurn([...(connects ? [connection] : []), ...(setsLimit || limitsChanged ? [limits] : [])]);
     },
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: liveKey });
