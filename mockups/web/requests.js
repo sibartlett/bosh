@@ -596,7 +596,7 @@
     titleOf(r.ref).kind === "show" && (!r.what || ["Whole show", "Coming episodes"].includes(r.what));
   // Who may remove a request: whoever asked, or an administrator.
   const canRemove = (r) => mine(r) || mock.admin;
-  // A show's request that covers season n; a whole show's leaves its specials (0) out.
+  // What a request for some of a show's seasons says (0 is its specials), and the one that asks for season n.
   const seasonWhat = (n) => (n === 0 ? "Specials" : `Season ${n}`);
   const seasonsWhat = (seasons) =>
     seasons.length > 1 ? `Seasons ${seasons.slice(0, -1).join(", ")} and ${seasons.at(-1)}` : seasonWhat(seasons[0]);
@@ -1098,7 +1098,7 @@
     });
     if (!withSpecials.includes(n)) return;
     const st = r && stateText(r);
-    // As on a page: its state, its bar, the sub-line and who asked; Request again once it failed.
+    // As on a page: its state, its bar, the sub-line, what was asked and who asked; Request again once it failed.
     const bar =
       r?.state === "downloading"
         ? `<progress max="100" value="${r.pct}" aria-label="${esc(st.head)}"></progress>`
