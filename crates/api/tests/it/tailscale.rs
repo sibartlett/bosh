@@ -283,8 +283,14 @@ async fn a_person_links_their_device_and_signs_in_with_one_click() {
     assert_eq!(device["state"], "linked");
     assert_eq!(device["account"]["name"], "simon");
 
-    let signed_in = s.sign_in(on_tailnet(SAM)).await;
+    let first = s.sign_in(on_tailnet(SAM)).await;
+    assert_eq!(first.status(), StatusCode::OK);
+    // Again in the same browser: the session it replaces ends.
+    let first = cookie(&first);
+    let uri = "/api/v1/auth/tailscale/sign-in";
+    let signed_in = send(&s, on_tailnet(SAM), Method::POST, uri, Some(&first), None).await;
     assert_eq!(signed_in.status(), StatusCode::OK);
+    assert!(s.accounts.session(first.split_once('=').unwrap().1).await.unwrap().is_none());
     let session = cookie(&signed_in);
     let me = json(signed_in).await;
     assert_eq!(me["account"]["name"], "simon");

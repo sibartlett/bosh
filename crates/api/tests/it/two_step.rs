@@ -16,6 +16,9 @@ use tower::ServiceExt;
 
 use crate::sso::{NOW, PASSWORD, Setup, cookies, json, location, send, setup, web_request};
 
+/// The password of whoever joins with [`accept`].
+pub(crate) const JOS: &str = "jo's own long password";
+
 /// A request as the web client sends it, from `peer`.
 async fn send_from(
     s: &Setup,
@@ -73,13 +76,13 @@ async fn on_the_internet(mut s: Setup) -> Setup {
 }
 
 /// The cookie named `name` a response sets, as sent back.
-fn named(response: &Response, name: &str) -> Option<String> {
+pub(crate) fn named(response: &Response, name: &str) -> Option<String> {
     cookies(response).into_iter().find(|c| c.starts_with(&format!("{name}=")))
 }
 
 /// Turns two-step on for the session `cookie` opens, which signed in just
 /// now: the recovery codes.
-async fn turn_on(s: &Setup, cookie: &str) -> Vec<String> {
+pub(crate) async fn turn_on(s: &Setup, cookie: &str) -> Vec<String> {
     let begun = send(&s.api, Method::POST, "/api/v1/account/two-step/app", &[cookie], Some(json!({}))).await;
     assert_eq!(begun.status(), StatusCode::OK);
     let begun = json(begun).await;
@@ -93,9 +96,24 @@ async fn turn_on(s: &Setup, cookie: &str) -> Vec<String> {
     codes.into_iter().map(|c| c.as_str().unwrap().to_owned()).collect()
 }
 
-async fn sign_in(s: &Setup, name: &str, password: &str) -> Response {
+/// Signs in with a password in the browser that holds `cookies`.
+pub(crate) async fn sign_in(s: &Setup, cookies: &[&str], name: &str, password: &str) -> Response {
     let body = json!({ "name": name, "password": password });
-    send(&s.api, Method::POST, "/api/v1/auth/sign-in", &[], Some(body)).await
+    send(&s.api, Method::POST, "/api/v1/auth/sign-in", cookies, Some(body)).await
+}
+
+/// An invitation's code, made by the owner, whose session `owner` is.
+pub(crate) async fn invitation(s: &Setup, owner: &str) -> String {
+    let viewer = s.accounts.session(owner.split_once('=').unwrap().1).await.unwrap().unwrap();
+    let limits = InvitationLimits::default();
+    let new = NewInvitation { note: String::new(), role: Role::Member, home: false, limits, days: 7 };
+    s.accounts.make_invitation(&viewer, new).await.unwrap().1.expose().to_owned()
+}
+
+/// Accepts an invitation as `name`, in the browser that holds `cookies`.
+pub(crate) async fn accept(s: &Setup, owner: &str, cookies: &[&str], name: &str) -> Response {
+    let body = json!({ "code": invitation(s, owner).await, "name": name, "password": JOS });
+    send(&s.api, Method::POST, "/api/v1/auth/invitations/accept", cookies, Some(body)).await
 }
 
 /// Two-step sign-in is offered to an administrator reached from the
@@ -131,7 +149,7 @@ async fn a_password_sign_in_waits_for_its_second_step_in_a_cookie_of_its_own() {
     assert_eq!(me["account"]["second_step"], true);
     assert_eq!(me["account"]["two_step_offer"], false, "no away address yet");
 
-    let due = sign_in(&s, "Sam", PASSWORD).await;
+    let due = sign_in(&s, &[], "Sam", PASSWORD).await;
     assert_eq!(due.status(), StatusCode::UNAUTHORIZED);
     let set: Vec<String> =
         due.headers().get_all(header::SET_COOKIE).iter().map(|v| v.to_str().unwrap().into()).collect();
@@ -203,18 +221,7 @@ async fn a_provider_sign_in_without_its_own_second_step_waits_for_bosh_s() {
 async fn requiring_two_step_signs_people_out_and_they_set_it_up_before_anything_else() {
     let s = setup().await;
     let (owner, _) = s.owner_with_provider().await;
-    let token = owner.trim_start_matches("__Host-bosh_session=");
-    let viewer = s.accounts.session(token).await.unwrap().unwrap();
-    let new = NewInvitation {
-        note: String::new(),
-        role: Role::Member,
-        home: false,
-        limits: InvitationLimits::default(),
-        days: 7,
-    };
-    let (_, code) = s.accounts.make_invitation(&viewer, new).await.unwrap();
-    let body = json!({ "code": code.expose(), "name": "jo", "password": "jo's own long password" });
-    let joined = send(&s.api, Method::POST, "/api/v1/auth/invitations/accept", &[], Some(body)).await;
+    let joined = accept(&s, &owner, &[], "jo").await;
     assert_eq!(joined.status(), StatusCode::OK);
     let jo = named(&joined, "__Host-bosh_session").unwrap();
 
@@ -236,7 +243,7 @@ async fn requiring_two_step_signs_people_out_and_they_set_it_up_before_anything_
     let has = |name: &str| accounts.as_array().unwrap().iter().find(|a| a["name"] == name).unwrap()["two_step"].clone();
     assert_eq!((has("Sam"), has("jo")), (json!(true), json!(false)));
 
-    let signed_in = sign_in(&s, "jo", "jo's own long password").await;
+    let signed_in = sign_in(&s, &[], "jo", JOS).await;
     assert_eq!(signed_in.status(), StatusCode::OK);
     let jo = named(&signed_in, "__Host-bosh_session").unwrap();
     assert_eq!(json(signed_in).await["account"]["two_step_setup_needed"], true);

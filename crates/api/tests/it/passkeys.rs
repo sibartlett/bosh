@@ -12,7 +12,7 @@ use crate::soft_passkey::SoftPasskey;
 use crate::sso::{ADDRESS, PASSWORD, Setup, cookies, json, send, setup};
 
 /// The owner, signed in, with passkeys belonging at the page's address.
-async fn owner(s: &Setup) -> String {
+pub(crate) async fn owner(s: &Setup) -> String {
     let (owner, _) = s.owner_with_provider().await;
     let body = json!({ "passkeys_address": ADDRESS });
     let response = send(&s.api, Method::PATCH, "/api/v1/sign-in/settings", &[&owner], Some(body)).await;
@@ -23,7 +23,7 @@ async fn owner(s: &Setup) -> String {
 }
 
 /// Adds a passkey to the account `cookie` is signed in to.
-async fn add(s: &Setup, cookie: &str, authenticator: &mut SoftPasskey, body: Value) -> Value {
+pub(crate) async fn add(s: &Setup, cookie: &str, authenticator: &mut SoftPasskey, body: Value) -> Value {
     let options = send(&s.api, Method::POST, "/api/v1/account/passkeys/options", &[cookie], Some(body)).await;
     assert_eq!(options.status(), StatusCode::OK);
     let answer = authenticator.create(&json(options).await);
@@ -34,7 +34,7 @@ async fn add(s: &Setup, cookie: &str, authenticator: &mut SoftPasskey, body: Val
 }
 
 /// A challenge for one of the account's own passkeys, answered.
-async fn own_answer(s: &Setup, cookie: &str, authenticator: &mut SoftPasskey) -> Value {
+pub(crate) async fn own_answer(s: &Setup, cookie: &str, authenticator: &mut SoftPasskey) -> Value {
     let options = send(&s.api, Method::POST, "/api/v1/account/passkeys/challenge", &[cookie], None).await;
     assert_eq!(options.status(), StatusCode::OK);
     authenticator.get(&json(options).await)
