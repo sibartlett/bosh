@@ -369,14 +369,15 @@ impl Jellyfin {
         }
     }
 
-    /// Tells `play`'s app its channel ended, where it ended other than by
-    /// its own player.
+    /// Tells `play`'s app its channel ended, other than by its own player.
     async fn tell_live_ended(&self, play: &LivePlay, reason: &EndReason) {
         let text = match reason {
-            EndReason::TakenOver { by, channel, .. } => {
+            EndReason::TakenOver { by, channel: Some(channel), .. } => {
                 Text::new("jellyfin.liveTakenOver").with("by", by).with("channel", channel)
             }
-            EndReason::Recording { channel } => Text::new("jellyfin.liveRecording").with("channel", channel),
+            EndReason::TakenOver { by, channel: None, .. } => Text::new("jellyfin.liveTakenOverUnnamed").with("by", by),
+            EndReason::Recording { channel: Some(name) } => Text::new("jellyfin.liveRecording").with("channel", name),
+            EndReason::Recording { channel: None } => Text::new("jellyfin.liveRecordingUnnamed"),
             EndReason::Offline => Text::new("jellyfin.liveOffline"),
             EndReason::NotAllowed => Text::new("jellyfin.liveNotAllowed"),
             EndReason::Stopped(note) => {
@@ -387,8 +388,7 @@ impl Jellyfin {
                 }
                 return;
             }
-            // Its own player knows.
-            EndReason::Left | EndReason::Gone | EndReason::Replaced => return,
+            EndReason::Left | EndReason::Gone | EndReason::Replaced => return, // Its own player knows.
         };
         let Some(target) = self.apps().target(play.token) else { return };
         let language = match play.language {

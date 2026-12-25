@@ -30,6 +30,7 @@ import {
   type EditorChannel,
   type SdStation,
 } from "./data";
+import { OpenProblem } from "./OpenProblem";
 import { ChannelLogo, Pill, Steps } from "./parts";
 
 const STEPS = ["", "lineups", "match"] as const;
@@ -137,7 +138,7 @@ function SignIn({ sd }: { sd?: Connection }) {
       />
       {signIn.error != null &&
         !fieldError(signIn.error, "settings.username") &&
-        !fieldError(signIn.error, "settings.password") && <Problem error={asError(signIn.error)} />}
+        !fieldError(signIn.error, "settings.password") && <OpenProblem error={signIn.error} />}
       <div className="flex flex-wrap gap-3">
         <Button type="submit" kind="primary" busy={signIn.isPending && t("sd.signingIn")}>
           {t("sd.signIn")}

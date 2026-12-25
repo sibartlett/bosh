@@ -649,7 +649,7 @@ connection in use, "Take over" beside each they may take, and, for an
 administrator, "Taking over stops Alex's picture, and tells them why"; a
 member sees another person's connection as "Someone in your home". The
 person ended sees "Simon took over this connection", what Simon is
-watching and what still plays ("Channels from your HDHomeRun still
+watching (where their profile sees that channel) and what still plays ("Channels from your HDHomeRun still
 play"), with another channel and the guide; someone outside the home is
 told only that someone needed the connection.
 
@@ -810,7 +810,10 @@ Wave 2 settled these:
   `can_take_over`. Asking again with `take_over` takes it. Those ended
   get a `live_session_ended` event and their next report or read answers
   `410` with `reason: taken_over`, `by` and `channel`. Every local viewer
-  is in the home for now, so the taker is always named.
+  is in the home for now, so the taker is always named. `channel`, here and
+  where a recording took the connection, goes by the channels the ended
+  session's profile sees as it ends, as `details.connections` does: null
+  for one it doesn't see, or where that can't be read.
 - **Sessions.** A session lives while its stream is read or it reported
   in the last 20 s. Each read of its `stream.ts` counts apart, so a
   player that opens it twice as it starts and keeps either (an LG TV's)
@@ -1102,13 +1105,14 @@ the routes in `crates/api/src/live_recordings.rs`.
   same write as the delete, so two deleted at once leave neither).
 - **Stopping.** `DELETE /live/recordings/{id}` alone takes one scheduled off
   the schedule, not to be scheduled again, and stops one that records,
-  dropping what it wrote. It never touches one that has ended: `422
+  dropping what it wrote. A rule for one program or movie goes with it, in
+  the same write: both go, or neither. Sent again, it changes nothing. It never touches one that has ended: `422
   invalid`, with `details.reason: recording_ended`. A recording has ended
   once its task has finished recording, before its file is imported, and the
   check and the stop are one step, so one that ends as its stop comes is
   either stopped or kept whole. One sharing another ends with it, or when
   its own time is over. A client asks for `ended=true` only to
-  delete what was recorded. One stopped while it records is `canceled` at
+  delete what was recorded, which leaves the rule. One stopped while it records is `canceled` at
   once, but is still stopping until its task
   lets go: meanwhile it holds its connection in the schedule (nothing
   shares it), keeps its row when its rule goes or is replaced, and can't

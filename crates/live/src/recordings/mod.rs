@@ -605,6 +605,13 @@ enum Stopped {
     Ended,
 }
 
+/// A one-program or movie rule that goes with its recording's stop.
+struct OneOff<'a> {
+    rule: Uuid,
+    /// Held, so the schedule isn't worked out until its removal is written.
+    _planning: tokio::sync::MutexGuard<'a, ()>,
+}
+
 impl Recordings {
     /// Recordings through `tuning`, imported into `catalog`; the default
     /// folder `default_folder` (`recordings` in the data folder). `seer`
@@ -1082,39 +1089,11 @@ impl Recordings {
         // Not while the schedule is worked out, which may be making its
         // recordings' wants.
         let planning = inner.scheduling.lock().await;
-        let wants: Vec<Option<Uuid>> = sqlx::query_scalar!(
-            r#"SELECT want_id AS "w: Uuid" FROM live_recordings WHERE rule_id = ?1 AND state IN ('scheduled', 'conflict')"#,
-            id
-        )
-        .fetch_all(inner.live.0.db.read())
-        .await?;
         let mut tx = inner.live.0.db.write().await?;
-        sqlx::query!("DELETE FROM live_recordings WHERE rule_id = ?1 AND state IN ('scheduled', 'conflict')", id)
-            .execute(&mut *tx)
-            .await?;
-        // What it deleted was kept so it wasn't recorded again; with the
-        // rule gone, that goes too, but for one still stopping, whose task
-        // writes its end.
-        let stopping = inner.under_way_json();
-        sqlx::query!(
-            "DELETE FROM live_recordings WHERE rule_id = ?1 AND state IN ('deleted', 'canceled')
-                 AND id NOT IN (SELECT unhex(value) FROM json_each(?2))",
-            id,
-            stopping
-        )
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query!("DELETE FROM live_rules WHERE id = ?1", id).execute(&mut *tx).await?;
+        let wants = inner.write_rule_gone(&mut tx, id, None).await?;
         tx.commit().await?;
-        // What it recorded is no longer its: a list of its own is out of
-        // date.
-        inner.lists_out_of_date();
         drop(planning);
-        for want in wants.into_iter().flatten() {
-            if let Err(err) = inner.catalog.drop_want(want).await {
-                tracing::warn!("a removed rule's want can't be dropped: {err}");
-            }
-        }
+        inner.rule_gone(Some(wants)).await;
         self.schedule_or_soon("a rule was removed").await;
         Ok(())
     }
@@ -1213,8 +1192,8 @@ impl Recordings {
 
     /// Deletes a recording `asker` sees, whatever became of it: one that
     /// hasn't ended as [`Recordings::stop_recording`] does, one recorded
-    /// with its file and its copy. Its rule doesn't record the program
-    /// again.
+    /// with its file and its copy. Its rule stays, and doesn't record the
+    /// program again.
     pub async fn remove_recording(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
         let _removing = Removing::new(&self.0.removing, id);
         self.remove_now(asker, id, true).await
@@ -1222,9 +1201,11 @@ impl Recordings {
 
     /// Stops or skips a recording `asker` sees: one scheduled is taken off
     /// the schedule, one under way is stopped and what it wrote goes. Its
-    /// rule doesn't record the program again. One that has ended is refused
-    /// ([`RECORDING_ENDED`]) and stays whole, whenever it ended: whoever
-    /// stops it saw it recording. One stopped already stays so.
+    /// rule doesn't record the program again: one for one program or movie
+    /// goes too, in the same write, as [`Recordings::remove_rule`] removes
+    /// it. One that has ended is refused ([`RECORDING_ENDED`]) and stays
+    /// whole, with its rule, whenever it ended: whoever stops it saw it
+    /// recording. One stopped already stays so.
     pub async fn stop_recording(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
         let _removing = Removing::new(&self.0.removing, id);
         self.remove_now(asker, id, false).await
@@ -1590,10 +1571,12 @@ impl Inner {
     /// by the clock or by its task ([`ENDED`]), is left as it is unless
     /// `ended`.
     async fn stop_under_way(&self, id: Uuid, ended: bool) -> Result<Stopped, LiveError> {
+        let one_off = if ended { None } else { self.one_off_of(id).await? };
         let mut tx = self.live.0.db.write().await?;
         if !self.write_cancel(&mut tx, id, ended).await? {
             return Ok(Stopped::Changed);
         }
+        let wants = self.write_one_off_gone(&mut tx, one_off.as_ref(), id).await?;
         // Read while this holds the one writer, so a tick taking it up after
         // a restart is either seen here, or finds it canceled.
         let stop = self.running.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned();
@@ -1610,6 +1593,8 @@ impl Inner {
             None => false,
         };
         tx.commit().await?;
+        drop(one_off);
+        self.rule_gone(wants).await;
         Ok(Stopped::Canceled { by_task })
     }
 
@@ -1643,6 +1628,7 @@ impl Inner {
     /// way. One whose time is over, or that shares one that has ended, is
     /// left as it is unless `ended`.
     async fn cancel_waiting(&self, id: Uuid, ended: bool) -> Result<Stopped, LiveError> {
+        let one_off = if ended { None } else { self.one_off_of(id).await? };
         let mut tx = self.live.0.db.write().await?;
         let now = self.live.now();
         let Some(shares) = sqlx::query_scalar!(
@@ -1666,8 +1652,89 @@ impl Inner {
             // The cancel isn't kept: it's recorded with the other.
             return Ok(Stopped::Ended);
         }
+        let wants = self.write_one_off_gone(&mut tx, one_off.as_ref(), id).await?;
         tx.commit().await?;
+        drop(one_off);
+        self.rule_gone(wants).await;
         Ok(Stopped::Canceled { by_task: false })
+    }
+
+    /// The rule that goes with a stop of recording `id`, as it records
+    /// nothing else: one for one program or movie. The schedule isn't
+    /// worked out while it's held ([`Recordings::remove_rule`]).
+    async fn one_off_of(&self, id: Uuid) -> Result<Option<OneOff<'_>>, LiveError> {
+        let rule = sqlx::query_scalar!(
+            r#"SELECT l.id AS "id: Uuid" FROM live_recordings r JOIN live_rules l ON l.id = r.rule_id
+               WHERE r.id = ?1 AND l.kind IN ('program', 'movie')"#,
+            id
+        )
+        .fetch_optional(self.live.0.db.read())
+        .await?;
+        Ok(match rule {
+            Some(rule) => Some(OneOff { rule, _planning: self.scheduling.lock().await }),
+            None => None,
+        })
+    }
+
+    /// Writes `one_off` gone with the stop of recording `stopped`, as
+    /// [`Inner::write_rule_gone`] does; none where the stop takes no rule.
+    async fn write_one_off_gone(
+        &self,
+        tx: &mut sqlx::SqliteConnection,
+        one_off: Option<&OneOff<'_>>,
+        stopped: Uuid,
+    ) -> Result<Option<Vec<Uuid>>, LiveError> {
+        match one_off {
+            Some(one_off) => self.write_rule_gone(tx, one_off.rule, Some(stopped)).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Writes a rule gone, with what it scheduled; what it recorded, and
+    /// what records now, stays. So does `stopped`, the recording whose stop
+    /// takes the rule, so the stop sent again finds it stopped. The wants of
+    /// what it scheduled are the caller's to drop ([`Inner::rule_gone`]).
+    async fn write_rule_gone(
+        &self,
+        tx: &mut sqlx::SqliteConnection,
+        rule: Uuid,
+        stopped: Option<Uuid>,
+    ) -> Result<Vec<Uuid>, LiveError> {
+        let wants = sqlx::query_scalar!(
+            r#"DELETE FROM live_recordings WHERE rule_id = ?1 AND state IN ('scheduled', 'conflict')
+               RETURNING want_id AS "w: Uuid""#,
+            rule
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        // What it deleted was kept so it wasn't recorded again; with the
+        // rule gone, that goes too, but for one still stopping, whose task
+        // writes its end.
+        let stopping = self.under_way_json();
+        sqlx::query!(
+            "DELETE FROM live_recordings WHERE rule_id = ?1 AND state IN ('deleted', 'canceled')
+                 AND id NOT IN (SELECT unhex(value) FROM json_each(?2)) AND id IS NOT ?3",
+            rule,
+            stopping,
+            stopped
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!("DELETE FROM live_rules WHERE id = ?1", rule).execute(&mut *tx).await?;
+        Ok(wants.into_iter().flatten().collect())
+    }
+
+    /// After a rule's removal is written: `wants`, of what it scheduled, go,
+    /// and what it recorded is no longer its, so a list of its own is out of
+    /// date. Nothing for `None`: no rule went.
+    async fn rule_gone(&self, wants: Option<Vec<Uuid>>) {
+        let Some(wants) = wants else { return };
+        self.lists_out_of_date();
+        for want in wants {
+            if let Err(err) = self.catalog.drop_want(want).await {
+                tracing::warn!("a removed rule's want can't be dropped: {err}");
+            }
+        }
     }
 
     async fn set_state(&self, id: Uuid, state: RecordingState, reason: Option<&str>) -> Result<(), LiveError> {

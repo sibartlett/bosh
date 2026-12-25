@@ -628,10 +628,12 @@ async fn cancel_timer(
     let TimerOf { recorder, view, rule, .. } = timer_of(&jellyfin, &caller, &id).await?;
     let listed = matches!(view.state, RecordingState::Scheduled | RecordingState::Conflict | RecordingState::Recording);
     match recorder.recordings.stop_recording(&recorder.asker, view.id).await {
-        // Ended since it was read: it stays whole, with its rule.
-        Err(live::LiveError::Invalid { why: RECORDING_ENDED, .. }) if listed => return Ok(StatusCode::NO_CONTENT),
         Ok(()) | Err(live::LiveError::Invalid { why: RECORDING_ENDED, .. }) => {}
         Err(err) => return Err(refused(err)),
+    }
+    // Its rule went with it; ended since it was read, it stays whole, with its rule.
+    if listed {
+        return Ok(StatusCode::NO_CONTENT);
     }
     if let Some(rule) = rule.filter(|r| matches!(r.kind, RuleKind::Program | RuleKind::Movie)) {
         match recorder.recordings.remove_rule(&recorder.asker, rule.id).await {

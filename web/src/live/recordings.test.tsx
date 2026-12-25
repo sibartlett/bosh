@@ -9,7 +9,7 @@ import { pages } from "../ahead";
 import { closeLive } from "../player/store";
 import { forgetShellShown } from "../shell/Shell";
 import { broken, held } from "../forms/testing";
-import { at, DROPPED, events, me, serve, settled, start, twoTabs, type Route } from "../testing";
+import { at, events, me, serve, start, type Route } from "../testing";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await pages.live();
@@ -193,7 +193,7 @@ test("Record makes a rule of one for the program, then the detail says when it r
       return { status: 200, body: { items: made ? [rule()] : [] } };
     },
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: made ? [recording()] : [] } }),
-    "DELETE /api/v1/live/rules/r1": () => {
+    "DELETE /api/v1/live/recordings/rec1": () => {
       made = false;
       return { status: 204 };
     },
@@ -220,7 +220,7 @@ test("Record makes a rule of one for the program, then the detail says when it r
   expect(within(dialog).queryByRole("button", { name: "Record" })).toBeNull();
   await focused("Recording options");
   await userEvent.click(within(dialog).getByRole("button", { name: "Don’t record" }));
-  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(true));
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/recordings/rec1")).toBe(true));
   expect(await within(dialog).findByRole("button", { name: "Record" })).toBeTruthy();
   await focused("Record");
 });
@@ -753,7 +753,7 @@ test("the schedule is asked again when the event stream says it changed", async 
   expect(await screen.findByText("Recording now")).toBeTruthy();
 });
 
-test("stopping a one-off under way asks first, then drops its rule and stops the recording itself", async () => {
+test("stopping a one-off under way asks first, then sends one request, which its rule goes with", async () => {
   const sent = signedIn({
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
     "GET /api/v1/live/schedule": () => ({
@@ -763,7 +763,6 @@ test("stopping a one-off under way asks first, then drops its rule and stops the
       },
     }),
     "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
-    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
   });
   start("/live/recordings");
   await userEvent.click(await screen.findByRole("button", { name: "Stop: Silo" }));
@@ -771,9 +770,9 @@ test("stopping a one-off under way asks first, then drops its rule and stops the
   expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
   await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
   await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/recordings/rec1")).toBe(true));
-  // The rule first: dropping it leaves what's recording alone, so a failure after it can be tried again.
-  const deletes = sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route);
-  expect(deletes).toEqual(["DELETE /api/v1/live/rules/r1", "DELETE /api/v1/live/recordings/rec1"]);
+  await waitFor(() => expect(ask.isConnected).toBe(false));
+  const changes = sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route);
+  expect(changes).toEqual(["DELETE /api/v1/live/recordings/rec1"]);
 });
 
 /** Recordings with Silo recording and a film after it, asked whether to stop Silo. */
@@ -785,7 +784,6 @@ async function askToStop(more: Record<string, Route> = {}) {
   const sent = signedIn({
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: server.items } }),
-    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
     ...more,
   });
   start("/live/recordings");
@@ -820,7 +818,7 @@ test("Recordings leaves alone a recording that ended without the page hearing of
 test("Stop recording? says the recording has ended when the server refuses to stop it", async () => {
   // It ends once the schedule was read, which still has it recording.
   const words = "This recording has already ended, so there's nothing to stop.";
-  const { ask } = await askToStop({
+  const { ask, deletes } = await askToStop({
     "DELETE /api/v1/live/recordings/rec1": () => ({
       status: 422,
       body: { code: "invalid", message: words, details: { fields: { id: words }, reason: "recording_ended" } },
@@ -829,6 +827,8 @@ test("Stop recording? says the recording has ended when the server refuses to st
   await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
   expect(await within(ask).findByText(/^This recording has already ended/)).toBeTruthy();
   expect(within(ask).queryByRole("alert")).toBeNull();
+  // Nothing else was asked for: its rule stays with it.
+  expect(deletes().map((s) => s.route)).toEqual(["DELETE /api/v1/live/recordings/rec1"]);
   expect(within(ask).queryByRole("button", { name: "Stop recording" })).toBeNull();
   await userEvent.click(within(ask).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(ask.isConnected).toBe(false));
@@ -896,7 +896,7 @@ test("Don't record on a one-off says so at the top of Coming up, and Undo makes 
       body: { items: gone ? [] : [rule({ padding_after: 120, keep: "latest", keep_latest: 3, priority: "high" })] },
     }),
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: gone ? [] : [recording()] } }),
-    "DELETE /api/v1/live/rules/r1": async () => {
+    "DELETE /api/v1/live/recordings/rec1": async () => {
       // Long enough to be drawn as it works, as a server's answers are.
       await new Promise((done) => setTimeout(done, 20));
       gone = true;
@@ -1011,7 +1011,6 @@ test("Undo after a one-off's Stop makes its rule again", async () => {
       },
     }),
     "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
-    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
     "POST /api/v1/live/rules": () => {
       by = "r2";
       return { status: 201, body: rule({ id: "r2" }) };
@@ -1122,7 +1121,7 @@ test.each([
   signedIn({
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: made ? [other, ...remade] : [recording()] } }),
-    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
+    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
     "POST /api/v1/live/rules": () => {
       made = true;
       return { status: 201, body: rule({ id: "r2" }) };
@@ -1143,7 +1142,7 @@ test("a one-off's Undo whose schedule can't be read says it's put back, and make
       broken
         ? { status: 500, body: { code: "internal", message: "It broke." } }
         : { status: 200, body: { items: [recording()] } },
-    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
+    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
     "POST /api/v1/live/rules": () => {
       made += 1;
       broken = true;
@@ -1158,45 +1157,42 @@ test("a one-off's Undo whose schedule can't be read says it's put back, and make
   expect(made).toBe(1);
 });
 
-test("a one-off's rule dropped but its recording not stopped, as another tab switched profile, says so", async () => {
-  signedIn({
+test.each([
+  ["was dropped elsewhere", 404],
+  ["stayed as the guide changed", 204],
+])("a one-off to come that's gone, its rule one that %s, isn't recorded", async (_, status) => {
+  let items = [recording()];
+  const sent = signedIn({
+    "DELETE /api/v1/live/rules/r1": () => (status === 204 ? { status } : { status, body: { code: "not_found" } }),
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
-    "GET /api/v1/live/schedule": () => ({
-      status: 200,
-      body: {
-        items: [recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 })],
-      },
-    }),
-    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
-    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items } }),
+    "DELETE /api/v1/live/recordings/rec1": () => {
+      items = [];
+      return { status: 404, body: { code: "not_found", message: "Not found." } };
+    },
   });
-  const { done, switchAfter } = twoTabs();
-  const { client } = start("/live/recordings");
-  await userEvent.click(await screen.findByRole("button", { name: "Stop: Silo" }));
-  const ask = await screen.findByRole("dialog", { name: "Stop recording Silo?" });
-  switchAfter("DELETE /api/v1/live/rules/r1", client);
-  await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
-  expect(await screen.findByText(DROPPED)).toBeTruthy();
-  expect(done).toEqual(["Sam: DELETE /api/v1/live/rules/r1"]);
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Don’t record: Silo" }));
+  expect(await screen.findByText("Won’t record Silo.", { selector: ".lv-notice span" })).toBeTruthy();
+  expect(screen.queryByText("Not found.")).toBeNull();
+  expect(sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route)).toEqual([
+    "DELETE /api/v1/live/recordings/rec1",
+    "DELETE /api/v1/live/rules/r1",
+  ]);
 });
 
-test("a one-off to come goes with its rule, so nothing's said of a switch heard before its own answer", async () => {
-  const [RULE, OWN] = ["DELETE /api/v1/live/rules/r1", "DELETE /api/v1/live/recordings/rec1"];
-  signedIn({
-    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
-    "GET /api/v1/live/schedule": () => ({
-      status: 200,
-      body: { items: [recording({ start: Date.now() + HOUR, stop: Date.now() + 2 * HOUR })] },
+test("a series' airing the guide has scheduled anew isn't said to be skipped", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ kind: "series" })] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording()] } }),
+    "DELETE /api/v1/live/recordings/rec1": () => ({
+      status: 404,
+      body: { code: "not_found", message: "Not found." },
     }),
-    [RULE]: () => ({ status: 204 }),
-    [OWN]: () => ({ status: 404, body: { code: "not_found", message: "Not found." } }),
   });
-  const { refused, switchBefore } = twoTabs();
-  const { client } = start("/live/recordings");
-  switchBefore(OWN);
-  await userEvent.click(await screen.findByRole("button", { name: "Don’t record: Silo" }));
-  await screen.findByRole("button", { name: "User menu for Kid" });
-  await settled(client);
-  expect(refused).toContain(OWN);
-  expect(screen.queryByText(DROPPED)).toBeNull();
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: /^(Skip this one|Don’t record): Silo/ }));
+  expect(await screen.findByText("Not found.")).toBeTruthy();
+  expect(screen.queryByText(/^Won’t record/)).toBeNull();
+  expect(sent.filter((s) => s.route === "DELETE /api/v1/live/rules/r1")).toEqual([]);
 });

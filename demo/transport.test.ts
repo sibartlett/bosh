@@ -113,6 +113,21 @@ test("a recording that has ended is deleted only when that's asked, as on a serv
   expect((await listed()).map((r: { id: string }) => r.id)).not.toContain(recorded.id);
 });
 
+test("a one-off's rule goes with its recording, as on a server, and a series' stays", async () => {
+  await timed(async () => {
+    const { get, change, record, scheduled } = recorderVisit();
+    const rules = async () => ids((await get("/live/rules")).items);
+    const [series] = await scheduled("demo-recording-rule");
+    await change("/live/recordings/" + series.id, "DELETE");
+    const once = await record("program", nextMarathon);
+    expect(await rules()).toContain(once.id);
+    const [airing] = await scheduled(once.id);
+    await change("/live/recordings/" + airing.id, "DELETE");
+    expect(await rules()).toEqual(["demo-recording-rule"]);
+    expect(ids((await get("/live/schedule")).items)).not.toContain(airing.id);
+  }, atFive);
+});
+
 test("the sample series' airing is always one still to come", async () => {
   const fetch = transport(createDemoClock());
   const schedule = async () => (await (await fetch(url("/live/schedule"))).json()).items;

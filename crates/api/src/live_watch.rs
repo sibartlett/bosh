@@ -197,12 +197,8 @@ pub(crate) async fn busy_views(state: &AppState, busy: Vec<Busy>, caller: &Calle
     let mut views = Vec::with_capacity(busy.len());
     for held in busy {
         let sees = match &sight {
-            _ if caller.admin => true,
-            Some((live, seeing)) => live.sees_channel(seeing, held.channel.id).await.unwrap_or_else(|err| {
-                tracing::error!("whether a profile sees a channel can't be read: {err}");
-                false
-            }),
-            None => false,
+            Some((live, seeing)) => live.names_channel(caller.admin, Some(seeing), held.channel.id).await,
+            None => caller.admin,
         };
         views.push(busy_view(held, sees, caller, &names));
     }

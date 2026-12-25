@@ -603,20 +603,26 @@ export function Guide(props: {
     return unit ? `${row}:${unit.start}` : `${row}:c`;
   };
   const drawnRows = items.filter((i): i is Extract<typeof i, { kind: "row" }> => i.kind === "row");
-  const visibleRows = drawnRows.filter(
-    (i) => i.top + rowH > view.top - timesH && i.top < view.top - timesH + view.height,
-  );
+  // Below the row of times, which covers the rows scrolled past: those whole first, then those cut off.
+  const inView = { top: view.top, foot: view.top + view.height - timesH };
+  const visibleRows = drawnRows.filter((i) => i.top + rowH > inView.top && i.top < inView.foot);
+  const whole = visibleRows.filter((i) => i.top >= inView.top && i.top + rowH <= inView.foot);
   let stop: string | null = active ? keyIn(active.row, active.at) : null;
   if (!stop || !drawnRows.some((i) => i.row === active?.row)) {
     stop = null;
-    for (const item of visibleRows.length ? visibleRows : drawnRows) {
+    for (const item of visibleRows.length ? [...whole, ...visibleRows] : drawnRows) {
       stop = keyIn(item.row, at);
       if (stop) break;
     }
   }
 
-  const focused =
-    typeof active?.at === "number" && onTv() ? programAt(rowData(active.row)?.programs ?? [], active.at) : null;
+  // On a TV, what a remote's focus is on, or goes to from outside the guide: always something, as the line
+  // keeps its room, but for a move to a row still loading.
+  const loading = active !== null && !rowData(active.row) && drawnRows.some((i) => i.row === active.row);
+  const stopCell = stop !== null && !loading && onTv() ? cellOf(stop) : null;
+  const stopRow = stopCell && rowData(stopCell.row);
+  const stopProgram = stopRow && unitsIn(stopRow.programs).find((p) => p.start === stopCell.at);
+  const stopUnder = stopCell && sections[drawnRows.find((i) => i.row === stopCell.row)?.section ?? -1]?.region;
   /** Scrolls row `row` into view (with `time`'s cell where there's one). */
   const reveal = (row: number, time: Active["at"], center = false) => {
     const scroll = scroller.current;
@@ -840,13 +846,23 @@ export function Guide(props: {
       >
         {onTv() && (
           <div className="lv-focused">
-            {focused && (
+            {stopProgram ? (
               <>
-                <bdi>{focused.programs.map((p) => p.title).join(" · ")}</bdi>{" "}
+                <bdi>{stopProgram.programs.map((p) => p.title).join(" · ")}</bdi>{" "}
                 <span>
-                  {timeOfDay(focused.start)} – {timeOfDay(focused.stop)}
+                  {timeOfDay(stopProgram.start)} – {timeOfDay(stopProgram.stop)}
                 </span>
               </>
+            ) : (
+              stopRow && (
+                <>
+                  <bdi>
+                    <RegionTag region={twinRegion(stopRow.channel, stopUnder)} className="lv-region" />
+                    {stopRow.channel.name}
+                  </bdi>{" "}
+                  <span>{stopRow.channel.number}</span>
+                </>
+              )
             )}
           </div>
         )}

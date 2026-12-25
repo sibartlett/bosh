@@ -4,7 +4,7 @@
 // player. A member sees only its own profile's; administrators see
 // everyone's, each named with whose it is.
 import { useQuery } from "@tanstack/react-query";
-import { api, BACKGROUND, call, Failure } from "../../api";
+import { api, call, Failure } from "../../api";
 import { forNow, inTurn } from "../../askedAs";
 import { locale, t } from "../../i18n";
 import type { components } from "../../schema";
@@ -97,37 +97,31 @@ export function isMovie(program: Pick<ProgramView, "movie">): boolean {
 }
 
 /**
- * Don't record one airing. A one-off's rule goes with it; a series' rule
- * skips the airing. One under way is stopped by its recording either way:
- * dropping its rule leaves what's recording now alone. Answers its rule,
- * as it was, where it has one.
+ * Don't record one airing. The server drops a one-off's rule with it, all or
+ * nothing; a series' rule skips the airing. Answers its rule, as it was,
+ * where it has one.
  */
 export async function unrecord(recording: Recording, known: Rule | undefined): Promise<Rule | undefined> {
   let rule = known;
-  // Its rule, asked for when the rules aren't read yet: a one-off's mustn't be left behind.
-  const readRule = async () => {
-    const id = recording.rule;
-    if (!rule && id) rule = await unlessGone(call(api.GET("/api/v1/live/rules/{id}", { params: { path: { id } } })));
-  };
-  const dropRule = (id: string) =>
-    unlessGone(call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id } } })));
-  const stop = forNow((headers: Record<string, string> = {}) =>
-    call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } }, headers })),
-  );
   await inTurn([
-    readRule,
+    // Its rule, asked for when the rules aren't read yet: Undo makes a one-off's again.
     async () => {
-      if (rule?.kind !== "program" && rule?.kind !== "movie") return stop();
-      const { id } = rule;
-      // The rule first: dropping it leaves a recording under way alone, so a
-      // failure after it leaves a mark with no rule, which trying again stops.
-      // Gone already (an earlier try got this far) is as good as dropped.
-      if (recording.state === "recording") return inTurn([() => dropRule(id), () => stop()]);
-      await dropRule(id);
-      // One that started since it was read outlives its rule: it's stopped
-      // too. One still to come went with its rule (`404`), so there's
-      // nothing of the change left to lose.
-      return unlessGone(stop(Date.now() < recording.start ? { [BACKGROUND]: "1" } : {}));
+      const id = recording.rule;
+      if (!rule && id) rule = await unlessGone(call(api.GET("/api/v1/live/rules/{id}", { params: { path: { id } } })));
+    },
+    async () => {
+      const dropRule = forNow((id: string) =>
+        call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id } } })),
+      );
+      try {
+        await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
+      } catch (error) {
+        // One still to come may have gone since the page read it: with its rule, or as the guide changed, which
+        // leaves its rule. A one-off's goes too; a series' may have scheduled the airing anew.
+        const series = rule && !isOneOff(rule);
+        if (!isGone(error) || recording.state === "recording" || series) throw error;
+        if (rule) await unlessGone(dropRule(rule.id));
+      }
     },
   ]);
   return rule;
@@ -138,12 +132,18 @@ export function hasEnded(error: unknown): boolean {
   return error instanceof Failure && error.status === 422 && error.reason === "recording_ended";
 }
 
-/** What `asked` answers; nothing for what's gone (`404`). */
+/** Whether a rule is for one program or movie, not a series. */
+const isOneOff = (rule: Pick<Rule, "kind">) => rule.kind === "program" || rule.kind === "movie";
+
+/** Whether what was asked for is gone (`404`). */
+const isGone = (error: unknown) => error instanceof Failure && error.status === 404;
+
+/** What `asked` answers; nothing for what's gone. */
 async function unlessGone<T>(asked: Promise<T>): Promise<T | undefined> {
   try {
     return await asked;
   } catch (error) {
-    if (error instanceof Failure && error.status === 404) return undefined;
+    if (isGone(error)) return undefined;
     throw error;
   }
 }

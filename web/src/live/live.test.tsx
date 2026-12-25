@@ -1328,16 +1328,15 @@ test("the page's own tab is brought back when what needs attention pushes it out
   await waitFor(() => expect(tabs.scrollLeft).toBe(400));
 });
 
+/** Refused as a connection that won't open is, for `reason`. */
+const didntOpen = (reason: string) => () => ({
+  status: 400,
+  body: { code: "invalid", message: "The connection didn't open.", details: { reason } },
+});
+
 test("a guide that won't open says why in its dialog", async () => {
   signedIn({
-    "POST /api/v1/connections": () => ({
-      status: 400,
-      body: {
-        code: "invalid",
-        message: "The connection didn't open. Check its settings.",
-        details: { reason: "live.guide_cut_off" },
-      },
-    }),
+    "POST /api/v1/connections": didntOpen("live.guide_cut_off"),
   });
   start("/settings/live-tv/guides");
   await userEvent.click((await screen.findAllByRole("button", { name: /Add a guide/ }))[0]!);
@@ -1348,7 +1347,87 @@ test("a guide that won't open says why in its dialog", async () => {
   await userEvent.type(within(dialog).getByRole("textbox", { name: /Address/ }), "https://example.tv/guide.xml");
   await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
   const said = await within(dialog).findByRole("alert");
-  expect(said.textContent).toBe("Its guide stopped part wayThe connection didn't open. Check its settings.");
+  expect(said.textContent).toBe("Its guide stopped part wayThe connection didn't open.");
+});
+
+test.each([
+  ["xtream", ["Server address", "User name", "Password"], "live.refused", "It refused the sign-in"],
+  ["m3u", ["Playlist address"], "live.not_a_playlist", "What's at its address or path isn't a playlist"],
+  ["hdhomerun", ["Tuner address"], "hdhomerun.not_a_tuner", "What's at its address isn't a tuner"],
+])("an %s provider that won't open says why, tested and added", async (kind, fields, reason, why) => {
+  signedIn({
+    "GET /api/v1/live/discover": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/live/providers/test": didntOpen(reason),
+    "POST /api/v1/live/providers": didntOpen(reason),
+  });
+  start(`/settings/live-tv/providers/new/${kind}`);
+  for (const field of fields) await userEvent.type(await screen.findByLabelText(field), "example");
+  await userEvent.click(screen.getByRole("button", { name: "Test" }));
+  expect((await screen.findByText(why)).parentElement!.textContent).toBe(`${why}The connection didn't open.`);
+  await userEvent.click(screen.getByRole("button", { name: /^Add/ }));
+  expect((await screen.findByRole("alert")).textContent).toBe(`${why}The connection didn't open.`);
+  expect(screen.getAllByText(why)).toHaveLength(1);
+});
+
+test("Schedules Direct says why it didn't sign in", async () => {
+  signedIn({ "POST /api/v1/connections": didntOpen("schedulesdirect.refused") });
+  start("/settings/live-tv/guides/sd");
+  await userEvent.type(await screen.findByLabelText("Schedules Direct user name"), "sam.b");
+  await userEvent.type(screen.getByLabelText("Password"), "wrong");
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Schedules Direct refused the sign-inThe connection didn't open.",
+  );
+});
+
+test("a provider says why its test or its edit didn't open it", async () => {
+  signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [provider()] } }),
+    "GET /api/v1/connections": () => ({
+      status: 200,
+      body: { items: [connection("c-north", "xtream", "Northwind IPTV")] },
+    }),
+    "POST /api/v1/live/providers/test": didntOpen("live.expired"),
+    "PATCH /api/v1/connections/c-north": didntOpen("live.refused"),
+  });
+  start("/settings/live-tv");
+  const card = (await screen.findByRole("heading", { name: "Northwind IPTV" })).closest("article")!;
+  await userEvent.click(within(card).getByRole("button", { name: "Test" }));
+  expect(await within(card).findByText("The subscription has expired")).toBeTruthy();
+  expect(within(card).getByText("The connection didn't open.")).toBeTruthy();
+  expect(await screen.findByText("The connection didn't open. The subscription has expired")).toBeTruthy();
+  await userEvent.click(within(card).getByRole("button", { name: "Edit Northwind IPTV" }));
+  const dialog = await screen.findByRole("dialog", { name: "Northwind IPTV" });
+  await userEvent.type(within(dialog).getByLabelText("Password"), "wrong");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe(
+    "It refused the sign-inThe connection didn't open.",
+  );
+});
+
+test("a provider counts one channel as one, and its pill agrees with its notice", async () => {
+  const one = (id: string, refresh_error: string | null) =>
+    provider({ id, name: id, integration: "m3u", subscription: null, channels: 1, groups: 1, refresh_error });
+  signedIn({
+    "GET /api/v1/live/providers": () => ({
+      status: 200,
+      body: { items: [one("Fine", null), one("Away", "not_answering"), one("Cut", "live.malformed")] },
+    }),
+    "POST /api/v1/live/providers/test": () => ({
+      status: 200,
+      body: { facts: [{ key: "live.lineup", values: { channels: "1", groups: "1" } }] },
+    }),
+  });
+  start("/settings/live-tv");
+  const card = async (name: string) => within((await screen.findByRole("heading", { name })).closest("article")!);
+  expect((await card("Fine")).getByText("M3U playlist · 1 channel in 1 group")).toBeTruthy();
+  await userEvent.click((await card("Fine")).getByRole("button", { name: "Test" }));
+  expect(await (await card("Fine")).findByText("1 channel in 1 group")).toBeTruthy();
+  expect((await card("Away")).getByText("It isn't answering")).toBeTruthy();
+  expect((await card("Away")).getByText("Can't reach it")).toBeTruthy();
+  expect((await card("Cut")).getByText("What it sent couldn't be read")).toBeTruthy();
+  expect((await card("Cut")).getByText("Needs attention")).toBeTruthy();
+  expect((await card("Cut")).queryByText("Can't reach it")).toBeNull();
 });
 
 test("every reason the server gives for a provider's or a guide's trouble has words of its own", () => {

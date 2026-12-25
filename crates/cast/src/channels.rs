@@ -152,11 +152,12 @@ pub enum ChannelError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StopReason {
     /// Someone took its connection over: their name, whether it was the
-    /// caster themselves elsewhere, and what they watch.
+    /// caster themselves elsewhere, and what they watch, where the caster
+    /// sees it.
     /// `on`, the device it was taken on, said only to whoever took it.
     /// `limited`, the provider whose connections were all in use and its
     /// limit; none for a channel moved at the profile's streams limit.
-    TakenOver { by: String, you: bool, channel: String, on: Option<String>, limited: Option<(String, u32)> },
+    TakenOver { by: String, you: bool, channel: Option<String>, on: Option<String>, limited: Option<(String, u32)> },
     /// The provider took its connection back (live.md#taken-back).
     TakenBack,
     /// Every feed of its channel failed.
@@ -166,8 +167,9 @@ pub enum StopReason {
     Lost,
     /// An administrator stopped it in Activity.
     Stopped(StopNote),
-    /// A recording took its connection.
-    Recording { channel: String },
+    /// A recording took its connection, of `channel`, where the caster sees
+    /// it.
+    Recording { channel: Option<String> },
     /// The profile may no longer watch the channel.
     NotAllowed,
     /// It changed channel on the device, and the channel it changed to
@@ -579,7 +581,7 @@ impl Casting {
                     let moved = StopReason::TakenOver {
                         by: who.name.clone(),
                         you: true,
-                        channel: channel.name.clone(),
+                        channel: Some(channel.name.clone()),
                         on: Some(device.name.clone()),
                         limited: None,
                     };

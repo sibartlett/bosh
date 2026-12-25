@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM live_recordings WHERE rule_id = ?1 AND state IN ('deleted', 'canceled')\n                 AND id NOT IN (SELECT unhex(value) FROM json_each(?2)) AND id IS NOT ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "49bbd4694e7630d502e4224a9d519222b1feee77d5be63b7d643a5ca7af0f49e"
+}

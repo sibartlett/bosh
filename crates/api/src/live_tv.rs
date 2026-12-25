@@ -13,7 +13,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use integrations::{OpenFailed, Role};
+use integrations::Role;
 use live::recordings::{RECORDING_ENDED, STILL_STOPPING};
 use live::{
     Apart, ChannelChange, ChannelPage, ChoiceRegion, EditorChannel, EditorFilter, EditorPage, Filter, GroupChange,
@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use crate::connections::why_not_open;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, admin_watching};
 use crate::{AppState, profile_limits};
@@ -292,12 +293,7 @@ pub(crate) async fn test_provider(
     match state.connections.test(&request.integration, request.provider, request.settings).await {
         Ok(summary) => Json(TestedProvider { facts: summary.facts }).into_response(),
         Err(err) => {
-            let reason = match &err {
-                OpenFailed::Open(open) => {
-                    serde_json::json!({ "reason": open.reason.key, "reason_values": open.reason.values })
-                }
-                _ => serde_json::json!({ "reason": "cant_connect" }),
-            };
+            let reason = why_not_open(&err);
             ApiError::new(ErrorCode::Invalid, "connections.didntOpen").with_details(reason).into_response()
         }
     }

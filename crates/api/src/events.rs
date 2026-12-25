@@ -170,7 +170,8 @@ pub enum EventType {
     /// (`taken_over`, with `by`, the profile's name who took it,
     /// `channel`, and `provider` and `provider_limit`, the provider whose
     /// connections were all in use and how many it has; `recording`, with
-    /// `channel`; `offline`; `not_allowed`).
+    /// `channel`; `offline`; `not_allowed`). `channel` is null where the
+    /// profile doesn't see it.
     /// The player stops and says why.
     LiveSessionEnded,
     /// A Live TV channel the profile cast stopped other than by its own
@@ -184,7 +185,8 @@ pub enum EventType {
     /// another app took it, or nothing fetched), `stopped` (with
     /// `stopped_by` and `message`), `recording` (with `taken_channel`),
     /// `not_allowed`, or `change_failed` (with `changed_to`: the channel it
-    /// changed to didn't start, and the device is stopped). The web client's remote says why.
+    /// changed to didn't start, and the device is stopped). `taken_channel` is
+    /// null where the profile doesn't see it. The web client's remote says why.
     CastStopped,
     /// A recording started, ended or was deleted (to its profile and the
     /// administrators): its `recording` id and `state` (`recording`,

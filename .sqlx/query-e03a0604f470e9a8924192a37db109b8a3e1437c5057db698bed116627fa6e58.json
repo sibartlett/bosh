@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.id AS \"id: Uuid\" FROM live_recordings r JOIN live_rules l ON l.id = r.rule_id\n               WHERE r.id = ?1 AND l.kind IN ('program', 'movie')",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e03a0604f470e9a8924192a37db109b8a3e1437c5057db698bed116627fa6e58"
+}

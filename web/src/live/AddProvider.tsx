@@ -10,7 +10,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { api, call, Failure } from "../api";
 import { count } from "../format";
 import { lookForLineup } from "../shell/liveEntry";
-import { AreaHead, asError, fieldError } from "../settings/common";
+import { AreaHead, fieldError } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
 import {
   Button,
@@ -37,6 +37,7 @@ import {
   type Fact,
   type Kind,
 } from "./data";
+import { OpenProblem } from "./OpenProblem";
 import { kindIcon, Steps } from "./parts";
 
 type Source = "address" | "file";
@@ -444,11 +445,11 @@ export function AddProvider() {
               {large && t("add.large")}
             </Notice>
           )}
-          {test.error != null && <Notice tone="problem" title={asError(test.error).message} live={false} />}
+          {test.error != null && <OpenProblem error={test.error} alert={false} />}
         </div>
         {add.error != null && !fieldError(add.error, "name") && (
           <div id={whyId}>
-            <Problem error={asError(add.error)} />
+            <OpenProblem error={add.error} />
           </div>
         )}
         <div className="flex flex-wrap items-center gap-3">

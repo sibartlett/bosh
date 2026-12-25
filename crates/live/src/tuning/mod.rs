@@ -13,6 +13,7 @@ mod buffer;
 pub mod connections;
 mod feeds;
 mod sign_ins;
+mod taken;
 mod tuner;
 
 use std::collections::{HashMap, VecDeque};
@@ -277,16 +278,17 @@ pub enum EndReason {
     Gone,
     /// Someone took its connection over (live.md#taking-over-among-local-viewers):
     /// their profile's name, its id, and the device they took it on, with
-    /// the provider whose connections were all in use and its limit.
-    TakenOver { by: String, by_profile: Uuid, channel: String, device: String, provider: String, limit: u32 },
+    /// the provider whose connections were all in use and its limit. `channel`
+    /// is what they watch, `None` where the profile told doesn't see it.
+    TakenOver { by: String, by_profile: Uuid, channel: Option<String>, device: String, provider: String, limit: u32 },
     /// An administrator stopped it in Activity.
     Stopped(StopNote),
     /// Every feed of its channel failed.
     Offline,
     /// Something else started on its device.
     Replaced,
-    /// A recording took its connection.
-    Recording { channel: String },
+    /// A recording took its connection, of `channel`, as above.
+    Recording { channel: Option<String> },
     /// Its viewer may no longer watch the channel.
     NotAllowed,
 }
@@ -2410,8 +2412,8 @@ impl Inner {
             for index in order.iter().copied() {
                 if let Some((Decision::Record(at), in_use)) = decisions.get(&feeds[index].provider) {
                     let taken = in_use[*at].0.clone();
-                    let reason = EndReason::Recording { channel: channel.name.clone() };
-                    self.end_where(|s| s.tuner.id == taken.id, &reason);
+                    let sees = self.who_sees(&taken, channel).await;
+                    self.end_taken(&taken, channel, &sees, |channel| EndReason::Recording { channel });
                     self.halt(&taken).await;
                     return self.start(channel, feeds, index).await;
                 }
@@ -2426,7 +2428,9 @@ impl Inner {
                 in_use.iter().find(|(t, _)| t.id == connection).map(|(t, _)| (i, t.clone()))
             });
             let Some((index, taken)) = target else { return Err(TuneError::NotYours) };
-            if !self.busy(&taken, viewer).can_take_over {
+            let sees = self.who_sees(&taken, channel).await;
+            // One let go meanwhile is nobody's to refuse.
+            if !self.busy(&taken, viewer).can_take_over && !self.unwatched(&taken) {
                 return Err(TuneError::NotYours);
             }
             // The viewer's own session this gives way to ends as replaced,
@@ -2441,15 +2445,9 @@ impl Inner {
                     self.end(old, EndReason::Replaced);
                 }
             }
-            let reason = EndReason::TakenOver {
-                by: viewer.name.clone(),
-                by_profile: viewer.profile,
-                channel: channel.name.clone(),
-                device: watch.map(|w| w.client.device.clone()).unwrap_or_default(),
-                provider: taken.state().provider_name.clone(),
-                limit: limits.get(&feeds[index].provider).copied().unwrap_or(1),
-            };
-            self.end_where(|s| s.tuner.id == taken.id, &reason);
+            let device = watch.map(|w| w.client.device.as_str()).unwrap_or_default();
+            let limit = limits.get(&feeds[index].provider).copied().unwrap_or(1);
+            self.end_taken_over(&taken, channel, &sees, (viewer, device), limit);
             self.halt(&taken).await;
             return self.start(channel, feeds, index).await;
         }

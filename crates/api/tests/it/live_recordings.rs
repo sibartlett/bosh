@@ -373,6 +373,23 @@ async fn a_profile_that_doesnt_record_is_refused() {
 }
 
 #[tokio::test]
+async fn stopping_a_one_programs_recording_takes_its_rule_in_the_same_request() {
+    let s = server().await;
+    let (status, rule) = s.json("sam", Method::POST, "/api/v1/live/rules", Some(s.quiz("program"))).await;
+    assert_eq!(status, StatusCode::CREATED, "{rule}");
+    let (_, schedule) = s.json("sam", Method::GET, "/api/v1/live/schedule", None).await;
+    let stop = format!("/api/v1/live/recordings/{}", schedule["items"][0]["id"].as_str().unwrap());
+    // Sent again, it's stopped already.
+    for _ in 0..2 {
+        assert_eq!(s.json("sam", Method::DELETE, &stop, None).await.0, StatusCode::NO_CONTENT);
+        let (_, rules) = s.json("sam", Method::GET, "/api/v1/live/rules", None).await;
+        assert_eq!(rules["items"], json!([]), "{rules}");
+        let (_, schedule) = s.json("sam", Method::GET, "/api/v1/live/schedule", None).await;
+        assert_eq!(schedule["items"], json!([]), "{schedule}");
+    }
+}
+
+#[tokio::test]
 async fn one_that_has_ended_is_deleted_only_when_thats_asked() {
     let s = server().await;
     for (n, state) in [(11, "recorded"), (12, "missed"), (13, "failed")] {

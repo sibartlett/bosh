@@ -22,7 +22,7 @@ use catalog::Catalog;
 use context::{Context, ManualClock, SeededRandom};
 use futures_util::StreamExt;
 use integrations::{Connections, Registry, Role, SecretKey};
-use live::tuning::{EndReason, Gone, Plays, Timings, TuneError, Tuning, Viewer, Watch};
+use live::tuning::{Allowed, EndReason, Gone, Plays, Timings, TuneError, Tuning, Viewer, Watch};
 use live::{Filter, Live, ProviderChange, Seeing};
 use live_api::ts::fake;
 use playback::{Playback, StopNote, Transcoder, Transcoders};
@@ -139,6 +139,18 @@ impl LiveRules for Rules {
     }
 }
 
+impl Allowed for Rules {
+    fn seeing<'a>(
+        &'a self,
+        profile: Uuid,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<Seeing>, String>> + Send + 'a>> {
+        Box::pin(async move {
+            let limit = self.live_limit(profile, false).await;
+            Ok(limit.watch.then_some(Seeing { profile, groups: limit.groups }))
+        })
+    }
+}
+
 struct Setup {
     _dir: tempfile::TempDir,
     clock: Arc<ManualClock>,
@@ -192,6 +204,7 @@ async fn setup() -> Setup {
     let playback = Playback::new(context.clone(), db.clone(), catalog.clone(), connections, transcoders);
     let seen = Arc::new(Seen::default());
     let rules = Rules::default();
+    tuning.set_allowed(Arc::new(rules.clone()));
     let options = Options {
         listening: here(),
         setup_port: 9,
@@ -556,10 +569,27 @@ async fn a_cast_whose_connection_is_taken_over_stops_and_its_caster_is_told_who(
     let limited = Some(("Antenna".into(), 1));
     assert_eq!(
         stop.reason,
-        StopReason::TakenOver { by: "Sam".into(), you: false, channel: "Nine".into(), on: None, limited }
+        StopReason::TakenOver { by: "Sam".into(), you: false, channel: Some("Nine".into()), on: None, limited }
     );
     next(&mut sent, "STOP").await;
     s.casts_become(0).await;
+}
+
+#[tokio::test]
+async fn what_a_stopped_cast_says_goes_by_the_channels_its_profile_sees() {
+    let s = setup().await;
+    s.provider("Antenna", &["Seven", "Nine"], 1).await;
+    let (seven, nine) = (s.channel("Seven").await, s.channel("Nine").await);
+    let (tv, mut sent, _say) = s.device().await;
+    let mut told = s.casting.channels_stopped();
+    s.cast(&alex(), &tv, seven).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    s.rules.0.lock().unwrap().insert(ALEX.profile, LiveLimit { groups: Some(Vec::new()), ..LiveLimit::none() });
+    let Err(TuneError::NoConnectionFree(busy)) = s.watch_here(&sam(), nine, None).await else { panic!("Alex's cast") };
+    s.watch_here(&sam(), nine, Some(busy[0].connection)).await.unwrap();
+    let stop = stopped(&mut told).await;
+    let StopReason::TakenOver { by, channel, .. } = stop.reason else { panic!("{:?}", stop.reason) };
+    assert_eq!((by.as_str(), channel), ("Sam", None));
 }
 
 #[tokio::test]
@@ -699,7 +729,7 @@ async fn at_its_streams_limit_a_channel_cast_to_another_device_moves_there() {
     let moved = StopReason::TakenOver {
         by: "Alex".into(),
         you: true,
-        channel: "Seven".into(),
+        channel: Some("Seven".into()),
         on: Some(den.name),
         limited: None,
     };

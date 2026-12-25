@@ -2,7 +2,7 @@
 // routes and Schedules Direct's under `/connections`), and what the pages
 // share: the queries, the large-lineup rule, and the server's keys (a
 // test's facts, a refresh's error) in words.
-import { api, call } from "../api";
+import { api, call, Failure } from "../api";
 import { count } from "../format";
 import { i18n, locale, t } from "../i18n";
 import type { components } from "../schema";
@@ -196,9 +196,7 @@ function factWords(fact: Fact): string | null {
   const n = (key: string) => Number(v[key] ?? 0);
   switch (fact.key) {
     case "live.lineup":
-      return n("groups") > 0
-        ? t("live:facts.lineup", { channels: count(n("channels")), groups: count(n("groups")), count: n("groups") })
-        : t("live:facts.channels", { channels: count(n("channels")), count: n("channels") });
+      return lineupWords(n("channels"), n("groups"));
     case "live.connections":
       return t("live:facts.connections", { count: n("limit"), shown: count(n("limit")) });
     case "live.subscription": {
@@ -224,6 +222,17 @@ function factWords(fact: Fact): string | null {
     default:
       return null;
   }
+}
+
+/** "1 channel". */
+export function channelsWords(channels: number): string {
+  return t("live:facts.channels", { channels: count(channels), count: channels });
+}
+
+/** "1,284 channels in 41 groups", each number with words of its own; only the channels where it has no groups. */
+export function lineupWords(channels: number, groups: number): string {
+  if (groups === 0) return channelsWords(channels);
+  return t("live:facts.lineup", { channels: channelsWords(channels), groups: count(groups), count: groups });
 }
 
 /** The channels and groups a test or an add found, if it said. */
@@ -256,6 +265,25 @@ export function knownTrouble(key: string | null | undefined): string | null {
   if (!key) return null;
   const name = `live:trouble.keys.${key.replace(/\./g, "_")}`;
   return i18n.exists(name) ? t(name as "live:trouble.keys.cant_connect") : null;
+}
+
+/** Why adding, changing or testing a connection didn't open it, in words; null where the server gives no reason with any. */
+export function whyNotOpen(error: unknown): string | null {
+  return error instanceof Failure ? knownTrouble(error.reason) : null;
+}
+
+const OUT_OF_REACH = new Set([
+  "cant_connect",
+  "unreachable",
+  "not_answering",
+  "dns_down",
+  "name_not_found",
+  "address_not_found",
+]);
+
+/** Whether trouble is that it can't be reached, rather than what it answered or how it's set up. */
+export function outOfReach(key: string): boolean {
+  return OUT_OF_REACH.has(key);
 }
 
 /** A connection's health: working, in trouble (with why), or not checked yet. */

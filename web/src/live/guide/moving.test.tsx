@@ -222,6 +222,54 @@ test("on a TV, a channel's number leads to it though its row is still loading", 
   await waitFor(() => expect(focused()).toBe("Now 300"));
 });
 
+test("on a TV, the line above the times always says what focus is on, or goes to", async () => {
+  onTv();
+  signedIn(3);
+  await labeled("Now 1");
+  const line = () => document.querySelector(".lv-focused")!.textContent;
+  // Focus is outside the guide: the program it goes to, on its first channel.
+  expect(document.activeElement!.closest(".lv-guide")).toBeNull();
+  await waitFor(() => expect(line()).toMatch(/^Now 1 .+ – .+/));
+  act(() => document.querySelector<HTMLElement>('.lv-guide [aria-label^="Now 2"]')!.focus());
+  expect(line()).toMatch(/^Now 2 /);
+  // Its star, then its channel.
+  press("ArrowLeft");
+  expect(line()).toBe("Channel 2 2");
+  press("ArrowLeft");
+  expect(focused()).toBe("Watch 2 Channel 2");
+  expect(line()).toBe("Channel 2 2");
+});
+
+test("on a TV, a guide scrolled part way down a row goes to the first whole one, and names its program", async () => {
+  onTv();
+  signedIn(60);
+  await labeled("Now 1");
+  const guide = document.querySelector<HTMLElement>(".lv-guide-scroll")!;
+  guide.scrollTop = 1000;
+  fireEvent.scroll(guide);
+  const stop = () => document.querySelector<HTMLElement>('.lv-guide [data-key][tabindex="0"]')!;
+  const top = () => parseFloat(stop().closest<HTMLElement>(".lv-item")!.style.top);
+  await waitFor(() => expect(top()).toBeGreaterThanOrEqual(1000));
+  const title = /^Now \d+/.exec(stop().getAttribute("aria-label")!)![0];
+  expect(document.querySelector(".lv-focused")!.textContent).toContain(`${title} `);
+});
+
+test("on a TV, the line above the times names the program focus goes to where one before it runs over", async () => {
+  onTv();
+  const minutes = (n: number) => Date.now() + n * 60_000;
+  signedIn(1, {
+    "GET /api/v1/live/guide": (_, url) => {
+      const body = rows(url, 1);
+      const [first, second] = body.rows[0]!.programs;
+      Object.assign(first!, { start: minutes(-90), stop: minutes(-20), title: "Runs over" });
+      Object.assign(second!, { start: minutes(-25), stop: minutes(35), title: "On now" });
+      return { status: 200, body };
+    },
+  });
+  await labeled("On now");
+  await waitFor(() => expect(document.querySelector(".lv-focused")!.textContent).toMatch(/^On now /));
+});
+
 test("a control chosen while the guide waits to have focus back keeps it", async () => {
   onTv();
   const loads: (() => void)[] = [];

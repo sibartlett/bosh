@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT want_id AS \"w: Uuid\" FROM live_recordings WHERE rule_id = ?1 AND state IN ('scheduled', 'conflict')",
+  "query": "DELETE FROM live_recordings WHERE rule_id = ?1 AND state IN ('scheduled', 'conflict')\n               RETURNING want_id AS \"w: Uuid\"",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       true
     ]
   },
-  "hash": "924e94a4d58657d83f7912bd75ad484b6d9040f492e4be390ab19a38018dbe76"
+  "hash": "c0cd1f7e027e9b6539b31e662d4106ac10e989fd17197633ec355caaa1d11eb1"
 }
