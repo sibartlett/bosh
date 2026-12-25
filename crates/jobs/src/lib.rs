@@ -1126,9 +1126,9 @@ impl Jobs {
     /// Of `items`, which a run of `kind` couldn't do, those trying again
     /// would try: none of a kind that can't.
     pub async fn still_failed(&self, kind: &str, items: &[Uuid]) -> Result<HashSet<Uuid>, String> {
-        match self.inner.handlers.get(kind).filter(|h| h.retries_items() && !items.is_empty()) {
-            Some(handler) => handler.still_failed(items).await,
-            None => Ok(HashSet::new()),
+        match self.inner.handlers.get(kind) {
+            Some(handler) if !items.is_empty() => handler.still_failed(items).await,
+            _ => Ok(HashSet::new()),
         }
     }
 

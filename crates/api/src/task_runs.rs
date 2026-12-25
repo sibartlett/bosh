@@ -671,7 +671,7 @@ pub(crate) async fn items(
                 title: file.and_then(|f| f.title.clone()),
                 library: file.map(|f| f.library.clone()),
                 path: file.map(|f| path_in(&f.root, &f.path)),
-                still_failed: i.error.is_some() && still_failed.contains(&i.id),
+                still_failed: still_failed.contains(&i.id),
                 error: i.error,
                 retried: i.retried,
                 again: again.items.contains(&i.id),

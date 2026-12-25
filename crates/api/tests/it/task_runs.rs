@@ -305,6 +305,50 @@ async fn a_run_says_how_much_of_it_the_same_nights_later_runs_named_again() {
     assert!(first.get("failed_again").is_none(), "{page}");
 }
 
+/// A library of films, and its one location, both `id`.
+async fn films_location(s: &Server, id: Uuid, position: i64, root: &str) {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'Films', 'movies', ?2, 'en', 'US', 0, 0)",
+    )
+    .bind(id)
+    .bind(position)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO locations (id, library_id, connection_id, root, position) VALUES (?1, ?1, ?1, ?2, 0)")
+        .bind(id)
+        .bind(root)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// File `n` in `location`, whose seek previews were made, or failed with `code`.
+async fn previewed_file(s: &Server, location: Uuid, n: u128, path: &str, code: Option<&str>) {
+    let file = Uuid::from_u128(n);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO files (id, location_id, path, size, fingerprint, change_seq, added)
+         VALUES (?1, ?2, ?3, 1, ?1, 0, 0)",
+    )
+    .bind(file)
+    .bind(location)
+    .bind(path)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO previews (fingerprint, size, version, made, error_code) VALUES (?1, 1, 1, 0, ?2)")
+        .bind(file)
+        .bind(code)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
 /// Files are kept with `/` between their names whatever the system. They're
 /// shown as their location's writes paths, those that failed before too.
 #[tokio::test]
@@ -315,40 +359,8 @@ async fn a_files_path_is_written_as_its_locations_system_writes_it() {
         [(1_u128, r"D:\Films", r"Heat (1995)\Heat.mkv"), (2, "/media/films", "Heat (1995)/Heat.mkv")]
     {
         let (library, file) = (Uuid::from_u128(10 * n), Uuid::from_u128(n));
-        let mut tx = s.db.write().await.unwrap();
-        sqlx::query(
-            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
-             VALUES (?1, 'Films', 'movies', ?2, 'en', 'US', 0, 0)",
-        )
-        .bind(library)
-        .bind(i64::try_from(n).unwrap())
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        sqlx::query("INSERT INTO locations (id, library_id, connection_id, root, position) VALUES (?1, ?1, ?1, ?2, 0)")
-            .bind(library)
-            .bind(root)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        sqlx::query(
-            "INSERT INTO files (id, location_id, path, size, fingerprint, change_seq, added)
-             VALUES (?1, ?2, 'Heat (1995)/Heat.mkv', 1, ?1, 0, 0)",
-        )
-        .bind(file)
-        .bind(library)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO previews (fingerprint, size, version, made, error_code, error)
-             VALUES (?1, 1, 1, 0, 'unreadable', 'It is damaged')",
-        )
-        .bind(file)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        tx.commit().await.unwrap();
+        films_location(&s, library, i64::try_from(n).unwrap(), root).await;
+        previewed_file(&s, library, n, "Heat (1995)/Heat.mkv", Some("unreadable")).await;
         backlog_run(&s, 100 + n, s.now(), &[(n, true)]).await;
 
         let (_, run) = call(&s, &format!("/api/v1/jobs/runs/{}/items", Uuid::from_u128(100 + n)), Some(&sam)).await;
@@ -367,34 +379,10 @@ async fn a_files_path_is_written_as_its_locations_system_writes_it() {
 async fn an_item_done_since_or_gone_no_longer_waits_on_its_failure() {
     let s = server().await;
     let (sam, _) = household(&s).await;
-    let mut tx = s.db.write().await.unwrap();
-    for sql in [
-        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
-         VALUES (?1, 'Films', 'movies', 0, 'en', 'US', 0, 0)",
-        "INSERT INTO locations (id, library_id, connection_id, root, position) VALUES (?1, ?1, ?1, '/films', 0)",
-    ] {
-        sqlx::query(sql).bind(BACKLOG).execute(&mut *tx).await.unwrap();
-    }
+    films_location(&s, BACKLOG, 0, "/films").await;
     // Films 1 and 2 are there, of which 2 was made since; 3 is gone.
-    for (n, code) in [(1_u128, Some("unreadable")), (2, None)] {
-        sqlx::query(
-            "INSERT INTO files (id, location_id, path, size, fingerprint, change_seq, added)
-             VALUES (?1, ?2, ?3, 1, ?1, 0, 0)",
-        )
-        .bind(Uuid::from_u128(n))
-        .bind(BACKLOG)
-        .bind(format!("{n}.mkv"))
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-        sqlx::query("INSERT INTO previews (fingerprint, size, version, made, error_code) VALUES (?1, 1, 1, 0, ?2)")
-            .bind(Uuid::from_u128(n))
-            .bind(code)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-    }
-    tx.commit().await.unwrap();
+    previewed_file(&s, BACKLOG, 1, "1.mkv", Some("unreadable")).await;
+    previewed_file(&s, BACKLOG, 2, "2.mkv", None).await;
     backlog_run(&s, 101, s.now(), &[(1, true), (2, true), (3, true)]).await;
 
     let (_, run) = call(&s, &format!("/api/v1/jobs/runs/{}/items", Uuid::from_u128(101)), Some(&sam)).await;
