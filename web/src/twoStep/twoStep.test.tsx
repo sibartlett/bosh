@@ -2,7 +2,7 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { broken, describedAs, focused, held, press, type } from "../forms/testing";
+import { broken, describedAs, focused, held, press, type, wrongCode, wrongPassword } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
 import { at, framesAtOnce, serve, settled, start, type Handler, type Route } from "../testing";
 
@@ -499,11 +499,6 @@ test("the sign-in page with password sign-in off: the provider, and the owner's 
 });
 
 describe("a refused field takes focus with its reason, whenever a frame comes, unless the person moved on", () => {
-  const wrongPassword = { status: 422, body: { code: "wrong_password", message: "That isn't your password." } };
-  const wrongCode = {
-    status: 422,
-    body: { code: "wrong_code", message: "Wrong.", details: { reason: "wrong" } },
-  };
   /** What takes focus, with what's wrong said of it. */
   const expectFocus = (field: HTMLElement, words: RegExp) => {
     expect(focused()).toBe(field);
@@ -522,6 +517,11 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     await it.answer(answer);
     await settled(client);
   }
+  /** At once: a key at a time would draw the whole page for each. */
+  const paste = async (field: HTMLElement, text: string) => {
+    await userEvent.click(field);
+    await userEvent.paste(text);
+  };
   /** The password and then the code, each missing and then refused. */
   async function both(it: ReturnType<typeof held>, client: QueryClient, button: string, code: HTMLElement) {
     const dialog = screen.getByRole("dialog");
@@ -529,15 +529,15 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     framesAtOnce();
     await press(button);
     expectFocus(password, /Enter your password\./);
-    await userEvent.type(password, "a long password");
+    await paste(password, "a long password");
     await press(button);
     expectFocus(code, /digits/);
-    await userEvent.type(code, "111111");
+    await paste(code, "111111");
     await send(it, client, [button, wrongPassword]);
     expectFocus(password, /That isn't your password\./);
     await send(it, client, [button, wrongCode]);
     expectFocus(code, /Codes change every 30 seconds/);
-    await userEvent.type(code, "111111");
+    await paste(code, "111111");
     const cancel = within(dialog).getByRole("button", { name: "Cancel" });
     await send(it, client, [button, wrongCode], cancel);
     expect(code.getAttribute("aria-invalid")).toBe("true");
@@ -560,8 +560,8 @@ describe("a refused field takes focus with its reason, whenever a frame comes, u
     await press("Turn off…");
     const dialog = await screen.findByRole("dialog", { name: "Turn off two-step sign-in?" });
     const password = within(dialog).getByLabelText("Your password");
-    await userEvent.type(password, "a long password");
-    await userEvent.type(within(dialog).getByLabelText("Code from your app"), "111111");
+    await paste(password, "a long password");
+    await paste(within(dialog).getByLabelText("Code from your app"), "111111");
     const locked = {
       status: 429,
       body: {

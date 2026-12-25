@@ -101,10 +101,9 @@ export function SecondStep(props: {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (take.isPending || locked) return;
-    const missing = recovery
-      ? !sendable(code) && t("twoStep.enterRecovery")
-      : !sixDigits(code) && t("twoStep.sixDigits");
-    setProblem(missing || undefined);
+    const given = recovery ? sendable(code) : sixDigits(code);
+    const missing = given ? undefined : recovery ? t("twoStep.enterRecovery") : t("twoStep.sixDigits");
+    setProblem(missing);
     if (missing) return toError();
     take.mutate({ code: sendable(code) });
   };

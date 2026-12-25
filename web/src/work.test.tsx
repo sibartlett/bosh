@@ -973,7 +973,7 @@ test("Edit details takes focus to a refused field with its reason, whenever a fr
   await press("Save", dialog);
   expect(focused()).toBe(title);
   expect(describedAs()).toMatch(/Give it a title\./);
-  await userEvent.type(title, "Tenet!");
+  await userEvent.paste("Tenet!");
   await press("Save", dialog);
   await it.answer(refused({ title: "A title can't be that long." }));
   await settled(client);

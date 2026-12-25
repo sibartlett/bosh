@@ -23,7 +23,7 @@ import { DiscardQuestion, useBackOut, useFormChanged } from "./backOut";
 import { Button, IconButton } from "./Button";
 import { cx } from "./cx";
 import { DialogHead } from "./DialogHead";
-import { useStayed } from "./errorFocus";
+import { focusFirst, useStayed } from "./errorFocus";
 import { Icon, type IconName } from "./Icon";
 import { closeModal, isOwn, showModal } from "./modal";
 
@@ -135,7 +135,7 @@ export function Dialog(props: {
   const stayed = useStayed(saving);
   const was = useRef(saving);
   const toError = () => {
-    if (!was.current) dialog.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+    if (!was.current) focusFirst(dialog.current);
   };
   useEffect(() => {
     const refused = was.current && !saving && props.open;

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import type { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { forgetTakenUp, isDropped, takeUp } from "../askedAs";
-import { broken, describedAs, focused, held, press, refused, type } from "../forms/testing";
+import { broken, describedAs, focused, held, press, refused, type, wrongCode, wrongPassword } from "../forms/testing";
 import { forgetDoorShown } from "../signin/Door";
 import { at, framesAtOnce, serve, settled, start, twoTabs, type Handler, type Route } from "../testing";
 
@@ -495,7 +495,6 @@ describe("a passkey's name that's missing or refused takes focus, read with what
 });
 
 describe("the password before a passkey takes focus when it's missing or refused, whenever a frame comes", () => {
-  const wrong = { status: 422, body: { code: "wrong_password", message: "That isn't your password." } };
   /** Asked for, then refused; and left alone once the person has moved to Cancel. */
   async function asked(send: string, it: ReturnType<typeof held>, client: QueryClient) {
     const field = await screen.findByLabelText("Your password");
@@ -505,7 +504,7 @@ describe("the password before a passkey takes focus when it's missing or refused
     expect(describedAs()).toMatch(/Enter your password\./);
     await type("Your password", "not this one");
     await press(send);
-    await it.answer(wrong);
+    await it.answer(wrongPassword);
     await settled(client);
     expect(focused()).toBe(field);
     expect(describedAs()).toMatch(/That isn't your password\./);
@@ -513,7 +512,7 @@ describe("the password before a passkey takes focus when it's missing or refused
     await it.sent();
     const cancel = within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" });
     act(() => cancel.focus());
-    await it.answer(wrong);
+    await it.answer(wrongPassword);
     await settled(client);
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(focused()).toBe(cancel);
@@ -561,9 +560,10 @@ test("a passkey used after a wrong code says why it failed, and the code isn't b
   const dialog = await screen.findByRole("dialog", { name: "Add a passkey?" });
   await type("Your password", "a long password");
   const code = within(dialog).getByLabelText("Code from your app");
-  await userEvent.type(code, "111111");
+  await userEvent.click(code);
+  await userEvent.paste("111111");
   await press("Continue", dialog);
-  await it.answer({ status: 422, body: { code: "wrong_code", message: "Wrong.", details: { reason: "wrong" } } });
+  await it.answer(wrongCode);
   await settled(client);
   expect(focused()).toBe(code);
   expect(code.getAttribute("aria-invalid")).toBe("true");
