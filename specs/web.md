@@ -3146,6 +3146,10 @@ confirmed web-client session:
   in Settings). A change to My
   List is put right into a library's grid where the card shows, rather
   than asking again for its pages, which may be many.
+- What changes while a page's first answer is on its way, the page's
+  language among it, is asked for once more when that answer comes, since
+  it may be from before the change. The page shows the first answer
+  meanwhile, so a busy server doesn't keep it loading.
 - What must stay live is asked for on every visit, as before: who's
   signed in, the server, Activity (now playing, tasks), Live TV, a scan's
   status, the move from Plex, settings and administration, the account.

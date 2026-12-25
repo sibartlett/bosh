@@ -630,6 +630,41 @@ test("a step finished is saved once, with the next as where to come back to", as
   await waitFor(() => expect(readProgress(me.account.id)?.at).toBe("server"));
 });
 
+test.each([
+  ["with its choices", {}, { done: ["server", "playback"], skipped: [] }],
+  [
+    "with nothing to confirm",
+    { "GET /api/v1/playback/settings": () => ({ status: 500, body: { code: "internal", message: "Broke." } }) },
+    { done: ["server"], skipped: ["playback"] },
+  ],
+])(
+  "finishing setup %s is one save, tried again from Playback where the server didn't keep it",
+  async (_, more, kept) => {
+    const saving = held();
+    const { sent } = midway(
+      { at: "playback", done: ["server"] },
+      { "PUT /api/v1/server/setup": saving.route, ...more },
+    );
+    const { client } = start("/setup/playback");
+    const saves = () => sentTo(sent, "PUT /api/v1/server/setup").map(({ body }) => body);
+    const whole = { at: "playback", finished: true, changed: ["playback"], ...kept };
+    await userEvent.click(await screen.findByRole("button", { name: "Finish setup" }));
+    expect(await screen.findByRole("heading", { name: "Bosh is ready" })).toBeTruthy();
+    await saving.sent();
+    // The page may close now: the server has all of it, or none.
+    expect(saves()).toEqual([whole]);
+    await saving.answer({ status: 422, body: { code: "invalid", message: "Not now." } });
+    await settled(client);
+    expect(saves()).toHaveLength(1);
+    act(() => at.navigate("/"));
+    await waitFor(() => expect(at.current).toBe("/setup/playback"));
+    await userEvent.click(await screen.findByRole("button", { name: "Finish setup" }));
+    await saving.sent();
+    expect(saves()).toEqual([whole, whole]);
+    await saving.answer({ status: 200, body: { ...whole, docker: false } });
+  },
+);
+
 test("a step the server didn't keep goes with the next change, even after setup was left", async () => {
   let down = true;
   const sent = serve({

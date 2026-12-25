@@ -208,6 +208,24 @@ test("files with problems page in; a page that fails says so, and Show more asks
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
 
+test("a file read before the first answer of files with problems leaves the list", async () => {
+  const stream = events();
+  const first = held();
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/libraries/problems": async (body, url) =>
+      (asked += 1) === 1 ? first.route(body, url) : { status: 200, body: { items: [], total: 0 } },
+  });
+  start("/settings/libraries/problems");
+  // The shell asks first. A page shown only after its answer would ask again by itself.
+  expect(await screen.findByRole("heading", { level: 1, name: "Files with problems" })).toBeTruthy();
+  await first.sent();
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
+  await first.answer({ status: 200, body: { items: [unreadable], total: 1 } });
+  expect(await screen.findByText("No files with problems")).toBeTruthy();
+  expect(asked).toBe(2);
+});
+
 const wish = {
   call: "c9",
   id: "w9",

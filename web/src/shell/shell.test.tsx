@@ -7,6 +7,7 @@ import { OfflineSwitch } from "../offline/OfflinePage";
 import { App } from "../App";
 import { Failure, retry } from "../api";
 import { i18n } from "../i18n";
+import { held } from "../forms/testing";
 import { at, events, me, serve, settled, start, type Route } from "../testing";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { forgetPageVersion } from "./serverReach";
@@ -629,24 +630,42 @@ test("a download only further on is asked for again, with no check-in", async ()
   }
 });
 
+/** Runs `check` with the page changed to another language: i18next's "cimode", which shows each key. */
+async function inAnotherLanguage(check: () => Promise<unknown>) {
+  await act(() => i18n.changeLanguage("cimode"));
+  try {
+    await check();
+  } finally {
+    await act(() => i18n.changeLanguage("en"));
+  }
+}
+
 test("a change of language asks the server again, for the words it sends (#345)", async () => {
   const sent = signedIn();
   const { client } = start("/");
   await screen.findByRole("navigation", { name: "Main navigation" });
-  // Answered already: a first answer still on its way isn't asked for again.
   await settled(client);
   const asked = () => sent.filter((s) => s.route === "GET /api/v1/libraries").length;
   const before = asked();
-  await act(async () => {
-    await i18n.changeLanguage("cimode");
+  await inAnotherLanguage(() => vi.waitFor(() => expect(asked()).toBeGreaterThan(before)));
+});
+
+test("a change of language before a page's first answer brings the server's words in the new one", async () => {
+  const first = held();
+  const heat = { id: "w1", kind: "movie", title: "Heat", year: 1995, copies: 1, available: true, origin: "provider" };
+  const row = (title: string) => ({ kind: "recently_added", title, library: "l1", items: [heat] });
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/home": async (body, url) =>
+      (asked += 1) === 1 ? first.route(body, url) : { status: 200, body: { rows: [row("Neue Filme")] } },
   });
-  try {
-    await vi.waitFor(() => expect(asked()).toBeGreaterThan(before));
-  } finally {
-    await act(async () => {
-      await i18n.changeLanguage("en");
-    });
-  }
+  start("/");
+  await first.sent();
+  await inAnotherLanguage(async () => {
+    await first.answer({ status: 200, body: { rows: [row("New movies")] } });
+    expect(await screen.findByRole("heading", { name: "Neue Filme" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "New movies" })).toBeNull();
+  });
 });
 
 test("no event stream while a password an administrator set waits to be changed", async () => {
