@@ -2710,7 +2710,8 @@ as an unknown one does.
     without the transcoder; Nothing to do yet on a new server), how far
     the video it's on has got ("Working on … · 38 %", quietly), a
     backlog's progress with the nights left at the last week's pace, what
-    its last run did, its failures with Try them again (seek previews'
+    its last run did and how many it couldn't, in the words Past runs has
+    for it (which gathers a night's seek previews into one row), its failures with Try them again (seek previews'
     files, or the jobs waiting to try again) and See which (while seek
     previews' failures are tried again, the box says how many, which it's
     on and how far, with See which only, and a polite line says what came
@@ -2749,7 +2750,9 @@ as an unknown one does.
     or arrow keys) with each Show more, from the server a page at a time,
     with "And 122 more" under them. One that made none says only how many
     couldn't be made. With none that failed either, it says "None made" and,
-    if it gave way, when. Show more keeps focus while it reads and
+    if it gave way, when. Any other run says what it did, "but 2 failed"
+    after it if some did, or with none done only what failed ("2 files
+    couldn't be read", "The guide couldn't be read"). Show more keeps focus while it reads and
     when it can't, then gives it to the first video it brought; one that
     two pages name shows once. Failed
     leaves out a run whose failures a later run of the night all named
@@ -3089,7 +3092,8 @@ confirmed web-client session:
   control Left came from, else the page's first (the current tab, where
   tabs come first); Left from the page
   lands on the current area, and Left from the list on the sidebar.
-  The areas' forms and every dialog move by rows: Up and Down to the
+  The areas' forms, Activity's Tasks (its other tabs go by distance) and
+  every dialog move by rows: Up and Down to the
   row above or below, Left and Right along it and no further, so no
   control depends on distances to be reached. Left and Right never land
   in the top bar, nor on a part of the page out of sight. A question over

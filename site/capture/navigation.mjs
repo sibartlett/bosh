@@ -115,6 +115,13 @@ function setup({ tv, scenario }) {
       }));
       return Response.json({ items: works, total: works.length });
     }
+    // The demo runs no background work: a server's, whose first rows' actions are few and at the far right.
+    if (scenario === "activity tasks" && path.endsWith("/jobs/kinds")) {
+      const kind = (kind, more) => ({ kind, state: "idle", last_checked: new Date().toISOString(), ...more });
+      return Response.json({
+        items: [kind("moving_in.plex", { state: "running" }), kind("scan.location"), kind("playback.probe")],
+      });
+    }
     if (scenario === "conflict" && path.endsWith("/live/schedule")) {
       const data = await response.json();
       const item = data.items[0];
@@ -740,6 +747,38 @@ for (const engine of [chromium, webkit]) {
       await key("ArrowLeft", ".act-tabs a:not([aria-current])");
       await key("ArrowLeft", '[data-tv=rail] a[href$="/activity"]');
       await key("ArrowRight", '.act-tabs a[href$="/activity/tasks"][aria-current=page]');
+      // With no kind of work to list, what's under the list is next: the last 24 hours' table.
+      await page.locator(".tasks-sec summary").waitFor();
+      await key("ArrowDown", ".tasks-sec summary");
+      await key("ArrowUp", '.act-tabs a[href$="/activity/tasks"]');
+    });
+    await journey(browser, "activity tasks", "activity/tasks", true, async ({ page, focus, key, until }) => {
+      // The list's only actions are at the far right, and are met all the same: Down from the tabs, then Up again.
+      const tab = '.act-tabs a[href$="/activity/tasks"]';
+      const row = (name) => `.wl-row[aria-labelledby=wl-${name}] .wl-acts *`;
+      await focus(tab);
+      await page.locator(row("moving")).waitFor();
+      const [from, to] = await page.evaluate(
+        (selectors) => selectors.map((s) => document.querySelector(s).getBoundingClientRect().toJSON()),
+        [tab, row("moving")],
+      );
+      assert.ok(to.left > from.right, "the first action is right of its tab");
+      await key("ArrowDown", row("moving"));
+      await key("ArrowUp", tab);
+      await key("ArrowDown", row("moving"));
+      await key("ArrowDown", row("scans"));
+      await key("ArrowDown", row("reading"));
+      // Under the list: Past runs' filters. Back up, every row again.
+      await until("ArrowDown", ".tk-filters :is(select, input)");
+      await until("ArrowUp", row("reading"));
+      await key("ArrowUp", row("scans"));
+      await key("ArrowUp", row("moving"));
+      await key("ArrowUp", tab);
+      // A button that goes leaves focus on its row's name: the row's others are along from it.
+      await page.locator("#wl-scans").focus();
+      await key("ArrowRight", row("scans"));
+      await page.locator("#wl-scans").focus();
+      await key("ArrowDown", row("reading"));
     });
     await journey(browser, "settings rows", "settings/playback", true, async ({ page, focus, key, until }) => {
       await focus('[data-tv=list] a[href$="/settings/playback"]');

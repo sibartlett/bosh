@@ -4533,7 +4533,8 @@ fails, and someone starting to play.
   row. With one kind chosen, [the stat strip](#the-stat-strip) of its
   last week sits above the rows (and for seek previews, The last 7
   nights under it): seek previews say **A night** (about
-  134), **Each video** (about 1 min 47 s), **Failed, 7 days**; the others
+  134), **Each video** (about 1 min 47 s, or "under a second" with no
+  "about"), **Failed, 7 days**; the others
   their own pair and failures ("A day", "Each file", "Runs a day",
   "Size"). Then days (Today, Yesterday, the date) at semibold
   `text-base`, each hairline rows: the time (a span for a run, "3:00
@@ -4543,7 +4544,8 @@ fails, and someone starting to play.
   videos · Made, giving way once at 4:10 AM"; with some that couldn't be
   made, "Made. 2 couldn't be made"; with none made, just "2 videos
   couldn't be made", or "None made, giving way once at 4:10 AM" with a dash
-  if nothing failed, and no count or Which) with **Which** opening the
+  if nothing failed, and no count or Which; other kinds' runs [say the
+  same](#a-row-per-kind-of-work)) with **Which** opening the
   first 10 videos and, under "And 122 more", **Show more** (50 at a time, 10
   with a remote; focus goes to the first that came); runs that found
   nothing (scans, ordering) fold into a `muted` line at each day's foot ("And 118 checks that found nothing new.").
@@ -4816,7 +4818,10 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   when there's a count, its count under it in `muted` `text-sm`, tabular
   ("**979** of 7,162 videos · 6,183 to go, about 46 nights", the nights
   at the pace of the last week's) | its **last run**, `muted` `text-sm`
-  ("Last ran 8:31 PM: matched 2 episodes of The X-Files") | its
+  ("Last ran 8:31 PM: matched 2 episodes of The X-Files"; with some that
+  failed, "read 40 files, but 2 failed"; with none done, only what
+  failed: "2 videos couldn't be made", never "nothing new", in the same
+  words as Past runs, but for a night of seek previews, one row there) | its
   **actions**, at the right. More than two actions (seek previews waiting
   for quiet hours have four) go on a line of their own under the rest,
   across the last three columns and still at the right, as failures do
@@ -6883,7 +6888,7 @@ What the mockup uses, and the rules for the client:
   (one that scrolls itself to a section, as Appearance does, opens on
   what shows there);
   a tab or a choice that changes the page keeps focus on itself.
-  Their forms, and every dialog's, move by the rows they're drawn in
+  Their forms, Activity's Tasks and every dialog's move by the rows they're drawn in
   instead of by distance: Up and Down go to the row above or below (the
   control most in line; Up after Down returns where Down began), Left
   and Right along the row and no further, so every control can be

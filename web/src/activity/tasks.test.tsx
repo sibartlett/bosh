@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
 import { at, DROPPED, me, serve, settled, start, twoTabs, type Route } from "../testing";
-import { comingTime, nextWords, nightState, quietShort, ranAt, runWords, settle, spanWords } from "./work";
+import { aboutSpan, comingTime, nextWords, nightState, quietShort, ranAt, runWords, settle, spanWords } from "./work";
 
 type Kind = components["schemas"]["BackgroundKind"];
 type Summary = components["schemas"]["KindSummaryView"];
@@ -165,6 +165,84 @@ test("times say their day where it isn't plain", () => {
   expect(quietShort(3, 7)).toMatch(/^3–7\sAM$/);
   expect(quietShort(23, 4)).toMatch(/^11\sPM–4\sAM$/);
   expect(spanWords(107_000)).toMatch(/^1\smin 47\ss$/);
+});
+
+test.each([
+  [400, "under a second"],
+  [499, "under a second"],
+  [500, "about 1 s"],
+  [4_000, "about 4 s"],
+  [107_000, "about 1 min 47 s"],
+])("a figure of %i ms is about so long, unless it's under a second", (ms, words) => {
+  expect(aboutSpan(ms).replaceAll("\u00a0", " ")).toBe(words);
+});
+
+test.each<[string, Partial<Run>, string]>([
+  // Made or read none: only what failed.
+  ["playback.previews", { failed: 1 }, "1 video couldn't be made"],
+  ["playback.previews", { failed: 2 }, "2 videos couldn't be made"],
+  ["playback.previews", { failed: 2, outcome: "stopped", stopped_for: "playback" }, "2 videos couldn't be made"],
+  ["playback.probe", { failed: 1 }, "1 file couldn't be read"],
+  ["metadata.artwork", { failed: 1234 }, "1,234 files couldn't be done"],
+  ["scan.location", { failed: 2 }, "2 folders can't be read"],
+  // Some of each.
+  ["playback.previews", { done: 3, failed: 1 }, "made 3, but 1 failed"],
+  ["playback.previews", { done: 3, failed: 1, outcome: "stopped" }, "made 3, but 1 failed"],
+  ["playback.probe", { done: 40, failed: 2 }, "read 40 files, but 2 failed"],
+  ["live.guide", { done: 2, failed: 1 }, "2 done, but 1 failed"],
+  ["playback.probe", { failed: 2, outcome: "canceled" }, "canceled, but 2 failed"],
+  // The server's line says what failed.
+  ["live.guide", { failed: 1, summary: "The guide couldn't be read" }, "The guide couldn't be read"],
+  ["scan.location", { done: 1, failed: 1, summary: "Files: 1 added; can't read A" }, "Files: 1 added; can't read A"],
+  // What it waits for comes after.
+  [
+    "metadata.artwork",
+    { failed: 2, outcome: "waiting", waiting_for: "sources" },
+    "2 files couldn't be done · waiting for artwork sites to answer",
+  ],
+  // None failed.
+  ["playback.previews", {}, "nothing new"],
+  ["playback.previews", { skipped: 2 }, "nothing new"],
+  ["playback.previews", { outcome: "stopped", stopped_for: "playback" }, "stopped partway"],
+  ["playback.previews", { done: 3 }, "made 3"],
+])("a run of %s that did %j says %s", (kind, did, words) => {
+  expect(runWords(run(kind, did))).toBe(words);
+});
+
+test("a last run that made none says what failed, in Tasks as in Past runs", async () => {
+  const [made, read] = [run("playback.previews", { failed: 2 }), run("playback.probe", { failed: 1 })];
+  signedIn({
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: kinds([summary("playback.previews", { last_run: made }), summary("playback.probe", { last_run: read })]),
+    }),
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [made, read] } }),
+  });
+  start("/activity/tasks");
+  expect(within(await card("Seek previews")).getByText(/^Last ran .*: 2 videos couldn't be made$/)).toBeTruthy();
+  expect(within(await card("Reading files")).getByText(/^Last ran .*: 1 file couldn't be read$/)).toBeTruthy();
+  const past = screen.getByRole("region", { name: "Past runs" });
+  expect(await within(past).findByText("2 videos couldn't be made")).toBeTruthy();
+  expect(within(past).getByText("1 file couldn't be read")).toBeTruthy();
+  expect(screen.queryByText(/nothing new/)).toBeNull();
+});
+
+test("a kind's past runs don't say about under a second", async () => {
+  const day = { start: ago(2 * HOUR), runs: 4, done: 40, failed: 0, skipped: 0, busy_ms: 8_000, checks: 0 };
+  const stats = { kind: "playback.probe", days: [day], nights: null, runs: 4, failed_runs: 0, done: 40, failed: 0 };
+  signedIn({
+    "GET /api/v1/jobs/stats": () => ({
+      status: 200,
+      body: {
+        days: 30,
+        time_zone: "America/New_York",
+        items: [{ ...stats, skipped: 0, busy_ms: 8_000, checks: 0, per_item_ms: 200 }],
+      },
+    }),
+  });
+  start("/activity/tasks?kind=reading");
+  expect(await screen.findByText("under a second")).toBeTruthy();
+  expect(screen.queryByText(/about under/)).toBeNull();
 });
 
 test("a run that ended waiting says what for, never nothing new", () => {

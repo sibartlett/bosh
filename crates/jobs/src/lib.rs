@@ -338,7 +338,9 @@ impl JobCx {
     }
 
     /// Says what this run did, in a short line (200 characters at most):
-    /// "Made yesterday's backup", "3 lineups refreshed".
+    /// "Made yesterday's backup", "3 lineups refreshed". One whose items
+    /// failed says so in it too: clients show it as it is, or count what's
+    /// done and [failed](JobCx::failed) in words of their own.
     pub fn summary(&self, text: impl AsRef<str>) {
         self.report().summary = runs::bounded_summary(text.as_ref());
     }

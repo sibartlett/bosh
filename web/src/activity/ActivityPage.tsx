@@ -53,7 +53,8 @@ export default function ActivityPage({ me }: { me: Me }) {
   }
   return (
     <Announcer>
-      <div className="act">
+      {/* Tasks' actions are at the far right: met by row, as Settings' controls are, not by distance. */}
+      <div className="act" data-nav-rows={segment === "tasks" ? "" : undefined}>
         <Head />
         <DnsNotice />
         <Routes>
