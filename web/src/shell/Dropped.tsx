@@ -1,11 +1,11 @@
 // A change the person made that was dropped, as another tab switched
-// profile (specs/web.md#two-tabs-one-session): said once at the top of the
+// profile, or a switch here didn't wait it out (specs/web.md#two-tabs-one-session): said once at the top of the
 // page, to whoever is there now, without saying whose it was or what. Gone
 // once they go to another page.
 import { useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigationType } from "react-router";
-import { droppedOn, isDroppedRead, onDropped, openedPage, whichDropped } from "../askedAs";
+import { droppedOn, isDroppedHere, isDroppedRead, onDropped, openedPage, whichDropped } from "../askedAs";
 import { isPlayer } from "../player/layer";
 import { Notice } from "../ui";
 
@@ -23,7 +23,16 @@ export function useDropped(className: string) {
   useEffect(() => {
     if (which) droppedOn(pathname, sentOn);
   }, [which, pathname, sentOn]);
-  return dropped && <Notice tone="problem" alert className={className} title={t("server.switched")} />;
+  return (
+    dropped && (
+      <Notice
+        tone="problem"
+        alert
+        className={className}
+        title={isDroppedHere() ? t("server.leftBehind") : t("server.switched")}
+      />
+    )
+  );
 }
 
 export function Dropped() {

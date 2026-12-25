@@ -20,10 +20,19 @@ export const SWITCHED = "profile_switched";
 let takenUp: string | null = null;
 /** Moves on each time one is taken up, the same one again too. */
 let round = 0;
-/** Whether the page has the profile it has from a switch in another tab, and nothing it dropped was said yet. */
-let unsaid = false;
+/**
+ * Where the switch was made that the page has its profile from, once it may
+ * have dropped a change and nothing of that was said yet: in another tab, or
+ * here, without waiting any longer for one.
+ */
+let unsaid: "elsewhere" | "here" | null = null;
 /** The profile a switch made here is going to, while it's asked for. */
 let goingTo: string | null = null;
+const goingWatchers = new Set<() => void>();
+function setGoingTo(profile: string | null) {
+  goingTo = profile;
+  goingWatchers.forEach((changed) => changed());
+}
 
 export function profileTakenUp(): string | null {
   return takenUp;
@@ -38,7 +47,7 @@ export function takingUp(): number {
 export function takeUp(profile: string, inAnotherTab = false) {
   takenUp = profile;
   round += 1;
-  unsaid = inAnotherTab;
+  unsaid = inAnotherTab ? "elsewhere" : null;
   goneHere(profile);
   // Chosen here, or signed in: whoever did has nothing of theirs dropped.
   if (!inAnotherTab) showDropped(false);
@@ -49,12 +58,24 @@ export function takeUp(profile: string, inAnotherTab = false) {
  * first from another request, it's still not another tab's.
  */
 export function goingHere(profile: string) {
-  goingTo = profile;
+  setGoingTo(profile);
 }
 
 /** The switch here to `profile` was answered, or it's here. */
 export function goneHere(profile: string) {
-  if (goingTo === profile) goingTo = null;
+  if (goingTo === profile) setGoingTo(null);
+}
+
+/**
+ * Whether a switch made here is asked for and not answered: what's done as
+ * the profile now may no longer be. While its answer is lost, until who's
+ * signed in is known.
+ */
+export const isSwitching = () => goingTo !== null;
+/** Hears of `isSwitching` (for useSyncExternalStore). */
+export function onSwitching(changed: () => void): () => void {
+  goingWatchers.add(changed);
+  return () => void goingWatchers.delete(changed);
 }
 
 /** Whether `profile`, found signed in, was switched to in another tab. */
@@ -66,8 +87,8 @@ export function switchedInAnotherTab(profile: string): boolean {
 export function forgetTakenUp() {
   takenUp = null;
   round += 1;
-  unsaid = false;
-  goingTo = null;
+  unsaid = null;
+  setGoingTo(null);
   saves.clear();
   showDropped(false);
 }
@@ -79,15 +100,18 @@ export function movedOnFrom(profile: string | null | undefined): boolean {
 
 /** Which dropped change is being said, by number: 0, none. */
 let droppedShown = 0;
+/** Whether it was dropped by a switch made here. */
+let droppedHere = false;
 let droppedCount = 0;
 /** The page it was said on last. */
 let droppedSaidOn: string | null = null;
 const watchers = new Set<() => void>();
 
-function showDropped(on: boolean) {
+function showDropped(on: boolean, here = false) {
   if (!on && !droppedShown) return;
   // Another while one is said is said afresh, on the page it's on by then.
   droppedShown = on ? ++droppedCount : 0;
+  droppedHere = here;
   droppedSaidOn = null;
   watchers.forEach((changed) => changed());
 }
@@ -96,12 +120,14 @@ function showDropped(on: boolean) {
  * A change the person made for the profile the page had was dropped, as
  * another tab switched profile: said once (shell/Dropped.tsx), to whoever
  * is there now, and nothing more of it. Not where the profile now was
- * switched to here, unless `before` that another tab had switched too.
+ * switched to here, unless `before` that another tab had switched too, or
+ * the switch went ahead without it (`overtakeSaves`).
  */
 export function noteDropped(before = false) {
   if (!unsaid && !before) return;
-  unsaid = false;
-  showDropped(true);
+  const here = unsaid === "here" && !before;
+  unsaid = null;
+  showDropped(true, here);
 }
 
 /** Some of what `profile` was changing wasn't sent, as the page has another now: said as `noteDropped` does. */
@@ -131,33 +157,78 @@ export function droppedOn(page: string, sentOn: boolean) {
 /** Which dropped change is to be said (0, none), and hearing of it (for useSyncExternalStore). */
 export const whichDropped = () => droppedShown;
 export const isDropped = () => droppedShown !== 0;
+/** Whether it was dropped by a switch made here, rather than in another tab. */
+export const isDroppedHere = () => droppedHere;
 export function onDropped(changed: () => void): () => void {
   watchers.add(changed);
   return () => void watchers.delete(changed);
 }
 
-/** Changes of several requests on their way, which a switch of profile here waits for. */
-const saves = new Set<Promise<unknown>>();
+/** A change of several requests on its way. */
+interface Save {
+  whose: string | null;
+  /** Whether some of it is still to be sent; null where a switch is never made without it. */
+  left: (() => boolean) | null;
+  /** A switch waited for it as long as one does. */
+  waited: boolean;
+}
+const saves = new Map<Promise<unknown>, Save>();
 
 /**
  * A change of several requests: a switch of profile made here waits for it,
- * so none of it is left unsent, and isn't made if it fails.
+ * so none of it is left unsent, and isn't made if it fails. One that takes
+ * too long stops the switch once, saying why; given `left`, the switch goes
+ * ahead without it instead, which is said (`overtakeSaves`).
  */
-export function savedBeforeSwitching<T>(save: Promise<T>): Promise<T> {
-  saves.add(save);
-  const done = () => void saves.delete(save);
-  save.then(done, done);
+export function savedBeforeSwitching<T>(
+  save: Promise<T>,
+  left: (() => boolean) | null = null,
+  whose = profileNow(),
+): Promise<T> {
+  saves.set(save, { whose, left, waited: false });
+  save.then(
+    () => void saves.delete(save),
+    (error: unknown) => {
+      saves.delete(save);
+      // After a switch made without it, nobody else is there to say why it failed. One answered or
+      // refused as the last profile's isn't said here: it was made, or api.ts said it.
+      if (left && unsaid === "here" && (error as { code?: unknown }).code !== SWITCHED) noteIfMovedOn(whose);
+    },
+  );
   return save;
 }
 
-/** Those on their way are done; fails as the first that failed did. */
+/** Those on their way are done, and what each led to at once; fails as the first that failed did. */
 export async function settleSaves(): Promise<void> {
-  await Promise.all(saves);
+  for (;;) {
+    const waitedFor = [...saves].filter(([, { waited }]) => !waited);
+    if (!waitedFor.length) return;
+    await Promise.all(
+      waitedFor.map(([save, { whose }]) =>
+        save.catch((error: unknown) => {
+          // Dropped by another tab's switch, it's said, and doesn't stop the one asked for here.
+          if (!movedOnFrom(whose)) throw error;
+        }),
+      ),
+    );
+    // One queued behind it starts a moment after it's answered.
+    await new Promise((soon) => setTimeout(soon, 0));
+  }
 }
 
-/** Waited for no more: one that never ends doesn't hold up every switch. */
-export function forgetSaves() {
-  saves.clear();
+/** Those on their way are waited for no more, so one that never ends doesn't hold up every switch. Whether this one goes ahead without them. */
+export function stopWaiting(): boolean {
+  const waitedFor = [...saves.values()].filter(({ waited }) => !waited);
+  for (const save of waitedFor) save.waited = true;
+  return waitedFor.every(({ left }) => left !== null);
+}
+
+/** The page went from `last` to another profile by a switch made here: what `last` was still changing is said not to be saved, now or once it's refused. */
+export function overtakeSaves(last: string | null) {
+  const theirs = [...saves.values()].filter(({ whose, left }) => left && whose === last);
+  if (!theirs.length) return;
+  unsaid = "here";
+  if (theirs.some(({ left }) => left!())) noteDropped();
 }
 
 /** Whose the request being begun is, while `begunFor` begins it; null, the page's. */
@@ -257,20 +328,46 @@ type Step<T> = (last?: unknown) => Promise<T>;
  * the profile that makes the change now and given the last one's answer,
  * until one fails. With some still to come as the page has another profile,
  * they aren't sent, which is said as `noteIfMovedOn` does: not of the last,
- * which was made or says so itself. What it reads first to make the change
+ * which was made or says so itself. A switch made here waits for all of it
+ * (`savedBeforeSwitching`). What it reads first to make the change
  * is a step too. A step that waits before it sends binds what it sends
  * (`forNow`): it's begun for the profile only until then.
  */
 export function inTurn<A, T>(steps: readonly [() => Promise<A>, (last: A) => Promise<T>]): Promise<T>;
 export function inTurn<T>(steps: readonly [...Step<unknown>[], Step<T>]): Promise<T>;
 export function inTurn(steps: readonly Step<unknown>[]): Promise<unknown>;
-export async function inTurn(steps: readonly Step<unknown>[]): Promise<unknown> {
+export function inTurn(steps: readonly Step<unknown>[]): Promise<unknown> {
+  const run: Run = { left: steps.length - 1, within: [] };
+  const outer = running;
+  outer?.within.push(run);
+  const change = sendInTurn(steps, run);
+  // The outermost answers for those within it.
+  return outer ? change : savedBeforeSwitching(change, () => isLeft(run));
+}
+
+/** An `inTurn` under way: how many steps come after the one it's at, and those its steps began. */
+interface Run {
+  left: number;
+  within: Run[];
+}
+const isLeft = (run: Run): boolean => run.left > 0 || run.within.some(isLeft);
+/** The one whose step is being begun. */
+let running: Run | null = null;
+
+async function sendInTurn(steps: readonly Step<unknown>[], run: Run): Promise<unknown> {
   const whose = profileNow();
   let last: unknown;
   for (const [n, step] of steps.entries()) {
+    run.left = steps.length - 1 - n;
+    run.within = [];
+    const outer = running;
+    running = run;
     try {
-      last = await begunFor(whose, () => step(last));
+      const sent = begunFor(whose, () => step(last));
+      running = outer;
+      last = await sent;
     } catch (error) {
+      running = outer;
       if (n < steps.length - 1) noteIfMovedOn(whose);
       throw error;
     }

@@ -3,13 +3,14 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, call, Failure, type Me } from "../api";
 import {
-  forgetSaves,
   goingHere,
   goneHere,
   noteDropped,
+  overtakeSaves,
   PROFILE,
   profileTakenUp,
   settleSaves,
+  stopWaiting,
   switchedInAnotherTab,
   SWITCHED,
   takeUp,
@@ -157,7 +158,8 @@ export function usedHere(profile: string) {
  * plays stops, its place kept for the profile that watched; everything
  * asked as the old profile is forgotten, so nothing it saw shows as the
  * new one. What the page is saving is saved first; the switch isn't made
- * if that fails, and says why.
+ * if that fails, and says why. A change of several requests that takes too
+ * long is left behind, and that's said.
  */
 export function useSwitchProfile(done?: (me: Me) => void) {
   const client = useQueryClient();
@@ -177,8 +179,11 @@ export function useSwitchProfile(done?: (me: Me) => void) {
       done?.(me);
     },
     onSettled: (_, error, { profile }) => {
-      if (error instanceof Failure && error.status === 0) unanswered = profile;
-      else goneHere(profile);
+      if (error instanceof Failure && error.status === 0) {
+        unanswered = profile;
+        // Asked at once, if the server can be: until it's known, nothing's removed on Downloads.
+        void askWho(client).catch(() => undefined);
+      } else goneHere(profile);
     },
   });
 }
@@ -186,13 +191,13 @@ export function useSwitchProfile(done?: (me: Me) => void) {
 /** How long a switch waits for the page to finish saving. */
 const SAVED_WITHIN_MS = 10_000;
 
-/** What the page is saving is saved; else it says why it isn't, as itself rather than a refusal of the switch. */
+/** What the page is saving is saved, or left behind; else it says why it isn't, as itself rather than a refusal of the switch. */
 async function saved() {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, refuse) => {
+  const late = new Promise<void>((goAhead, refuse) => {
     timer = setTimeout(() => {
-      forgetSaves();
-      refuse(new Error(t("server.unreachable")));
+      if (stopWaiting()) goAhead();
+      else refuse(new Error(t("server.unreachable")));
     }, SAVED_WITHIN_MS);
   });
   try {
@@ -246,11 +251,14 @@ async function switchTo(profile: string, pin: string | undefined): Promise<{ me:
  * plays stops, and everything asked as the one before is forgotten, so
  * nothing it saw shows to the one now. `inAnotherTab`: the switch was made
  * there, so what was removed on Downloads, Undo still offered, is dropped.
- * What waits on the password is too, and the prompt for it closes.
+ * What waits on the password is too, and the prompt for it closes. Made
+ * here, a change it didn't wait out is said not to be saved.
  */
 export function nowWatching(client: QueryClient, me: Me, inAnotherTab = false) {
+  const last = profileTakenUp();
   takeUp(me.profile.id, inAnotherTab);
   if (forgetGone()) noteDropped();
+  if (!inAnotherTab && last !== me.profile.id) overtakeSaves(last);
   showNoOthers(me.profile.id);
   endAsking();
   forgetRefusal();

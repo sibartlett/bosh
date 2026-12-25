@@ -15,7 +15,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { WorkDetail } from "../api";
-import { begunFor, movedOnFrom, noteIfMovedOn, profileNow } from "../askedAs";
+import { begunFor, movedOnFrom, noteIfMovedOn, profileNow, savedBeforeSwitching } from "../askedAs";
 import { Icon, MenuButton, Unseen } from "../ui";
 import {
   followedByList,
@@ -28,6 +28,15 @@ import {
   starWords,
 } from "./myList";
 import "./myList.css";
+
+/** `change`, which a switch of profile made here waits for (`savedBeforeSwitching`), and isn't made if it's refused. */
+function holdSwitch<T extends { refused: Error | null }>(change: Promise<T>, left: () => boolean): Promise<T> {
+  const saved = change.then(({ refused }) => {
+    if (refused) throw refused;
+  });
+  savedBeforeSwitching(saved, left).catch(() => undefined);
+  return change;
+}
 
 /** My List, for a work at the top of its tree: added, or not. */
 export function ListButton({
@@ -60,31 +69,41 @@ export function ListButton({
   const chosen = useRef<boolean | null>(null);
   const listed = chosen.current ?? work.in_my_list;
   /**
-   * Sends `to`, the server holding `held`; then the newest waiting, if it
-   * differs from what it holds. All for `whose` press it was: never sent as
-   * the next profile's, who has nothing here to put right either.
+   * Writes `to`, the server holding `held`; then the newest waiting, if it
+   * differs from what it holds. What it holds then, and why the last was
+   * refused, if it was. All for `whose` press it was: never sent as the next
+   * profile's, who has nothing here to put right either.
    */
-  const send = async (to: boolean, held: boolean, whose = profileNow()) => {
-    busy.current = true;
-    // A read on its way would put back what was there.
-    await client.cancelQueries({ queryKey: ["work", work.id] });
+  const write = async (to: boolean, held: boolean, whose: string | null) => {
     let holds = held;
-    try {
-      holds = (await begunFor(whose, () => setListed(work.id, to))).listed;
-    } catch (error) {
-      if (movedOnFrom(whose)) {
-        if (waiting.current !== null && waiting.current !== to) noteIfMovedOn(whose);
-        busy.current = false;
-        waiting.current = chosen.current = null;
-        return;
+    let refused: Error | null = null;
+    for (let next: boolean | null = to; next !== null && next !== holds;) {
+      // A read on its way would put back what was there.
+      await client.cancelQueries({ queryKey: ["work", work.id] });
+      const sending: boolean = next;
+      try {
+        holds = (await begunFor(whose, () => setListed(work.id, sending))).listed;
+        refused = null;
+      } catch (error) {
+        if (movedOnFrom(whose)) {
+          if (waiting.current !== null && waiting.current !== sending) noteIfMovedOn(whose);
+          break;
+        }
+        refused = error as Error;
+        latest.current(refused.message);
       }
-      latest.current((error as Error).message);
+      next = waiting.current;
+      waiting.current = null;
     }
-    const next = waiting.current;
-    waiting.current = null;
-    if (next !== null && next !== holds) return send(next, holds, whose);
     busy.current = false;
-    chosen.current = null;
+    waiting.current = chosen.current = null;
+    return { holds, refused };
+  };
+  const send = async (to: boolean, held: boolean) => {
+    const whose = profileNow();
+    busy.current = true;
+    const { holds } = await holdSwitch(write(to, held, whose), () => waiting.current !== null);
+    if (movedOnFrom(whose)) return;
     patchWork(client, work.id, { in_my_list: holds });
     void refreshList(client, work.id, holds);
     if (!tell.current || followed.current == null) return;
@@ -150,40 +169,44 @@ function useWriter(work: string, onProblem: (message: string) => void) {
   const latest = useRef(onProblem);
   latest.current = onProblem;
   /** All for `whose` choice it was, as `ListButton`'s are. */
-  const send = async (rating: number | null, whose = profileNow()) => {
-    busy.current = true;
-    let kept = true;
-    try {
-      await begunFor(whose, () => setRating(work, rating));
-    } catch (error) {
-      if (movedOnFrom(whose)) {
-        if (waiting.current && waiting.current.rating !== rating) noteIfMovedOn(whose);
-        busy.current = false;
-        waiting.current = null;
-        chosen.current = undefined;
-        return;
+  const send = async (rating: number | null, whose: string | null) => {
+    let refused: Error | null = null;
+    for (let next: { rating: number | null } | null = { rating }; next;) {
+      const sending = next;
+      try {
+        await begunFor(whose, () => setRating(work, sending.rating));
+        refused = null;
+      } catch (error) {
+        if (movedOnFrom(whose)) {
+          if (waiting.current && waiting.current.rating !== sending.rating) noteIfMovedOn(whose);
+          busy.current = false;
+          waiting.current = null;
+          chosen.current = undefined;
+          return { refused };
+        }
+        refused = error as Error;
+        latest.current(refused.message);
       }
-      kept = false;
-      latest.current((error as Error).message);
-    }
-    const next = waiting.current;
-    waiting.current = null;
-    if (next) {
-      patchWork(client, work, { rating: next.rating });
-      return send(next.rating, whose);
+      next = waiting.current;
+      waiting.current = null;
+      if (next) patchWork(client, work, { rating: next.rating });
     }
     busy.current = false;
     // A read in the meantime may have left an earlier rating: the last
     // chosen, kept, stands until the work is read again.
-    if (kept) patchWork(client, work, { rating: chosen.current ?? null });
+    if (!refused) patchWork(client, work, { rating: chosen.current ?? null });
     chosen.current = undefined;
     void refreshRating(client, work);
+    return { refused };
   };
   const write = (rating: number | null) => {
     chosen.current = rating;
     patchWork(client, work, { rating });
     if (busy.current) waiting.current = { rating };
-    else void send(rating);
+    else {
+      busy.current = true;
+      void holdSwitch(send(rating, profileNow()), () => waiting.current !== null);
+    }
   };
   /** The rating last chosen, while it's being written; else none. */
   const pending = () => chosen.current;

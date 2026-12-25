@@ -9,11 +9,11 @@ import {
   QueryClientProvider,
   QueryObserver,
 } from "@tanstack/react-query";
-import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useRef, type ReactNode } from "react";
 import { MemoryRouter } from "react-router";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { api, call, Failure, type Me } from "./api";
 import {
   droppedOn,
@@ -21,6 +21,7 @@ import {
   forgetTakenUp,
   inTurn,
   isDropped,
+  isDroppedHere,
   isDroppedRead,
   noteDropped,
   onSwitchedElsewhere,
@@ -28,20 +29,33 @@ import {
   savedBeforeSwitching,
   SWITCHED,
   takeUp,
+  whichDropped,
 } from "./askedAs";
 import { playlistsQuery } from "./collections/data";
 import { pageShown, promptMounted, settleConfirmation } from "./confirm/confirmation";
 import { useGone } from "./downloads/gone";
 import { usePreferences } from "./notices";
 import { askPasskey, canceled, makePasskey } from "./passkeys/webauthn";
-import { useSentTo } from "./player/layer";
+import { useSentTo } from "./player/whose";
 import { usePlaying, useWatching } from "./player/store";
 import { Changes } from "./queries";
 import { uploadBackup } from "./settings/backups";
 import { askWho, nowWatching, useSwitchProfile } from "./signin/session";
 import { fetchSubtitles } from "./subtitles";
 import { Dialog } from "./ui";
-import { at, DROPPED, kid, me, remoteSockets, serve, settled, start, twoTabs, type Route } from "./testing";
+import {
+  at,
+  DROPPED,
+  kid,
+  LEFT_BEHIND,
+  me,
+  remoteSockets,
+  serve,
+  settled,
+  start,
+  twoTabs,
+  type Route,
+} from "./testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 /** Whose the player of a download kept here was, each time one closed. */
@@ -654,6 +668,217 @@ describe("a switch here", () => {
     await act(() => switched);
     expect(isDropped()).toBe(false);
     stop();
+  });
+});
+
+describe("a switch here partway through a change of several requests", () => {
+  const LIST = "PUT /api/v1/works/w1/my-list";
+  const PINS = "PUT /api/v1/live/pins";
+  const SWITCH = "POST /api/v1/auth/switch";
+  const list = () =>
+    call(api.PUT("/api/v1/works/{id}/my-list", { params: { path: { id: "w1" } }, body: { listed: true } }));
+  const pins = () => call(api.PUT("/api/v1/live/pins", { body: { groups: [] } }));
+
+  /** Sam's page, its list held on its way and its pins still to be sent, and a switch to Kid asked for. */
+  async function partway(more: Record<string, Route> = {}, steps: Parameters<typeof inTurn>[0] = [list, pins]) {
+    const [first, reached] = [held(), held()];
+    const house = household({
+      [LIST]: async () => {
+        reached.settle();
+        await first.promise;
+        return { status: 200, body: { listed: true } };
+      },
+      [PINS]: () => ({ status: 204 }),
+      [SWITCH]: () => ({ status: 200, body: (house.session.who = kid) }),
+      ...more,
+    });
+    takeUp("p");
+    const client = new QueryClient();
+    const stop = onSwitchedElsewhere(() => askWho(client));
+    onTestFinished(stop);
+    const { result } = renderHook(() => useSwitchProfile(), {
+      wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+    const change = inTurn(steps).then(
+      () => "saved",
+      (error: Error) => error.message,
+    );
+    await reached.promise;
+    const press = () =>
+      result.current.mutateAsync({ profile: "kid" }).then(
+        () => "switched",
+        (error: Error) => error.message,
+      );
+    return { ...house, client, first, change, press };
+  }
+
+  test.each([
+    ["one after the other", [list, pins]],
+    ["one within the other", [() => inTurn([list, pins])]],
+  ])("is made once all of it is, %s", async (_, steps) => {
+    const { done, first, change, press } = await partway({}, steps);
+    await act(async () => {
+      const pressed = press();
+      first.settle();
+      expect(await pressed).toBe("switched");
+    });
+    expect(await change).toBe("saved");
+    expect(done).toEqual([`Sam: ${LIST}`, `Sam: ${PINS}`, `Sam: ${SWITCH}`]);
+    expect(isDropped()).toBe(false);
+  });
+
+  test("waits for what's queued behind it too", async () => {
+    const { done, first, change, press } = await partway();
+    void change.then(() => inTurn([list, pins]));
+    await act(async () => {
+      const pressed = press();
+      first.settle();
+      expect(await pressed).toBe("switched");
+    });
+    expect(done).toEqual([LIST, PINS, LIST, PINS, SWITCH].map((route) => `Sam: ${route}`));
+  });
+
+  test("isn't made if the rest is refused, and says why; asked for again, it is", async () => {
+    const { done, first, press } = await partway({
+      [PINS]: () => ({ status: 422, body: { code: "invalid", message: "That can't be pinned." } }),
+    });
+    await act(async () => {
+      const pressed = press();
+      first.settle();
+      expect(await pressed).toBe("That can't be pinned.");
+    });
+    expect(profileTakenUp()).toBe("p");
+    expect(done).not.toContain(`Sam: ${SWITCH}`);
+    await act(async () => expect(await press()).toBe("switched"));
+    expect(isDropped()).toBe(false);
+  });
+
+  /** The switch waits as long as it does. */
+  async function waitedOut(press: () => Promise<string>) {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    await act(async () => {
+      const pressed = press();
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(profileTakenUp()).toBe("p");
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await pressed).toBe("switched");
+    });
+    vi.useRealTimers();
+  }
+
+  test("goes ahead once that takes too long, and says some of it wasn't saved, once", async () => {
+    const { done, refused, first, change, press } = await partway();
+    await waitedOut(press);
+    expect(profileTakenUp()).toBe("kid");
+    expect(isDropped()).toBe(true);
+    expect(isDroppedHere()).toBe(true);
+    const said = whichDropped();
+    first.settle();
+    await change;
+    expect(whichDropped()).toBe(said);
+    // Never sent as Kid's.
+    expect(done).toEqual([`Sam: ${LIST}`, `Sam: ${SWITCH}`]);
+    expect(refused).toEqual([]);
+  });
+
+  test.each([
+    ["saved", 200, false],
+    ["refused", 500, true],
+  ])("goes ahead with only the last on its way: %s", async (_, status, said) => {
+    const [last, reached] = [held(), held()];
+    const { first, change, press } = await partway(
+      {
+        [PINS]: async () => {
+          reached.settle();
+          await last.promise;
+          return { status, body: status === 200 ? {} : { code: "internal", message: "It broke." } };
+        },
+      },
+      [list, pins],
+    );
+    first.settle();
+    await reached.promise;
+    await waitedOut(press);
+    expect(isDropped()).toBe(false);
+    last.settle();
+    await change;
+    expect(isDropped()).toBe(said);
+    expect(isDroppedHere()).toBe(said);
+  });
+
+  test("refused for its PIN after that, drops nothing, and the next doesn't wait again", async () => {
+    let refuse = true;
+    const { done, first, change, press, session } = await partway({
+      [SWITCH]: () =>
+        refuse
+          ? { status: 422, body: { code: "wrong_pin", message: "Wrong PIN." } }
+          : { status: 200, body: (session.who = kid) },
+    });
+    vi.useFakeTimers();
+    await act(async () => {
+      const pressed = press();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await pressed).toBe("Wrong PIN.");
+    });
+    vi.useRealTimers();
+    expect(isDropped()).toBe(false);
+    refuse = false;
+    await act(async () => expect(await press()).toBe("switched"));
+    expect(isDroppedHere()).toBe(true);
+    first.settle();
+    await change;
+    expect(done).toEqual([LIST, SWITCH, SWITCH].map((route) => `Sam: ${route}`));
+  });
+
+  test("goes on to who was asked for though another tab switches as it waits", async () => {
+    const { client, first, press, session, done } = await partway({
+      [SWITCH]: () => ({ status: 200, body: (session.who = kid) }),
+    });
+    await act(async () => {
+      const pressed = press();
+      session.who = alex;
+      await askWho(client);
+      expect(isDropped()).toBe(false);
+      first.settle();
+      expect(await pressed).toBe("switched");
+    });
+    expect(profileTakenUp()).toBe("kid");
+    expect(done).toEqual([`Sam: ${LIST}`, `Alex: ${SWITCH}`]);
+  });
+
+  test("is said on the page they're on, in its own words, until the next", async () => {
+    const first = held();
+    const house = household({
+      "GET /api/v1/account/profiles": () => ({
+        status: 200,
+        body: [
+          { id: "p", name: "Sam", main: true, current: house.session.who === me, pin_needed: false },
+          { id: "kid", name: "Kid", main: false, current: house.session.who === kid, pin_needed: false },
+        ],
+      }),
+      [PINS]: async () => (await first.promise, { status: 204 }),
+      [SWITCH]: () => ({ status: 200, body: (house.session.who = kid) }),
+    });
+    const { client } = start("/my-list");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "User menu for Sam" }));
+    const kids = await screen.findByRole("button", { name: "Switch to Kid" });
+    void inTurn([pins, pins]).catch(() => undefined);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => void vi.useRealTimers());
+    fireEvent.click(kids);
+    await act(() => vi.advanceTimersByTimeAsync(11_000));
+    vi.useRealTimers();
+    expect(await screen.findByRole("button", { name: "User menu for Kid" })).toBeTruthy();
+    expect(at.current).toBe("/my-list");
+    expect((await screen.findByText(LEFT_BEHIND)).closest("[role=alert]")).toBeTruthy();
+    expect(screen.queryByText(DROPPED)).toBeNull();
+    first.settle();
+    await settled(client);
+    expect(screen.getAllByText(LEFT_BEHIND)).toHaveLength(1);
+    act(() => at.navigate("/"));
+    await waitFor(() => expect(screen.queryByText(LEFT_BEHIND)).toBeNull());
   });
 });
 

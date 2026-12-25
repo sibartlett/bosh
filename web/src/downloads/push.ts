@@ -8,7 +8,7 @@
 // side is nudges.ts.
 import { useSyncExternalStore } from "react";
 import { fetchApi } from "../api";
-import { forNow, movedOnFrom, noteIfMovedOn, profileNow } from "../askedAs";
+import { forNow, movedOnFrom, noteIfMovedOn, profileNow, savedBeforeSwitching } from "../askedAs";
 import { deviceId } from "../profile";
 import { sayWhatItIs } from "./data";
 import { cantKeep } from "./device";
@@ -117,7 +117,7 @@ export async function allowPush(): Promise<"on" | "off" | "refused" | "switched"
   setAnswer(on ? "on" : "off");
   if (!on) return "off";
   setRefusal(null);
-  const sending = ask(true).then((sent) => {
+  const allowed = ask(true).then((sent) => {
     // Never kept for the one who allowed: the answer goes back, as it isn't the next one's,
     // unless that one has answered since.
     if (sent !== "sent" && movedOnFrom(by) && allowing === sending) setAnswer(was);
@@ -125,6 +125,7 @@ export async function allowPush(): Promise<"on" | "off" | "refused" | "switched"
     noteIfMovedOn(by);
     return sent;
   });
+  const sending = savedBeforeSwitching(allowed, () => true, by);
   allowing = sending;
   const heard = await Promise.race([
     sending,

@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, isAdmin, type Me } from "../api";
-import { noteIfMovedOn } from "../askedAs";
+import { noteIfMovedOn, savedBeforeSwitching } from "../askedAs";
 import { meQuery } from "../signin/session";
 import { count, timeOfDay } from "../format";
 import { locale } from "../i18n";
@@ -355,7 +355,8 @@ function GuidePage({
         client.invalidateQueries({ queryKey: ["live", "groups"] }),
       ]);
     };
-    q.chain = q.chain.then(async () => {
+    const send = async () => {
+      let refused: unknown = null;
       if (switched()) {
         noteIfMovedOn(profile);
         return done(false);
@@ -366,10 +367,14 @@ function GuidePage({
         q.taken = next;
         setSaid(on ? t("picker.pinned", { name }) : t("picker.unpinned", { name }));
       } catch (failed) {
+        refused = failed;
         setSaid(failed instanceof Error ? failed.message : String(failed));
       }
       await done(!switched());
-    });
+      if (refused) throw refused as Error;
+    };
+    const sent = savedBeforeSwitching(q.chain.then(send), () => q.asked.length > 1, profile);
+    q.chain = sent.catch(() => undefined);
   };
   const startShown = useMemo((): Start | undefined => {
     if (!start.data || pending.length === 0) return start.data;
