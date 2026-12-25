@@ -548,10 +548,12 @@ async function sendPlayed(profile: string) {
   // Where each got to stays with its download, so the player starts there once the play's sent,
   // till the check-in says what the server makes of it.
   const last = new Map(plays.map((p) => [p.work, p.positionMs]));
+  const counted = new Set<string>();
   for (const k of await keptOf(profile)) {
     const at = last.get(k.work);
     if (at === undefined) continue;
     const finished = finishedAt(k, at);
+    if (finished) counted.add(k.work);
     await keepStill({
       ...k,
       resumeMs: finished ? null : at,
@@ -559,7 +561,7 @@ async function sendPlayed(profile: string) {
       oldRewatch: false,
     });
   }
-  await sentPlayed(plays);
+  await sentPlayed(plays, counted);
 }
 
 /**
@@ -927,7 +929,7 @@ async function fillIn(k: Kept, told: Told | null = null) {
 /** An episode's show, as kept beside it. */
 const keptShow = (
   show:
-    | { id: string; title: string; season?: number | null; number?: number | null; last_number?: number | null }
+    | { id: string; title: string; season?: number | null; number?: number | null; also_numbers?: number[] }
     | null
     | undefined,
 ): Kept["show"] =>
@@ -937,7 +939,7 @@ const keptShow = (
         title: show.title,
         season: show.season ?? null,
         number: show.number ?? null,
-        last_number: show.last_number ?? null,
+        also_numbers: show.also_numbers,
       }
     : null;
 

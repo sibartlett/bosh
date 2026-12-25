@@ -67,8 +67,8 @@ export interface Kept {
   audio: string | null;
   /** The work's title; an episode's own. Empty for one collected from another profile's session, which isn't told it: filled in at its own profile's next check-in. */
   title: string;
-  /** An episode's show, season and number, and the last its file holds, for two in one (not in one kept before that was). */
-  show: { id: string; title: string; season: number | null; number: number | null; last_number?: number | null } | null;
+  /** An episode's show, season and number, and the numbers of the others in its row, for two in one file (not in one kept before that was). */
+  show: { id: string; title: string; season: number | null; number: number | null; also_numbers?: number[] } | null;
   durationMs: number | null;
   /** Where the profile had got to, in ms. */
   resumeMs: number | null;
@@ -202,12 +202,25 @@ export async function tellPlayedCopy(profile: string, work: string, copy: string
   if (now && !now.copy) await done(plays.put({ ...now, copy }));
 }
 
-/** Sent: those plays are gone, unless played again since (a later `at`); one transaction. */
-export async function sentPlayed(sent: Played[]): Promise<void> {
+/**
+ * What's left to send of `now` once `play` was: null when that was all of
+ * it. Played again since (a later `at`), it goes in whole, without the time
+ * the server `counted` already, which it does only for a play that finished.
+ */
+export function leftToSend(now: Played, play: Played, counted: boolean): Played | null {
+  if (now.at <= play.at) return null;
+  return counted ? { ...now, playedMs: Math.max(0, now.playedMs - play.playedMs) } : now;
+}
+
+/** Sent, those of `counted` works finished: what's left of each stays ({@link leftToSend}); one transaction. */
+export async function sentPlayed(sent: Played[], counted?: Set<string>): Promise<void> {
   const plays = await store(PLAYED, "readwrite");
   for (const play of sent) {
     const now = (await done(plays.get([play.profile, play.work]))) as Played | undefined;
-    if (now && now.at <= play.at) await done(plays.delete([play.profile, play.work]));
+    if (!now) continue;
+    const left = leftToSend(now, play, !!counted?.has(play.work));
+    if (left) await done(plays.put(left));
+    else await done(plays.delete([play.profile, play.work]));
   }
 }
 
