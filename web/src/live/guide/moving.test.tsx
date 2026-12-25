@@ -2,9 +2,13 @@
 // the stars, a row still loading, and a cell that goes while it's needed.
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { pages } from "../../ahead";
 import { forgetShellShown } from "../../shell/Shell";
 import { setTvMode, startTv, stopTv } from "../../shell/tv";
 import { me, serve, start, type Route } from "../../testing";
+
+// The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
+await pages.live();
 
 const channel = (n: number, favorite = false) => ({
   id: `ch${n}`,
