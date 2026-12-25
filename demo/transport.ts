@@ -346,7 +346,10 @@ export function createTransport(
       const after =
         was?.before ??
         (before.watched === change.watched
-          ? before
+          ? // A rewatch part way through is held by the mark.
+            before.watched && data.resume(id)
+            ? { ...before, at: Date.now() }
+            : before
           : { watched: change.watched!, times: change.watched ? 1 : 0, at: change.watched ? Date.now() : undefined });
       marks.set(id, { before, after });
     }
@@ -623,7 +626,12 @@ export function createTransport(
       body.removed?.forEach((id) => downloads.cancel(profile, id));
       const played = body.playback && sessions.get(body.playback.id)?.now?.work;
       if (played && body.playback) {
-        state.watch[played] = { watched: false, ...state.watch[played], position: body.playback.position_ms };
+        state.watch[played] = {
+          watched: false,
+          ...state.watch[played],
+          position: body.playback.position_ms,
+          played: Date.now(),
+        };
         keepState();
       }
       channelCasting?.clear();
@@ -846,6 +854,7 @@ export function createTransport(
         ...previous,
         hidden: false,
         position: watched ? 0 : body.position_ms,
+        played: Date.now(),
         watched: !!completed || !!previous?.watched,
         ...(completed ? { times: markOf(film.id).times + 1, at: Date.now() } : {}),
       };

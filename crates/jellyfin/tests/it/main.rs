@@ -12,6 +12,7 @@ mod list_sorts;
 mod live_recordings;
 mod live_tv;
 mod remote;
+mod rewatch;
 mod shapes;
 mod signed_out;
 mod swiftfin;

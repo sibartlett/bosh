@@ -287,7 +287,9 @@ export function catalog(
   const resume = (id: string): Schema["ResumeInfo"] | null => {
     const watch: WatchState | undefined = state.watch[id];
     const film = filmById(id);
-    return film && watch && !watch.watched && watch.position >= 1000
+    // A place from before it was marked watched is held; one since is of a rewatch.
+    const held = watch?.watched && (watch.played ?? 0) <= (watch.at ?? Infinity);
+    return film && watch && !held && watch.position >= 1000
       ? { position_ms: watch.position, duration_ms: film.duration }
       : null;
   };
@@ -449,8 +451,18 @@ export function catalog(
   }
 
   // The show's Play button and its single Continue Watching card agree.
-  const nextEpisode = (list: typeof episodes) =>
-    list.find((film) => resume(film.id)) ?? list.find((film) => !seen(film.id));
+  // The newest place, seen before or not, unless an episode was finished since; else the first unseen.
+  const nextEpisode = (list: typeof episodes) => {
+    const played = (film: (typeof episodes)[number]) => state.watch[film.id]?.played ?? 0;
+    const finished = Math.max(0, ...list.map((film) => state.watch[film.id]?.at ?? 0));
+    const [place] = list.filter((film) => resume(film.id)).sort((a, b) => played(b) - played(a));
+    if (place && played(place) >= finished) return place;
+    // The one after the last finished, or the first unseen after the furthest seen.
+    const last = finished ? list.map((film) => state.watch[film.id]?.at).lastIndexOf(finished) : -1;
+    const next = list[last + 1];
+    if (next && !seen(next.id)) return next;
+    return list[list.map((film) => seen(film.id)).lastIndexOf(true) + 1];
+  };
   function comingFor(id: string) {
     const parts = episodesOf(id);
     const last = parts.at(-1)!;
@@ -464,7 +476,10 @@ export function catalog(
   }
   function show(id: string): Schema["ShowDetail"] {
     const episodes = inShow(id);
-    const next = nextEpisode(episodes) ?? episodes[0]!;
+    const here = nextEpisode(episodes);
+    const next = here ?? episodes[0]!;
+    // Caught up, it plays from the start, whatever place an old rewatch left.
+    const place = here ? resume(here.id) : null;
     const watched = watchedEpisodes(id);
     const work = detail(id)!;
     return {
@@ -504,8 +519,8 @@ export function catalog(
         number: next.episode!.number,
         title: detail(next.id)!.title,
         duration_ms: next.duration,
-        resume: resume(next.id),
-        why: resume(next.id) ? "resume" : watched === 0 ? "start" : watched === episodes.length ? "caught_up" : "next",
+        resume: place,
+        why: place ? "resume" : watched === 0 ? "start" : here ? "next" : "caught_up",
       },
     };
   }
