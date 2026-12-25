@@ -285,6 +285,8 @@ test("Load earlier lines leaves focus on the nearest line it brought", async () 
   await userEvent.click(load);
   const nearest = await screen.findByRole("button", { name: /Line -2/ });
   expect(document.activeElement).toBe(nearest);
+  // Following no more, which would take the line out of sight.
+  expect(screen.queryByText("Following new lines")).toBeNull();
   // It brings none, and goes: the first line there is.
   await userEvent.click(screen.getByRole("button", { name: "Load earlier lines" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Load earlier lines" })).toBeNull());

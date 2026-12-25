@@ -387,12 +387,14 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
       if (from !== undefined) {
         const rows = scrollRef.current?.querySelectorAll<HTMLElement>(".lg-row");
         rows?.[Math.max(from - 1, 0)]?.focus();
+        // As going up to it with the arrows: the lines stay where it is.
+        if (followingRef.current) setFollowing(false);
       }
     } else if (followingRef.current || (opening.current && lineCount > 0)) {
       opening.current = false;
       toBottom();
     }
-  }, [lineCount, page?.earlier, scroller, toBottom, scrollQuietly]);
+  }, [lineCount, page?.earlier, scroller, setFollowing, toBottom, scrollQuietly]);
 
   const loadEarlier = useCallback(() => {
     if (!page?.earlier || loadingEarlier) return;
