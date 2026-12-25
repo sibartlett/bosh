@@ -987,7 +987,7 @@ async fn a_failed_download_cleared_is_listed_as_going_until_its_device_has_remov
         let check_in = s.check_in("sam", SAMS_PHONE).await;
         assert_eq!(check_in["others"][0]["action"], "remove");
         let there = check_in["others_bytes"].clone();
-        assert_eq!(there != 0, whole, "{there}");
+        assert_ne!(there, 0, "what it has takes room, whole or in part");
         limits(true).await;
         let failed = s.list("kid").await["downloads"][0].clone();
         assert_eq!((failed["state"].as_str(), failed["removing"].as_bool()), (Some("failed"), Some(true)));
