@@ -1,6 +1,6 @@
 // Which profile the app opened offline is for (specs/web.md#offline-downloads):
 // the one last used in this browser, noted as each comes into use.
-import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useContext } from "react";
@@ -23,7 +23,7 @@ import {
   useHere,
 } from "./collector";
 import { lastHere, noteLastHere } from "./device";
-import { forgetStored, keptDownload, storeKept } from "./testing";
+import { forgetStored, keptDownload, stored, storeKept } from "./testing";
 
 vi.mock("./kept", async (actual) => (await import("./testing")).keptInMemory(await actual<typeof import("./kept")>()));
 
@@ -223,6 +223,35 @@ test("the list drawn follows the profile in use, going offline and coming back",
   seeHere([keptDownload()]);
   signedInHere(kid as never);
   expect(renderHook(useHere).result.current.kept).toEqual([]);
+});
+
+test("offline, the page says nothing of other profiles' downloads, and Remove all leaves them", async () => {
+  const GB = 1e9;
+  const estimate = async () => ({ quota: 60 * GB, usage: 20 * GB });
+  vi.stubGlobal("navigator", { ...navigator, onLine: true, storage: { estimate } });
+  storeKept(
+    keptDownload({ bytes: 2 * GB, chunkBytes: 2 * GB }),
+    keptDownload({ id: "d2", work: "w2", title: "Ronin", bytes: GB, chunkBytes: GB }),
+    keptDownload({ id: "k1", profile: "kid", work: "w3", title: "Up", bytes: 15 * GB, chunkBytes: 15 * GB }),
+  );
+  noteLastHere({ account: "a", profile: "p", owner: null, signedIn: true });
+  expect(await openedOffline()).toBe("Heat");
+  const bar = await screen.findByRole("img", { name: /free$/, hidden: true });
+  expect(bar.getAttribute("aria-label")).toBe("3.0\u00a0GB used by your downloads, 40.0\u00a0GB free");
+  // Its own against what's free, which is as it was.
+  expect([...bar.children].map((part) => parseFloat((part as HTMLElement).style.width))).toEqual([
+    expect.closeTo((3 / 43) * 100),
+  ]);
+  const panel = bar.closest("details")!;
+  expect(within(panel).getByText("used by your downloads").textContent).toBe("3.0\u00a0GB used by your downloads");
+  expect(within(panel).queryByText(/profiles|Yours|18|15/)).toBeNull();
+
+  await userEvent.click(screen.getByRole("button", { name: "Remove all from this device" }));
+  const dialog = await screen.findByRole("dialog", { name: "Remove all 2 downloads from this device?" });
+  expect(within(dialog).getByText(/^That frees 3\.0 GB\./)).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Remove 2 downloads" }));
+  await screen.findByText("Nothing downloaded yet.");
+  expect(stored.kept.get("k1")?.state).toBe("on_device");
 });
 
 test("a list being read as the profile is switched is read afresh", async () => {

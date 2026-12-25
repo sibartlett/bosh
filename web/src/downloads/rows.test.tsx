@@ -44,7 +44,9 @@ async function rowPlays(home: boolean, routes: Record<string, Route> = {}): Prom
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <Downloads online />
+        <main>
+          <Downloads online />
+        </main>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -222,4 +224,120 @@ test("a download still listed after a refusal that found nothing says why in its
   }));
   await userEvent.click(retry);
   expect(await within(retry.closest("li")!).findByText("There's nothing here.")).toBeTruthy();
+});
+
+test("cleared, one failed on this device goes, and focus goes to the control nearest it", async () => {
+  let there = true;
+  const ronin = { id: "x4", work: "w4", copy: "c4", title: "Ronin", device: deviceId(), size: "720p" };
+  await rowPlays(true, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      // This device is still to remove what it has of it, which it does as it hears.
+      body: {
+        downloads: [
+          there
+            ? { ...ronin, state: "failed", error: "not_allowed", removing: true }
+            : { ...ronin, state: "on_device", removing: true },
+        ],
+        others: [],
+      },
+    }),
+    "DELETE /api/v1/conversions/x4": () => {
+      there = false;
+      return { status: 204 };
+    },
+  });
+  const clear = await screen.findByRole("button", { name: "Clear Ronin" });
+  await userEvent.click(clear);
+  await waitFor(() => expect(screen.queryByText("Ronin")).toBeNull());
+  await waitFor(() => expect(said()).toBe("Cleared Ronin."));
+  // Its section went with it: the control before it on the page.
+  const remove = screen.getByRole("button", { name: "Remove Heat from this device" });
+  await waitFor(() => expect(document.activeElement).toBe(remove));
+});
+
+test("one being cleared ignores another press and Try again, till its row goes; gone already, it's cleared", async () => {
+  let answer = () => {};
+  const held = () => new Promise<void>((done) => (answer = done));
+  const asked: string[] = [];
+  let cleared = false;
+  await rowPlays(true, {
+    "GET /api/v1/conversions": async () => {
+      if (cleared) {
+        asked.push("list");
+        await held();
+      }
+      const ronin = { id: "x4", work: "w4", copy: "c4", title: "Ronin", device: deviceId(), size: "720p" };
+      return { status: 200, body: { downloads: cleared ? [] : [{ ...ronin, state: "failed" }], others: [] } };
+    },
+    "DELETE /api/v1/conversions/x4": async () => {
+      asked.push("clear");
+      await held();
+      cleared = true;
+      return { status: 404, body: { code: "not_found", message: "There's nothing here." } };
+    },
+    "POST /api/v1/conversions": () => {
+      asked.push("again");
+      return { status: 201 };
+    },
+  });
+  const clear = await screen.findByRole("button", { name: "Clear Ronin" });
+  const again = screen.getByRole("button", { name: "Try again" });
+  await userEvent.dblClick(clear);
+  await userEvent.click(again);
+  await waitFor(() => expect(asked).toEqual(["clear"]));
+  answer();
+  await waitFor(() => expect(said()).toBe("Cleared Ronin."));
+  // Answered, the list still being read.
+  await waitFor(() => expect(asked).toEqual(["clear", "list"]));
+  for (const button of [clear, again]) {
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    await userEvent.click(button);
+  }
+  expect(asked).toEqual(["clear", "list"]);
+  answer();
+  await waitFor(() => expect(screen.queryByText("Ronin")).toBeNull());
+});
+
+test("another profile's, refused as not this one's to end, isn't said to be canceled", async () => {
+  const ronin = { id: "x4", work: "w4", copy: "c4", title: "Ronin", device: deviceId(), size: "720p", state: "queued" };
+  await rowPlays(true, {
+    "GET /api/v1/conversions": () => ({
+      status: 200,
+      body: { downloads: [], others: [{ profile: "kid", profile_name: "Kid", download: ronin }] },
+    }),
+    "GET /api/v1/devices": () => ({
+      status: 200,
+      body: { devices: [], may_send: true, may_manage: true, chosen: [] },
+    }),
+    "DELETE /api/v1/conversions/x4": () => ({
+      status: 404,
+      body: { code: "not_found", message: "There's nothing here." },
+    }),
+  });
+  await userEvent.click(await screen.findByRole("radio", { name: "Everyone" }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Cancel Kid’s Ronin/ }));
+  await waitFor(() => expect(said()).toBe("There's nothing here."));
+});
+
+test("one removed from this device gives focus to the row beside it", async () => {
+  storeKept(keptDownload({ id: "d2", work: "w2", title: "Ronin" }));
+  await rowPlays(true, { "DELETE /api/v1/conversions/d1": () => ({ status: 204 }) });
+  await userEvent.click(screen.getByRole("button", { name: "Remove Heat from this device" }));
+  await waitFor(() => expect(screen.queryByText("Heat")).toBeNull());
+  await waitFor(() => expect(document.activeElement?.closest("li")?.textContent).toContain("Ronin"));
+});
+
+test("online, the page says other profiles' downloads take room here, and that Remove all is this one's", async () => {
+  const estimate = async () => ({ quota: 60e9, usage: 20e9 });
+  vi.stubGlobal("navigator", { ...navigator, onLine: true, storage: { estimate } });
+  storeKept(
+    keptDownload({ id: "d2", work: "w2", title: "Ronin", bytes: 3e9, chunkBytes: 3e9 }),
+    keptDownload({ id: "k1", profile: "kid", work: "w3", title: "Up", bytes: 15e9, chunkBytes: 15e9 }),
+  );
+  await rowPlays(true);
+  expect(screen.getByRole("img", { name: /free$/, hidden: true }).getAttribute("aria-label")).toBe(
+    "18.0\u00a0GB used by Bosh (yours 3.0\u00a0GB, other profiles 15.0\u00a0GB), 40.0\u00a0GB free",
+  );
+  expect(screen.getByRole("button", { name: "Remove all of yours from this device" })).toBeTruthy();
 });

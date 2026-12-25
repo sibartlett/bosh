@@ -420,7 +420,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   choice. Desktop Tab and pointer entry keep native radio behavior.
   The storage panel splits
   Bosh's use by profile for one who manages, and into "Yours" and
-  "Other profiles" for anyone else. Open the panel from the device name and
+  "Other profiles" for anyone else. Opened offline, it gives only what the
+  profile's own take, "3.4 GB used by your downloads". Open the panel from the device name and
   free space. Start expanded under 2 GB free. On touch screens show a play
   mark on every playable download.
 - **Two tabs**: This device (`#downloads`, the default) and Other
@@ -546,7 +547,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   coming or failed, and "Removed · it goes when Bosh opens there" in the
   menu's row and on Other devices. The title doesn't count that device
   among those it's on, and it can be downloaded to again; there's nothing
-  more to remove.
+  more to remove. A failed one that device is still to remove (the profile
+  lost the title, say) is the same once cleared, and what's announced is
+  when it goes, not that it's cleared; a season's, where any is. On this
+  device it goes at once.
 - **A season's menu** lists every device with some of it, one where every
   download failed too ("2 failed"): Try again asks for each again, one by
   one, as the Downloads page's does, and × clears them. One the server
@@ -712,7 +716,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   and other devices' downloads aren't listed. Downloads open with no PIN
   asked, since the server can't check one; Account → Profile → PIN says
   so for a profile with one. Another profile's downloads stay stored and
-  show once online and switched to.
+  show once online and switched to. Nothing says they're there: the storage
+  panel leaves out the room they take, and Remove all is the profile's own.
   - The profile last used is noted whenever one comes into use (Bosh
     opening, "Who's watching?", a switch in any tab), whether or not it
     downloads. With no downloads of its own, it's told there are none yet.

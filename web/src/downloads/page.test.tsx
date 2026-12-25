@@ -178,6 +178,41 @@ test("why Try again was refused shows in another device's row until the row is c
   expect(screen.getByText("The server couldn’t convert it.")).toBeTruthy();
 });
 
+test("a failed one whose copy is still there, cleared, says when it goes, before and after leaving the page", async () => {
+  let list = [
+    download("x4", IPAD, "Charge", "failed", { error: "not_allowed", removing: true }),
+    download("x5", IPAD, "Sprite", "failed", { error: "conversion" }),
+  ];
+  const sent = signedIn(alexMe, {
+    "GET /api/v1/conversions": () => ({ status: 200, body: { downloads: list, others: [] } }),
+    "DELETE /api/v1/conversions/x4": () => {
+      list = [download("x4", IPAD, "Charge", "on_device", { removing: true })];
+      return { status: 204 };
+    },
+    "DELETE /api/v1/conversions/x5": () => ({ status: 204 }),
+  });
+  const heard = () => document.getElementById("announce")!.textContent;
+  start("/downloads");
+  await userEvent.click(await screen.findByRole("button", { name: "Clear Charge" }));
+  const row = within(screen.getByText("Charge").closest("li")!);
+  expect(row.getByText("Removed · it goes when Bosh opens there")).toBeTruthy();
+  await waitFor(() => expect(heard()).toBe("Charge goes from iPad the next time Bosh opens there."));
+  // In the button's place.
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Undo removing Charge" }));
+  await userEvent.click(document.activeElement!);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Clear Charge" }));
+  await userEvent.click(document.activeElement!);
+  // One with nothing there is only cleared.
+  await userEvent.click(screen.getByRole("button", { name: "Clear Sprite" }));
+  await waitFor(() => expect(heard()).toBe("Cleared Sprite."));
+  const main = within(screen.getByRole("navigation", { name: "Main navigation" }));
+  await userEvent.click(main.getByRole("link", { name: "Home" }));
+  await waitFor(() => expect(sent.filter((s) => s.route.startsWith("DELETE"))).toHaveLength(2));
+  await userEvent.click(main.getByRole("link", { name: "Downloads" }));
+  expect(await screen.findByText("Removed · it goes when Bosh opens there")).toBeTruthy();
+  expect(screen.queryByText("Sprite")).toBeNull();
+});
+
 test("removing a device says whose downloads end and where a profile's chosen devices are left", async () => {
   const sent = signedIn(alexMe, { [`DELETE /api/v1/devices/${IPAD}`]: () => ({ status: 204 }) });
   start("/downloads");

@@ -959,6 +959,60 @@ async fn a_failed_download_its_device_has_still_to_remove_goes_as_its_asked_for_
     assert_eq!(again(&s, "sam", &first, SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
 }
 
+/// Its device was refused it and hasn't said it's gone (another profile was
+/// in use there, say): cleared, it's a copy to be removed, until it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_download_cleared_is_listed_as_going_until_its_device_has_removed_it() {
+    let s = server().await;
+    s.add_kid().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let limits = async |downloads: bool| {
+        let limits = limits::Limits { downloads, ..limits::Limits::default() };
+        s.api.seer().limits().set(SAMS_KID.profile, limits).await.unwrap();
+    };
+    let clear = async |id: &str| {
+        let uri = format!("/api/v1/conversions/{id}");
+        assert_eq!(s.send("kid", Method::DELETE, &uri, None, None).await.status(), StatusCode::NO_CONTENT);
+    };
+    for whole in [true, false] {
+        limits(true).await;
+        assert_eq!(s.ask("kid", SAMS_PHONE).await.status(), StatusCode::CREATED);
+        let id = s.ready("kid").await["downloads"][0]["id"].as_str().unwrap().to_owned();
+        let check_in = s.check_in("sam", SAMS_PHONE).await;
+        s.collect(&check_in["others"][0]["file"]).await;
+        if whole {
+            assert_eq!(s.report("sam", SAMS_PHONE, &id, "on_device").await, StatusCode::NO_CONTENT);
+        }
+        limits(false).await;
+        let check_in = s.check_in("sam", SAMS_PHONE).await;
+        assert_eq!(check_in["others"][0]["action"], "remove");
+        let there = check_in["others_bytes"].clone();
+        assert_ne!(there, 0, "what it has takes room, whole or in part");
+        limits(true).await;
+        let failed = s.list("kid").await["downloads"][0].clone();
+        assert_eq!((failed["state"].as_str(), failed["removing"].as_bool()), (Some("failed"), Some(true)));
+
+        // Twice, as from two tabs.
+        for _ in 0..2 {
+            clear(&id).await;
+            let going = s.list("kid").await["downloads"][0].clone();
+            assert_eq!((going["state"].as_str(), going["removing"].as_bool()), (Some("on_device"), Some(true)));
+            assert!(going["error"].is_null(), "{going}");
+        }
+        // Refused again before it's gone, it doesn't fail anew.
+        limits(false).await;
+        for _ in 0..2 {
+            let check_in = s.check_in("sam", SAMS_PHONE).await;
+            assert_eq!(check_in["others"][0]["action"], "remove", "told until it says so");
+            assert_eq!(check_in["others_bytes"], there, "still there until it's removed");
+        }
+        assert_eq!(s.check_in("kid", SAMS_PHONE).await["downloads"][0]["download"]["state"], "on_device");
+        assert_eq!(s.report("kid", SAMS_PHONE, &id, "removed").await, StatusCode::NO_CONTENT);
+        assert_eq!(s.list("kid").await["downloads"], json!([]));
+        assert_eq!(s.check_in("sam", SAMS_PHONE).await["others_bytes"], 0);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_with_the_audio_asked_for_is_taken_over_the_usual_one_without_it() {
     let s = server().await;
