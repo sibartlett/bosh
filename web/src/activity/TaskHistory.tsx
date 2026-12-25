@@ -20,7 +20,9 @@ import { focusable, inSight } from "../ui/focusable";
 import { jobsQuery, subjectWords } from "./data";
 import { backgroundQuery } from "./background";
 import {
+  aboutSpan,
   daysAgo,
+  failsWords,
   nightKey,
   nightState,
   notTriedWords,
@@ -36,7 +38,6 @@ import {
   runItemsQuery,
   runKindName,
   runWords,
-  spanWords,
   statsQuery,
   WORK,
   workName,
@@ -488,13 +489,12 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
         : gave.length === 1
           ? t("tasks.history.nightGaveOnce", { made, time: timeOfDay(new Date(gave[0]!.ended), zone) })
           : t("tasks.history.nightGave", { made, count: gave.length });
-    const failing = { count: fails, shown: count(fails) };
     // One that made none says only what failed.
     const outcome = !fails
       ? ran
       : done
-        ? t("tasks.history.nightFails", { made: ran, ...failing })
-        : t("tasks.fails.previews", failing);
+        ? t("tasks.history.nightFails", { made: ran, count: fails, shown: count(fails) })
+        : failsWords("previews", fails);
     const listId = `tk-${row.key.replace(/\W/g, "-")}`;
     return (
       <li className="tk-row" data-row={row.key} tabIndex={-1}>
@@ -558,13 +558,7 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
           name={failed || run.failed ? "alert" : run.outcome === "waiting" ? "clock" : "check"}
           className={failed || run.failed ? "tk-caution" : undefined}
         />
-        <span>
-          {failed
-            ? (run.error ?? t("tasks.history.failedPlain"))
-            : run.failed
-              ? t("tasks.history.someFailed", { what: runWords(run), count: run.failed, shown: count(run.failed) })
-              : runWords(run)}
-        </span>
+        <span>{failed ? (run.error ?? t("tasks.history.failedPlain")) : runWords(run)}</span>
       </span>
       {acts && (
         <span className="tk-act">
@@ -967,25 +961,24 @@ function StatStrip({ kind, stats }: { kind: WorkId; stats: KindStats }) {
   const runs = week.reduce((n, d) => n + d.runs, 0);
   const busy = week.reduce((n, d) => n + d.busy_ms, 0);
   const fails = stats.failed_runs;
-  const failsWords = fails ? count(fails) : t("tasks.stats.none");
   const cells: [string, string][] = [];
   if (kind === "previews") {
     const nights = (stats.nights ?? []).filter((n) => n.done > 0);
     const avg = nights.length ? Math.round(nights.reduce((n, d) => n + d.done, 0) / nights.length) : 0;
     cells.push([t("tasks.stats.night"), avg ? t("tasks.stats.about", { n: count(avg) }) : t("tasks.stats.none")]);
-    cells.push([t("tasks.stats.eachVideo"), done ? t("tasks.stats.about", { n: spanWords(busy / done) }) : "–"]);
+    cells.push([t("tasks.stats.eachVideo"), done ? aboutSpan(busy / done) : "–"]);
   } else if (kind === "backups" || kind === "guide" || kind === "ordering") {
     cells.push([t("tasks.stats.runs"), count(runs)]);
-    cells.push([t("tasks.stats.eachRun"), runs ? t("tasks.stats.about", { n: spanWords(busy / runs) }) : "–"]);
+    cells.push([t("tasks.stats.eachRun"), runs ? aboutSpan(busy / runs) : "–"]);
   } else {
     const perDay = Math.round(done / 7);
     cells.push([
       t("tasks.stats.day"),
       done ? t("tasks.stats.about", { n: count(Math.max(1, perDay)) }) : t("tasks.stats.none"),
     ]);
-    cells.push([t("tasks.stats.each"), done ? t("tasks.stats.about", { n: spanWords(busy / done) }) : "–"]);
+    cells.push([t("tasks.stats.each"), done ? aboutSpan(busy / done) : "–"]);
   }
-  cells.push([t("tasks.stats.failed"), failsWords]);
+  cells.push([t("tasks.stats.failed"), fails ? count(fails) : t("tasks.stats.none")]);
   return (
     <dl className="stat-strip tk-stats" aria-label={t("tasks.stats.label", { kind: workName(kind) })}>
       {cells.map(([term, value]) => (

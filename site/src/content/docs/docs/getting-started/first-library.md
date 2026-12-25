@@ -28,12 +28,12 @@ You won’t need the setup code again.
 On **Your server**, choose a name people will recognize when they sign in.
 Check your country, time zone and preferred language for titles and summaries.
 
-To match your movies with their titles, summaries and artwork, Bosh needs
-your own free key from The Movie Database (TMDB).
+To match your movies and shows with their titles, summaries and artwork,
+Bosh needs your own free key from The Movie Database (TMDB).
 [Get an API key or read access token](/docs/integrations/tmdb/) and paste
 it into **TMDB API key (optional)**. You can also leave this blank and add
-a key later in **Settings → Connections**. Until then, movies play under
-their file names.
+a key later in **Settings → Connections**. Until then, movies and
+shows play under the names of their files and folders.
 
 Choose **Continue**. On **How do you want to start?**, choose **Start fresh**
 to add your own folders. To keep your Plex watch history, follow

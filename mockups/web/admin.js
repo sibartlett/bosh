@@ -1352,7 +1352,7 @@
       <section class="pb-section" aria-labelledby="tmdb-h">
         <div class="pb-head"><h2 id="tmdb-h">TMDB</h2>${k === "none" ? '<span class="pill bad">No key</span>' : '<span class="pill ok">Working</span>'}<span class="saved-note" id="saved-tmdb"${t.saved ? "" : " hidden"}>${svg("check")}Saved</span></div>
         <p class="area-sub">The free movie and TV database Bosh matches against. Titles, summaries, artwork and age ratings come from it.</p>
-        ${k === "none" ? `<div class="notice problem">${svg("alert")}<div><p>TMDB needs a key. Until you add one, shows match by name from TVmaze, and movies wait in Needs a match.</p><p><a href="#settings/libraries/match">See what's waiting</a></p></div></div>` : ""}
+        ${k === "none" ? `<div class="notice problem">${svg("alert")}<div><p>TMDB needs a key. Until you add one, movies and shows aren't matched: they play under the titles their files' and folders' names give, and wait for a match.</p><p><a href="#settings/libraries/match">See what's waiting</a></p></div></div>` : ""}
         <dl class="facts">
           <div><dt>Key</dt><dd>${keyText}</dd></div>
           ${k === "none" ? "" : `<div><dt>Checked</dt><dd>${cap(when(t.checked))}</dd></div>`}
@@ -2292,7 +2292,7 @@
     if (t.closest("[data-tmdb-remove]")) {
       askFirst({
         title: "Remove your TMDB key?",
-        body: "Shows will match by name from TVmaze, and new movies will wait in Needs a match until a key is added. What's already matched stays matched.",
+        body: "Without a key, movies and shows aren't matched until you add one again, and what's already matched stays. To use it again, you'll need to enter it again.",
         confirm: "Remove the key",
         onConfirm: () => {
           Object.assign(S.tmdb, { key: "none", last: "", saved: false });
@@ -2809,7 +2809,7 @@
       });
       S.flash =
         was === "none"
-          ? "TMDB accepted the key. Bosh is matching the movies that were waiting."
+          ? "TMDB accepted the key. Bosh is matching what was waiting."
           : "TMDB accepted the key, and Bosh uses it from now on.";
       route();
       view.querySelector("h1").focus();
