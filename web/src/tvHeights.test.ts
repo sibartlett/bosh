@@ -15,6 +15,21 @@ const heights = readdirSync(src, { recursive: true, encoding: "utf8" })
   )
   .filter((d) => /^(min-|max-)?height$/.test(d.property));
 
+test("a page as tall as the window leaves the TV's zoom out", () => {
+  // The body's own, and each page's, or short pages scroll through empty space.
+  const pages = heights.filter((d) => d.property === "min-height" && !d.within.some((at) => /max-width/.test(at)));
+  expect(pages.some((d) => d.within.at(-1) === "body" && d.value.includes("var(--dvh)"))).toBe(true);
+  for (const d of pages) {
+    const zoomed = /\b100(d|s|l)?vh/.test(d.value) && !d.value.includes("var(--tv-zoom");
+    expect(zoomed, `${d.file} ${d.within.join(" ")}: ${d.value}`).toBe(false);
+  }
+  // Tailwind's own names for it: min-h-window is Bosh's (styles.css).
+  const parts = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((name) => /(?<!test)\.tsx$/.test(name));
+  expect(
+    parts.filter((name) => /(?<![\w-])min-h-(dvh|svh|lvh|screen)\b/.test(readFileSync(join(src, name), "utf8"))),
+  ).toEqual([]);
+});
+
 test("a dialog's height, and a TV's own, leave the TV's zoom out", () => {
   const dialogs = heights.filter(
     (d) =>

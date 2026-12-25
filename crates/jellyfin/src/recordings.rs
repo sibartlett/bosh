@@ -24,8 +24,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use live::recordings::{
-    Asker, Generation, KEEP_AT_MOST, Keep, NewRule, PADDING_AT_MOST, Priority, RecordingState, RecordingView,
-    Recordings, Rule, RuleAiring, RuleChange, RuleKind,
+    Asker, Generation, KEEP_AT_MOST, Keep, NewRule, PADDING_AT_MOST, Priority, RECORDING_ENDED, RecordingState,
+    RecordingView, Recordings, Rule, RuleAiring, RuleChange, RuleKind,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -625,8 +625,12 @@ async fn cancel_timer(
         return Err(JfError::Forbidden);
     }
     let TimerOf { recorder, view, rule, .. } = timer_of(&jellyfin, &caller, &id).await?;
-    if matches!(view.state, RecordingState::Scheduled | RecordingState::Conflict | RecordingState::Recording) {
-        recorder.recordings.remove_recording(&recorder.asker, view.id).await.map_err(refused)?;
+    let listed = matches!(view.state, RecordingState::Scheduled | RecordingState::Conflict | RecordingState::Recording);
+    match recorder.recordings.stop_recording(&recorder.asker, view.id).await {
+        // Ended since it was read: it stays whole, with its rule.
+        Err(live::LiveError::Invalid { why: RECORDING_ENDED, .. }) if listed => return Ok(StatusCode::NO_CONTENT),
+        Ok(()) | Err(live::LiveError::Invalid { why: RECORDING_ENDED, .. }) => {}
+        Err(err) => return Err(refused(err)),
     }
     if let Some(rule) = rule.filter(|r| matches!(r.kind, RuleKind::Program | RuleKind::Movie)) {
         match recorder.recordings.remove_rule(&recorder.asker, rule.id).await {

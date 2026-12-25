@@ -965,6 +965,7 @@
       "recordingsFolderUnwritable": "The recordings folder can't be made or written to.",
       "notSkipped": "Only a recording skipped or stopped can be put back, while its program is still to end.",
       "stillStopping": "It's still stopping. Try again in a moment.",
+      "recordingEnded": "This recording has already ended, so there's nothing to stop.",
       "regionAndNoRegion": "Choose a region or No region, not both."
     }
   },

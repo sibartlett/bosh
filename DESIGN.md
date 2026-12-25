@@ -2283,7 +2283,8 @@ that all 27 fit.
   edits never saves on its own: nothing is written until its Save
   ([Saving in a dialog](#saving-in-a-dialog)). None is taller than the
   screen: what's in it scrolls. A TV's zoom enlarges `vh` and `dvh`, so a
-  height set by the screen is said in `--dvh`, which leaves the zoom out.
+  height set by the screen is said in `--dvh`, which leaves the zoom out: a
+  page's too (`min-h-window`), so a short one doesn't scroll.
 
 ### Form fields and errors
 
@@ -5265,7 +5266,8 @@ up** (by day, each day headed with its date), **Recorded**
 - **A scheduled row's action**: **Don't record** for a one-off (its rule
   goes; the `done` notice's **Undo** makes it again), **Skip this one** for a series (the rule stays and skips that
   airing), **Stop** while it records, which asks first (what it wrote
-  goes).
+  goes), with the live player's question: it stays until it's answered, and
+  says so if the recording ends meanwhile.
 
 **On a work's page**: an episode row adds a line under its meta, "●
 Recording now on 402 Drama Box, until 9:05 PM" (filled mark) or "○

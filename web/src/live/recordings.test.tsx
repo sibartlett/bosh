@@ -638,6 +638,7 @@ test("a rule changed and backed out of asks first; unchanged, it closes at once"
 });
 
 test("what was recorded is listed with what it became, and deleting one asks first", async () => {
+  const deleted: string[] = [];
   const sent = signedIn({
     "GET /api/v1/live/recordings": () => ({
       status: 200,
@@ -666,7 +667,10 @@ test("what was recorded is listed with what it became, and deleting one asks fir
         ],
       },
     }),
-    "DELETE /api/v1/live/recordings/rec5": () => ({ status: 204 }),
+    "DELETE /api/v1/live/recordings/rec5": (_, url) => {
+      deleted.push(url.search);
+      return { status: 204 };
+    },
   });
   start("/live/recordings/recorded");
   const done = await screen.findByRole("link", { name: "Silo" });
@@ -679,6 +683,8 @@ test("what was recorded is listed with what it became, and deleting one asks fir
   expect(sent.some((s) => s.route === "DELETE /api/v1/live/recordings/rec5")).toBe(false);
   await userEvent.click(within(ask).getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/recordings/rec5")).toBe(true));
+  // Said to have ended, which a stop never says: the server deletes no finished recording without it.
+  expect(deleted).toEqual(["?ended=true"]);
 
   // Play plays the recording's own copy, from its start; a missed one has none.
   expect(screen.queryByRole("button", { name: "Play: Football" })).toBeNull();
@@ -763,6 +769,86 @@ test("stopping a one-off under way asks first, then drops its rule and stops the
   // The rule first: dropping it leaves what's recording alone, so a failure after it can be tried again.
   const deletes = sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route);
   expect(deletes).toEqual(["DELETE /api/v1/live/rules/r1", "DELETE /api/v1/live/recordings/rec1"]);
+});
+
+/** Recordings with Silo recording and a film after it, asked whether to stop Silo. */
+async function askToStop(more: Record<string, Route> = {}) {
+  const now = recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 });
+  const later = recording({ id: "rec2", title: "Heart of the Beast", rule: "r2" });
+  const server = { items: [now, later] };
+  const stream = events();
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: server.items } }),
+    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
+    ...more,
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Stop: Silo" }));
+  const ask = await screen.findByRole("dialog", { name: "Stop recording Silo?" });
+  await waitFor(() => expect(stream.opened.some((s) => s.readyState === 1)).toBe(true));
+  return { server, sent, stream, ask, later, deletes: () => sent.filter((s) => s.route.startsWith("DELETE")) };
+}
+
+test("Recordings keeps Stop recording? as the recording ends, and says so", async () => {
+  const { server, stream, ask, later, deletes } = await askToStop();
+  server.items = [later];
+  stream.send("recording_changed", { recording: "rec1", state: "recorded" });
+  expect(await within(ask).findByText(/^This recording has already ended/)).toBeTruthy();
+  // Its row has gone from under it.
+  expect(document.querySelectorAll(".lv-srow").length).toBe(1);
+  expect(within(ask).queryByRole("button", { name: "Stop recording" })).toBeNull();
+  await userEvent.click(within(ask).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(ask.isConnected).toBe(false));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /Heart of the Beast$/ })));
+  expect(deletes()).toEqual([]);
+});
+
+test("Recordings leaves alone a recording that ended without the page hearing of it", async () => {
+  const { server, ask, later, deletes } = await askToStop();
+  server.items = [later];
+  await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
+  expect(await within(ask).findByText(/^This recording has already ended/)).toBeTruthy();
+  expect(deletes()).toEqual([]);
+});
+
+test("Stop recording? says the recording has ended when the server refuses to stop it", async () => {
+  // It ends once the schedule was read, which still has it recording.
+  const words = "This recording has already ended, so there's nothing to stop.";
+  const { ask } = await askToStop({
+    "DELETE /api/v1/live/recordings/rec1": () => ({
+      status: 422,
+      body: { code: "invalid", message: words, details: { fields: { id: words }, reason: "recording_ended" } },
+    }),
+  });
+  await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
+  expect(await within(ask).findByText(/^This recording has already ended/)).toBeTruthy();
+  expect(within(ask).queryByRole("alert")).toBeNull();
+  expect(within(ask).queryByRole("button", { name: "Stop recording" })).toBeNull();
+  await userEvent.click(within(ask).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(ask.isConnected).toBe(false));
+  expect(screen.queryByText(/^Stopped recording/)).toBeNull();
+});
+
+test("skipping an airing that ended unheard says so, and its row goes", async () => {
+  const words = "This recording has already ended, so there's nothing to stop.";
+  const late = recording({ start: Date.now() - 60 * 60_000, stop: Date.now() - 60_000 });
+  let items = [late];
+  signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ kind: "series" })] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items } }),
+    "DELETE /api/v1/live/recordings/rec1": () => {
+      items = [];
+      return {
+        status: 422,
+        body: { code: "invalid", message: words, details: { fields: { id: words }, reason: "recording_ended" } },
+      };
+    },
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Skip this one: Silo" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Skip this one: Silo" })).toBeNull());
+  expect((await screen.findAllByText(/^This recording has already ended/)).length).toBeGreaterThan(0);
 });
 
 test("a program's detail keeps Stop recording? as the program and its recording end, then has focus on its title", async () => {

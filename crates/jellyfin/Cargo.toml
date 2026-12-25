@@ -45,6 +45,7 @@ http-body-util = "0.1.5"
 image.workspace = true
 integrations.workspace = true
 jobs.workspace = true
+live = { workspace = true, features = ["test-util"] }
 live-api = { workspace = true, features = ["conformance"] }
 live-m3u.workspace = true
 live-xmltv.workspace = true

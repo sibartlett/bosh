@@ -8,6 +8,7 @@ import { librariesQuery } from "../../shell";
 import type { ChannelView, ProgramView } from "../watch";
 import {
   airingKey,
+  hasEnded,
   isMovie,
   marksOf,
   recordingsKey,
@@ -51,6 +52,8 @@ export function useRecording(channel: ChannelView, program: ProgramView, records
   const unrecord = useMutation({
     mutationFn: async () => void (mark && (await unrecordOne(mark, rule))),
     onSuccess: () => client.invalidateQueries({ queryKey: recordingsKey }),
+    // Its time passed unheard: its mark goes.
+    onError: (error) => (hasEnded(error) ? client.invalidateQueries({ queryKey: recordingsKey }) : undefined),
   });
 
   let note: LibraryNote = null;

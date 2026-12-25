@@ -1094,12 +1094,20 @@ the routes in `crates/api/src/live_recordings.rs`.
   `reason: import`, until it's deleted.
 - **Keep** runs after each import and every 5 minutes: `latest` deletes
   the rule's oldest recordings past *n*; `watched` deletes those the rule's
-  profile has watched. Deleting a recording (`DELETE /live/recordings/{id}`)
-  removes its copy and its file in the recordings folder, with the last
-  recording sharing them (counted in the same write as the delete, so two
-  deleted at once leave neither); one scheduled
-  comes off the schedule and isn't scheduled again. One stopped while it
-  records is `canceled` at once, but is still stopping until its task
+  profile has watched. Deleting a recording (`DELETE
+  /live/recordings/{id}?ended=true`) removes its copy and its file in the
+  recordings folder, with the last recording sharing them (counted in the
+  same write as the delete, so two deleted at once leave neither).
+- **Stopping.** `DELETE /live/recordings/{id}` alone takes one scheduled off
+  the schedule, not to be scheduled again, and stops one that records,
+  dropping what it wrote. It never touches one that has ended: `422
+  invalid`, with `details.reason: recording_ended`. A recording has ended
+  once its task has finished recording, before its file is imported, and the
+  check and the stop are one step, so one that ends as its stop comes is
+  either stopped or kept whole. One sharing another ends with it, or when
+  its own time is over. A client asks for `ended=true` only to
+  delete what was recorded. One stopped while it records is `canceled` at
+  once, but is still stopping until its task
   lets go: meanwhile it holds its connection in the schedule (nothing
   shares it), keeps its row when its rule goes or is replaced, and can't
   be put back (`stillStopping`, with `details.reason: still_stopping`, so

@@ -35,6 +35,7 @@ use live::recordings::{Asker, NewRule, RecordTimings, RecordingChange, Recording
 use live::tuning::{Timings, Tuning};
 use live::{Live, ProviderChange, Seeing};
 use serde_json::{Value, json};
+use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 use tower::ServiceExt;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
@@ -331,9 +332,17 @@ impl Server {
     /// after its state says so, and what the lists kept go by.
     async fn record_whole(&self, id: &str, start: i64, end: i64) {
         self.at(start).await;
+        self.until_written(id).await;
+        let mut changes = self.recordings.changes();
+        self.at(end).await;
+        self.until_recorded(&mut changes, id).await;
+    }
+
+    /// Waits until the timer `id` records and has written something: one
+    /// that wrote nothing would fail.
+    async fn until_written(&self, id: &str) {
         self.until_recording(id).await;
         let recording = Uuid::parse_str(id).unwrap();
-        // One that wrote nothing would fail.
         let file = self._dir.path().join("recordings/.partial").join(format!("{recording}.ts"));
         let written = async {
             while std::fs::metadata(&file).map_or(0, |file| file.len()) == 0 {
@@ -341,9 +350,11 @@ impl Server {
             }
         };
         tokio::time::timeout(Duration::from_secs(30), written).await.unwrap_or_else(|_| panic!("nothing was written"));
+    }
 
-        let mut changes = self.recordings.changes();
-        self.at(end).await;
+    /// Waits until everyone was told the timer `id` is recorded.
+    async fn until_recorded(&self, changes: &mut Receiver<RecordingChange>, id: &str) {
+        let recording = Uuid::parse_str(id).unwrap();
         let told = async {
             loop {
                 match changes.recv().await {
@@ -535,6 +546,36 @@ async fn jellyfin_web_records_a_program_and_a_series_and_cancels_them() {
     let timers = s.timers(WEB, &token, "").await;
     assert_eq!(timers.len(), 1);
     assert_eq!(timers[0]["Name"], "The Great Escape");
+}
+
+#[tokio::test]
+async fn a_timer_canceled_as_its_recording_ends_leaves_it_whole() {
+    let s = server().await;
+    let (token, user) = s.sign_in(WEB).await;
+    let bbc = s.channel("BBC One").await;
+    let episode = s.program(&token, &user, bbc, "EastEnders", 10).await;
+    assert_eq!(s.record(&token, &id(&episode), false, json!({})).await, StatusCode::NO_CONTENT);
+    let timer = id(&s.timers(WEB, &token, "").await[0]);
+    s.at(10).await;
+    s.until_written(&timer).await;
+
+    // Its airing is over and its file moved, but it isn't written recorded
+    // yet, so its timer is still listed when it's canceled.
+    let held = s.recordings.hold_final_writes().await;
+    s.at(40).await;
+    let partial = s._dir.path().join("recordings/.partial").join(format!("{}.ts", Uuid::parse_str(&timer).unwrap()));
+    let moved = async {
+        while partial.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), moved).await.expect("its file moves");
+    let uri = format!("/LiveTv/Timers/{timer}");
+    assert_eq!(s.status(WEB, &token, Method::DELETE, &uri, None).await, StatusCode::NO_CONTENT);
+    let mut changes = s.recordings.changes();
+    drop(held);
+    s.until_recorded(&mut changes, &timer).await;
+    assert_eq!(s.list(WEB, &token, &format!("/LiveTv/Recordings?UserId={user}"), "BaseItemDto").await.len(), 1);
 }
 
 #[tokio::test]

@@ -451,7 +451,7 @@ Every answer that isn't a success carries:
 | Code | Status | When |
 |---|---|---|
 | `bad_request` | 400 | The request is malformed |
-| `invalid` | 422 | Fields failed their checks; `details.fields` says which; `details.reason` `still_stopping` when a recording can't be put back until its stop finishes |
+| `invalid` | 422 | Fields failed their checks; `details.fields` says which; `details.reason` `still_stopping` when a recording can't be put back until its stop finishes, `recording_ended` when there's nothing left to stop |
 | `rule_unreadable` | 422 | A smart collection or playlist can't be made a list, as this version of the server can't read its rule ([catalog.md](catalog.md#smart-rules)) |
 | `unauthorized` | 401 | No token, or it ended; `details.reason` `server_restored` when a restore ended the session, `two_step_required` when requiring two-step sign-in did, `two_step_expired` when no sign-in waits for its second step |
 | `two_step` | 401 | The password was right, and the sign-in waits for its second step; `details.ways` says what can follow |

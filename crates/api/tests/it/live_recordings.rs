@@ -373,6 +373,34 @@ async fn a_profile_that_doesnt_record_is_refused() {
 }
 
 #[tokio::test]
+async fn one_that_has_ended_is_deleted_only_when_thats_asked() {
+    let s = server().await;
+    for (n, state) in [(11, "recorded"), (12, "missed"), (13, "failed")] {
+        let uri = format!("/api/v1/live/recordings/{}", s.ended(n, SAM, T0 - 60 * MINUTE, state).await);
+        // As a stop asks, on a page that hasn't heard that it ended.
+        for stop in [uri.clone(), format!("{uri}?ended=false")] {
+            let (status, refused) = s.json("sam", Method::DELETE, &stop, None).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{state}: {refused}");
+            assert_eq!(refused["code"], "invalid", "{refused}");
+            assert_eq!(refused["details"]["reason"], "recording_ended", "{refused}");
+            assert_eq!(
+                refused["details"]["fields"]["id"],
+                "This recording has already ended, so there's nothing to stop."
+            );
+        }
+        let (status, unread) = s.json("sam", Method::DELETE, &format!("{uri}?ended=perhaps"), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{unread}");
+        let (_, kept) = s.json("sam", Method::GET, &uri, None).await;
+        assert_eq!(kept["state"], state, "it stays: {kept}");
+
+        let delete = format!("{uri}?ended=true");
+        assert_eq!(s.json("kim", Method::DELETE, &delete, None).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(s.json("sam", Method::DELETE, &delete, None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(s.json("sam", Method::GET, &uri, None).await.0, StatusCode::NOT_FOUND);
+    }
+}
+
+#[tokio::test]
 async fn ended_recordings_page_the_latest_first_as_they_come_and_go() {
     let s = server().await;
     // Sam's six and Kim's two, ties on when each started; one still to come
@@ -409,7 +437,8 @@ async fn ended_recordings_page_the_latest_first_as_they_come_and_go() {
         first["items"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap().to_owned()).collect();
     assert_eq!(seen, sams[..2]);
     for id in [&seen[1], &sams[4]] {
-        let (status, _) = s.json("sam", Method::DELETE, &format!("/api/v1/live/recordings/{id}"), None).await;
+        let uri = format!("/api/v1/live/recordings/{id}?ended=true");
+        let (status, _) = s.json("sam", Method::DELETE, &uri, None).await;
         assert!(status.is_success(), "{status}");
     }
     let early = s.ended(17, SAM, T0 - 10 * hour, "missed").await;
