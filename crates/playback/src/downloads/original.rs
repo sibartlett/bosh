@@ -10,7 +10,7 @@ use db::DbError;
 use transcoder_api::{MediaInfo, MediaStream};
 use uuid::Uuid;
 
-use super::{Downloads, FilePlan, Size};
+use super::{Downloads, Size};
 use crate::profile::{DeviceProfile, VideoDecoder};
 
 /// The video a device plays from a file it keeps, beyond the H.264 every
@@ -46,7 +46,7 @@ impl Decodes {
 
     /// Whether it plays a file whose video is `named` (`download_files.video`,
     /// `None` for H.264).
-    fn plays(self, named: Option<&str>) -> bool {
+    pub(super) fn plays(self, named: Option<&str>) -> bool {
         match named {
             None => true,
             Some("hevc") => self.hevc,
@@ -141,23 +141,28 @@ pub(super) fn instead(media: &MediaInfo) -> Size {
 }
 
 impl Downloads {
-    /// What `account`'s `device` says it plays, beyond H.264.
-    pub(super) async fn decodes(&self, account: Uuid, device: Uuid) -> Result<Decodes, DbError> {
-        let kept = sqlx::query_scalar!(
-            "SELECT decodes FROM account_devices WHERE account_id = ?1 AND id = ?2",
+    /// Whether `account`'s `device` keeps downloads, and what it says it
+    /// plays beyond H.264; `None` where there's no such device.
+    pub(super) async fn keeps_and_plays(
+        &self,
+        account: Uuid,
+        device: Uuid,
+    ) -> Result<Option<(bool, Decodes)>, DbError> {
+        let row = sqlx::query!(
+            r#"SELECT keeps AS "keeps!: bool", decodes FROM account_devices WHERE account_id = ?1 AND id = ?2"#,
             account,
             device
         )
         .fetch_optional(self.db().read())
         .await?;
-        Ok(Decodes::kept(kept.flatten().as_deref()))
+        Ok(row.map(|r| (r.keeps, Decodes::kept(r.decodes.as_deref()))))
     }
 
     /// The video's bitrate of `file`, an original about to be made of
     /// `media` ([`original_kbps`]), where every device it's for plays it:
     /// each may have stopped saying so since it was asked for, or the
     /// copy's file been replaced. HEVC is recorded, so no device that
-    /// doesn't play it joins the file from then on ([`FilePlan::for_device`]).
+    /// doesn't play it joins the file from then on ([`super::files::find_or_make_file`]).
     pub(super) async fn original_for_all(
         &self,
         file: Uuid,
@@ -183,11 +188,11 @@ impl Downloads {
         Ok(kbps)
     }
 
-    /// Whether a device that `decodes` can still be given an original of
-    /// `copy`, and the size it's given where not: for one asked for a while
-    /// ago, whose copy's file may have been replaced. As it was where the
-    /// copy can't be read now.
-    pub(super) async fn original_still(&self, copy: Uuid, decodes: Decodes) -> Result<(bool, Size), DbError> {
+    /// The size a device that `decodes` is given for an original of `copy`
+    /// asked for a while ago, whose file may have been replaced since, and
+    /// the size in place of an original. As it was where the copy can't be
+    /// read now.
+    pub(super) async fn original_still(&self, copy: Uuid, decodes: Decodes) -> Result<(Size, Size), DbError> {
         let part = sqlx::query!(
             r#"SELECT f.probe, f.size FROM copy_parts p JOIN files f ON f.id = p.file_id
                WHERE p.copy_id = ?1 ORDER BY p.position LIMIT 1"#,
@@ -200,39 +205,12 @@ impl Downloads {
             Some((media, u64::try_from(p.size).unwrap_or(0)))
         });
         Ok(match read {
-            Some((media, bytes)) => (original_kbps(&media, bytes, decodes).is_some(), instead(&media)),
-            None => (true, Size::P1080),
+            Some((media, bytes)) => {
+                let instead = instead(&media);
+                (original_kbps(&media, bytes, decodes).map_or(instead, |_| Size::Original), instead)
+            }
+            None => (Size::Original, Size::P1080),
         })
-    }
-}
-
-impl FilePlan {
-    /// The plan for a device that `decodes`: an original is made at a size
-    /// instead where there's a file of it already whose video that device
-    /// doesn't play, made of the copy's file before it was replaced.
-    pub(super) async fn for_device(
-        &mut self,
-        tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
-        decodes: Decodes,
-    ) -> Result<(), DbError> {
-        if self.size != Size::Original {
-            return Ok(());
-        }
-        let size = self.size.as_str();
-        let video = sqlx::query_scalar!(
-            "SELECT video FROM download_files
-             WHERE copy_id = ?1 AND size = ?2 AND audio = ?3 AND burned = ?4 AND kept IS NULL AND state <> 'failed'",
-            self.copy,
-            size,
-            self.audio,
-            self.burned
-        )
-        .fetch_optional(&mut **tx)
-        .await?;
-        if !decodes.plays(video.flatten().as_deref()) {
-            self.size = self.instead;
-        }
-        Ok(())
     }
 }
 

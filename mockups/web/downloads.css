@@ -668,7 +668,7 @@
 .dl-nowrap {
   white-space: nowrap;
 }
-.dl-dev-head h2 /* An older device of a name another has: that it can be removed. */
+/* An older device of a name another has: that it can be removed. */
 .dl-older {
   display: flex;
   align-items: center;
@@ -678,7 +678,7 @@
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
 }
-.dl-count {
+.dl-dev-head h2 .dl-count {
   margin-left: 4px;
 }
 .dl-dev-menu .dl-danger,

@@ -110,37 +110,16 @@ impl From<sqlx::Error> for SettingsError {
 impl Settings {
     /// Whether they can be kept.
     pub fn check(&self) -> Result<(), SettingsError> {
-        if self.video_conversions.is_some_and(|n| n == 0 || n > VIDEO_CONVERSIONS_AT_MOST) {
-            return Err(SettingsError::Invalid {
-                field: "video_conversions",
-                why: "settings.videoConversions",
-                most: VIDEO_CONVERSIONS_AT_MOST,
-            });
-        }
-        if self.streams.is_some_and(|n| n == 0 || n > STREAMS_AT_MOST) {
-            return Err(SettingsError::Invalid { field: "streams", why: "settings.streams", most: STREAMS_AT_MOST });
-        }
-        if self.conversions_budget_gb == 0 || self.conversions_budget_gb > CONVERSIONS_BUDGET_AT_MOST_GB {
-            return Err(SettingsError::Invalid {
-                field: "conversions_budget_gb",
-                why: "settings.conversionsBudget",
-                most: CONVERSIONS_BUDGET_AT_MOST_GB,
-            });
-        }
-        if self.low_disk_gb == 0 || self.low_disk_gb > LOW_DISK_AT_MOST_GB {
-            return Err(SettingsError::Invalid {
-                field: "low_disk_gb",
-                why: "settings.lowDiskSpace",
-                most: LOW_DISK_AT_MOST_GB,
-            });
-        }
-        if self.low_disk_percent == 0 || self.low_disk_percent > LOW_DISK_AT_MOST_PERCENT {
-            return Err(SettingsError::Invalid {
-                field: "low_disk_percent",
-                why: "settings.lowDiskShare",
-                most: LOW_DISK_AT_MOST_PERCENT,
-            });
-        }
+        let within = |n: u32, most: u32, field: &'static str, why: &'static str| {
+            if n == 0 || n > most { Err(SettingsError::Invalid { field, why, most }) } else { Ok(()) }
+        };
+        let (video, streams) = (VIDEO_CONVERSIONS_AT_MOST, STREAMS_AT_MOST);
+        within(self.video_conversions.unwrap_or(1), video, "video_conversions", "settings.videoConversions")?;
+        within(self.streams.unwrap_or(1), streams, "streams", "settings.streams")?;
+        let budget = self.conversions_budget_gb;
+        within(budget, CONVERSIONS_BUDGET_AT_MOST_GB, "conversions_budget_gb", "settings.conversionsBudget")?;
+        within(self.low_disk_gb, LOW_DISK_AT_MOST_GB, "low_disk_gb", "settings.lowDiskSpace")?;
+        within(self.low_disk_percent, LOW_DISK_AT_MOST_PERCENT, "low_disk_percent", "settings.lowDiskShare")?;
         Ok(())
     }
 

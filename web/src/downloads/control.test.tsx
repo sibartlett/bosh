@@ -1365,7 +1365,7 @@ describe("a film in HEVC", () => {
     forgetShellShown();
   });
 
-  const inHevc = { ...tenet, copies: [{ ...tenet.copies[0]!, video_codec: "hevc" }] };
+  const inHevc = { ...tenet, copies: [{ ...tenet.copies[0]!, video_codec: "hevc", dynamic_range: "sdr" }] };
   const withOriginal = {
     downloads: [{ size: "original", copy: "c1", kbps: 9_692 }, ...tenet.downloads],
     downloads_for: [],
@@ -2195,9 +2195,6 @@ describe("a season's Download menu", () => {
     expect(Object.fromEntries(asked.url.searchParams)).toEqual({
       works: "e1,e2",
       size: "1080p",
-      // The device they'd be for, and this one.
-      device: MAC,
-      from: deviceId(),
     });
     await user.selectOptions(subtitles, "Off");
     await user.click(go);

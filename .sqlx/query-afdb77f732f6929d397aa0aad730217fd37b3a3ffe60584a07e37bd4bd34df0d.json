@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT keeps AS \"keeps!: bool\", decodes FROM account_devices WHERE account_id = ?1 AND id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "keeps!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "keeps"
+          }
+        }
+      },
+      {
+        "name": "decodes",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_devices",
+            "name": "decodes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "afdb77f732f6929d397aa0aad730217fd37b3a3ffe60584a07e37bd4bd34df0d"
+}

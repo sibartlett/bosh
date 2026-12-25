@@ -12,6 +12,7 @@ import { deviceId } from "../profile";
 import { qualityName } from "../quality";
 import { decodesHere, type Decoded } from "./decodes";
 import { deviceName, keepsNone } from "./device";
+import { smooth } from "./smooth";
 import type { components } from "../schema";
 import type { Here } from "./collector";
 import type { Kept, Rung, Size } from "./kept";
@@ -43,14 +44,22 @@ export const devicesQuery = {
 /**
  * The subtitles that come with a season's downloads asked for at once with
  * none named: those of the first episode that has any, as the server says.
+ * The device they're for tells only which copies can be the original.
  */
-export const usualOfSeveralQuery = (works: string[], size: Size, audio: string | null, device: string) => ({
+export const usualOfSeveralQuery = (works: string[], size: Size, audio: string | null, device: string | null) => ({
   // Not among the downloads' own, asked again at each percent of one.
   queryKey: ["usual-subtitles", works, size, audio, device] as const,
   queryFn: () =>
     call(
       api.GET("/api/v1/conversions/usual", {
-        params: { query: { works: works.join(","), size, ...(audio ? { audio } : {}), device, from: deviceId() } },
+        params: {
+          query: {
+            works: works.join(","),
+            size,
+            ...(audio ? { audio } : {}),
+            ...(device ? { device, from: deviceId() } : {}),
+          },
+        },
       }),
     ),
   // As the profile's choices and the files are now: what's downloaded follows it.
@@ -239,27 +248,20 @@ export function sizesFor(width: number | null | undefined, height: number | null
 
 /** The sizes this device decodes smoothly as H.264 MP4, as the browser says (Media Capabilities). */
 export async function smoothHere(): Promise<Set<Rung>> {
-  const smooth = new Set<Rung>();
+  const sizes = new Set<Rung>();
   for (const size of LADDER) {
     const height = lines[size];
-    try {
-      const info = await navigator.mediaCapabilities.decodingInfo({
-        type: "file",
-        video: {
-          contentType: 'video/mp4; codecs="avc1.640028"',
-          width: Math.round((height * 16) / 9),
-          height,
-          bitrate: videoKbps[size] * 1000,
-          framerate: 30,
-        },
-      });
-      if (info.supported && info.smooth) smooth.add(size);
-    } catch {
-      // Not said: taken as smooth.
-      smooth.add(size);
-    }
+    const said = await smooth({
+      contentType: 'video/mp4; codecs="avc1.640028"',
+      width: Math.round((height * 16) / 9),
+      height,
+      bitrate: videoKbps[size] * 1000,
+      framerate: 30,
+    });
+    // Not said: taken as smooth.
+    if (said ?? true) sizes.add(size);
   }
-  return smooth;
+  return sizes;
 }
 
 /**

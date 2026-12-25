@@ -626,16 +626,6 @@ impl Downloads {
         }
         self.tell(removed.ended);
     }
-
-    pub(super) async fn device_keeps(&self, account: Uuid, device: Uuid) -> Result<Option<bool>, DbError> {
-        Ok(sqlx::query_scalar!(
-            r#"SELECT keeps AS "keeps!: bool" FROM account_devices WHERE account_id = ?1 AND id = ?2"#,
-            account,
-            device
-        )
-        .fetch_optional(self.db().read())
-        .await?)
-    }
 }
 
 /// A device's name as it says it: trimmed, without control characters,

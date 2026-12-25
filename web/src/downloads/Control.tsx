@@ -765,10 +765,10 @@ function Chooser(props: {
   const { device: pickedDevice, size: pickedSize, audio: pickedAudio, subtitles: pickedSubs, stay } = props.picks;
   const pick = props.onPick;
   const device = targets.find((d) => d.id === pickedDevice)?.id ?? targets[0]?.id ?? me;
-  // Not every device plays HEVC: with a copy in it, the sizes are this device's own, the work's (any device's)
+  // Not every device plays HEVC, which is copied in SDR alone: with a copy in it, the sizes are this device's own, the work's (any device's)
   // where they can't be had.
   const copies = detail.data?.copies ?? [];
-  const perDevice = copies.some((c) => c.available && c.video_codec === "hevc");
+  const perDevice = copies.some((c) => c.available && c.video_codec === "hevc" && c.dynamic_range === "sdr");
   const its = useQuery({ ...sizesForQuery(subject.detail, device), enabled: perDevice && targets.length > 0 });
   const offers = (perDevice && its.data) || detail.data;
   // Once the copy's sizes are known, so the size focused isn't one that then goes.
@@ -896,7 +896,7 @@ function Chooser(props: {
   const plain = takenWith(kept.audio, null);
   const firstSubs = plain && usualSubtitles(plain, audioIn(kept.audio, plain));
   const others = useQuery({
-    ...usualOfSeveralQuery(subject.works, chosen, audio, device),
+    ...usualOfSeveralQuery(subject.works, chosen, audio, chosen === "original" ? device : null),
     enabled: subject.works.length > 1 && plain !== null && !firstSubs,
   });
   const usualSubs = firstSubs ?? others.data?.subtitles ?? null;

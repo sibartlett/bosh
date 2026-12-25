@@ -36,6 +36,10 @@ const HLS = "application/vnd.apple.mpegurl";
 /** What every stream of Bosh's can be made of, asked of Media Source Extensions. */
 const STREAMED = 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"';
 
+/** HEVC as an MP4 names it (`hvc1`), Main and Main 10, to level 5.1. */
+export const HEVC = 'video/mp4; codecs="hvc1.1.6.L153.B0"';
+export const HEVC_10 = 'video/mp4; codecs="hvc1.2.4.L153.B0"';
+
 /**
  * Why a browser plays none of Bosh's streams, on demand or live: it has no
  * Media Source Extensions (`mse`; one that has them turned off looks the
@@ -70,10 +74,7 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
   }
   // Codec profiles' names, sent to the server.
   /* eslint-disable bosh/no-literal-words */
-  const hevc = [
-    either('video/mp4; codecs="hvc1.1.6.L153.B0"') && "Main",
-    either('video/mp4; codecs="hvc1.2.4.L153.B0"') && "Main 10",
-  ];
+  const hevc = [either(HEVC) && "Main", either(HEVC_10) && "Main 10"];
   /* eslint-enable bosh/no-literal-words */
   const hevcProfiles = hevc.filter((p): p is string => !!p);
   if (hevcProfiles.length) decoders.push(decoder("hevc", { profiles: hevcProfiles }));

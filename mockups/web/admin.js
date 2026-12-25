@@ -1217,7 +1217,7 @@
   function lowDiskSection() {
     const pb = S.pb;
     const field = (id, label, value, most) =>
-      `<div class="field num"><label for="${id}">${label}</label><div class="stepper"><button type="button" data-adm-step="${id}" data-by="-1" aria-label="Less">${svg("minus")}</button><input id="${id}" type="number" inputmode="numeric" min="1" max="${most}" value="${value}"><button type="button" data-adm-step="${id}" data-by="1" aria-label="More">${svg("plus")}</button></div></div>`;
+      `<div class="field num"><label for="${id}">${label}</label><input id="${id}" type="number" inputmode="numeric" min="1" max="${most}" value="${value}"></div>`;
     return `<section class="pb-section" aria-labelledby="low-h">
         <div class="pb-head"><h2 id="low-h">Low disk space</h2>${savedMark("low")}</div>
         <p class="area-sub">When a disk has less free than the smaller of these, administrators are told and new downloads wait.</p>

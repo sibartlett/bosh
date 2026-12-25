@@ -44,6 +44,7 @@ mod clear;
 mod convert;
 mod copies;
 mod devices;
+mod files;
 mod keys;
 mod original;
 
@@ -66,6 +67,8 @@ use crate::language;
 use crate::offered::UsualSubtitles;
 use crate::sessions::Playback;
 use crate::subtitles::Wanted;
+use files::find_or_make_file;
+
 pub use copies::{Offered, OfferedIn};
 
 pub use clear::Cleared;
@@ -925,9 +928,8 @@ impl Downloads {
             return Err(DownloadError::NotFound);
         }
         for (n, (work, mut plan)) in plans.into_iter().enumerate() {
-            plan.for_device(&mut tx, decodes).await?;
             let (file, state) =
-                find_or_make_file(&mut tx, self.inner.playback.context(), &plan, now, &mut stale).await?;
+                find_or_make_file(&mut tx, self.inner.playback.context(), &mut plan, decodes, now, &mut stale).await?;
             let id = self.inner.playback.context().new_id();
             let (size, state_name, subtitles) = (plan.size.as_str(), state.as_str(), json(&plan.subtitles));
             let ready = (state == State::Ready).then_some(now);
@@ -1023,9 +1025,9 @@ impl Downloads {
     /// What `device` plays, one the asker may download to from the device
     /// `from`; else why it may not.
     async fn may_have(&self, asker: &Asker, device: Uuid, from: Option<Uuid>) -> Result<Decodes, DownloadError> {
-        if !asker.allowed || self.device_keeps(asker.account, device).await? != Some(true) {
+        let Some((true, decodes)) = self.keeps_and_plays(asker.account, device).await?.filter(|_| asker.allowed) else {
             return Err(DownloadError::NotFound);
-        }
+        };
         // To a device its limits let it download to; another than the one
         // asking, only with leave to send.
         if asker.devices.as_ref().is_some_and(|devices| !devices.contains(&device)) {
@@ -1034,7 +1036,7 @@ impl Downloads {
         if from != Some(device) && !asker.send {
             return Err(DownloadError::NotSent);
         }
-        Ok(self.decodes(asker.account, device).await?)
+        Ok(decodes)
     }
 
     /// The subtitles that come with a download of `works` at `size` with
@@ -1673,14 +1675,14 @@ impl Downloads {
         else {
             return Ok(());
         };
-        let Some(mut size) = Size::of(&row.size) else { return Ok(()) };
-        let decodes = self.decodes(row.account, row.device).await?;
-        let mut instead = size;
-        if size == Size::Original {
-            let still;
-            (still, instead) = self.original_still(row.copy, decodes).await?;
-            size = if still { size } else { instead };
-        }
+        let Some(asked) = Size::of(&row.size) else { return Ok(()) };
+        let mut decodes = Decodes::default();
+        let (size, instead) = if asked == Size::Original {
+            decodes = self.keeps_and_plays(row.account, row.device).await?.unwrap_or_default().1;
+            self.original_still(row.copy, decodes).await?
+        } else {
+            (asked, asked)
+        };
         let mut plan = FilePlan {
             copy: row.copy,
             size,
@@ -1690,13 +1692,13 @@ impl Downloads {
             instead,
         };
         let mut tx = self.db().write().await?;
-        plan.for_device(&mut tx, decodes).await?;
         let mut stale = Vec::new();
-        let (file, state) = find_or_make_file(&mut tx, self.inner.playback.context(), &plan, now, &mut stale).await?;
+        let (file, state) =
+            find_or_make_file(&mut tx, self.inner.playback.context(), &mut plan, decodes, now, &mut stale).await?;
         let ready = (state == State::Ready).then_some(now);
         let (state, size) = (state.as_str(), plan.size.as_str());
-        sqlx::query!(
-            "UPDATE downloads SET file_id = ?2, state = ?3, ready = ?4, size = ?5 WHERE id = ?1",
+        let made = sqlx::query!(
+            "UPDATE downloads SET file_id = ?2, state = ?3, ready = ?4, size = ?5 WHERE id = ?1 AND state = 'waiting'",
             download,
             file,
             state,
@@ -1705,6 +1707,10 @@ impl Downloads {
         )
         .execute(&mut *tx)
         .await?;
+        // Canceled meanwhile: nothing is made for it.
+        if made.rows_affected() == 0 {
+            return Ok(());
+        }
         tx.commit().await?;
         self.remove_stale(stale).await;
         Ok(())
@@ -2114,83 +2120,6 @@ fn offered(copy: &CopyToPlay) -> Result<MediaInfo, &'static str> {
         return Err("no_video");
     }
     Ok(media)
-}
-
-/// The file made for `plan`, or a new one queued: its id and state. One
-/// kept since its downloads were collected is taken as it is, unless the
-/// copy's file changed since; one that failed is tried again.
-async fn find_or_make_file(
-    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
-    context: &context::Context,
-    plan: &FilePlan,
-    now: i64,
-    stale: &mut Vec<(Uuid, String)>,
-) -> Result<(Uuid, State), DbError> {
-    let size = plan.size.as_str();
-    let found = sqlx::query!(
-        r#"SELECT id AS "id!: Uuid", state, kept IS NOT NULL AS "kept!: bool",
-                  source IS NULL OR source IS NOT (SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')
-                                 FROM copy_parts p JOIN files s ON s.id = p.file_id
-                                     WHERE p.copy_id = f.copy_id ORDER BY p.position LIMIT 1) AS "changed!: bool"
-           FROM download_files f
-           WHERE copy_id = ?1 AND size = ?2 AND audio = ?3 AND burned = ?4"#,
-        plan.copy,
-        size,
-        plan.audio,
-        plan.burned
-    )
-    .fetch_optional(&mut **tx)
-    .await?;
-    // A kept file made from what the copy's file no longer is (replaced,
-    // or written again), or never known, isn't taken: it goes (what was
-    // made of it once the caller commits, into `stale`), and it's made
-    // again.
-    let found = match found {
-        Some(row) if row.kept && row.changed => {
-            let subtitles = sqlx::query_scalar!("DELETE FROM download_files WHERE id = ?1 RETURNING subtitles", row.id)
-                .fetch_one(&mut **tx)
-                .await?;
-            stale.push((row.id, subtitles));
-            None
-        }
-        found => found,
-    };
-    match found {
-        Some(row) if row.state == "failed" => {
-            sqlx::query!(
-                "UPDATE download_files SET state = 'queued', error = NULL, progress = 0, turn_of = NULL,
-                     no_room_since = NULL, started = NULL, started_progress = NULL
-                 WHERE id = ?1",
-                row.id
-            )
-            .execute(&mut **tx)
-            .await?;
-            Ok((row.id, State::Queued))
-        }
-        Some(row) => {
-            // A kept file is needed again: no longer the first to go.
-            if row.kept {
-                sqlx::query!("UPDATE download_files SET kept = NULL WHERE id = ?1", row.id).execute(&mut **tx).await?;
-            }
-            Ok((row.id, State::of(&row.state).unwrap_or(State::Queued)))
-        }
-        None => {
-            let id = context.new_id();
-            sqlx::query!(
-                "INSERT INTO download_files (id, copy_id, size, audio, burned, state, created)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6)",
-                id,
-                plan.copy,
-                size,
-                plan.audio,
-                plan.burned,
-                now
-            )
-            .execute(&mut **tx)
-            .await?;
-            Ok((id, State::Queued))
-        }
-    }
 }
 
 /// About how long a conversion `progress` of the way through has left at
