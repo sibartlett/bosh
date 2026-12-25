@@ -302,6 +302,8 @@ pub fn translate(
             "addedAt" => Some("added"),
             // A show's added is when its newest episode came.
             "episode.addedAt" if filter.kind == Some(2) => Some("added"),
+            // Its newest episode's release, as Plex sorts shows.
+            "episode.originallyAvailableAt" if filter.kind == Some(2) => Some("latest_episode"),
             "audienceRating" => Some("audience_rating"),
             "rating" => Some("critic_rating"),
             "contentRating" => Some("content_rating"),
@@ -1039,6 +1041,10 @@ mod tests {
         let newest = read("/library/sections/2/all?type=2&sort=episode.addedAt:desc&label=86523");
         let found = translate(&newest, &owners_tags(RATINGS), &Collections::new(), Some("shows")).unwrap();
         assert_eq!(found.rule["sort"], json!({ "by": "added", "descending": true }));
+        let aired = read("/library/sections/2/all?type=2&sort=episode.originallyAvailableAt:desc&limit=20&label=86523");
+        let found = translate(&aired, &owners_tags(RATINGS), &Collections::new(), Some("shows")).unwrap();
+        assert_eq!(found.rule["sort"], json!({ "by": "latest_episode", "descending": true }));
+        assert!(found.notes.is_empty());
         // A sort naming nothing is none, with nothing to note.
         let unnamed = read("/library/sections/2/all?type=2&sort=&label=86523");
         let found = translate(&unnamed, &owners_tags(RATINGS), &Collections::new(), Some("shows")).unwrap();

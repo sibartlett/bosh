@@ -271,6 +271,17 @@ export function catalog(
   const episodes = playable.filter((film) => film.episode);
   const inShow = (id: string, season?: number) =>
     episodes.filter((film) => film.episode?.id === id && (season === undefined || film.episode.season === season));
+  /** The day a show's newest episode came out; "" with none dated. */
+  const latestEpisode = (id: string) => {
+    const today = localDate(startedAt);
+    const dates = inShow(id).flatMap((film) => film.metadata.date ?? []);
+    return (
+      dates
+        .filter((date) => date <= today)
+        .sort()
+        .at(-1) ?? ""
+    );
+  };
   const seasonNumbers = (id: string) => [...new Set(inShow(id).map((f) => f.episode!.season))];
   const seen = (id: string) => state.watch[id]?.watched ?? false;
   const resume = (id: string): Schema["ResumeInfo"] | null => {
@@ -679,7 +690,7 @@ export function catalog(
   // that page and the titles a viewer can scroll back to.
   function libraryPage(items: Schema["WorkInfo"][], params: URLSearchParams, letters: boolean) {
     const sort = params.get("sort") ?? "title";
-    if (letters && !["title", "year", "released", "added", "last_watched"].includes(sort)) return [];
+    if (letters && !["title", "year", "released", "latest_episode", "added", "last_watched"].includes(sort)) return [];
     const direction = params.get("descending") === "true" ? -1 : 1;
     const rows = items.map((work, index) => {
       const title = sortTitle(work.title);
@@ -691,6 +702,7 @@ export function catalog(
       if (sort === "added") date = localDate(startedAt - recent().indexOf(work.id) * day);
       else if (sort === "last_watched") date = at ? localDate(at) : "";
       else if (sort === "released") date = detail(work.id)?.date ?? date;
+      else if (sort === "latest_episode") date = latestEpisode(work.id);
       const stop = sort === "title" ? (title[0]?.toUpperCase().match(/^[A-Z]$/)?.[0] ?? "#") : date.slice(0, 4);
       function key() {
         switch (sort) {
@@ -698,6 +710,7 @@ export function catalog(
             return stop + title;
           case "year":
           case "released":
+          case "latest_episode":
           case "added":
             return date;
           case "last_watched":

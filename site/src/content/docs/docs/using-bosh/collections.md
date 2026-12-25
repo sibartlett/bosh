@@ -119,6 +119,18 @@ including today’s. **isn’t in the last** finds those released before then.
 A movie that comes out next year is in neither, and nor is one with no
 release date.
 
+For shows, **Release date** is the day the show first aired. Two more
+conditions look at the episodes you have:
+
+- **Any episode’s release date** finds a show if one of its episodes fits.
+  Use **is in the last → 7 days** for shows with a new episode this week.
+- **Latest episode’s release date** looks at the newest episode that’s
+  out, specials included. Use **isn’t in the last → 2 years** for shows
+  that have gone quiet.
+
+A show with no dated episode is in neither. To put shows with new episodes
+first, choose **Newest episode first** under **In order of**.
+
 ## If the server can’t read a rule
 
 If the page of a smart collection or playlist says **This version of the
@@ -185,3 +197,9 @@ A smart playlist looks across the libraries your profile can see.
 movie added to **Movies** last year and **Movies 4K** yesterday counts
 as new if you have access to **Movies 4K**. It counts as 4K too, as
 conditions about files look at every copy you can see.
+
+To keep a playlist to one library, choose **Add a condition**, then
+**Library → is**, and pick the library. With **All** selected, the other
+conditions then look only at the dates and files in that library.
+Only libraries you can see are listed. If one is deleted, or you lose
+access to it, the playlist finds nothing there.

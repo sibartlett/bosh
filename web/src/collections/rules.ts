@@ -54,6 +54,7 @@ export type Values =
   | "tag"
   | "person"
   | "collection"
+  | "library"
   | "number"
   | "rating"
   | "stars"
@@ -89,6 +90,8 @@ export const FIELDS: readonly FieldSpec[] = [
   { name: "genre", ops: SET_OPS, values: "tag" },
   { name: "label", ops: SET_OPS, values: "tag" },
   { name: "collection", ops: SET_OPS, values: "collection" },
+  // A playlist's: a collection looks in its own library.
+  { name: "library", ops: SET_OPS, values: "library" },
   { name: "studio", ops: SET_OPS, values: "tag" },
   { name: "network", ops: SET_OPS, values: "tag" },
   { name: "country", ops: SET_OPS, values: "tag" },
@@ -103,6 +106,8 @@ export const FIELDS: readonly FieldSpec[] = [
   { name: "released", ops: WHEN_OPS, values: "date" },
   // A show's: one of its episodes was released then.
   { name: "episode_released", ops: ["before", "after", "between", "in_last"], values: "date", kinds: ["show"] },
+  // Its newest episode out so far, so "isn't in the last…" finds shows gone quiet.
+  { name: "latest_episode", ops: WHEN_OPS, values: "date", kinds: ["show"] },
   { name: "added", ops: WHEN_OPS, values: "date" },
   { name: "critic_rating", ops: RANGE_OPS, values: "rating" },
   { name: "audience_rating", ops: RANGE_OPS, values: "rating" },
@@ -129,10 +134,21 @@ export const FIELDS: readonly FieldSpec[] = [
 export const FIELD_GROUPS: readonly { name: string; fields: readonly string[] }[] = [
   {
     name: "title",
-    fields: ["title", "genre", "label", "collection", "studio", "network", "country", "content_rating", "edition"],
+    fields: [
+      "title",
+      "genre",
+      "label",
+      "library",
+      "collection",
+      "studio",
+      "network",
+      "country",
+      "content_rating",
+      "edition",
+    ],
   },
   { name: "people", fields: ["actor", "director", "writer", "producer"] },
-  { name: "dates", fields: ["year", "decade", "released", "episode_released", "added"] },
+  { name: "dates", fields: ["year", "decade", "released", "episode_released", "latest_episode", "added"] },
   { name: "ratings", fields: ["critic_rating", "audience_rating", "audience_votes"] },
   { name: "copy", fields: ["duration", "resolution", "hdr", "audio_language", "subtitle_language"] },
   { name: "viewer", fields: ["watch_state", "times_watched", "last_watched", "my_rating", "in_my_list"] },
@@ -140,6 +156,11 @@ export const FIELD_GROUPS: readonly { name: string; fields: readonly string[] }[
 
 /** The kinds a rule lists. */
 export const KINDS = ["movie", "show", "episode"] as const;
+
+/** Those a library of `libraryKind` holds. */
+export function kindsIn(libraryKind: string): readonly string[] {
+  return libraryKind === "shows" ? ["show", "episode"] : libraryKind === "movies" ? ["movie"] : [];
+}
 
 /** How far "in the last…" counts. */
 export const UNITS = ["days", "weeks", "months", "years"] as const;
@@ -248,18 +269,27 @@ function readGroup(value: unknown): Group {
     items: (Array.isArray(list) ? list : []).map((item): Clause => {
       const clause = (item && typeof item === "object" ? item : {}) as Json;
       if ("all" in clause || "any" in clause) return readGroup(clause);
+      const field = typeof clause.field === "string" ? clause.field : "";
+      const values = Array.isArray(clause.values)
+        ? (clause.values as unknown[]).filter((v): v is Value => ["string", "number", "boolean"].includes(typeof v))
+        : [];
       const condition: Condition = {
         key: newKey(),
-        field: typeof clause.field === "string" ? clause.field : "",
+        field,
         op: typeof clause.op === "string" ? clause.op : "",
-        values: Array.isArray(clause.values)
-          ? (clause.values as unknown[]).filter((v): v is Value => ["string", "number", "boolean"].includes(typeof v))
-          : [],
+        values: ["collection", "library"].includes(fieldSpec(field)?.values ?? "") ? values.map(idOf) : values,
       };
       if (typeof clause.unit === "string") condition.unit = clause.unit;
       return condition;
     }),
   };
+}
+
+/** An id as the server names it elsewhere: a rule keeps it without its dashes. */
+function idOf(value: Value): Value {
+  return typeof value === "string"
+    ? value.replace(/^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/, "$1-$2-$3-$4-$5")
+    : value;
 }
 
 /** A rule from the server's JSON (catalog.md#smart-rules). */
@@ -355,6 +385,14 @@ export function firstIncomplete(group: Group): Condition | undefined {
 
 /* ---- In words ---- */
 
+/**
+ * What a library is called by its id, among those this profile sees: "…"
+ * till they're read, and nothing for one that isn't there.
+ */
+export function libraryNames(libraries: readonly { id: string; name: string }[] | undefined) {
+  return (id: string) => (libraries ? libraries.find((l) => l.id === id)?.name : "…");
+}
+
 /** A word from the collections area, made at run time (each key is in English: testSetup.ts checks). */
 function say(key: string, options?: Record<string, unknown>): string {
   return (t as unknown as (key: string, options?: Record<string, unknown>) => string)(`collections:${key}`, options);
@@ -402,6 +440,11 @@ function valueWords(spec: FieldSpec | undefined, value: Value, names: (id: strin
       return say("rules.quoted", { value: String(value) });
     case "collection":
       return say("rules.quoted", { value: names(String(value)) ?? say("rules.aCollection") });
+    // Deleted, or no longer this profile's to see: both read the same.
+    case "library": {
+      const name = names(String(value));
+      return name === undefined ? say("rules.missingLibrary") : say("rules.quoted", { value: name });
+    }
     case "choice":
       return choiceName(String(value));
     case "language":
@@ -505,9 +548,12 @@ export function ruleWords(
       ? say("rules.lead.nothingElse", { which, sorted })
       : say(pruned.any && lines.length > 1 ? "rules.lead.whereAny" : "rules.lead.where", { which, sorted });
   // What the lines quote, which can be long: a label, a person, a collection's name.
-  const named = conditions(pruned).flatMap(({ condition }) =>
-    condition.values.flatMap((value) => (typeof value === "string" ? [names(value) ?? value] : [])),
-  );
+  const named = conditions(pruned).flatMap(({ condition }) => {
+    const words = condition.values.filter((value) => typeof value === "string");
+    const byId = ["collection", "library"].includes(fieldSpec(condition.field)?.values ?? "");
+    // One that isn't here is said without a name.
+    return byId ? words.flatMap((id) => names(id) ?? []) : words;
+  });
   return { lead, lines, named };
 }
 

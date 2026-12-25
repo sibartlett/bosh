@@ -2025,6 +2025,34 @@ test("a sample box set links the library, search, movie pages and queue with eac
   expect((await get(list)).total).toBe(0);
 });
 
+test("shows sort by their latest episode, with its year to jump to", async () => {
+  const { get } = libraryVisit();
+  const base = "/libraries/shows/";
+  const oldest = await get(base + "works?sort=latest_episode");
+  const newest = await get(base + "works?sort=latest_episode&descending=true");
+  const dates = await Promise.all(
+    ids(newest.items).map(async (id) => {
+      const show = await get("/shows/" + id);
+      const seasons = await Promise.all(
+        show.seasons.map((season: { number: number }) => get("/shows/" + id + "/seasons/" + season.number)),
+      );
+      return seasons
+        .flatMap((season) =>
+          season.episodes.map((episode: { state: string; date?: string }) =>
+            episode.state === "here" ? (episode.date ?? "") : "",
+          ),
+        )
+        .sort()
+        .at(-1);
+    }),
+  );
+  expect(new Set(dates).size).toBeGreaterThan(1);
+  expect(dates).toEqual([...dates].sort().reverse());
+  expect(ids(oldest.items)).toEqual(ids(newest.items).reverse());
+  const stops = await get(base + "letters?sort=latest_episode&descending=true");
+  expect(stops[0].value).toBe(dates[0].slice(0, 4));
+});
+
 test("ratings follow matches and repeat watches count once per play, including after undo", async () => {
   const { get, change } = libraryVisit();
   const sorted = async (sort: string) => ids((await get("/libraries/movies/works?descending=true&sort=" + sort)).items);

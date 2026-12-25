@@ -111,16 +111,17 @@ locations, its settings, and who may see it.
 | `podcasts` | Podcasts, podcast episodes |
 | `videos` | Home videos and other video, in groups |
 
-- **Library order**: the library offers the [smart rule sorts](#smart-rules).
-  Title uses the stored sort title, which drops a leading A, An or The
-  unless the owner sets it. Fold accents and file numbers, punctuation
-  and other scripts together under # before A, with letters that aren't
-  an accented A to Z (Æ, Ø, Ł). Reverse the groups with
-  the titles. Other sorts break ties by title, then id. Release date
-  falls back to year. Date added uses this library's arrival, a show's
-  newest episode. Added and last watched use the server's time zone for
-  jumps. Missing dates have no year stop. Random gives each profile a
-  stable order for the day.
+- **Library order**: the library offers the [smart rule
+  sorts](#smart-rules). Title uses the stored sort title, which drops a
+  leading A, An or The unless the owner sets it. Fold accents and file
+  numbers, punctuation and other scripts together under # before A, with
+  letters that aren't an accented A to Z (Æ, Ø, Ł). Reverse the groups
+  with the titles. Other sorts break ties by title, then id. Release date
+  falls back to year. Latest episode, offered in a library of shows, goes
+  by the newest episode here that's out ([its rules](#smart-rules)). Date
+  added uses this library's arrival, a show's newest episode. Added and
+  last watched use the server's time zone for jumps. Missing dates have no
+  year stop. Random gives each profile a stable order for the day.
 - **Locations**: one or more, each a connection's `Source` and a root in it
   ([sources.md](sources.md)). Locations on any backends mix (SRC-8). Each
   keeps when its last full walk began apart from when it was last
@@ -1079,36 +1080,63 @@ listed, so its works follow the library:
 
 - **Conditions** on any field listings filter on: title, year and decade,
   dates (released, added, last watched) absolute or relative ("in the last
-  30 days"), for shows their episodes' release dates ("shows with an
-  episode released in the last 7 days", of the episodes here), genre, label, collection, studio, network, country, credits
-  (actor, director, writer, producer), content rating, ratings (critics',
-  audience's, the person's own), duration, resolution, HDR, edition, audio
-  and subtitle languages; with is, is not, contains, before, after,
-  between. Days are the server's time zone's, as Coming soon counts them:
-  "today" and a date's day begin at its midnight. A language is found by any
-  of its codes, whichever a file's tracks have (`fr`, `fre`, `fra`), and in
-  every region (`pt-BR` and `pt_BR` are Portuguese), and a group of languages
-  by each of its own ("is Norwegian" finds Bokmål, `nob`, and Nynorsk, `nno`).
-  One of those is found with the group's code before it too ("is Cantonese"
-  finds `yue` and `zh-yue`), as Jellyfin apps' filters find a track's
-  ([jellyfin.md](jellyfin.md#browsing)); "is not" leaves the same titles out. A
-  rule names no region. Subtitle languages count the subtitle files beside a
-  video as well as the tracks in it.
+  30 days"), for shows their episodes' release dates (below), genre,
+  label, collection, studio, network, country, credits (actor, director,
+  writer, producer), content rating, ratings (critics', audience's, the
+  person's own), duration, resolution, HDR, edition, audio and subtitle
+  languages, and for playlists the library (below); with is, is not,
+  contains, before, after, between. Days are the server's time zone's, as
+  Coming soon counts them: "today" and a date's day begin at its midnight.
+  A language is found by any of its codes, whichever a file's tracks have
+  (`fr`, `fre`, `fra`), and in every region (`pt-BR` and `pt_BR` are
+  Portuguese), and a group of languages by each of its own ("is Norwegian"
+  finds Bokmål, `nob`, and Nynorsk, `nno`). One of those is found with the
+  group's code before it too ("is Cantonese" finds `yue` and `zh-yue`), as
+  Jellyfin apps' filters find a track's
+  ([jellyfin.md](jellyfin.md#browsing)); "is not" leaves the same titles
+  out. A rule names no region. Subtitle languages count the subtitle files
+  beside a video as well as the tracks in it.
 - **What a title's files are** (resolution, HDR, edition, duration, audio
   and subtitle languages) is read from the copies in the collection's own
-  library: a 4K copy in another library doesn't make a film 4K in this one.
-  A playlist has no library of its own, so it reads the copies in every
-  library the profile sees. Only copies the profile sees count, either way,
-  and a show's are its episodes' (but for edition and duration, which are a
-  title's own). A title with no files there is in neither
-  answer: "is not 4K", "HDR is no" and "audio language is not French" leave
-  it out as "is" does, as there's nothing to judge. Duration falls back to
-  TMDB's for a title with no files, or a show. Sorting by duration goes by
-  the longest copy the profile sees in any library.
+  library: a 4K copy in another library doesn't make a film 4K in this
+  one. A playlist has no library of its own, so it reads the copies in
+  every library the profile sees, or only in those its rule names. Only
+  copies the profile sees count, either way, and a show's are its
+  episodes' (but for edition and duration, which are a title's own). A
+  title with no files there is in neither answer: "is not 4K", "HDR is no"
+  and "audio language is not French" leave it out as "is" does, as there's
+  nothing to judge. Duration falls back to TMDB's for a title with no
+  files, or a show. Sorting by duration goes by the longest copy the
+  profile sees in any library.
 - **Released in the last…** counts titles that are out: a release date up to
   and including today. "Isn't in the last…" counts those that came out before
   then. A title still to come, or with no date, is in neither. One whose year
   alone is known counts as released on January 1 of it.
+- **Library** (is, is not) is for a playlist's rule, which otherwise looks
+  in every library its profile sees. A collection belongs to one library
+  already, so its rule can't have one.
+  - Where every title must be in the libraries named ("library is Movies",
+    alone or joined to the rest by *all*), the rule looks only there: the
+    copies that make a title 4K, its date added and a show's episodes are
+    those in these libraries. "Is not", and a library that's one of *any*
+    of several conditions, only choose titles.
+  - The libraries offered are those the profile sees that hold what the
+    rule lists. One is kept by its id, so a new name changes nothing.
+  - A library that's deleted, or that the profile can no longer see, holds
+    nothing: "is" finds none by it and "is not" leaves none out. The rule in
+    words calls either "one that isn't here", and saving or counting a rule
+    that names one is refused in the same words for both, so neither says
+    whether there is such a library.
+- **Episodes' release dates**, for rules that list shows, count the
+  episodes with a file where the rule looks that the profile sees,
+  specials included:
+  - *Any episode's release date* finds shows with an episode released then
+    ("in the last 7 days"). It has no "isn't in the last…".
+  - *Latest episode's release date* goes by the newest that's out, today's
+    included: "is before 2020" finds shows with nothing new since. An episode
+    still to come doesn't count. A show with none out, or none with a date,
+    is in no answer, "isn't in the last…" included, as for other dates.
+  - A show's own *release date* stays its premiere.
 - **The viewer's own data**: unwatched, in progress, watched, times
   watched, last watched, rated, in My List. These are evaluated for the
   profile looking, so one collection shows each person their own; a
@@ -1116,19 +1144,21 @@ listed, so its works follow the library:
   ([A show's watch state](#a-shows-watch-state)).
 - **Groups**: conditions joined by *all* or *any*, nested, so "(drama or
   thriller) and unwatched" can be said.
-- **The kind it lists** (movies, shows, seasons, episodes, artists, albums,
-  tracks), a **sort**, and an optional **limit** ("the 20 most recently
-  added"). The sorts: title, year, released, added, audience and critic
+- **The kind it lists** (movies, shows, seasons, episodes, artists,
+  albums, tracks), a **sort**, and an optional **limit** ("the 20 most
+  recently added"). The sorts: title, year, released, latest episode (of
+  rules that list shows: by the date above, a show without one as other
+  missing dates are, last of the newest first), added, audience and critic
   rating, content rating, duration, times watched, last watched, random.
-  Content rating sorts by the age the rating stands for, as limits read
-  it (by the country it was given in; a bare age, "06", is 6;
+  Content rating sorts by the age the rating stands for, as limits read it
+  (by the country it was given in; a bare age, "06", is 6;
   [accounts.md](accounts.md#limits)): ascending is youngest first, and
-  unrated comes last either way; ties by title. Date added, as a sort or
-  a condition, is when a work came to the collection's own library, and
-  for a playlist the latest among the libraries the profile sees; a
-  show's is its newest episode's. A work with no copy there, such as one
-  only asked for, has no date: no Date added condition keeps it, "not in
-  the last 30 days" included.
+  unrated comes last either way; ties by title. Date added, as a sort or a
+  condition, is when a work came to the collection's own library, and for
+  a playlist the latest among the libraries it looks in; a show's is its
+  newest episode's. A work with no copy there, such as one only asked for,
+  has no date: no Date added condition keeps it, "not in the last 30 days"
+  included.
 - Rules are kept as data (JSON, versioned), checked when saved, and
   evaluated by the same query code as listings, with the profile's limits
   applied as always.
@@ -1159,10 +1189,11 @@ listed, so its works follow the library:
   a playlist rule with a label condition from any other profile answers
   `422` naming the condition, and the builder doesn't offer it.
 - **Checking** names what's wrong, so the editor can draw it on the
-  condition: a field or operator the kind doesn't have, a value missing,
-  a person or tag not found (with the nearest names this server has: "No
-  director named “Chris Nolan”; Christopher Nolan?"), more than eight
-  levels of groups.
+  condition: a field or operator the kind doesn't have, a library named by
+  a collection's rule, a value missing, a library that isn't here or
+  doesn't hold what the rule lists, a person or tag not found (with the
+  nearest names this server has: "No director named “Chris Nolan”;
+  Christopher Nolan?"), more than eight levels of groups.
 - **The count** for the editor's preview is the same evaluation, for the
   profile asking, or for another profile an administrator names (as
   What … sees does, [accounts.md](accounts.md#limits)), with the first

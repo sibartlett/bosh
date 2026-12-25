@@ -1390,8 +1390,8 @@ pub(crate) async fn forget_missing(
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct WorksQuery {
-    /// title (default), year, released, added, audience_rating, critic_rating,
-    /// content_rating, duration, times_watched, last_watched or random.
+    /// title (default), year, released, latest_episode (a show's newest that's out), added, audience_rating,
+    /// critic_rating, content_rating, duration, times_watched, last_watched or random.
     sort: Option<String>,
     /// Reverse the primary sort.
     descending: Option<bool>,

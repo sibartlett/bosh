@@ -352,6 +352,8 @@
       "notACondition": "That isn't a condition.",
       "noSuchField": "There's no condition “{{field}}”.",
       "onlyShows": "This condition is for rules that find shows.",
+      "onlyShowsSort": "This order is for rules that find shows.",
+      "onlyPlaylists": "Only a playlist's rule can name libraries: a collection is one library's.",
       "noSuchOp": "“{{field}}” can't be compared with “{{op}}”.",
       "tooManyValues": "A condition has at most {{most}} values.",
       "valueMissing": "This condition needs a value.",
@@ -365,7 +367,8 @@
       "noSuchTagNear": "No work has “{{value}}” as its {{field}}. Did you mean “{{near}}”?",
       "noSuchPerson": "There's no one named “{{name}}”.",
       "noSuchPersonNear": "There's no one named “{{name}}”. Did you mean “{{near}}”?",
-      "noSuchCollection": "That isn't a collection a rule can use here."
+      "noSuchCollection": "That isn't a collection a rule can use here.",
+      "noSuchLibrary": "That library isn't here."
     },
     "collections": {
       "titleEmpty": "A collection's title can't be empty.",

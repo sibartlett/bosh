@@ -601,6 +601,79 @@ async fn a_refused_rule_says_where_it_is_wrong() {
     assert_eq!(json(response).await["details"]["condition"], json!([0]));
 }
 
+/// A playlist's rule can name libraries, those its profile sees alone: one
+/// hidden from it is answered as one that isn't here, when it's saved,
+/// counted and listed.
+#[tokio::test]
+async fn a_playlists_rule_names_only_libraries_its_profile_sees() {
+    let s = server().await;
+    let library = s.library().await;
+    let connection = s.catalog.library(library).await.unwrap().unwrap().locations[0].connection;
+    let folder = tempfile::tempdir().unwrap();
+    let vault = NewLibrary {
+        name: "Vault".into(),
+        kind: "movies".into(),
+        language: "en".into(),
+        country: "US".into(),
+        locations: vec![NewLocation { connection, root: folder.path().to_str().unwrap().to_owned() }],
+    };
+    let vault = s.catalog.add_library(vault).await.unwrap().library.id;
+    // Heat is in both.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+         SELECT ?1, id, id, 'movie', 1, 1, 0 FROM works WHERE title = 'Heat'",
+    )
+    .bind(vault)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let rule = |op: &str, library: Uuid| {
+        json!({ "version": 1, "kind": "movie",
+            "match": { "all": [ { "field": "library", "op": op, "values": [library] } ] } })
+    };
+    let count = async |who: &str, rule: Value| {
+        let response = s.send(who, Method::POST, "/api/v1/rules/count", Some(json!({ "rule": rule }))).await;
+        let status = response.status();
+        let mut body = json(response).await;
+        body.as_object_mut().unwrap().remove("request_id");
+        (status, body)
+    };
+    let made = s
+        .send("kid", Method::POST, "/api/v1/playlists", Some(json!({ "title": "Vault", "rule": rule("is", vault) })))
+        .await;
+    assert_eq!(made.status(), StatusCode::CREATED);
+    let made = json(made).await;
+    assert_eq!(made["count"], 1);
+    let entries = format!("/api/v1/playlists/{}/entries", made["id"].as_str().unwrap());
+    assert_eq!(s.ok("kid", Method::GET, &entries, None).await["items"].as_array().unwrap().len(), 1);
+    assert_eq!(Server::titles(&count("kid", rule("is_not", vault)).await.1), ["Alien", "Arrival"]);
+
+    let limits = format!("/api/v1/profiles/{}/limits", KID.profile);
+    s.ok("sam", Method::PUT, &limits, Some(json!({ "libraries": [library] }))).await;
+    // What was made of it holds nothing, and it can't be named again.
+    assert_eq!(s.ok("kid", Method::GET, &entries, None).await["items"], json!([]));
+    let hidden = count("kid", rule("is", vault)).await;
+    let gone = count("kid", rule("is", Uuid::from_u128(99))).await;
+    assert_eq!(hidden, gone);
+    assert_eq!(hidden.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        (&hidden.1["message"], &hidden.1["details"]["condition"]),
+        (&json!("That library isn't here."), &json!([0]))
+    );
+    assert_eq!(count("kid", rule("is_not", vault)).await, gone, "nor by what isn't in it");
+    assert_eq!(count("sam", rule("is", vault)).await.1["total"], 1);
+    assert_eq!(count("kid", rule("is", library)).await.1["total"], 3);
+
+    // A collection is one library's, so its rule can't name any.
+    let uri = format!("/api/v1/libraries/{library}/collections");
+    let new = json!({ "title": "Films", "rule": rule("is", library) });
+    let refused = s.send("owner", Method::POST, &uri, Some(new)).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(json(refused).await["details"]["part"], "field");
+}
+
 #[tokio::test]
 async fn playlists_are_their_profiles_own() {
     let s = server().await;
