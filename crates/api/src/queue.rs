@@ -11,7 +11,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use i18n::Text;
-use playback::{At, Changer, EntryKind, HeldBy, QueueError, QueueKind, QueueView, SourceKind};
+use playback::{At, Changer, EntryKind, HeldBy, QueueError, QueueKind, QueueView, SourceKind, TakenOut};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -89,7 +89,7 @@ pub(crate) struct EntryAnswer {
     #[serde(skip_serializing_if = "Option::is_none")]
     added_by: Option<AddedByAnswer>,
     /// Put in to follow a list's first title (shuffled, or in another order
-    /// than its own), not added by hand: the next such list takes its place.
+    /// than its own), not added by hand: the next list played takes its place.
     /// Left out when it wasn't.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     from_list: bool,
@@ -385,6 +385,11 @@ pub(crate) struct AddBody {
     /// marks its own.
     #[serde(default)]
     from_list: HashSet<usize>,
+    /// The queue's `version` those were taken out of. Once another list was
+    /// played since, they aren't put back: it took the place of their list.
+    /// With nothing else in `works`, that answers `conflict`.
+    #[serde(default)]
+    version: Option<u64>,
 }
 
 #[derive(Deserialize, ToSchema, Clone, Copy)]
@@ -398,7 +403,9 @@ pub(crate) enum AtName {
 /// Play next or Add to queue: by the session's own profile, each title
 /// checked against that profile's limits. A title it doesn't see answers
 /// `not_found`, and nothing is added, except with `then`, which leaves it
-/// out.
+/// out. Titles for a session another took over from (another quality, a
+/// move) go in that one's queue, the answer's `session`; with `then` that's
+/// `not_found`.
 #[utoipa::path(
     post,
     path = "/playback/{session}/queue",
@@ -412,7 +419,7 @@ pub(crate) enum AtName {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "`other_profile`; `forbidden`: an administrator, who only removes and clears, asked before confirming and whether or not there's such a session", body = ApiError),
         (status = 404, description = "No such session, one the caller doesn't see, or a title the session's profile doesn't see", body = ApiError),
-        (status = 409, description = "`queue_kind`: music and video don't mix; `queue_full`: at its limit", body = ApiError),
+        (status = 409, description = "`queue_kind`: music and video don't mix; `queue_full`: at its limit; `conflict`: every title was a list's whose place another took since (`version`), and `details.queue` is the queue now", body = ApiError),
         (status = 422, description = "`not_supported`: a title that's never queued, or a Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
         (status = 503, description = "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`", body = ApiError),
@@ -436,11 +443,12 @@ pub(crate) async fn add(
         return ApiError::new(ErrorCode::BadRequest, why).into_response();
     }
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
+    let taken = TakenOut { from_list: body.from_list, version: body.version };
     let result = match body.at {
-        AtName::Next => playback.queue_put_back(session, &changer, &body.works, At::Next, &body.from_list).await,
-        AtName::Last => playback.queue_put_back(session, &changer, &body.works, At::Last, &body.from_list).await,
+        AtName::Next => playback.queue_put_back(session, &changer, &body.works, At::Next, &taken).await,
+        AtName::Last => playback.queue_put_back(session, &changer, &body.works, At::Last, &taken).await,
         AtName::Then => match playback.queue_then(session, &changer, &body.works).await {
-            Ok(()) => playback.queue(session).await,
+            Ok(()) => playback.queue_held(session).await,
             Err(err) => Err(err),
         },
     };

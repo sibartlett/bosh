@@ -2,7 +2,10 @@ import type { components } from "../web/src/schema";
 import { badRequest, json } from "./respond";
 
 type Schema = components["schemas"];
-export type DemoQueue = Schema["QueueAnswer"];
+export type DemoQueue = Schema["QueueAnswer"] & {
+  /** The version the last list played made: what was taken out before it isn't put back. */
+  listed?: number;
+};
 
 export const queuePath = /^\/api\/v1\/playback\/([^/]+)\/queue(?:\/([^/]+)(\/move)?)?$/;
 
@@ -12,7 +15,7 @@ export function moveAfter<T>(items: T[], at: number, after: number) {
   items.splice(after + Number(after < at), 0, moved!);
 }
 
-export function queueView(queue: DemoQueue, autoplay: boolean): DemoQueue {
+export function queueView({ listed: _, ...queue }: DemoQueue, autoplay: boolean): Schema["QueueAnswer"] {
   const source = queue.source && { ...queue.source, next: queue.source.next.slice(0, 3) };
   return { ...queue, autoplay, source };
 }
@@ -30,6 +33,7 @@ export function follow(queue: DemoQueue, works: string[], makeEntry: (work: stri
   const added = works.flatMap((work) => makeEntry(work) ?? []).map((entry) => ({ ...entry, from_list: true }));
   queue.next = [...queue.next.filter((entry) => !entry.from_list), ...added];
   queue.source = null;
+  queue.listed = ++queue.version;
 }
 
 export function changeQueue(
@@ -45,16 +49,25 @@ export function changeQueue(
   if (method === "POST" && !id) {
     if (!Array.isArray(body.works) || body.works.length > 100 || !body.works.every((work) => typeof work === "string"))
       return bad();
-    if (body.at === "then") follow(queue, body.works, makeEntry);
-    else {
-      // Put back by Undo, a list's are the list's again.
-      const lists = Array.isArray(body.from_list) ? body.from_list : [];
-      const added = body.works.flatMap((work, place) => {
-        const entry = makeEntry(work);
-        return entry ? { ...entry, ...(lists.includes(place) && { from_list: true }) } : [];
-      });
-      queue.next.splice(body.at === "next" ? 0 : queue.next.length, 0, ...added);
+    if (body.at === "then") {
+      follow(queue, body.works, makeEntry);
+      return json(queueView(queue, autoplay));
     }
+    // Put back by Undo, a list's are the list's again.
+    const lists = Array.isArray(body.from_list) ? body.from_list : [];
+    // Another list played since took their list's place.
+    const late = typeof body.version === "number" && body.version < (queue.listed ?? 0);
+    const works = body.works.map((work, place) => ({ work, place }));
+    const kept = works.filter(({ place }) => !(late && lists.includes(place)));
+    if (works.length && !kept.length) {
+      const message = "The queue changed meanwhile. Here it is as it is now.";
+      return json({ code: "conflict", message, details: { queue: queueView(queue, autoplay) } }, { status: 409 });
+    }
+    const added = kept.flatMap(({ work, place }) => {
+      const entry = makeEntry(work);
+      return entry ? { ...entry, ...(lists.includes(place) && { from_list: true }) } : [];
+    });
+    queue.next.splice(body.at === "next" ? 0 : queue.next.length, 0, ...added);
   } else if (method === "DELETE" && !id) {
     queue.next = [];
   } else if (method === "POST" && id === "shuffle") {

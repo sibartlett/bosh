@@ -301,12 +301,13 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<PlayedFrom>,
         /// The titles that follow it, in order, put in Up next once it
-        /// plays: a list shuffled, or in another order than its own. 100 at
-        /// most; more are left out. A player that doesn't know this plays
-        /// the work alone.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        /// plays: a list shuffled, or in another order than its own, in
+        /// place of what the list before put there; empty, nothing follows.
+        /// Left out, it isn't played from such a list. 100 at most; more are
+        /// left out. A player that doesn't know this plays the work alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schema(max_items = 100)]
-        then: Vec<Uuid>,
+        then: Option<Vec<Uuid>>,
     },
     Pause,
     Resume,
@@ -380,7 +381,9 @@ impl Command {
                 queue_from,
                 from,
                 then: {
-                    then.truncate(THEN_AT_MOST);
+                    if let Some(then) = &mut then {
+                        then.truncate(THEN_AT_MOST);
+                    }
                     then
                 },
             },
@@ -1567,6 +1570,13 @@ mod tests {
         assert_eq!(tracks, Command::Tracks { audio: None, subtitles: Some(None) });
         let left: Command = serde_json::from_str(r#"{"type":"tracks","audio":2}"#).unwrap();
         assert_eq!(left, Command::Tracks { audio: Some(2), subtitles: None });
+        // A list with nothing after its first title isn't no list.
+        for (said, then) in [("", None), (r#","then":[]"#, Some(Vec::new()))] {
+            let play = format!(r#"{{"type":"play","work":"{}"{said}}}"#, Uuid::nil());
+            let play: Command = serde_json::from_str(&play).unwrap();
+            assert_eq!(serde_json::to_string(&play).unwrap().contains("then"), then.is_some());
+            assert!(matches!(play.bounded(), Command::Play { then: got, .. } if got == then));
+        }
         assert_eq!(serde_json::to_string(&Command::Pause).unwrap(), r#"{"type":"pause"}"#);
         assert!(serde_json::from_str::<Command>(r#"{"type":"self_destruct"}"#).is_err());
     }

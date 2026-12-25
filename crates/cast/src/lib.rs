@@ -552,8 +552,10 @@ impl Casting {
         }
         match store::profiles_in_use(&self.inner.db).await {
             Ok(in_use) => {
-                let gone = casters.into_iter().filter(|caster| !in_use.contains(caster)).collect();
-                casts::give_up_all(&self.state(), &gone);
+                let gone: HashSet<Uuid> = casters.into_iter().filter(|caster| !in_use.contains(caster)).collect();
+                if !gone.is_empty() {
+                    casts::give_up_all(&self.state(), &gone);
+                }
             }
             Err(err) => tracing::warn!("whose casts still play can't be checked: {err}"),
         }

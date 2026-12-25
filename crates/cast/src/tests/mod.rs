@@ -221,7 +221,7 @@ impl Setup {
             subtitles: SubtitlesAsked::Unasked,
             queue_from: None,
             from: None,
-            then: Vec::new(),
+            then: None,
         }
     }
 
@@ -1055,19 +1055,11 @@ async fn an_account_marked_home_casts_within_its_profiles_limits() {
         subtitles: None,
         queue_from: None,
         from: None,
-        then: Vec::new(),
+        then: None,
     };
     let mark = async |home: i64, disabled: i64| {
-        let mut tx = s.casting.inner.db.write().await.unwrap();
-        sqlx::query("UPDATE accounts SET home = ?2, disabled = ?3 WHERE id = ?1")
-            .bind(FRIEND.account)
-            .bind(home)
-            .bind(disabled)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-        tx.commit().await.unwrap();
-        home_changed.send_replace(());
+        let sql = format!("UPDATE accounts SET home = {home}, disabled = {disabled} WHERE id = ?1 AND ?2 = ?2");
+        friend_changes(&s, &home_changed, &sql).await;
     };
     assert_eq!(s.targets.send(&who(FRIEND), id, play.clone()).await, Err(targets::TargetError::NotFound));
 
@@ -1210,7 +1202,7 @@ async fn play_from_a_list_sent_to_a_cast_carries_on_through_the_list() {
         subtitles: None,
         queue_from: None,
         from: Some(targets::PlayedFrom { kind: targets::FromKind::Playlist, id: list.id, at: Some(0) }),
-        then: Vec::new(),
+        then: None,
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     next(&mut sent, "LOAD").await;
@@ -1250,7 +1242,7 @@ async fn titles_sent_to_follow_a_cast_go_in_its_up_next() {
             subtitles: None,
             queue_from: None,
             from: None,
-            then,
+            then: Some(then),
         };
         s.targets.send(&who(SAM), crate::menu::target_id(&tv.key()), play).await.unwrap();
         next(&mut sent, "LOAD").await;
@@ -1290,7 +1282,7 @@ async fn a_list_that_starts_with_the_title_a_device_plays_plays_it_on() {
         then,
     };
     let from = targets::PlayedFrom { kind: targets::FromKind::Playlist, id: list.id, at: Some(0) };
-    s.targets.send(&who(SAM), id, play(Some(from), Vec::new(), 0)).await.unwrap();
+    s.targets.send(&who(SAM), id, play(Some(from), None, 0)).await.unwrap();
     next(&mut sent, "LOAD").await;
     let session = s.casting.sessions(SAM.account)[0].session;
     let sam = playback::Changer::Own { device: "Laptop".into() };
@@ -1304,9 +1296,10 @@ async fn a_list_that_starts_with_the_title_a_device_plays_plays_it_on() {
     .await
     .unwrap();
 
-    for follow in [2, 1] {
+    // With one title that can play, nothing follows it.
+    for follow in [2, 1, 0] {
         s.clock.advance(Duration::from_secs(1));
-        s.targets.send(&who(SAM), id, play(None, vec![s.work; follow], 0)).await.unwrap();
+        s.targets.send(&who(SAM), id, play(None, Some(vec![s.work; follow]), 0)).await.unwrap();
         // The next thing it's sent but asking where it is: neither loaded nor moved.
         let (_, told) = loop {
             let told = tokio::time::timeout(Duration::from_secs(15), sent.recv()).await.unwrap().unwrap();
@@ -1331,19 +1324,24 @@ async fn a_list_that_starts_with_the_title_a_device_plays_plays_it_on() {
             tokio::task::yield_now().await;
         }
     });
-    s.targets.send(&who(SAM), id, play(None, vec![s.work], 0)).await.unwrap();
+    s.targets.send(&who(SAM), id, play(None, Some(vec![s.work]), 0)).await.unwrap();
     next(&mut sent, "LOAD").await;
     let session = s.casting.sessions(SAM.account)[0].session;
 
     // Another profile's play of it, and a place chosen, are casts of their own.
-    s.targets.send(&who(SAM), id, play(None, vec![s.work], 60_000)).await.unwrap();
+    s.targets.send(&who(SAM), id, play(None, Some(vec![s.work]), 60_000)).await.unwrap();
     let (_, load) = next(&mut sent, "LOAD").await;
     assert_eq!(load["currentTime"], 60.0);
     let placed = s.casting.sessions(SAM.account)[0].session;
     assert_ne!(placed, session);
+    // One whose only title is cast anew takes that list's place too.
+    s.targets.send(&who(SAM), id, play(None, Some(Vec::new()), 60_000)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let queue = s.playback.queue(s.casting.sessions(SAM.account)[0].session).await.unwrap();
+    assert!(queue.next.iter().all(|e| !e.from_list), "{:?}", queue.next);
     let limits = limits::ProfileLimits::new(s.casting.inner.context.clone(), s.db.clone());
     limits.set(KID.profile, limits::Limits::default()).await.unwrap();
-    s.targets.send(&who(KID), id, play(None, vec![s.work], 0)).await.unwrap();
+    s.targets.send(&who(KID), id, play(None, Some(vec![s.work]), 0)).await.unwrap();
     next(&mut sent, "LOAD").await;
     let playing = s.casting.sessions(SAM.account);
     assert_eq!((playing.len(), playing[0].profile), (1, KID.profile));
@@ -1372,7 +1370,7 @@ async fn a_queue_moved_to_a_cast_stays_with_it_when_the_first_stream_is_refused(
         subtitles: None,
         queue_from,
         from,
-        then: Vec::new(),
+        then: None,
     };
     let id = crate::menu::target_id(&tv.key());
     s.targets.send(&who(SAM), id, play(None, Some(from))).await.unwrap();
@@ -1471,7 +1469,7 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
         subtitles: None,
         queue_from: None,
         from: None,
-        then: Vec::new(),
+        then: None,
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     let (_, load) = next(&mut sent, "LOAD").await;
@@ -1499,7 +1497,7 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
         subtitles: None,
         queue_from: None,
         from: None,
-        then: Vec::new(),
+        then: None,
     };
     // As one the profile may not see: not found, as over HTTP.
     assert!(matches!(
@@ -1565,7 +1563,7 @@ async fn a_device_playing_and_added_by_address_too_is_listed_once() {
         subtitles: None,
         queue_from: None,
         from: None,
-        then: Vec::new(),
+        then: None,
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     next(&mut sent, "LOAD").await;
@@ -1593,7 +1591,7 @@ async fn an_airplay_device_wanting_a_pin_says_so_to_the_menu() {
         subtitles: None,
         queue_from: None,
         from: None,
-        then: Vec::new(),
+        then: None,
     };
     assert_eq!(s.targets.send(&who(SAM), id, play).await, Err(targets::TargetError::PairingNeeded));
     // The PIN routes know it by its target id too.
@@ -1633,7 +1631,7 @@ fn play(work: Uuid) -> Command {
         subtitles: None,
         queue_from: None,
         from: None,
-        then: Vec::new(),
+        then: None,
     }
 }
 

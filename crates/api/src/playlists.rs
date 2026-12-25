@@ -630,7 +630,7 @@ pub(crate) async fn save_queue(
     if playback.queue_owner(session) != Some(viewer.profile) {
         return ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response();
     }
-    let works: Vec<Uuid> = match playback.queue(session).await {
+    let works: Vec<Uuid> = match playback.queue_held(session).await {
         Ok(view) => view.next.iter().map(|e| e.work).collect(),
         Err(_) => return ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response(),
     };

@@ -10,6 +10,7 @@ use crate::shapes;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use api::{Api, SESSION_COOKIE, SessionAuth};
@@ -216,6 +217,19 @@ async fn json(response: Response) -> Value {
 }
 
 impl Server {
+    /// Sam's web client on `device` plays the movie: its session.
+    async fn plays(&self, device: Uuid) -> String {
+        let profile = json!({
+            "containers": ["mp4"], "video": [{ "codec": "h264" }], "audio_decode": ["aac"],
+            "hls": { "segments": ["ts", "fmp4"], "variants": true }, "seamless_switch": false,
+        });
+        let body = json!({ "work": self.work, "device": device, "profile": profile });
+        let headers = [("cookie", self.sam.as_str()), ("x-requested-with", "web")];
+        let played = self.send(Method::POST, "/api/v1/play", Some(body), &headers).await;
+        assert_eq!(played.status(), StatusCode::OK);
+        json(played).await["session"].as_str().unwrap().to_owned()
+    }
+
     async fn send(&self, method: Method, uri: &str, body: Option<Value>, headers: &[(&str, &str)]) -> Response {
         let mut request = Request::builder().method(method).uri(uri);
         for (name, value) in headers {
@@ -944,6 +958,10 @@ async fn an_app_stays_a_target_through_what_it_says_again() {
 /// which cast to it, and no profile's until it plays.
 struct CastDevice {
     owner: Uuid,
+    /// The playback session it plays once it's sent a title, and whether it
+    /// was.
+    session: Option<Uuid>,
+    sent: AtomicBool,
 }
 
 impl targets::Target for CastDevice {
@@ -966,7 +984,11 @@ impl targets::Target for CastDevice {
     fn reach(&self, who: &targets::Who) -> targets::Reach {
         if who.account == self.owner { targets::Reach::Yes } else { targets::Reach::Never }
     }
+    fn session(&self) -> Option<Uuid> {
+        self.session.filter(|_| self.sent.load(Ordering::SeqCst))
+    }
     fn send(&self, _: targets::Command, _: targets::Who) -> targets::Sent<'_> {
+        self.sent.store(true, Ordering::SeqCst);
         Box::pin(std::future::ready(Ok(())))
     }
 }
@@ -985,7 +1007,7 @@ async fn a_reachable_cast_device_is_listed_as_the_readers() {
         .await
         .unwrap();
     let id = Uuid::from_u128(77);
-    let _cast = s.targets.add(id, Arc::new(CastDevice { owner: account }));
+    let _cast = s.targets.add(id, Arc::new(CastDevice { owner: account, session: None, sent: AtomicBool::new(false) }));
 
     let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions", None).await).await;
     let tv = sessions.as_array().unwrap().iter().find(|session| session["Id"] == id.simple().to_string());
@@ -1000,6 +1022,42 @@ async fn a_reachable_cast_device_is_listed_as_the_readers() {
     let (theirs, _) = s.sign_in(MOONFIN, "alex").await;
     let listed = json(s.app(MOONFIN, &theirs, Method::GET, "/Sessions", None).await).await;
     assert!(listed.as_array().unwrap().iter().all(|session| session["Id"] != id.simple().to_string()), "{listed}");
+}
+
+/// Shuffled onto an idle cast device, what follows the first title is the
+/// list's, not added by hand, and takes the queue's place, as on any other
+/// player, though nothing follows (#482).
+#[tokio::test]
+async fn a_list_shuffled_onto_an_idle_cast_device_is_a_list_there() {
+    let s = server().await;
+    let (token, user) = s.sign_in(MOONFIN, "sam").await;
+    let account = sqlx::query_scalar::<_, Uuid>("SELECT account_id FROM profiles WHERE id = ?1")
+        .bind(Uuid::parse_str(&user).unwrap())
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let headers = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    for titles in [3, 1] {
+        // What it plays once it's told to: a session whose queue holds a
+        // title by hand, and one an earlier list put in.
+        let session = s.plays(Uuid::from_u128(90 + titles as u128)).await;
+        let queue_uri = format!("/api/v1/playback/{session}/queue");
+        for at in ["last", "then"] {
+            let body = json!({ "works": [s.work], "at": at });
+            s.send(Method::POST, &queue_uri, Some(body), &headers).await;
+        }
+        let id = Uuid::from_u128(77 + titles as u128);
+        let cast = CastDevice { owner: account, session: Some(session.parse().unwrap()), sent: AtomicBool::new(false) };
+        let _cast = s.targets.add(id, Arc::new(cast));
+
+        let ids = vec![s.id(); titles].join(",");
+        let uri = format!("/Sessions/{}/Playing?playCommand=PlayShuffle&itemIds={ids}", id.simple());
+        let answer = s.app(MOONFIN, &token, Method::POST, &uri, None).await;
+        assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+        let queue = json(s.send(Method::GET, &queue_uri, None, &headers).await).await;
+        let lists = queue["next"].as_array().unwrap().iter().map(|e| e["from_list"] == true).collect::<Vec<_>>();
+        assert_eq!(lists, vec![true; titles - 1], "{queue}");
+    }
 }
 
 #[tokio::test]
@@ -1647,14 +1705,7 @@ async fn play_next_and_add_to_queue_reach_the_servers_queue_and_an_apps_own() {
 
     // The web player plays Heat.
     let headers = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
-    let profile = json!({
-        "containers": ["mp4"], "video": [{ "codec": "h264" }], "audio_decode": ["aac"],
-        "hls": { "segments": ["ts", "fmp4"], "variants": true }, "seamless_switch": false,
-    });
-    let body = json!({ "work": s.work, "device": device, "profile": profile });
-    let played = s.send(Method::POST, "/api/v1/play", Some(body), &headers).await;
-    assert_eq!(played.status(), StatusCode::OK);
-    let session = json(played).await["session"].as_str().unwrap().to_owned();
+    let session = s.plays(device).await;
 
     // Play next and Add to queue, from an app, go into its queue.
     for command in ["PlayNext", "PlayLast"] {
@@ -1723,14 +1774,7 @@ async fn a_queued_title_the_profile_no_longer_sees_isnt_listed_in_its_session() 
         .await;
     let announced = until(&mut player, |m| m["type"] == "announced").await;
     let web = announced["id"].as_str().unwrap().replace('-', "");
-    let headers = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
-    let profile = json!({
-        "containers": ["mp4"], "video": [{ "codec": "h264" }], "audio_decode": ["aac"],
-        "hls": { "segments": ["ts", "fmp4"], "variants": true }, "seamless_switch": false,
-    });
-    let body = json!({ "work": s.work, "device": device, "profile": profile });
-    let played = s.send(Method::POST, "/api/v1/play", Some(body), &headers).await;
-    assert_eq!(played.status(), StatusCode::OK);
+    s.plays(device).await;
     let uri = format!("/Sessions/{web}/Playing?playCommand=PlayLast&itemIds={}", s.id());
     assert_eq!(s.app(MOONFIN, &token, Method::POST, &uri, None).await.status(), StatusCode::NO_CONTENT);
     let listed = |sessions: &Value| {
@@ -1772,13 +1816,7 @@ async fn a_play_the_player_refuses_leaves_its_queue_as_it_was() {
     let announced = until(&mut player, |m| m["type"] == "announced").await;
     let web = announced["id"].as_str().unwrap().replace('-', "");
     let headers = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
-    let profile = json!({
-        "containers": ["mp4"], "video": [{ "codec": "h264" }], "audio_decode": ["aac"],
-        "hls": { "segments": ["ts", "fmp4"], "variants": true }, "seamless_switch": false,
-    });
-    let body = json!({ "work": s.work, "device": device, "profile": profile });
-    let played = s.send(Method::POST, "/api/v1/play", Some(body), &headers).await;
-    let session = json(played).await["session"].as_str().unwrap().to_owned();
+    let session = s.plays(device).await;
     let uri = format!("/Sessions/{web}/Playing?playCommand=PlayNext&itemIds={}", s.id());
     assert_eq!(s.app(MOONFIN, &token, Method::POST, &uri, None).await.status(), StatusCode::NO_CONTENT);
     let queue_uri = format!("/api/v1/playback/{session}/queue");
