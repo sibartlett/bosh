@@ -10,7 +10,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use catalog::{CatalogError, Mark, PeopleData, WatchedMark};
+use catalog::{Access, CatalogError, Mark, PeopleData, WatchedMark};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -94,20 +94,14 @@ pub(crate) async fn mark(
     let effective = take!(crate::profile_limits::seen(&state, &viewer, work).await);
     let catalog = &state.catalog;
     // An episode sharing a file with another (a double episode) is marked
-    // with it: they play as one. An Undo puts back both, though the file may
-    // have gone since.
-    let with = if request.restore.is_some() {
-        catalog.marked_with(&effective.access, work).await
-    } else {
-        catalog.played_with_seen(&effective.access, work).await
-    };
-    let with = match with {
+    // with it: they play as one.
+    let with = match catalog.played_with_seen(&effective.access, work).await {
         Ok(with) => with,
         Err(err) => return failed(&err),
     };
     let restore_many = request.restore.as_deref().filter(|t| t.contains(':'));
     if !with.is_empty() || restore_many.is_some() {
-        return mark_with(&state, viewer.profile, work, &with, &request).await;
+        return mark_with(&state, viewer.profile, &effective.access, work, &with, &request).await;
     }
     let mark = match request.restore.as_deref() {
         None if request.watched => Mark::Watched,
@@ -129,12 +123,18 @@ pub(crate) async fn mark(
 /// all or none, or puts their marks back: the Undo carries each one's, as
 /// a season's does, `work`'s always. An Undo is refused, nothing put back,
 /// once any of their marks has changed since, as a single work's is.
-async fn mark_with(state: &AppState, profile: Uuid, work: Uuid, with: &[Uuid], request: &WatchedChange) -> Response {
-    let together: Vec<Uuid> = std::iter::once(work).chain(with.iter().copied()).collect();
+async fn mark_with(
+    state: &AppState,
+    profile: Uuid,
+    access: &Access,
+    work: Uuid,
+    with: &[Uuid],
+    request: &WatchedChange,
+) -> Response {
     let marks: Vec<(Uuid, Mark)> = match request.restore.as_deref() {
         None => {
             let mark = if request.watched { Mark::Watched } else { Mark::Unwatched };
-            together.iter().map(|w| (*w, mark)).collect()
+            std::iter::once(work).chain(with.iter().copied()).map(|w| (w, mark)).collect()
         }
         // One from before it shared a file: its own mark alone.
         Some(token) if !token.contains(':') => match from_undo(token) {
@@ -152,8 +152,13 @@ async fn mark_with(state: &AppState, profile: Uuid, work: Uuid, with: &[Uuid], r
             let Some(marks) = crate::show_marks::from_token(token).filter(names_it) else {
                 return undo_unreadable();
             };
-            // Only the works marked together.
-            marks.into_iter().filter(|(w, _)| together.contains(w)).collect()
+            // Those marked together then, though their file may have gone or
+            // changed since; one hidden from the profile since is left out.
+            let named: Vec<Uuid> = marks.iter().map(|(w, _)| *w).collect();
+            match state.catalog.keeps_all(access, &named).await {
+                Ok(kept) => marks.into_iter().filter(|(w, _)| *w == work || kept.contains(w)).collect(),
+                Err(err) => return failed(&err),
+            }
         }
     };
     let marked = match state.catalog.mark_together(profile, &marks).await {
@@ -166,6 +171,7 @@ async fn mark_with(state: &AppState, profile: Uuid, work: Uuid, with: &[Uuid], r
     let (was, now) = (own.was, own.now);
     // Each half named, changed or not, so a change to either since refuses
     // the Undo.
+    let together: Vec<Uuid> = marks.iter().map(|(w, _)| *w).collect();
     let token = crate::show_marks::to_token(&marked, &together);
     answer(state, profile, work, was, now, token).await
 }

@@ -1653,8 +1653,9 @@ From Pley's rules:
 - **Two episodes in one file** play as one: finishing the file marks
   both watched, and its place is kept on the episode played. Marking
   either watched or unwatched marks both, where the person sees that file
-  (a half the person may not see apart), and its Undo puts both back, the
-  file gone since or not, or neither once either's mark has changed since.
+  (a half the person may not see apart), and its Undo puts both back,
+  whatever has become of the file, or neither once either's mark has
+  changed since.
   Its row's runtime is the two added up.
 - **A show's Play** plays its card's episode; never started, its first
   episode (its first special if it has only specials); caught up, its

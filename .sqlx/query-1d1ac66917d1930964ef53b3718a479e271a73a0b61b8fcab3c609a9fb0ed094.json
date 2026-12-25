@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT b.work_id AS \"with!: Uuid\"\n               FROM visible_copies a JOIN copies b ON b.id <> a.id\n                 AND (b.part_of = a.id OR a.part_of = b.id OR (a.part_of IS NOT NULL AND b.part_of = a.part_of))\n               WHERE a.work_id = ?1 AND b.work_id <> a.work_id\n                 AND (?2 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id\n                      JOIN locations l ON l.id = f.location_id WHERE p.copy_id = a.id\n                      AND l.library_id IN (SELECT unhex(value) FROM json_each(?2))))",
+  "describe": {
+    "columns": [
+      {
+        "name": "with!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1d1ac66917d1930964ef53b3718a479e271a73a0b61b8fcab3c609a9fb0ed094"
+}

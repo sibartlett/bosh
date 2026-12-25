@@ -23,7 +23,8 @@
 //! row where there's one for the same access that's still fresh (no
 //! episode with a copy here has aired since), and works out the rest. The
 //! migration's triggers remove a row whenever anything it was worked out
-//! from changes, so a row read is the answer it would work out. The
+//! from changes, and `availability_of` (scanned.rs) when a double file's
+//! copy goes or comes back, so a row read is the answer it would work out. The
 //! [`WATCH_STATES`] job fills them again.
 
 use std::collections::HashMap;

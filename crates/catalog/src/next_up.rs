@@ -773,39 +773,26 @@ impl Catalog {
     /// The episodes `work` shares a file with (a double episode's other
     /// half) that `access` sees: marked with it, as they play as one.
     pub async fn played_with_seen(&self, access: &Access, work: Uuid) -> Result<Vec<Uuid>, CatalogError> {
-        self.others_seen(access, work, false).await
-    }
-
-    /// Those marked with `work` when it was marked, to put back with it: by
-    /// a file gone since too.
-    pub async fn marked_with(&self, access: &Access, work: Uuid) -> Result<Vec<Uuid>, CatalogError> {
-        self.others_seen(access, work, true).await
-    }
-
-    async fn others_seen(&self, access: &Access, work: Uuid, gone: bool) -> Result<Vec<Uuid>, CatalogError> {
-        let mut with = self.played_with(access, work, gone).await?;
+        let mut with = self.played_with(access, work).await?;
         let seen = self.sees_all(access, &with).await?;
         with.retain(|other| seen.contains(other));
         Ok(with)
     }
 
     /// The works that play together with `episode`: a double episode's other
-    /// half, by its file, in a library `access` sees; `gone` for one whose
-    /// file has gone too.
-    async fn played_with(&self, access: &Access, episode: Uuid, gone: bool) -> Result<Vec<Uuid>, CatalogError> {
+    /// half, by its file, in a library `access` sees.
+    async fn played_with(&self, access: &Access, episode: Uuid) -> Result<Vec<Uuid>, CatalogError> {
         let libraries = access.libraries_json();
         Ok(sqlx::query_scalar!(
             r#"SELECT DISTINCT b.work_id AS "with!: Uuid"
-               FROM copies a JOIN copies b ON b.id <> a.id
+               FROM visible_copies a JOIN copies b ON b.id <> a.id
                  AND (b.part_of = a.id OR a.part_of = b.id OR (a.part_of IS NOT NULL AND b.part_of = a.part_of))
                WHERE a.work_id = ?1 AND b.work_id <> a.work_id
-                 AND (?3 OR a.id NOT IN (SELECT copy_id FROM hidden_copies))
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM copy_parts p JOIN files f ON f.id = p.file_id
                       JOIN locations l ON l.id = f.location_id WHERE p.copy_id = a.id
                       AND l.library_id IN (SELECT unhex(value) FROM json_each(?2))))"#,
             episode,
-            libraries,
-            gone
+            libraries
         )
         .fetch_all(self.db.read())
         .await?)
