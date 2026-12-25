@@ -15,6 +15,7 @@ backups.workspace = true
 catalog.workspace = true
 context.workspace = true
 db.workspace = true
+futures-util.workspace = true
 # Pictures chosen on Plex are checked as pictures, and their sizes read.
 image.workspace = true
 integrations.workspace = true

@@ -528,6 +528,10 @@ pub struct Progress {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(ignore)]
     pub matching_since: Option<i64>,
+    /// How many titles were found when Plex's matches were last looked at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(ignore)]
+    pub matches_looked: Option<u64>,
     /// Why the backup couldn't be made, as the backups' reason code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_error: Option<String>,

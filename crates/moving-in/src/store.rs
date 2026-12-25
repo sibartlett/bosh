@@ -201,7 +201,7 @@ pub(crate) struct Store {
     db: Db,
 }
 
-fn json<T: Serialize>(value: &T) -> String {
+pub(crate) fn json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "null".to_owned())
 }
 
@@ -685,6 +685,18 @@ impl Store {
     /// another keeps it, as [`Self::to_bring`] and [`Self::found_titles`]
     /// tell those apart.
     pub async fn follow_copies(&self, run: Uuid) -> Result<(), db::DbError> {
+        // Seldom any: looked for without holding the writer.
+        let any = sqlx::query_scalar!(
+            r#"SELECT 1 AS "x!: i64" FROM moving_in_titles t JOIN copies c ON c.id = t.copy_id
+               WHERE t.run_id = ?1 AND t.found = 'found' AND c.work_id IS NOT t.work_id
+                 AND EXISTS (SELECT 1 FROM works w WHERE w.id = t.work_id) LIMIT 1"#,
+            run
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        if any.is_none() {
+            return Ok(());
+        }
         let mut tx = self.db.write().await?;
         sqlx::query!(
             "UPDATE moving_in_titles AS t SET work_id = c.work_id FROM copies c
@@ -989,7 +1001,8 @@ impl Store {
     /// Forgets, as a move ends, what only that move needed (the works it
     /// labeled, to count them again after a halt; the matches it couldn't
     /// bring) and what was brought to works gone since (their edits,
-    /// pictures and matches): what stays is what moving in again needs. How many records went.
+    /// pictures and matches): what stays is what moving in again needs. How
+    /// many records went.
     pub async fn prune_brought(&self, server: &str) -> Result<u64, db::DbError> {
         let mut tx = self.db.write().await?;
         let pruned = sqlx::query!(

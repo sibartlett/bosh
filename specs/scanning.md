@@ -657,7 +657,7 @@ A copy's work is decided by the first of these that answers:
    MusicBrainz, an ASIN or ISBN): looked up, and taken without searching.
    So are the ids moving in from Plex puts on a work
    ([moving-in.md](moving-in.md#matches)); those TMDB doesn't know are
-   taken back, and the work is looked for by what else is known of it.
+   taken back, and the work is looked for by its name.
 3. **Another copy**: a file with the same fingerprint and size as one
    already identified, here or on a source server, joins its work.
 4. **A search** of the kind's providers by the parsed title and year, or

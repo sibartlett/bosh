@@ -8,22 +8,25 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
-use catalog::{MatchNow, MatchPut};
+use catalog::{MatchNow, MatchPut, Tx};
+use futures_util::future::join_all;
 use jobs::{Class, JobCx, JobError};
-use metadata::fix::{FixError, Fixed};
+use metadata::fix::{Fetched, FixError, Fixed};
 use metadata_api::ProviderError;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::MovingIn;
 use crate::run::{MATCH, failed};
-use crate::store::{BroughtThing, Matchable, Run, Store};
+use crate::store::{BroughtThing, Matchable, Run, Store, json};
 use crate::types::{MatchCounts, MatchesNotKept};
 
 /// A match brought, by the title's key on Plex, with the work it went on.
 const BROUGHT: &str = "match";
 /// One that couldn't be, and why: not tried again by the same move.
 const TRIED: &str = "match_tried";
+/// Titles asked for at once, as matching asks.
+const AT_ONCE: usize = 8;
 /// Titles listed for each reason a match wasn't kept, at most.
 const LISTED: usize = 20;
 
@@ -103,8 +106,17 @@ enum Did {
     NotKept,
     /// The work changed meanwhile: looked at again.
     Stale,
-    /// TMDB can't be asked now.
+}
+
+/// What TMDB said of a title to match again.
+enum Asked {
+    Found(Box<Fetched>),
+    /// It can't be kept, and why.
+    NotKept(&'static str),
+    /// It can't be asked now.
     Away,
+    /// Nothing to ask, or the work changed meanwhile.
+    Nothing,
 }
 
 /// Whether two lists of ids name the same title: one they share does.
@@ -232,7 +244,7 @@ impl Look {
     /// Of those to bring, the ones that can be now: not one whose match is
     /// on a work that's to be matched to something else first, or the two
     /// would become one. Where each waits for another, the first goes.
-    /// `away`: TMDB can't be asked, so none that needs it.
+    /// not while TMDB is `away`, as it may need it.
     fn next(&self, verdicts: &[Option<Verdict>], away: bool) -> Vec<usize> {
         let to_bring = |at: &usize| matches!(verdicts.get(*at), Some(Some(Verdict::Put(_) | Verdict::Again)));
         let all: Vec<usize> = (0..self.titles.len()).filter(to_bring).collect();
@@ -252,8 +264,7 @@ impl Look {
                 !title.ids.iter().any(holder)
             })
             .collect();
-        let next = if free.is_empty() && !away { all.into_iter().take(1).collect() } else { free };
-        next.into_iter().filter(|at| !away || verdicts[*at] != Some(Verdict::Again)).collect()
+        if free.is_empty() && !away { all.into_iter().take(1).collect() } else { free }
     }
 }
 
@@ -265,38 +276,58 @@ impl MovingIn {
         job: &JobCx,
         locations: &[(Uuid, PathBuf)],
     ) -> Result<Matching, JobError> {
-        let (mut away, mut put, mut fetched) = (false, false, false);
-        let ended = loop {
+        let (mut away, mut fetched) = (false, false);
+        // Whether some are left to bring, and whether some brought wait to
+        // be fetched.
+        let (left, waiting) = loop {
             self.write(run, self.inner.store.follow_copies(run.id)).await?.map_err(failed)?;
             let look = self.look_at_matches(run, locations).await?;
             let verdicts: Vec<Option<Verdict>> = look.titles.iter().map(|title| look.verdict(title)).collect();
-            let next = look.next(&verdicts, away);
             let (mut touched, mut moved) = (HashSet::new(), false);
-            for at in next {
-                let (title, Some(verdict)) = (&look.titles[at], &verdicts[at]) else { continue };
-                // One already changed in this look is looked at again; and
-                // once TMDB is away, those that need it wait.
-                if touched.contains(&title.work) || (away && *verdict == Verdict::Again) {
-                    continue;
-                }
-                if job.should_stop() || self.stopped(run).await? {
+            for batch in look.next(&verdicts, away).chunks(AT_ONCE) {
+                if job.should_stop() {
                     return Ok(Matching::Stopped);
                 }
-                let Some(now) = look.now.get(&title.work) else { continue };
-                let did = match verdict {
-                    Verdict::Put(copies) => self.put(run, title, now, copies.as_deref()).await?,
-                    _ => self.match_again(run, title, now).await?,
-                };
-                match did {
-                    Did::Brought(work) => {
-                        touched.extend([title.work, work]);
-                        put |= *verdict != Verdict::Again;
-                        fetched |= *verdict == Verdict::Again;
-                        moved = true;
+                let looked = batch.iter().filter_map(|at| {
+                    let title = &look.titles[*at];
+                    Some((title, verdicts[*at].as_ref()?, look.now.get(&title.work)?))
+                });
+                // Once TMDB is away, those that need it wait.
+                let asked = join_all(looked.map(|(title, verdict, now)| async move {
+                    let asked = match verdict {
+                        Verdict::Again if away => Ok(Asked::Away),
+                        Verdict::Again => self.ask(title, now).await,
+                        _ => Ok(Asked::Nothing),
+                    };
+                    (title, verdict, now, asked)
+                }));
+                for (title, verdict, now, asked) in asked.await {
+                    // One already changed in this look is looked at again.
+                    if touched.contains(&title.work) {
+                        continue;
                     }
-                    Did::NotKept => moved = true,
-                    Did::Stale => {}
-                    Did::Away => away = true,
+                    if self.stopped(run).await? {
+                        return Ok(Matching::Stopped);
+                    }
+                    let did = match (verdict, asked?) {
+                        (Verdict::Put(copies), _) => self.put(run, title, now, copies.as_deref()).await?,
+                        (_, Asked::Found(found)) => self.match_again(run, title, &found).await?,
+                        (_, Asked::NotKept(why)) => self.not_kept(run, title, why).await?,
+                        (_, Asked::Away) => {
+                            away = true;
+                            continue;
+                        }
+                        (_, Asked::Nothing) => continue,
+                    };
+                    match did {
+                        Did::Brought(work) => {
+                            touched.extend([title.work, work]);
+                            fetched |= *verdict == Verdict::Again;
+                            moved = true;
+                        }
+                        Did::NotKept => moved = true,
+                        Did::Stale => {}
+                    }
                 }
             }
             if moved {
@@ -310,11 +341,11 @@ impl MovingIn {
             });
             break (left, waiting);
         };
-        self.follow_matches(run, put || ended.1, fetched).await?;
-        let asked = ended.1 && self.inner.jobs.get().is_some_and(|jobs| jobs.knows(MATCH)) && self.has_tmdb().await?;
+        self.follow_matches(run, waiting, fetched).await?;
+        let to_fetch = waiting && self.inner.jobs.get().is_some_and(|jobs| jobs.knows(MATCH));
         // Left with TMDB not away: there's no key to ask it with, or the
         // works keep changing, and it's looked at again.
-        Ok(if asked || (ended.0 && self.has_tmdb().await?) { Matching::Waits } else { Matching::Done })
+        Ok(if (left || to_fetch) && self.has_tmdb().await? { Matching::Waits } else { Matching::Done })
     }
 
     async fn has_tmdb(&self) -> Result<bool, JobError> {
@@ -331,7 +362,7 @@ impl MovingIn {
             }
         }
         if fetched && jobs.knows(metadata::artwork::FETCH) {
-            metadata::artwork::queue(jobs, Class::New).await.map_err(failed)?;
+            metadata::queue_pictures(jobs).await;
         }
         Ok(())
     }
@@ -418,15 +449,14 @@ impl MovingIn {
             let put = self.inner.catalog.put_match(&mut tx, title.work, now.revision, copies, &title.ids);
             let put = put.await.map_err(failed)?;
             if let MatchPut::On(work) = put {
-                let record = json(&Record { ids: title.ids.clone(), run: run.id, changed });
-                Store::set_brought_in(&mut tx, &run.server_id, BROUGHT, &title.key, Some(work), Some(&record))
-                    .await
-                    .map_err(failed)?;
+                self.record(&mut tx, run, title, work, changed).await?;
                 tx.commit().await.map_err(failed)?;
             }
             Ok(put)
         };
-        match self.write(run, put).await?? {
+        let put = self.write(run, put).await??;
+        self.inner.catalog.told_my_list_moves().await;
+        match put {
             // Ids alone show nowhere until matching fetches by them.
             MatchPut::On(work) if work == title.work => Ok(Did::Brought(work)),
             MatchPut::On(work) => {
@@ -439,66 +469,64 @@ impl MovingIn {
         }
     }
 
-    /// Matches `title`'s work again, to what Plex has it matched to: by the
-    /// first of its ids TMDB knows.
-    async fn match_again(&self, run: &Run, title: &Title, now: &MatchNow) -> Result<Did, JobError> {
+    /// Asks for what Plex has `title` matched to: by the first of its ids
+    /// TMDB knows. Asked outside [`Self::write`], for a stop not to wait
+    /// for the answer.
+    async fn ask(&self, title: &Title, now: &MatchNow) -> Result<Asked, JobError> {
         let (catalog, connections) = (&self.inner.catalog, &self.inner.connections);
-        let libraries = catalog.libraries_holding(&[title.work]).await.map_err(failed)?.libraries;
         for provider in ["tmdb", "tvdb", "imdb"] {
             let Some((_, id)) = title.ids.iter().find(|(p, _)| p == provider) else { continue };
-            // Asked for outside [`Self::write`], for a stop not to wait for
-            // the answer.
-            let fetched = metadata::fix::fetch(catalog, connections, title.work, None, provider, id).await;
-            let fixed = match fetched {
-                // Changed by someone since it was looked at: looked at again.
-                Ok(Ok(fetched)) if fetched.revision != now.revision => Ok(Fixed::Stale),
-                Ok(Ok(fetched)) => {
-                    if self.stopped(run).await? {
-                        return Ok(Did::Stale);
-                    }
-                    // Recorded with it, for a move picked up after to know
-                    // the mark as its own.
-                    let write = async {
-                        let fixed = fetched.write(catalog, None).await.map_err(failed)?;
-                        let work = match fixed {
-                            Fixed::Matched => title.work,
-                            Fixed::Merged { into } => into,
-                            _ => return Ok(fixed),
-                        };
-                        let record = json(&Record { ids: title.ids.clone(), run: run.id, changed: true });
-                        let store = &self.inner.store;
-                        store
-                            .set_brought(&run.server_id, BROUGHT, &title.key, Some(work), Some(&record))
-                            .await
-                            .map_err(failed)?;
-                        Ok::<_, JobError>(fixed)
-                    };
-                    let fixed = self.write(run, write).await??;
-                    Ok(fixed)
-                }
-                Ok(Err(fixed)) => Ok(fixed),
-                Err(err) => Err(err),
-            };
-            let work = match fixed {
-                Ok(Fixed::Matched) => title.work,
-                Ok(Fixed::Merged { into }) => into,
-                Ok(Fixed::NotFound) => continue,
-                Ok(Fixed::KeptApart) => return self.not_kept(run, title, APART).await,
-                Ok(Fixed::Stale) => return Ok(Did::Stale),
+            return Ok(match metadata::fix::fetch(catalog, connections, title.work, None, provider, id).await {
+                Ok(Ok(found)) if found.revision == now.revision => Asked::Found(Box::new(found)),
+                Ok(Err(Fixed::NotFound)) => continue,
+                Ok(_) => Asked::Nothing,
                 Err(FixError::Provider(ProviderError::Malformed(why))) => {
                     tracing::warn!(work = %title.work, "Plex's match can't be read from the provider: {why}");
-                    return self.not_kept(run, title, NOT_ASKED).await;
+                    Asked::NotKept(NOT_ASKED)
                 }
                 Err(err @ (FixError::Provider(_) | FixError::NoProvider)) => {
                     tracing::info!("the provider can't be asked for Plex's matches now: {err}");
-                    return Ok(Did::Away);
+                    Asked::Away
                 }
                 Err(err) => return Err(failed(err)),
-            };
-            self.tell_matched(&[title.work, work], &libraries);
-            return Ok(Did::Brought(work));
+            });
         }
-        self.not_kept(run, title, UNKNOWN).await
+        Ok(Asked::NotKept(UNKNOWN))
+    }
+
+    /// Matches `title`'s work again, to what was `found`, and records it,
+    /// in one write.
+    async fn match_again(&self, run: &Run, title: &Title, found: &Fetched) -> Result<Did, JobError> {
+        let catalog = &self.inner.catalog;
+        // Read first: a work merged into another is in none after.
+        let libraries = catalog.libraries_holding(&[title.work]).await.map_err(failed)?.libraries;
+        let write = async {
+            let tx = self.inner.store.db().write().await.map_err(failed)?;
+            let (mut tx, fixed) = found.write_in(catalog, tx).await.map_err(failed)?;
+            let work = match fixed {
+                Fixed::Matched => title.work,
+                Fixed::Merged { into } => into,
+                _ => return Ok(Err(fixed)),
+            };
+            self.record(&mut tx, run, title, work, true).await?;
+            tx.commit().await.map_err(failed)?;
+            Ok::<_, JobError>(Ok(work))
+        };
+        match self.write(run, write).await?? {
+            Ok(work) => {
+                catalog.told_my_list_moves().await;
+                self.tell_matched(&[title.work, work], &libraries);
+                Ok(Did::Brought(work))
+            }
+            Err(Fixed::KeptApart) => self.not_kept(run, title, APART).await,
+            Err(_) => Ok(Did::Stale),
+        }
+    }
+
+    /// Records in `tx` that `title`'s match was brought, to `work`.
+    async fn record(&self, tx: &mut Tx, run: &Run, title: &Title, work: Uuid, changed: bool) -> Result<(), JobError> {
+        let record = json(&Record { ids: title.ids.clone(), run: run.id, changed });
+        Store::set_brought_in(tx, &run.server_id, BROUGHT, &title.key, Some(work), Some(&record)).await.map_err(failed)
     }
 
     /// Records that `title`'s match can't be kept, and why.
@@ -519,10 +547,6 @@ impl MovingIn {
             self.tell_ratings_written(*library);
         }
     }
-}
-
-fn json<T: Serialize>(value: &T) -> String {
-    serde_json::to_string(value).unwrap_or_else(|_| "null".to_owned())
 }
 
 /// What's kept of one, if it can be read.

@@ -8,7 +8,7 @@
 //! matched to a movie, and a show to a show, with its seasons and
 //! episodes ([`crate::shows`]).
 
-use catalog::{Catalog, CatalogError, Written};
+use catalog::{Catalog, CatalogError, Tx, Written};
 use integrations::{Connections, StoreError};
 use metadata_api::{MetadataProvider, MovieCandidate, MovieSearch, ProviderError};
 use uuid::Uuid;
@@ -291,7 +291,7 @@ pub async fn rematch_telling<T: Send>(
 }
 
 /// What `work` is to become, fetched and yet to be written
-/// ([`Fetched::write`]).
+/// ([`Fetched::write_in`]).
 pub struct Fetched {
     work: Uuid,
     /// The work's revision as it was asked for: one changed since isn't
@@ -307,7 +307,7 @@ pub struct Fetched {
 impl Fetched {
     /// Makes the work what was fetched, or its movie `copy` alone, as
     /// [`rematch_telling`] says; a show with its seasons, in one write.
-    pub async fn write(&self, catalog: &Catalog, copy: Option<Uuid>) -> Result<Fixed, CatalogError> {
+    async fn write(&self, catalog: &Catalog, copy: Option<Uuid>) -> Result<Fixed, CatalogError> {
         let Self { work, revision, provider, found, .. } = self;
         let written = match (&self.show, copy) {
             (Some(show), _) => {
@@ -317,12 +317,26 @@ impl Fetched {
             (None, Some(copy)) => catalog.write_copy_metadata(*work, *revision, copy, provider, found).await?,
             (None, None) => catalog.write_metadata(*work, *revision, provider, found, true).await?,
         };
-        Ok(match written {
-            Written::Matched => Fixed::Matched,
-            Written::Merged { into } => Fixed::Merged { into },
-            Written::KeptApart => Fixed::KeptApart,
-            Written::Stale => Fixed::Stale,
-        })
+        Ok(fixed(written))
+    }
+
+    /// Makes the work what was fetched, in `tx`, given back for the caller
+    /// to commit as [`Catalog::rematch_in`] says.
+    pub async fn write_in(&self, catalog: &Catalog, tx: Tx) -> Result<(Tx, Fixed), CatalogError> {
+        let show = self.show.as_ref().map(|show| crate::shows::to_write(show, &self.language));
+        let seasons = show.as_ref().map(|(facts, seasons)| (facts, seasons.as_slice()));
+        let (tx, written) =
+            catalog.rematch_in(tx, self.work, self.revision, self.provider, &self.found, seasons).await?;
+        Ok((tx, fixed(written)))
+    }
+}
+
+fn fixed(written: Written) -> Fixed {
+    match written {
+        Written::Matched => Fixed::Matched,
+        Written::Merged { into } => Fixed::Merged { into },
+        Written::KeptApart => Fixed::KeptApart,
+        Written::Stale => Fixed::Stale,
     }
 }
 
@@ -351,7 +365,7 @@ async fn rematch_one(
 
 /// Fetches the movie `provider_name` (`tmdb`, or `imdb` looked up) calls
 /// `id`, or for a show, the show, for `work` to become: nothing is written
-/// until [`Fetched::write`]. A work in no library is asked for as `library`
+/// until it's asked to be. A work in no library is asked for as `library`
 /// would. What came of it instead, when there's nothing to write: the
 /// provider has no such work, or `work` isn't there to match.
 pub async fn fetch(

@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::collections::Tx;
-use crate::local::{add_ids, local_artwork};
-use crate::matched::{as_read, kept_apart, merge, owners_copies};
+use crate::local::{add_ids, held_elsewhere, local_artwork};
+use crate::matched::{as_read, ids_put, kept_apart, merge, owners_copies};
 use crate::{Catalog, CatalogError, Unmatched, ids_json, next_seq};
 
 /// What a movie or a show is matched to.
@@ -116,22 +116,7 @@ impl Catalog {
         else {
             return Ok(MatchPut::Stale);
         };
-        let mut holder = None;
-        for (provider, value) in ids {
-            holder = sqlx::query_scalar!(
-                r#"SELECT work_id AS "w!: Uuid" FROM work_ids
-                   WHERE provider = ?1 AND kind = ?2 AND value = ?3 AND work_id != ?4"#,
-                provider,
-                row.kind,
-                value,
-                work
-            )
-            .fetch_optional(&mut **tx)
-            .await?;
-            if holder.is_some() {
-                break;
-            }
-        }
+        let mut holder = held_elsewhere(tx, ids, &row.kind, work).await?;
         if let Some(holder) = holder
             && kept_apart(tx, work, holder).await?
         {
@@ -187,23 +172,13 @@ impl Catalog {
 
     /// Takes back the ids moving in put on `work` ([`Self::put_match`]),
     /// still waiting for its match, that its provider doesn't know, so it's
-    /// looked for by what else is known of it: the provider's own id first,
+    /// looked for by its name: the provider's own id first,
     /// leaving any others; then those, and the match is no longer the
     /// owner's. Whether it had any to take back: ids from its files' names
     /// or an NFO stay, for the owner to look at.
     pub async fn take_back_ids(&self, work: &Unmatched, provider: &str) -> Result<bool, CatalogError> {
         let mut tx = self.db.write().await?;
-        // Only ids put on it make the owner's a work still waiting: a match
-        // chosen by hand is matched at once.
-        let put = sqlx::query_scalar!(
-            r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1
-                 AND (match_by_owner = 1 OR EXISTS (SELECT 1 FROM copies WHERE work_id = ?1 AND work_by_owner = 1
-                                                      AND origin = 'scanned'))"#,
-            work.id
-        )
-        .fetch_optional(&mut *tx)
-        .await?;
-        if work.ids.is_empty() || put.is_none() || !as_read(&mut tx, work).await? {
+        if work.ids.is_empty() || !ids_put(&mut tx, work.id).await? || !as_read(&mut tx, work).await? {
             return Ok(false);
         }
         let has = |provider: &str| work.ids.iter().any(|(p, _)| p == provider);

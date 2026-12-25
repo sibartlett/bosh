@@ -1276,10 +1276,20 @@ impl MovingIn {
                 return Ok(Step::Wait(Duration::ZERO, None));
             }
         }
-        let matches = if matching { self.matches(run, job, &locations).await? } else { Matching::Done };
+        let (read, found, pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
+        let given_up = run.progress.matching_since.is_some_and(|since| now - since >= MATCHES_AT_MOST_MS);
+        // Looked at again only for more titles while files are still read
+        // and identified: it reads every title.
+        let look = settled_before || given_up || run.progress.matches_looked != Some(found);
+        let matches = match (matching, look) {
+            (true, true) => self.matches(run, job, &locations).await?,
+            (true, false) => Matching::Waits,
+            (false, _) => Matching::Done,
+        };
         if matches == Matching::Stopped {
             return Ok(Step::Wait(Duration::ZERO, None));
         }
+        run.progress.matches_looked = matching.then_some(found);
         self.bring_found(run).await?;
         #[cfg(feature = "test-util")]
         if let Some(looked) = &self.inner.looked {
@@ -1292,7 +1302,6 @@ impl MovingIn {
             let waiting = (run.progress.waiting.as_deref() == Some("files")).then_some("files");
             return Ok(Step::Wait(Duration::ZERO, waiting));
         }
-        let (read, found, pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
         run.progress.titles.read = read;
         run.progress.titles.found = found;
         self.save(run).await?;

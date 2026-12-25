@@ -444,7 +444,7 @@ impl Catalog {
                 // The owner's choice stands; an NFO of another work says
                 // nothing of it.
                 let has = ids_of(&mut tx, copy.work).await?;
-                let elsewhere = held_elsewhere(&mut tx, nfo, &copy.kind, copy.work).await?;
+                let elsewhere = held_elsewhere(&mut tx, &nfo.ids, &copy.kind, copy.work).await?;
                 (!clash(&nfo.ids, &has) && elsewhere.is_none()).then_some(copy.work)
             } else {
                 let at = Moving { file, path: &row.path, copy: copy.id, work: copy.work, kind: &copy.kind };
@@ -497,7 +497,7 @@ impl Catalog {
         if nfo.ids.iter().all(|id| has.contains(id)) {
             return Ok(Some(work));
         }
-        let other = held_elsewhere(tx, nfo, kind, work).await?;
+        let other = held_elsewhere(tx, &nfo.ids, kind, work).await?;
         // Another id of a provider the NFO names: the work is another one.
         let mut differs = clash(&nfo.ids, &has);
         let into = match other {
@@ -797,14 +797,14 @@ async fn ids_of(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<Vec
         .collect())
 }
 
-/// A work other than `work` that has one of `nfo`'s ids.
-async fn held_elsewhere(
+/// A work other than `work` that has one of `ids`.
+pub(crate) async fn held_elsewhere(
     tx: &mut Transaction<'static, Sqlite>,
-    nfo: &NfoSidecar,
+    ids: &[(String, String)],
     kind: &str,
     work: Uuid,
 ) -> Result<Option<Uuid>, CatalogError> {
-    for (provider, value) in &nfo.ids {
+    for (provider, value) in ids {
         let other = sqlx::query_scalar!(
             r#"SELECT work_id AS "w!: Uuid" FROM work_ids
                WHERE provider = ?1 AND kind = ?2 AND value = ?3 AND work_id != ?4"#,

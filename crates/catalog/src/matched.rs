@@ -824,6 +824,22 @@ pub(crate) async fn owners_copies(tx: &mut Transaction<'static, Sqlite>, work: U
     Ok(())
 }
 
+/// Whether the ids of `work`, waiting for its match, were put on it
+/// ([`Catalog::put_match`]), rather than read from its files' names or an
+/// NFO: nothing else makes one still waiting the owner's, as a match the
+/// owner chooses is written at once.
+pub(crate) async fn ids_put(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<bool, CatalogError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1
+             AND (match_by_owner = 1 OR EXISTS (SELECT 1 FROM copies WHERE work_id = ?1 AND work_by_owner = 1
+                                                  AND origin = 'scanned'))"#,
+        work
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .is_some())
+}
+
 /// Whether `work` is still waiting to be identified as it was read: at its
 /// revision, with the same ids.
 pub(crate) async fn as_read(tx: &mut Transaction<'static, Sqlite>, work: &Unmatched) -> Result<bool, CatalogError> {

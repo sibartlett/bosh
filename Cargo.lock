@@ -3608,6 +3608,7 @@ dependencies = [
  "catalog",
  "context",
  "db",
+ "futures-util",
  "image",
  "integrations",
  "jobs",

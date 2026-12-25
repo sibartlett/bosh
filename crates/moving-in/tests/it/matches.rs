@@ -127,6 +127,17 @@ impl Server {
         self.moving_in.report().await.unwrap().unwrap()["care"]["matches"].clone()
     }
 
+    /// Waits for `happened`, without passing time.
+    async fn soon(&self, what: &str, happened: impl AsyncFn() -> bool) {
+        for _ in 0..2000 {
+            if happened().await {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        panic!("not in 10 seconds: {what}");
+    }
+
     async fn again(&self, fake: &FakePlex) -> Value {
         self.moved_with(fake, StartRequest { again: true, ..StartRequest::default() }).await
     }
@@ -544,18 +555,14 @@ async fn a_stop_doesnt_wait_for_tmdb() {
     s.match_all().await;
     s.signed_in(&fake).await;
     let _ = s.plan().await;
-    let slow = std::time::Duration::from_secs(4);
+    let slow = std::time::Duration::from_secs(3);
     tmdb.set_delay(slow);
-    let asked = tmdb.requests();
+    let asked = tmdb.arrived();
     s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
-    for _ in 0..1000 {
-        if tmdb.requests() > asked {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
-    assert!(tmdb.requests() > asked, "TMDB was asked");
+    s.soon("TMDB is asked", async || tmdb.arrived() > asked).await;
     tokio::time::timeout(slow / 2, s.moving_in.stop()).await.expect("it waited for TMDB").unwrap();
+    let ended = async || !s.jobs.list(50).await.unwrap().iter().any(|j| j.kind == moving_in::MOVE && j.running);
+    s.soon("its job ends, with TMDB's answer", ended).await;
     assert_eq!(s.matched(ARRIVAL).await.2.as_deref(), Some(BY_NAME));
     tmdb.set_delay(std::time::Duration::ZERO);
     assert_eq!(s.again(&fake).await, json!({ "matched": 1, "changed": 1, "kept_here": 0 }));

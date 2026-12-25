@@ -997,7 +997,7 @@ pub async fn queue_all(jobs: &jobs::Jobs, class: Class) -> Result<(), db::DbErro
 /// Queues fetching pictures, unless it's waiting out a wait of its own
 /// (its servers down, or a failure to try again later): queuing it would
 /// end the wait, and the pictures are fetched when it's over.
-async fn queue_pictures(jobs: &jobs::Jobs) {
+pub async fn queue_pictures(jobs: &jobs::Jobs) {
     let subject = [String::new()];
     // Due first: a run that ends between the two reads is then taken as
     // not waiting, and queued.

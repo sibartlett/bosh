@@ -85,7 +85,7 @@ pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, CloseCallOf, Closed, R
 pub use collections::{
     BUILT_IN, CHANGED_AT_MOST, COLLECTION_SORTS, COLLECTION_WORKS_AT_MOST, COLLECTIONS_AT_MOST, Collection,
     CollectionChange, CollectionKind, CollectionOrder, CollectionPlace, CollectionWorks, CollectionsAfter, MoveTo,
-    NewCollection, ROWS_AT_MOST, RowPlace, RowWork, SUMMARY_AT_MOST, TITLE_AT_MOST, built_in_rule, built_in_title,
+    NewCollection, ROWS_AT_MOST, RowPlace, RowWork, SUMMARY_AT_MOST, TITLE_AT_MOST, Tx, built_in_rule, built_in_title,
     merge_in_order,
 };
 pub use covers::{
