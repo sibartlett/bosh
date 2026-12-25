@@ -205,7 +205,7 @@ pub(crate) struct FulfillerChoices {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such Radarr or Sonarr connection", body = ApiError),
-        (status = 503, description = "The connection isn't open, the service can't be reached, or it refuses the key (`connections.fulfiller.keyRefused`, which waiting doesn't mend)", body = ApiError),
+        (status = 503, description = "The connection isn't open, the service can't be reached, it's busy or failing, or it refuses the key (`connections.fulfiller.keyRefused`, which waiting doesn't mend)", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
 )]
@@ -222,6 +222,7 @@ pub(crate) async fn choices(
         tracing::info!(connection = %id, "a fulfiller's choices can't be read: {err}");
         let message = match err {
             automation_api::FulfillerError::Refused => "connections.fulfiller.keyRefused",
+            automation_api::FulfillerError::Failing(_) => "connections.fulfiller.failing",
             _ => "connections.fulfiller.unavailable",
         };
         ApiError::new(ErrorCode::Unavailable, message).into_response()

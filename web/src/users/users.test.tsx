@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { limitsServer, ratings } from "../limits/testing";
 import { forgetShellShown } from "../shell/Shell";
 import { setTvMode, stopTv } from "../shell/tv";
-import { at, events, serve, settled, start, type Handler } from "../testing";
+import { at, events, serve, settled, start, type Route } from "../testing";
 import { forgetLabelsOpened } from "../limits/Labels";
 import { i18n } from "../i18n";
 
@@ -83,7 +83,7 @@ const jordanMe = {
 const movies = { id: "l1", name: "Movies", kind: "movies", hidden: false };
 const kidsMovies = { id: "l2", name: "Kids Movies", kind: "movies", hidden: false };
 
-function signedIn(more: Record<string, Handler> = {}, who: unknown = ownerMe, accounts: unknown[] = household) {
+function signedIn(more: Record<string, Route> = {}, who: unknown = ownerMe, accounts: unknown[] = household) {
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
@@ -1447,4 +1447,45 @@ test("an invitation without a note is withdrawn by its number", async () => {
   start("/settings/users/invitations");
   await userEvent.click(await screen.findByRole("button", { name: "Withdraw invitation 5" }));
   expect(await screen.findByRole("dialog", { name: "Withdraw invitation 5?" })).toBeTruthy();
+});
+
+test("another account's limits ask for the password once it has lapsed, and the change made is the one saved", async () => {
+  const limits = `/api/v1/profiles/${MILA}/limits`;
+  const { routes } = limitsServer(MILA);
+  let lapsed = false;
+  const unless = (route: string): Route => {
+    return (body, url) =>
+      lapsed
+        ? { status: 403, body: { code: "confirmation_required", message: "Confirm it's you." } }
+        : routes[route]!(body, url);
+  };
+  const sent = signedIn({
+    ...routes,
+    [`GET ${limits}`]: unless(`GET ${limits}`),
+    [`PUT ${limits}`]: unless(`PUT ${limits}`),
+    "POST /api/v1/auth/confirm": () => {
+      lapsed = false;
+      return { status: 204 };
+    },
+  });
+  const ages = () => sentTo(sent, `PUT ${limits}`).map((s) => (s.body as { age: unknown }).age);
+  start(`/settings/users/a/${PRIYA_A}/${MILA}`);
+  const how = within(await screen.findByRole("group", { name: "Set it by" }));
+  const anAge = () => how.getByLabelText<HTMLInputElement>("An age");
+  lapsed = true;
+  await userEvent.click(anAge());
+  // Cancelled, nothing is changed.
+  const cancel = await screen.findByRole("dialog");
+  await userEvent.click(within(cancel).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(anAge().checked).toBe(false));
+  expect(screen.getByText("Confirm it's you.")).toBeTruthy();
+  await userEvent.click(anAge());
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.type(within(dialog).getByLabelText(/Password/), "secret{Enter}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(ages()).toHaveLength(3));
+  expect(ages()[2]).toEqual(ages()[1]);
+  expect(ages()[2]).toMatchObject({ how: "age" });
+  expect(anAge().checked).toBe(true);
+  expect(screen.queryByText("Confirm it's you.")).toBeNull();
 });

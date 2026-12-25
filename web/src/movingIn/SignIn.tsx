@@ -6,7 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { api, call, Failure } from "../api";
+import { api, call } from "../api";
 import { fieldError } from "../settings/common";
 import {
   asError,
@@ -149,9 +149,10 @@ export function TokenForm(props: {
   const [token, setToken] = useState("");
   const [missing, setMissing] = useState<"address" | "token" | null>(null);
   const client = useQueryClient();
+  const sent = useSent({ address, token });
   const send = useMutation({
-    mutationFn: () =>
-      call(api.POST("/api/v1/moving-in/plex/sign-in", { body: { token: token.trim(), address: address.trim() } })),
+    mutationFn: (body: { token: string; address: string }) =>
+      call(api.POST("/api/v1/moving-in/plex/sign-in", { body })),
     onSuccess: (state) => {
       if (!("signed_in" in state)) return;
       client.setQueryData(signInQuery.queryKey, state);
@@ -168,19 +169,38 @@ export function TokenForm(props: {
     const empty = !address.trim() ? "address" : !token.trim() ? "token" : null;
     setMissing(empty);
     if (empty) return toError();
-    send.mutate(undefined, { onSuccess: (state) => "signed_in" in state && props.onSignedIn(state) });
+    sent.send();
+    const body = { token: token.trim(), address: address.trim() };
+    send.mutate(body, {
+      onSuccess: (state) => "signed_in" in state && props.onSignedIn(state),
+    });
   };
   const [form, toError] = useErrorFocus(send);
   const error = send.error;
   const code = codeOf(error);
-  const fields = error instanceof Failure ? error.fields : {};
-  const tokenError =
-    missing === "token" ? t("token.tokenMissing") : code === "plex_refused" ? t("token.refused") : fields.token;
-  const addressError = missing === "address" ? t("token.addressMissing") : fields.address;
+  const refused = {
+    address: fieldError(error, "address"),
+    token: code === "plex_refused" ? t("token.refused") : fieldError(error, "token"),
+  };
+  // One changed since it was sent isn't the one refused: the field isn't marked.
+  const marked = {
+    address: sent.changed("address") ? undefined : refused.address,
+    token: sent.changed("token") ? undefined : refused.token,
+  };
+  // Said at the foot: a refusal of neither field, or of one changed since.
+  const ofChanged = refused.address ?? refused.token;
+  const atFoot =
+    code === "plex_unreachable" || marked.address || marked.token ? null : ofChanged ? new Error(ofChanged) : error;
+  const tokenError = missing === "token" ? t("token.tokenMissing") : marked.token;
+  const addressError = missing === "address" ? t("token.addressMissing") : marked.address;
   return (
     <form ref={form} className="flex max-w-[34rem] flex-col gap-5" noValidate onSubmit={submit}>
       {code === "plex_unreachable" && (
-        <Notice tone="trouble" icon="offline" title={t("token.unreachableTitle", { address: address.trim() })}>
+        <Notice
+          tone="trouble"
+          icon="offline"
+          title={t("token.unreachableTitle", { address: send.variables?.address ?? "" })}
+        >
           {t("token.unreachableLine")}
         </Notice>
       )}
@@ -188,7 +208,10 @@ export function TokenForm(props: {
         label={t("token.address")}
         name="address"
         value={address}
-        onChange={(event) => setAddress(event.target.value)}
+        onChange={(event) => {
+          setAddress(event.target.value);
+          if (refused.address) send.reset();
+        }}
         className="[&_input]:font-mono"
         autoComplete="off"
         spellCheck={false}
@@ -201,7 +224,10 @@ export function TokenForm(props: {
         name="token"
         type="password"
         value={token}
-        onChange={(event) => setToken(event.target.value)}
+        onChange={(event) => {
+          setToken(event.target.value);
+          if (refused.token) send.reset();
+        }}
         className="[&_input]:font-mono"
         autoComplete="off"
         spellCheck={false}
@@ -209,9 +235,7 @@ export function TokenForm(props: {
         hint={t("token.tokenHint")}
         error={tokenError}
       />
-      {error != null && code !== "plex_unreachable" && code !== "plex_refused" && Object.keys(fields).length === 0 && (
-        <Problem error={error instanceof Error ? error : new Error(String(error))} />
-      )}
+      {atFoot != null && <Problem error={asError(atFoot)} />}
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5 max-wide:flex-col-reverse max-wide:items-stretch">
         {props.cancel}
         <Button type="submit" kind="primary" busy={send.isPending && t("token.connecting")}>
@@ -243,7 +267,7 @@ export function ServerChoice(props: {
   const chosenId = picked ?? owned[0]?.id ?? null;
   const chosen = owned.find((s) => s.id === chosenId);
   const address = (chosen && addresses[chosen.id]) ?? "";
-  const sent = useSent({ server: chosenId ?? "" });
+  const sent = useSent({ server: chosenId ?? "", address });
   const choose = useMutation({
     mutationFn: (id: string | null) =>
       call(
@@ -310,6 +334,8 @@ export function ServerChoice(props: {
   };
   const code = codeOf(refused);
   const addressRefused = fieldError(refused, "address");
+  // One changed since it was sent isn't the one refused: why is said, and the field isn't marked.
+  const addressMarked = sent.changed("address") ? undefined : addressRefused;
   return (
     <form ref={form} className="flex max-w-[44rem] flex-col gap-5" noValidate onSubmit={submit}>
       {props.account && (
@@ -366,17 +392,20 @@ export function ServerChoice(props: {
         <Field
           label={t("server.addressOf", { name: chosen.name })}
           value={address}
-          onChange={(event) => setAddresses({ ...addresses, [chosen.id]: event.target.value })}
+          onChange={(event) => {
+            setAddresses({ ...addresses, [chosen.id]: event.target.value });
+            if (addressRefused) choose.reset();
+          }}
           className="[&_input]:font-mono"
           placeholder="10.0.4.12:32400"
           autoComplete="off"
           spellCheck={false}
           autoCapitalize="none"
           hint={t("server.addressHint")}
-          error={missing ? t("server.addressMissing", { name: chosen.name }) : addressRefused}
+          error={missing ? t("server.addressMissing", { name: chosen.name }) : addressMarked}
         />
       )}
-      {refused != null && code !== "plex_unreachable" && !addressRefused && <Problem error={asError(refused)} />}
+      {refused != null && code !== "plex_unreachable" && !addressMarked && <Problem error={asError(refused)} />}
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5 max-wide:flex-col-reverse max-wide:items-stretch">
         {props.cancel}
         <Button type="submit" kind="primary" busy={choose.isPending && t("server.choosing")}>

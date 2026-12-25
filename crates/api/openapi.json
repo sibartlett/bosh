@@ -7546,7 +7546,7 @@
             }
           },
           "503": {
-            "description": "The connection isn't open, the service can't be reached, or it refuses the key (`connections.fulfiller.keyRefused`, which waiting doesn't mend)",
+            "description": "The connection isn't open, the service can't be reached, it's busy or failing, or it refuses the key (`connections.fulfiller.keyRefused`, which waiting doesn't mend)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23407,7 +23407,7 @@
             }
           },
           "403": {
-            "description": "Neither an administrator nor the account's main profile",
+            "description": "Neither an administrator nor the account's main profile, or administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -23427,7 +23427,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       },
       "put": {
         "tags": [
@@ -23489,7 +23489,7 @@
             }
           },
           "403": {
-            "description": "Neither an administrator nor the account's main profile",
+            "description": "Neither an administrator nor the account's main profile, or administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -23519,7 +23519,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/profiles/{id}/ownership": {
@@ -24088,7 +24088,7 @@
             }
           },
           "403": {
-            "description": "Neither an administrator nor the account's main profile",
+            "description": "Neither an administrator nor the account's main profile, or administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -24108,7 +24108,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/profiles/{id}/sees/check": {
@@ -24171,7 +24171,7 @@
             }
           },
           "403": {
-            "description": "Neither an administrator nor the account's main profile",
+            "description": "Neither an administrator nor the account's main profile, or administration needs confirming",
             "content": {
               "application/json": {
                 "schema": {
@@ -24191,7 +24191,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "own_or_admin_session"
       }
     },
     "/api/v1/quick-connect/approve": {
@@ -27343,7 +27343,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Check and save: sets the provider up, or changes its settings, saving\nonly when its issuer answers as itself; then it's on. A new issuer\nunlinks every account linked to the old one: refused with\n`issuer_change` (`details.linked`, `details.without_password`) until\n`unlink` agrees. The owner's alone.",
+        "summary": "Check and save: sets the provider up, or changes its settings, saving\nonly when its issuer answers as itself; then it's on. A new issuer\nunlinks every account linked to the old one: refused with\n`issuer_change` (`details.linked`, and `details.only_way_in_for`, by name\nwho can't sign in without the old one) until `unlink` agrees. The owner's alone.",
         "operationId": "save_sign_in_provider",
         "parameters": [
           {

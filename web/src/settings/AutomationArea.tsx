@@ -24,6 +24,7 @@ import {
   Dialog,
   DialogCancel,
   DialogSave,
+  cx,
   Field,
   Icon,
   Notice,
@@ -90,6 +91,7 @@ export function useReasonWords() {
       "name_not_found",
       "fulfiller.address_not_web",
       "fulfiller.key_refused",
+      "fulfiller.failing",
       "fulfiller.not_the_service",
       "fulfiller.not_as_the_service",
       "fulfiller.no_root_folders",
@@ -106,6 +108,13 @@ export function useReasonWords() {
     });
   };
 }
+
+/** It answers that it's busy or failing. */
+const FAILING = "fulfiller.failing";
+/** Whether nothing comes of asking it: one that's busy or failing answers, and may be fine in a moment. */
+const outOfReach = ({ health }: Connection) => health?.state === "offline" && health.reason !== FAILING;
+
+const waitingTone = (connection: Connection) => (outOfReach(connection) ? "text-danger" : "text-caution");
 
 /** The field a reason is about, going by its code: none where it could be either, or something else. */
 const FIELD_OF: Partial<Record<string, "address" | "key">> = {
@@ -185,7 +194,7 @@ function HealthPill({ connection }: { connection: Connection }) {
   if (state === "online") return <Badge tone="ok">{t("automation.health.online")}</Badge>;
   if (connection.health?.reason === "fulfiller.key_refused")
     return <Badge tone="bad">{t("automation.health.refused")}</Badge>;
-  if (state === "degraded") return <Badge tone="caution">{t("automation.health.degraded")}</Badge>;
+  if (!outOfReach(connection)) return <Badge tone="caution">{t("automation.health.degraded")}</Badge>;
   return <Badge tone="bad">{t("automation.health.offline")}</Badge>;
 }
 
@@ -194,10 +203,17 @@ function ConnectionRow({ connection: c }: { connection: Connection }) {
   const words = useReasonWords();
   const service = c.integration as Service;
   const health = c.health;
-  const why =
+  const what = t(`automation.what.${service}`);
+  const said =
     health && health.state !== "online" && health.reason
       ? words({ key: health.reason, values: health.reason_values ?? {} }, service)
       : null;
+  let why = said;
+  // Bosh asks it again by itself, and requests wait for that.
+  if (said !== null && health?.state === "offline")
+    why = outOfReach(c)
+      ? t("automation.waiting", { why: said, what })
+      : t("automation.waitingFailing", { name: SERVICE_NAME[service], what });
   const root = setting(c, "root_folder");
   return (
     <li className="flex flex-wrap items-start gap-4 py-4">
@@ -218,13 +234,7 @@ function ConnectionRow({ connection: c }: { connection: Connection }) {
             </>
           )}
         </p>
-        {why && (
-          <p className={health?.state === "offline" ? "text-sm text-danger" : "text-sm text-caution"}>
-            {health?.state === "offline"
-              ? t("automation.waiting", { why, what: t(`automation.what.${service}`) })
-              : why}
-          </p>
-        )}
+        {why && <p className={cx("text-sm", waitingTone(c))}>{why}</p>}
       </div>
       <Link
         className={buttonClass("secondary", "min-h-9 px-3")}
@@ -277,7 +287,11 @@ function Targets({ connections, libraries }: { connections: Connection[]; librar
                     t("automation.needs", { name: SERVICE_NAME[service] })
                   )}
                 </span>
-                {down && <span className="text-sm text-danger">{t("automation.targetWaits", { name: to.name })}</span>}
+                {down && (
+                  <span className={cx("text-sm", waitingTone(to))}>
+                    {t("automation.targetWaits", { name: to.name })}
+                  </span>
+                )}
               </div>
               {choices.length > 0 && (
                 <Button

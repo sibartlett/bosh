@@ -52,6 +52,15 @@ impl Setup {
         self.connections.store().create(radarr.as_ref(), "Radarr", &[Role::Fulfiller], settings).await.unwrap().id
     }
 
+    /// Why a connection with `settings` doesn't open.
+    async fn why(&self, settings: Value) -> integrations::Reason {
+        let id = self.add(settings).await;
+        match self.connections.open(id).await.unwrap_err() {
+            OpenFailed::Open(err) => err.reason,
+            err => panic!("{err:?}"),
+        }
+    }
+
     async fn fulfiller(&self, more: Value) -> (Uuid, Arc<dyn Fulfiller>) {
         let id = self.add(self.settings(more)).await;
         self.connections.open(id).await.unwrap();
@@ -134,27 +143,20 @@ async fn opening_says_what_it_found_and_what_titles_go_into() {
 #[tokio::test]
 async fn a_connection_that_isnt_radarr_doesnt_open() {
     let setup = setup().await;
-    let why = |settings: Value| async {
-        let id = setup.add(settings).await;
-        match setup.connections.open(id).await.unwrap_err() {
-            OpenFailed::Open(err) => err.reason,
-            err => panic!("{err:?}"),
-        }
-    };
-    let open = |settings: Value| async { why(settings).await.key };
+    let open = |settings: Value| async { setup.why(settings).await.key };
     let wrong_key = json!({ "address": setup.fake.address().as_str(), "api_key": "nope" });
     assert_eq!(open(wrong_key).await, "fulfiller.key_refused");
     let sonarr = FakeServarr::sonarr(KEY, 0, Vec::new()).await;
-    let reason = why(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await;
+    let reason = setup.why(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await;
     assert_eq!(reason.key, "fulfiller.not_the_service");
     // The service that answered, not the one expected.
     assert_eq!(reason.values.into_iter().collect::<Vec<_>>(), [("found".to_owned(), "Sonarr".to_owned())]);
     // Something else, which isn't named: its own words never are.
     sonarr.set_name("Visit example.com");
-    let reason = why(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await;
+    let reason = setup.why(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await;
     assert_eq!((reason.key.as_str(), reason.values.len()), ("fulfiller.not_as_the_service", 0));
     sonarr.set_nameless(true);
-    let reason = why(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await;
+    let reason = setup.why(json!({ "address": sonarr.address().as_str(), "api_key": KEY })).await;
     assert_eq!(
         (reason.key.as_str(), reason.values.len()),
         ("fulfiller.not_as_the_service", 0),
@@ -241,5 +243,31 @@ async fn health_follows_radarr_and_the_choices() {
     setup.fake.set_root_folders(&["/media/one"]);
     assert!(matches!(health().await, Health::Degraded { reason } if reason.key == "fulfiller.root_folder_gone"));
     setup.fake.set_down(true);
-    assert!(matches!(health().await, Health::Offline { reason, .. } if reason.key == "cant_connect"));
+    assert!(matches!(health().await, Health::Offline { reason, .. } if reason.key == "fulfiller.failing"));
+    setup.fake.set_failing(404);
+    assert!(matches!(health().await, Health::Offline { reason, .. } if reason.key == "fulfiller.not_as_the_service"));
+}
+
+/// Told apart by what came back: nothing, a refused key, or an answer that
+/// it's busy or failing.
+#[tokio::test]
+async fn a_radarr_that_answers_busy_or_failing_isnt_one_that_doesnt_answer() {
+    let failing = async |status: u16| {
+        let setup = setup().await;
+        setup.fake.set_failing(status);
+        setup.why(setup.settings(json!({}))).await.key
+    };
+    let (busy, slow, down, broken) = tokio::join!(failing(429), failing(408), failing(503), failing(500));
+    for (status, reason) in [(429, busy), (408, slow), (503, down), (500, broken)] {
+        assert_eq!(reason, "fulfiller.failing", "{status}");
+    }
+    assert_eq!(failing(403).await, "fulfiller.key_refused");
+    // A proxy in front of one that's stopped.
+    let (stopped, late) = tokio::join!(failing(502), failing(504));
+    assert_eq!((stopped.as_str(), late.as_str()), ("cant_connect", "cant_connect"));
+
+    // Nothing listens there any more.
+    let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let settings = json!({ "address": format!("http://{gone}"), "api_key": KEY });
+    assert_eq!(setup().await.why(settings).await.key, "cant_connect");
 }

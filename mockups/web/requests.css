@@ -788,6 +788,9 @@ a.rq-line.rq-why span {
 .rq-target .rq-target-wait {
   color: var(--color-danger);
 }
+.rq-target .rq-target-wait.warn {
+  color: var(--color-caution);
+}
 .rq-hook {
   max-width: 44rem;
   margin-top: var(--space-section);

@@ -726,6 +726,20 @@ describe("adding a tuner while Bosh looks for them", () => {
     await waitFor(() => expect(details.open).toBe(true));
   });
 
+  test("with none picked, the first stays the one chosen though a later search lists another before it", async () => {
+    const { answer, client, posted } = await looking();
+    await answer(found("10AA", "10BB"));
+    await settled(client);
+    expect(tuner().checked).toBe(true);
+    await later(client);
+    await answer(found("10BB", "10AA"));
+    await settled(client);
+    expect(tuner().checked).toBe(true);
+    await press("Add the tuner");
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]!.body).toMatchObject({ settings: { device_id: "10AA" } });
+  });
+
   test("none found, then one by a later search, it's the one chosen, and nothing moves", async () => {
     const it = await looking();
     const { address, answer, client, details, posted } = it;
@@ -931,7 +945,7 @@ describe("why an automation service didn't answer marks the field it's about", (
     }
   });
 
-  test.each(["settings_invalid", "dns_down", "fulfiller.no_root_folders", "not_known_here"])(
+  test.each(["settings_invalid", "dns_down", "fulfiller.failing", "fulfiller.no_root_folders", "not_known_here"])(
     "%s, of neither alone, marks neither",
     async (reason) => {
       const { tested } = await adding();
@@ -940,6 +954,13 @@ describe("why an automation service didn't answer marks the field it's about", (
       expect(focused()).toBe(screen.getByRole("button", { name: "Test" }));
     },
   );
+
+  test("one that's busy or failing is said to have answered", async () => {
+    const { tested } = await adding();
+    await tested(because("fulfiller.failing"));
+    expect(screen.getByText("Radarr answered, but it’s having trouble. Try again in a moment.")).toBeTruthy();
+    expect(screen.queryByText(/Nothing answered/)).toBeNull();
+  });
 
   test("someone who has gone on to something else isn't taken back, and the next Test forgets it", async () => {
     const { sent, answer, client } = await adding();
@@ -1075,5 +1096,29 @@ describe("why an automation service didn't answer marks the field it's about", (
     await it.answer(broken);
     await settled(client);
     expect(invalid()).toEqual([]);
+  });
+});
+
+describe("TMDB's key, saved while TMDB can't be reached", () => {
+  test.each([
+    ["dns_down", /DNS isn't answering/],
+    ["name_not_found", /couldn't find the address for TMDB/],
+    ["cant_connect", /TMDB/],
+  ])("%s is said below the form, and the key isn't marked", async (reason, words) => {
+    const it = held();
+    signedIn({ "POST /api/v1/connections": it.route });
+    const { client } = start("/settings/connections");
+    await type("TMDB API key", "0123456789abcdef");
+    const key = screen.getByLabelText<HTMLInputElement>("TMDB API key");
+    await press("Save", key.closest("form")!);
+    const pressed = focused();
+    await it.answer(because(reason));
+    await settled(client);
+    const said = screen.getByRole("alert");
+    expect(said.textContent).toMatch(words);
+    expect(key.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(key.getAttribute("aria-invalid")).toBeNull();
+    expect(focused()).toBe(pressed);
+    expect(key.value).toBe("0123456789abcdef");
   });
 });

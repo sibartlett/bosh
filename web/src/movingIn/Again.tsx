@@ -53,11 +53,27 @@ function askedForPins(run: RunInfo, pickUp: boolean): PersonProgress[] {
   });
 }
 
+/** What the page goes by. */
+interface Shown {
+  run: RunInfo;
+  pickUp: boolean;
+  title: string;
+  undoStarted: number | null;
+  serverChosen: string | null;
+}
+
 export function Again() {
   const { t } = useTranslation("movingIn");
   const move = useQuery(moveQuery);
   const sign = useQuery(signInQuery);
   const back = useBack();
+  // What the page showed as this move was asked for: it stays as it is until that's
+  // answered, though an event says first that a move is under way.
+  const [starting, setStarting] = useState<Shown | null>(null);
+  const page = (shown: Shown) => (
+    <AgainSignedIn {...shown} onStart={() => setStarting(shown)} onRefused={() => setStarting(null)} />
+  );
+  if (starting) return page(starting);
   if (move.isPending || sign.isPending) {
     return (
       <div className="flex flex-col gap-section" aria-busy="true">
@@ -92,15 +108,13 @@ export function Again() {
       </div>
     );
   }
-  return (
-    <AgainSignedIn
-      run={run}
-      pickUp={pickUp}
-      title={title}
-      undoStarted={state.undo?.started ?? null}
-      serverChosen={sign.data.server?.id ?? null}
-    />
-  );
+  return page({
+    run,
+    pickUp,
+    title,
+    undoStarted: state.undo?.started ?? null,
+    serverChosen: sign.data.server?.id ?? null,
+  });
 }
 
 function AgainSignedIn({
@@ -109,12 +123,12 @@ function AgainSignedIn({
   title,
   undoStarted,
   serverChosen,
-}: {
-  run: RunInfo;
-  pickUp: boolean;
-  title: string;
-  undoStarted: number | null;
-  serverChosen: string | null;
+  onStart,
+  onRefused,
+}: Shown & {
+  /** Asked for, until it's answered: the page goes on by itself once it's started, and stays when it's refused. */
+  onStart: () => void;
+  onRefused: () => void;
 }) {
   const { t } = useTranslation("movingIn");
   const back = useBack();
@@ -194,7 +208,9 @@ function AgainSignedIn({
     const bad = Object.entries(pins).find(([, pin]) => pin && !/^\d{4}$/.test(pin));
     setShape(bad?.[0] ?? null);
     if (bad) return toError();
+    onStart();
     start.mutate(undefined, {
+      onError: onRefused,
       // Not once the page has been left.
       onSuccess: () =>
         navigate(area, {

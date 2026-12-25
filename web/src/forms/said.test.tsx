@@ -107,13 +107,42 @@ describe("a move from Plex is said on its own page", () => {
   const server = { ...plexServer, reachable: true };
   const ended = run({ ended: minutes(40) });
   const plan = { server, found: {}, friends: 0, libraries: [], people: [] };
-  test.each([
-    ["started", "plan/check", "Move in now", { state: "none", run: null }, "Moving in has started."],
-    ["picked up", "again", "Pick up", { state: "stopped", run: ended }, "Picked up where it stopped."],
-    ["caught up", "again", "Move in again", { state: "finished", run: ended }, "Catching up has started."],
-  ])("%s", async (_, page, button, before, words) => {
+  describe.each([false, true])("told of by an event before it's answered: %s", (early) => {
+    test.each([
+      ["started", "plan/check", "Move in now", { state: "none", run: null }, "Moving in has started."],
+      ["picked up", "again", "Pick up", { state: "stopped", run: ended }, "Picked up where it stopped."],
+      ["caught up", "again", "Move in again", { state: "finished", run: ended }, "Catching up has started."],
+    ])("%s", async (_, page, button, before, words) => {
+      const it = held();
+      let now = move({ ...before, signed_in: true });
+      signedIn({
+        "GET /api/v1/moving-in/plex/sign-in": ok({ signed_in: true, server }),
+        "GET /api/v1/moving-in/plex/plan": ok({ ready: true, checks: {}, plan }),
+        "GET /api/v1/moving-in/plex": () => ({ status: 200, body: now }),
+        "POST /api/v1/moving-in/plex/start": it.route,
+      });
+      const said = heard();
+      const { client } = start(`/settings/moving-in/${page}`);
+      await screen.findByRole("button", { name: button });
+      await settled(client);
+      await press(button);
+      await it.sent();
+      now = move({ state: "running", signed_in: true, run: run() });
+      if (early) await act(() => client.invalidateQueries({ queryKey: ["moving-in"], exact: true }));
+      said.length = 0;
+      await it.answer({ status: 202, body: run() });
+      await waitFor(() => expect(said).toContain(words));
+      await settled(client);
+      await nextFrame();
+      expect(at.current).toBe("/settings/moving-in");
+      expect(at.state).toBeNull();
+      expect(said.filter((line) => line === words)).toHaveLength(1);
+    });
+  });
+
+  test("one refused with a move under way by then goes to that move, and nothing is said", async () => {
     const it = held();
-    let now = move({ ...before, signed_in: true });
+    let now = move({ state: "finished", run: ended, signed_in: true });
     signedIn({
       "GET /api/v1/moving-in/plex/sign-in": ok({ signed_in: true, server }),
       "GET /api/v1/moving-in/plex/plan": ok({ ready: true, checks: {}, plan }),
@@ -121,19 +150,16 @@ describe("a move from Plex is said on its own page", () => {
       "POST /api/v1/moving-in/plex/start": it.route,
     });
     const said = heard();
-    const { client } = start(`/settings/moving-in/${page}`);
-    await screen.findByRole("button", { name: button });
-    await settled(client);
-    await press(button);
+    const { client } = start("/settings/moving-in/again");
+    await press("Move in again");
     await it.sent();
-    now = move({ state: "running", signed_in: true, run: run() });
-    said.length = 0;
-    await it.answer({ status: 202, body: run() });
-    await waitFor(() => expect(said).toContain(words));
+    // Another's.
+    now = move({ state: "running", run: run() });
+    await act(() => client.invalidateQueries({ queryKey: ["moving-in"], exact: true }));
+    await it.answer({ status: 409, body: { code: "move_running", message: "A move is already running." } });
     await settled(client);
     await nextFrame();
     expect(at.current).toBe("/settings/moving-in");
-    expect(at.state).toBeNull();
-    expect(said.filter((line) => line === words)).toHaveLength(1);
+    expect(said).not.toContain("Catching up has started.");
   });
 });

@@ -1087,6 +1087,82 @@ async fn a_profile_hides_libraries_without_pinning_an_order() {
     assert_eq!(call(&s, Method::GET, &jos, Some(&jo), None).await.0, StatusCode::FORBIDDEN, "its main profile's");
 }
 
+/// Another account's limits are administration, to read and to change; a
+/// household's own aren't.
+#[tokio::test]
+async fn another_accounts_limits_ask_to_confirm() {
+    let s = server().await;
+    let (sam, sams) = owner(&s).await;
+    let (jo, me) = join(&s, &sam, "Jo", "member").await;
+    let jos = me["profile"]["id"].as_str().unwrap().to_owned();
+    let new = async |who: &str| {
+        let (status, kid) =
+            call(&s, Method::POST, "/api/v1/account/profiles", Some(who), Some(json!({ "name": "Kid" }))).await;
+        assert_eq!(status, StatusCode::CREATED, "{kid}");
+        id(&kid)
+    };
+    let (sams_kid, jos_kid) = (new(&sam).await, new(&jo).await);
+    let asked = |profile: &str| {
+        let limits = format!("/api/v1/profiles/{profile}/limits");
+        let sees = format!("/api/v1/profiles/{profile}/sees");
+        let checked = format!("{sees}/check?q=heat");
+        let age = json!({ "age": { "how": "age", "age": 9 } });
+        [
+            (Method::GET, limits.clone(), None),
+            (Method::GET, sees, None),
+            (Method::GET, checked, None),
+            (Method::PUT, limits, Some(age)),
+        ]
+    };
+    let age_of = async |who: &str, profile: &str| {
+        call(&s, Method::GET, &format!("/api/v1/profiles/{profile}/limits"), Some(who), None).await.1["limits"]["age"]
+            .clone()
+    };
+
+    s.clock.advance(Duration::from_secs(4 * 3600 + 1));
+    for profile in [&jos, &jos_kid] {
+        for (method, uri, body) in asked(profile) {
+            let (status, answer) = call(&s, method.clone(), &uri, Some(&sam), body).await;
+            assert_eq!(
+                (status, answer["code"].as_str()),
+                (StatusCode::FORBIDDEN, Some("confirmation_required")),
+                "{method} {uri}"
+            );
+        }
+        assert_eq!(age_of(&jo, profile).await, Value::Null, "not changed");
+    }
+    // Their own account's, and a member's own, ask nothing.
+    for (who, profile) in [(&sam, &sams_kid), (&jo, &jos_kid)] {
+        for (method, uri, body) in asked(profile) {
+            let (status, answer) = call(&s, method.clone(), &uri, Some(who), body).await;
+            assert_eq!(status, StatusCode::OK, "{method} {uri}: {answer}");
+        }
+    }
+    assert_eq!(age_of(&sam, &sams).await, Value::Null, "their own limits are read");
+
+    let confirm = json!({ "password": PASSWORD });
+    let (status, _) = call(&s, Method::POST, "/api/v1/auth/confirm", Some(&sam), Some(confirm)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    for (method, uri, body) in asked(&jos) {
+        let (status, answer) = call(&s, method.clone(), &uri, Some(&sam), body).await;
+        assert_eq!(status, StatusCode::OK, "{method} {uri}: {answer}");
+    }
+    // Reading them again by itself, a page left open doesn't keep it confirmed; a change does.
+    let [read, sees, _, change] = asked(&jos);
+    s.clock.advance(Duration::from_secs(3 * 3600));
+    for (method, uri, body) in [read.clone(), sees, read.clone()] {
+        assert_eq!(call(&s, method, &uri, Some(&sam), body).await.0, StatusCode::OK);
+    }
+    s.clock.advance(Duration::from_secs(3600 + 1));
+    assert_eq!(call(&s, read.0.clone(), &read.1, Some(&sam), None).await.0, StatusCode::FORBIDDEN);
+    let confirm = json!({ "password": PASSWORD });
+    call(&s, Method::POST, "/api/v1/auth/confirm", Some(&sam), Some(confirm)).await;
+    s.clock.advance(Duration::from_secs(3 * 3600));
+    assert_eq!(call(&s, change.0, &change.1, Some(&sam), change.2).await.0, StatusCode::OK);
+    s.clock.advance(Duration::from_secs(3 * 3600));
+    assert_eq!(call(&s, read.0, &read.1, Some(&sam), None).await.0, StatusCode::OK);
+}
+
 #[tokio::test]
 async fn a_profiles_libraries_are_those_its_limits_let_it_see() {
     let s = server().await;

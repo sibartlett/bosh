@@ -10,7 +10,7 @@ import { api, call } from "../api";
 import type { components } from "../schema";
 import { i18n, t } from "../i18n";
 import { refreshRequests } from "../requests/data";
-import { callWithReason, reasonOf } from "./common";
+import { asError, callWithReason, reasonOf } from "./common";
 import tmdbLogo from "./tmdb.svg";
 
 export type Connection = components["schemas"]["ConnectionView"];
@@ -53,14 +53,17 @@ export function tmdbOf(
 }
 
 /**
- * Why a key wasn't kept, to say beside it: where the server gave a reason,
- * in words (its own message for a reason not known here); else nothing,
- * and the failure is said under the form.
+ * Why a key wasn't kept: at its field when it's about the key (TMDB's own
+ * reasons, `tmdb.key_refused`), else for the foot of the form, as with
+ * TMDB out of reach the key may be fine. In words for a reason known here,
+ * else the server's message.
  */
-export function refusedBecause(error: unknown): string | undefined {
+export function notKept(error: unknown): { ofKey?: string; other?: Error } {
+  if (error == null) return {};
   const reason = reasonOf(error);
-  if (!reason) return undefined;
-  return tmdbReason(reason) ?? (error instanceof Error ? error.message : undefined);
+  const words = reason && tmdbReason(reason);
+  if (reason?.startsWith("tmdb.")) return { ofKey: words ?? asError(error).message };
+  return { other: words ? new Error(words) : asError(error) };
 }
 
 /**

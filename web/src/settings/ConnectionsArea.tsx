@@ -13,13 +13,13 @@ import { AddServices } from "./NotifierArea";
 import { MailSection } from "./MailServer";
 import { fulfillers, SERVICE_NAME, SERVICES } from "./AutomationArea";
 import { refreshRequests } from "../requests/data";
-import { AreaHead, asError, Section, useSay } from "./common";
+import { AreaHead, Section, useSay } from "./common";
 import { SetByEnvironment } from "./setBy";
 import {
   connectionsQuery,
   integrationsQuery,
   KEY,
-  refusedBecause,
+  notKept,
   TmdbCredit,
   tmdbOf,
   tmdbReason,
@@ -176,7 +176,8 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
     if (!save.isPending) save.mutate(key);
   };
   const [form, toError] = useErrorFocus(save);
-  const error = empty ? t("connections.empty") : refusedBecause(save.error);
+  const { ofKey, other } = notKept(save.error);
+  const error = empty ? t("connections.empty") : ofKey;
   const health = connection?.health;
   const badge =
     which === "none" ? (
@@ -247,7 +248,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
             hint={t("connections.hint")}
             onChange={(event) => setTyped(event.target.value)}
           />
-          {save.error != null && !error && <Problem error={asError(save.error)} />}
+          {other && !error && <Problem error={other} />}
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" kind="secondary" busy={save.isPending && t("connections.checking")}>
               {t("connections.save")}

@@ -2291,14 +2291,16 @@ This server, and Notifications Upkeep, with their phases.
 The forms that add a library or a Live TV source, make an invitation, set
 up an address, trust a reverse proxy, connect Radarr or Sonarr, or sign in
 to Schedules Direct or Plex take focus to the first field in error once
-the error is drawn. So do TMDB's key, a cast device's address, the backup,
+the error is drawn. So do TMDB's key when TMDB refuses it, a cast device's address, the backup,
 places and recordings files and folders, a passkey's name, and the PINs
 typed when moving in. When the server refuses one, focus stays with someone
 who has gone on to something else meanwhile, and a failure of no field
-moves nothing.
+moves nothing: TMDB that can't be reached or found is said below its form,
+since the key may be fine.
 
-An answer is about what was sent. In Radarr's and Sonarr's forms, and a
-passkey's name, what is typed while Bosh asks stays as it is: the answer
+An answer is about what was sent. In Radarr's and Sonarr's forms, a
+passkey's name, and a Plex server's address and token, what is typed while
+Bosh asks stays as it is: the answer
 doesn't clear it or mark it, though why it was refused is still said, and
 Radarr or Sonarr is still to be tested. A Plex server picked while another
 is connected stays picked, and **Continue** connects it; an address typed
@@ -2308,12 +2310,15 @@ When Radarr or Sonarr doesn't open, the reason the server gives says which
 field to mark: the API key it refused, or an address where nothing, or
 something else, answered. The words stay under Test and describe the
 field, until the address or key changes. A reason that could be either, or
-neither, marks none.
+neither, marks none: "Radarr answered, but it's having trouble. Try again
+in a moment." when it answers that it's busy or failing.
 
 Add or Test pressed while Bosh still looks for tuners opens **Not listed?
 Enter its address** and asks for it. A tuner found after that is chosen,
 even by a later search, unless a tuner was picked, that part was opened or
-folded by hand, or an address has been typed. When the address typed there
+folded by hand, or an address has been typed. With several found and none
+picked, the first listed stays the one chosen, whatever order a later
+search lists them in. When the address typed there
 is what doesn't open, by Add or by Test, the part opens, the address is
 marked and it takes focus, unless a tuner was chosen instead meanwhile.
 
