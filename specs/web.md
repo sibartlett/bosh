@@ -1036,8 +1036,10 @@ to later moments (relays, reachability for friends, Live TV) is asked then.
   Show playable arrivals immediately. The featured title leads once
   available and its Details takes initial TV focus on a fresh Home.
 - **Nothing on it**, with titles in its libraries: "You've watched everything
-  here" once each library Home shows says every title in it is watched
-  (`watch=watched`'s `total` is its `works`) and none is being scanned.
+  here" once none is being scanned and each library Home shows says every
+  title in it is watched (`watch=watched`'s `total` is its `works`), or every
+  one that plays now (`available=true`'s `total` is the same with
+  `watch=watched`). At least one must be watched.
   Otherwise, as in empty libraries, it says titles appear as Bosh scans.
 
 ## Title logos
@@ -1405,6 +1407,10 @@ they ask **Leave without saving?** before they're left
   bell, opening the small player, the system's Next for a small film, a small
   channel sent to a device from the cast menu, switching profile and Sign out.
   Cancel and the way back don't. Closing or reloading the tab asks as the browser does.
+- What nobody here pressed doesn't ask: Autoplay's next title, and Play from
+  another device, start in the small player and the editor stays as it is
+  (`web/src/player/unpressed.ts`). Opening that player asks. If it was asked
+  before Autoplay moved on, Leave opens what plays now.
 - Leave does what was asked for; Back goes where it would have, however
   many pages back that is. In a tab that began at the editor it takes the
   editor's own way back. Staying keeps the changes and gives focus back.
@@ -2575,7 +2581,8 @@ as an unknown one does.
     with Failed chosen) hands it to the next row. Checks that found nothing, and runs that only waited,
     fold into a line at the foot of each day shown ("And 118 checks that
     found nothing new."), a day with nothing else too, but not with
-    Failed. Try them again keeps focus in its row: on See which (Which, in
+    Failed. Try them again shows while a file still waits on its failure
+    (`still_failed`), and keeps focus in its row: on See which (Which, in
     Past runs) once any are tried, else on itself. A run listed as waiting
     says
     what for, with a clock: "waiting for Plex to answer", "waiting for
@@ -2695,8 +2702,9 @@ confirmed web-client session:
 - `GET /api/v1/jobs/runs/{id}/items`: the files a run named, in its
   order, the first 500 done and 500 failed: each one's `item`, `title`,
   `library` and `path` (null for a file gone since), `error` (a reason
-  code, null for one done), whether it was `retried`, and whether a later
-  run of the night named it `again`; with `retries`,
+  code, null for one done), whether it was `retried`, whether a later
+  run of the night named it `again`, and whether it's `still_failed`: not
+  done since, nor gone, so that trying again would try it; with `retries`,
   whether its kind tries them again. `POST /api/v1/jobs/runs/{id}/retry`
   (`?item=` for one) tries its failed files not yet tried again, in
   Waiting: `202` with how many, `404` for a run gone, `409` for a kind
