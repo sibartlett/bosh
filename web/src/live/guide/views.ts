@@ -24,8 +24,11 @@ export function watchWords(channel: {
     const playing = t("live:cast.playingOnLabel", { name, device: castOn });
     return offline ? `${playing}, ${t("live:guide.offline")}` : playing;
   }
-  if (offline) return t("live:guide.watchOffline", { name });
-  return watchTo ? t("live:cast.watchLabelOn", { name, device: watchTo }) : t("live:guide.watch", { name });
+  if (watchTo) {
+    const said = { name, device: watchTo };
+    return offline ? t("live:cast.watchLabelOnOffline", said) : t("live:cast.watchLabelOn", said);
+  }
+  return offline ? t("live:guide.watchOffline", { name }) : t("live:guide.watch", { name });
 }
 
 /** More groups than this is more than a row of pills holds: Groups, a picker, instead. */

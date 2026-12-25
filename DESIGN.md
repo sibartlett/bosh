@@ -5364,7 +5364,8 @@ the device plays from live with no pause or seek. The mock's **Live TV
 - **Watch goes where Play goes.** While Play goes to a device,
   every Watch says so and casts there: the program dialog's ("Watch on
   Kitchen TV" with the cast icon), the guide's channel cells and the
-  channel grid's cards (their names: "Watch 7.1 Seven on Kitchen TV"),
+  channel grid's cards (their names: "Watch 7.1 Seven on Kitchen TV",
+  and ", offline" after it for a channel that is),
   and the player's guide band. The dialog's Watch is split as a work's
   Play is: its ▾ holds **Just this time**, Watch here ("This browser,
   with pause and rewind") and Watch on each device (its kind and what

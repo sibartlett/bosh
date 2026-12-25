@@ -440,6 +440,19 @@ test("in the guide, an offline channel's link says so once, playing on a device 
   screen.getByRole("link", { name: "Watch 103 Channel 103" });
 });
 
+test.each(["/live", "/live/channels"])(
+  "an offline channel's link in %s names the device Watch would play it on, and says so once",
+  async (path) => {
+    const sockets = remoteSockets();
+    signedIn({ "GET /api/v1/live/guide": offlineBut103 });
+    start(path);
+    await connected(sockets, [kitchen]);
+    playGoesTo(kitchen);
+    await screen.findByRole("link", { name: /^Watch 102 Nine on Kitchen TV, offline(?!.*offline)/i });
+    screen.getByRole("link", { name: /^Watch 103 Channel 103 on Kitchen TV(?!.*offline)/i });
+  },
+);
+
 test("the guide marks the channel playing on a device, and its Watch opens the remote", async () => {
   const sockets = remoteSockets();
   const sent = signedIn();
