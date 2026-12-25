@@ -794,13 +794,8 @@
 /* ---- Administrators' dialogs ---- */
 .adm-dialog.wide {
   width: min(760px, calc(100vw - 24px));
-  max-height: min(90dvh, 900px);
+  max-height: min(90 * var(--dvh), 900px);
   overflow: auto;
-}
-/* The TV zooms the page by 1.5, so a dialog's height is divided by it to
-   keep its foot on the screen. */
-html.tv .adm-dialog.wide {
-  max-height: min(60dvh, 600px);
 }
 .adm-dialog h3,
 .adm-dialog h4 {

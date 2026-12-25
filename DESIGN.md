@@ -2249,7 +2249,9 @@ that all 27 fit.
   editors: a `heading`, a line saying what will happen, the action named
   for what it does ("Remove the library"), and Cancel. A dialog that
   edits never saves on its own: nothing is written until its Save
-  ([Saving in a dialog](#saving-in-a-dialog)).
+  ([Saving in a dialog](#saving-in-a-dialog)). None is taller than the
+  screen: what's in it scrolls. A TV's zoom enlarges `vh` and `dvh`, so a
+  height set by the screen is said in `--dvh`, which leaves the zoom out.
 
 ### Form fields and errors
 
@@ -5177,7 +5179,8 @@ library", or New episodes only, "As the guide marks them") and
 **Channel** (any it airs on, or only this one) as radios; Start early and
 End late (selects); Keep (All, The latest *n*, Until watched); Priority
 (Low, Normal, High) for its owner and administrators; the library it goes
-to. The foot stays in view while the choices scroll: **Stop recording
+to. The foot stays in view while the choices scroll, and on a TV the
+head too: **Stop recording
 this series…** at the left (it asks in place: the button becomes "Yes,
 stop it: what it recorded stays"), Cancel and **Save** at the right; on
 phones the stop takes its own line under them. Opening, focus goes to the

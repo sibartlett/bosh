@@ -630,7 +630,7 @@ dialog.lv-dialog {
   margin: auto;
   width: min(100% - 24px, 560px);
   max-width: none;
-  max-height: min(92dvh, 860px);
+  max-height: min(92 * var(--dvh), 860px);
   padding: 0;
   overflow: auto;
   border: 1px solid var(--color-line);
@@ -1100,7 +1100,7 @@ html.tv .lv-chan {
 /* The picker */
 dialog.lv-picker-dlg {
   width: min(100% - 24px, 520px);
-  height: min(92dvh, 760px);
+  height: min(92 * var(--dvh), 760px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -1997,7 +1997,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
   list-style: none;
   margin: 0;
   padding: 0 8px 12px;
-  max-height: min(60dvh, 480px);
+  max-height: min(60 * var(--dvh), 480px);
   overflow: auto;
 }
 .lv-menu-row {
