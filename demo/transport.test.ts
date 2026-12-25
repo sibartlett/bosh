@@ -1510,6 +1510,24 @@ test("a failed download asked for again is queued in its place, at its size and 
   expect((await send(`/conversions/${made.id}/again`, "POST", {})).status).toBe(409);
 });
 
+test("a copy removed from another device is to be removed until that device opens Bosh", async () => {
+  const { get, change } = libraryVisit();
+  type Row = { id: string; work: string; removing: boolean };
+  const there = async () => (await get("/conversions")).downloads.find((d: Row) => d.work === "coffee-run") as Row;
+  const start = Date.now();
+  setSystemTime(new Date(start));
+  try {
+    const { id, removing } = await there();
+    expect(removing).toBe(false);
+    await change("/conversions/" + id, "DELETE");
+    expect(await there()).toMatchObject({ id, state: "on_device", removing: true });
+    setSystemTime(new Date(start + 21_000));
+    expect(await there()).toBeUndefined();
+  } finally {
+    setSystemTime();
+  }
+});
+
 test("a switch cancels the downloads the profile before removed, and nobody else's", async () => {
   const { get, change } = libraryVisit();
   const device = (await get("/conversions")).downloads[0].device;

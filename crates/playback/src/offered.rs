@@ -6,6 +6,8 @@
 //! choice or setting finds (else the file's flags), as
 //! [`crate::subtitles::choose`] decides at play.
 
+use std::collections::HashSet;
+
 use catalog::{CopyToPlay, PartToPlay};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 
@@ -37,9 +39,6 @@ pub struct Offer {
     /// as it is ([`crate::downloads::original_kbps`]): one file, H.264,
     /// SDR. A picture subtitle burned in still can't be.
     pub original_kbps: Option<u32>,
-    /// What it brings to a download; `None` where it can't be downloaded
-    /// (one at an address still says so here).
-    pub download: Option<Convertible>,
     /// The subtitles a download has unless others are asked for, for each
     /// audio it can have.
     pub download_usual: Vec<DownloadUsual>,
@@ -95,20 +94,26 @@ pub(crate) fn usual_subtitles(
 /// [`usual_subtitles`] with no audio asked for, then for each language of
 /// the audio; those that have none left out.
 fn download_usual(media: &MediaInfo, wanted: &Wanted, audio_languages: &[String]) -> Vec<DownloadUsual> {
-    let mut asked = vec![None];
-    for track in media.streams.iter().filter(|s| s.kind == StreamKind::Audio) {
-        let language = audio_track(track).language;
-        if language.is_some() && !asked.contains(&language) {
-            asked.push(language);
-        }
-    }
-    asked
-        .into_iter()
+    std::iter::once(None)
+        .chain(download_audio(media).into_iter().map(Some))
         .filter_map(|audio| {
             let subtitles = usual_subtitles(media, wanted, audio_languages, audio.as_deref())?;
             Some(DownloadUsual { audio, subtitles })
         })
         .collect()
+}
+
+/// The languages of audio a download can be asked for in, each once as the
+/// copy's tracks name it.
+pub(crate) fn download_audio(media: &MediaInfo) -> Vec<String> {
+    let tracks = media.streams.iter().filter(|s| s.kind == StreamKind::Audio);
+    each_once(tracks.filter_map(|track| audio_track(track).language))
+}
+
+/// Each of `languages` once, in their order.
+pub(crate) fn each_once(languages: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    languages.into_iter().filter(|language| seen.insert(language.clone())).collect()
 }
 
 /// The languages of the subtitles in the file, each region's or script's
@@ -220,7 +225,6 @@ pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String], ori
     let video = media.video();
     let (audio_plays, shown) = defaults(&media, wanted, audio_languages);
     let shown = shown.map(|c| c.track);
-    let download = Convertible::of(copy, &media);
     Offer {
         width: video.and_then(|v| v.width).or(part.width),
         height: video.and_then(|v| v.height).or(part.height),
@@ -230,8 +234,7 @@ pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String], ori
         subtitles: subtitles::tracks(&media).map(SubtitleTrack::of).collect(),
         audio_plays: audio_plays.map(|a| a.index),
         subtitles_show: shown.map(|s| s.index),
-        original_kbps: download.as_ref().and_then(|d| d.original_kbps),
-        download,
+        original_kbps: Convertible::of(copy, &media).and_then(|made| made.original_kbps),
         download_usual: download_usual(&media, wanted, audio_languages),
         download_subtitles: download_subtitles(&media),
     }
@@ -257,11 +260,21 @@ fn defaults_over<'a>(
     audio_languages: &[String],
     asked: Option<&str>,
 ) -> (Option<&'a MediaStream>, Option<subtitles::Chosen<'a>>) {
-    let audio = asked
-        .and_then(|asked| crate::decide::audio_of_language(media, asked))
-        .or_else(|| crate::decide::audio_plays(media, audio_languages));
+    let audio = audio_heard(media, asked, audio_languages);
     let language = audio.and_then(subtitles::language);
     (audio, subtitles::chosen(media, wanted, language.as_deref()))
+}
+
+/// The audio a download has: of the language `asked` for
+/// ([`crate::decide::audio_of_language`]), else what plays ([`crate::decide::audio_plays`]).
+pub(crate) fn audio_heard<'a>(
+    media: &'a MediaInfo,
+    asked: Option<&str>,
+    languages: &[String],
+) -> Option<&'a MediaStream> {
+    asked
+        .and_then(|asked| crate::decide::audio_of_language(media, asked))
+        .or_else(|| crate::decide::audio_plays(media, languages))
 }
 
 /// An audio track as a copy offers it: its language as a tag, its marks
@@ -444,9 +457,7 @@ mod tests {
         let one = offer(&copy(Some(&media()), Vec::new(), 1), &Wanted::Unchosen, &[], None);
         let parts = offer(&copy(Some(&media()), Vec::new(), 2), &Wanted::Unchosen, &[], None);
         assert!(!parts.audio.is_empty());
-        // But no download: that's made of one file.
-        assert!(one.download.is_some() && parts.download.is_none());
-        assert_eq!(Offer { download: one.download, ..parts }, one);
+        assert_eq!(parts, one);
     }
 
     #[test]

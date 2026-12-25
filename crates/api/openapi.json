@@ -36508,7 +36508,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The copy, for one work; left out, the one the server takes for the\nsize, among those with the `audio` asked for where any has it."
+            "description": "The copy, for one work; left out, the one the server takes for the\nsize, among those with the `audio` asked for where any has it, then\nwith the `subtitles`: as the work says (`downloads_for`)."
           },
           "device": {
             "type": "string",
@@ -36597,6 +36597,37 @@
           }
         }
       },
+      "DownloadLanguagesInfo": {
+        "type": "object",
+        "description": "The sizes a work's download can be made at in languages asked for\n(playback.md#converted-downloads).",
+        "required": [
+          "subtitles",
+          "downloads"
+        ],
+        "properties": {
+          "audio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The audio's, as one of the copies' tracks names it; null with none\nasked for."
+          },
+          "downloads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadSizeInfo"
+            },
+            "description": "As the work's `downloads`."
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The subtitles', as one of the copies' `download_subtitles` names\nthem: the same with any one of these. Empty with none asked for."
+          }
+        }
+      },
       "DownloadListView": {
         "type": "object",
         "description": "The profile's converted downloads, and for one that manages the\naccount's downloads, every other profile's.",
@@ -36665,7 +36696,7 @@
           "copy": {
             "type": "string",
             "format": "uuid",
-            "description": "The copy it's made of, where the request names none, nor audio it\nhasn't."
+            "description": "The copy it's made of, where the request names none."
           },
           "kbps": {
             "type": "integer",
@@ -54549,7 +54580,8 @@
               "listable",
               "copies",
               "formats",
-              "downloads"
+              "downloads",
+              "downloads_for"
             ],
             "properties": {
               "available": {
@@ -54600,6 +54632,13 @@
                   "$ref": "#/components/schemas/DownloadSizeInfo"
                 },
                 "description": "The sizes a converted download of it can be made at, the largest\nfirst, `original` before the ladder's: none where none of its\ncopies can be downloaded."
+              },
+              "downloads_for": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/DownloadLanguagesInfo"
+                },
+                "description": "The same with languages asked for, where any size then comes of\nanother copy, or can't be made: each audio alone, then with the\nsubtitles that change it again. What isn't listed changes nothing: an\naudio with subtitles that aren't is as that audio alone, and an audio\nthat isn't, as none."
               },
               "duration_ms": {
                 "type": [

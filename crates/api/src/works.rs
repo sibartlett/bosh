@@ -738,18 +738,53 @@ pub(crate) struct WorkDetail {
     /// first, `original` before the ladder's: none where none of its
     /// copies can be downloaded.
     downloads: Vec<DownloadSizeInfo>,
+    /// The same with languages asked for, where any size then comes of
+    /// another copy, or can't be made: each audio alone, then with the
+    /// subtitles that change it again. What isn't listed changes nothing: an
+    /// audio with subtitles that aren't is as that audio alone, and an audio
+    /// that isn't, as none.
+    downloads_for: Vec<DownloadLanguagesInfo>,
 }
 
 /// A size a work's download can be made at (playback.md#converted-downloads).
 #[derive(Serialize, ToSchema)]
 pub(crate) struct DownloadSizeInfo {
     size: DownloadSize,
-    /// The copy it's made of, where the request names none, nor audio it
-    /// hasn't.
+    /// The copy it's made of, where the request names none.
     copy: Uuid,
     /// Its bitrate, picture and sound, in kbit/s: its file's size is about
     /// this for as long as the work runs.
     kbps: u32,
+}
+
+impl From<playback::downloads::SizeOffered> for DownloadSizeInfo {
+    fn from(offered: playback::downloads::SizeOffered) -> Self {
+        Self { size: DownloadSize::of(offered.size), copy: offered.copy, kbps: offered.kbps }
+    }
+}
+
+/// The sizes a work's download can be made at in languages asked for
+/// (playback.md#converted-downloads).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct DownloadLanguagesInfo {
+    /// The audio's, as one of the copies' tracks names it; null with none
+    /// asked for.
+    audio: Option<String>,
+    /// The subtitles', as one of the copies' `download_subtitles` names
+    /// them: the same with any one of these. Empty with none asked for.
+    subtitles: Vec<String>,
+    /// As the work's `downloads`.
+    downloads: Vec<DownloadSizeInfo>,
+}
+
+impl From<playback::downloads::OfferedIn> for DownloadLanguagesInfo {
+    fn from(offered: playback::downloads::OfferedIn) -> Self {
+        Self {
+            audio: offered.audio,
+            subtitles: offered.subtitles,
+            downloads: offered.sizes.into_iter().map(Into::into).collect(),
+        }
+    }
 }
 
 /// Subtitles a download of a copy can ask for.
@@ -1184,8 +1219,8 @@ async fn detail(
         work.copies.iter().map(|copy| playback::offered::offer(copy, &subtitles, &audio_languages, original)).collect();
     let formats = FormatsInfo::of_copies(&offers);
     let downloads = match state.downloads.get() {
-        Some(downloads) => downloads.sizes(&work, &offers).await?,
-        None => Vec::new(),
+        Some(downloads) => downloads.offered(&work, &audio_languages).await?,
+        None => playback::downloads::Offered::default(),
     };
     let copies: Vec<CopyInfo> = work
         .copies
@@ -1270,10 +1305,8 @@ async fn detail(
         rating: data.rating,
         copies,
         formats,
-        downloads: downloads
-            .into_iter()
-            .map(|d| DownloadSizeInfo { size: DownloadSize::of(d.size), copy: d.copy, kbps: d.kbps })
-            .collect(),
+        downloads: downloads.sizes.into_iter().map(Into::into).collect(),
+        downloads_for: downloads.languages.into_iter().map(Into::into).collect(),
     }))
 }
 

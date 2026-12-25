@@ -31,6 +31,8 @@ interface Held {
   download: Download;
   /** When a sample device's simulated transfer began: none for one that has ended, or never moves. */
   start?: number;
+  /** When a sample device removes it: once its removal is asked for elsewhere. */
+  goes?: number;
 }
 
 /** Who may download where: on any device, or only these; sending; managing. */
@@ -52,6 +54,8 @@ const CONVERTS = 4_000;
 const READY = 14_000;
 const COLLECTS = 18_000;
 const COLLECTED = 26_000;
+/** How long after its removal is asked for a sample device opens Bosh, and it goes from there. */
+const REMOVED = 20_000;
 
 export function createDownloads(
   startedAt: number,
@@ -143,6 +147,7 @@ export function createDownloads(
   /** Moves each transfer on to where it would be now. */
   function advance() {
     const now = Date.now();
+    for (let at = held.length - 1; at >= 0; at--) if ((held[at]!.goes ?? now + 1) <= now) held.splice(at, 1);
     for (const item of held) {
       const { start } = item;
       if (start === undefined) continue;
@@ -238,11 +243,19 @@ export function createDownloads(
     return h;
   }
 
-  /** Cancels a download as `viewer`: its own, or any it manages. Whether there was one. */
+  /**
+   * Cancels a download as `viewer`: its own, or any it manages. One on a sample device goes as that next opens Bosh.
+   * Whether there was one.
+   */
   function cancel(viewer: string, id: string): boolean {
     const at = held.findIndex((h) => h.download.id === id && (h.profile === viewer || manages(viewer)));
-    if (at >= 0) held.splice(at, 1);
-    return at >= 0;
+    const h = held[at];
+    if (!h) return false;
+    if (h.download.state === "on_device" && COLLECTING.includes(h.download.device)) {
+      h.download.removing = true;
+      h.goes ??= Date.now() + REMOVED;
+    } else held.splice(at, 1);
+    return true;
   }
 
   /** What the demo answers of downloads, for the profile signed in; undefined for anything else. */
@@ -413,6 +426,6 @@ export function createDownloads(
     limitsOf,
     limitsDevices,
     arrivals,
-    moving: () => held.some((item) => item.start !== undefined),
+    moving: () => held.some((item) => item.start !== undefined || item.goes !== undefined),
   };
 }
